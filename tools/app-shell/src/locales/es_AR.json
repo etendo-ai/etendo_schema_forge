@@ -17807,6 +17807,7 @@
     "configurableAttributesWorkbenchDescription": "Iniciá sesión para cargar registros reales y sus atributos configurables. La sesión queda guardada en esta pestaña hasta que cierres sesión.",
     "configurableAttributesTargetEntity": "Entidad objetivo",
     "configurableAttributesNoTargets": "Tu rol no tiene entidades configuradas y legibles para atributos.",
+    "configurableAttributesTargetMetadataUnavailable": "El backend no devolvió metadata de entidades objetivo para atributos configurables. Actualizá el backend para exponerla y volvé a cargar.",
     "configurableAttributesRecordId": "ID del registro",
     "configurableAttributesSectionLabel": "Atributos configurables",
     "configurableAttributesLiveMode": "Conectado a NEO",

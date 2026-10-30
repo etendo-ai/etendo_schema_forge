@@ -17959,6 +17959,7 @@
     "configurableAttributesWorkbenchDescription": "Sign in to load live records and their configurable attributes. Your session stays in this browser tab until you log out.",
     "configurableAttributesTargetEntity": "Target entity",
     "configurableAttributesNoTargets": "No readable attribute target entities are configured for your role.",
+    "configurableAttributesTargetMetadataUnavailable": "The backend did not return configurable attribute target metadata. Update the backend to expose target metadata, then reload.",
     "configurableAttributesRecordId": "Record ID",
     "configurableAttributesSectionLabel": "Configurable attributes",
     "configurableAttributesLiveMode": "Connected to NEO",

@@ -5,7 +5,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useUI } from '@/i18n';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
-import { configurableAttributeTargetLabel } from './configurableAttributeTargetLabel.js';
+import {
+  configurableAttributeTargetLabel,
+  isConfigurableAttributeTarget,
+} from './configurableAttributeTargetLabel.js';
 
 const DEFINITION_URL = '/sws/neo/attribute-definition/attributeDefinition';
 const SCOPE_URL = '/sws/neo/attribute-definition/categoryScope';
@@ -212,10 +215,22 @@ export default function ConfigurableAttributesWorkbenchPage() {
     setError('');
     try {
       const available = dataOf(await call(TARGETS_URL));
+      if (!Array.isArray(available)) {
+        throw new Error(ui('configurableAttributesTargetMetadataUnavailable'));
+      }
       if (!available.length) throw new Error(ui('configurableAttributesNoTargets'));
+      if (!available.every(isConfigurableAttributeTarget)) {
+        throw new Error(ui('configurableAttributesTargetMetadataUnavailable'));
+      }
       setTargets(available);
       setSelectedTarget(current => available.find(item => item.tableId === current?.tableId) ?? available[0]);
     } catch (loadError) {
+      setTargets([]);
+      setSelectedTarget(null);
+      setRecords([]);
+      setCategorizer(null);
+      setDefinitions([]);
+      setTotalRows(0);
       setError(loadError.message || ui('configurableAttributesLoadFailed'));
     } finally {
       setLoading(false);
