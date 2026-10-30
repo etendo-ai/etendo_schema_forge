@@ -5,6 +5,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { useUI } from '@/i18n';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
+import { configurableAttributeTargetLabel } from './configurableAttributeTargetLabel.js';
 
 const DEFINITION_URL = '/sws/neo/attribute-definition/attributeDefinition';
 const SCOPE_URL = '/sws/neo/attribute-definition/categoryScope';
@@ -493,7 +494,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
           <Label htmlFor="attribute-target-table">{ui('configurableAttributesTargetEntity')}</Label>
           <select id="attribute-target-table" className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             value={selectedTarget?.tableId ?? ''} onChange={event => changeTarget(event.target.value)} disabled={loading || !targets.length}>
-            {targets.map(target => <option key={target.tableId} value={target.tableId}>{target.label} · {target.tableName}</option>)}
+            {targets.map(target => <option key={target.tableId} value={target.tableId}>{configurableAttributeTargetLabel(target)}</option>)}
           </select>
           {selectedTarget && <p className="text-xs text-muted-foreground">{selectedTarget.spec}/{selectedTarget.entity}</p>}
         </div>
