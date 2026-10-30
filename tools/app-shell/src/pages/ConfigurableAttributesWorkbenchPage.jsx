@@ -636,7 +636,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
                     );
                   })}
                 </tr>
-              ))}
+              })}
               {!loading && records.length === 0 && <tr><td colSpan={2 + (categorizer ? 1 : 0) + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesEmptyGrid')}</td></tr>}
               {loading && <tr><td colSpan={2 + (categorizer ? 1 : 0) + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesLoading')}</td></tr>}
             </tbody>
