@@ -36,8 +36,8 @@ const MyCompaniesPage = lazy(() => import('./pages/MyCompaniesPage.jsx'));
 const InviteAcceptancePage = lazy(() => import('./pages/InviteAcceptancePage.jsx'));
 const DevLifecyclePage = import.meta.env.DEV
   ? lazy(() => import('./pages/DevLifecyclePage.jsx')) : null;
-const ProductAttributesWorkbenchPage = import.meta.env.DEV
-  ? lazy(() => import('./pages/ProductAttributesWorkbenchPage.jsx')) : null;
+const ConfigurableAttributesWorkbenchPage = import.meta.env.DEV
+  ? lazy(() => import('./pages/ConfigurableAttributesWorkbenchPage.jsx')) : null;
 const PortalPage = lazy(() => import('./pages/PortalPage.jsx'));
 
 const LOADING_FALLBACK = <div className="p-8 text-muted-foreground">Loading...</div>;
@@ -131,12 +131,12 @@ export function buildRuntimeRoutes({ windowMap, apiBaseUrl }) {
     lazyRoute('companies', MyCompaniesPage),
     { path: 'artifacts', public: false, element: <ArtifactViewerPage data-testid="ArtifactViewerPage__e8c60d" /> },
     { path: 'artifacts/:windowName', public: false, element: <ArtifactViewerPage data-testid="ArtifactViewerPage__e8c60d" /> },
-    ...(ProductAttributesWorkbenchPage ? [{
-      path: 'dev/product-attributes',
+    ...(ConfigurableAttributesWorkbenchPage ? [{
+      path: 'dev/configurable-attributes',
       public: true,
       element: (
         <Suspense fallback={LOADING_FALLBACK} data-testid="Suspense__e8c60d">
-          <ProductAttributesWorkbenchPage data-testid="ProductAttributesWorkbenchPage__e8c60d" />
+          <ConfigurableAttributesWorkbenchPage data-testid="ConfigurableAttributesWorkbenchPage__e8c60d" />
         </Suspense>
       ),
     }] : []),

@@ -1,5 +1,13 @@
 # ETP-5977: demo NEO con curl
 
+> La evidencia de ejecución que sigue corresponde al primer corte Product-only (2026-10-29).
+> La implementación en curso usa `attributeValue` con `recordId` polimórfico. Para probar cualquier
+> entidad, primero consultar `GET /sws/neo/attribute-definition/attributeDefinition?attributeTargets=true`,
+> elegir `tableId` y `url` de la entidad, y enviar `table` en la definición. `POST`/`PUT` de valores
+> usan `recordId` y `attributeDefinition` en `/sws/neo/attribute-definition/attributeValue`.
+> El vínculo `recordId` no tiene FK a la entidad de negocio: la validación de existencia y tenant se
+> realiza contra la tabla DAL resuelta desde AD metadata en cada escritura. Los tipos del POC son T/N/D/L.
+
 Demo ejecutada el 2026-10-29 contra `http://localhost:8082/etendo`, autenticando con SWS JWT. El token no se guarda en este documento.
 
 Preparación de la sesión (la respuesta del login local viene en ISO-8859-1):

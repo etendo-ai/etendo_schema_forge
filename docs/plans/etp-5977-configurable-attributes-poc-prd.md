@@ -1,4 +1,12 @@
-# ETP-5977 — Configurable attributes (Product pilot) POC PRD
+# ETP-5977 — Configurable attributes POC PRD
+
+> **Design update (2026-10-30):** this PRD records the original Product pilot investigation below. The implementation
+> direction for the current PoC is now generic `AD_TABLE_ID + RECORD_ID`: one typed value table serves any validated
+> DAL entity; supported types are T/N/D/L. `RECORD_ID` is polymorphic and deliberately has no business-record FK or
+> delete cascade. Writes and grid reads resolve the entity via AD/ModelProvider metadata and enforce client/org scope.
+> The workbench discovers targets from backend NEO metadata and reads each grid in one `attrGrid=true` list request.
+> Business Partner is the required second target for definition, value CRUD, filter and sort. Old Product-specific
+> schema alternatives and measurements below are historical and do not describe the selected implementation.
 
 - **Date:** 2026-10-27
 - **Status:** POC requirements. Nothing is implemented by this document.

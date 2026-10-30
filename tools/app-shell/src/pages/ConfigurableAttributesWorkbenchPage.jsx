@@ -6,35 +6,26 @@ import { Label } from '@/components/ui/label';
 import { useUI } from '@/i18n';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 
-const PRODUCT_URL = '/sws/neo/product/product';
 const DEFINITION_URL = '/sws/neo/attribute-definition/attributeDefinition';
 const SCOPE_URL = '/sws/neo/attribute-definition/categoryScope';
 const ENUM_OPTION_URL = '/sws/neo/attribute-definition/enumOption';
-const VALUE_URL = '/sws/neo/product/productAttributeValue';
+const VALUE_URL = '/sws/neo/attribute-definition/attributeValue';
+const TARGETS_URL = `${DEFINITION_URL}?attributeTargets=true`;
 const LOGIN_URL = '/sws/login';
-const TOKEN_STORAGE_KEY = 'etp5977-product-attributes-jwt';
+const TOKEN_STORAGE_KEY = 'etp5977-configurable-attributes-jwt';
 const PAGE_SIZE = 25;
-const PRODUCT_TABLE_ID = '208';
 
 function dataOf(payload) {
   return payload?.response?.data ?? payload?.data ?? [];
 }
 
-function rowKey(productId, definitionId) {
-  return `${productId}:${definitionId}`;
+function rowKey(recordId, definitionId) {
+  return `${recordId}:${definitionId}`;
 }
 
-function normalizeAttributeGrid(grid, ui) {
-  const legacyCategories = Array.isArray(grid.categories) ? grid.categories : null;
+function normalizeAttributeGrid(grid) {
   return {
-    categorizer: grid.categorizer ?? (legacyCategories ? {
-      propertyName: 'productCategory',
-      label: ui('productAttributesLegacyCategorizerLabel'),
-      options: legacyCategories.map(option => ({
-        id: option.id ?? option.valueId,
-        name: option.name ?? option.identifier ?? option.id ?? option.valueId,
-      })).filter(option => option.id),
-    } : null),
+    categorizer: grid.categorizer ?? null,
     definitions: grid.definitions ?? [],
   };
 }
@@ -53,22 +44,18 @@ function definitionScopeIds(definition) {
   return Array.isArray(definition.scopeValueIds) ? definition.scopeValueIds : [];
 }
 
-function categorizerValueId(product) {
-  const value = product._categorizer?.valueId ?? product.productCategory;
+function categorizerValueId(record) {
+  const value = record._categorizer?.valueId;
   return typeof value === 'object' ? value?.id : value;
 }
 
-function categorizerValueName(product) {
-  return product._categorizer?.valueName
-    || product.productCategory$_identifier
-    || product.productCategory?._identifier
-    || product.productCategory?.identifier
-    || '—';
+function categorizerValueName(record) {
+  return record._categorizer?.valueName || '—';
 }
 
-function definitionAppliesToProduct(definition, product) {
+function definitionAppliesToRecord(definition, record) {
   if (definitionIsGlobal(definition)) return true;
-  const valueId = categorizerValueId(product);
+  const valueId = categorizerValueId(record);
   return valueId != null && definitionScopeIds(definition).some(id => String(id) === String(valueId));
 }
 
@@ -97,7 +84,7 @@ async function responseJson(response) {
   try { return JSON.parse(text); } catch { return {}; }
 }
 
-export default function ProductAttributesWorkbenchPage() {
+export default function ConfigurableAttributesWorkbenchPage() {
   const ui = useUI();
   const [token, setToken] = useState(() => {
     try { return window.sessionStorage.getItem(TOKEN_STORAGE_KEY) || ''; } catch { return ''; }
@@ -107,7 +94,9 @@ export default function ProductAttributesWorkbenchPage() {
   const [connectionStatus, setConnectionStatus] = useState(token ? 'connected' : 'disconnected');
   const [lastRequest, setLastRequest] = useState('');
   const [requestCount, setRequestCount] = useState(0);
-  const [products, setProducts] = useState([]);
+  const [targets, setTargets] = useState([]);
+  const [selectedTarget, setSelectedTarget] = useState(null);
+  const [records, setRecords] = useState([]);
   const [categorizer, setCategorizer] = useState(null);
   const [globalScope, setGlobalScope] = useState(true);
   const [selectedScopeIds, setSelectedScopeIds] = useState([]);
@@ -128,8 +117,8 @@ export default function ProductAttributesWorkbenchPage() {
   const [enumOptionText, setEnumOptionText] = useState('');
 
   useSetPageMeta({
-    title: ui('productAttributesWorkbenchTitle'),
-    breadcrumb: ui('productAttributesWorkbenchBreadcrumb'),
+    title: ui('configurableAttributesWorkbenchTitle'),
+    breadcrumb: ui('configurableAttributesWorkbenchBreadcrumb'),
   });
 
   useEffect(() => {
@@ -149,7 +138,9 @@ export default function ProductAttributesWorkbenchPage() {
     setPassword('');
     setLastRequest('');
     setRequestCount(0);
-    setProducts([]);
+    setTargets([]);
+    setSelectedTarget(null);
+    setRecords([]);
     setCategorizer(null);
     setGlobalScope(true);
     setSelectedScopeIds([]);
@@ -183,7 +174,7 @@ export default function ProductAttributesWorkbenchPage() {
     const payload = await responseJson(response);
     if (!response.ok || (payload?.response?.status && payload.response.status !== 0)) {
       if (response.status === 401) clearSession();
-      const detail = errorMessage(payload, ui('productAttributesRequestFailed'));
+      const detail = errorMessage(payload, ui('configurableAttributesRequestFailed'));
       throw new Error(`${method} ${path} · HTTP ${response.status}: ${detail}`);
     }
     return payload;
@@ -211,11 +202,30 @@ export default function ProductAttributesWorkbenchPage() {
       setConnectionStatus('connected');
     } catch (loginError) {
       setConnectionStatus('error');
-      setError(loginError.message || ui('productAttributesRequestFailed'));
+      setError(loginError.message || ui('configurableAttributesRequestFailed'));
     }
   };
 
-  const buildProductParams = useCallback((offset = startRow) => {
+  const loadTargets = useCallback(async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const available = dataOf(await call(TARGETS_URL));
+      if (!available.length) throw new Error(ui('configurableAttributesNoTargets'));
+      setTargets(available);
+      setSelectedTarget(current => available.find(item => item.tableId === current?.tableId) ?? available[0]);
+    } catch (loadError) {
+      setError(loadError.message || ui('configurableAttributesLoadFailed'));
+    } finally {
+      setLoading(false);
+    }
+  }, [call, ui]);
+
+  useEffect(() => {
+    if (token) loadTargets();
+  }, [token, loadTargets]);
+
+  const buildRecordParams = useCallback((offset = startRow) => {
     const params = new URLSearchParams({
       _startRow: String(offset),
       _endRow: String(offset + PAGE_SIZE - 1),
@@ -248,25 +258,26 @@ export default function ProductAttributesWorkbenchPage() {
     setError('');
     setMessage('');
     try {
-      const params = buildProductParams(offset);
+      if (!selectedTarget) return;
+      const params = buildRecordParams(offset);
       params.set('attrGrid', 'true');
-      const gridPayload = await call(`${PRODUCT_URL}?${params}`);
+      const gridPayload = await call(`${selectedTarget.url}?${params}`);
       const page = gridPayload.response ?? gridPayload;
       const grid = page.attributeGrid ?? gridPayload.attributeGrid ?? {};
       const rows = dataOf(gridPayload);
-      setProducts(rows);
+      setRecords(rows);
       setTotalRows(Number(page.totalRows ?? 0));
-      const normalizedGrid = normalizeAttributeGrid(grid, ui);
+      const normalizedGrid = normalizeAttributeGrid(grid);
       setCategorizer(normalizedGrid.categorizer);
       setDefinitions(normalizedGrid.definitions);
     } catch (loadError) {
-      setError(loadError.message || ui('productAttributesLoadFailed'));
+      setError(loadError.message || ui('configurableAttributesLoadFailed'));
     } finally {
       setLoading(false);
     }
-  }, [buildProductParams, call, filters, sortDef, sortDir, startRow, ui]);
+  }, [buildRecordParams, call, filters, sortDef, sortDir, startRow, selectedTarget, ui]);
 
-  useEffect(() => { if (token) load(0); }, [token]); // Load live rows only after login/session restore.
+  useEffect(() => { if (token && selectedTarget) load(0); }, [token, selectedTarget?.tableId]); // Entity changes trigger one authenticated read.
 
   const filtersReady = filters.every(filter => {
     const definition = definitions.find(item => item.id === filter.definitionId);
@@ -275,6 +286,18 @@ export default function ProductAttributesWorkbenchPage() {
       ? Boolean(filter.min || filter.max)
       : definition.dataType === 'L' ? Boolean(filter.equals) : Boolean(filter.prefix);
   });
+  const changeTarget = targetId => {
+    const next = targets.find(item => item.tableId === targetId);
+    if (!next) return;
+    setSelectedTarget(next);
+    setFilters([]);
+    setSortDef('');
+    setSortDir('asc');
+    setStartRow(0);
+    setDrafts({});
+    setShowNewField(false);
+    setError('');
+  };
   const updateFilter = (id, key, value) => setFilters(current => current.map(filter =>
     filter.id === id ? { ...filter, [key]: value } : filter));
   const addFilter = () => setFilters(current => [...current, {
@@ -297,27 +320,28 @@ export default function ProductAttributesWorkbenchPage() {
     setError('');
     setMessage('');
     try {
+      if (!selectedTarget) return;
       const params = new URLSearchParams({ _startRow: '0', _endRow: String(PAGE_SIZE - 1), _noCount: 'false', attrGrid: 'true' });
-      const payload = await call(`${PRODUCT_URL}?${params}`);
+      const payload = await call(`${selectedTarget.url}?${params}`);
       const response = payload.response ?? payload;
       const rows = dataOf(payload);
-      setProducts(rows);
+      setRecords(rows);
       setTotalRows(Number(response.totalRows ?? 0));
       const grid = response.attributeGrid ?? payload.attributeGrid ?? {};
-      const normalizedGrid = normalizeAttributeGrid(grid, ui);
+      const normalizedGrid = normalizeAttributeGrid(grid);
       setCategorizer(normalizedGrid.categorizer);
       setDefinitions(normalizedGrid.definitions);
     } catch (resetError) {
-      setError(resetError.message || ui('productAttributesLoadFailed'));
+      setError(resetError.message || ui('configurableAttributesLoadFailed'));
     } finally {
       setLoading(false);
     }
   };
 
-  const saveValue = async (product, definition) => {
-    const key = rowKey(product.id, definition.id);
+  const saveValue = async (record, definition) => {
+    const key = rowKey(record.id, definition.id);
     const rawValue = drafts[key] ?? '';
-    const current = product._attributes?.[definition.id] ?? null;
+    const current = record._attributes?.[definition.id] ?? null;
     if (rawValue === '' && !current) return;
     setSaving(true);
     setError('');
@@ -328,7 +352,7 @@ export default function ProductAttributesWorkbenchPage() {
         : definition.dataType === 'D'
           ? { numberValue: null, textValue: null, dateValue: rawValue }
           : { numberValue: null, textValue: rawValue, dateValue: null };
-      const body = { product: product.id, attributeDefinition: definition.id, ...valueField };
+      const body = { recordId: record.id, attributeDefinition: definition.id, ...valueField };
       await call(current
         ? `${VALUE_URL}/${current.id}`
         : VALUE_URL, {
@@ -338,17 +362,17 @@ export default function ProductAttributesWorkbenchPage() {
         });
       await load(startRow);
       setDrafts(previous => { const next = { ...previous }; delete next[key]; return next; });
-      setMessage(ui('productAttributesValueSaved'));
+      setMessage(ui('configurableAttributesValueSaved'));
     } catch (saveError) {
-      setError(saveError.message || ui('productAttributesSaveFailed'));
+      setError(saveError.message || ui('configurableAttributesSaveFailed'));
     } finally {
       setSaving(false);
     }
   };
 
-  const deleteValue = async (product, definition) => {
-    const key = rowKey(product.id, definition.id);
-    const current = product._attributes?.[definition.id];
+  const deleteValue = async (record, definition) => {
+    const key = rowKey(record.id, definition.id);
+    const current = record._attributes?.[definition.id];
     if (!current) return;
     setSaving(true);
     setError('');
@@ -356,16 +380,16 @@ export default function ProductAttributesWorkbenchPage() {
       await call(`${VALUE_URL}/${current.id}`, { method: 'DELETE' });
       await load(startRow);
       setDrafts(previous => { const next = { ...previous }; delete next[key]; return next; });
-      setMessage(ui('productAttributesValueDeleted'));
+      setMessage(ui('configurableAttributesValueDeleted'));
     } catch (deleteError) {
-      setError(deleteError.message || ui('productAttributesDeleteFailed'));
+      setError(deleteError.message || ui('configurableAttributesDeleteFailed'));
     } finally {
       setSaving(false);
     }
   };
 
   const deleteDefinition = async definition => {
-    if (!window.confirm(ui('productAttributesConfirmDeleteDefinition', { name: definition.name }))) return;
+    if (!window.confirm(ui('configurableAttributesConfirmDeleteDefinition', { name: definition.name }))) return;
     setSaving(true);
     setError('');
     setMessage('');
@@ -374,9 +398,9 @@ export default function ProductAttributesWorkbenchPage() {
       setFilters(current => current.filter(filter => filter.definitionId !== definition.id));
       if (sortDef === definition.id) setSortDef('');
       await load(0);
-      setMessage(ui('productAttributesDefinitionDeleted'));
+      setMessage(ui('configurableAttributesDefinitionDeleted'));
     } catch (deleteError) {
-      setError(deleteError.message || ui('productAttributesDeleteDefinitionFailed'));
+      setError(deleteError.message || ui('configurableAttributesDeleteDefinitionFailed'));
     } finally {
       setSaving(false);
     }
@@ -390,7 +414,7 @@ export default function ProductAttributesWorkbenchPage() {
       ? [...new Set(enumOptionText.split('\n').map(value => value.trim()).filter(Boolean))]
       : [];
     if (fieldType === 'L' && (!enumOptions.length || enumOptions.some(value => value.length > 60))) {
-      setError(ui('productAttributesEnumOptionsRequired'));
+      setError(ui('configurableAttributesEnumOptionsRequired'));
       return;
     }
     setSaving(true);
@@ -404,7 +428,7 @@ export default function ProductAttributesWorkbenchPage() {
         body: JSON.stringify({
           searchKey,
           name,
-          table: PRODUCT_TABLE_ID,
+          table: selectedTarget.tableId,
           dataType: fieldType,
           mandatory: false,
           global: !categorizer || globalScope,
@@ -412,7 +436,7 @@ export default function ProductAttributesWorkbenchPage() {
         }),
       });
       const definition = dataOf(definitionPayload)[0];
-      if (!definition?.id) throw new Error(ui('productAttributesMissingCreatedId'));
+      if (!definition?.id) throw new Error(ui('configurableAttributesMissingCreatedId'));
       for (const [index, value] of enumOptions.entries()) await call(ENUM_OPTION_URL, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -429,65 +453,75 @@ export default function ProductAttributesWorkbenchPage() {
       await load(0);
       setSelectedScopeIds([]);
       setGlobalScope(true);
-      setMessage(ui('productAttributesFieldCreated'));
+      setMessage(ui('configurableAttributesFieldCreated'));
     } catch (createError) {
-      setError(createError.message || ui('productAttributesFieldCreateFailed'));
+      setError(createError.message || ui('configurableAttributesFieldCreateFailed'));
     } finally {
       setSaving(false);
     }
   };
 
   return (
-    <main className="mx-auto h-full max-w-[1600px] overflow-y-auto px-6 py-8" data-testid="ProductAttributesWorkbenchPage">
+    <main className="mx-auto h-full max-w-[1600px] overflow-y-auto px-6 py-8" data-testid="ConfigurableAttributesWorkbenchPage">
       <div className="mb-7 flex flex-wrap items-start justify-between gap-4">
         <div>
-          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">ETP-5977 · {ui('productAttributesSectionLabel')}</p>
-          <h1 className="text-3xl font-semibold tracking-tight">{ui('productAttributesWorkbenchTitle')}</h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{ui('productAttributesWorkbenchDescription')}</p>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">ETP-5977 · {ui('configurableAttributesSectionLabel')}</p>
+          <h1 className="text-3xl font-semibold tracking-tight">{ui('configurableAttributesWorkbenchTitle')}</h1>
+          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">{ui('configurableAttributesWorkbenchDescription')}</p>
         </div>
       </div>
 
       <section className="mb-6 rounded-2xl border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            {token && <><Database className="h-4 w-4 text-emerald-600" /><span className="font-medium">{ui('productAttributesLiveMode')}</span><span className="text-xs text-muted-foreground">{ui('productAttributesRequestCount', { count: requestCount })}</span></>}
-            {lastRequest && <span className="text-xs text-muted-foreground">{ui('productAttributesLastRequest')}: <code>{lastRequest}</code></span>}
+            {token && <><Database className="h-4 w-4 text-emerald-600" /><span className="font-medium">{ui('configurableAttributesLiveMode')}</span><span className="text-xs text-muted-foreground">{ui('configurableAttributesRequestCount', { count: requestCount })}</span></>}
+            {lastRequest && <span className="text-xs text-muted-foreground">{ui('configurableAttributesLastRequest')}: <code>{lastRequest}</code></span>}
           </div>
-          {token ? <Button type="button" variant="outline" size="sm" onClick={clearSession}>{ui('productAttributesLogout')}</Button> : null}
+          {token ? <Button type="button" variant="outline" size="sm" onClick={clearSession}>{ui('configurableAttributesLogout')}</Button> : null}
         </div>
         {!token && <form onSubmit={connect} className="mt-4 grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
-          <div className="space-y-1.5"><Label htmlFor="neo-username">{ui('productAttributesUsername')}</Label><Input id="neo-username" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required /></div>
-          <div className="space-y-1.5"><Label htmlFor="neo-password">{ui('productAttributesPassword')}</Label><Input id="neo-password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required /></div>
-          <Button type="submit" disabled={connectionStatus === 'connecting'}>{connectionStatus === 'connecting' ? ui('productAttributesConnecting') : ui('productAttributesConnect')}</Button>
+          <div className="space-y-1.5"><Label htmlFor="neo-username">{ui('configurableAttributesUsername')}</Label><Input id="neo-username" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required /></div>
+          <div className="space-y-1.5"><Label htmlFor="neo-password">{ui('configurableAttributesPassword')}</Label><Input id="neo-password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required /></div>
+          <Button type="submit" disabled={connectionStatus === 'connecting'}>{connectionStatus === 'connecting' ? ui('configurableAttributesConnecting') : ui('configurableAttributesConnect')}</Button>
         </form>}
         {!token && error && <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>}
       </section>
 
       {token && <>
       <section className="mb-6 rounded-2xl border bg-card p-5 shadow-sm">
+        <div className="max-w-xl space-y-1.5">
+          <Label htmlFor="attribute-target-table">{ui('configurableAttributesTargetEntity')}</Label>
+          <select id="attribute-target-table" className="h-10 w-full rounded-md border bg-background px-3 text-sm"
+            value={selectedTarget?.tableId ?? ''} onChange={event => changeTarget(event.target.value)} disabled={loading || !targets.length}>
+            {targets.map(target => <option key={target.tableId} value={target.tableId}>{target.label} · {target.tableName}</option>)}
+          </select>
+          {selectedTarget && <p className="text-xs text-muted-foreground">{selectedTarget.spec}/{selectedTarget.entity}</p>}
+        </div>
+      </section>
+      <section className="mb-6 rounded-2xl border bg-card p-5 shadow-sm">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
-            <h2 className="font-semibold">{ui('productAttributesFieldsTitle')}</h2>
-            <p className="mt-1 text-sm text-muted-foreground">{ui('productAttributesFieldsDescription')}</p>
+            <h2 className="font-semibold">{ui('configurableAttributesFieldsTitle')}</h2>
+            <p className="mt-1 text-sm text-muted-foreground">{ui('configurableAttributesFieldsDescription')}</p>
           </div>
-          <Button type="button" onClick={() => setShowNewField(value => !value)}>
-            <Plus className="mr-2 h-4 w-4" />{ui('productAttributesAddField')}
+          <Button type="button" disabled={!selectedTarget} onClick={() => setShowNewField(value => !value)}>
+            <Plus className="mr-2 h-4 w-4" />{ui('configurableAttributesAddField')}
           </Button>
         </div>
 
         {showNewField && (
         <form onSubmit={addField} className="grid gap-3 rounded-xl border bg-muted/30 p-4 md:grid-cols-[1.3fr_0.7fr_1fr_auto] md:items-end">
-            <div className="space-y-1.5"><Label htmlFor="attribute-name">{ui('productAttributesFieldName')}</Label><Input id="attribute-name" maxLength={60} value={fieldName} onChange={event => setFieldName(event.target.value)} placeholder={ui('productAttributesFieldNamePlaceholder')} required /></div>
-            <div className="space-y-1.5"><Label htmlFor="attribute-type">{ui('productAttributesFieldType')}</Label><select id="attribute-type" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={fieldType} onChange={event => setFieldType(event.target.value)}><option value="T">{ui('productAttributesText')}</option><option value="N">{ui('productAttributesNumber')}</option><option value="D">{ui('productAttributesDate')}</option><option value="L">{ui('productAttributesEnum')}</option></select></div>
-            {fieldType === 'L' && <div className="space-y-1.5 md:col-span-full"><Label htmlFor="attribute-enum-options">{ui('productAttributesEnumOptions')}</Label><textarea id="attribute-enum-options" className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm" value={enumOptionText} onChange={event => setEnumOptionText(event.target.value)} placeholder={ui('productAttributesEnumOptionsPlaceholder')} required /><p className="text-xs text-muted-foreground">{ui('productAttributesEnumOptionsHelp')}</p></div>}
+            <div className="space-y-1.5"><Label htmlFor="attribute-name">{ui('configurableAttributesFieldName')}</Label><Input id="attribute-name" maxLength={60} value={fieldName} onChange={event => setFieldName(event.target.value)} placeholder={ui('configurableAttributesFieldNamePlaceholder')} required /></div>
+            <div className="space-y-1.5"><Label htmlFor="attribute-type">{ui('configurableAttributesFieldType')}</Label><select id="attribute-type" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={fieldType} onChange={event => setFieldType(event.target.value)}><option value="T">{ui('configurableAttributesText')}</option><option value="N">{ui('configurableAttributesNumber')}</option><option value="D">{ui('configurableAttributesDate')}</option><option value="L">{ui('configurableAttributesEnum')}</option></select></div>
+            {fieldType === 'L' && <div className="space-y-1.5 md:col-span-full"><Label htmlFor="attribute-enum-options">{ui('configurableAttributesEnumOptions')}</Label><textarea id="attribute-enum-options" className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm" value={enumOptionText} onChange={event => setEnumOptionText(event.target.value)} placeholder={ui('configurableAttributesEnumOptionsPlaceholder')} required /><p className="text-xs text-muted-foreground">{ui('configurableAttributesEnumOptionsHelp')}</p></div>}
             {categorizer && <div className="space-y-2 md:col-span-full">
-              <p className="text-sm font-medium">{ui('productAttributesScopeFor', { label: categorizer.label || categorizer.columnName || categorizer.propertyName })}</p>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={globalScope} onChange={event => { setGlobalScope(event.target.checked); if (event.target.checked) setSelectedScopeIds([]); }} />{ui('productAttributesGlobalScope')}</label>
-              {categorizer.optionsTruncated && <p className="text-sm text-amber-700" role="status">{ui('productAttributesCategorizerOptionsTruncated')}</p>}
+              <p className="text-sm font-medium">{ui('configurableAttributesScopeFor', { label: categorizer.label || categorizer.columnName || categorizer.propertyName })}</p>
+              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={globalScope} onChange={event => { setGlobalScope(event.target.checked); if (event.target.checked) setSelectedScopeIds([]); }} />{ui('configurableAttributesGlobalScope')}</label>
+              {categorizer.optionsTruncated && <p className="text-sm text-amber-700" role="status">{ui('configurableAttributesCategorizerOptionsTruncated')}</p>}
               {!globalScope && <div className="flex flex-wrap gap-x-4 gap-y-2">{(categorizer.options ?? []).map(option => <label key={option.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selectedScopeIds.includes(option.id)} onChange={event => setSelectedScopeIds(ids => event.target.checked ? [...new Set([...ids, option.id])] : ids.filter(id => id !== option.id))} />{option.name}</label>)}</div>}
-              {!globalScope && !(categorizer.options ?? []).length && <p className="text-sm text-muted-foreground">{ui('productAttributesNoCategorizerValues')}</p>}
+              {!globalScope && !(categorizer.options ?? []).length && <p className="text-sm text-muted-foreground">{ui('configurableAttributesNoCategorizerValues')}</p>}
             </div>}
-            <Button type="submit" disabled={saving || !fieldName.trim() || Boolean(categorizer && !globalScope && !selectedScopeIds.length) || (fieldType === 'L' && !enumOptionText.trim())}>{ui('productAttributesCreateField')}</Button>
+            <Button type="submit" disabled={saving || !fieldName.trim() || Boolean(categorizer && !globalScope && !selectedScopeIds.length) || (fieldType === 'L' && !enumOptionText.trim())}>{ui('configurableAttributesCreateField')}</Button>
           </form>
         )}
 
@@ -495,12 +529,12 @@ export default function ProductAttributesWorkbenchPage() {
           {definitions.map(definition => (
               <span key={definition.id} className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1.5 text-xs">
               <span className="font-medium">{definition.name}</span>
-              <span className="text-muted-foreground">{({ T: ui('productAttributesText'), N: ui('productAttributesNumber'), D: ui('productAttributesDate'), L: ui('productAttributesEnum') })[definition.dataType] || definition.dataType}</span>
-              <span className="text-muted-foreground">· {definitionIsGlobal(definition) ? ui('productAttributesGlobalScope') : definition.scopeNames?.length ? definition.scopeNames.join(', ') : ui('productAttributesNoScopeValues')}</span>
-                <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('productAttributesDeleteDefinition', { name: definition.name })} title={ui('productAttributesDeleteDefinition', { name: definition.name })} onClick={() => deleteDefinition(definition)}><Trash2 className="h-3.5 w-3.5" /></Button>
+              <span className="text-muted-foreground">{({ T: ui('configurableAttributesText'), N: ui('configurableAttributesNumber'), D: ui('configurableAttributesDate'), L: ui('configurableAttributesEnum') })[definition.dataType] || definition.dataType}</span>
+              <span className="text-muted-foreground">· {definitionIsGlobal(definition) ? ui('configurableAttributesGlobalScope') : definition.scopeNames?.length ? definition.scopeNames.join(', ') : ui('configurableAttributesNoScopeValues')}</span>
+                <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDeleteDefinition', { name: definition.name })} title={ui('configurableAttributesDeleteDefinition', { name: definition.name })} onClick={() => deleteDefinition(definition)}><Trash2 className="h-3.5 w-3.5" /></Button>
             </span>
           ))}
-          {!definitions.length && <span className="text-sm text-muted-foreground">{ui('productAttributesNoFields')}</span>}
+          {!definitions.length && <span className="text-sm text-muted-foreground">{ui('configurableAttributesNoFields')}</span>}
         </div>
       </section>
 
@@ -508,35 +542,35 @@ export default function ProductAttributesWorkbenchPage() {
         <form onSubmit={applyQuery} className="space-y-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3">
-              <span className="text-sm font-medium">{ui('productAttributesFilterBy')}</span>
-              <Button type="button" size="sm" variant="outline" onClick={addFilter}><Plus className="mr-1.5 h-4 w-4" />{ui('productAttributesAddFilter')}</Button>
+              <span className="text-sm font-medium">{ui('configurableAttributesFilterBy')}</span>
+              <Button type="button" size="sm" variant="outline" onClick={addFilter}><Plus className="mr-1.5 h-4 w-4" />{ui('configurableAttributesAddFilter')}</Button>
             </div>
-            {!filters.length && <p className="text-sm text-muted-foreground">{ui('productAttributesNoFilter')}</p>}
+            {!filters.length && <p className="text-sm text-muted-foreground">{ui('configurableAttributesNoFilter')}</p>}
             {filters.map((filter, index) => {
               const definition = definitions.find(item => item.id === filter.definitionId);
               const filterId = `attribute-filter-${index}`;
               return (
                 <div key={filter.id} className="grid gap-2 rounded-lg border bg-muted/20 p-3 md:grid-cols-[1fr_2fr_auto] md:items-end">
-                  <div className="space-y-1.5"><Label htmlFor={`${filterId}-definition`}>{ui('productAttributesFilterBy')}</Label><select id={`${filterId}-definition`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.definitionId} onChange={event => updateFilter(filter.id, 'definitionId', event.target.value)}><option value="">{ui('productAttributesChooseField')}</option>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+                  <div className="space-y-1.5"><Label htmlFor={`${filterId}-definition`}>{ui('configurableAttributesFilterBy')}</Label><select id={`${filterId}-definition`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.definitionId} onChange={event => updateFilter(filter.id, 'definitionId', event.target.value)}><option value="">{ui('configurableAttributesChooseField')}</option>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
                   <div className="grid grid-cols-2 gap-2">
                     {definition?.dataType === 'N' || definition?.dataType === 'D' ? <>
-                      <div className="space-y-1.5"><Label htmlFor={`${filterId}-min`}>{ui(definition.dataType === 'D' ? 'productAttributesFromDate' : 'productAttributesMinimum')}</Label><Input id={`${filterId}-min`} type={definition.dataType === 'D' ? 'date' : 'number'} step={definition.dataType === 'N' ? 'any' : undefined} value={filter.min} onChange={event => updateFilter(filter.id, 'min', event.target.value)} /></div>
-                      <div className="space-y-1.5"><Label htmlFor={`${filterId}-max`}>{ui(definition.dataType === 'D' ? 'productAttributesToDate' : 'productAttributesMaximum')}</Label><Input id={`${filterId}-max`} type={definition.dataType === 'D' ? 'date' : 'number'} step={definition.dataType === 'N' ? 'any' : undefined} value={filter.max} onChange={event => updateFilter(filter.id, 'max', event.target.value)} /></div>
-                    </> : definition?.dataType === 'L' ? <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-equals`}>{ui('productAttributesSelectValue')}</Label><select id={`${filterId}-equals`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.equals} onChange={event => updateFilter(filter.id, 'equals', event.target.value)}><option value="">{ui('productAttributesChooseValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
-                      : <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-prefix`}>{ui('productAttributesStartsWith')}</Label><Input id={`${filterId}-prefix`} value={filter.prefix} onChange={event => updateFilter(filter.id, 'prefix', event.target.value)} placeholder={ui('productAttributesFilterTextPlaceholder')} /></div>}
+                      <div className="space-y-1.5"><Label htmlFor={`${filterId}-min`}>{ui(definition.dataType === 'D' ? 'configurableAttributesFromDate' : 'configurableAttributesMinimum')}</Label><Input id={`${filterId}-min`} type={definition.dataType === 'D' ? 'date' : 'number'} step={definition.dataType === 'N' ? 'any' : undefined} value={filter.min} onChange={event => updateFilter(filter.id, 'min', event.target.value)} /></div>
+                      <div className="space-y-1.5"><Label htmlFor={`${filterId}-max`}>{ui(definition.dataType === 'D' ? 'configurableAttributesToDate' : 'configurableAttributesMaximum')}</Label><Input id={`${filterId}-max`} type={definition.dataType === 'D' ? 'date' : 'number'} step={definition.dataType === 'N' ? 'any' : undefined} value={filter.max} onChange={event => updateFilter(filter.id, 'max', event.target.value)} /></div>
+                    </> : definition?.dataType === 'L' ? <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-equals`}>{ui('configurableAttributesSelectValue')}</Label><select id={`${filterId}-equals`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.equals} onChange={event => updateFilter(filter.id, 'equals', event.target.value)}><option value="">{ui('configurableAttributesChooseValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
+                      : <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-prefix`}>{ui('configurableAttributesStartsWith')}</Label><Input id={`${filterId}-prefix`} value={filter.prefix} onChange={event => updateFilter(filter.id, 'prefix', event.target.value)} placeholder={ui('configurableAttributesFilterTextPlaceholder')} /></div>}
                   </div>
-                  <Button type="button" size="icon" variant="ghost" className="text-muted-foreground hover:text-destructive" aria-label={ui('productAttributesRemoveFilter')} onClick={() => setFilters(current => current.filter(item => item.id !== filter.id))}><Trash2 className="h-4 w-4" /></Button>
+                  <Button type="button" size="icon" variant="ghost" className="text-muted-foreground hover:text-destructive" aria-label={ui('configurableAttributesRemoveFilter')} onClick={() => setFilters(current => current.filter(item => item.id !== filter.id))}><Trash2 className="h-4 w-4" /></Button>
                 </div>
               );
             })}
           </div>
           <div className="grid gap-4 xl:grid-cols-[1fr_auto_auto] xl:items-end">
           <div className="grid grid-cols-[1fr_0.8fr] gap-2">
-            <div className="space-y-1.5"><Label htmlFor="sort-definition">{ui('productAttributesSortBy')}</Label><select id="sort-definition" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={sortDef} onChange={event => setSortDef(event.target.value)}><option value="">{ui('productAttributesDefaultOrder')}</option>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
-            <div className="space-y-1.5"><Label htmlFor="sort-direction">{ui('productAttributesDirection')}</Label><select id="sort-direction" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={sortDir} onChange={event => setSortDir(event.target.value)}><option value="asc">{ui('productAttributesAscending')}</option><option value="desc">{ui('productAttributesDescending')}</option></select></div>
+            <div className="space-y-1.5"><Label htmlFor="sort-definition">{ui('configurableAttributesSortBy')}</Label><select id="sort-definition" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={sortDef} onChange={event => setSortDef(event.target.value)}><option value="">{ui('configurableAttributesDefaultOrder')}</option>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+            <div className="space-y-1.5"><Label htmlFor="sort-direction">{ui('configurableAttributesDirection')}</Label><select id="sort-direction" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={sortDir} onChange={event => setSortDir(event.target.value)}><option value="asc">{ui('configurableAttributesAscending')}</option><option value="desc">{ui('configurableAttributesDescending')}</option></select></div>
           </div>
-          <Button type="submit" disabled={loading || !filtersReady}><SlidersHorizontal className="mr-2 h-4 w-4" />{ui('productAttributesApply')}</Button>
-          <Button type="button" variant="outline" disabled={loading} onClick={resetQuery}><RefreshCw className="mr-2 h-4 w-4" />{ui('productAttributesReset')}</Button>
+          <Button type="submit" disabled={loading || !filtersReady}><SlidersHorizontal className="mr-2 h-4 w-4" />{ui('configurableAttributesApply')}</Button>
+          <Button type="button" variant="outline" disabled={loading} onClick={resetQuery}><RefreshCw className="mr-2 h-4 w-4" />{ui('configurableAttributesReset')}</Button>
           </div>
         </form>
       </section>
@@ -545,29 +579,31 @@ export default function ProductAttributesWorkbenchPage() {
 
       <section className="overflow-hidden rounded-2xl border bg-card shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-5 py-4">
-          <div><h2 className="font-semibold">{ui('productAttributesGridTitle')}</h2><p className="mt-1 text-xs text-muted-foreground">{ui('productAttributesGridHint')}</p></div>
-          <span className="text-sm text-muted-foreground">{loading ? ui('productAttributesLoading') : ui('productAttributesRows', { count: totalRows })}</span>
+          <div><h2 className="font-semibold">{ui('configurableAttributesGridTitle')}</h2><p className="mt-1 text-xs text-muted-foreground">{ui('configurableAttributesGridHint')}</p></div>
+          <span className="text-sm text-muted-foreground">{loading ? ui('configurableAttributesLoading') : ui('configurableAttributesRows', { count: totalRows })}</span>
         </div>
         <div className="overflow-x-auto">
           <table className="w-full min-w-[900px] border-collapse text-left text-sm">
             <thead className="bg-muted/50 text-xs uppercase tracking-wide text-muted-foreground">
               <tr>
-                <th className="sticky left-0 z-10 min-w-32 bg-muted/90 px-4 py-3">{ui('productAttributesProductCode')}</th>
-                <th className="min-w-56 px-4 py-3">{ui('productAttributesProduct')}</th>
+                <th className="sticky left-0 z-10 min-w-32 bg-muted/90 px-4 py-3">{selectedTarget?.label || ui('configurableAttributesTargetEntity')}</th>
+                <th className="min-w-56 px-4 py-3">{ui('configurableAttributesRecordId')}</th>
                 {categorizer && <th className="min-w-36 px-4 py-3">{categorizer.label || categorizer.columnName || categorizer.propertyName}</th>}
                 {definitions.map(definition => <th key={definition.id} className="min-w-52 border-l px-3 py-3"><span>{definition.name}</span><span className="ml-2 rounded bg-background px-1.5 py-0.5 font-normal normal-case">{definition.dataType}</span></th>)}
               </tr>
             </thead>
             <tbody>
-              {products.map(product => (
-                <tr key={product.id} className="border-t transition-colors hover:bg-muted/30">
-                  <td className="sticky left-0 z-[1] bg-card px-4 py-3 font-mono text-xs">{product.searchKey}</td>
-                  <td className="px-4 py-3 font-medium">{product.name}</td>
-                  {categorizer && <td className="px-4 py-3 text-muted-foreground">{categorizerValueName(product)}</td>}
+              {records.map(record => {
+                const identifier = selectedTarget?.identifier;
+                const label = identifier ? record[identifier] : record.id;
+                return <tr key={record.id} className="border-t transition-colors hover:bg-muted/30">
+                  <td className="sticky left-0 z-[1] bg-card px-4 py-3 font-mono text-xs">{label ?? record.id}</td>
+                  <td className="px-4 py-3 font-medium">{record.id}</td>
+                  {categorizer && <td className="px-4 py-3 text-muted-foreground">{categorizerValueName(record)}</td>}
                   {definitions.map(definition => {
-                    const key = rowKey(product.id, definition.id);
-                    const inScope = definitionAppliesToProduct(definition, product);
-                    const current = product._attributes?.[definition.id];
+                    const key = rowKey(record.id, definition.id);
+                    const inScope = definitionAppliesToRecord(definition, record);
+                    const current = record._attributes?.[definition.id];
                     const saved = current?.value ?? '';
                     const draft = Object.hasOwn(drafts, key) ? drafts[key] : (saved ?? '');
                     const dirty = String(draft) !== String(saved ?? '');
@@ -575,42 +611,42 @@ export default function ProductAttributesWorkbenchPage() {
                       <td key={definition.id} className="border-l px-3 py-2">
                         <div className="flex min-w-44 items-center gap-1.5">
                           {definition.dataType === 'L' ? <select
-                            aria-label={`${definition.name} · ${product.name}`}
+                            aria-label={`${definition.name} · ${label ?? record.id}`}
                             className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
                             value={draft}
                             disabled={!inScope}
-                            title={!inScope ? ui('productAttributesOutOfScope', { label: categorizer?.label || categorizer?.columnName || categorizer?.propertyName }) : undefined}
+                            title={!inScope ? ui('configurableAttributesOutOfScope', { label: categorizer?.label || categorizer?.columnName || categorizer?.propertyName }) : undefined}
                             onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
-                          ><option value="">{ui('productAttributesEmptyValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <Input
-                            aria-label={`${definition.name} · ${product.name}`}
+                          ><option value="">{ui('configurableAttributesEmptyValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <Input
+                            aria-label={`${definition.name} · ${label ?? record.id}`}
                             type={definition.dataType === 'N' ? 'number' : definition.dataType === 'D' ? 'date' : 'text'}
                             step={definition.dataType === 'N' ? 'any' : undefined}
                             value={draft}
                             disabled={!inScope}
-                            title={!inScope ? ui('productAttributesOutOfScope', { label: categorizer?.label || categorizer?.columnName || categorizer?.propertyName }) : undefined}
+                            title={!inScope ? ui('configurableAttributesOutOfScope', { label: categorizer?.label || categorizer?.columnName || categorizer?.propertyName }) : undefined}
                             onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
-                            onKeyDown={event => { if (event.key === 'Enter' && dirty) saveValue(product, definition); }}
-                            placeholder={ui('productAttributesEmptyValue')}
+                            onKeyDown={event => { if (event.key === 'Enter' && dirty) saveValue(record, definition); }}
+                            placeholder={ui('configurableAttributesEmptyValue')}
                             className="h-9 min-w-0"
                           />}
-                          {dirty && inScope && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" disabled={saving} aria-label={ui('productAttributesSave')} onClick={() => saveValue(product, definition)}><Check className="h-4 w-4" /></Button>}
-                          {current && inScope && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('productAttributesDelete')} onClick={() => deleteValue(product, definition)}><Trash2 className="h-4 w-4" /></Button>}
+                          {dirty && inScope && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" disabled={saving} aria-label={ui('configurableAttributesSave')} onClick={() => saveValue(record, definition)}><Check className="h-4 w-4" /></Button>}
+                          {current && inScope && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDelete')} onClick={() => deleteValue(record, definition)}><Trash2 className="h-4 w-4" /></Button>}
                         </div>
                       </td>
                     );
                   })}
                 </tr>
               ))}
-              {!loading && products.length === 0 && <tr><td colSpan={2 + (categorizer ? 1 : 0) + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('productAttributesEmptyGrid')}</td></tr>}
-              {loading && <tr><td colSpan={2 + (categorizer ? 1 : 0) + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('productAttributesLoading')}</td></tr>}
+              {!loading && records.length === 0 && <tr><td colSpan={2 + (categorizer ? 1 : 0) + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesEmptyGrid')}</td></tr>}
+              {loading && <tr><td colSpan={2 + (categorizer ? 1 : 0) + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesLoading')}</td></tr>}
             </tbody>
           </table>
         </div>
         <div className="flex items-center justify-between border-t px-5 py-3">
-          <span className="text-xs text-muted-foreground">{ui('productAttributesPage', { current: Math.floor(startRow / PAGE_SIZE) + 1, total: Math.max(1, Math.ceil(totalRows / PAGE_SIZE)) })}</span>
+          <span className="text-xs text-muted-foreground">{ui('configurableAttributesPage', { current: Math.floor(startRow / PAGE_SIZE) + 1, total: Math.max(1, Math.ceil(totalRows / PAGE_SIZE)) })}</span>
           <div className="flex gap-2">
-            <Button type="button" size="sm" variant="outline" disabled={loading || startRow === 0} onClick={() => { const offset = Math.max(0, startRow - PAGE_SIZE); setStartRow(offset); load(offset); }}><ChevronLeft className="mr-1 h-4 w-4" />{ui('productAttributesPrevious')}</Button>
-            <Button type="button" size="sm" variant="outline" disabled={loading || !hasMore} onClick={() => { const offset = startRow + PAGE_SIZE; setStartRow(offset); load(offset); }}>{ui('productAttributesNext')}<ChevronRight className="ml-1 h-4 w-4" /></Button>
+            <Button type="button" size="sm" variant="outline" disabled={loading || startRow === 0} onClick={() => { const offset = Math.max(0, startRow - PAGE_SIZE); setStartRow(offset); load(offset); }}><ChevronLeft className="mr-1 h-4 w-4" />{ui('configurableAttributesPrevious')}</Button>
+            <Button type="button" size="sm" variant="outline" disabled={loading || !hasMore} onClick={() => { const offset = startRow + PAGE_SIZE; setStartRow(offset); load(offset); }}>{ui('configurableAttributesNext')}<ChevronRight className="ml-1 h-4 w-4" /></Button>
           </div>
         </div>
       </section>
