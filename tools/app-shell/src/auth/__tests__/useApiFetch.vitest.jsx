@@ -171,3 +171,49 @@ describe('useApiFetch — announces a successful write (ETP-6060)', () => {
     expect(heard).toBe(expected);
   });
 });
+
+// ValerIA "capa 1": a failed call is remembered for the support chat; the caller still gets the
+// untouched response, and 401 (session expiry) is not recorded.
+describe('useApiFetch — llamadas fallidas para el chat de soporte', () => {
+  beforeEach(async () => {
+    vi.clearAllMocks();
+    mockUseAuthOptional.mockReturnValue({ token: 'tok-1' });
+    (await import('@/lib/supportContext.js')).__resetSupportContext();
+  });
+
+  const flush = () => new Promise((r) => setTimeout(r, 0));
+
+  it('apunta método, ruta sin id, código y mensaje del servidor; devuelve la respuesta intacta', async () => {
+    const res = new Response(
+      JSON.stringify({ response: { error: { message: '@NoStandardCostDefined@ Queso Sardo' } } }),
+      { status: 500, headers: { 'Content-Type': 'application/json' } },
+    );
+    mockCreateApiFetch.mockReturnValue(vi.fn().mockResolvedValue(res));
+    const { result } = renderHook(() => useApiFetch('/api'));
+
+    const out = await result.current('/sws/neo/goods-shipment/0A1B2C3D4E5F60718293A4B5C6D7E8F9/complete',
+      { method: 'POST' });
+    await flush();
+
+    expect(out).toBe(res);
+    expect(await out.json()).toEqual({ response: { error: { message: '@NoStandardCostDefined@ Queso Sardo' } } });
+    const { buildSupportContext } = await import('@/lib/supportContext.js');
+    expect(buildSupportContext(null).errors).toEqual([expect.objectContaining({
+      method: 'POST', path: '/sws/neo/goods-shipment/:id/complete', http_status: 500,
+      message: '@NoStandardCostDefined@ Queso Sardo',
+    })]);
+  });
+
+  it('no apunta 401 ni respuestas correctas', async () => {
+    const call = vi.fn()
+      .mockResolvedValueOnce(new Response('', { status: 401 }))
+      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
+    mockCreateApiFetch.mockReturnValue(call);
+    const { result } = renderHook(() => useApiFetch('/api'));
+    await result.current('/sws/neo/x');
+    await result.current('/sws/neo/y');
+    await flush();
+    const { buildSupportContext } = await import('@/lib/supportContext.js');
+    expect(buildSupportContext(null)).toBeUndefined();
+  });
+});

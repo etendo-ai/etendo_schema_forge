@@ -6,6 +6,31 @@ import { useLogout } from '@/auth/useLogout.js';
 import { useOptionalDataCache } from '@etendosoftware/app-shell-core/data';
 import { invalidateAfterWrite } from '@/lib/crossSpecCacheInvalidation.js';
 import { announceRecordWrite } from '@/lib/planQuotas.js';
+import { extractErrorMessage, recordSupportFailedCall } from '@/lib/supportContext.js';
+
+// ValerIA "capa 1": remember the last failed calls (server error text, normalized path, status)
+// so the support chat can tell ValerIA what just went wrong. Reads a CLONE of the body, never
+// blocks or alters the caller's response, never throws. 401 is the session expiring (handled by
+// auto-logout), not something the user is asking about.
+async function rememberFailedCall(path, options, res) {
+  try {
+    if (!res || res.ok || res.status === 401) return;
+    let message = '';
+    try {
+      const text = await res.clone().text();
+      try {
+        message = extractErrorMessage(JSON.parse(text));
+      } catch {
+        message = text;
+      }
+    } catch {
+      // body not readable: keep the status alone
+    }
+    recordSupportFailedCall({ method: options?.method, path, status: res.status, message });
+  } catch {
+    // never let support bookkeeping break a request
+  }
+}
 
 /**
  * The app's authenticated `fetch`: the core helper bound to this session, with the same
@@ -80,6 +105,7 @@ export function useApiFetch(baseUrl) {
     // response is returned untouched.
     return async (path, options = {}) => {
       const res = await request(path, options);
+      if (res && !res.ok) rememberFailedCall(path, options, res);
       if (res?.ok) {
         // `?? ''` deliberately differs from core's `defaultBaseUrl()` fallback: only the path
         // segments matter for spec matching, and the spec is always in the path, so the real

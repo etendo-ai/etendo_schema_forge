@@ -665,11 +665,14 @@ export function DetailView({
     _headerData ? {
       spec: windowName,
       tabTitle: _detailTabTitle,
+      // Window name ("Factura de Venta"), for the support chat: tabTitle here is the header
+      // entity's label ("Header"), which tells ValerIA nothing.
+      windowTitle: getWindowTitle(breadcrumb, tMenu, windowName),
       selectedRecords: [_headerData],
       formValues: hook.editing || null,
       isFormEditing: _isFormEditing,
     } : null
-  ), [_headerData, windowName, _detailTabTitle, hook.editing, _isFormEditing]);
+  ), [_headerData, windowName, _detailTabTitle, hook.editing, _isFormEditing, breadcrumb, tMenu]);
   useRegisterWindowContext(_windowContextInfo);
   // Window-level read-only (GO view-only windows, e.g. Conversion Rates, OR the
   // ETP-4520 runtime 'read-only' access tier via the `window` prop): forces the

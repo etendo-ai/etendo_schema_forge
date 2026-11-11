@@ -9,6 +9,7 @@ import * as React from 'react';
  *   {
  *     spec:            string,        // kebab-case window slug
  *     tabTitle:        string,
+ *     windowTitle:     string | null, // window name, when the view knows it (DetailView)
  *     selectedRecords: object[],      // filtered to string/number/boolean fields
  *     formValues:      object | null, // filtered; only when isFormEditing
  *     isFormEditing:   boolean,
@@ -51,6 +52,7 @@ export function CurrentWindowProvider({ children }) {
     setCurrent({
       spec: info.spec,
       tabTitle: info.tabTitle || info.spec,
+      windowTitle: info.windowTitle || null,
       selectedRecords: filterRecords(info.selectedRecords),
       formValues: info.isFormEditing ? filterPrimitive(info.formValues) : null,
       isFormEditing: Boolean(info.isFormEditing),

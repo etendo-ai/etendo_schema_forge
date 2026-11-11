@@ -5,6 +5,8 @@ import { getStoredLocale } from '@/i18n';
 import { track } from '@/lib/observability.js';
 import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
 import { playReceiveSound } from './chatSounds.js';
+import { useCurrentWindowContext } from '@/components/CurrentWindowContext';
+import { buildSupportContext, installSupportActionCapture } from '@/lib/supportContext.js';
 
 const TEXT_MIME_TYPES = new Set([
   'text/plain', 'text/csv', 'text/html', 'text/xml', 'text/markdown',
@@ -221,6 +223,13 @@ export function SupportChatProvider({ children }) {
   isSupportModeRef.current = isSupportMode;
   const stateRef = React.useRef(state);
   React.useEffect(() => { stateRef.current = state; }, [state]);
+  // ValerIA "capa 1": what the user is looking at (CurrentWindowContext, the same source the
+  // Copilot widget uses) + last actions/failed calls (lib/supportContext.js), sent as `context`
+  // with every message. Read through a ref so the send callbacks keep a stable identity.
+  const { current: currentWindow } = useCurrentWindowContext();
+  const currentWindowRef = React.useRef(currentWindow);
+  currentWindowRef.current = currentWindow;
+  React.useEffect(() => installSupportActionCapture(), []);
   const apiFetchRef = React.useRef(apiFetch);
   React.useEffect(() => { apiFetchRef.current = apiFetch; }, [apiFetch]);
 
@@ -302,7 +311,10 @@ export function SupportChatProvider({ children }) {
     dispatch({ type: 'CLEAR_PENDING_FILES' });
     try {
       const attachments = await serializeFiles(files);
-      const body = { message: text, attachments, locale: getStoredLocale() };
+      const body = {
+        message: text, attachments, locale: getStoredLocale(),
+        context: buildSupportContext(currentWindowRef.current),
+      };
       const res = await apiFetch('/sws/support/conversations', {
         method: 'POST',
         body: JSON.stringify(body),
@@ -337,7 +349,7 @@ export function SupportChatProvider({ children }) {
       const attachments = await serializeFiles(files);
       const res = await apiFetch(`/sws/support/conversations/${conversationId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ text, attachments }),
+        body: JSON.stringify({ text, attachments, context: buildSupportContext(currentWindowRef.current) }),
       });
       if (!res.ok) throw new Error('Failed to send message');
       const data = await res.json();
