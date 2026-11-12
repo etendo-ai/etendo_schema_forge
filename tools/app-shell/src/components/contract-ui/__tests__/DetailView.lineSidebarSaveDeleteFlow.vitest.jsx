@@ -307,7 +307,7 @@ describe('DetailView line sidebar save/delete flow (classic layout)', () => {
       credentials: 'include', signal: expect.any(AbortSignal),
       headers: {
         Authorization: 'Bearer test-token',
-        'Accept-Language': 'es_ES',
+        'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String),
       },
     });
     await waitFor(() => expect(mockHook.handleUpdateChild).toHaveBeenCalledWith('L1', { id: 'L1', unitPrice: 55, lineNetAmount: 55 }));

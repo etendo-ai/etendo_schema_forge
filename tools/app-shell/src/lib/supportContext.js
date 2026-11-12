@@ -81,7 +81,18 @@ export function extractErrorMessage(body) {
  * Record a failed server call. `message` is the server's error text (not the request body).
  * Calls to the support endpoints themselves are ignored: they are the chat, not the user's work.
  */
-export function recordSupportFailedCall({ method, path, status, message, screen } = {}) {
+/** A random id for one server call (ValerIA "capa 2"); '' if the browser has no crypto. */
+export function newRequestId() {
+  try {
+    return globalThis.crypto?.randomUUID?.() || '';
+  } catch {
+    return '';
+  }
+}
+
+const REQUEST_ID = /^[A-Za-z0-9._-]{8,64}$/;
+
+export function recordSupportFailedCall({ method, path, status, message, screen, requestId } = {}) {
   const normPath = normalizeApiPath(path);
   if (normPath.includes('/support/')) return;
   const entry = {
@@ -92,6 +103,7 @@ export function recordSupportFailedCall({ method, path, status, message, screen 
   };
   if (Number.isInteger(status) && status >= 100 && status <= 599) entry.http_status = status;
   if (screen) entry.screen = trimTo(screen, MAX_STR);
+  if (requestId && REQUEST_ID.test(String(requestId))) entry.request_id = String(requestId);
   pushBounded(errors, entry, MAX_ERRORS);
 }
 

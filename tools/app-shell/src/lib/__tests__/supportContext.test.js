@@ -2,7 +2,7 @@ import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   MAX_ACTIONS, MAX_ERRORS, __resetSupportContext, buildSupportContext, extractErrorMessage,
-  normalizeApiPath, recordSupportAction, recordSupportFailedCall, recordSupportJsError,
+  newRequestId, normalizeApiPath, recordSupportAction, recordSupportFailedCall, recordSupportJsError,
 } from '../supportContext.js';
 
 beforeEach(() => __resetSupportContext());
@@ -89,4 +89,18 @@ test('buffers acotados y sin repeticiones seguidas', () => {
 test('textos largos se recortan', () => {
   recordSupportFailedCall({ path: '/x', status: 400, message: 'a'.repeat(2000) });
   assert.ok(buildSupportContext(null).errors[0].message.length <= 500);
+});
+
+test('id de petición: se guarda con el error si tiene buena forma', () => {
+  recordSupportFailedCall({ path: '/x', status: 500, requestId: '3f2a9c1e-7b4d-4e8a-9f10-1234567890ab' });
+  recordSupportFailedCall({ path: '/y', status: 500, requestId: 'mal id\ncon salto' });
+  const [a, b] = buildSupportContext(null).errors;
+  assert.equal(a.request_id, '3f2a9c1e-7b4d-4e8a-9f10-1234567890ab');
+  assert.equal(b.request_id, undefined);
+});
+
+test('newRequestId da un UUID distinto cada vez', () => {
+  const a = newRequestId();
+  assert.match(a, /^[0-9a-f-]{36}$/);
+  assert.notEqual(a, newRequestId());
 });
