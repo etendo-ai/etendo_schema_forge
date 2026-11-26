@@ -2166,11 +2166,11 @@ export default function ReportViewerPage() {
   // still loading, so `categoryAccessDenied` briefly stays true (same transient guard flash the
   // window-only version already had) until whichever resolves last flips it.
   const categoryAccessKey = REPORT_CATEGORY_ACCESS_KEYS[categoryFilter] ?? null;
-  const categoryWindowAccessTier = useWindowAccess(categoryAccessKey);
+  const categoryAccessTier = useWindowAccess(categoryAccessKey);
   const categoryReportIds = REPORT_CATEGORY_REPORT_IDS[categoryFilter] ?? null;
   const hasAccessibleReportInCategory = Boolean(categoryReportIds) && Boolean(reportAccess)
     && categoryReportIds.some((id) => reportAccess[id] !== undefined);
-  const categoryAccessDenied = Boolean(categoryAccessKey) && categoryWindowAccessTier === 'none'
+  const categoryAccessDenied = Boolean(categoryAccessKey) && categoryAccessTier === 'none'
     && !hasAccessibleReportInCategory;
 
   useEffect(() => {
