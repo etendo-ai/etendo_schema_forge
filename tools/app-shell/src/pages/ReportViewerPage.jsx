@@ -65,14 +65,15 @@ export function buildReportFilename(reportId, format, suffix = '') {
 // backend as `windowAccess[<feature id>]`. A category not listed here (e.g. "purchases") is
 // intentionally NOT gated by feature access — it's kept menu-hidden only, a deliberate decision made
 // earlier in ETP-5116.
+const FINANCIAL_REPORTS_FEATURE_ID = 'financial-reports';
 const REPORT_CATEGORY_ACCESS_KEYS = {
-  finance: 'financial-reports',
+  finance: FINANCIAL_REPORTS_FEATURE_ID,
   // ETP-6389 — Tesorería › Informes shares the Financial Reports anchor window: the aging reports
   // moved out of the finance category, not out of that permission.
-  treasury: 'financial-reports',
+  treasury: FINANCIAL_REPORTS_FEATURE_ID,
   // ETP-6380 — Impuestos › Informes shares it too: the Tax Report moved out of the finance
   // category, not out of that permission.
-  taxes: 'financial-reports',
+  taxes: FINANCIAL_REPORTS_FEATURE_ID,
   inventory: 'inventory-stock-report',
 };
 

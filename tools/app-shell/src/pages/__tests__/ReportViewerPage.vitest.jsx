@@ -577,7 +577,7 @@ describe('ReportViewerPage — finance window access gate (ETP-5116)', () => {
 
   // Review follow-up (ETP-5116): the gate generalizes to every category with a
   // real permission-anchor window, not just finance — "Informes de inventario"
-  // now has a windowId in menu.json (inventory-stock-report) too, and
+  // now has an accessFeature in menu.json (inventory-stock-report) too, and
   // the frontend gate must cover it the same way, or the page stays reachable
   // by URL despite the backend enforcing it.
   it('renders the WindowAccessGuard (windowId inventory-stock-report) instead of the report list when category=inventory and the access tier is none', async () => {
