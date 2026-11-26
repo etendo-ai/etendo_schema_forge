@@ -567,20 +567,20 @@ describe('registry', () => {
   // not enough on its own: that would open an empty catalog. Uses the real Treasury group because
   // REPORT_IDS_BY_GROUP is keyed off menu.json's group names.
   describe('filterMenuGroupsByAccess — requiresGroupReport axis', () => {
-    const FINANCIAL_REPORTS_WINDOW = 'financial-reports';
+    const FINANCIAL_REPORTS_FEATURE = 'financial-reports';
     const treasuryNames = result => result.find(g => g.group === 'Treasury')?.items.map(i => i.name) ?? [];
     const run = ({ capabilities = { isAdminOrClientAdmin: false }, windowAccess = {}, reportAccess, allowedIds = new Set() }) =>
       filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, undefined, reportAccess);
 
     it('hides the Treasury Reports link for a role with the anchor window but no grant on any Treasury report', () => {
-      const result = run({ windowAccess: { [FINANCIAL_REPORTS_WINDOW]: 'full' }, reportAccess: { 'tax-report': 'full' } });
+      const result = run({ windowAccess: { [FINANCIAL_REPORTS_FEATURE]: 'full' }, reportAccess: { 'tax-report': 'full' } });
       expect(treasuryNames(result)).not.toContain('report-viewer-treasury');
       // The same anchor still reveals the Finance link: the axis is scoped to its own item.
       expect(result.find(g => g.group === 'Finance')?.items.map(i => i.name)).toContain('report-viewer-finance');
     });
 
     it.each(['aging-receivable', 'aging-payable'])('shows the Treasury Reports link with a grant on %s', reportId => {
-      const result = run({ windowAccess: { [FINANCIAL_REPORTS_WINDOW]: 'full' }, reportAccess: { [reportId]: 'read-only' } });
+      const result = run({ windowAccess: { [FINANCIAL_REPORTS_FEATURE]: 'full' }, reportAccess: { [reportId]: 'read-only' } });
       expect(treasuryNames(result)).toContain('report-viewer-treasury');
     });
 
@@ -595,12 +595,12 @@ describe('registry', () => {
     });
 
     it('hides the Treasury Reports link when reportAccess is null (fails closed), even with the anchor window', () => {
-      const result = run({ windowAccess: { [FINANCIAL_REPORTS_WINDOW]: 'full' }, reportAccess: null });
+      const result = run({ windowAccess: { [FINANCIAL_REPORTS_FEATURE]: 'full' }, reportAccess: null });
       expect(treasuryNames(result)).not.toContain('report-viewer-treasury');
     });
 
     it('drops the Treasury group entirely when the role reaches none of its entries', () => {
-      const result = run({ windowAccess: { [FINANCIAL_REPORTS_WINDOW]: 'full' }, reportAccess: { 'tax-report': 'full' } });
+      const result = run({ windowAccess: { [FINANCIAL_REPORTS_FEATURE]: 'full' }, reportAccess: { 'tax-report': 'full' } });
       expect(result.find(g => g.group === 'Treasury')).toBeUndefined();
     });
 
@@ -627,7 +627,7 @@ describe('registry', () => {
   // ETP-6380 — Impuestos › Informes follows the Treasury rule: only a grant on the Tax Report
   // reveals it, and the Taxes group lists its entries in the agreed order.
   describe('filterMenuGroupsByAccess — Taxes group (ETP-6380)', () => {
-    const FINANCIAL_REPORTS_WINDOW = 'financial-reports';
+    const FINANCIAL_REPORTS_FEATURE = 'financial-reports';
     const taxesNames = result => result.find(g => g.group === 'Taxes')?.items.map(i => i.name) ?? [];
     const run = ({ capabilities = { isAdminOrClientAdmin: false }, windowAccess = {}, reportAccess, allowedIds = new Set() }) =>
       filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, undefined, reportAccess);
@@ -644,7 +644,7 @@ describe('registry', () => {
     });
 
     it('hides the Taxes Reports link with the anchor window but no Tax Report grant', () => {
-      const result = run({ windowAccess: { [FINANCIAL_REPORTS_WINDOW]: 'full' }, reportAccess: { 'balance-sheet': 'full' } });
+      const result = run({ windowAccess: { [FINANCIAL_REPORTS_FEATURE]: 'full' }, reportAccess: { 'balance-sheet': 'full' } });
       expect(taxesNames(result)).not.toContain('report-viewer-taxes');
     });
 

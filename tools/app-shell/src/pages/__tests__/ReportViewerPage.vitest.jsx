@@ -655,7 +655,7 @@ describe('catalogCategoryOf', () => {
 });
 
 describe('ReportViewerPage — treasury category (Tesorería › Informes)', () => {
-  const FINANCIAL_REPORTS_WINDOW = 'financial-reports';
+  const FINANCIAL_REPORTS_FEATURE = 'financial-reports';
   const agingReport = (id, en, es) => ({
     id, title: { en_US: en, es_ES: es }, type: 'listing', category: 'treasury', outputs: ['pdf'], parameters: [],
   });
@@ -702,7 +702,7 @@ describe('ReportViewerPage — treasury category (Tesorería › Informes)', () 
   it('gates the treasury catalog on the Financial Reports anchor window', () => {
     mockSearchParams = new URLSearchParams({ category: 'treasury' });
     render(<ReportViewerPage />);
-    expect(useWindowAccess).toHaveBeenCalledWith(FINANCIAL_REPORTS_WINDOW);
+    expect(useWindowAccess).toHaveBeenCalledWith(FINANCIAL_REPORTS_FEATURE);
   });
 
   it('a window-only role without an aging grant passes the gate but sees no aging report', async () => {
@@ -733,7 +733,7 @@ describe('ReportViewerPage — treasury category (Tesorería › Informes)', () 
     // Still denied once the report grants have resolved — a finance grant does not open treasury.
     await act(async () => { await Promise.resolve(); });
     expect(globalThis.fetch).not.toHaveBeenCalledWith('/api/reports');
-    expect(screen.getByTestId('window-access-guard')).toHaveAttribute('data-window-id', FINANCIAL_REPORTS_WINDOW);
+    expect(screen.getByTestId('window-access-guard')).toHaveAttribute('data-window-id', FINANCIAL_REPORTS_FEATURE);
   });
 
   it('a grant-only role (aging grant, no anchor window) passes the gate and sees that report', async () => {
@@ -823,7 +823,7 @@ describe('ReportViewerPage — treasury category (Tesorería › Informes)', () 
   it('gates the taxes catalog on the Financial Reports anchor window', () => {
     mockSearchParams = new URLSearchParams({ category: 'taxes' });
     render(<ReportViewerPage />);
-    expect(useWindowAccess).toHaveBeenCalledWith(FINANCIAL_REPORTS_WINDOW);
+    expect(useWindowAccess).toHaveBeenCalledWith(FINANCIAL_REPORTS_FEATURE);
   });
 
   it('lists only the Tax Report under taxes and publishes "Taxes / Reports"', async () => {
