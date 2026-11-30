@@ -155,5 +155,5 @@ export function resolveListingCss(config, baseCss) {
 /** No option set at all is the current document: it renders with no configuration, exactly as it prints today. */
 export function isCurrentDesign(settings) {
   return !settings || (settings.variant === 'classic' && !settings.color && !settings.font
-    && !settings.fontSize && !settings.rowStripes && settings.showLogo !== 'on' && !settings.logo && !settings.footerText);
+    && !settings.fontSize && !settings.rowStripes && settings.showLogo !== 'on' && !settings.footerText);
 }
