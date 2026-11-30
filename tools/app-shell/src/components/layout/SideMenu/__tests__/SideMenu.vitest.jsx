@@ -1063,3 +1063,46 @@ describe('SideMenu in a support session', () => {
     expect(screen.getByTestId('help-menu-open-chat')).toBeInTheDocument();
   });
 });
+
+// The api-keys entry is gated by the public-api-keys flag. The admin restriction
+// (capability isAdminOrClientAdmin) is NOT applied here: it is applied upstream by
+// filterMenuGroupsByAccess, so a menuGroups prop that reaches SideMenu is already role-filtered.
+describe('SideMenu — api-keys entry feature flag', () => {
+  const settingsGroups = () => [{
+    group: 'Settings',
+    icon: 'Gear',
+    items: [
+      { name: 'dashboard', label: 'Home' },
+      { name: 'api-keys', label: 'Public API Keys', featureFlag: 'public-api-keys' },
+    ],
+  }];
+
+  beforeEach(() => {
+    mockUseFavorites.mockReturnValue({ favorites: [] });
+    mockUseLocation.mockReturnValue({ pathname: '/api-keys', search: '' });
+  });
+
+  afterEach(() => {
+    mockUseFeatureFlag.mockReset();
+    mockUseFeatureFlag.mockReturnValue(false);
+  });
+
+  it('hides the api-keys item and keeps its siblings when the flag is off', () => {
+    mockUseFeatureFlag.mockImplementation(() => false);
+    render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
+    expect(screen.getByTestId('menu-item-dashboard')).toBeInTheDocument();
+    expect(screen.queryByTestId('menu-item-api-keys')).not.toBeInTheDocument();
+  });
+
+  it('shows the api-keys item linking to /api-keys when the flag is on', () => {
+    mockUseFeatureFlag.mockImplementation(key => key === 'public-api-keys');
+    render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
+    expect(screen.getByTestId('menu-item-api-keys')).toHaveAttribute('href', '/api-keys');
+  });
+
+  it('turning on another flag does not reveal the api-keys item', () => {
+    mockUseFeatureFlag.mockImplementation(key => key === 'doc-template-selection');
+    render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
+    expect(screen.queryByTestId('menu-item-api-keys')).not.toBeInTheDocument();
+  });
+});
