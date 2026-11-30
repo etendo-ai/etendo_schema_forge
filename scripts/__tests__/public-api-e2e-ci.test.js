@@ -1,4 +1,5 @@
 // @covers scripts/public-api-e2e-ci.mjs
+// @covers scripts/lib/e2e-results-reporter.mjs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
