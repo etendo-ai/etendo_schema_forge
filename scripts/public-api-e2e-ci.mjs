@@ -16,12 +16,15 @@
 //     3. starts the built gateway against that NEO on a free localhost port with a high rate
 //        limit and waits for /healthz;
 //     4. runs `npm run test:e2e` with PUBLIC_API_BASE_URL / PUBLIC_API_KEY / PUBLIC_API_KEY_READONLY;
+//        when it fails, runs each FILE with a failing test once more (PUBLIC_API_E2E_RETRIES=0
+//        disables it). A test that failed and then passed is FLAKY: junit.xml marks it with
+//        <flakyFailure> and results.json lists it, so it never reads as a clean pass;
 //     5. always stops the suite and the gateway, deletes both keys and closes the session;
-//     6. exits with the suite's status (1 when the setup itself failed).
+//     6. exits with the suite's status after the retry (1 when the setup itself failed).
 //
 // Never prints a password, a session cookie, a CSRF token or a client secret.
 import { execFileSync, spawn } from 'node:child_process';
-import { createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -31,6 +34,8 @@ const REPO_DIR = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const GATEWAY_DIR = join(REPO_DIR, 'gateway');
 const CORE_PACKAGE = '@etendo-ai/api-gateway-core';
 const INSTALL_STAMP = join(GATEWAY_DIR, 'node_modules', '.public-api-e2e-ci-core');
+const RESULTS_REPORTER = join(REPO_DIR, 'scripts', 'lib', 'e2e-results-reporter.mjs');
+const TSX_BIN = join(GATEWAY_DIR, 'node_modules', '.bin', 'tsx');
 const LOCAL_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
 /** Capabilities of the two keys the run creates: `process` lets the suite run business actions. */
 export const FULL_CAPABILITIES = ['public-api:read', 'public-api:write', 'public-api:process'];
@@ -185,15 +190,152 @@ export function runTimeoutMinutes(env) {
   return minutes;
 }
 
-/** NODE_OPTIONS for the suite: spec to stdout, plus JUnit XML when a destination is given. */
-export function reporterNodeOptions(existing, junitFile) {
-  const flags = junitFile
-    ? ['--test-reporter=spec', '--test-reporter-destination=stdout', '--test-reporter=junit', `--test-reporter-destination=${junitFile}`]
-    : [];
+/**
+ * NODE_OPTIONS for the suite: spec to stdout, plus JUnit XML and/or the per-test JSON lines of
+ * scripts/lib/e2e-results-reporter.mjs when a destination is given for them.
+ */
+export function reporterNodeOptions(existing, junitFile, resultsFile) {
+  const extra = [];
+  if (junitFile) extra.push('--test-reporter=junit', `--test-reporter-destination=${junitFile}`);
+  if (resultsFile) extra.push(`--test-reporter=${RESULTS_REPORTER}`, `--test-reporter-destination=${resultsFile}`);
+  const flags = extra.length ? ['--test-reporter=spec', '--test-reporter-destination=stdout', ...extra] : [];
   return [existing?.trim(), ...flags].filter(Boolean).join(' ');
 }
 
+/** How many times a failing file is run again: PUBLIC_API_E2E_RETRIES, 0 or 1 (default 1). */
+export function retryCount(env) {
+  const raw = env.PUBLIC_API_E2E_RETRIES?.trim();
+  if (!raw) return 1;
+  if (raw !== '0' && raw !== '1') throw new Error(`PUBLIC_API_E2E_RETRIES must be 0 or 1, got '${raw}'`);
+  return Number(raw);
+}
+
+/** The JSON lines e2e-results-reporter.mjs wrote; a line that does not parse is skipped. */
+export function parseResultLines(text) {
+  const records = [];
+  for (const line of (text ?? '').split('\n')) {
+    if (!line.trim()) continue;
+    try {
+      const record = JSON.parse(line);
+      if (record && typeof record.file === 'string' && typeof record.name === 'string') records.push(record);
+    } catch { /* a truncated last line when the suite was killed */ }
+  }
+  return records;
+}
+
+/** Identity of a test across attempts: its file, its describe() chain and its name. */
+export function testKey(record) {
+  return [record.file, ...(record.path ?? []), record.name].join(' › ');
+}
+
+/** The files with at least one failing test, sorted: what the retry runs again. */
+export function failingFiles(records) {
+  return [...new Set(records.filter((r) => r.status === 'fail').map((r) => r.file))].sort();
+}
+
+/**
+ * Final verdict of every test. A file that failed is run again as a whole (its tests depend on
+ * each other: create, then read, then patch); its result is the retry's. A test that failed the
+ * first time and passed on the retry is `flaky` (it keeps the first failure's message), never a
+ * plain pass. A first-time failure the retry does not report again stays `fail`: it was not
+ * proven to pass.
+ */
+export function mergeAttempts(first, retry, retriedFiles) {
+  const retried = new Set(retriedFiles);
+  const firstFailures = new Map(first.filter((r) => r.status === 'fail').map((r) => [testKey(r), r]));
+  const final = first.filter((r) => !retried.has(r.file)).map((r) => ({ ...r, attempts: 1 }));
+  const seen = new Set();
+  for (const record of retry.filter((r) => retried.has(r.file))) {
+    const key = testKey(record);
+    seen.add(key);
+    const earlier = firstFailures.get(key);
+    if (earlier && record.status === 'pass') {
+      final.push({ ...record, status: 'flaky', attempts: 2, message: earlier.message, details: earlier.details });
+    } else {
+      final.push({ ...record, attempts: 2 });
+    }
+  }
+  for (const [key, earlier] of firstFailures) {
+    if (retried.has(earlier.file) && !seen.has(key)) final.push({ ...earlier, attempts: 1 });
+  }
+  return final;
+}
+
+/** Totals and the failing and flaky tests of a final verdict, for results.json and the summary. */
+export function summarize(final, relativeTo) {
+  const counts = { tests: final.length, passed: 0, failed: 0, flaky: 0, skipped: 0 };
+  const label = (r) => [relativeFile(r.file, relativeTo), ...(r.path ?? []), testName(r, relativeTo)].join(' › ');
+  for (const r of final) {
+    if (r.status === 'pass') counts.passed += 1;
+    else if (r.status === 'fail') counts.failed += 1;
+    else if (r.status === 'flaky') counts.flaky += 1;
+    else counts.skipped += 1;
+  }
+  return {
+    ...counts,
+    failures: final.filter((r) => r.status === 'fail').map((r) => ({ test: label(r), message: r.message ?? '' })),
+    flakyTests: final.filter((r) => r.status === 'flaky').map((r) => ({ test: label(r), firstFailure: r.message ?? '' })),
+  };
+}
+
+function relativeFile(file, base) {
+  return base && file.startsWith(`${base}/`) ? file.slice(base.length + 1) : file;
+}
+
+/** A failing top-level hook is reported as a test named after the absolute file path. */
+function testName(record, base) {
+  return record.name === record.file ? relativeFile(record.name, base) : record.name;
+}
+
+/** Whether XML 1.0 allows a code point at all (escaping cannot save the others). */
+function xmlAllowed(codePoint) {
+  return codePoint === 0x9 || codePoint === 0xA || codePoint === 0xD
+    || (codePoint >= 0x20 && codePoint <= 0xD7FF) || (codePoint >= 0xE000 && codePoint <= 0xFFFD) || codePoint >= 0x10000;
+}
+
+function xml(value) {
+  return Array.from(String(value ?? '')).filter((ch) => xmlAllowed(ch.codePointAt(0))).join('')
+    .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+}
+
+/**
+ * JUnit XML of a final verdict: a <testsuite> per file. A flaky test passes and carries a
+ * <flakyFailure> with the first attempt's failure, the convention of Maven Surefire's rerun
+ * (`rerunFailingTestsCount`) that Jenkins' JUnit plugin reads.
+ */
+export function junitXml(final, relativeTo) {
+  const byFile = new Map();
+  for (const r of final) {
+    const file = relativeFile(r.file, relativeTo);
+    if (!byFile.has(file)) byFile.set(file, []);
+    byFile.get(file).push(r);
+  }
+  const out = ['<?xml version="1.0" encoding="utf-8"?>', '<testsuites>'];
+  for (const [file, records] of [...byFile].sort(([a], [b]) => a.localeCompare(b))) {
+    const failures = records.filter((r) => r.status === 'fail').length;
+    const skipped = records.filter((r) => r.status === 'skip' || r.status === 'todo').length;
+    const time = records.reduce((sum, r) => sum + (r.durationMs ?? 0), 0) / 1000;
+    out.push(`  <testsuite name="${xml(file)}" tests="${records.length}" failures="${failures}" errors="0" skipped="${skipped}" time="${time}">`);
+    for (const r of records) {
+      const open = `    <testcase classname="${xml([file, ...(r.path ?? [])].join(' › '))}" name="${xml(testName(r, relativeTo))}" time="${(r.durationMs ?? 0) / 1000}"`;
+      if (r.status === 'pass') out.push(`${open}/>`);
+      else if (r.status === 'skip' || r.status === 'todo') out.push(`${open}><skipped message="${r.status}"/></testcase>`);
+      else {
+        const tag = r.status === 'flaky' ? 'flakyFailure' : 'failure';
+        out.push(`${open}><${tag} message="${xml(r.message)}" type="testCodeFailure">${xml(r.details ?? r.message)}</${tag}></testcase>`);
+      }
+    }
+    out.push('  </testsuite>');
+  }
+  out.push('</testsuites>', '');
+  return out.join('\n');
+}
+
 // ---------------------------------------------------------------- install
+
+function readIfExists(path) {
+  return existsSync(path) ? readFileSync(path, 'utf8') : '';
+}
 
 function sh(command, args, options = {}) {
   execFileSync(command, args, { stdio: 'inherit', ...options });
@@ -287,10 +429,17 @@ async function run() {
   const origin = new URL(neo).origin; // same-origin always passes the session's Origin check
   const credentials = resolveCredentials(env);
   const resultsDir = resolve(env.PUBLIC_API_E2E_RESULTS_DIR?.trim() || join(GATEWAY_DIR, 'e2e-results'));
-  const junitFile = env.PUBLIC_API_E2E_JUNIT === '0' ? undefined : join(resultsDir, 'junit.xml');
+  const writeJunit = env.PUBLIC_API_E2E_JUNIT !== '0';
+  const junitFile = join(resultsDir, 'junit.xml');
+  const attemptFile = (attempt, ext) => join(resultsDir, `attempt-${attempt}.${ext}`);
+  const retries = retryCount(env);
   const runId = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
   const timeoutMinutes = runTimeoutMinutes(env);
   mkdirSync(resultsDir, { recursive: true });
+  // A reused results dir must not lend this run a previous run's verdict.
+  for (const name of ['junit.xml', 'results.json', ...[1, 2].flatMap((n) => [`attempt-${n}.junit.xml`, `attempt-${n}.jsonl`])]) {
+    rmSync(join(resultsDir, name), { force: true });
+  }
   if (!existsSync(join(GATEWAY_DIR, 'dist', 'main.js'))) {
     throw new Error('gateway/dist/main.js not found: run `make public-api-e2e-ci-install` first');
   }
@@ -404,21 +553,48 @@ async function run() {
     await waitForHealth(gatewayUrl, gateway);
 
     const [full, readonly] = keys;
-    log('running the end-to-end suite');
-    // Own process group (detached) so cleanup can stop npm, tsx and every test process at once.
-    suite = spawn('npm', ['run', 'test:e2e'], {
-      cwd: GATEWAY_DIR,
-      stdio: 'inherit',
-      detached: true,
-      env: childEnv(env, {
-        NODE_OPTIONS: reporterNodeOptions(env.NODE_OPTIONS, junitFile),
-        PUBLIC_API_BASE_URL: gatewayUrl,
-        PUBLIC_API_KEY: `${full.clientId}:${full.secret}`,
-        PUBLIC_API_KEY_READONLY: `${readonly.clientId}:${readonly.secret}`,
-      }),
+    const suiteEnv = (attempt) => childEnv(env, {
+      NODE_OPTIONS: reporterNodeOptions(env.NODE_OPTIONS, writeJunit ? attemptFile(attempt, 'junit.xml') : undefined, attemptFile(attempt, 'jsonl')),
+      PUBLIC_API_BASE_URL: gatewayUrl,
+      PUBLIC_API_KEY: `${full.clientId}:${full.secret}`,
+      PUBLIC_API_KEY_READONLY: `${readonly.clientId}:${readonly.secret}`,
     });
-    const status = await new Promise((done) => suite.once('exit', (code, signal) => done(code ?? (signal ? 1 : 0))));
-    log(status === 0 ? 'suite passed' : `suite failed (exit ${status})${junitFile ? ` — JUnit: ${junitFile}` : ''}`);
+    // Own process group (detached) so cleanup can stop npm, tsx and every test process at once.
+    const runSuite = (attempt, files) => new Promise((done) => {
+      const [command, args] = files ? [TSX_BIN, ['--test', ...files]] : ['npm', ['run', 'test:e2e']];
+      suite = spawn(command, args, { cwd: GATEWAY_DIR, stdio: 'inherit', detached: true, env: suiteEnv(attempt) });
+      suite.once('error', (error) => { console.error(`[public-api-e2e-ci] could not start the suite: ${error.message}`); done(1); });
+      suite.once('exit', (code, signal) => done(code ?? (signal ? 1 : 0)));
+    });
+
+    log('running the end-to-end suite');
+    let status = await runSuite(1);
+    const first = parseResultLines(readIfExists(attemptFile(1, 'jsonl')));
+    let final = first.map((record) => ({ ...record, attempts: 1 }));
+    let retried = [];
+    if (status !== 0 && retries > 0) {
+      retried = failingFiles(first);
+      if (retried.length) {
+        // Not keyed on a status code (a 412 is a contract answer): any failure, once, the whole file.
+        log(`suite failed (exit ${status}): running the ${retried.length} failing file(s) once more: `
+          + retried.map((file) => relativeFile(file, GATEWAY_DIR)).join(', '));
+        const retryStatus = await runSuite(2, retried);
+        final = mergeAttempts(first, parseResultLines(readIfExists(attemptFile(2, 'jsonl'))), retried);
+        status = retryStatus !== 0 || final.some((record) => record.status === 'fail') ? 1 : 0;
+      } else {
+        log('the suite failed without a failing test on record (a crash or a kill): nothing to retry');
+      }
+    }
+
+    const summary = summarize(final, GATEWAY_DIR);
+    writeFileSync(join(resultsDir, 'results.json'), `${JSON.stringify({
+      status, retries, retriedFiles: retried.map((file) => relativeFile(file, GATEWAY_DIR)), ...summary,
+    }, null, 2)}\n`);
+    if (writeJunit && final.length) writeFileSync(junitFile, junitXml(final, GATEWAY_DIR));
+    else if (writeJunit && existsSync(attemptFile(1, 'junit.xml'))) copyFileSync(attemptFile(1, 'junit.xml'), junitFile);
+    for (const flaky of summary.flakyTests) log(`FLAKY (failed, then passed on the retry): ${flaky.test} — first failure: ${flaky.firstFailure}`);
+    log(`${summary.tests} tests: ${summary.passed} passed, ${summary.failed} failed, ${summary.flaky} flaky, ${summary.skipped} skipped`);
+    log(status === 0 ? 'suite passed' : `suite failed (exit ${status})${writeJunit ? ` — JUnit: ${junitFile}` : ''}`);
     return status;
   } finally {
     clearTimeout(killTimer);

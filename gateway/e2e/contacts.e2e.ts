@@ -3,6 +3,7 @@ import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { api, createRecord, expectErrorDocument, expectStatus, resource } from './support/client.ts';
 import { cleanupCreated, scoped } from './support/cleanup.ts';
+import { STRUCTURED_ADDRESS } from './support/env.ts';
 import { CONTACT_HINT, createAddress, createContact, createContactCategory, createContactPerson, personAttributes } from './support/fixtures.ts';
 import {
   expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
@@ -56,6 +57,17 @@ describe('contacts and their location address', () => {
   it('address: a stale ETag is 412 and a missing If-Match is 428', async () => {
     await expectStaleEtagRefused(address);
     await expectMissingIfMatchRefused(address);
+  });
+
+  it('address: street_name matches the structured-address-for-sepa state the run declares', {
+    skip: STRUCTURED_ADDRESS ? false : 'PUBLIC_API_E2E_STRUCTURED_ADDRESS is not set',
+  }, async () => {
+    const { attributes } = (await readWithEtag(`${address.collection}/${address.id}`)).res.json.data;
+    if (STRUCTURED_ADDRESS === 'on') {
+      assert.ok(attributes.street_name, 'flag on: a read returns the street_name the create sent');
+    } else {
+      assert.equal(attributes.street_name ?? null, null, 'flag off: a read carries no street_name');
+    }
   });
 
   it('PATCHes the contact with the ETag from its read', async () => {

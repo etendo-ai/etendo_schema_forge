@@ -31,7 +31,9 @@ name: Full Pipeline
 #   playwright-report-integration  the integration suite's Playwright report, with the retries' traces
 #   local-env-logs                 the environment build and Tomcat logs, and the runner load
 #   pw-cell-results-*              the raw results cell-report reads
-#   public-api-e2e                 the public API suite's JUnit, the gateway log and the env logs
+#   public-api-e2e                 the public API suite's JUnit (a test that passed only on the
+#                                  script's retry carries <flakyFailure>), results.json, the gateway
+#                                  log and the env logs
 #
 # Secrets: SONAR_TOKEN/SONAR_HOST_URL publish the analysis and SONAR_READ_TOKEN reads the coverage and
 # the quality gate; ETENDOBOT_TOKEN reads etendo_core, com.etendoerp.go, etendo-localenv, the GitHub modules,
@@ -555,7 +557,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"; echo "Not a PR: the suite runs."; exit 0
           fi
           files="$(git diff --name-only "origin/$BASE_REF...HEAD")" || { echo "run=true" >> "$GITHUB_OUTPUT"; echo "::warning::Could not diff against origin/$BASE_REF: the suite runs."; exit 0; }
-          hits="$(printf '%s\n' "$files" | grep -E '^(gateway/.*|public-api/.*|scripts/public-api-e2e-ci\.mjs|scripts/lib/pack-gateway-core\.mjs|package(-lock)?\.json|Makefile)$' || true)"
+          hits="$(printf '%s\n' "$files" | grep -E '^(gateway/.*|public-api/.*|scripts/public-api-e2e-ci\.mjs|scripts/lib/pack-gateway-core\.mjs|scripts/lib/e2e-results-reporter\.mjs|package(-lock)?\.json|Makefile)$' || true)"
           if [ -n "$hits" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
             echo "Public API files changed:"; printf '%s\n' "$hits" | head -20
@@ -709,27 +711,40 @@ jobs:
           PUBLIC_API_E2E_TIMEOUT_MINUTES: '30'
         run: make public-api-e2e-ci
 
+      # junit.xml is the verdict after the script's one retry of a failing file: a test that failed
+      # and then passed carries a <flakyFailure>, listed here and annotated, never counted as clean.
       - name: Summary
         if: always() && steps.changes.outputs.run == 'true'
         env:
           JUNIT: ${{ runner.temp }}/public-api-e2e/junit.xml
         run: |
-          python3 - <<'PY' | tee -a "$GITHUB_STEP_SUMMARY"
-          import os, xml.etree.ElementTree as ET
-          path = os.environ['JUNIT']
+          python3 - <<'PY'
+          import html, os, xml.etree.ElementTree as ET
+          def line(text):
+              return ' '.join((text or '').split())[:300]
+          out = ['## Public API E2E', '']
           try:
-              root = ET.parse(path).getroot()
+              root = ET.parse(os.environ['JUNIT']).getroot()
           except (OSError, ET.ParseError):
-              print('## Public API E2E\n\nNo junit.xml: the suite did not start (see the step log).')
-              raise SystemExit
-          suites = [root] if root.tag == 'testsuite' else list(root.iter('testsuite'))
-          n = sum(int(s.get('tests', 0)) for s in suites)
-          f = sum(int(s.get('failures', 0)) + int(s.get('errors', 0)) for s in suites)
-          sk = sum(int(s.get('skipped', 0)) for s in suites)
-          print(f'## Public API E2E\n\n{n} tests, {f} failed, {sk} skipped')
-          for case in root.iter('testcase'):
-              if case.find('failure') is not None or case.find('error') is not None:
-                  print(f"- {case.get('classname', '')} › {case.get('name', '')}")
+              out.append('No junit.xml: the suite did not start (see the step log).')
+          else:
+              cases = list(root.iter('testcase'))
+              failed = [c for c in cases if c.find('failure') is not None or c.find('error') is not None]
+              flaky = [c for c in cases if c.find('flakyFailure') is not None]
+              skipped = [c for c in cases if c.find('skipped') is not None]
+              out.append(f'{len(cases)} tests, {len(failed)} failed, {len(flaky)} flaky, {len(skipped)} skipped')
+              for c in failed:
+                  f = c.find('failure') if c.find('failure') is not None else c.find('error')
+                  out.append(html.escape(f"- FAILED {c.get('classname', '')} › {c.get('name', '')}: {line(f.get('message'))}", quote=False))
+              for c in flaky:
+                  msg = line(c.find('flakyFailure').get('message'))
+                  out.append(html.escape(f"- FLAKY (passed on the retry) {c.get('classname', '')} › {c.get('name', '')}: first failure {msg}", quote=False))
+                  note = f"{c.get('classname', '')} › {c.get('name', '')} failed, then passed on the retry: {msg}"
+                  print('::warning title=Flaky public API test::' + note.replace('%', '%25'))
+          text = '\n'.join(out) + '\n'
+          print(text)
+          with open(os.environ['GITHUB_STEP_SUMMARY'], 'a') as summary:
+              summary.write(text)
           PY
 
       - name: Upload the results
