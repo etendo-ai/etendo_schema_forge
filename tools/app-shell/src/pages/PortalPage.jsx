@@ -125,6 +125,66 @@ function PortalNotice({ testId, icon, title, description, children }) {
   );
 }
 
+/** The renewed / recently-sent screen; `partialRenewal` picks the "registered addresses" copy. */
+function renewedScreen(ui, recently, partialRenewal) {
+  const [titleKey, descriptionKey] = RENEWED_COPY[recently ? 'recentlySent' : 'renewed'][
+    partialRenewal ? 'partial' : 'full'];
+  return (
+    <PortalFrame data-testid="PortalFrame__3db5f6">
+      <PortalNotice
+        testId={recently ? 'portal-recently-sent' : 'portal-renewed'}
+        icon={(
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <EnvelopeSimpleOpenIcon className="h-6 w-6" data-testid="MailCheck__3db5f6" />
+          </span>
+        )}
+        title={ui(titleKey)}
+        description={ui(descriptionKey)}
+        data-testid="PortalNotice__3db5f6" />
+    </PortalFrame>
+  );
+}
+
+/** The "no access" screen for blocked, inactive and plan-expired alike. */
+function unavailableScreen(ui, tenantName) {
+  return (
+    <PortalFrame data-testid="PortalFrame__3db5f6">
+      <PortalNotice
+        testId="portal-unavailable"
+        icon={(
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <ProhibitIcon className="h-6 w-6" data-testid="Ban__3db5f6" />
+          </span>
+        )}
+        title={ui('portalUnavailableTitle')}
+        description={tenantName
+          ? ui('portalUnavailableDescription', { tenantName })
+          : ui('portalUnavailableDescriptionGeneric')}
+        data-testid="PortalNotice__3db5f6" />
+    </PortalFrame>
+  );
+}
+
+/** The expired link that is never renewed: ask the issuing company to resend the document. */
+function notRenewableScreen(ui, tenantName) {
+  return (
+    <PortalFrame data-testid="PortalFrame__3db5f6">
+      <PortalNotice
+        testId="portal-not-renewable"
+        icon={(
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <ClockIcon className="h-6 w-6" data-testid="Clock__3db5f6" />
+          </span>
+        )}
+        title={ui('portalNotRenewableTitle')}
+        description={tenantName
+          ? ui('portalNotRenewableDescription', { tenantName })
+          : ui('portalNotRenewableDescriptionGeneric')}
+        data-testid="PortalNotice__3db5f6" />
+    </PortalFrame>
+  );
+}
+
 /**
  * The full-page screen of every state but "ready" (loading, dead link, renewal, unavailable,
  * failures), or {@code null} when the portal itself is shown. `partialRenewal` switches the
@@ -180,65 +240,19 @@ function portalStatusScreen(view, ui, tenantName, onRetry, partialRenewal = fals
   }
 
   if (view === VIEW.renewed || view === VIEW.recentlySent) {
-    const recently = view === VIEW.recentlySent;
-    const [titleKey, descriptionKey] = RENEWED_COPY[recently ? 'recentlySent' : 'renewed'][
-      partialRenewal ? 'partial' : 'full'];
-    return (
-      <PortalFrame data-testid="PortalFrame__3db5f6">
-        <PortalNotice
-          testId={recently ? 'portal-recently-sent' : 'portal-renewed'}
-          icon={(
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <EnvelopeSimpleOpenIcon className="h-6 w-6" data-testid="MailCheck__3db5f6" />
-            </span>
-          )}
-          title={ui(titleKey)}
-          description={ui(descriptionKey)}
-          data-testid="PortalNotice__3db5f6" />
-      </PortalFrame>
-    );
+    return renewedScreen(ui, view === VIEW.recentlySent, partialRenewal);
   }
 
   // One message for blocked, inactive and plan-expired alike: the reason is the company's
   // business, not the customer's.
   if (view === VIEW.unavailable) {
-    return (
-      <PortalFrame data-testid="PortalFrame__3db5f6">
-        <PortalNotice
-          testId="portal-unavailable"
-          icon={(
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <ProhibitIcon className="h-6 w-6" data-testid="Ban__3db5f6" />
-            </span>
-          )}
-          title={ui('portalUnavailableTitle')}
-          description={tenantName
-            ? ui('portalUnavailableDescription', { tenantName })
-            : ui('portalUnavailableDescriptionGeneric')}
-          data-testid="PortalNotice__3db5f6" />
-      </PortalFrame>
-    );
+    return unavailableScreen(ui, tenantName);
   }
 
   // The link went only to addresses the customer never registered: it is not renewed, so the
   // reader has to ask the issuing company to send the document again.
   if (view === VIEW.notRenewable) {
-    return (
-      <PortalFrame data-testid="PortalFrame__3db5f6">
-        <PortalNotice
-          testId="portal-not-renewable"
-          icon={(
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <ClockIcon className="h-6 w-6" data-testid="Clock__3db5f6" />
-            </span>
-          )}
-          title={ui('portalNotRenewableTitle')}
-          description={tenantName
-            ? ui('portalNotRenewableDescription', { tenantName })
-            : ui('portalNotRenewableDescriptionGeneric')}
-          data-testid="PortalNotice__3db5f6" />
-      </PortalFrame>
-    );
+    return notRenewableScreen(ui, tenantName);
   }
 
   if (view === VIEW.renewFailed) {
