@@ -3,6 +3,7 @@ import { useUI } from '@/i18n';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog.jsx';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { translateBackendErrorBody } from '@/lib/backendErrors.js';
 const CLOSED_STATUSES = new Set(['C', 'P']);
 const ACTION_BY_DIRECTION = { close: 'closeYear', undo: 'undoCloseYear' };
 
@@ -28,14 +29,13 @@ function yearCriteria(yearId) {
 export default function CloseYearConfirmModal({ direction, isOpen, currentRecord, token, apiBaseUrl, onClose, onSaved }) {
   const ui = useUI();
   const apiFetch = useApiFetch(apiBaseUrl);
-  const [allClosed, setAllClosed] = useState(false);
-  const [precheckError, setPrecheckError] = useState(false);
+  const [openCount, setOpenCount] = useState(0);
   const [submitting, setSubmitting] = useState(false);
-  const [submitError, setSubmitError] = useState(false);
+  const [submitError, setSubmitError] = useState('');
 
   useEffect(() => {
-    if (!isOpen || !currentRecord?.id) return;
-    setPrecheckError(false);
+    // Only the close direction warns: the backend closes the year's open periods itself.
+    if (!isOpen || !currentRecord?.id || direction !== 'close') return;
     apiFetch(`${periodControlApiBase(apiBaseUrl)}/periodControl?${yearCriteria(currentRecord.id)}`, {
       baseUrl: '',
     })
@@ -48,19 +48,15 @@ export default function CloseYearConfirmModal({ direction, isOpen, currentRecord
         // DefaultJsonDataService envelope), not a flat { data: [...] } — matches
         // useEntity.js's exact fallback pattern.
         const periods = body?.response?.data ?? (Array.isArray(body) ? body : []);
-        setAllClosed(periods.length > 0 && periods.every((p) => CLOSED_STATUSES.has(p.status)));
+        setOpenCount(periods.filter((p) => !CLOSED_STATUSES.has(p.status)).length);
       })
-      .catch(() => {
-        // Fail safe: an unreachable status check must never leave the confirm button
-        // looking enabled — keep it disabled and surface the error instead.
-        setAllClosed(false);
-        setPrecheckError(true);
-      });
-  }, [isOpen, currentRecord?.id, apiBaseUrl, apiFetch]);
+      // The count is informational only (the backend decides), so a failed lookup just hides the warning.
+      .catch(() => setOpenCount(0));
+  }, [isOpen, currentRecord?.id, direction, apiBaseUrl, apiFetch]);
 
   const handleConfirm = async () => {
     setSubmitting(true);
-    setSubmitError(false);
+    setSubmitError('');
     try {
       const action = ACTION_BY_DIRECTION[direction];
       // ETP-5424 — closing a year posts the regularization entries synchronously and can
@@ -70,13 +66,17 @@ export default function CloseYearConfirmModal({ direction, isOpen, currentRecord
         body: JSON.stringify({}),
         timeout: 0,
       });
-      if (!res.ok) throw new Error(`Request failed: ${res.status}`);
+      if (!res.ok) {
+        // Classic's refusals (not balanced, already regularized, next period missing) are the useful part.
+        const body = await res.json().catch(() => null);
+        throw new Error(translateBackendErrorBody(body, ui, ui('genericError')));
+      }
       onSaved?.();
       onClose?.();
-    } catch {
+    } catch (err) {
       // A failed close/undo-close must never look like a success — keep the modal
       // open and show an error instead of calling onSaved/onClose.
-      setSubmitError(true);
+      setSubmitError(err?.message || ui('genericError'));
     } finally {
       setSubmitting(false);
     }
@@ -92,18 +92,18 @@ export default function CloseYearConfirmModal({ direction, isOpen, currentRecord
           <DialogTitle data-testid="DialogTitle__closeyear">{ui(titleKey)}</DialogTitle>
         </DialogHeader>
         <p className="text-sm" data-testid="close-year-body">{ui(bodyKey)}</p>
-        {precheckError && (
-          <p className="text-sm text-destructive" data-testid="close-year-precheck-error">{ui('genericError')}</p>
+        {direction === 'close' && openCount > 0 && (
+          <p className="text-sm" data-testid="close-year-open-periods-warning">{ui('closeYearOpenPeriodsWarning', { count: openCount })}</p>
         )}
         {submitError && (
-          <p className="text-sm text-destructive" data-testid="close-year-submit-error">{ui('genericError')}</p>
+          <p className="text-sm text-destructive" data-testid="close-year-submit-error">{submitError}</p>
         )}
         <DialogFooter className="gap-2 pt-2" data-testid="DialogFooter__closeyear">
           <button type="button" data-testid="close-year-cancel" onClick={onClose}>{ui('cancel')}</button>
           <button
             type="button"
             data-testid="close-year-confirm"
-            disabled={!allClosed || submitting}
+            disabled={submitting}
             onClick={handleConfirm}
           >
             {ui(titleKey)}

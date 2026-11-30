@@ -2,6 +2,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import CloseYearConfirmModal from '../CloseYearConfirmModal.jsx';
 
+// No dictionary in unit tests: echo the key plus its interpolated count so the warning is assertable.
+vi.mock('@/i18n', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useUI: () => (key, params) => (params?.count != null ? `${key}:${params.count}` : key),
+}));
+
 // periodControl's LIST wraps rows as { response: { data: [...] } } — the classic NEO
 // DefaultJsonDataService envelope, not a flat { data: [...] } (confirmed live).
 const expectedYearCriteria = encodeURIComponent(JSON.stringify([{ fieldName: 'year', operator: 'equals', value: 'year1' }]));
@@ -47,41 +53,35 @@ describe('CloseYearConfirmModal', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
   });
 
-  it('keeps confirm disabled when a period is still open', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [{ id: 'p1', status: 'O' }] } }) }));
+  it('warns how many periods will be closed and keeps confirm enabled when periods are open', async () => {
+    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [
+      { id: 'p1', status: 'O' }, { id: 'p2', status: 'N' }, { id: 'p3', status: 'C' }, { id: 'p4', status: 'P' },
+    ] } }) }));
     render(
       <CloseYearConfirmModal direction="close" isOpen currentRecord={{ id: 'year1' }} token="tok" apiBaseUrl="https://api.test/fiscal-calendar"
         onClose={() => {}} onSaved={() => {}} data-testid="modal2" />
     );
-    await waitFor(() => screen.getByTestId('close-year-confirm'));
-    expect(screen.getByTestId('close-year-confirm')).toBeDisabled();
+    const warning = await screen.findByTestId('close-year-open-periods-warning');
+    expect(warning.textContent).toBe('closeYearOpenPeriodsWarning:2');
+    expect(screen.getByTestId('close-year-confirm')).not.toBeDisabled();
   });
 
-  it('keeps confirm disabled when one period out of a mix is still Never Opened (N)', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({
-      ok: true,
-      json: () => Promise.resolve({ response: { data: [
-        { id: 'p1', status: 'C' },
-        { id: 'p2', status: 'P' },
-        { id: 'p3', status: 'N' },
-      ] } }),
-    }));
+  it('shows no warning when every period is already closed', async () => {
     render(
       <CloseYearConfirmModal direction="close" isOpen currentRecord={{ id: 'year1' }} token="tok" apiBaseUrl="https://api.test/fiscal-calendar"
         onClose={() => {}} onSaved={() => {}} data-testid="modal3" />
     );
-    await waitFor(() => screen.getByTestId('close-year-confirm'));
-    expect(screen.getByTestId('close-year-confirm')).toBeDisabled();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    expect(screen.queryByTestId('close-year-open-periods-warning')).toBeNull();
   });
 
-  it('keeps confirm disabled when the year has zero periods', async () => {
-    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [] } }) }));
+  it('does not query the periods for the undo direction', async () => {
     render(
-      <CloseYearConfirmModal direction="close" isOpen currentRecord={{ id: 'year1' }} token="tok" apiBaseUrl="https://api.test/fiscal-calendar"
+      <CloseYearConfirmModal direction="undo" isOpen currentRecord={{ id: 'year1' }} token="tok" apiBaseUrl="https://api.test/fiscal-calendar"
         onClose={() => {}} onSaved={() => {}} data-testid="modal4" />
     );
-    await waitFor(() => screen.getByTestId('close-year-confirm'));
-    expect(screen.getByTestId('close-year-confirm')).toBeDisabled();
+    expect(screen.getByTestId('close-year-confirm')).not.toBeDisabled();
+    expect(global.fetch).not.toHaveBeenCalledWith(expect.stringContaining('/periodControl'), expect.anything());
   });
 
   it('enables confirm for the undo direction and POSTs undoCloseYear', async () => {
@@ -137,14 +137,31 @@ describe('CloseYearConfirmModal', () => {
     ));
   });
 
-  it('keeps confirm disabled and shows an error when the periodControl precheck fails', async () => {
+  it('keeps confirm enabled and shows no warning when the periodControl lookup fails', async () => {
     global.fetch = vi.fn(() => Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) }));
     render(
       <CloseYearConfirmModal direction="close" isOpen currentRecord={{ id: 'year1' }} token="tok" apiBaseUrl="https://api.test/fiscal-calendar"
         onClose={() => {}} onSaved={() => {}} data-testid="modal9" />
     );
-    await waitFor(() => screen.getByTestId('close-year-precheck-error'));
-    expect(screen.getByTestId('close-year-confirm')).toBeDisabled();
+    await waitFor(() => expect(global.fetch).toHaveBeenCalled());
+    expect(screen.queryByTestId('close-year-open-periods-warning')).toBeNull();
+    expect(screen.getByTestId('close-year-confirm')).not.toBeDisabled();
+  });
+
+  it('shows the backend message (not the generic error) when the close action is refused', async () => {
+    global.fetch = vi.fn((url) => {
+      if (url.includes('/periodControl')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [] } }) });
+      }
+      return Promise.resolve({ ok: false, status: 400, json: () => Promise.resolve({ error: { message: 'The year is not balanced' } }) });
+    });
+    render(
+      <CloseYearConfirmModal direction="close" isOpen currentRecord={{ id: 'year1' }} token="tok" apiBaseUrl="https://api.test/fiscal-calendar"
+        onClose={() => {}} onSaved={() => {}} data-testid="modal11" />
+    );
+    fireEvent.click(screen.getByTestId('close-year-confirm'));
+    const err = await screen.findByTestId('close-year-submit-error');
+    expect(err.textContent).toContain('The year is not balanced');
   });
 
   it('shows an error and does not call onSaved/onClose when the close action POST fails', async () => {
@@ -160,7 +177,6 @@ describe('CloseYearConfirmModal', () => {
       <CloseYearConfirmModal direction="close" isOpen currentRecord={{ id: 'year1' }} token="tok" apiBaseUrl="https://api.test/fiscal-calendar"
         onClose={onClose} onSaved={onSaved} data-testid="modal10" />
     );
-    await waitFor(() => expect(screen.getByTestId('close-year-confirm')).not.toBeDisabled());
     fireEvent.click(screen.getByTestId('close-year-confirm'));
     await waitFor(() => screen.getByTestId('close-year-submit-error'));
     expect(onSaved).not.toHaveBeenCalled();
