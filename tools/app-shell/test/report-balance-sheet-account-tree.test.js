@@ -1063,7 +1063,6 @@ const FACT_QUERIES = ['query', 'splitQuery', 'periodQuery', 'splitPeriodQuery'];
 // The predicates every ledger read shares, whatever it computes from them (E1: same as `sql.query`).
 const SHARED_PREDICATES = [
   "fa.ad_client_id IN ('__CLIENT_ID__')",
-  "fa.factaccttype NOT IN ('R', 'C')",
   "('__ORGID__' = '' OR ad_isorgincluded(fa.ad_org_id, '__ORGID__', fa.ad_client_id) <> -1)",
   "('__ACCTSCHEMAID__' = '' OR fa.c_acctschema_id = '__ACCTSCHEMAID__')",
   "('__BPARTNERID__' = '' OR fa.c_bpartner_id = '__BPARTNERID__')",
@@ -1076,6 +1075,11 @@ describe('balance-sheet SQL — predicate parity across query, splitQuery, perio
       for (const predicate of SHARED_PREDICATES) assert.ok(SQLS[key].includes(predicate), `${key} lacks: ${predicate}`);
     });
 
+    it(`${key} counts R/C only when they fall before the column end date (ETP-6065), never drops them wholesale`, () => {
+      assert.match(SQLS[key], /factaccttype (NOT )?IN \('R', 'C'\)/);
+      assert.doesNotMatch(SQLS[key], /AND fa\.factaccttype NOT IN \('R', 'C'\) AND/, 'no shared WHERE exclusion');
+    });
+
     it(`${key} never reads __DATEFROM__ — a balance is cumulative, never a range`, () => {
       assert.doesNotMatch(SQLS[key], /__DATEFROM__|__FROMREFERENCEDATE__/);
       assert.doesNotMatch(SQLS[key], /fa\.dateacct\s*>=?/, 'no lower bound on the ledger date');
@@ -1085,8 +1089,9 @@ describe('balance-sheet SQL — predicate parity across query, splitQuery, perio
   it('the two period queries take their buckets from __PERIODS__ exactly once and accumulate "<= bucket end"', () => {
     for (const key of ['periodQuery', 'splitPeriodQuery']) {
       assert.equal(SQLS[key].split('__PERIODS__').length, 2, key);
-      for (const col of ['b.t', 'b.st', 'b.pt']) assert.ok(SQLS[key].includes(`d.dateacct <= ${col}`), `${key} ${col}`);
-      assert.doesNotMatch(SQLS[key], /d\.dateacct\s*(>=|<\s)/);
+      // ETP-6065: a closing entry dated ON the bucket end is excluded, one dated before it counts.
+      for (const col of ['b.t', 'b.st', 'b.pt']) assert.ok(SQLS[key].includes(`(d.dateacct < ${col} OR (d.dateacct = ${col} AND NOT d.is_rc))`), `${key} ${col}`);
+      assert.doesNotMatch(SQLS[key], /d\.dateacct\s*(>=|<=)/);
     }
   });
 
@@ -1141,7 +1146,10 @@ describe('balance-sheet SQL — the on-the-fly result (129) is reported on the i
   it('sql.query: the on-the-fly part is the same R/E net income the old CTE summed (excluding R/C)', () => {
     const cte = SQL.slice(SQL.indexOf('net_income AS ('), SQL.indexOf('facts AS ('));
     assert.match(cte, /ev\.accounttype IN \('R', 'E'\)/);
-    assert.match(cte, /fa\.factaccttype NOT IN \('R', 'C'\)/);
+    // ETP-6065: closing-aware (one optional clause per end bound, stripped when blank), so the prior year's result is not summed on top of an opening entry.
+    assert.match(cte, /AND \('__YEARID__' = '' OR fa\.factaccttype NOT IN \('R', 'C'\) OR fa\.dateacct < /);
+    assert.match(cte, /AND \('__DATETO__' = '' OR fa\.factaccttype NOT IN \('R', 'C'\) OR fa\.dateacct < '__DATETO__'::date\)/);
+    assert.match(cte, /AND \('__TOREFERENCEDATE__' = '' OR fa\.factaccttype NOT IN \('R', 'C'\) OR fa\.dateacct < '__TOREFERENCEDATE__'::date\)/);
   });
 
   it('periodQuery: own_result* are NULL for every ordinary account and set on the income-summary row', () => {
