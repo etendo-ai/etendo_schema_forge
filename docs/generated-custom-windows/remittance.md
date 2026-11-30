@@ -163,7 +163,7 @@ sit flush on the page between the blue status banner and the Líneas tab. The ba
 
 | Key | Visibility | Notes |
 |---|---|---|
-| `financialAccount` | editable, required | first editable field (after `documentNo`). The handler's selector offers active Bank accounts with the remittance payment methods linked (Bank accounts get them when created; there is no «Admite remesas» switch). Accounts without a valid IBAN are offered too, with a «Sin IBAN» badge (`optionBadge`); their IBAN is entered in «Datos para el fichero SEPA». A header write with another account is refused with 422: `ETGO_RemittanceAccountNotBank`, `ETGO_RemittanceAccountIbanRequired` or `ETGO_RemittanceAccountNotAllowed` (no remittance methods: an account created before the feature or with the flag off; no backfill), mapped in `backendErrors.js` |
+| `financialAccount` | editable, required | first editable field (after `documentNo`). The handler's selector offers active Bank accounts **in euros** (ETP-6247: SEPA remittances are EUR only) with the remittance payment methods linked (Bank accounts in euros get them when created; there is no «Admite remesas» switch). Accounts without a valid IBAN are offered too, with a «Sin IBAN» badge (`optionBadge`); their IBAN is entered in «Datos para el fichero SEPA». A header write with another account is refused with 422: `ETGO_RemittanceAccountNotBank`, `ETGO_RemittanceAccountNotEur` (not in euros), `ETGO_RemittanceAccountIbanRequired` or `ETGO_RemittanceAccountNotAllowed` (no remittance methods: an account created before the feature or with the flag off; no backfill), mapped in `backendErrors.js` |
 | `remittanceType` | editable, required | `dependsOn: { field: "financialAccount", filterKey: "FIN_Financial_Account_ID" }`. The selector request carries the chosen account, and the handler only offers the types whose payment method is linked to it |
 | `dueDate` | editable, required | the date the bank charges or credits the remittance. `"minDate": "today"`: the picker disables past days, and a typed past date is refused with «La fecha no puede ser anterior a hoy.» (`fieldMinDateError`); the save is blocked too. Only a new value is checked, so a saved remittance with a past date still opens. The backend refuses the same with 422 `ETGO_RemittanceDueDatePast`, translated through `backendErrors.js` (`backendError.remittanceDueDatePast`) |
 | `name` | editable, required | at most 60 characters, checked by the handler. The AD field has no read-only logic, so `decisions.json` adds `readOnlyLogic: "@Processed@='Y'"`, the same lock as the other header fields; the handler already refuses the edit (422 `ETGO_RemittanceProcessedNotEditable`) |
@@ -624,8 +624,8 @@ Layout (Holded reference):
 
 | Call | Body | Answer |
 |---|---|---|
-| `POST <spec>/remittance/{id or new}/action/sepaFileData` | `{ accountId, organizationId? }` (the header's organization when set; a saved remittance's record id counts as its id) | `{ accountId, accountName, iban, ibanValid, organizationId, country, collection (true/false with a remittance, null without), remittanceCreditorId (the copy; null when none, invalid or of another account), remittanceCreditorIdValid, accountCreditorId, accountCreditorIdValid, suggestedCreditorId, creditorIdSource ('remittance'\|'account'\|'suggested'\|'missing'), creditorId (effective), creditorIdAvailable, missing: ["iban"\|"orgTaxId"\|"country"\|"creditorBusinessCode"] }`. NEO actions need a record segment, so an unsaved remittance sends `new` (never loaded). `country` is the organization's country, the one inside the creditor id. `orgTaxId` is also missing when the tax ID cannot form an identifier. Refusals: 404 (account or organization not found), 422 `ETGO_RemittanceAccountNotBank` / `…NotAllowed`, 403 `feature_disabled` |
-| `POST <spec>/remittance/{id or new}/action/saveCreditorId` | `{ accountId, creditorId, saveToAccount?, organizationId? }` | On a saved remittance it saves the copy **only on that remittance**; `saveToAccount: true` also saves the account default. On `new` (no remittance) `saveToAccount: true` is required (else 422 `ETGO_RemittanceCreditorIdNeedsAccount`). 422 refusals (`error.messageKeys[0]`): `ETGO_SepaCreditorIdRequired`, `…InvalidFormat`, `…InvalidCheckDigits` (with `error.expectedCheckDigits`), `ETGO_RemittanceAccountNotBank`, `…AccountNotAllowed`, `ETGO_RemittanceProcessedNotEditable` (frozen after processing), `ETGO_RemittanceCreditorIdNotApplicable` (payment remittance or another account); 404 not found; 403 flag off. All map to `backendError.*` keys. The account editor uses `new` and explicitly sets this option; it reads only `accountCreditorId` (never the suggestion) and saves it with its own «Guardar cambios», only when changed and not empty (see [financial-account-management.md](financial-account-management.md)). |
+| `POST <spec>/remittance/{id or new}/action/sepaFileData` | `{ accountId, organizationId? }` (the header's organization when set; a saved remittance's record id counts as its id) | `{ accountId, accountName, iban, ibanValid, organizationId, country, collection (true/false with a remittance, null without), remittanceCreditorId (the copy; null when none, invalid or of another account), remittanceCreditorIdValid, accountCreditorId, accountCreditorIdValid, suggestedCreditorId, creditorIdSource ('remittance'\|'account'\|'suggested'\|'missing'), creditorId (effective), creditorIdAvailable, missing: ["iban"\|"orgTaxId"\|"country"\|"creditorBusinessCode"] }`. NEO actions need a record segment, so an unsaved remittance sends `new` (never loaded). `country` is the organization's country, the one inside the creditor id. `orgTaxId` is also missing when the tax ID cannot form an identifier. Refusals: 404 (account or organization not found), 422 `ETGO_RemittanceAccountNotBank` / `…NotEur` / `…NotAllowed`, 403 `feature_disabled` |
+| `POST <spec>/remittance/{id or new}/action/saveCreditorId` | `{ accountId, creditorId, saveToAccount?, organizationId? }` | On a saved remittance it saves the copy **only on that remittance**; `saveToAccount: true` also saves the account default. On `new` (no remittance) `saveToAccount: true` is required (else 422 `ETGO_RemittanceCreditorIdNeedsAccount`). 422 refusals (`error.messageKeys[0]`): `ETGO_SepaCreditorIdRequired`, `…InvalidFormat`, `…InvalidCheckDigits` (with `error.expectedCheckDigits`), `ETGO_RemittanceAccountNotBank`, `…AccountNotEur` (not in euros, ETP-6247), `…AccountNotAllowed`, `ETGO_RemittanceProcessedNotEditable` (frozen after processing), `ETGO_RemittanceCreditorIdNotApplicable` (payment remittance or another account); 404 not found; 403 flag off. All map to `backendError.*` keys. The account editor uses `new` and explicitly sets this option; it reads only `accountCreditorId` (never the suggestion) and saves it with its own «Guardar cambios», only when changed and not empty (see [financial-account-management.md](financial-account-management.md)). |
 | `GET /sws/neo/financial-account/account/{id}` then `PATCH` the same | `{ iBAN, updated }` | the existing account update. `updated` is mandatory on every NEO update, hence the read first. The body carries only the IBAN; the account must already have a country (set in Edit account). Without one the backend answers 400 `ETGO_FinAccIbanRequiresCountry`, shown as «La cuenta no tiene país. Indícalo primero en Editar cuenta para poder guardar el IBAN.» (`remittanceSepaIbanNeedsAccountCountry`, also when an older backend sends only the English literal). The other refusals (the IBAN/country pair texts) go through `translateBackendError` |
 | `financialAccount` selector items | — | `{ id, label, iban, ibanValid }`; accounts without a valid IBAN are offered too. DEFAULTS never prefills an IBAN-less account |
 
@@ -984,9 +984,10 @@ These need a new column, which the scope rules out, or a later task. None was in
   record id `new` or the remittance). It sets the account up: the client's remittance setup when
   it has none, then the account's two links. It answers `{status: NOT_NEEDED | PROVISIONED,
   accountId}`, after which the type selector offers the types. It answers 422
-  `ETGO_RemittanceAccountNotBank` for a Cash or Card account and 422
+  `ETGO_RemittanceAccountNotBank` for a Cash or Card account, 422
+  `ETGO_RemittanceAccountNotEur` for an account not in euros (nothing is set up) and 422
   `ETGO_RemittanceAccountNotAllowed` when the account cannot be set up; nothing is kept then.
-  The header save does the same as a fallback, with the same 422. No currency filter. An account whose
+  The header save does the same as a fallback, with the same 422. EUR only (see the next bullet). An account whose
   links were deactivated when it stopped being Bank is neither offered nor set up again. Backend:
   `RemittanceSepaProvisioning.isNeverLinkedBankAccount` / `provisionIfNeverLinked`,
   `RemittanceAccountPreparation`, `RemittanceHeaderWrites.provisionNamedAccount` (`com.etendoerp.go` `docs/neo-headless.md` §4.6c).
@@ -1003,11 +1004,21 @@ These need a new column, which the scope rules out, or a later task. None was in
     listens for its own field key and re-reads its options with the same parent value, then auto-selects
     the first type as on any parent change. A generic, opt-in hook: a field nobody dispatches for is
     unchanged. A request overtaken by the refresh no longer writes its stale options.
-  - **422 `ETGO_RemittanceAccountNotAllowed` / `ETGO_RemittanceAccountNotBank`:** toasted through
-    `backendErrors.js` (`backendError.remittanceAccountNotAllowed`, reworded: «No se ha podido preparar esta
-    cuenta bancaria para remesas. Elige otra cuenta.») and the account is cleared
-    (`financialAccount` and its `$_identifier`).
+  - **422 `ETGO_RemittanceAccountNotAllowed` / `ETGO_RemittanceAccountNotBank` /
+    `ETGO_RemittanceAccountNotEur`:** toasted through `backendErrors.js`
+    (`backendError.remittanceAccountNotAllowed`, reworded: «No se ha podido preparar esta cuenta bancaria
+    para remesas. Elige otra cuenta.»; `backendError.remittanceAccountNotEur`: «La cuenta de la remesa debe
+    estar en euros.») and the account is cleared (`financialAccount` and its `$_identifier`).
   - **Any other failure** (403, 404, network) is not shown: the header save provisions too and reports it.
+- **EUR-only accounts (ETP-6247, product decision 2026-11-30).** Only a financial account in euros can be
+  used for a SEPA remittance. The `financialAccount` selector lists only EUR Bank accounts; the
+  `remittanceType` selector offers no type for an account in another currency; the header save,
+  `prepareRemittanceAccount` and `sepaFileData` answer 422 `ETGO_RemittanceAccountNotEur` (no remittance
+  methods are ever set up on such an account, neither lazily nor when the account is created with the flag
+  on); and «Confirmar» / `process` of a draft saved on a non-EUR account before the rule answer the same 422
+  before any payment is created. Invoices already follow the account currency (`availableDueItems` only
+  offers invoices in the account's currency); there is no currency conversion. Backend:
+  `RemittanceSepaProvisioning.isEurAccount` (one predicate), `com.etendoerp.go` `docs/neo-headless.md` §4.6c.
 - The Classic callout `REM_RemittanceType_FinAccount` runs when `REM_Remittance_Type_ID` changes.
   It re-lists the accounts that carry the type's payment method (a combo result with entries and no
   selected value), sets `isdiscount`, and then runs `RemittanceSepaDefaultsCallout` (see

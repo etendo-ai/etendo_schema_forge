@@ -19182,6 +19182,7 @@
     "backendError.invoiceFullyInRemittance": "This invoice is in remittance {remittance}; it will be settled when the remittance is settled.",
     "backendError.sepaRemittancesDisabled": "SEPA remittances are not enabled for your account.",
     "backendError.remittanceAccountNotBank": "The remittance account must be a bank account.",
+    "backendError.remittanceAccountNotEur": "The remittance account must be in euros.",
     "backendError.remittanceAccountIbanRequired": "The remittance needs a valid IBAN.",
     "backendError.remittanceIbanInvalid": "The remittance IBAN is not valid.",
     "backendError.remittanceSchemeInvalid": "The direct debit scheme is not valid.",

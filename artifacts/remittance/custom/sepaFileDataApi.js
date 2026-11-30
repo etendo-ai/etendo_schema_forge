@@ -17,7 +17,8 @@
 //         missing: ["iban" | "orgTaxId" | "country" | "creditorBusinessCode"] (in that order;
 //         creditorBusinessCode when the CORE type's Creditor_Business_Code is not 3 letters/digits) }
 //     Refusals: 404 plain text (account / organization not found), 422 ETGO_RemittanceAccountNotBank
-//     / ETGO_RemittanceAccountNotAllowed, 403 feature_disabled.
+//     / ETGO_RemittanceAccountNotEur (ETP-6247: EUR only) / ETGO_RemittanceAccountNotAllowed,
+//     403 feature_disabled.
 //   IBAN  the remittance's OWN IBAN (REM_REMITTANCE.IBAN, property `iBAN`) is written by the header's CRUD
 //         (create body or update) with the rest of the header, never to the account: the block hands
 //         it to the form (`onChange('iBAN', value)`) and the header's «Guardar» sends it. The server
@@ -107,6 +108,7 @@ export async function fetchSepaFileData(apiFetch, remittanceId, accountId, organ
  *   POST <spec>/remittance/{id|new}/action/prepareRemittanceAccount  { accountId }   (top level, like sepaFileData)
  *     → { status: 'NOT_NEEDED' | 'PROVISIONED', accountId }
  *     Refusals: 404 (not the tenant's account), 422 ETGO_RemittanceAccountNotBank (Cash / Card),
+ *     422 ETGO_RemittanceAccountNotEur (not in euros, ETP-6247; nothing is set up),
  *     422 ETGO_RemittanceAccountNotAllowed (it cannot be set up; nothing is kept), 403 feature_disabled.
  *
  * @param {Function} apiFetch - `useApiFetch(apiBaseUrl)` of the remittance spec

@@ -200,7 +200,12 @@ const ACCOUNT_DEPENDENT_FIELDS = Object.entries(decisions.entities.remittance.fi
   .map(([key]) => key);
 
 /** The account refusals of prepareRemittanceAccount that make the picked account unusable: it is cleared. */
-const UNUSABLE_ACCOUNT_KEYS = new Set(['ETGO_RemittanceAccountNotAllowed', 'ETGO_RemittanceAccountNotBank']);
+const UNUSABLE_ACCOUNT_KEYS = new Set([
+  'ETGO_RemittanceAccountNotAllowed',
+  'ETGO_RemittanceAccountNotBank',
+  // ETP-6247 — SEPA remittances are EUR only.
+  'ETGO_RemittanceAccountNotEur',
+]);
 
 function isUnusableAccountError(err) {
   return err?.status === 422 && (extractBackendMessageKeys(err.body) ?? []).some((key) => UNUSABLE_ACCOUNT_KEYS.has(key));
@@ -231,7 +236,7 @@ export default function RemittanceSepaFileData({ data, apiBaseUrl, onChange, onL
     // `prepareRemittanceAccount` (idempotent: NOT_NEEDED is one cheap query): a pick by the user, and also a
     // default that fills the account on a new record. When it sets the account up (PROVISIONED) the type
     // selector, which read its options as soon as the account changed, is asked to read them again. An
-    // account that cannot be used (422 NotAllowed / NotBank) is toasted with the backend's message and
+    // account that cannot be used (422 NotAllowed / NotBank / NotEur) is toasted with the backend's message and
     // cleared. Any other failure is left to the header save, which provisions too.
     const requestId = ++prepareRef.current;
     if (!account || processed) return;

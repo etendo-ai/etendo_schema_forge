@@ -15,6 +15,7 @@ const mockDictionary = {
   'backendError.remittanceAccountNotAllowed': 'T:accountNotAllowed',
   'backendError.countryIban': 'T:countryIban',
   'backendError.remittanceAccountNotBank': 'T:accountNotBank',
+  'backendError.remittanceAccountNotEur': 'T:accountNotEur',
 };
 const mockUi = (key, params) => mockDictionary[key] ?? (params ? `${key}:${JSON.stringify(params)}` : key);
 vi.mock('@/i18n', () => ({ useUI: () => mockUi }));
@@ -566,13 +567,18 @@ describe('RemittanceSepaFileData — prepareRemittanceAccount on an account pick
     expect(prepareCalls()).toHaveLength(0);
   });
 
-  it.each([['ETGO_RemittanceAccountNotAllowed'], ['ETGO_RemittanceAccountNotBank']])('a 422 %s toasts the translated message and clears the account', async (key) => {
+  // ETP-6247: an account not in euros (SEPA remittances are EUR only) takes the same path.
+  it.each([
+    ['ETGO_RemittanceAccountNotAllowed', 'T:accountNotAllowed'],
+    ['ETGO_RemittanceAccountNotBank', 'T:accountNotBank'],
+    ['ETGO_RemittanceAccountNotEur', 'T:accountNotEur'],
+  ])('a 422 %s toasts the translated message and clears the account', async (key, text) => {
     route(jsonResponse({ error: { message: 'raw', messageKeys: [key] } }, { ok: false, status: 422 }));
     const { rerender } = renderBlock();
     rerender(<RemittanceSepaFileData data={{ ...HEADER, financialAccount: 'acc-2' }} {...props} />);
     await waitFor(() => expect(onChange).toHaveBeenCalledWith('financialAccount', ''));
     expect(onChange).toHaveBeenCalledWith('financialAccount$_identifier', '');
-    expect(toast.error).toHaveBeenCalledWith(key === 'ETGO_RemittanceAccountNotBank' ? 'T:accountNotBank' : 'T:accountNotAllowed');
+    expect(toast.error).toHaveBeenCalledWith(text);
     expect(refreshes).toEqual([]);
   });
 

@@ -18789,6 +18789,7 @@
     "backendError.invoiceFullyInRemittance": "Esta factura está en la remesa {remittance}; quedará saldada cuando se liquide la remesa.",
     "backendError.sepaRemittancesDisabled": "Las remesas SEPA no están habilitadas en tu cuenta.",
     "backendError.remittanceAccountNotBank": "La cuenta de la remesa debe ser una cuenta bancaria.",
+    "backendError.remittanceAccountNotEur": "La cuenta de la remesa debe estar en euros.",
     "backendError.remittanceAccountIbanRequired": "La remesa necesita un IBAN válido.",
     "backendError.remittanceIbanInvalid": "El IBAN de la remesa no es válido.",
     "backendError.remittanceSchemeInvalid": "El esquema de adeudo no es válido.",

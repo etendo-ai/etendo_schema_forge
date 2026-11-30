@@ -582,6 +582,9 @@ const BACKEND_ERROR_KEY_MAP = {
   // they are created, and that create answers 409 ETGO_RemittanceProvisioningConflict on a race
   // (retry).
   ETGO_RemittanceAccountNotBank: 'backendError.remittanceAccountNotBank',
+  // ETP-6247 — SEPA remittances are EUR only: an account in another currency is refused by the header
+  // write, prepareRemittanceAccount, sepaFileData, process and confirm.
+  ETGO_RemittanceAccountNotEur: 'backendError.remittanceAccountNotEur',
   ETGO_RemittanceAccountIbanRequired: 'backendError.remittanceAccountIbanRequired',
   // The remittance's own IBAN (REM_REMITTANCE.IBAN, written with the header): length 15-34 or mod 97 failed.
   ETGO_RemittanceIbanInvalid: 'backendError.remittanceIbanInvalid',
