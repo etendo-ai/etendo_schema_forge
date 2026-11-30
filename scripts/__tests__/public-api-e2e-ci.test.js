@@ -6,7 +6,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  failingFiles, mergeAttempts, parseResultLines, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
+  effectiveStatus, failingFiles, mergeAttempts, parseResultLines, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
   childEnv, CookieJar, FULL_CAPABILITIES, READONLY_CAPABILITIES, keyName, leftoverKeys, runTimeoutMinutes, pickEnvironment, pinnedCoreVersion, reporterNodeOptions, resolveCredentials,
   resolveNeoBaseUrl, setCookiePairs,
 } from '../public-api-e2e-ci.mjs';
@@ -275,6 +275,12 @@ describe('public-api-e2e-ci helpers', () => {
       const final = withUnexplainedExit([rec('ok', 'pass')], 1);
       assert.equal(final.filter((r) => r.status === 'fail').length, 1);
       assert.equal(withUnexplainedExit([rec('ok', 'pass')], 0).length, 1);
+    });
+
+    it('an exit 0 with a recorded failure (a describe after hook) is a failure (W1)', () => {
+      assert.equal(effectiveStatus(0, [rec('document rules', 'fail', { suite: true })]), 1);
+      assert.equal(effectiveStatus(0, [rec('ok', 'pass'), rec('sk', 'skip')]), 0);
+      assert.equal(effectiveStatus(3, [rec('ok', 'pass')]), 3);
     });
 
     it('retryCount: 1 by default, 0 or 1 only', () => {

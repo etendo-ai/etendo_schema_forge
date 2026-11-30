@@ -286,6 +286,15 @@ export function mergeAttempts(first, retry, retriedFiles) {
 }
 
 /**
+ * The suite's exit status, never better than its records: node 22 exits 0 when only a describe's
+ * `after` hook throws, while the reporter records that as a failure. Such a run is a failure (and
+ * is retried like any other), so the step cannot go green while the summary says FAILED.
+ */
+export function effectiveStatus(status, records) {
+  return status === 0 && records.some((r) => r.status === 'fail') ? 1 : status;
+}
+
+/**
  * A suite that exited non-zero must not read as passed: when no failing record explains the exit
  * code, a failure naming it is added, so junit.xml and results.json agree with the exit status.
  */
@@ -664,8 +673,9 @@ async function run() {
     });
 
     log('running the end-to-end suite');
-    let status = await runSuite(1);
+    const firstStatus = await runSuite(1);
     const first = parseResultLines(readIfExists(attemptFile(1, 'jsonl')));
+    let status = effectiveStatus(firstStatus, first);
     let final = first.map((record) => ({ ...record, attempts: 1 }));
     let retried = [];
     // Not while a signal or the timer is cleaning up: a detached retry would outlive the keys.
