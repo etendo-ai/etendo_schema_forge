@@ -2,11 +2,11 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  effectiveStatus, failingFiles, mergeAttempts, parseResultLines, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
+  effectiveStatus, failingFiles, junitXml, redactPaths, summarize, testKey, mergeAttempts, parseResultLines, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
   childEnv, CookieJar, FULL_CAPABILITIES, READONLY_CAPABILITIES, keyName, leftoverKeys, runTimeoutMinutes, pickEnvironment, pinnedCoreVersion, reporterNodeOptions, resolveCredentials,
   resolveNeoBaseUrl, setCookiePairs,
 } from '../public-api-e2e-ci.mjs';
@@ -289,6 +289,42 @@ describe('public-api-e2e-ci helpers', () => {
       assert.throws(() => retryCount({ PUBLIC_API_E2E_RETRIES: '2' }), /0 or 1/);
     });
 
+    it('the reporter records nested describe paths, skip, todo, and an import failure with its file', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'e2e-reporter-'));
+      try {
+        const good = join(dir, 'nested.test.mjs');
+        writeFileSync(good, [
+          "import { describe, it } from 'node:test';",
+          "describe('outer', () => { describe('inner', () => {",
+          "  it('passes', () => {}); it('skipped one', { skip: true }, () => {}); it('todo one', { todo: true }, () => {});",
+          "  it('fails', () => { throw new Error('inner boom'); });",
+          "}); });",
+        ].join('\n'));
+        const broken = join(dir, 'broken.test.mjs');
+        writeFileSync(broken, "throw new Error('import boom');\n");
+        const out = join(dir, 'out.jsonl');
+        spawnSync(process.execPath, ['--test', `--test-reporter=${REPORTER}`, `--test-reporter-destination=${out}`, good, broken], {
+          cwd: dir,
+          env: Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_TEST_CONTEXT')),
+        });
+        const records = parseResultLines(readFileSync(out, 'utf8'));
+        const byName = Object.fromEntries(records.filter((r) => r.file === good).map((r) => [r.name, r]));
+        assert.deepEqual(byName.passes.path, ['outer', 'inner']);
+        assert.equal(byName.passes.status, 'pass');
+        assert.equal(byName['skipped one'].status, 'skip');
+        assert.equal(byName['todo one'].status, 'todo');
+        assert.equal(byName.fails.status, 'fail');
+        assert.match(byName.fails.message, /inner boom/);
+        assert.ok(!records.some((r) => r.suite && r.file === good), 'a suite failing only through its tests is not a line of its own');
+        const importFailure = records.find((r) => r.file === broken && r.status === 'fail');
+        assert.ok(importFailure, JSON.stringify(records));
+        assert.equal(importFailure.name, broken);
+        assert.deepEqual(failingFiles(records), [broken, good].sort());
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
     it('the reporter records a failing hook inside a describe as a failure of its file (B2)', () => {
       const dir = mkdtempSync(join(tmpdir(), 'e2e-reporter-'));
       try {
@@ -332,6 +368,109 @@ describe('public-api-e2e-ci helpers', () => {
 
     it('ignores values too short to redact safely', () => {
       assert.deepEqual(redactSecrets([tmpdir()], ['abc']), []);
+    });
+
+    it('rewrites only the listed paths, leaves a clean file untouched and reports nothing but file and count', () => {
+      const listed = mkdtempSync(join(tmpdir(), 'e2e-redact-in-'));
+      const unlisted = mkdtempSync(join(tmpdir(), 'e2e-redact-out-'));
+      try {
+        writeFileSync(join(listed, 'a.log'), 'token=topsecret-value\n');
+        writeFileSync(join(listed, 'clean.log'), 'nothing here\n');
+        writeFileSync(join(unlisted, 'b.log'), 'token=topsecret-value\n');
+        const cleanBefore = statSync(join(listed, 'clean.log')).mtimeMs;
+        const hits = redactSecrets([listed], ['topsecret-value']);
+        assert.equal(hits.length, 1);
+        assert.deepEqual(Object.keys(hits[0]).sort(), ['count', 'file']);
+        assert.equal(hits[0].file, join(listed, 'a.log'));
+        assert.equal(hits[0].count, 1);
+        assert.ok(!JSON.stringify(hits).includes('topsecret-value'));
+        assert.equal(readFileSync(join(unlisted, 'b.log'), 'utf8'), 'token=topsecret-value\n');
+        assert.equal(readFileSync(join(listed, 'clean.log'), 'utf8'), 'nothing here\n');
+        assert.equal(statSync(join(listed, 'clean.log')).mtimeMs, cleanBefore);
+      } finally {
+        rmSync(listed, { recursive: true, force: true });
+        rmSync(unlisted, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('redactPaths', () => {
+    it('is the results dir plus the colon-separated extra paths, blanks dropped', () => {
+      assert.deepEqual(redactPaths({}, '/r'), ['/r']);
+      assert.deepEqual(redactPaths({ PUBLIC_API_E2E_REDACT_PATHS: ' /a/x : :/b/y ' }, '/r'), ['/r', '/a/x', '/b/y']);
+    });
+  });
+
+  describe('testKey', () => {
+    const base = { file: '/g/a.ts', path: ['flow', 'step'], name: 't1' };
+    it('is stable for the same file, describe path and name', () => {
+      assert.equal(testKey(base), testKey({ ...base, status: 'pass', durationMs: 5 }));
+    });
+    it('differs when the file, the describe path or the name differs', () => {
+      const keys = new Set([
+        testKey(base), testKey({ ...base, file: '/g/b.ts' }), testKey({ ...base, path: ['flow'] }),
+        testKey({ ...base, path: [] }), testKey({ ...base, name: 't2' }),
+      ]);
+      assert.equal(keys.size, 5);
+    });
+    it('tolerates a record without a path', () => {
+      assert.equal(testKey({ file: '/g/a.ts', name: 't1' }), '/g/a.ts › t1');
+    });
+  });
+
+  describe('summarize', () => {
+    const rec = (name, status, extra = {}) => ({ file: '/g/e2e/a.e2e.ts', path: ['flow'], name, status, ...extra });
+
+    it('counts each status and lists failing and flaky tests by relative file', () => {
+      const out = summarize([
+        rec('p', 'pass'), rec('f', 'fail', { message: 'boom' }), rec('fl', 'flaky', { message: 'first' }),
+        rec('s', 'skip'), rec('t', 'todo'),
+      ], '/g');
+      assert.deepEqual([out.tests, out.passed, out.failed, out.flaky, out.skipped], [5, 1, 1, 1, 2]);
+      assert.deepEqual(out.failures, [{ test: 'e2e/a.e2e.ts › flow › f', message: 'boom' }]);
+      assert.deepEqual(out.flakyTests, [{ test: 'e2e/a.e2e.ts › flow › fl', firstFailure: 'first' }]);
+    });
+
+    it('maps a top-level hook failure named by absolute path to its relative file', () => {
+      const file = '/g/e2e/hook.e2e.ts';
+      const out = summarize([{ file, path: [], name: file, status: 'fail', message: 'import boom' }], '/g');
+      assert.equal(out.failures[0].test, 'e2e/hook.e2e.ts › e2e/hook.e2e.ts');
+      assert.ok(!out.failures[0].test.includes('/g/'));
+    });
+  });
+
+  describe('junitXml', () => {
+    const rec = (file, name, status, extra = {}) => ({ file, path: ['flow'], name, status, durationMs: 1500, ...extra });
+
+    it('writes one testsuite per file with failure, flakyFailure and skipped children', () => {
+      const out = junitXml([
+        rec('/g/e2e/a.ts', 'ok', 'pass'), rec('/g/e2e/a.ts', 'bad', 'fail', { message: 'm', details: 'stack' }),
+        rec('/g/e2e/b.ts', 'wobbly', 'flaky', { message: 'first try' }),
+        rec('/g/e2e/b.ts', 'later', 'todo'), rec('/g/e2e/b.ts', 'off', 'skip'),
+      ], '/g');
+      assert.equal((out.match(/<testsuite /g) ?? []).length, 2);
+      assert.match(out, /<testsuite name="e2e\/a.ts" tests="2" failures="1" errors="0" skipped="0" time="3">/);
+      assert.match(out, /<testsuite name="e2e\/b.ts" tests="3" failures="0" errors="0" skipped="2"/);
+      assert.match(out, /name="wobbly" time="1.5"><flakyFailure message="first try"/);
+      assert.match(out, /<failure message="m" type="testCodeFailure">stack<\/failure>/);
+      assert.match(out, /<skipped message="todo"\/>/);
+      assert.match(out, /<skipped message="skip"\/>/);
+      assert.match(out, /<testcase classname="e2e\/a.ts › flow" name="ok" time="1.5"\/>/);
+    });
+
+    it('escapes & < > " and \' in attributes and bodies', () => {
+      const out = junitXml([rec('/g/a.ts', `n&<>"'`, 'fail', { message: `m&<>"'`, details: `d&<>"'` })], '/g');
+      const escaped = '&amp;&lt;&gt;&quot;&apos;';
+      assert.ok(out.includes(`name="n${escaped}"`));
+      assert.ok(out.includes(`message="m${escaped}"`));
+      assert.ok(out.includes(`>d${escaped}</failure>`));
+    });
+
+    it('removes characters XML 1.0 forbids (NUL, U+0001, a lone surrogate) and keeps the rest', () => {
+      const out = junitXml([rec('/g/a.ts', 'a\u0000b\u0001c\ud800d\te\u00f1\u{1F600}', 'fail', { message: 'x' })], '/g');
+      assert.ok(out.includes('name="abcd\te\u00f1\u{1F600}"'));
+      // eslint-disable-next-line no-control-regex
+      assert.doesNotMatch(out, /[\u0000-\u0008\u000B\u000C\u000E-\u001F\ud800-\udfff]/u);
     });
   });
 });
