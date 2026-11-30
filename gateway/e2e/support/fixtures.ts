@@ -47,6 +47,10 @@ export async function createAddress(contactId: string, attributes: Record<string
     resource('contacts-locationAddress', {
       name: `${RUN_PREFIX}-address`,
       address_line1: 'Calle Mayor 1',
+      // structured-address-for-sepa is per account: on, the street is mandatory and the server
+      // composes address_line1; off, these two are ignored. Sending both passes in either state.
+      street_name: 'Calle Mayor',
+      building_number: '1',
       city_name: 'Madrid',
       postal_code: '28001',
       country: 'ES',
