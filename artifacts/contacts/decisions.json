@@ -49,6 +49,7 @@
         "Name": "Legal Name",
         "FIN_Financial_Account_ID": "Account",
         "PO_Financial_Account_ID": "Account",
+        "PO_BP_TaxCategory_ID": "Vendor Tax Category",
         "EM_Etgo_Web": "Website",
         "EM_Etgo_Firstname": "First Name",
         "EM_Etgo_Lastname": "Last Name",
@@ -59,6 +60,7 @@
         "EM_Etgo_Identifier": "Identificador",
         "FIN_Financial_Account_ID": "Cuenta",
         "PO_Financial_Account_ID": "Cuenta",
+        "PO_BP_TaxCategory_ID": "Categoría de impuestos de proveedor",
         "EM_Etgo_Web": "Página web",
         "EM_Etgo_Firstname": "Nombre",
         "EM_Etgo_Lastname": "Apellidos",
@@ -519,6 +521,15 @@
           "inputMode": "selector",
           "section": "principal",
           "displayLogic": "record.vendor"
+        },
+        "taxCategory": {
+          "visibility": "editable",
+          "form": false,
+          "reference": "BP_TaxCategory",
+          "inputMode": "selector",
+          "section": "principal",
+          "displayLogic": "record.vendor",
+          "_note": "ETP-6428 — vendor BP tax category (PO_BP_TaxCategory_ID), read by C_GETTAX to propose the withholding tax on purchases. Rendered by the hand-built BillingPreferencesForm vendor block (Financial tab), which writes through this entity, so it must be editable here."
         },
         "pOFinancialAccount": {
           "visibility": "editable",
