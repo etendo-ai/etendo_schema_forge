@@ -1,8 +1,8 @@
 {
-  "version": "0.15.0",
+  "version": "0.16.0",
   "generatedAt": "2026-09-20T18:16:41.258Z",
-  "updatedAt": "2026-11-30T13:27:33.018Z",
-  "checksum": "1656cfab2afb40cf",
+  "updatedAt": "2026-11-30T18:06:41.705Z",
+  "checksum": "93d16ebc9a89a4a9",
   "frontendContract": {
     "window": {
       "id": "123",
@@ -525,22 +525,6 @@
         "uiPattern": "STD",
         "fields": [
           {
-            "name": "etgoIdentifier",
-            "apiKey": "etgoIdentifier",
-            "column": "EM_Etgo_Identifier",
-            "label": "Identifier",
-            "type": "string",
-            "tsType": "string",
-            "visibility": "readOnly",
-            "required": false,
-            "grid": false,
-            "form": true,
-            "section": "principal",
-            "validation": {
-              "maxLength": 32
-            }
-          },
-          {
             "name": "searchKey",
             "apiKey": "searchKey",
             "column": "Value",
@@ -584,37 +568,6 @@
               "exposed": true,
               "name": "name",
               "description": "Name of the contact. Required for a company (is_person false or omitted). For a person Etendo derives it from first_name and last_name: send none; a value other than first name + last name is refused."
-            }
-          },
-          {
-            "name": "businessPartnerCategory",
-            "apiKey": "businessPartnerCategory",
-            "column": "C_BP_Group_ID",
-            "label": "Contact Category",
-            "type": "foreignKey",
-            "tsType": "string",
-            "visibility": "editable",
-            "required": true,
-            "grid": false,
-            "form": true,
-            "sourceRequired": true,
-            "derivation": {
-              "type": "lookup",
-              "source": "SELECT MAX(C_BP_GROUP_ID) FROM C_BP_GROUP WHERE AD_ISORGINCLUDED(@AD_ORG_ID@, AD_ORG_ID, @#AD_CLIENT_ID@) <> -1 AND ISDEFAULT = 'Y' AND AD_CLIENT_ID = @#AD_CLIENT_ID@"
-            },
-            "reference": "BusinessPartnerCategory",
-            "inputMode": "selector",
-            "defaultValue": "@SQL=SELECT MAX(C_BP_GROUP_ID) FROM C_BP_GROUP WHERE AD_ISORGINCLUDED(@AD_ORG_ID@, AD_ORG_ID, @#AD_CLIENT_ID@) <> -1 AND ISDEFAULT = 'Y' AND AD_CLIENT_ID = @#AD_CLIENT_ID@",
-            "section": "principal",
-            "validation": {
-              "required": true,
-              "maxLength": 22
-            },
-            "publicApi": {
-              "exposed": true,
-              "name": "category",
-              "lookup": true,
-              "description": "Category of the contact. When omitted on create, Etendo assigns the default category."
             }
           },
           {
@@ -667,6 +620,37 @@
             "displayLogic": {
               "raw": "@EM_Etgo_Isperson@='Y'",
               "evaluable": true
+            }
+          },
+          {
+            "name": "businessPartnerCategory",
+            "apiKey": "businessPartnerCategory",
+            "column": "C_BP_Group_ID",
+            "label": "Contact Category",
+            "type": "foreignKey",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": true,
+            "grid": false,
+            "form": true,
+            "sourceRequired": true,
+            "derivation": {
+              "type": "lookup",
+              "source": "SELECT MAX(C_BP_GROUP_ID) FROM C_BP_GROUP WHERE AD_ISORGINCLUDED(@AD_ORG_ID@, AD_ORG_ID, @#AD_CLIENT_ID@) <> -1 AND ISDEFAULT = 'Y' AND AD_CLIENT_ID = @#AD_CLIENT_ID@"
+            },
+            "reference": "BusinessPartnerCategory",
+            "inputMode": "selector",
+            "defaultValue": "@SQL=SELECT MAX(C_BP_GROUP_ID) FROM C_BP_GROUP WHERE AD_ISORGINCLUDED(@AD_ORG_ID@, AD_ORG_ID, @#AD_CLIENT_ID@) <> -1 AND ISDEFAULT = 'Y' AND AD_CLIENT_ID = @#AD_CLIENT_ID@",
+            "section": "principal",
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            },
+            "publicApi": {
+              "exposed": true,
+              "name": "category",
+              "lookup": true,
+              "description": "Category of the contact. When omitted on create, Etendo assigns the default category."
             }
           },
           {
@@ -745,6 +729,22 @@
               "exposed": true,
               "name": "taxIdKey",
               "description": "Kind of tax id held in tax_id. When omitted, Etendo applies the default kind before it validates tax_id."
+            }
+          },
+          {
+            "name": "etgoIdentifier",
+            "apiKey": "etgoIdentifier",
+            "column": "EM_Etgo_Identifier",
+            "label": "Identifier",
+            "type": "string",
+            "tsType": "string",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": false,
+            "form": true,
+            "section": "principal",
+            "validation": {
+              "maxLength": 32
             }
           },
           {
@@ -6032,15 +6032,6 @@
         "tabName": "Business Partner",
         "fields": [
           {
-            "name": "etgoIdentifier",
-            "apiKey": "etgoIdentifier",
-            "column": "EM_Etgo_Identifier",
-            "type": "string",
-            "visibility": "readOnly",
-            "required": false,
-            "order": 0
-          },
-          {
             "name": "searchKey",
             "apiKey": "searchKey",
             "column": "Value",
@@ -6059,28 +6050,28 @@
             "order": 2
           },
           {
-            "name": "businessPartnerCategory",
-            "apiKey": "businessPartnerCategory",
-            "column": "C_BP_Group_ID",
-            "type": "foreignKey",
-            "visibility": "editable",
-            "required": true,
-            "order": 3
-          },
-          {
             "name": "etgoFirstname",
             "apiKey": "etgoFirstname",
             "column": "EM_Etgo_Firstname",
             "type": "string",
             "visibility": "editable",
             "required": true,
-            "order": 4
+            "order": 3
           },
           {
             "name": "etgoLastname",
             "apiKey": "etgoLastname",
             "column": "EM_Etgo_Lastname",
             "type": "string",
+            "visibility": "editable",
+            "required": true,
+            "order": 4
+          },
+          {
+            "name": "businessPartnerCategory",
+            "apiKey": "businessPartnerCategory",
+            "column": "C_BP_Group_ID",
+            "type": "foreignKey",
             "visibility": "editable",
             "required": true,
             "order": 5
@@ -6095,13 +6086,22 @@
             "order": 6
           },
           {
+            "name": "etgoIdentifier",
+            "apiKey": "etgoIdentifier",
+            "column": "EM_Etgo_Identifier",
+            "type": "string",
+            "visibility": "readOnly",
+            "required": false,
+            "order": 7
+          },
+          {
             "name": "taxID",
             "apiKey": "taxID",
             "column": "TaxID",
             "type": "string",
             "visibility": "editable",
             "required": false,
-            "order": 7
+            "order": 8
           },
           {
             "name": "oBTIKVIESStatus",
@@ -6110,7 +6110,7 @@
             "type": "enum",
             "visibility": "readOnly",
             "required": false,
-            "order": 8
+            "order": 9
           },
           {
             "name": "etgoWeb",
@@ -6119,7 +6119,7 @@
             "type": "string",
             "visibility": "editable",
             "required": false,
-            "order": 9
+            "order": 10
           },
           {
             "name": "etgoEmail",
@@ -6128,7 +6128,7 @@
             "type": "string",
             "visibility": "editable",
             "required": false,
-            "order": 10
+            "order": 11
           },
           {
             "name": "etgoPhone",
@@ -6137,7 +6137,7 @@
             "type": "string",
             "visibility": "editable",
             "required": false,
-            "order": 11
+            "order": 12
           },
           {
             "name": "organization",

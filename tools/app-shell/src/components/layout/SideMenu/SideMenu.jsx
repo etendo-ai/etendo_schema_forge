@@ -74,7 +74,7 @@ import {
 import { cn } from '@/lib/utils.js';
 import { useMenuLabel, useUI, useLocaleSwitch } from '@/i18n';
 import { useFavorites } from '@/components/layout/FavoritesContext';
-import { useFeatureFlag, PROOF_OF_CONCEPT_MENU, PUBLIC_API_KEYS, DOC_TEMPLATE_SELECTION } from '@/lib/flags';
+import { useFeatureFlag, PUBLIC_API_KEYS, DOC_TEMPLATE_SELECTION } from '@/lib/flags';
 import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
 import { useSupportSession } from '@/hooks/useSupportSession.js';
 import { isSupportRestrictedMenuItem } from '@/lib/supportSession.js';
@@ -143,6 +143,9 @@ const MENU_ITEM_FEATURE_FLAGS = Object.freeze(
       .map(item => [item.name, item.featureFlag])
   )
 );
+
+// Saved favorites can outlive the retired menu entries. Keep those links hidden.
+const RETIRED_FAVORITE_NAMES = new Set(['quick-sales-order', 'quick-purchase-order']);
 
 function CollapsedGroupPopover({
   group,
@@ -673,9 +676,6 @@ export default function SideMenu({
   const location = useLocation();
   const currentPath = location.pathname.replace(/^\//, '');
   const { favorites } = useFavorites();
-  // This is visual gating only. The windows remain protected by normal AD role
-  // filtering; the flag merely stops offering this internal menu section.
-  const showProofOfConceptMenu = useFeatureFlag(PROOF_OF_CONCEPT_MENU);
   const showPublicApiKeys = useFeatureFlag(PUBLIC_API_KEYS);
   const showDocTemplateSelection = useFeatureFlag(DOC_TEMPLATE_SELECTION);
   // Unconditional since ETP-4966: owning more than one environment is a shipped
@@ -708,13 +708,7 @@ export default function SideMenu({
   const featureFlagValues = useMemo(() => ({
     [PUBLIC_API_KEYS]: showPublicApiKeys,
     [DOC_TEMPLATE_SELECTION]: showDocTemplateSelection,
-    // ETP-5436 — an item can now ALSO declare featureFlag: PROOF_OF_CONCEPT_MENU (e.g.
-    // quick-sales-order/quick-purchase-order in menu.json), so CommandPalette's generic
-    // item-level filter hides them from search when the flag is off. This map must agree
-    // with showProofOfConceptMenu's group-level gate above, or an item inside an unlocked
-    // group would still be filtered out here as if the flag were unset.
-    [PROOF_OF_CONCEPT_MENU]: showProofOfConceptMenu,
-  }), [showPublicApiKeys, showDocTemplateSelection, showProofOfConceptMenu]);
+  }), [showPublicApiKeys, showDocTemplateSelection]);
 
   // Applied to Favorites TOO. Favorites are rebuilt from the user's own saved list rather than
   // from menuGroups, so returning early for that group let a favourited flag-gated item stay
@@ -722,7 +716,6 @@ export default function SideMenu({
   // An explicitly declared but unknown flag fails closed; ordinary entries with no featureFlag
   // remain visible.
   const resolvedMenuGroups = useMemo(() => menuGroups
-    .filter(g => g.group !== 'Proof of Concept' || showProofOfConceptMenu)
     .map((g) => {
       const items = g.group === 'Favorites' ? favorites : (g.items || []);
       return {
@@ -731,11 +724,12 @@ export default function SideMenu({
           // ETP-5351 — Favorites again: AppLayout drops these entries from menuGroups, not from
           // the saved favorites list.
           if (isSupportMode && isSupportRestrictedMenuItem(item)) return false;
+          if (g.group === 'Favorites' && RETIRED_FAVORITE_NAMES.has(item.name)) return false;
           const flag = item.featureFlag || MENU_ITEM_FEATURE_FLAGS[item.name];
           return flag == null || featureFlagValues[flag] === true;
         }),
       };
-    }), [menuGroups, favorites, showProofOfConceptMenu, featureFlagValues, isSupportMode]);
+    }), [menuGroups, favorites, featureFlagValues, isSupportMode]);
 
   const activeGroup = findActiveGroup(resolvedMenuGroups, location.pathname, location.search);
   const tMenu = useMenuLabel();

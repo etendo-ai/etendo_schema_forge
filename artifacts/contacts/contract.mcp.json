@@ -1,8 +1,8 @@
 {
-  "version": "0.15.0",
+  "version": "0.16.0",
   "generatedAt": "2026-09-20T18:16:41.258Z",
-  "updatedAt": "2026-11-30T13:27:33.018Z",
-  "contractChecksum": "1656cfab2afb40cf",
+  "updatedAt": "2026-11-30T18:06:41.705Z",
+  "contractChecksum": "93d16ebc9a89a4a9",
   "apiPrediction": {
     "specName": "contacts",
     "baseUrl": "/sws/neo/contacts",
@@ -732,18 +732,11 @@
     "entities": {
       "businessPartner": {
         "fields": {
-          "etgoIdentifier": {
-            "readOnly": true
-          },
           "searchKey": {
             "required": true
           },
           "name": {
             "required": true
-          },
-          "businessPartnerCategory": {
-            "required": true,
-            "defaultValue": "@SQL=SELECT MAX(C_BP_GROUP_ID) FROM C_BP_GROUP WHERE AD_ISORGINCLUDED(@AD_ORG_ID@, AD_ORG_ID, @#AD_CLIENT_ID@) <> -1 AND ISDEFAULT = 'Y' AND AD_CLIENT_ID = @#AD_CLIENT_ID@"
           },
           "etgoFirstname": {
             "required": true
@@ -751,9 +744,16 @@
           "etgoLastname": {
             "required": true
           },
+          "businessPartnerCategory": {
+            "required": true,
+            "defaultValue": "@SQL=SELECT MAX(C_BP_GROUP_ID) FROM C_BP_GROUP WHERE AD_ISORGINCLUDED(@AD_ORG_ID@, AD_ORG_ID, @#AD_CLIENT_ID@) <> -1 AND ISDEFAULT = 'Y' AND AD_CLIENT_ID = @#AD_CLIENT_ID@"
+          },
           "oBTIKTaxIDKey": {
             "required": true,
             "defaultValue": "'1'"
+          },
+          "etgoIdentifier": {
+            "readOnly": true
           },
           "taxID": {},
           "oBTIKVIESStatus": {
@@ -1162,9 +1162,9 @@
       "headerFields": [
         "searchKey",
         "name",
-        "businessPartnerCategory",
         "etgoFirstname",
         "etgoLastname",
+        "businessPartnerCategory",
         "oBTIKTaxIDKey",
         "etgoIsperson",
         "customer",
@@ -1287,9 +1287,9 @@
         "fields": [
           "searchKey",
           "name",
-          "businessPartnerCategory",
           "etgoFirstname",
           "etgoLastname",
+          "businessPartnerCategory",
           "oBTIKTaxIDKey",
           "etgoIsperson",
           "customer",
@@ -1310,5 +1310,5 @@
     "dangerousOperations": [],
     "agentPrompt": "Master data for contacts (the adopted term for what Etendo classic calls a business partner, also referred to as BP): customers, vendors and employees, with their contact people, locations, discounts and bank accounts. The `bankAccount` entity holds a contact's (business partner / BP) OWN bank accounts (Etendo table C_BP_BankAccount), used to store the contact's payment/bank details. These are NOT the company's own financial accounts. For the company's cash/bank/card accounts (FIN_Financial_Account) use the `financial-account` spec instead.\n\nThe contact itself is the `businessPartner` entity: its name, tax ID, email (`etgoEmail`), phone and website are fields of that record, set on create. The `contact` entity is a different thing: the people who work for the contact, each with their own name and email."
   },
-  "checksum": "69b65b150709a6c4"
+  "checksum": "8ef2449e5cf95ede"
 }
