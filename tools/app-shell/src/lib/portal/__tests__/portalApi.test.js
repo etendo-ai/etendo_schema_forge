@@ -252,14 +252,47 @@ describe('fetchPortalIdentity — entry kind', () => {
 
 describe('renewPortalLink', () => {
   for (const [label, body, expected] of [
-    ['reports a new link sent', { state: 'renewed', renewal: 'sent' }, { state: 'renewed', renewal: 'sent' }],
+    [
+      'reports a new link sent, to every original recipient when no partial flag comes back',
+      { state: 'renewed', renewal: 'sent' },
+      { state: 'renewed', renewal: 'sent', partial: false },
+    ],
     [
       'reports a link sent recently instead of a second email',
       { state: 'renewed', renewal: 'recentlySent' },
-      { state: 'renewed', renewal: 'recentlySent' },
+      { state: 'renewed', renewal: 'recentlySent', partial: false },
     ],
-    ['nulls an unknown renewal value', { state: 'renewed', renewal: 'queued' }, { state: 'renewed', renewal: null }],
-    ['reports an unavailable customer with no renewal', { state: 'unavailable' }, { state: 'unavailable', renewal: null }],
+    [
+      'nulls an unknown renewal value',
+      { state: 'renewed', renewal: 'queued' },
+      { state: 'renewed', renewal: null, partial: false },
+    ],
+    [
+      'reports an unavailable customer with no renewal',
+      { state: 'unavailable' },
+      { state: 'unavailable', renewal: null, partial: false },
+    ],
+    [
+      'passes notRenewable through as its own state, with nothing sent',
+      { state: 'notRenewable' },
+      { state: 'notRenewable', renewal: null, partial: false },
+    ],
+    [
+      'reports a partial renewal when the backend says some recipients were left out',
+      { state: 'renewed', renewal: 'sent', partial: true },
+      { state: 'renewed', renewal: 'sent', partial: true },
+    ],
+    // Only the literal `true` switches the copy: anything else keeps "sent to your email".
+    [
+      'reads an explicit partial false as a full renewal',
+      { state: 'renewed', renewal: 'recentlySent', partial: false },
+      { state: 'renewed', renewal: 'recentlySent', partial: false },
+    ],
+    [
+      'reads a string "true" partial flag as a full renewal',
+      { state: 'renewed', renewal: 'sent', partial: 'true' },
+      { state: 'renewed', renewal: 'sent', partial: false },
+    ],
   ]) {
     it(label, async () => {
       const { fetchImpl } = recordingFetch(() => jsonResponse(body));
