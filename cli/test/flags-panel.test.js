@@ -11,6 +11,7 @@ import {
   pickVersion,
   notifyTargets,
   parse,
+  ghVariableArgs,
 } from '../src/flags-panel.js';
 
 /** A flag as GET /api/state returns it: `audience.beta` is cumulative (it includes alpha). */
@@ -170,5 +171,16 @@ describe('parse', () => {
 
   it('keeps an explicit --test address', () => {
     assert.deepEqual(parse(['notify', 'some-flag', '--test', 'qa@etendo.ai']), { pos: ['notify', 'some-flag'], opts: { test: 'qa@etendo.ai' } });
+  });
+});
+
+describe('ghVariableArgs', () => {
+  it('reads the Actions variable from etendo-ai through gh api', () => {
+    assert.deepEqual(ghVariableArgs('VITE_DATADOG_CLIENT_TOKEN_PRODUCTION'), [
+      'api',
+      'repos/etendo-ai/etendo_schema_forge/actions/variables/VITE_DATADOG_CLIENT_TOKEN_PRODUCTION',
+      '--jq',
+      '.value',
+    ]);
   });
 });
