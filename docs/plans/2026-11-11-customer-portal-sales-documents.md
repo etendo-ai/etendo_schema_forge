@@ -188,6 +188,11 @@ el portal", and the "Descargar documento" button is dropped — see *Part B — 
 - **Renewal goes to exactly those recipients, To and CC, never to whoever opened the link** (PO 3
   and 4). Consequence worth stating: a leaked link can never be turned into a fresh link for the
   leak holder; at worst it re-mails the original customer.
+- **Only registered addresses are renewed** (Jira comment 150834, 2026-11-27). A recipient that is
+  neither the customer's registered email nor one of its contact persons gets a link that lasts its
+  48 hours and is never renewed. A send whose recipients were all non-registered answers
+  `notRenewable` and sends nothing; a send that mixed both renews to the registered ones only and
+  answers `partial: true`.
 
 ## A.4 Endpoints and the expired-link flow
 
@@ -223,6 +228,8 @@ no button). `POST /renew` answers:
 |---|---|---|
 | **expired-renewed** | `{state:"renewed", renewal:"sent"}` | "This link expired. We have sent a new one to the email it was sent to." |
 | expired-renewed (cool-down hit) | `{state:"renewed", renewal:"recentlySent"}` | "This link expired. A new one was already sent recently; check your inbox." No email |
+| expired-renewed, partial | `{state:"renewed", renewal:"sent"\|"recentlySent", partial:true}` | Same screens, but the copy says the new link went to "the customer's registered email addresses" (`portalRenewedPartial*` / `portalRecentlySentPartial*`). Any value but `true` keeps the regular copy |
+| **expired-not-renewable** | 200 `{state:"notRenewable"}` | "This link has expired. To see the document again, contact {tenantName} and ask them to send it again." (`portalNotRenewable*`; without a tenant name, "contact whoever sent it to you"). Nothing sent |
 | **expired-blocked** | `{state:"unavailable"}` | "This link expired and a new one cannot be sent. Please contact {tenantName}." |
 | invalid | 401 identical to the above | generic invalid page |
 | transient | 5xx | existing retry screen (`PortalPage.jsx:305-307`) |

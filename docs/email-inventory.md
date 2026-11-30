@@ -216,7 +216,10 @@ that was throttled, refused as duplicate or failed never becomes valid.
 
 **`portal-link-renewal` (ETP-6209)** is a ninth GO email, outside the document family: opening an
 expired portal link emails a new one to the **To and CC of the original send** (never to whoever
-opened it). Copy: `portal-link-renewal.*` in both catalogs. It is refused for any caller outside
+opened it), restricted to the customer's **registered** addresses (its email and contact persons):
+a send to non-registered addresses only is never renewed (`/renew` answers `notRenewable` and the
+portal asks the reader to request the document again), and a mixed send renews to the registered
+ones only (`partial: true`). Copy: `portal-link-renewal.*` in both catalogs. It is refused for any caller outside
 `PortalRenewalScope`, and is recorded in the document's own send history, so it shows in the
 document's Emails card next to the original send. Contract: `contracts/PortalLinkRenewalEmailContract.java`;
 trigger: `POST /sws/portal/renew` (`com.etendoerp.go/src/com/etendoerp/go/portal/PortalLinkService.java`).
