@@ -27,6 +27,7 @@ One row per account with opening balance, period debit, period credit and closin
 | `accountLevel` | `C` / `D` / `E` / `S`, default `S` (initial level) |
 | `groupBy` | dimension grouping: contact, product, project, cost centre |
 | `openingEntryAmount` | "Opening Entry Amount to Initial Balance", default on |
+| `includeClosingEntries` | "Include opening, regularization and closing entries", default off (ETP-6065) |
 | `showOnlyAccountsWithValue` | default on; off also lists accounts with postings up to `dateTo` but all-zero amounts |
 | `compareTo` | comparison marker (see below) |
 | `expandedNodeIds` | hidden; its presence on `/render` selects the tree shape |
@@ -49,7 +50,7 @@ Selections (org, period, pickers, `groupBy`, the toggles, `compareMovements`) pe
 ## Declared divergences
 - The new queries (`treeQuery`, `periodQuery`) **include child organisations** (`ad_isorgincluded`, as Classic, P&L and General Ledger). The old `sql.query` and the MCP `TrialBalanceReportHandler.java` filter the exact organisation, so the two viewers and the MCP can differ for an org with children.
 - Leaves with no ancestor at the chosen level are shown and counted (the old query dropped them at a coarser level).
-- **ETP-6059 is still open:** the opening balance can double-count after a year-end close (R/C entries). Not fixed here; the General Ledger drill keeps R/C entries in its opening.
+- **Classic semantics after a year close (ETP-6065, resolves ETP-6059).** Opening = everything before `dateFrom`; the movements exclude O/R/C entries, except that with `openingEntryAmount` off the O entry dated on `dateFrom` counts as a movement; closing = opening + debit - credit, so a closed year is no longer double-counted. With `includeClosingEntries` on, O/R/C entries inside the range count as movements (an R/C dated on or after `dateTo` still does not). Applies to the old viewer and exports, the interactive view (`treeQuery`/`periodQuery`) and the MCP `generate_report_trial_balance` (`includeClosingEntries`). The es_ES entry-type labels ("Asiento de cierre / apertura / regularización") live in the translation module, a separate repo.
 
 ## Gap assessment
 - Single-currency (schema base currency) only.
