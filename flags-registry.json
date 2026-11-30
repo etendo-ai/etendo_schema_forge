@@ -1055,7 +1055,7 @@
         "key": "grid-column-views",
         "defaultValue": false,
         "ttl": "2026-12-31",
-        "ttlNote": "PLACEHOLDER, not a decision: the date to retire the flag has not been set. The feature ships dark (default off); the real TTL depends on the rollout phases a human still has to approve (see the contract-approval-not-recorded item).",
+        "ttlNote": "Placeholder retirement date. The committee beta scope is approved in ETP-6499; retirement will follow a separate rollout decision.",
         "symbols": [
           "grid-column-views",
           "GRID_COLUMN_VIEWS",
@@ -1092,17 +1092,7 @@
             "note": "The flag-off half runs on the plain server (what CI runs) and proves the grids are inert; the flag-on half skips itself unless E2E_GRID_COLUMN_VIEWS_FLAG=on and the server was started with VITE_FEATURE_FLAGS."
           }
         ]
-      },
-      "deferredItems": [
-        {
-          "id": "contract-approval-not-recorded",
-          "kind": "precondition",
-          "note": "The human approval of the ETP-5834 contract (surfaces, view content, storage, rollout, width precedence) is still recorded as PENDING, so the flag must not be turned on beyond a test environment, and the TTL above stays a placeholder until a person decides.",
-          "refs": [
-            "docs/plans/grid-customization-evaluation.md — 'Decision record'"
-          ]
-        }
-      ]
+      }
     },
     {
       "id": "doc-template-selection",
