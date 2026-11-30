@@ -7,8 +7,11 @@
  * "Desarrollo"): worktree, gate, reviews, PR and CI. A developer then picks up the pre-worked
  * task, QAs it and completes it.
  *
- * It sits behind the same Tinyauth as the flags panel (cookie domain .jc.proxy.vpn.etendo.cloud),
- * so it reuses that session: sign in once with `make flags ARGS=login`. Only GET endpoints are
+ * It sits behind the same Tinyauth as the flags panel and reuses the panel's CLI session: sign in
+ * once with `make flags ARGS=login` (there is no separate monitor login). `request()` sends that
+ * session as `Authorization: Bearer`, renewing it when needed. The monitor app must accept the
+ * panel's CLI tokens (gateway bypass for Bearer calls plus a token check); until it does, its
+ * calls are answered with a redirect to the web login and this CLI says so. Only GET endpoints are
  * called; every action (enqueue, retake, decide, refresh) stays in the web UI.
  *
  * Usage: node cli/src/bot-monitor.js help   (or: make bots ARGS="help")
@@ -38,7 +41,7 @@ const HELP = `bot-monitor — read the bot monitor ("serruchín"). Read-only.
                                 review loop — or dev_phase on older DAGs)
   raw <path>                    GET any monitor endpoint, e.g. raw /api/stats
 
-Session: the flags panel's (make flags ARGS=login). Environment: ETENDO_MONITOR_URL.`;
+Session: the flags panel's (make flags ARGS=login; renews itself). Environment: ETENDO_MONITOR_URL.`;
 
 // ---------- HTTP ----------
 
@@ -146,7 +149,7 @@ const print = (x) => console.log(JSON.stringify(x, null, 2));
 async function assigneeFor(opts) {
   if (!opts.mine) return opts.assignee;
   const { name } = await signedInUser();
-  if (!name) fail('Signed-in user has no name: use --assignee <name>.');
+  if (!name) fail('The panel sent no display name for this account (the gateway must forward Remote-Name): use --assignee <name>.');
   return name;
 }
 

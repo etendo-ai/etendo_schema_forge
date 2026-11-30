@@ -105,7 +105,9 @@ flag's stage (`off`/`alpha`/`beta`/`ga`), its alpha/beta rings (emails and `@gro
 them to Datadog. `cli/src/flags-panel.js` calls the same JSON API from the terminal:
 
 ```bash
-make flags ARGS=login                        # once: browser sign-in, cookie in ~/.config/etendo-flags/
+make flags ARGS=login                        # approve in the browser; the session renews itself
+make flags ARGS=whoami                       # who the panel sees, role (write | read-only), session expiry
+make flags ARGS=logout                       # revoke the session
 make flags ARGS="list --mine"                # flags I own (GitHub login) or whose audience includes me
 make flags ARGS="show grid-column-views"
 make flags ARGS="ring grid-column-views alpha add someone@etendo.ai"
@@ -113,6 +115,18 @@ make flags ARGS="stage grid-column-views beta"
 make flags ARGS="apply grid-column-views"    # dry run: prints the plan
 make flags ARGS="apply grid-column-views --yes"
 ```
+
+Login is an authorization code with PKCE served by the panel itself (no Playwright, no Tinyauth cookie):
+the CLI opens `/cli/authorize` in your browser (already signed in with Google), you press Approve, and
+the code returns to the CLI through a loopback callback, or you paste it in the terminal when the
+browser is on another machine. The access token lasts 8 hours and is renewed automatically with a
+30-day sliding refresh token, so you only log in again after a month of not using it, if the panel
+revokes the session, or after `logout`. The session lives in `~/.config/etendo-flags/session.json`
+(mode 0600) and survives panel restarts. Accounts listed in the panel's `FF_READ_ONLY_USERS` are
+read-only in the web and in the CLI: every reading command works and the others fail with
+"Read-only account". "Cannot reach ..." usually means you are not on the VPN (NetBird). The bot
+monitor CLI (`make bots`) reuses this session; the monitor app has to accept the panel's CLI tokens
+for it to work. Panel side (Caddyfile, files, roles): etendo-feature-flags README, "Access and CLI login".
 
 `stage`, `ring` and `env` only change the panel's desired state; nothing reaches Datadog until
 `apply --yes`. `apply` refuses, unless `--force` is passed, when the plan removes someone's access
