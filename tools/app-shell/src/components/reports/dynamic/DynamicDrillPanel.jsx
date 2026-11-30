@@ -12,7 +12,7 @@ import { useReportQuery } from './useReportQuery.js';
 import { REPORT_EVENTS, resultOf, startReportTiming, trackReportEvent } from './reportTelemetry.js';
 import {
   ENTRY_REPORT_ID, ENTRY_REQUIRED_PARAMS, LEDGER_LINE_CAP, LEDGER_REPORT_ID, entryDocument, entryParams, filterLedgerRows,
-  ledgerParams, ledgerSummary, sameAmount, sqlDateDay,
+  isManualEntry, ledgerParams, ledgerSummary, sameAmount, sqlDateDay,
 } from './drillDown.js';
 
 const amount = (v) => formatCurrency(null, v);
@@ -154,6 +154,7 @@ function Entry({ params, locale, accountValue, session }) {
   useDrillTiming(session, 'entry', settled, errorCode);
   const rows = data?.rows ?? [];
   const doc = entryDocument(rows);
+  const manual = isManualEntry(doc);
   // The end of the path: an entry with no window to open is a drill-down that stops here (Q5).
   const loadedWithoutDocument = rows.length > 0 && !doc;
   useEffect(() => {
@@ -198,6 +199,7 @@ function Entry({ params, locale, accountValue, session }) {
               ))}
             </tbody>
           </table>
+          {manual && <p className="text-xs text-muted-foreground" data-testid="DynamicDrillPanel__manualEntry">{ui('dynamicReportManualEntry')}</p>}
           {doc ? (
             <Button
               variant="outline"
@@ -205,7 +207,7 @@ function Entry({ params, locale, accountValue, session }) {
               onClick={openDocument}
               data-testid="DynamicDrillPanel__openDocument"
             >
-              <ArrowSquareOutIcon className="w-4 h-4" data-testid="ExternalLink__7ed12e" />{ui('dynamicReportOpenDocument')}
+              <ArrowSquareOutIcon className="w-4 h-4" data-testid="ExternalLink__7ed12e" />{ui(manual ? 'dynamicReportOpenManualEntry' : 'dynamicReportOpenDocument')}
             </Button>
           ) : (
             <p className="text-xs text-muted-foreground" data-testid="DynamicDrillPanel__noDocument">{ui('dynamicReportNoDocument')}</p>

@@ -27472,6 +27472,8 @@
     "dynamicReportEntry": "Asiento",
     "dynamicReportOpenDocument": "Abrir documento",
     "dynamicReportNoDocument": "Este asiento no tiene una ventana de documento para abrir.",
+    "dynamicReportManualEntry": "Asiento manual: no tiene documento de origen.",
+    "dynamicReportOpenManualEntry": "Abrir asiento manual",
     "dynamicReportDrillPath": "Ruta de detalle",
     "dynamicReportColumns": "Columnas",
     "dynamicReportColumnsTotal": "Total",
