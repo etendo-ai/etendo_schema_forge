@@ -1039,8 +1039,7 @@
           },
           {
             "path": "tools/app-shell/src/components/layout/SideMenu/__tests__/SideMenu.vitest.jsx",
-            "expected": true,
-            "note": "Extension (tester-functional): the suite only stubs the PUBLIC_API_KEYS constant in its lib/flags mock and has no case for the api-keys item (verified by grep 2026-11-30). Missing: with useFeatureFlag(public-api-keys) off the api-keys item is absent from the sidebar, with it on an admin sees it. Mirror the CommandPalette.vitest.jsx cases. Until written, a SideMenu regression on the flag gate goes unnoticed: the file exists, so the scorer reports it present."
+            "note": "Covers the api-keys menu item on/off: with useFeatureFlag(public-api-keys) off the item is absent while its siblings stay, with it on the item renders linking to /api-keys, and another flag on does not reveal it. The admin restriction (capability isAdminOrClientAdmin) is not applied in SideMenu: it is applied upstream by filterMenuGroupsByAccess, so the non-admin case is out of this spec; CommandPalette.vitest.jsx covers admin and non-admin."
           },
           {
             "path": "tools/app-shell/src/components/__tests__/CommandPalette.vitest.jsx",
