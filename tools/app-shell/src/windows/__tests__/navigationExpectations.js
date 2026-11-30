@@ -93,11 +93,8 @@ export const defaultNavigation = Object.entries(groups).flatMap(([group, names])
   return { name, group, path: name, windowId: source.windowId };
 }));
 
-// Optional intent: SideMenu's PROOF_OF_CONCEPT_MENU, registry's Marketplace
-// unlock, and apps-registry.js's two SDK apps. These are not default entitlements.
+// Optional intent: the registry's Marketplace unlock and the two SDK apps. These are not default entitlements.
 export const optionalNavigation = [
-  { name: 'quick-sales-order', group: 'Proof of Concept', path: 'quick-sales-order', proof: true },
-  { name: 'quick-purchase-order', group: 'Proof of Concept', path: 'quick-purchase-order', proof: true },
   { name: 'app-store', group: 'Marketplace', path: 'app-store', marketplace: true },
   { name: 'spike-hello-app', group: 'Marketplace', path: 'spike-hello-app', marketplace: true, app: 'spike-hello-app' },
   { name: 'quick-order-sales', group: 'Sales', path: 'quick-order-sales', app: 'quick-order' },
@@ -122,12 +119,11 @@ export const optionalNavigation = [
 export const hiddenNavigation = 'business-partner deal activity lead hr employee absence report-viewer-purchases warehouse-storage-bins project time-tracking document match-rule fiscal-calendar open-close-period-control simple-g-l-journal recurring-invoice oauth2-clients smart-scan tax-report aging-receivable aging-payable inventory-stock-report balance-sheet profit-loss report-general-ledger report-journal-entries report-trial-balance'.split(' ');
 
 export const navigationProfiles = [
-  { label: 'default', apps: [], marketplace: false, proof: false },
-  { label: 'proof enabled', apps: [], marketplace: false, proof: true },
-  { label: 'Marketplace unlocked without apps', apps: [], marketplace: true, proof: false },
-  { label: 'Quick Order installed with Marketplace locked', apps: ['quick-order'], marketplace: false, proof: false },
-  { label: 'Hello installed with Marketplace locked', apps: ['spike-hello-app'], marketplace: false, proof: false },
-  { label: 'all optional entries enabled', apps: ['quick-order', 'spike-hello-app'], marketplace: true, proof: true },
+  { label: 'default', apps: [], marketplace: false },
+  { label: 'Marketplace unlocked without apps', apps: [], marketplace: true },
+  { label: 'Quick Order installed with Marketplace locked', apps: ['quick-order'], marketplace: false },
+  { label: 'Hello installed with Marketplace locked', apps: ['spike-hello-app'], marketplace: false },
+  { label: 'all optional entries enabled', apps: ['quick-order', 'spike-hello-app'], marketplace: true },
 ];
 
 /**
@@ -140,9 +136,9 @@ export function withoutHiddenAlternates(entries) {
   return entries.filter(entry => !entry.hideWhenCapability || !granted.has(entry.hideWhenCapability));
 }
 
-export function expectedNavigation({ apps = [], marketplace = false, proof = false } = {}) {
+export function expectedNavigation({ apps = [], marketplace = false } = {}) {
   return withoutHiddenAlternates([...defaultNavigation, ...optionalNavigation.filter(entry =>
-    (!entry.proof || proof) && (!entry.marketplace || marketplace) && (!entry.app || apps.includes(entry.app)))]);
+    (!entry.marketplace || marketplace) && (!entry.app || apps.includes(entry.app)))]);
 }
 
 // Build typed identities FIRST, then use the same flattening boundary as the

@@ -265,7 +265,7 @@ This is a full instant, not a calendar date, so the repo-wide `parseCalendarDate
 
 ### Menu gating (ETP-5269 history; the flag was retired in ETP-6425)
 
-At delivery, `SideMenu` previously flag-gated only whole **groups** (`Proof of Concept`). ETP-5269 adds per-**item** feature-flag gating via the item's declarative `featureFlag` metadata in `menu.json`; known metadata is indexed once, and an explicitly declared but unknown flag fails closed rather than accidentally exposing the entry.
+ETP-5269 added per-**item** feature-flag gating via the item's declarative `featureFlag` metadata in `menu.json`; known metadata is indexed once, and an explicitly declared but unknown flag fails closed rather than accidentally exposing the entry.
 
 The memoized filter is applied to the **Favorites** group as well. Favorites are rebuilt from the user's own saved list rather than from `menuGroups`, so the previous early-return for that group let a favourited flag-gated item stay visible with the flag off — the one hole through which a gated entry could still be reached. This mechanism still exists for other flags; the monitor no longer uses it and is gated only by `capability: "isAdminOrClientAdmin"`, including in Favorites and the command palette.
 
