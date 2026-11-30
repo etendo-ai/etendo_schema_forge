@@ -41,7 +41,9 @@ import { detectBaseUrl } from '@etendo-ai/app-shell-core/auth/api';
  * ({@link PORTAL_LINK_STATE}) instead of a 401, and only for a link that was really sent: an
  * expired link is renewed with {@link renewPortalLink}, which emails a new one to the original
  * recipients. The "unavailable" state never says why (customer blocked, inactive, or the
- * issuing company's plan expired).
+ * issuing company's plan expired). A link that went only to addresses that are not the
+ * customer's registered email or contact persons is never renewed (`notRenewable`); when the
+ * original send mixed both, the renewal goes to the registered ones alone (`partial`).
  *
  * Endpoints live under `/sws/portal/*`, never `/sws/neo/*`: the portal is a separate bounded
  * context and must not be reachable through the generic CRUD engine every window shares.
@@ -87,6 +89,8 @@ export const PORTAL_LINK_STATE = Object.freeze({
   expired: 'expired',
   unavailable: 'unavailable',
   renewed: 'renewed',
+  // `/renew` only: the link went to no registered address of the customer, so nothing was sent.
+  notRenewable: 'notRenewable',
 });
 
 /** What `/renew` did, when it answered {@link PORTAL_LINK_STATE.renewed}. */
@@ -257,7 +261,11 @@ export async function fetchPortalIdentity(fetchImpl, token) {
  * at this page — so nothing about the new link comes back here: only whether one went out.
  * A 5xx means the email could not be sent and is worth retrying ({@link PORTAL_ERROR.loadFailed}).
  *
- * @returns {Promise<{ state: string, renewal: string|null }>}
+ * Only the customer's registered addresses (its email and its contact persons) get a renewal:
+ * `notRenewable` means the original recipients held none of them and nothing was sent, and
+ * `partial` means some original recipients were left out of the new email.
+ *
+ * @returns {Promise<{ state: string, renewal: string|null, partial: boolean }>}
  */
 export async function renewPortalLink(fetchImpl, token) {
   const response = await portalGet(fetchImpl, token, '/renew', {
@@ -270,6 +278,8 @@ export async function renewPortalLink(fetchImpl, token) {
     state: readLinkState(data?.state),
     // Only a known answer is passed on; anything else reads as "no renewal".
     renewal: [PORTAL_RENEWAL.recentlySent, PORTAL_RENEWAL.sent].includes(renewal) ? renewal : null,
+    // Strictly `true`: a missing or malformed flag keeps the original "sent to your email" copy.
+    partial: data?.partial === true,
   };
 }
 

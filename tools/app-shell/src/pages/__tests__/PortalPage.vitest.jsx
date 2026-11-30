@@ -90,7 +90,7 @@ vi.mock('@/i18n', () => ({
 import { StrictMode } from 'react';
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import { registerApiSession, resetApiSessionForTests } from '@etendo-ai/app-shell-core/auth';
 import PortalPage from '../PortalPage.jsx';
 import { PortalCreatedWithHeaderLink, PortalTag } from '../portal/PortalBits.jsx';
@@ -1756,6 +1756,52 @@ describe('PortalPage — link states', () => {
       renewals: 0,
     },
     {
+      label: 'a partial renewal says the new link went to the customer\'s registered addresses',
+      me: { ...IDENTITY, state: 'expired' },
+      renew: jsonResponse({ state: 'renewed', renewal: 'sent', partial: true }),
+      testId: 'portal-renewed',
+      title: 'portalRenewedPartialTitle',
+      description: 'portalRenewedPartialDescription',
+      renewals: 1,
+    },
+    {
+      label: 'a partial renewal that went out recently uses the partial recently-sent copy',
+      me: { ...IDENTITY, state: 'expired' },
+      renew: jsonResponse({ state: 'renewed', renewal: 'recentlySent', partial: true }),
+      testId: 'portal-recently-sent',
+      title: 'portalRecentlySentPartialTitle',
+      description: 'portalRecentlySentPartialDescription',
+      renewals: 1,
+    },
+    {
+      // End to end through the real client: a malformed flag must not reach the partial copy.
+      label: 'a renewal whose partial flag is the string "true" keeps the full copy',
+      me: { ...IDENTITY, state: 'expired' },
+      renew: jsonResponse({ state: 'renewed', renewal: 'sent', partial: 'true' }),
+      testId: 'portal-renewed',
+      title: 'portalRenewedTitle',
+      description: 'portalRenewedDescription',
+      renewals: 1,
+    },
+    {
+      label: 'a link sent to no registered address is not renewed and names the company',
+      me: { ...IDENTITY, state: 'expired' },
+      renew: jsonResponse({ state: 'notRenewable' }),
+      testId: 'portal-not-renewable',
+      title: 'portalNotRenewableTitle',
+      description: t('portalNotRenewableDescription', { tenantName: 'Acme SA' }),
+      renewals: 1,
+    },
+    {
+      label: 'a link that is not renewable with no tenant name falls back to the generic copy',
+      me: { businessPartnerName: 'Cliente Uno', state: 'expired' },
+      renew: jsonResponse({ state: 'notRenewable' }),
+      testId: 'portal-not-renewable',
+      title: 'portalNotRenewableTitle',
+      description: 'portalNotRenewableDescriptionGeneric',
+      renewals: 1,
+    },
+    {
       label: 'a renewal the server could not send offers a retry',
       me: { ...IDENTITY, state: 'expired' },
       renew: jsonResponse({}, { status: 500 }),
@@ -1780,8 +1826,47 @@ describe('PortalPage — link states', () => {
       expect(callsTo('/renew')).toHaveLength(row.renewals);
       expect(callsTo('/home')).toHaveLength(0);
       expect(screen.queryByTestId('portal-shell')).not.toBeInTheDocument();
+      // Only a failed send can be retried; every other answer is final (notRenewable included).
+      expect(screen.queryAllByTestId('portal-renew-retry'))
+        .toHaveLength(row.testId === 'portal-renew-error' ? 1 : 0);
     });
   }
+
+  it('does not carry a partial renewal of one link over to the next link', async () => {
+    const user = userEvent.setup();
+    const OTHER_TOKEN = 'tok-0123456789fedcba';
+    // Opens another email link in the same tab, as an in-app navigation would.
+    function OpenOtherLink() {
+      const navigate = useNavigate();
+      return (
+        <button type="button" data-testid="open-other-link"
+          onClick={() => navigate(`/portal/${CLIENT}/${OTHER_TOKEN}`)} />
+      );
+    }
+    const page = <><PortalPage /><OpenOtherLink /></>;
+    responses.me = jsonResponse({ ...IDENTITY, state: 'expired' });
+    responses.renew = jsonResponse({ state: 'renewed', renewal: 'sent', partial: true });
+    render(
+      <MemoryRouter initialEntries={[`/portal/${CLIENT}/${TOKEN}`]}>
+        <Routes>
+          <Route path="portal/:segment" element={page} />
+          <Route path="portal/:clientId/:token" element={page} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await waitFor(() => expect(within(screen.getByTestId('portal-renewed'))
+      .getByRole('heading', { level: 1 }).textContent).toBe('portalRenewedPartialTitle'));
+
+    responses.renew = jsonResponse({ state: 'renewed', renewal: 'sent' });
+    await user.click(screen.getByTestId('open-other-link'));
+
+    // The second link's own renewal went out, and it answered with no partial flag.
+    await waitFor(() => expect(callsTo('/renew')).toHaveLength(2));
+    expect(callsTo('/renew')[1][1].headers['X-Portal-Token']).toBe(OTHER_TOKEN);
+    await waitFor(() => expect(within(screen.getByTestId('portal-renewed'))
+      .getByRole('heading', { level: 1 }).textContent).toBe('portalRenewedTitle'));
+    expect(screen.getByTestId('portal-renewed-description').textContent).toBe('portalRenewedDescription');
+  });
 
   it('sends one renewal under StrictMode, POSTed with the token in its header', async () => {
     responses.me = jsonResponse({ ...IDENTITY, state: 'expired' });
