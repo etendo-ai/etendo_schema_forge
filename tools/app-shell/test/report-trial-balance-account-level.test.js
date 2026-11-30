@@ -727,3 +727,48 @@ describe('trial balance — Classic semantics and the include-closing-entries pa
     assert.doesNotMatch(periodQuery, /d\.dateacct <= b\.[a-z]+ THEN d\.dr - d\.cr/);
   });
 });
+
+// ETP-6065 — closing-entry semantics, asserted on EVERY query variant so an edit to one query alone fails.
+describe('trial balance + general ledger — closing-entry predicates in every query variant (ETP-6065)', () => {
+  const { query, treeQuery, periodQuery } = CONTRACT.sql;
+  const GL = JSON.parse(readFileSync(join(ROOT, 'artifacts', 'report-general-ledger', 'report-contract.json'), 'utf8'));
+  // [fa|d] alias differs between the row queries and the period query's pre-aggregated CTE.
+  const alias = (sql) => (/d\.is_rc/.test(sql) ? 'd' : 'fa');
+  const typ = (sql, kind) => (alias(sql) === 'd' ? `d.is_${kind}` : `fa.factaccttype ${kind === 'o' ? '= \'O\'' : 'IN (\'R\', \'C\')'}`);
+  const variants = [['query', query], ['treeQuery', treeQuery], ['periodQuery', periodQuery]];
+
+  for (const [name, sql] of variants) {
+    it(`${name}: opening sums every entry type dated before dateFrom (no O/R/C exclusion)`, () => {
+      const a = alias(sql);
+      // CASE form (query, periodQuery) or FILTER form (treeQuery)
+      const m = sql.match(new RegExp(`(?:CASE WHEN|FILTER \\(WHERE) ${a}\\.dateacct < (?:'__DATEFROM__'::date|b\\.f) OR [^]*?AS opening_balance\\b`));
+      assert.ok(m, 'opening_balance expression');
+      assert.doesNotMatch(m[0], /is_rc|is_o\)|IN \('R', 'C'\)|NOT \(fa\.factaccttype/);
+    });
+
+    it(`${name}: default movements exclude O/R/C, keeping only the O of dateFrom`, () => {
+      assert.ok(sql.includes(`NOT (${typ(sql, 'o')} OR ${typ(sql, 'rc')})`), 'NOT (O OR R/C)');
+      const a = alias(sql);
+      assert.match(sql, new RegExp(`OR \\(${a}\\.dateacct = (?:'__DATEFROM__'::date|b\\.f) AND ${typ(sql, 'o').replace(/[()]/g, '\\$&')}\\)`));
+    });
+
+    it(`${name}: closing_balance is the opening predicate OR the movements predicate (final = opening + Dr - Cr)`, () => {
+      const m = sql.match(/AS closing_balance\b/);
+      assert.ok(m);
+      const expr = sql.slice(Math.max(sql.lastIndexOf('SUM(CASE WHEN', m.index), sql.lastIndexOf('FILTER (WHERE', m.index)), m.index);
+      assert.match(expr, /OR \(?\w+\.dateacct >= /, 'opening OR activity');
+      assert.ok(expr.includes('__INCLUDECLOSINGENTRIES__'), 'same movement rule as activity');
+    });
+
+    it(`${name}: the include-closing-entries branch keeps R/C dated ON the end date out`, () => {
+      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true' AND \(NOT (fa\.factaccttype IN \('R', 'C'\)|d\.is_rc) OR (fa|d)\.dateacct < (?:'__DATETO__'::date|b\.t)\)/);
+    });
+  }
+
+  for (const key of ['query', 'openingQuery']) {
+    it(`general ledger ${key} never filters on R/C: closing and regularization entries are listed`, () => {
+      assert.doesNotMatch(GL.sql[key], /factaccttype\s+(NOT\s+)?IN/);
+      assert.doesNotMatch(GL.sql[key], /'[RC]'/);
+    });
+  }
+});
