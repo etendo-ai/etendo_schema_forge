@@ -42,6 +42,8 @@ describe('contacts and their location address', () => {
       assert.ok(row.attributes[field] !== undefined && row.attributes[field] !== null, `list row carries ${field}`);
     }
     assert.equal(row.attributes.country_code, 'ES', 'the address created with country ES reads back its ISO code');
+    // Present only when the account has structured-address-for-sepa on; then it is the street sent.
+    if (row.attributes.street_name != null) assert.equal(row.attributes.street_name, 'Calle Mayor');
   });
 
   it('PATCHing one address field keeps the others', async () => {
@@ -49,7 +51,11 @@ describe('contacts and their location address', () => {
     await expectPatchWithEtag(address);
     const after = (await readWithEtag(`${address.collection}/${address.id}`)).res.json.data.attributes;
     assert.equal(after.city_name, 'Sevilla');
-    for (const field of ['address_line1', 'postal_code', 'country', 'name']) {
+    // With structured-address-for-sepa on (street_name is read back), an update without `name`
+    // recomputes it from the address; with the flag off the stored name is kept.
+    const structured = before.street_name != null;
+    const kept = structured ? ['address_line1', 'postal_code', 'country', 'street_name', 'building_number'] : ['address_line1', 'postal_code', 'country', 'name'];
+    for (const field of kept) {
       assert.equal(after[field], before[field], `${field} is unchanged by a single-field PATCH`);
     }
   });
