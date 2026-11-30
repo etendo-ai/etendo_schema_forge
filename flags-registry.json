@@ -112,42 +112,6 @@
       "$testSpecsComment": "expected:true means the spec is agreed but not written yet (pending Tester). Those paths are a contract: they are where the specs are expected to land, following each suite's existing naming convention."
     },
     {
-      "id": "proof-of-concept-section",
-      "description": "Temporarily reveals the internal Proof of Concept side-menu section to selected users.",
-      "owner": "sebastianbarrozo",
-      "jira": "ETP-4694",
-      "created": "2026-07-27",
-      "flag": {
-        "key": "proof-of-concept-menu",
-        "defaultValue": false,
-        "ttl": "2026-09-30",
-        "ttlNote": "Removal target after the internal Proof of Concept menu validation completes.",
-        "symbols": [
-          "proof-of-concept-menu",
-          "PROOF_OF_CONCEPT_MENU",
-          "Proof of Concept"
-        ],
-        "$symbolsComment": "The menu-group label is included because the shared SideMenu filter is the only non-framework reference that does not need the key in its source text."
-      },
-      "paths": [],
-      "$pathsComment": "This pure visibility flag owns no feature module: flag infrastructure is framework code and SideMenu.jsx is a shared toggle point, so neither is an owned path.",
-      "testSpecs": {
-        "unit": [
-          {
-            "path": "tools/app-shell/src/lib/flags/__tests__/useFeatureFlag.vitest.jsx"
-          },
-          {
-            "path": "tools/app-shell/src/components/layout/SideMenu/__tests__/SideMenu.vitest.jsx"
-          }
-        ],
-        "e2e": [
-          {
-            "path": "e2e/tests/flows/proof-of-concept-menu.mocked.spec.js"
-          }
-        ]
-      }
-    },
-    {
       "id": "flag-debt-scorer",
       "description": "Per-flag technical debt scorer: the flags-registry contract, the sf-flag-debt CLI and the feature-debt workflow that make debt visible per feature.",
       "owner": "sebastianbarrozo",

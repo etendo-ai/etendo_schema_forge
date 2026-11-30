@@ -680,7 +680,7 @@ describe('AppLayout shipped permission-anchor menu (ETP-5240)', () => {
 
     render(<AppLayout menuGroups={buildMenuGroups()} />);
     expectSidebarAnchors(anchors.map(([name]) => name));
-    expectNavigation(JSON.parse(screen.getByTestId('side-menu-groups').textContent), expectedNavigation({ proof: true }));
+    expectNavigation(JSON.parse(screen.getByTestId('side-menu-groups').textContent), expectedNavigation());
   });
 });
 

@@ -38,7 +38,7 @@ authorization boundary; backend access checks are independent.
 
 | Variable | Meaning |
 |---|---|
-| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"proof-of-concept-menu":true,"import-batch-size":10}` |
+| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"page-help-suggestions":true,"import-batch-size":10}` |
 | `VITE_FLAGS_PROVIDER` | `datadog` or `configcat`; preference between configured remote providers, default `datadog`. CI sets it from the `VITE_FLAGS_PROVIDER` Actions variable, which is the rollback lever to ConfigCat |
 | `VITE_DATADOG_APPLICATION_ID`, `VITE_DATADOG_CLIENT_TOKEN`, `VITE_DATADOG_SITE` | Shared with RUM; enable Datadog Feature Flags |
 | `VITE_APP_ENV` | Datadog flag environment (`production`, `experimental`, `staging`, `development`) |

@@ -14,9 +14,6 @@
 // a Stripe checkout the backend did not honour and paying accounts got a demo environment. Do not
 // reintroduce a client-only gate over a capability the backend charges for.
 
-/** Reveals the internal Proof of Concept section in the side menu. */
-export const PROOF_OF_CONCEPT_MENU = 'proof-of-concept-menu';
-
 /** Enables proactive DOM-based page-help suggestions next to the Copilot. */
 export const PAGE_HELP_SUGGESTIONS = 'page-help-suggestions';
 
@@ -113,7 +110,6 @@ export const NO_EXPOSURE_FLAGS = Object.freeze(
 );
 
 export const FLAG_DEFAULTS = Object.freeze({
-  [PROOF_OF_CONCEPT_MENU]: false,
   [PAGE_HELP_SUGGESTIONS]: false,
   [PUBLIC_API_KEYS]: false,
   [IMPORT_BATCH_SIZE]: 0,

@@ -688,7 +688,6 @@ describe('registry', () => {
     const NOT_DISMISSED = false;
     const gated = defaultNavigation.filter(entry => entry.windowId || entry.processId || entry.obuiappProcessId || entry.accessWindowId || entry.capability);
     const ungated = defaultNavigation.filter(entry => !gated.includes(entry));
-    const proof = optionalNavigation.filter(entry => entry.proof);
 
     it('requires review of every default, optional and hidden catalog entry', () => {
       expect(menuConfig.menu.flatMap(group => group.items.map(item => item.name)).sort()).toEqual([
@@ -725,16 +724,14 @@ describe('registry', () => {
       const groups = filterMenuGroupsByAccess(
         buildMenuGroups(profile.apps, { appStoreUnlocked: profile.marketplace }), allowedIds, capabilities, windowAccess, NOT_DISMISSED,
       );
-      // Proof visibility belongs to SideMenu, not the registry. Its real flag
-      // behavior is exercised in SideMenu.vitest.jsx using these same profiles.
-      expectNavigation(groups, expectedNavigation({ ...profile, proof: true }));
+      expectNavigation(groups, expectedNavigation(profile));
     });
 
     it.each(navigationProfiles)('ungated optional navigation without role grants: $label', profile => {
       const groups = filterMenuGroupsByAccess(
         buildMenuGroups(profile.apps, { appStoreUnlocked: profile.marketplace }), new Set(), {}, {}, NOT_DISMISSED,
       );
-      expectNavigation(groups, expectedNavigation({ ...profile, proof: true }).filter(entry => !gated.includes(entry)));
+      expectNavigation(groups, expectedNavigation(profile).filter(entry => !gated.includes(entry)));
     });
 
     it.each(gated)('single grant: $name', entry => {
@@ -752,7 +749,7 @@ describe('registry', () => {
       const capabilitySiblings = entry.capability
         ? defaultNavigation.filter(candidate => candidate !== entry && candidate.capability === entry.capability)
         : [];
-      const expected = [...new Set([...ungated, ...proof, entry, ...bypassedAnchors, ...capabilitySiblings])];
+      const expected = [...new Set([...ungated, entry, ...bypassedAnchors, ...capabilitySiblings])];
       expectNavigation(groups, expected);
     });
 
@@ -760,7 +757,7 @@ describe('registry', () => {
       // Non-admin exercises anchor denial rather than its admin bypass.
       const remaining = defaultNavigation.filter(candidate => candidate !== entry && !candidate.capability);
       const { allowedIds, capabilities, windowAccess, reportAccess } = navigationPermissions(remaining);
-      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED, reportAccess), [...remaining, ...proof]);
+      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED, reportAccess), remaining);
     });
 
     // ETP-5395 — `isOwner` is a distinct capability name from
@@ -780,24 +777,24 @@ describe('registry', () => {
 
     it.each(defaultNavigation.filter(entry => entry.accessWindowId))('read-only anchor grant: $name', entry => {
       const { allowedIds, capabilities, windowAccess, reportAccess } = navigationPermissions([entry], 'read-only');
-      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED, reportAccess), [...ungated, ...proof, entry]);
+      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED, reportAccess), [...ungated, entry]);
     });
 
     it.each([{}, null])('admin bypass with window map %j preserves the entire catalog', windowAccess => {
       const { allowedIds, capabilities } = navigationPermissions();
-      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED), [...defaultNavigation, ...proof]);
+      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED), defaultNavigation);
     });
 
     it.each([
       { label: 'denied', allowedIds: new Set(), capabilities: {}, windowAccess: {} },
       { label: 'maps loading', allowedIds: new Set(), capabilities: null, windowAccess: null },
     ])('$label exposes only ungated entries', ({ allowedIds, capabilities, windowAccess }) => {
-      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED), [...ungated, ...proof]);
+      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED), ungated);
     });
 
     it('null role-menu fallback opens only the membership axis, not capabilities or anchors', () => {
       expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), null, {}, {}, NOT_DISMISSED), [
-        ...defaultNavigation.filter(entry => !entry.accessWindowId && !entry.capability), ...proof,
+        ...defaultNavigation.filter(entry => !entry.accessWindowId && !entry.capability),
       ]);
     });
   });
