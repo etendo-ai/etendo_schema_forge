@@ -5,6 +5,8 @@
 // InfoBanner, so the tone is read from the classes it applies.
 const mockUi = (key) => key;
 vi.mock('@/i18n', () => ({ useUI: () => mockUi }));
+const mockApiFetch = vi.fn();
+vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 
 import { render, screen } from '@testing-library/react';
 import RemittanceStatusBanner, { remittanceStatusBanner } from '@generated/remittance/custom/RemittanceStatusBanner.jsx';
@@ -110,6 +112,42 @@ describe('RemittanceStatusBanner — automated remittance (SEPA file)', () => {
   it.each([['en_US', enUS], ['es_ES', esES], ['es_AR', esAR]])('the file banner keys exist in %s', (_loc, json) => {
     for (const key of ['remittanceBannerCollectedFile', 'remittanceBannerPaidFile']) {
       expect(json.genericLabels[key], key).toEqual(expect.stringMatching(/\S/));
+    }
+  });
+});
+
+// ETP-6247 CP-14 — the PR and SB sentences name the settlement still to come («sin cobrar», «Pásala a
+// Cobrada»): a payment remittance reads their payment variant. The direction comes from the type selector.
+describe('RemittanceStatusBanner — payment remittance', () => {
+  const answer = (direction, typeId) => mockApiFetch.mockResolvedValue({
+    ok: true, json: async () => ({ items: [{ id: typeId, direction }] }),
+  });
+  const record = (status, type) => ({ id: 'rem-1', remittanceStatus: status, financialAccount: 'acc-1', remittanceType: type });
+
+  it.each([['PR', 'remittanceBannerProcessedPayment', 'type-pay-pr'], ['SB', 'remittanceBannerSentPayment', 'type-pay-sb']])('%s on a payment reads %s', async (status, key, type) => {
+    answer('payment', type);
+    render(<RemittanceStatusBanner data={record(status, type)} />);
+    expect(await screen.findByText(key)).toBeInTheDocument();
+  });
+
+  it('a collection keeps the collection sentence', async () => {
+    answer('collection', 'type-col');
+    render(<RemittanceStatusBanner data={record('SB', 'type-col')} />);
+    await screen.findByTestId('remittance-status-banner');
+    expect(screen.getByTestId('remittance-status-banner')).toHaveTextContent('remittanceBannerSent');
+    expect(screen.queryByText('remittanceBannerSentPayment')).toBeNull();
+  });
+
+  it('the pure table words PR and SB by direction and leaves the other statuses alone', () => {
+    expect(remittanceStatusBanner('PR', false, 'payment').key).toBe('remittanceBannerProcessedPayment');
+    expect(remittanceStatusBanner('SB', false, 'payment').key).toBe('remittanceBannerSentPayment');
+    expect(remittanceStatusBanner('SB', false, 'collection').key).toBe('remittanceBannerSent');
+    expect(remittanceStatusBanner('PT', false, 'payment').key).toBe('remittanceBannerPaid');
+  });
+
+  it.each([['en_US', enUS], ['es_ES', esES], ['es_AR', esAR]])('the payment sentences exist in %s', (_loc, json) => {
+    for (const key of ['remittanceBannerProcessedPayment', 'remittanceBannerSentPayment']) {
+      expect(json.genericLabels[key]).toMatch(/\S/);
     }
   });
 });

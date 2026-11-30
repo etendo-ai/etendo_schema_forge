@@ -3838,7 +3838,10 @@ field in the app (EntityForm / DataTable / InlineLinesPanel for `TWO_DECIMAL_FIE
   refused keystroke or full-value paste leaves the field unchanged and `onChange` silent. Absent,
   other callers are unaffected.
 - A full-value paste goes through `parseAmountInput` (MaskedAmountInput's own paste path), so
-  `1.234,56` and `1,234.56` both paste as 1234.56.
+  `1.234,56` and `1,234.56` both paste as 1234.56. Since ETP-6247 (CP-20) the paste path passes the
+  instance's decimal separator: a lone configured one is the decimal (`1,500` on a comma-decimal
+  instance pastes as 1,5, not 1.500). No decimal is dropped: rounding a paste is opt-in
+  (`MaskedAmountInput`'s `pasteMaxDecimals`), and the fiscal-model boxes do not pass it.
 
 Modelo 349 has no editable amount inputs (its only numeric input is the 13-digit identifier).
 

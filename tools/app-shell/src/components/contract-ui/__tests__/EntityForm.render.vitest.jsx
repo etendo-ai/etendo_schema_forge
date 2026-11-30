@@ -1,4 +1,5 @@
 // @covers tools/app-shell/src/components/contract-ui/EntityForm.jsx
+// @covers tools/app-shell/src/lib/dependentSelectorRefresh.js
 /**
  * Extended render tests for EntityForm — covers field types and branches
  * not exercised by the existing EntityForm.vitest.jsx suite.
@@ -101,6 +102,7 @@ vi.mock('@/hooks/useCapabilitiesSafe.js', () => ({
 }));
 
 import { EntityForm, buildOptionBadgeRenderer } from '../EntityForm.jsx';
+import { requestDependentSelectorRefresh } from '@/lib/dependentSelectorRefresh.js';
 
 // --- Shared fixtures ---
 
@@ -2665,5 +2667,60 @@ describe('EntityForm — buildOptionBadgeRenderer (optionBadge)', () => {
     renderForm({ fields: [BADGED, MIXED_FIELDS[5]], data: { financialAccount: '', bp: '' } });
     expect(screen.getByTestId('creatable-search-select-financialAccount')).toHaveAttribute('data-has-render-option', 'true');
     expect(screen.getByTestId('creatable-search-select-bp')).toHaveAttribute('data-has-render-option', 'false');
+  });
+});
+
+// ETP-6247 — a window can ask a dependent selector to re-read its options with the same parent value
+// (remittance: the account was just set up for remittances, so the type list is no longer empty).
+describe('DependentSelect — requestDependentSelectorRefresh', () => {
+  const FIELDS = [{
+    key: 'remittanceType', label: 'Type', type: 'dependent', column: 'REM_Remittance_Type_ID',
+    dependsOn: { field: 'financialAccount', filterKey: 'FIN_Financial_Account_ID' },
+  }];
+  const answer = (items) => ({ ok: true, status: 200, json: async () => ({ items }), headers: new Headers() });
+  let fetchSpy;
+  afterEach(() => fetchSpy?.mockRestore());
+
+  it('re-reads the options for its own key and picks the first one now offered', async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(answer([]))
+      .mockResolvedValueOnce(answer([{ id: 'type-1', name: 'Remesa de cobro' }]));
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: '', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    requestDependentSelectorRefresh('otherField');
+    requestDependentSelectorRefresh('remittanceType');
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('remittanceType', 'type-1', 'REM_Remittance_Type_ID'));
+  });
+
+  it('a request overtaken by a refresh does not write its stale options', async () => {
+    let releaseFirst;
+    fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => new Promise((r) => { releaseFirst = () => r(answer([])); }))
+      .mockResolvedValueOnce(answer([{ id: 'type-1', name: 'Remesa de cobro' }]));
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: 'type-1', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    requestDependentSelectorRefresh('remittanceType');
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    releaseFirst();
+    await new Promise((r) => setTimeout(r, 0));
+    // The stale empty answer would have cleared the still-valid value.
+    expect(onChange).not.toHaveBeenCalledWith('remittanceType', '', expect.anything());
+  });
+
+  it('clearing the parent while the options request is in flight clears the loading state', async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => new Promise(() => {}));
+    const props = { fields: FIELDS, onChange: vi.fn(), token: 'tok', apiBaseUrl: '/api', entity: 'remittance' };
+    const { rerender } = render(<EntityForm {...props} data={{ remittanceType: '', financialAccount: 'acc-1' }} />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    // While loading the trigger carries the spinner.
+    const spinner = () => screen.getByTestId('field-remittanceType').querySelector('.animate-spin');
+    expect(spinner()).not.toBeNull();
+    rerender(<EntityForm {...props} data={{ remittanceType: '', financialAccount: '' }} />);
+    await waitFor(() => expect(spinner()).toBeNull());
   });
 });

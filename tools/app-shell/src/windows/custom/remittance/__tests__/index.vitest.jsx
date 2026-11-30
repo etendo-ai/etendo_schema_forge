@@ -46,6 +46,9 @@ vi.mock('@generated/remittance/custom/RemittanceSentDialog.jsx', () => ({
 vi.mock('@generated/remittance/custom/RemittanceCollectDialog.jsx', () => ({
   default: (props) => <div data-testid="row-collect-dialog" data-record={props.record?.id} />,
 }));
+vi.mock('@generated/remittance/custom/RemittancePendingSendDialog.jsx', () => ({
+  default: (props) => <div data-testid="row-pending-send-dialog" data-record={props.record?.id} />,
+}));
 vi.mock('@generated/remittance/generated/web/remittance/index.jsx', () => ({
   default: (props) => {
     mockAppProps = props;
@@ -217,7 +220,8 @@ describe('header action visibility by status (displayLogicRaw)', () => {
   const shown = (name) => ALL.filter((status) => visible(name, status));
 
   it('«Pasar a Enviada al banco» only on PR', () => { expect(shown('markSent')).toEqual(['PR']); });
-  it('«Pasar a Cobrada» only on SB (no longer straight from PR in the UI)', () => { expect(shown('markCollected')).toEqual(['SB']); });
+  it('«Pasar a Cobrada» on PR and SB (ETP-6247: also straight from Pendiente de envío)', () => { expect(shown('markCollected')).toEqual(['PR', 'SB']); });
+  it('«Volver a pendiente de envío» only on SB', () => { expect(shown('markPendingSend')).toEqual(['SB']); });
   it('«Reactivar» on PR and SB', () => { expect(shown('reactivate')).toEqual(['PR', 'SB']); });
   it('«Devolver» only on CT and CP, never before collected', () => { expect(shown('returnLines')).toEqual(['CT', 'CP']); });
   it('«Confirmar» only while unprocessed', () => {
@@ -296,14 +300,14 @@ describe('Row menu (grid ⋮) «Cambiar estado»', () => {
     expect(withoutFile(menuFor(status))).toEqual([]);
   });
 
-  it('from PR only «Enviada al banco» is clickable; the current status and Cobrada are dimmed but listed', () => {
+  it('from PR «Enviada al banco» and «Cobrada» are clickable; the current status is dimmed but listed', () => {
     const menu = menuFor('PR');
-    expect(menu[0].submenu.map((i) => [i.key, i.disabled])).toEqual([['PR', true], ['SB', false], ['CT', true]]);
+    expect(menu[0].submenu.map((i) => [i.key, i.disabled])).toEqual([['PR', true], ['SB', false], ['CT', false]]);
   });
 
-  it('from SB only «Cobrada» is clickable (no way back, current status dimmed)', () => {
+  it('from SB «Pendiente de envío» (the way back) and «Cobrada» are clickable; the current status is dimmed', () => {
     const menu = menuFor('SB');
-    expect(menu[0].submenu.map((i) => [i.key, i.disabled])).toEqual([['PR', true], ['SB', true], ['CT', false]]);
+    expect(menu[0].submenu.map((i) => [i.key, i.disabled])).toEqual([['PR', false], ['SB', true], ['CT', false]]);
   });
 
   it('is driven by the process overrides\' own displayLogicRaw, so the grid and the detail cannot drift', () => {
@@ -313,8 +317,10 @@ describe('Row menu (grid ⋮) «Cambiar estado»', () => {
       const menu = withoutFile(menuFor(status));
       const sent = evalDisplayLogicRaw(overrides.markSent.displayLogicRaw, row);
       const collected = evalDisplayLogicRaw(overrides.markCollected.displayLogicRaw, row);
+      const back = evalDisplayLogicRaw(overrides.markPendingSend.displayLogicRaw, row);
       expect(item(menu.length ? menu : [{ submenu: [] }], 'SB')?.disabled === false).toBe(sent);
       expect(item(menu.length ? menu : [{ submenu: [] }], 'CT')?.disabled === false).toBe(collected);
+      expect(item(menu.length ? menu : [{ submenu: [] }], 'PR')?.disabled === false).toBe(back);
     }
   });
 
@@ -333,6 +339,18 @@ describe('Row menu (grid ⋮) «Cambiar estado»', () => {
     expect(screen.getByTestId('remittance-app')).toHaveAttribute('data-refresh-trigger', '1');
     fireEvent.click(screen.getByTestId('row-dialog-close'));
     expect(screen.queryByTestId('row-sent-dialog')).toBeNull();
+  });
+
+  it('choosing «Pendiente de envío» from an SB row opens the way-back dialog', () => {
+    const menu = menuFor('SB');
+    act(() => { item(menu, 'PR').onClick({ row: { id: 'rem-9', remittanceStatus: 'SB' } }); });
+    expect(screen.getByTestId('row-pending-send-dialog')).toHaveAttribute('data-record', 'rem-9');
+  });
+
+  it('choosing «Cobrada» from a PR row opens the collect dialog', () => {
+    const menu = menuFor('PR');
+    act(() => { item(menu, 'CT').onClick({ row: { id: 'rem-6', remittanceStatus: 'PR' } }); });
+    expect(screen.getByTestId('row-collect-dialog')).toHaveAttribute('data-record', 'rem-6');
   });
 
   it('choosing «Cobrada» from an SB row opens the collect dialog', () => {

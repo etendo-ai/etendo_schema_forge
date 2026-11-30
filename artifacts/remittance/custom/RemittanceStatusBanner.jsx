@@ -1,6 +1,10 @@
 import { CheckCircleIcon, InfoIcon, WarningIcon, LockIcon, ProhibitIcon, PaperPlaneRightIcon } from '@phosphor-icons/react';
 import { InfoBanner } from '@/components/InfoBanner';
+import { useMemo } from 'react';
 import { useUI } from '@/i18n';
+import { useApiFetch } from '@/auth/useApiFetch.js';
+import { getApiBase } from '@/hooks/useNeoResource.js';
+import { directionalKey, useRemittanceDirection } from './remittanceDirection.js';
 
 /**
  * ETP-6148 — what the remittance's status means for the user, under the top bar
@@ -32,18 +36,32 @@ function isAutomated(value) {
   return value === true || value === 'Y';
 }
 
-export function remittanceStatusBanner(status, automated = false) {
+// ETP-6247 (CP-14) — the two statuses whose sentence names the settlement still to come («las facturas
+// siguen sin cobrar», «Pásala a Cobrada») have a payment variant (`<key>Payment`). The settled ones
+// already have their own codes (PT, PP).
+const DIRECTIONAL_BANNERS = new Set(['PR', 'SB']);
+
+export function remittanceStatusBanner(status, automated = false, direction = null) {
   const banner = STATUS_BANNERS[status] ?? null;
   if (banner && isAutomated(automated) && FILE_BANNER_KEYS[status]) {
     return { ...banner, key: FILE_BANNER_KEYS[status] };
   }
+  if (banner && DIRECTIONAL_BANNERS.has(status)) {
+    return { ...banner, key: directionalKey(banner.key, direction) };
+  }
   return banner;
 }
 
+// The subHeader slot receives only the record, so the banner reads the remittance spec on its own.
+const remittanceApiBase = () => `${getApiBase()}/sws/neo/remittance`;
+
 export default function RemittanceStatusBanner({ data }) {
   const ui = useUI();
+  const apiFetch = useApiFetch(useMemo(remittanceApiBase, []));
+  const needsDirection = DIRECTIONAL_BANNERS.has(data?.remittanceStatus);
+  const direction = useRemittanceDirection(needsDirection ? data : null, apiFetch);
   if (!data?.id) return null;
-  const banner = remittanceStatusBanner(data.remittanceStatus, data.eTARAutomaticprocess);
+  const banner = remittanceStatusBanner(data.remittanceStatus, data.eTARAutomaticprocess, direction);
   if (!banner) return null;
   return (
     <InfoBanner

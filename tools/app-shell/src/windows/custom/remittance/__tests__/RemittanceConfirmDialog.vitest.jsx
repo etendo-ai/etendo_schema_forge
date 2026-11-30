@@ -263,7 +263,9 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     return view;
   };
 
-  it('on success it switches to «¡Remesa confirmada!» in the same modal: no toast, no auto-download, no refresh yet', async () => {
+  // CP-13 — the page behind is refreshed as soon as `confirm` succeeds (it must not keep showing
+  // «Pendiente»), while the success step stays open; the host keeps the dialog mounted.
+  it('on success it switches to «¡Remesa confirmada!» in the same modal and refreshes the page at once: no toast, no auto-download', async () => {
     const { onRefresh, onClose } = await confirmNow();
     expect(screen.getByTestId('remittance-confirmed-dialog')).toHaveTextContent('remittanceConfirmedTitle');
     expect(screen.getByTestId('remittance-confirmed-subtitle')).toHaveTextContent('remittanceConfirmedSubtitle');
@@ -271,7 +273,7 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     expect(toast.success).not.toHaveBeenCalled();
     expect(mockApiFetch.mock.calls.some(([url]) => url.endsWith('/action/downloadFile'))).toBe(false);
     expect(mockDownloadBlobAsFile).not.toHaveBeenCalled();
-    expect(onRefresh).not.toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -333,7 +335,8 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     expect(mockRootFetch.mock.calls.some(([url]) => url.includes('/attachments'))).toBe(false);
     expect(mockDownloadBlobAsFile).toHaveBeenCalledWith(expect.any(Blob), 'remesa.xml');
     expect(screen.getByTestId('remittance-confirmed-dialog')).toBeInTheDocument();
-    expect(onRefresh).not.toHaveBeenCalled();
+    // Only the refresh made when `confirm` succeeded: downloading does not refresh again.
+    expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -350,7 +353,7 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     ['the × button', () => fireEvent.click(screen.getAllByRole('button', { name: 'close' })[0])],
     ['Esc', () => fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' })],
     ['a click on the backdrop', () => fireEvent.click(screen.getByRole('dialog').parentElement)],
-  ])('leaving through %s refreshes the page and closes, once each', async (_name, leave) => {
+  ])('leaving through %s closes once, without a second refresh (the page was refreshed at confirm)', async (_name, leave) => {
     const { onRefresh, onClose } = await confirmNow();
     leave();
     expect(onRefresh).toHaveBeenCalledTimes(1);

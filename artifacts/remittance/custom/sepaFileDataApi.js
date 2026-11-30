@@ -100,6 +100,34 @@ export async function fetchSepaFileData(apiFetch, remittanceId, accountId, organ
 }
 
 /**
+ * ETP-6148 CP-16 — `prepareRemittanceAccount`: sets an older Bank account (and the client, if it had
+ * none) up for SEPA remittances, so the remittance type selector offers its types. Idempotent and cheap
+ * when there is nothing to do, so the header calls it on every account pick.
+ *
+ *   POST <spec>/remittance/{id|new}/action/prepareRemittanceAccount  { accountId }   (top level, like sepaFileData)
+ *     → { status: 'NOT_NEEDED' | 'PROVISIONED', accountId }
+ *     Refusals: 404 (not the tenant's account), 422 ETGO_RemittanceAccountNotBank (Cash / Card),
+ *     422 ETGO_RemittanceAccountNotAllowed (it cannot be set up; nothing is kept), 403 feature_disabled.
+ *
+ * @param {Function} apiFetch - `useApiFetch(apiBaseUrl)` of the remittance spec
+ * @param {string|null} remittanceId - the record id, or null for an unsaved remittance (`new` is sent)
+ * @param {string} accountId - FIN_Financial_Account_ID
+ * @returns {Promise<{ status: 'NOT_NEEDED'|'PROVISIONED'|null, accountId: string|null }>}
+ * @throws {Error} with `status` and `body` when the backend refuses
+ */
+export async function prepareRemittanceAccount(apiFetch, remittanceId, accountId) {
+  const segment = encodeURIComponent(remittanceId || NEW_RECORD_SEGMENT);
+  const res = await apiFetch(`/remittance/${segment}/action/prepareRemittanceAccount`, {
+    method: 'POST',
+    body: JSON.stringify({ accountId }),
+  });
+  if (!res.ok) throw await httpError(res, 'prepareRemittanceAccount');
+  const data = unwrap(await res.json());
+  const status = data.status === 'NOT_NEEDED' || data.status === 'PROVISIONED' ? data.status : null;
+  return { status, accountId: data.accountId ?? null };
+}
+
+/**
  * Whether a remittance type is a collection or a payment, from the type selector's item (`direction`), which is
  * known before the remittance is saved. `null` when the backend does not send it (an older one), the type is not
  * among the account's, or the request fails: the caller then falls back to `sepaFileData.collection`.

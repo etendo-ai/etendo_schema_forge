@@ -242,3 +242,25 @@ describe('ResettableAmountInput — a rejected commit', () => {
     expect(resetButton()).toBeInTheDocument();
   });
 });
+
+// ETP-6247 CP-20 — the remittance «A remesar» callers pass pasteMaxDecimals={2}; without it a paste keeps
+// every decimal (the default of the shared MaskedAmountInput).
+describe('ResettableAmountInput — pasteMaxDecimals', () => {
+  const paste = (text) => fireEvent.paste(input(), { clipboardData: { getData: () => text } });
+
+  it('hands pasteMaxDecimals to the input: a pasted «10,555» becomes 10.56', () => {
+    const onChange = vi.fn();
+    render(<ResettableAmountInput value="" max={100} onChange={onChange} pasteMaxDecimals={2} data-testid="amt" />);
+    fireEvent.focus(input());
+    paste('10,555');
+    expect(onChange).toHaveBeenLastCalledWith('10.56');
+  });
+
+  it('without it the pasted decimals are kept', () => {
+    const onChange = vi.fn();
+    render(<ResettableAmountInput value="" max={100} onChange={onChange} data-testid="amt" />);
+    fireEvent.focus(input());
+    paste('10,555');
+    expect(onChange).toHaveBeenLastCalledWith('10.555');
+  });
+});

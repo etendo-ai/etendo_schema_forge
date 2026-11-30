@@ -588,6 +588,9 @@ const BACKEND_ERROR_KEY_MAP = {
   // Collection-only option of the remittance header (direct debit scheme CORE|B2B).
   ETGO_RemittanceSchemeInvalid: 'backendError.remittanceSchemeInvalid',
   ETGO_RemittanceOptionsCollectionOnly: 'backendError.remittanceOptionsCollectionOnly',
+  // ETP-6148 CP-16 — the account cannot be set up for remittances (prepareRemittanceAccount, or the
+  // header save that provisions as a fallback): provisioning failed, or its links were deactivated when
+  // it stopped being Bank. Nothing is kept.
   ETGO_RemittanceAccountNotAllowed: 'backendError.remittanceAccountNotAllowed',
   ETGO_RemittanceProvisioningConflict: 'backendError.remittanceProvisioningConflict',
   // ETP-6148 — the SEPA creditor identifier saved on the financial account (saveCreditorId, 422). The SPA
@@ -655,6 +658,13 @@ const BACKEND_ERROR_KEY_MAP = {
   ETGO_RemittanceMarkCollectedNotAllowed: 'backendError.remittanceMarkCollectedNotAllowed',
   ETGO_RemittanceMarkCollectedFailed: 'backendError.remittanceMarkCollectedFailed',
   ETGO_RemittanceReactivateNotAllowed: 'backendError.remittanceReactivateNotAllowed',
+  // ETP-6247 — «Volver a pendiente de envío» (markPendingSend, SB -> PR) on any status but SB.
+  ETGO_RemittanceMarkPendingSendNotAllowed: 'backendError.remittanceMarkPendingSendNotAllowed',
+  // ETP-6247 CP-16 — selectDueItems / syncDueItems: a due detail is already in another remittance or
+  // already paid, so nothing was saved. The backend embeds the invoice numbers as `{0}` and sends no
+  // `messageParams`, so the sentence takes `{invoices}`: while the param is absent the key route yields
+  // (UNFILLED_PARAM) and the backend's own text, already in the request language, is shown.
+  ETGO_RemittanceDueDetailAlreadyTaken: 'backendError.remittanceDueDetailAlreadyTaken',
   // ETP-6247 — the invoice side of a confirmed remittance (InvoiceRemittance, 422).
   // ETGO_InvoiceInRemittance: a payment registered from the invoice over its free part (the rest is
   // in remittance `{0}`; only `{1}` can be registered). ETGO_PaymentInRemittance: a reactivation or

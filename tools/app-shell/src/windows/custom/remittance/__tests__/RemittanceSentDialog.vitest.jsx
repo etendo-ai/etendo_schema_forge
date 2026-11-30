@@ -1,6 +1,7 @@
 // @covers artifacts/remittance/custom/RemittanceSentDialog.jsx
 // @covers artifacts/remittance/custom/RemittanceStatusChange.jsx
 // @covers artifacts/remittance/custom/remittanceFileApi.js
+// @covers artifacts/remittance/custom/RemittancePendingSendDialog.jsx
 //
 // ETP-6247 «Pasar a Enviada al banco» (markSent): the status change as two chips plus the effect,
 // posted by the dialog itself. Real ActionChoiceModal, StatusTag and remittanceFileApi; only
@@ -8,15 +9,20 @@
 const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
-const mockDictionary = { 'backendError.remittanceMarkSentNotAllowed': 'T:notAllowed' };
+const mockDictionary = {
+  'backendError.remittanceMarkSentNotAllowed': 'T:notAllowed',
+  'backendError.remittanceMarkPendingSendNotAllowed': 'T:backNotAllowed',
+};
 const mockUi = (key, params) => mockDictionary[key] ?? (params ? `${key}:${JSON.stringify(params)}` : key);
 vi.mock('@/i18n', () => ({ useUI: () => mockUi, useLocale: () => ({}) }));
 
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { toast } from 'sonner';
 import RemittanceSentDialog from '@generated/remittance/custom/RemittanceSentDialog.jsx';
+import RemittancePendingSendDialog from '@generated/remittance/custom/RemittancePendingSendDialog.jsx';
 import { RemittanceStatusChip } from '@generated/remittance/custom/RemittanceStatusChange.jsx';
-import { markRemittanceSent } from '@generated/remittance/custom/remittanceFileApi.js';
+import { markRemittancePendingSend, markRemittanceSent } from '@generated/remittance/custom/remittanceFileApi.js';
+import { clearRemittanceDirectionCache } from '@generated/remittance/custom/remittanceDirection.js';
 
 const json = (body, { ok = true, status = 200 } = {}) => ({ ok, status, json: async () => body });
 const sentCalls = () => mockApiFetch.mock.calls.filter(([url]) => url.endsWith('/action/markSent'));
@@ -29,7 +35,7 @@ async function renderDialog() {
   return { onRefresh, onClose };
 }
 
-beforeEach(() => { vi.clearAllMocks(); mockApiFetch.mockReset(); mockApiFetch.mockResolvedValue(json({ response: { data: { status: 'SB' } } })); });
+beforeEach(() => { vi.clearAllMocks(); clearRemittanceDirectionCache(); mockApiFetch.mockReset(); mockApiFetch.mockResolvedValue(json({ response: { data: { status: 'SB' } } })); });
 
 describe('markRemittanceSent', () => {
   it('posts an empty body and reads the status; a refusal throws with its body', async () => {
@@ -81,8 +87,78 @@ describe('RemittanceSentDialog', () => {
   });
 });
 
+// ETP-6247 CP-14 — on a payment remittance the effect names «Pagada», read from the type's direction.
+describe('RemittanceSentDialog — payment remittance', () => {
+  it('words the effect for a payment (remittanceSentEffectPayment)', async () => {
+    mockApiFetch.mockImplementation((url) => Promise.resolve(url.includes('/selectors/remittanceType')
+      ? json({ items: [{ id: 'type-pay', direction: 'payment' }] })
+      : json({ response: { data: { status: 'SB' } } })));
+    render(<RemittanceSentDialog record={{ id: 'rem-1', remittanceStatus: 'PR', financialAccount: 'acc-1', remittanceType: 'type-pay' }} apiBaseUrl="/api" />);
+    expect(await screen.findByText('remittanceSentEffectPayment')).toBeInTheDocument();
+  });
+});
+
+// ETP-6247 — «Volver a pendiente de envío» (markPendingSend, SB -> PR): same shape as the sent dialog.
+describe('markRemittancePendingSend', () => {
+  it('posts an empty body to markPendingSend and reads the status; a refusal throws with its body', async () => {
+    mockApiFetch.mockResolvedValue(json({ response: { data: { status: 'PR' } } }));
+    await expect(markRemittancePendingSend(mockApiFetch, 'a b')).resolves.toEqual({ status: 'PR' });
+    expect(mockApiFetch).toHaveBeenCalledWith('/remittance/a%20b/action/markPendingSend', { method: 'POST', body: '{}' });
+    mockApiFetch.mockResolvedValue(json({ error: { messageKeys: ['ETGO_RemittanceMarkPendingSendNotAllowed'] } }, { ok: false, status: 422 }));
+    await expect(markRemittancePendingSend(mockApiFetch, 'a')).rejects.toMatchObject({ status: 422 });
+  });
+});
+
+describe('RemittancePendingSendDialog', () => {
+  const backCalls = () => mockApiFetch.mock.calls.filter(([url]) => url.endsWith('/action/markPendingSend'));
+  async function renderBack() {
+    const onRefresh = vi.fn();
+    const onClose = vi.fn();
+    render(<RemittancePendingSendDialog record={{ id: 'rem-1', remittanceStatus: 'SB' }} apiBaseUrl="/api" onRefresh={onRefresh} onClose={onClose} />);
+    await act(async () => {});
+    return { onRefresh, onClose };
+  }
+
+  it('shows «Enviada al banco → Pendiente de envío», the effect, and names the step on the primary', async () => {
+    await renderBack();
+    const change = screen.getByTestId('remittance-status-change');
+    expect(change).toHaveAttribute('data-from', 'SB');
+    expect(change).toHaveAttribute('data-to', 'PR');
+    expect(screen.getByTestId('remittance-pending-send-effect')).toHaveTextContent('remittancePendingSendEffect');
+    expect(screen.getByRole('dialog')).toHaveTextContent('remittancePendingSendTitle');
+    expect(screen.getByTestId('action-confirm-modal')).toHaveTextContent('remittanceBackToPendingSend');
+  });
+
+  it('posts markPendingSend, toasts, refreshes and closes', async () => {
+    mockApiFetch.mockResolvedValue(json({ response: { data: { status: 'PR' } } }));
+    const { onRefresh, onClose } = await renderBack();
+    await act(async () => { fireEvent.click(screen.getByTestId('action-confirm-modal')); });
+    expect(backCalls()).toHaveLength(1);
+    expect(toast.success).toHaveBeenCalledWith('remittancePendingSendSuccess');
+    expect(onRefresh).toHaveBeenCalledTimes(1);
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('a refusal toasts the translated message and keeps the dialog open and usable', async () => {
+    mockApiFetch.mockResolvedValue(json({ error: { message: 'raw', messageKeys: ['ETGO_RemittanceMarkPendingSendNotAllowed'] } }, { ok: false, status: 422 }));
+    const { onRefresh, onClose } = await renderBack();
+    await act(async () => { fireEvent.click(screen.getByTestId('action-confirm-modal')); });
+    expect(toast.error).toHaveBeenCalledWith('T:backNotAllowed');
+    expect(onRefresh).not.toHaveBeenCalled();
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByTestId('action-confirm-modal')).toBeEnabled();
+  });
+
+  it('Cancelar closes without posting', async () => {
+    const { onClose } = await renderBack();
+    fireEvent.click(screen.getByText('cancel'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    expect(backCalls()).toHaveLength(0);
+  });
+});
+
 describe('RemittanceStatusChip', () => {
-  it.each([['PR', 'remittanceStatusPr'], ['SB', 'remittanceStatusSb'], ['CT', 'remittanceStatusCt']])('%s reads as the header chip does', (status, key) => {
+  it.each([['PR', 'remittanceStatusPr'], ['SB', 'remittanceStatusSb'], ['CT', 'remittanceStatusCt'], ['PT', 'remittanceStatusPt']])('%s reads as the header chip does', (status, key) => {
     const { unmount } = render(<RemittanceStatusChip status={status} />);
     expect(screen.getByText(key)).toBeInTheDocument();
     unmount();

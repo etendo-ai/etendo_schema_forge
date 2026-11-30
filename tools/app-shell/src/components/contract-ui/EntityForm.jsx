@@ -34,6 +34,7 @@ import { CreatableSearchSelect } from './CreatableSearchSelect.jsx';
 import { InlineCreateSelector } from './InlineCreateSelector.jsx';
 import LocationModalField from './LocationModalField.jsx';
 import { FormShowMoreToggle } from './FormShowMoreToggle.jsx';
+import { DEPENDENT_SELECTOR_REFRESH_EVENT } from '@/lib/dependentSelectorRefresh.js';
 import { effectiveSpan, useInitialRowsCollapse, useMeasuredFormColumns } from './formResponsiveLayout.js';
 
 // Minimum visible height of a textarea, in text rows (ETP-5513).
@@ -228,13 +229,25 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
   // context object on every editing mutation even when values are identical, which
   // would otherwise refetch options on every callout cascade.
   const contextKey = JSON.stringify(selectorContext ?? {});
+  // ETP-6247 — a window may ask this field to re-read its options with the same parent value
+  // (lib/dependentSelectorRefresh.js), after it changed what the server offers for that parent.
+  const [refreshTick, setRefreshTick] = useState(0);
+  React.useEffect(() => {
+    const handler = (e) => { if (e?.detail?.field === field.key) setRefreshTick((t) => t + 1); };
+    window.addEventListener(DEPENDENT_SELECTOR_REFRESH_EVENT, handler);
+    return () => window.removeEventListener(DEPENDENT_SELECTOR_REFRESH_EVENT, handler);
+  }, [field.key]);
 
   React.useEffect(() => {
     if (!parentValue || !selectorUrl) {
       setDynamicOptions([]);
-      return;
+      // A request the cleared parent superseded no longer clears `loading` itself (it is cancelled).
+      setLoading(false);
+      return undefined;
     }
 
+    // Only the latest request may write: a refresh can overtake the first read of the same parent.
+    let cancelled = false;
     setLoading(true);
     const url = buildUrlWithParams(selectorUrl, {
       ...selectorContext,
@@ -243,6 +256,7 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
     apiFetch(url, { baseUrl: '', token })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
+        if (cancelled) return;
         if (data?.items) {
           const items = data.items.map(i => ({ id: i.id, name: i.label || i.name || i.id, ...i }));
           setDynamicOptions(items);
@@ -262,10 +276,11 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
         }
       })
       .catch(() => {
-        setDynamicOptions([]);
+        if (!cancelled) setDynamicOptions([]);
       })
-      .finally(() => setLoading(false));
-  }, [parentValue, selectorUrl, contextKey, token, apiFetch, field.dependsOn?.filterKey]);
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [parentValue, selectorUrl, contextKey, token, apiFetch, field.dependsOn?.filterKey, refreshTick]);
 
   // If the current value isn't in options (real data from existing record), add it
   const hasValue = value && dynamicOptions.some(opt => opt.id === value);

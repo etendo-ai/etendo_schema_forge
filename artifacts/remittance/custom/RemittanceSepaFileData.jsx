@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WarningIcon, LockIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useUI } from '@/i18n';
@@ -8,11 +8,14 @@ import { Label } from '@/components/ui/label';
 import { FIELD_HEIGHT, ROW_GAP_Y } from '@/components/ui/formDensity';
 import { chunkIban, normalizeIban } from '@/lib/validateIban.js';
 import { validateIbanForCountry } from '@/lib/countryIban.js';
-import { joinWithConjunction } from '@/lib/backendErrors.js';
+import { extractBackendMessageKeys, joinWithConjunction } from '@/lib/backendErrors.js';
 import { creditorIdErrorKey, normalizeCreditorId } from '@/lib/sepaCreditorId.js';
 import { CreditorIdField, CreditorIdLabel } from '@/components/financial-accounts/CreditorIdControls.jsx';
 import { dueItemsErrorMessage } from './remittanceDueItemsApi.js';
-import { fetchRemittanceTypeDirection, fetchSepaFileData } from './sepaFileDataApi.js';
+import { fetchSepaFileData, prepareRemittanceAccount } from './sepaFileDataApi.js';
+import { requestDependentSelectorRefresh } from '@/lib/dependentSelectorRefresh.js';
+import decisions from '../decisions.json';
+import { useRemittanceDirection } from './remittanceDirection.js';
 import RemittanceFileCard from './RemittanceFileCard.jsx';
 import RemittanceAdvancedOptions, { SCHEME_B2B, SCHEME_CORE } from './RemittanceAdvancedOptions.jsx';
 
@@ -190,12 +193,30 @@ function IbanReadOnly({ info, ui }) {
  * Above this card, a collection type also shows «Esquema de adeudo» (RemittanceAdvancedOptions).
  * There is no BIC (user decision). The contract lives in sepaFileDataApi.js.
  */
-export default function RemittanceSepaFileData({ data, apiBaseUrl, onChange, registerFields, fieldErrors }) {
+// The header selectors that cascade on the account (decisions.json `dependsOn.field`: the remittance type):
+// the ones to re-read once prepareRemittanceAccount has set the account up.
+const ACCOUNT_DEPENDENT_FIELDS = Object.entries(decisions.entities.remittance.fields)
+  .filter(([, field]) => field?.dependsOn?.field === 'financialAccount')
+  .map(([key]) => key);
+
+/** The account refusals of prepareRemittanceAccount that make the picked account unusable: it is cleared. */
+const UNUSABLE_ACCOUNT_KEYS = new Set(['ETGO_RemittanceAccountNotAllowed', 'ETGO_RemittanceAccountNotBank']);
+
+function isUnusableAccountError(err) {
+  return err?.status === 422 && (extractBackendMessageKeys(err.body) ?? []).some((key) => UNUSABLE_ACCOUNT_KEYS.has(key));
+}
+
+export default function RemittanceSepaFileData({ data, apiBaseUrl, onChange, onLocalChange, registerFields, fieldErrors }) {
+  const ui = useUI();
+  const apiFetch = useApiFetch(apiBaseUrl);
   const contextKey = JSON.stringify([apiBaseUrl, data?.id, data?.financialAccount, data?.organization, data?.remittanceType]);
   // Whether the user typed an IBAN into the form field `iBAN`: it must not survive a change of account
   // (the server copies the new account's IBAN over it, and a new remittance would still send the typed one).
   const typedRef = useRef(false);
   const accountRef = useRef(data?.financialAccount || null);
+  const prepareRef = useRef(0);
+  const processed = isProcessed(data);
+  const remittanceId = data?.id || null;
   useEffect(() => {
     const account = data?.financialAccount || null;
     if (account === accountRef.current) return;
@@ -205,7 +226,27 @@ export default function RemittanceSepaFileData({ data, apiBaseUrl, onChange, reg
       onChange?.('iBAN', '');
       onChange?.('creditorIdentifier', '');
     }
-  }, [data?.financialAccount, onChange]);
+    // ETP-6148 CP-16 — the account selector also lists older Bank accounts that were never set up for
+    // remittances, and nothing on the item tells them apart, so every change of the account runs
+    // `prepareRemittanceAccount` (idempotent: NOT_NEEDED is one cheap query): a pick by the user, and also a
+    // default that fills the account on a new record. When it sets the account up (PROVISIONED) the type
+    // selector, which read its options as soon as the account changed, is asked to read them again. An
+    // account that cannot be used (422 NotAllowed / NotBank) is toasted with the backend's message and
+    // cleared. Any other failure is left to the header save, which provisions too.
+    const requestId = ++prepareRef.current;
+    if (!account || processed) return;
+    prepareRemittanceAccount(apiFetch, remittanceId, account)
+      .then(({ status }) => {
+        if (requestId !== prepareRef.current || status !== 'PROVISIONED') return;
+        ACCOUNT_DEPENDENT_FIELDS.forEach(requestDependentSelectorRefresh);
+      })
+      .catch((err) => {
+        if (requestId !== prepareRef.current || !isUnusableAccountError(err)) return;
+        toast.error(dueItemsErrorMessage(err.body, ui, 'backendError.remittanceAccountNotAllowed'));
+        onChange?.('financialAccount', '');
+        onChange?.('financialAccount$_identifier', '');
+      });
+  }, [data?.financialAccount, onChange, apiFetch, remittanceId, processed, ui]);
   // The collection-only fields (scheme, creditor identifier) are refused by the server on a payment
   // remittance (422 ETGO_RemittanceOptionsCollectionOnly), so choosing a payment type afterwards must leave them OUT
   // of the payload: each goes back to the value the record had when the user first touched any of them.
@@ -232,6 +273,7 @@ export default function RemittanceSepaFileData({ data, apiBaseUrl, onChange, reg
       data={data}
       apiBaseUrl={apiBaseUrl}
       onChange={onChange}
+      onLocalChange={onLocalChange}
       registerFields={registerFields}
       fieldErrors={fieldErrors}
       typedRef={typedRef}
@@ -244,7 +286,7 @@ const IBAN_FIELD_ID = 'remittance-sepa-iban';
 const CREDITOR_FIELD_ID = 'remittance-sepa-creditor';
 const COLLECTION_ONLY_FIELDS = ['directDebitScheme', 'creditorIdentifier'];
 
-function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldErrors, typedRef, markCollectionOnly }) {
+function SepaDataForRecord({ data, apiBaseUrl, onChange, onLocalChange, registerFields, fieldErrors, typedRef, markCollectionOnly }) {
   const ui = useUI();
   const apiFetch = useApiFetch(apiBaseUrl);
   const accountId = data?.financialAccount || null;
@@ -283,13 +325,24 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldEr
     return () => { requestRef.current++; };
   }, [load, data?.updated]);
 
+  // CP-19 — on a SAVED remittance the header's save gate only blocks on a field the user changed
+  // (useFormValidity `skipUnchangedInvalid`), and the gate keys below (`sepaFileIban`,
+  // `sepaFileCreditorId`) are never written by any form, so an invalid typed value left «Guardar» and
+  // «Confirmar» enabled. An invalid draft therefore marks its gate key as changed, with no value: the
+  // key stays missing (so the gate blocks) and is never sent (an undefined value is not in the PATCH
+  // diff). It goes through the hook's own `onLocalChange` (DetailView's formFooter prop), never the
+  // callout-running `onChange`: the key is not a field.
+  const markGateKeyTouched = (gateKey) => onLocalChange?.(gateKey, undefined);
+
   // The remittance's own IBAN is part of the header: a valid typed value goes to the form field `iBAN`
   // (the header's «Guardar» sends it, on create too); an invalid or empty one leaves the field empty.
   const handleIbanDraft = (value) => {
     setIbanDraft(value);
     typedRef.current = true;
     const normalized = normalizeIban(value);
-    onChange?.('iBAN', normalized && !typedIbanError(value) ? normalized : '');
+    const valid = Boolean(normalized) && !typedIbanError(value);
+    onChange?.('iBAN', valid ? normalized : '');
+    if (!valid) markGateKeyTouched('sepaFileIban');
   };
   // Valid = what the user typed is a valid IBAN, or, untouched, the effective IBAN the server holds is.
   const ibanValid = ibanDraft !== null ? (normalizeIban(ibanDraft) !== '' && !typedIbanError(ibanDraft)) : Boolean(info?.ibanValid);
@@ -311,7 +364,9 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldEr
     typedRef.current = true;
     markCollectionOnly();
     const normalized = normalizeCreditorId(value);
-    onChange?.('creditorIdentifier', normalized && !creditorIdErrorKey(value) ? normalized : '');
+    const invalid = Boolean(creditorIdErrorKey(value));
+    onChange?.('creditorIdentifier', normalized && !invalid ? normalized : '');
+    if (invalid) markGateKeyTouched('sepaFileCreditorId');
   };
   const creditorInvalid = creditorDraft !== null && Boolean(creditorIdErrorKey(creditorDraft));
   useEffect(() => {
@@ -322,15 +377,12 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldEr
 
   // Whether the selected remittance type is a collection: `direction` on the type selector's item (known before the
   // first save), else, for a saved remittance, what sepaFileData answers.
-  const [direction, setDirection] = useState(null);
+  // Read through the page-wide cache of remittanceDirection.js (one type-selector request per account and
+  // type, shared with the banner, the status selector and the step dialogs). Only the type answers here:
+  // the record passed carries no status.
   const typeId = data?.remittanceType || null;
-  useEffect(() => {
-    setDirection(null);
-    if (!accountId || !typeId) return undefined;
-    let cancelled = false;
-    fetchRemittanceTypeDirection(apiFetch, accountId, typeId).then((found) => { if (!cancelled) setDirection(found); });
-    return () => { cancelled = true; };
-  }, [apiFetch, accountId, typeId]);
+  const typeRecord = useMemo(() => ({ financialAccount: accountId, remittanceType: typeId }), [accountId, typeId]);
+  const direction = useRemittanceDirection(typeRecord, apiFetch);
   // The value the creditor field holds: typed, else the effective one (remittance's, account's or computed).
   const shownCreditor = creditorDraft ?? info?.creditorId ?? '';
   const creditorValid = normalizeCreditorId(shownCreditor) !== '' && !creditorIdErrorKey(shownCreditor);
@@ -357,7 +409,7 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldEr
     body = (
       <div className={GRID}>
         {editable
-          ? <IbanEditor info={info} ui={ui} draft={ibanDraft} onDraft={handleIbanDraft} requiredError={Boolean(fieldErrors?.sepaFileIban)} data-testid="IbanEditor__sepa" />
+          ? <IbanEditor info={info} ui={ui} draft={ibanDraft} onDraft={handleIbanDraft} requiredError={Boolean(fieldErrors?.sepaFileIban) || (ibanDraft !== null && normalizeIban(ibanDraft) === '')} data-testid="IbanEditor__sepa" />
           : <IbanReadOnly info={info} ui={ui} data-testid="IbanReadOnly__sepa" />}
         {isCollection !== false && <CreditorIdRow info={info} ui={ui} processed={processed} editable={!processed} draft={creditorDraft} onDraft={handleCreditorDraft} alignToInput={editable || !processed} data-testid="CreditorIdRow__sepa" />}
       </div>
