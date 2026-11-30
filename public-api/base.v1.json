@@ -560,6 +560,36 @@
           "reference": null,
           "queryable": false
         },
+        "street_name": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "streetName",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": null,
+          "queryable": false
+        },
+        "building_number": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "buildingNumber",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": null,
+          "queryable": false
+        },
+        "building_name": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "buildingName",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": null,
+          "queryable": false
+        },
         "city_name": {
           "sourceVisibility": "editable",
           "direction": "inout",

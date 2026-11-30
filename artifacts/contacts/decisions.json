@@ -606,6 +606,9 @@
         "inputFields": [
           { "name": "address_line1", "internalPath": "addressLine1", "dataType": "string", "readable": true },
           { "name": "address_line2", "internalPath": "addressLine2", "dataType": "string", "readable": true },
+          { "name": "street_name", "internalPath": "streetName", "dataType": "string", "readable": true },
+          { "name": "building_number", "internalPath": "buildingNumber", "dataType": "string", "readable": true },
+          { "name": "building_name", "internalPath": "buildingName", "dataType": "string", "readable": true },
           { "name": "city_name", "internalPath": "cityName", "dataType": "string", "readable": true },
           { "name": "postal_code", "internalPath": "postalCode", "dataType": "string", "readable": true },
           { "name": "country", "internalPath": "country", "dataType": "string", "readable": true },

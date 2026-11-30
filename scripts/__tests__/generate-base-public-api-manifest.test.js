@@ -956,7 +956,7 @@ describe('committed manifest — queryable flags', () => {
       .filter(([, field]) => field.queryable === false).map(([name]) => name).sort();
     const expected = inputFieldsOf(decisions, 'locationAddress').map((input) => input.name).sort();
     assert.deepEqual(flagged, expected);
-    assert.equal(expected.length, 7);
+    assert.equal(expected.length, 10);
     for (const [entityName, entity] of Object.entries(manifest.entities)) {
       if (entityName === 'contacts-locationAddress') continue;
       assert.deepEqual(Object.entries(entity.fields).filter(([, field]) => field.queryable === false), [], entityName);

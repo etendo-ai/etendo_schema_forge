@@ -8,7 +8,7 @@ Show the accounting movements of `fact_acct` grouped by account, with an opening
 - Pick a date range (`From Date`, `To Date`, both required), optionally an account range (`From Account` / `To Account`) and dimension filters, then run.
 - Render the report inline as HTML preview and download it as PDF, XLSX, or CSV in landscape orientation.
 - Show one group per account (heading: account name, with its code) and one row per movement: Date, Description, Debit, Credit, Balance. Description is the business partner name, or the line description when there is none.
-- Compute the opening balance (`openingQuery`) from activity strictly before `From Date`; the movements (`sql.query`) from the `[From Date, To Date]` window. Regularization (`R`) and closing (`C`) fact types are excluded from the movements.
+- Compute the opening balance (`openingQuery`) from activity strictly before `From Date`; the movements (`sql.query`) from the `[From Date, To Date]` window. Since ETP-6065 every entry type is listed, regularization (`R`), closing (`C`) and opening (`O`) included, as in Classic (SPA and MCP `generate_report_general_ledger`).
 - Scope by organization through `ad_isorgincluded` so child organizations inherit the parent's postings.
 - Filter by Contact, Product, Project and Cost Center (multi-select popups). The **Product** picker uses the `product-all` selector: every active product of the client in the role's organizations, services and products without stock included, instead of `product`, which only lists products with stock (ETP-6080).
 - Optionally show the accounting dimensions (`showDimensions` toggle) and group results by a dimension (`groupBy`).
