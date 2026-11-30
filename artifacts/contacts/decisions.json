@@ -250,7 +250,7 @@
           "form": true,
           "grid": false,
           "section": "principal",
-          "order": 4,
+          "order": 3,
           "required": true,
           "publicApi": {
             "exposed": true,
@@ -263,7 +263,7 @@
           "form": true,
           "grid": false,
           "section": "principal",
-          "order": 5,
+          "order": 4,
           "required": true,
           "publicApi": {
             "exposed": true,
@@ -292,7 +292,7 @@
           "grid": false,
           "label": "Identifier",
           "section": "principal",
-          "order": 0
+          "order": 7
         },
         "searchKey": {
           "visibility": "editable",
@@ -308,7 +308,7 @@
           "form": true,
           "grid": false,
           "section": "principal",
-          "order": 3,
+          "order": 5,
           "required": true,
           "label": "Contact Category",
           "reference": "BusinessPartnerCategory",
@@ -329,7 +329,7 @@
         "taxID": {
           "visibility": "editable",
           "section": "principal",
-          "order": 7,
+          "order": 8,
           "publicApi": {
             "exposed": true,
             "name": "taxId",
@@ -341,7 +341,7 @@
           "section": "principal",
           "form": true,
           "grid": false,
-          "order": 8,
+          "order": 9,
           "displayLogic": "record.oBTIKTaxIDKey === '2'"
         },
         "oBTIKTaxIDKey": {
@@ -410,7 +410,7 @@
           "grid": true,
           "label": "Web",
           "section": "principal",
-          "order": 9,
+          "order": 10,
           "inputPrefix": "https://",
           "publicApi": { "exposed": true, "name": "web" }
         },
@@ -420,7 +420,7 @@
           "grid": true,
           "label": "Email",
           "section": "principal",
-          "order": 10,
+          "order": 11,
           "agentPrompt": "#REF#agent-prompts/contacts/business-partner.etgo-email.md",
           "publicApi": { "exposed": true, "name": "email" }
         },
@@ -430,7 +430,7 @@
           "grid": true,
           "label": "Phone",
           "section": "principal",
-          "order": 11,
+          "order": 12,
           "publicApi": { "exposed": true, "name": "phone" }
         },
         "creditLimit": {
