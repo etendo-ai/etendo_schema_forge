@@ -19,12 +19,13 @@
 //        when it fails, runs each FILE with a failing test once more (PUBLIC_API_E2E_RETRIES=0
 //        disables it). A test that failed and then passed is FLAKY: junit.xml marks it with
 //        <flakyFailure> and results.json lists it, so it never reads as a clean pass;
-//     5. always stops the suite and the gateway, deletes both keys and closes the session;
+//     5. always stops the suite and the gateway, deletes both keys, closes the session and redacts
+//        every credential it held from the results and PUBLIC_API_E2E_REDACT_PATHS;
 //     6. exits with the suite's status after the retry (1 when the setup itself failed).
 //
 // Never prints a password, a session cookie, a CSRF token or a client secret.
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, createWriteStream, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { copyFileSync, createWriteStream, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -126,6 +127,9 @@ export class CookieJar {
 
   get size() { return this.#cookies.size; }
 
+  /** Every cookie value held, for the redaction of the uploaded logs. */
+  values() { return [...this.#cookies.values()]; }
+
   header() {
     return [...this.#cookies].map(([name, value]) => `${name}=${value}`).join('; ');
   }
@@ -210,18 +214,34 @@ export function retryCount(env) {
   return Number(raw);
 }
 
-/** The JSON lines e2e-results-reporter.mjs wrote; a line that does not parse is skipped. */
+/**
+ * The test lines e2e-results-reporter.mjs wrote; a line that does not parse is skipped. A file
+ * node reported as failed (its summary line) with no failing line of its own gets one, named after
+ * the file, so it is retried and never reads as passed.
+ */
 export function parseResultLines(text) {
   const records = [];
+  const failedFiles = new Set();
   for (const line of (text ?? '').split('\n')) {
     if (!line.trim()) continue;
-    try {
-      const record = JSON.parse(line);
-      if (record && typeof record.file === 'string' && typeof record.name === 'string') records.push(record);
-    } catch { /* a truncated last line when the suite was killed */ }
+    let record;
+    try { record = JSON.parse(line); } catch { continue; } // a truncated last line when the suite was killed
+    if (!record || typeof record.file !== 'string') continue;
+    if (record.summary === true) {
+      if (record.success === false) failedFiles.add(record.file);
+    } else if (typeof record.name === 'string') {
+      records.push(record);
+    }
+  }
+  for (const file of failedFiles) {
+    if (!records.some((r) => r.file === file && r.status === 'fail')) {
+      records.push({ file, path: [], name: file, status: 'fail', durationMs: 0, message: UNEXPLAINED_FILE_FAILURE });
+    }
   }
   return records;
 }
+
+const UNEXPLAINED_FILE_FAILURE = 'node reported this file as failed, but no failing test or hook was recorded (see the step log)';
 
 /** Identity of a test across attempts: its file, its describe() chain and its name. */
 export function testKey(record) {
@@ -236,9 +256,9 @@ export function failingFiles(records) {
 /**
  * Final verdict of every test. A file that failed is run again as a whole (its tests depend on
  * each other: create, then read, then patch); its result is the retry's. A test that failed the
- * first time and passed on the retry is `flaky` (it keeps the first failure's message), never a
- * plain pass. A first-time failure the retry does not report again stays `fail`: it was not
- * proven to pass.
+ * first time is `flaky` only when the retry says `pass` (it keeps the first failure's message);
+ * any other retry result (fail, skip, todo) or none at all leaves it `fail`: it was not proven to
+ * pass. A runtime skip on the retry must never turn a failure into a green run.
  */
 export function mergeAttempts(first, retry, retriedFiles) {
   const retried = new Set(retriedFiles);
@@ -249,16 +269,32 @@ export function mergeAttempts(first, retry, retriedFiles) {
     const key = testKey(record);
     seen.add(key);
     const earlier = firstFailures.get(key);
-    if (earlier && record.status === 'pass') {
-      final.push({ ...record, status: 'flaky', attempts: 2, message: earlier.message, details: earlier.details });
-    } else {
+    if (!earlier) {
       final.push({ ...record, attempts: 2 });
+    } else if (record.status === 'pass') {
+      final.push({ ...record, status: 'flaky', attempts: 2, message: earlier.message, details: earlier.details });
+    } else if (record.status === 'fail') {
+      final.push({ ...record, attempts: 2 });
+    } else {
+      final.push({ ...earlier, attempts: 2, message: `${earlier.message ?? 'failed'} (the retry reported ${record.status}, not a pass)` });
     }
   }
   for (const [key, earlier] of firstFailures) {
     if (retried.has(earlier.file) && !seen.has(key)) final.push({ ...earlier, attempts: 1 });
   }
   return final;
+}
+
+/**
+ * A suite that exited non-zero must not read as passed: when no failing record explains the exit
+ * code, a failure naming it is added, so junit.xml and results.json agree with the exit status.
+ */
+export function withUnexplainedExit(final, status) {
+  if (status === 0 || final.some((r) => r.status === 'fail')) return final;
+  return [...final, {
+    file: 'suite', path: [], name: `exit status ${status}`, status: 'fail', durationMs: 0, attempts: 1,
+    message: `the suite exited ${status} without a failing test on record (a crash, a kill or a hook; see the step log)`,
+  }];
 }
 
 /** Totals and the failing and flaky tests of a final verdict, for results.json and the summary. */
@@ -329,6 +365,56 @@ export function junitXml(final, relativeTo) {
   }
   out.push('</testsuites>', '');
   return out.join('\n');
+}
+
+// ---------------------------------------------------------------- redaction
+
+/** Shorter values are not redacted: replacing a short common string would garble the logs. */
+export const MIN_REDACTED_LENGTH = 6;
+export const REDACTED = '[REDACTED]';
+
+/** The paths to redact: the results dir plus PUBLIC_API_E2E_REDACT_PATHS (`:`-separated). */
+export function redactPaths(env, resultsDir) {
+  const extra = (env.PUBLIC_API_E2E_REDACT_PATHS ?? '').split(':').map((p) => p.trim()).filter(Boolean);
+  return [resultsDir, ...extra];
+}
+
+function filesUnder(path) {
+  let stat;
+  try { stat = lstatSync(path); } catch { return []; }
+  if (stat.isSymbolicLink()) return [];
+  if (stat.isFile()) return [path];
+  if (!stat.isDirectory()) return [];
+  return readdirSync(path).flatMap((name) => filesUnder(join(path, name)));
+}
+
+/**
+ * Replaces every occurrence of each secret in the files under `paths` with [REDACTED], byte for
+ * byte (latin1 round trip, so a binary or non-UTF-8 file is left intact around the hit). The
+ * public repos publish these files as artifacts: a password, an API key secret, a session cookie
+ * or a CSRF token in a log must not leave the runner. Compressed files are not looked into.
+ * Returns where something was redacted and how many times, never the secret.
+ */
+export function redactSecrets(paths, secrets) {
+  const needles = [...new Set(secrets.filter((v) => typeof v === 'string' && v.length >= MIN_REDACTED_LENGTH))]
+    .map((v) => Buffer.from(v, 'utf8').toString('latin1'))
+    .sort((a, b) => b.length - a.length); // a secret that contains another goes first
+  const hits = [];
+  if (!needles.length) return hits;
+  for (const file of paths.flatMap(filesUnder)) {
+    let text;
+    try { text = readFileSync(file).toString('latin1'); } catch { continue; }
+    let count = 0;
+    for (const needle of needles) {
+      const parts = text.split(needle);
+      if (parts.length > 1) { count += parts.length - 1; text = parts.join(REDACTED); }
+    }
+    if (count) {
+      writeFileSync(file, Buffer.from(text, 'latin1'));
+      hits.push({ file, count });
+    }
+  }
+  return hits;
 }
 
 // ---------------------------------------------------------------- install
@@ -451,6 +537,7 @@ async function run() {
   let logStream;
   let suite;
   let cleaningUp;
+  const heldSecrets = new Set([credentials.password]); // session cookies and CSRF tokens join as issued
 
   const cleanup = () => {
     cleaningUp ??= (async () => {
@@ -467,8 +554,15 @@ async function run() {
           console.error(`[public-api-e2e-ci] could not delete API key ${key.clientId} (${key.name}): ${error.message}`);
         }
       }
+      for (const value of jar.values()) heldSecrets.add(value); // before the logout clears them
       if (jar.size) {
         await request(`${neo}/sws/go/session`, { method: 'DELETE', jar, csrf, origin }).catch(() => {});
+      }
+      // Last, so it also covers what the cleanup itself made the gateway or Etendo log.
+      const secrets = [...heldSecrets, ...keys.map((key) => key.secret)];
+      for (const { file, count } of redactSecrets(redactPaths(env, resultsDir), secrets)) {
+        const note = `redacted ${count} credential occurrence(s) in ${file}: something logs a credential, find and fix it`;
+        console.error(env.GITHUB_ACTIONS === 'true' ? `::warning::${note}` : `[public-api-e2e-ci] ${note}`);
       }
     })();
     return cleaningUp;
@@ -489,6 +583,7 @@ async function run() {
     const session = await request(`${neo}/sws/go/session`, { method: 'POST', jar, origin, body: credentials });
     if (session.status !== 200 || !session.json?.csrfToken) throw failure('POST /sws/go/session', session);
     csrf = session.json.csrfToken;
+    for (const value of [csrf, ...jar.values()]) heldSecrets.add(value);
 
     const environments = await request(`${neo}/sws/go/environments`, { jar, origin });
     if (environments.status !== 200) throw failure('GET /sws/go/environments', environments);
@@ -503,6 +598,7 @@ async function run() {
     });
     if (entered.status !== 200 || !entered.json?.csrfToken) throw failure('POST /sws/go/session/environment', entered);
     csrf = entered.json.csrfToken; // entering rotates the session and its CSRF token
+    for (const value of [csrf, ...jar.values()]) heldSecrets.add(value);
     log(`entered environment "${environment.clientName ?? environment.clientId}"`);
 
     // A cancelled or crashed run can leave its keys behind; the owner may hold only 10 active ones.
@@ -572,7 +668,8 @@ async function run() {
     const first = parseResultLines(readIfExists(attemptFile(1, 'jsonl')));
     let final = first.map((record) => ({ ...record, attempts: 1 }));
     let retried = [];
-    if (status !== 0 && retries > 0) {
+    // Not while a signal or the timer is cleaning up: a detached retry would outlive the keys.
+    if (status !== 0 && retries > 0 && !cleaningUp) {
       retried = failingFiles(first);
       if (retried.length) {
         // Not keyed on a status code (a 412 is a contract answer): any failure, once, the whole file.
@@ -586,6 +683,7 @@ async function run() {
       }
     }
 
+    final = withUnexplainedExit(final, status);
     const summary = summarize(final, GATEWAY_DIR);
     writeFileSync(join(resultsDir, 'results.json'), `${JSON.stringify({
       status, retries, retriedFiles: retried.map((file) => relativeFile(file, GATEWAY_DIR)), ...summary,

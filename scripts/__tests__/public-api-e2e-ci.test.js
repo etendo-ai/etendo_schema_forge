@@ -1,10 +1,17 @@
 // @covers scripts/public-api-e2e-ci.mjs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
+  failingFiles, mergeAttempts, parseResultLines, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
   childEnv, CookieJar, FULL_CAPABILITIES, READONLY_CAPABILITIES, keyName, leftoverKeys, runTimeoutMinutes, pickEnvironment, pinnedCoreVersion, reporterNodeOptions, resolveCredentials,
   resolveNeoBaseUrl, setCookiePairs,
 } from '../public-api-e2e-ci.mjs';
+
+const REPORTER = new URL('../lib/e2e-results-reporter.mjs', import.meta.url).pathname;
 
 const headersWith = (cookies) => {
   const headers = new Headers();
@@ -225,6 +232,100 @@ describe('public-api-e2e-ci helpers', () => {
       for (const raw of ['0', '-3', 'soon']) {
         assert.throws(() => runTimeoutMinutes({ PUBLIC_API_E2E_TIMEOUT_MINUTES: raw }), /positive number/);
       }
+    });
+  });
+
+  // ETP-6471 review B1/B2: the retry must never turn a failure into a green run.
+  describe('retry verdict', () => {
+    const rec = (name, status, extra = {}) => ({ file: '/g/e2e/a.e2e.ts', path: ['flow'], name, status, durationMs: 0, ...extra });
+
+    it('a failure is flaky only when the retry passes it', () => {
+      const final = mergeAttempts([rec('t1', 'fail', { message: '412' })], [rec('t1', 'pass')], ['/g/e2e/a.e2e.ts']);
+      assert.equal(final[0].status, 'flaky');
+      assert.equal(final[0].message, '412');
+    });
+
+    it('a failure the retry skips stays failed (B1)', () => {
+      const final = mergeAttempts([rec('t1', 'fail', { message: '412' })], [rec('t1', 'skip')], ['/g/e2e/a.e2e.ts']);
+      assert.deepEqual(final.map((r) => r.status), ['fail']);
+      assert.match(final[0].message, /^412 .*skip/);
+    });
+
+    it('a failure the retry marks todo stays failed', () => {
+      const final = mergeAttempts([rec('t1', 'fail')], [rec('t1', 'todo')], ['/g/e2e/a.e2e.ts']);
+      assert.deepEqual(final.map((r) => r.status), ['fail']);
+    });
+
+    it('a failure missing from the retry stays failed (B1)', () => {
+      const final = mergeAttempts([rec('t1', 'fail'), rec('t2', 'pass')], [rec('t2', 'pass')], ['/g/e2e/a.e2e.ts']);
+      assert.deepEqual(final.map((r) => `${r.name}:${r.status}`).sort(), ['t1:fail', 't2:pass']);
+    });
+
+    it('a file node failed with no failing line gets one, so it is retried', () => {
+      const lines = [
+        JSON.stringify(rec('ok', 'pass')),
+        JSON.stringify({ file: '/g/e2e/a.e2e.ts', summary: true, success: false }),
+        JSON.stringify({ file: '/g/e2e/b.e2e.ts', summary: true, success: true }),
+      ].join('\n');
+      const records = parseResultLines(lines);
+      assert.deepEqual(failingFiles(records), ['/g/e2e/a.e2e.ts']);
+    });
+
+    it('a non-zero exit with no failure on record adds one, so junit agrees with the exit code', () => {
+      const final = withUnexplainedExit([rec('ok', 'pass')], 1);
+      assert.equal(final.filter((r) => r.status === 'fail').length, 1);
+      assert.equal(withUnexplainedExit([rec('ok', 'pass')], 0).length, 1);
+    });
+
+    it('retryCount: 1 by default, 0 or 1 only', () => {
+      assert.equal(retryCount({}), 1);
+      assert.equal(retryCount({ PUBLIC_API_E2E_RETRIES: '0' }), 0);
+      assert.throws(() => retryCount({ PUBLIC_API_E2E_RETRIES: '2' }), /0 or 1/);
+    });
+
+    it('the reporter records a failing hook inside a describe as a failure of its file (B2)', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'e2e-reporter-'));
+      try {
+        const file = join(dir, 'hook.test.mjs');
+        writeFileSync(file, [
+          "import { describe, it, after } from 'node:test';",
+          "describe('document rules', () => { after(() => { throw new Error('cleanup boom'); }); it('ok', () => {}); });",
+          "describe('body', () => { it('x', () => {}); throw new Error('body boom'); });",
+        ].join('\n'));
+        const out = join(dir, 'out.jsonl');
+        spawnSync(process.execPath, ['--test', `--test-reporter=${REPORTER}`, `--test-reporter-destination=${out}`, file], {
+          cwd: dir,
+          // Without this, the child sees it runs under this test runner and reports to it instead.
+          env: Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_TEST_CONTEXT')),
+        });
+        const records = parseResultLines(readFileSync(out, 'utf8'));
+        const failures = records.filter((r) => r.status === 'fail');
+        assert.ok(failures.some((r) => r.name === 'document rules' && r.suite && /cleanup boom/.test(r.message)), JSON.stringify(failures));
+        assert.ok(failures.some((r) => r.name === 'body' && /body boom/.test(r.message)), JSON.stringify(failures));
+        assert.deepEqual(failingFiles(records), [file]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('redactSecrets', () => {
+    it('replaces every credential in the files under the paths and reports counts, not values', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'e2e-redact-'));
+      try {
+        writeFileSync(join(dir, 'gateway.log'), 'auth s3cr3t-key and again s3cr3t-key; pw=hunter22 ñ\n');
+        writeFileSync(join(dir, 'clean.log'), 'nothing here\n');
+        const hits = redactSecrets([dir, join(dir, 'missing')], ['s3cr3t-key', 'hunter22', 'short', undefined]);
+        assert.deepEqual(hits.map((h) => [h.file.endsWith('gateway.log'), h.count]), [[true, 3]]);
+        assert.equal(readFileSync(join(dir, 'gateway.log'), 'utf8'), `auth ${REDACTED} and again ${REDACTED}; pw=${REDACTED} ñ\n`);
+        assert.equal(readFileSync(join(dir, 'clean.log'), 'utf8'), 'nothing here\n');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('ignores values too short to redact safely', () => {
+      assert.deepEqual(redactSecrets([tmpdir()], ['abc']), []);
     });
   });
 });
