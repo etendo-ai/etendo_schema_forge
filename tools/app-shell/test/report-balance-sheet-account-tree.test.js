@@ -178,7 +178,7 @@ describe('balance-sheet report-contract.json — sidebar parameters', () => {
     });
   }
 
-  it('accountLevel is a required select defaulting to "C" with the 6 expected options', () => {
+  it('accountLevel is a required select defaulting to "C" with the 7 expected options', () => {
     const p = findParam('accountLevel');
     assert.equal(p.type, 'select');
     assert.equal(p.required, true);
@@ -186,7 +186,8 @@ describe('balance-sheet report-contract.json — sidebar parameters', () => {
     assert.equal(p.section, 'agrupacion');
 
     const byValue = Object.fromEntries((p.options || []).map((o) => [o.value, o]));
-    assert.deepEqual(Object.keys(byValue).sort(), ['C', 'D', 'E', 'G', 'P', 'S']);
+    assert.deepEqual(Object.keys(byValue).sort(), ['C', 'D', 'E', 'G', 'M', 'P', 'S']);
+    assert.equal(byValue.M.label.es_ES, 'Masa');
     assert.equal(byValue.S.label.es_ES, 'Subcuenta');
     assert.equal(byValue.D.label.es_ES, 'Desglose');
     assert.equal(byValue.C.label.es_ES, 'Cuenta');
@@ -195,13 +196,15 @@ describe('balance-sheet report-contract.json — sidebar parameters', () => {
     assert.equal(byValue.P.label.es_ES, 'Epígrafe');
   });
 
-  it('accountLevel: Group/Heading (G/P) are dynamic-only with a maxIndent, E/D are legacy-only, C/S are shared', () => {
+  it('accountLevel: Section/Group/Heading (M/G/P) are dynamic-only with a maxIndent, E/D are legacy-only, C/S are shared', () => {
     const byValue = Object.fromEntries(findParam('accountLevel').options.map((o) => [o.value, o]));
-    assert.deepEqual([byValue.G.maxIndent, byValue.G.dynamicOnly], [0, true]);
-    assert.deepEqual([byValue.P.maxIndent, byValue.P.dynamicOnly], [1, true]);
+    // QA CP-4: the listed report roots (ACTIVO / PN y PASIVO) are indent 0, so Masa is 0 and the rest move one down.
+    assert.deepEqual([byValue.M.maxIndent, byValue.M.dynamicOnly], [0, true]);
+    assert.deepEqual([byValue.G.maxIndent, byValue.G.dynamicOnly], [1, true]);
+    assert.deepEqual([byValue.P.maxIndent, byValue.P.dynamicOnly], [2, true]);
     assert.equal(byValue.E.legacyOnly, true);
     assert.equal(byValue.D.legacyOnly, true);
-    for (const v of ['G', 'P']) assert.equal(byValue[v].legacyOnly, undefined, v);
+    for (const v of ['M', 'G', 'P']) assert.equal(byValue[v].legacyOnly, undefined, v);
     for (const v of ['E', 'D']) assert.equal(byValue[v].dynamicOnly, undefined, v);
     for (const v of ['C', 'S']) {
       assert.equal(byValue[v].dynamicOnly, undefined, v);
@@ -1243,4 +1246,33 @@ describe('balance-sheet template.hbs — "as of" header and period columns (ETP-
     assert.equal(span, 1 + 4 * PERIODS.length);
     assert.match(html, /<td class="cell-amount">5,00<\/td>/, 'the sly cell amount');
   });
+
+  it('Concepto is 80 mm with one period group on the page and 45 mm when two share it (QA CP-19: names wrapped onto 3-4 lines)', () => {
+    const one = hbRender('es_ES', { compareMode: 'sly', columns: 'total', dateTo: '2026-11-25' }, [PERIODS[0]], [[0]], 1);
+    assert.match(one, /<colgroup>\s*<col style="width:80mm">/);
+    const two = render('es_ES', { compareMode: 'sly', columns: 'month', dateTo: '2026-02-28' }, { periods: PERIODS, rows: PROWS });
+    assert.match(two, /<colgroup>\s*<col style="width:45mm">/);
+  });
+
+  it('a listed report root prints no group band: its row already carries the side name and total (QA CP-4)', () => {
+    const root = { ...BASE_ROWS[0], node_id: 'A', value: 'A', name: 'ACTIVO', element: 'A - ACTIVO', isReportRoot: true, isGroupStart: true };
+    const child = { ...BASE_ROWS[1], isGroupStart: false };
+    const plain = render('es_ES', { compareTo: 'false' }, { rows: [root, child] });
+    assert.doesNotMatch(plain, /class="group-header"/);
+    assert.match(plain, />A - ACTIVO</);
+    const period = render('es_ES', { compareMode: 'none', columns: 'month', dateTo: '2026-02-28' },
+      { periods: PERIODS, rows: [{ ...root, cells: [CELL, CELL] }, { ...child, cells: [CELL, CELL] }] });
+    assert.doesNotMatch(period, /class="group-header"/);
+    // Without the flag the band stays (Profit & Loss, older answers).
+    assert.match(render('es_ES', { compareTo: 'false' }, { rows: [{ ...root, isReportRoot: undefined }, child] }), /class="group-header"/);
+  });
+
+  function hbRender(locale, params, periods, columnPages, columnPageSize) {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb, HELPERS_CODE);
+    return hb.compile(expandBrandingPartial(readFileSync(resolve(ARTIFACT_DIR, 'template.hbs'), 'utf8')))({
+      css: '', rows: PROWS.map((r) => ({ ...r, cells: [CELL] })),
+      meta: { ...META_BASE, locale, labels: LABELS[locale], params, periods, columnPages, columnPageSize },
+    });
+  }
 });
