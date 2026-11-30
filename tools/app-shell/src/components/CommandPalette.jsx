@@ -3,7 +3,7 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { useUI, useMenuLabel } from '@/i18n';
 import { useGlobalSearch } from '@/components/global-search/GlobalSearchContext.jsx';
 import { useAuth } from '@/auth/AuthContext.jsx';
-import { useFeatureFlag, PUBLIC_API_KEYS, PROOF_OF_CONCEPT_MENU, UNIFIED_CALENDAR_POC, DOC_TEMPLATE_SELECTION } from '@/lib/flags';
+import { useFeatureFlag, PUBLIC_API_KEYS, PROOF_OF_CONCEPT_MENU, DOC_TEMPLATE_SELECTION } from '@/lib/flags';
 import { useVectorSearchContracts } from '@/hooks/useVectorSearchContracts.js';
 import { useRecentSearches } from '@/hooks/useRecentSearches.js';
 import { useVectorSearch } from '@/hooks/useVectorSearch.js';
@@ -15,6 +15,7 @@ import {
 import { rankVectorMatches } from '@/lib/vectorSearchRanking.js';
 import { filterMenuGroups, isSearchableMenuItem, splitSearchHighlight } from '@/lib/globalSearchMenu.js';
 import { hasAccessibleReportInGroup } from '@/windows/registry.js';
+import { isHiddenByCapability } from '@/lib/capabilityVisibility.js';
 import {
   GlobalSearchDialog as CommandDialog,
   GlobalSearchEmpty as CommandEmpty,
@@ -112,7 +113,6 @@ export function CommandPalette({ reportAccess = null } = {}) {
   const publicApiKeysEnabled = useFeatureFlag(PUBLIC_API_KEYS);
   const docTemplateSelectionEnabled = useFeatureFlag(DOC_TEMPLATE_SELECTION);
   const proofOfConceptMenuEnabled = useFeatureFlag(PROOF_OF_CONCEPT_MENU);
-  const unifiedCalendarPocEnabled = useFeatureFlag(UNIFIED_CALENDAR_POC);
   const ui = useUI();
   const tMenu = useMenuLabel();
   const vectorSearchTargets = useMemo(
@@ -385,7 +385,6 @@ export function CommandPalette({ reportAccess = null } = {}) {
     [PUBLIC_API_KEYS]: publicApiKeysEnabled,
     [DOC_TEMPLATE_SELECTION]: docTemplateSelectionEnabled,
     [PROOF_OF_CONCEPT_MENU]: proofOfConceptMenuEnabled,
-    [UNIFIED_CALENDAR_POC]: unifiedCalendarPocEnabled,
   };
   const isAdminOrClientAdmin = capabilities?.isAdminOrClientAdmin === true;
   // ETP-6389 — report rows are listed only while searching, and only those the caller may open.
@@ -400,7 +399,7 @@ export function CommandPalette({ reportAccess = null } = {}) {
       items: group.items.filter((i) => isSearchableMenuItem(i, searchableItemOptions)
         && (!i.requiresGroupReport || isAdminOrClientAdmin || hasAccessibleReportInGroup(group.group, reportAccess))
         && (!i.featureFlag || featureFlagValues[i.featureFlag] === true)
-        && (!i.capability || capabilities?.[i.capability] === true)
+        && !isHiddenByCapability(i, capabilities)
         && !(isSupportMode && isSupportRestrictedMenuItem(i))),
     }))
     .filter((group) => group.items.length > 0);

@@ -299,6 +299,16 @@ A computed column that reads a table from **another module** needs that module d
 
 **Every user-visible string MUST be translated.** The app is primarily used in Spanish by real clients. Hardcoded English strings are treated as bugs. See `docs/i18n-guide.md` for the full reference (hooks, locale JSON structure, rules for adding keys). Key hooks: `useUI()` for generic labels, `useLabel()` for AD fields, `useMenuLabel()` for menus/tabs. All new keys must be added to BOTH `en_US.json` and `es_ES.json`.
 
+**A Classic `AD_MESSAGE` that reads wrong in GO** (it names a Classic tab, process or field label) is reworded in `com.etendoerp.go`, never by editing the Classic row (shared with Classic) and never in `backendErrors.js`: add it to `ClassicMessageRemap` and both `neo_hints_{es,en}.properties`, only if a GO user can trigger it. Full rule: `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md` §4.17.
+
+## Document Status (docStatus) Checks
+
+**Never compare a document status against a raw literal (`documentStatus === 'DR'`, `status !== 'CO'`).** The lifecycle (DR draft -> CO completed -> VO voided, plus UE) and the rule "editable only in draft" live in one place: `tools/app-shell/src/lib/docStatus.js` (`isDraftStatus`, `isCompletedStatus`, `isVoidedStatus`, `isEditableStatus`, `docStatusCode`, `DOC_STATUS`). A new edge status (VO, UE, IP) must change behaviour there, not in dozens of files.
+
+- Guardrail: `tools/app-shell/test/no-raw-doc-status.test.js` fails on new raw comparisons. Opt out only with a visible `doc-status-ok: <reason>` comment on or above the line.
+- "Editable only in draft" lives only in `isEditableStatus`: use it wherever the question is "can the user edit"; use `isDraftStatus` for lifecycle checks (print exclusion, PDF caching). Modules loaded by plain `node --test` must import the helper by relative path, not `@/`.
+- Filter payloads (`value: 'CO'`) and action codes (`docAction: 'CO'`) are not comparisons and are unaffected.
+
 ## Currency & Amount Formatting
 
 **Every monetary value MUST be formatted through the canonical currency utilities — never a hand-rolled `Intl.NumberFormat`/`toLocaleString` call.** A hardcoded locale (`'en-US'`, unpinned `undefined`) or a missing `useGrouping: true` silently drops the thousands separator or renders the wrong decimal comma — this exact bug shipped repeatedly across the codebase before ETP-4314 centralized it. Treat any new ad-hoc money formatter as a bug, not a style nit.
@@ -459,7 +469,7 @@ The script scans, waits for the report to process, and prints issues sorted by s
 
 ### Per-file line coverage (core: `make sonar-file-coverage` / `cli/sonar-coverage.sh`)
 
-`cli/sonar-coverage.sh` reads EXISTING SonarQube analysis (it does NOT run a scan) and reports, for given files, which lines remain uncovered — collapsed into ranges. It works for files in BOTH repos (schema_forge and com.etendoerp.go): each file's repo and project key are auto-detected from its on-disk location (override with `--project schema-forge|etendo-go`). Use `NEW_ONLY=1` to show only new-code uncovered lines — the "coverage dropped in this PR" review case. Other flags: `BRANCH=`, `PR=`, plus `--partial` (also list partial branches) and `-q`. Exit 0 = fully covered, 1 = uncovered lines found, 2 = error.
+`cli/sonar-coverage.sh` reads EXISTING SonarQube analysis (it does NOT run a scan) and reports, for given files, which lines remain uncovered — collapsed into ranges. It works for files in every repo of its roster (schema_forge, schema_forge_core and com.etendoerp.go, found as siblings): each file's repo and project key are auto-detected from its on-disk location (override with `--project schema-forge|schema-forge-core|etendo-go`; add other checkouts with `SONAR_PROJECT_ROOTS=name=/path[,name=/path]`). Use `NEW_ONLY=1` to show only new-code uncovered lines — the "coverage dropped in this PR" review case. Other flags: `BRANCH=`, `PR=`, plus `--partial` (also list partial branches) and `-q`. Exit 0 = fully covered, 1 = uncovered lines found, 2 = error.
 
 ```bash
 make sonar-file-coverage FILES="cli/src/push-to-neo.js"

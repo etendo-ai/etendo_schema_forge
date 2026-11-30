@@ -1,11 +1,13 @@
 // @covers tools/app-shell/src/windows/registry.js
 // @covers tools/app-shell/src/windows/RedirectWindow.jsx
 // @covers tools/app-shell/src/menu.json
+// @covers tools/app-shell/src/lib/capabilityVisibility.js
 // The remittance loader test below resolves the route guard, not the generated window behind it:
 // stubbing the generated module keeps that import light (the full window timed out under suite load).
 vi.mock('@generated/remittance/generated/web/remittance/index.jsx', () => ({ default: () => null }));
 import { buildMenuGroups, getAllWindowNames, apiOnlyWindows, buildWindowMap, filterMenuGroupsByAccess, hasAccessibleReportInGroup } from '../registry';
 import menuConfig from '../../menu.json';
+import { isHiddenByCapability } from '../../lib/capabilityVisibility.js';
 import { filterMenuGroups, isSearchableMenuItem } from '../../lib/globalSearchMenu.js';
 import { defaultNavigation, optionalNavigation, hiddenNavigation, navigationProfiles, expectedNavigation, navigationPermissions, expectNavigation } from './navigationExpectations.js';
 
@@ -273,28 +275,39 @@ describe('registry', () => {
       expect(reports.items.map(i => i.name)).toContain('report-viewer-finance');
     });
 
-    describe('item gated by BOTH accessWindowId and a capability (invoice-inbox)', () => {
-      const inbox = () => [{ group: 'Purchases', items: [{ name: 'invoice-inbox', accessWindowId: 'AW1', capability: 'invoiceInbox' }] }];
-      const names = result => result.flatMap(g => g.items.map(i => i.name));
+    // Real menu.json entry: Invoice Inbox now has a real AD_Menu node (Procurement Management >
+    // Transactions), so it is identified by `windowId` (role-menu membership) and gated by the
+    // `invoiceInbox` capability. It must NOT declare `accessWindowId` (anchor without a node).
+    describe('invoice-inbox menu entry (windowId + invoiceInbox capability)', () => {
+      const INBOX_WINDOW = '81AC659E93504927B459E0CAE80CE923';
+      const visible = (allowedIds, capabilities, windowAccess = {}) => filterMenuGroupsByAccess(
+        buildMenuGroups(), allowedIds, capabilities, windowAccess,
+      ).flatMap(g => g.items.map(i => i.name)).includes('invoice-inbox');
 
-      it('is visible only when the capability is true and the window access is granted', () => {
-        expect(names(filterMenuGroupsByAccess(inbox(), null, { invoiceInbox: true }, { AW1: 'full' }))).toEqual(['invoice-inbox']);
+      it('declares windowId and capability, and no accessWindowId (anchor-without-node trap)', () => {
+        const purchases = menuConfig.menu.find(g => g.items.some(i => i.name === 'invoice-inbox'));
+        const item = purchases.items.find(i => i.name === 'invoice-inbox');
+        expect(purchases.group).toBe('Purchases');
+        expect(item).toMatchObject({ windowId: INBOX_WINDOW, capability: 'invoiceInbox' });
+        expect(item.accessWindowId).toBeUndefined();
       });
 
-      it('is hidden when the capability is true but the window access is not granted', () => {
-        expect(names(filterMenuGroupsByAccess(inbox(), null, { invoiceInbox: true }, {}))).toEqual([]);
+      it('is visible when its windowId is allowed and the capability is true', () => {
+        expect(visible(new Set([INBOX_WINDOW]), { invoiceInbox: true })).toBe(true);
       });
 
-      it('is hidden when the window access is granted but the capability is false', () => {
-        expect(names(filterMenuGroupsByAccess(inbox(), null, { invoiceInbox: false }, { AW1: 'full' }))).toEqual([]);
+      it('is hidden when its windowId is missing from allowedIds', () => {
+        expect(visible(new Set(), { invoiceInbox: true })).toBe(false);
       });
 
-      it('stays hidden for an admin without the capability (the admin bypass only waives window access)', () => {
-        expect(names(filterMenuGroupsByAccess(inbox(), null, { isAdminOrClientAdmin: true }, {}))).toEqual([]);
+      it('is hidden when the windowId is allowed but the capability is false or absent', () => {
+        expect(visible(new Set([INBOX_WINDOW]), { invoiceInbox: false })).toBe(false);
+        expect(visible(new Set([INBOX_WINDOW]), {})).toBe(false);
       });
 
-      it('is visible for an admin who has the capability, without a window grant', () => {
-        expect(names(filterMenuGroupsByAccess(inbox(), null, { isAdminOrClientAdmin: true, invoiceInbox: true }, {}))).toEqual(['invoice-inbox']);
+      it('stays hidden for an admin without the capability', () => {
+        expect(visible(new Set(), { isAdminOrClientAdmin: true })).toBe(false);
+        expect(visible(new Set([INBOX_WINDOW]), { isAdminOrClientAdmin: true })).toBe(false);
       });
     });
 
@@ -606,7 +619,7 @@ describe('registry', () => {
 
     it('lists its entries in order for an admin', () => {
       const result = run({ capabilities: { isAdminOrClientAdmin: true }, allowedIds: null, reportAccess: {} });
-      expect(taxesNames(result)).toEqual(['tax', 'tax-category', 'fiscal-monitor', 'report-viewer-taxes', 'fiscal-config', 'fiscal-models']);
+      expect(taxesNames(result)).toEqual(['tax', 'tax-category', 'fiscal-monitor', 'fiscal-config', 'fiscal-models', 'report-viewer-taxes']);
     });
 
     it('hides the Taxes Reports link with the anchor window but no Tax Report grant', () => {
@@ -626,7 +639,7 @@ describe('registry', () => {
         .map(g => ({ ...g, items: g.items.filter(i => isSearchableMenuItem(i)) }));
       const result = filterMenuGroups(groups, 'impuestos', translate);
       const taxes = result.find(g => g.group === 'Taxes');
-      expect(taxes.items.map(i => i.name)).toEqual(['tax', 'tax-category', 'fiscal-monitor', 'report-viewer-taxes', 'fiscal-config', 'fiscal-models']);
+      expect(taxes.items.map(i => i.name)).toEqual(['tax', 'tax-category', 'fiscal-monitor', 'fiscal-config', 'fiscal-models', 'report-viewer-taxes']);
       // A moved window is found under Taxes, not under its old group.
       const byName = filterMenuGroups(groups, 'Fiscal Configuration', translate);
       expect(byName.map(g => g.group)).toEqual(['Taxes']);
@@ -690,7 +703,7 @@ describe('registry', () => {
 
     it('keeps permission namespaces and identities aligned with independent sources', () => {
       const items = menuConfig.menu.flatMap(group => group.items);
-      const keys = ['windowId', 'processId', 'obuiappProcessId', 'accessWindowId', 'capability'];
+      const keys = ['windowId', 'processId', 'obuiappProcessId', 'accessWindowId', 'capability', 'hideWhenCapability'];
       for (const expected of [...defaultNavigation, ...optionalNavigation.filter(entry => !entry.app)]) {
         const actual = items.find(item => item.name === expected.name);
         expect(actual, expected.name).toBeDefined();
@@ -786,6 +799,47 @@ describe('registry', () => {
       expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), null, {}, {}, NOT_DISMISSED), [
         ...defaultNavigation.filter(entry => !entry.accessWindowId && !entry.capability), ...proof,
       ]);
+    });
+  });
+
+  // ETP-6365 — `hideWhenCapability`, the negation of `capability`: the Currency Conversion
+  // redesign (Settings, `capability: currencyConversionV2`) and its legacy entry (Finance, the
+  // pre-ETP-6365 "Conversion Rates", `hideWhenCapability: currencyConversionV2`) share the
+  // `conversion-rates` route; exactly one is visible, the legacy one by default.
+  describe('capability alternates — conversion-rates (ETP-6365)', () => {
+    const entriesFor = (capabilities) => filterMenuGroupsByAccess(buildMenuGroups(), new Set(['116']), capabilities, {}, false)
+      .flatMap(group => group.items.map(item => ({ group: group.group, ...item })))
+      .filter(item => (item.path || item.name) === 'conversion-rates');
+
+    it('flag on: only the redesign, in Settings', () => {
+      expect(entriesFor({ currencyConversionV2: true })).toEqual([
+        expect.objectContaining({ name: 'conversion-rates', group: 'Settings', label: 'Currency Conversion' }),
+      ]);
+    });
+
+    it.each([
+      ['flag off', { currencyConversionV2: false }],
+      ['capability not published', {}],
+      ['capabilities still loading (null)', null],
+    ])('%s: only the legacy entry, in Finance with its old label', (_label, capabilities) => {
+      expect(entriesFor(capabilities)).toEqual([
+        expect.objectContaining({
+          name: 'conversion-rates-legacy', group: 'Finance', label: 'Conversion Rates', favname: 'Conversion Rates',
+          path: 'conversion-rates', windowId: '116',
+        }),
+      ]);
+    });
+
+    it('isHiddenByCapability: capability fails closed, hideWhenCapability fails open', () => {
+      const gated = { capability: 'k' };
+      const alternate = { hideWhenCapability: 'k' };
+      for (const capabilities of [null, undefined, {}, { k: false }]) {
+        expect(isHiddenByCapability(gated, capabilities)).toBe(true);
+        expect(isHiddenByCapability(alternate, capabilities)).toBe(false);
+      }
+      expect(isHiddenByCapability(gated, { k: true })).toBe(false);
+      expect(isHiddenByCapability(alternate, { k: true })).toBe(true);
+      expect(isHiddenByCapability({}, null)).toBe(false);
     });
   });
 

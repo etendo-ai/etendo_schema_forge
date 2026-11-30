@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/pages/roles/useRolesOverviewData.js
+// @covers tools/app-shell/src/menu.json
 import { describe, it, expect, vi } from 'vitest';
 
 vi.mock('@/lib/rolesApi.js', () => ({
@@ -47,5 +49,23 @@ describe('ETP-5116 — fiscal-config menu.json windowId (roles matrix override)'
     ).toBeTruthy();
     expect(entry.group).toBe('Taxes');
     expect(entry.label).toBe('Fiscal Configuration');
+  });
+
+  // ETP-6365 — window 116 has two alternate entries (Settings «Currency Conversion», capability
+  // currencyConversionV2; Finance «Conversion Rates», hideWhenCapability). The matrix keeps one row:
+  // the current one, never the legacy alternate listed earlier.
+  it('indexes window 116 under the current Settings entry, not its legacy alternate', () => {
+    const entry = buildMenuWindowIndex().get('116');
+    expect(entry.group).toBe('Settings');
+    expect(entry.label).toBe('Currency Conversion');
+    expect(entry.alternate).toBeUndefined();
+  });
+
+  it('indexes invoice-inbox by its real windowId, resolving to Purchases/"Invoice Inbox" (not the backend-category fallback)', () => {
+    const index = buildMenuWindowIndex();
+    const entry = index.get('81AC659E93504927B459E0CAE80CE923');
+    expect(entry, 'invoice-inbox windowId must be indexed').toBeTruthy();
+    expect(entry.group).toBe('Purchases');
+    expect(entry.label).toBe('Invoice Inbox');
   });
 });

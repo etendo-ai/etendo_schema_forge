@@ -18,12 +18,12 @@ const groups = {
   // ETP-6389 — Tesorería: Cobro, Pago, Cuentas, an Informes link holding only the aging reports,
   // and Condiciones de pago (moved from Settings). ETP-6247 — Remesas moved here too, after Pago.
   Treasury: 'payment-in payment-out remittance financial-account report-viewer-treasury payment-term',
-  Finance: 'chart-of-accounts cost-center service-project general-ledger-configuration calendar assets asset-group amortization not-posted-documents manual-journals conversion-rates report-viewer-finance',
+  Finance: 'chart-of-accounts cost-center service-project general-ledger-configuration calendar assets asset-group amortization not-posted-documents manual-journals conversion-rates-legacy report-viewer-finance',
   // ETP-6380 — Impuestos: the fiscal windows out of Finance, an Informes link holding only the Tax
   // Report, and Configuración fiscal (moved from Settings).
-  Taxes: 'tax tax-category fiscal-monitor report-viewer-taxes fiscal-config fiscal-models',
+  Taxes: 'tax tax-category fiscal-monitor fiscal-config fiscal-models report-viewer-taxes',
   Connections: 'authorize',
-  Settings: 'organization document-sequence business-partner-category user roles api-keys document-templates acct-process-monitor',
+  Settings: 'organization document-sequence business-partner-category user roles api-keys document-templates acct-process-monitor conversion-rates',
 };
 
 // Composition aliases documented in calendar/fiscal-monitor/fiscal-config guides.
@@ -46,7 +46,9 @@ const exceptions = {
   'api-keys': { capability: 'isAdminOrClientAdmin', flag: 'public-api-keys' },
   // ETP-5988 — the document template selector, behind its own flag and admin-only.
   'document-templates': { capability: 'isAdminOrClientAdmin', flag: 'doc-template-selection' },
-  'invoice-inbox': { accessWindowId: '81AC659E93504927B459E0CAE80CE923', capability: 'invoiceInbox' },
+  // ETP-6051 — a real AD_Menu node under Procurement > Transactions (com.etendoerp.go AD_MENU.xml),
+  // so it is identified by `windowId` (membership in the role menu), not by `accessWindowId`.
+  'invoice-inbox': { windowId: '81AC659E93504927B459E0CAE80CE923', capability: 'invoiceInbox' },
   // ETP-6148 — SEPA remittances: the Classic Remittance window, behind the per-account
   // sepa-remittances flag (capability) and the window grant, like invoice-inbox above.
   remittance: { accessWindowId: 'FF8080812E71F7C7012E71FD0499001B', capability: 'sepaRemittances' },
@@ -59,6 +61,11 @@ const exceptions = {
   // OBUIAPP permission documented in app-shell-functional-flows.md. The AD
   // cache omits this namespace; its "Not Posted Documents" row has null IDs.
   'not-posted-documents': { obuiappProcessId: 'D6AB95CE52D34E1599590526115E26C6' },
+  // ETP-6365 — window 116 has two alternate entries on one route, `currency-conversion-v2`
+  // deciding: the redesign (Settings) needs the capability, the legacy one (Finance, its
+  // pre-ETP-6365 place and label) is hidden by it. Exactly one is ever visible.
+  'conversion-rates': { windowId: '116', capability: 'currencyConversionV2' },
+  'conversion-rates-legacy': { windowId: '116', hideWhenCapability: 'currencyConversionV2', path: 'conversion-rates' },
   // Independent content gates: ReportViewerPage.jsx and SmartScanPage.jsx.
   'report-viewer-finance': { accessWindowId: 'D647D118F5014D00AF47A636B2CD0DD3', path: 'report-viewer?category=finance' },
   'report-viewer-inventory': { accessWindowId: '6346B88619F948F9A42224BDB0B239FA', path: 'report-viewer?category=inventory' },
@@ -91,8 +98,6 @@ export const defaultNavigation = Object.entries(groups).flatMap(([group, names])
 export const optionalNavigation = [
   { name: 'quick-sales-order', group: 'Proof of Concept', path: 'quick-sales-order', proof: true },
   { name: 'quick-purchase-order', group: 'Proof of Concept', path: 'quick-purchase-order', proof: true },
-  // Unified Calendar PoC: inside the Proof of Concept group (`proof`) AND behind its own item flag.
-  { name: 'unified-calendar', group: 'Proof of Concept', path: 'unified-calendar', proof: true, flag: 'unified-calendar-poc' },
   { name: 'app-store', group: 'Marketplace', path: 'app-store', marketplace: true },
   { name: 'spike-hello-app', group: 'Marketplace', path: 'spike-hello-app', marketplace: true, app: 'spike-hello-app' },
   { name: 'quick-order-sales', group: 'Sales', path: 'quick-order-sales', app: 'quick-order' },
@@ -125,9 +130,19 @@ export const navigationProfiles = [
   { label: 'all optional entries enabled', apps: ['quick-order', 'spike-hello-app'], marketplace: true, proof: true },
 ];
 
+/**
+ * ETP-6365 — drops every `hideWhenCapability` entry whose capability another expected entry
+ * declares: when the capability-gated member of an alternate pair is expected, its capability is
+ * granted in that scenario, so the alternate is hidden. Idempotent.
+ */
+export function withoutHiddenAlternates(entries) {
+  const granted = new Set(entries.map(entry => entry.capability).filter(Boolean));
+  return entries.filter(entry => !entry.hideWhenCapability || !granted.has(entry.hideWhenCapability));
+}
+
 export function expectedNavigation({ apps = [], marketplace = false, proof = false } = {}) {
-  return [...defaultNavigation, ...optionalNavigation.filter(entry =>
-    (!entry.proof || proof) && (!entry.marketplace || marketplace) && (!entry.app || apps.includes(entry.app)))];
+  return withoutHiddenAlternates([...defaultNavigation, ...optionalNavigation.filter(entry =>
+    (!entry.proof || proof) && (!entry.marketplace || marketplace) && (!entry.app || apps.includes(entry.app)))]);
 }
 
 // Build typed identities FIRST, then use the same flattening boundary as the
@@ -158,5 +173,5 @@ export const catalogFeatureFlags = [...defaultNavigation, ...optionalNavigation]
 export function expectNavigation(groups, expected) {
   const actual = groups.flatMap(group => group.items.map(item => ({ name: item.name, group: group.group, path: item.path || item.name })));
   const byName = (a, b) => a.name.localeCompare(b.name);
-  expect(actual.sort(byName)).toEqual(expected.map(({ name, group, path }) => ({ name, group, path })).sort(byName));
+  expect(actual.sort(byName)).toEqual(withoutHiddenAlternates(expected).map(({ name, group, path }) => ({ name, group, path })).sort(byName));
 }
