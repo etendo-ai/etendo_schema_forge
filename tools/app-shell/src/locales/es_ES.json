@@ -17545,7 +17545,7 @@
     "documentsLoadError": "No se pudieron cargar los documentos. Inténtalo de nuevo.",
     "closeYearTitle": "Cerrar Año",
     "closeYearBody": "Cerrar el año crea los asientos contables de cierre y apertura del siguiente año fiscal. Los períodos abiertos se cierran antes.",
-    "closeYearOpenPeriodsWarning": "Períodos abiertos que se cerrarán: {count}",
+    "closeYearOpenPeriodsWarning": "Períodos sin cerrar que se cerrarán: {count}",
     "undoCloseYearTitle": "Deshacer Cierre de Año",
     "undoCloseYearBody": "Esto revertirá todos los asientos contables creados por el proceso de Cierre de Año.",
     "calendarAccountingTab": "Contabilidad",

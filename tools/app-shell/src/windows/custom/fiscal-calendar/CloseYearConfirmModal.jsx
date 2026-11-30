@@ -35,6 +35,7 @@ export default function CloseYearConfirmModal({ direction, isOpen, currentRecord
 
   useEffect(() => {
     // Only the close direction warns: the backend closes the year's open periods itself.
+    setOpenCount(0); // never show a previous year's count while this one loads
     if (!isOpen || !currentRecord?.id || direction !== 'close') return;
     apiFetch(`${periodControlApiBase(apiBaseUrl)}/periodControl?${yearCriteria(currentRecord.id)}`, {
       baseUrl: '',

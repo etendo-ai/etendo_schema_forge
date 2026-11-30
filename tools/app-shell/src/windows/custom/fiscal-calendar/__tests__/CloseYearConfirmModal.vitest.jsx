@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-calendar/CloseYearConfirmModal.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import CloseYearConfirmModal from '../CloseYearConfirmModal.jsx';
@@ -64,6 +65,17 @@ describe('CloseYearConfirmModal', () => {
     const warning = await screen.findByTestId('close-year-open-periods-warning');
     expect(warning.textContent).toBe('closeYearOpenPeriodsWarning:2');
     expect(screen.getByTestId('close-year-confirm')).not.toBeDisabled();
+  });
+
+  it('drops the previous year\'s warning while another year loads', async () => {
+    const open = [{ id: 'p1', status: 'O' }];
+    global.fetch = vi.fn(() => Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: open } }) }));
+    const props = { direction: 'close', isOpen: true, token: 'tok', apiBaseUrl: 'https://api.test/fiscal-calendar', onClose: () => {}, onSaved: () => {} };
+    const { rerender } = render(<CloseYearConfirmModal {...props} currentRecord={{ id: 'year1' }} />);
+    await screen.findByTestId('close-year-open-periods-warning');
+    global.fetch = vi.fn(() => new Promise(() => {}));
+    rerender(<CloseYearConfirmModal {...props} currentRecord={{ id: 'year2' }} />);
+    await waitFor(() => expect(screen.queryByTestId('close-year-open-periods-warning')).toBeNull());
   });
 
   it('shows no warning when every period is already closed', async () => {

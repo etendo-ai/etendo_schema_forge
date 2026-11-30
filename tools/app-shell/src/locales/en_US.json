@@ -17314,7 +17314,7 @@
     "documentsLoadError": "Could not load documents. Please try again.",
     "closeYearTitle": "Close Year",
     "closeYearBody": "Closing the year creates the closing and opening accounting entries for the next fiscal year. Any open periods are closed first.",
-    "closeYearOpenPeriodsWarning": "Open periods that will be closed: {count}",
+    "closeYearOpenPeriodsWarning": "Periods not yet closed that will be closed: {count}",
     "undoCloseYearTitle": "Undo Close Year",
     "undoCloseYearBody": "This will revert all accounting entries created by the Close Year process.",
     "calendarAccountingTab": "Accounting",
