@@ -293,6 +293,13 @@ describe('DynamicReportView — comparison and chips', () => {
     expect(screen.queryByTestId('DynamicReportView__chip-bp')).not.toBeInTheDocument();
   });
 
+  it('wraps each picker in DynamicReportPanel__picker-<name>, the hook the report-adjust benchmark uses', async () => {
+    renderView();
+    await waitFor(() => expect(queries()).toHaveLength(1));
+    expect(screen.getByTestId('DynamicReportPanel__picker-bPartnerId')).toContainElement(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    expect(screen.getByTestId('DynamicReportPanel__picker-productId')).toBeInTheDocument();
+  });
+
   it('the org picker shows only when the role reaches more than one org (0 not counted)', async () => {
     const { unmount } = renderView({ roleOrgs: [{ id: '0', name: '*' }, { id: 'O1', name: 'Spain' }] });
     await waitFor(() => expect(queries()).toHaveLength(1));
