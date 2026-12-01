@@ -497,3 +497,34 @@ test('a field marked queryable: false has no filter parameter and is not listed 
   assert.ok(parameters.some((parameter) => parameter.name === 'filter[name]'));
   assert.match(parameters.find((parameter) => parameter.name === 'sort').description, /Sortable fields: .*name/);
 });
+
+test('every operation declares Accept-Language once and Content-Language plus Vary only on answers Etendo can produce', () => {
+  const full = structuredClone(schema) as any;
+  full.entities.product.operations = ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'];
+  full.entities.product.fields.updated = { publicApi: true, direction: 'out', internalPath: 'updated', dataType: { type: 'string' } };
+  full.entities.product.fields.category = {
+    publicApi: true, direction: 'inout', internalPath: 'productCategory', dataType: { type: 'string' }, reference: 'ProductCategory',
+    lookup: { selector: 'productCategory', type: 'product-category', context: {} },
+  };
+  full.entities.product.processes = [{ action: 'complete', method: 'POST', path: '/header/:id/action/documentAction', body: { docAction: 'CO' } }];
+  const paths = buildPerEntityOpenApiPaths(full);
+  let operations = 0;
+  let gatewayOnly = 0;
+  for (const [path, item] of Object.entries(paths)) {
+    for (const [verb, operation] of Object.entries(item as Record<string, any>)) {
+      operations += 1;
+      const label = `${verb} ${path}`;
+      assert.equal(operation.parameters.filter((p: any) => p.name === 'Accept-Language' && p.in === 'header').length, 1, label);
+      for (const [status, response] of Object.entries(operation.responses as Record<string, any>)) {
+        const headers = Object.keys(response.headers ?? {});
+        if (['406', '415', '428', '429'].includes(status)) {
+          gatewayOnly += 1;
+          assert.ok(!headers.includes('Content-Language') && !headers.includes('Vary'), `${label} ${status}`);
+        } else {
+          assert.ok(headers.includes('Content-Language') && headers.includes('Vary'), `${label} ${status}`);
+        }
+      }
+    }
+  }
+  assert.ok(operations >= 8 && gatewayOnly > 0, 'the fixture must exercise the gateway-only statuses');
+});
