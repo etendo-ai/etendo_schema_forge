@@ -10,6 +10,10 @@ import {
   expectedAudience,
   pickVersion,
   notifyTargets,
+  searchDocs,
+  linkablePage,
+  debtRows,
+  signalText,
   parse,
   pkcePair,
   callbackResult,
@@ -212,5 +216,70 @@ describe('ghVariableArgs', () => {
       '--jq',
       '.value',
     ]);
+  });
+});
+
+/** The flag's Documentation data as GET /api/flags/:key/docs returns it. */
+const docsData = {
+  feature: 'sample-flag',
+  pages: [{ path: 'docs/es/comercial/ventas/factura.md', title: 'Cómo emitir una factura' }],
+  all: [
+    { path: 'docs/es/comercial/ventas/factura.md', title: 'Cómo emitir una factura' },
+    { path: 'docs/es/comercial/contactos/como-crear-un-contacto.md', title: 'Cómo crear un contacto' },
+    { path: 'docs/es/tesoreria/remesas.md', title: 'Remesas de cobro' },
+  ],
+};
+
+describe('searchDocs', () => {
+  it('matches every word against title and path, ignoring accents and case', () => {
+    assert.deepEqual(searchDocs(docsData, 'COMO contacto').map((p) => p.path), ['docs/es/comercial/contactos/como-crear-un-contacto.md']);
+    assert.deepEqual(searchDocs(docsData, 'tesoreria').map((p) => p.path), ['docs/es/tesoreria/remesas.md']);
+  });
+
+  it('leaves out the pages that already document the flag', () => {
+    assert.deepEqual(searchDocs(docsData, 'factura'), []);
+  });
+});
+
+describe('linkablePage', () => {
+  it('resolves a known page that does not document the flag yet', () => {
+    assert.equal(linkablePage(docsData, 'docs/es/tesoreria/remesas.md').page.title, 'Remesas de cobro');
+  });
+
+  it('refuses a page already linked and an unknown path, so no pointless PR is opened', () => {
+    assert.match(linkablePage(docsData, 'docs/es/comercial/ventas/factura.md').error, /already documents/);
+    assert.match(linkablePage(docsData, 'docs/es/nope.md').error, /No etendo-docs page/);
+  });
+});
+
+/** The panel's debt view as GET /api/debt returns it (the fields the CLI reads). */
+const debtData = {
+  summary: { flags: 3, points: 60 },
+  flags: [
+    { key: 'b-flag', owner: 'Alice', teams: ['ventas'], score: { total: 10 } },
+    { key: 'a-flag', owner: 'bob', teams: ['plataforma'], score: { total: 40 } },
+    { key: 'c-flag', owner: 'alice', teams: ['plataforma'], score: { total: 10 } },
+  ],
+};
+
+describe('debtRows', () => {
+  it('puts the most indebted flag first, ties by key', () => {
+    assert.deepEqual(debtRows(debtData).map((f) => f.key), ['a-flag', 'b-flag', 'c-flag']);
+  });
+
+  it('filters by team and by owner, case-insensitively', () => {
+    assert.deepEqual(debtRows(debtData, { team: 'plataforma' }).map((f) => f.key), ['a-flag', 'c-flag']);
+    assert.deepEqual(debtRows(debtData, { owner: 'ALICE' }).map((f) => f.key), ['b-flag', 'c-flag']);
+  });
+
+  it('reads --mine as the signed-in GitHub owner', () => {
+    assert.deepEqual(debtRows(debtData, { mine: true }, { owner: 'bob' }).map((f) => f.key), ['a-flag']);
+  });
+});
+
+describe('signalText', () => {
+  it('shows the severity and the measure the signal carries', () => {
+    assert.equal(signalText({ id: 'ttl-overdue', severity: 'high', weeks: 9 }), 'ttl-overdue (high): weeks 9');
+    assert.equal(signalText({ id: 'no-docs' }), 'no-docs');
   });
 });
