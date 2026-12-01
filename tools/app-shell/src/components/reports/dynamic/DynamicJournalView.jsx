@@ -68,7 +68,7 @@ function journalChips({ state, ui, label, fmt, orgName, multiOrg, pickers, lists
 }
 
 /** One entry: its header row (caret, number, date, document, contact, description, totals) and, open, its lines. */
-function EntryRows({ entry, open, onToggle, onOpenEntry, dateText, ui, locale }) {
+function EntryRows({ entry, open, onToggle, onOpenEntry, dateText, ui }) {
   const no = entry.entryNo ?? '';
   const Caret = open ? CaretDownIcon : CaretRightIcon;
   return (
@@ -100,7 +100,7 @@ function EntryRows({ entry, open, onToggle, onOpenEntry, dateText, ui, locale })
           ) : no}
         </td>
         <td className={cell}>{dateText(entry.date)}</td>
-        <td className={cell}>{docTypeLabel(entry.docBaseType, entry.isReturn, entry.documentType, locale)}{entry.documentNo && <span className="text-muted-foreground"> {entry.documentNo}</span>}</td>
+        <td className={cell}>{entry.documentType}{entry.documentNo && <span className="text-muted-foreground"> {entry.documentNo}</span>}</td>
         <td className={cell}>{entry.bpName}</td>
         <td className={cell}>
           {entry.description}
@@ -124,7 +124,7 @@ function EntryRows({ entry, open, onToggle, onOpenEntry, dateText, ui, locale })
 }
 
 /** The entry list: group rows with subtotals, the entries up to `limit`, and the period totals. */
-function JournalTable({ groups, by, groupLabelOf, limit, fold, onToggle, onOpenEntry, dateText, totals, ui, locale }) {
+function JournalTable({ groups, by, groupLabelOf, limit, fold, onToggle, onOpenEntry, dateText, totals, ui }) {
   let left = limit;
   return (
     <table className="w-full text-sm" data-testid="DynamicJournalView__table">
@@ -156,7 +156,6 @@ function JournalTable({ groups, by, groupLabelOf, limit, fold, onToggle, onOpenE
                   onOpenEntry={onOpenEntry}
                   dateText={dateText}
                   ui={ui}
-                  locale={locale}
                   data-testid="EntryRows__journal" />
               ))}
             </GroupRows>
@@ -253,7 +252,8 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
   const [sort, setSort] = useState('date:asc');
   const [fold, setFold] = useState(() => ({ base: JOURNAL_EXPAND_NONE, flipped: new Set() }));
   const [limit, setLimit] = useState(PAGE);
-  const all = useMemo(() => toJournalEntries(data?.rows ?? []), [data]);
+  // The document type as printed (`docTypeLabel`), so the search matches what the row shows.
+  const all = useMemo(() => toJournalEntries(data?.rows ?? []).map((e) => ({ ...e, documentType: docTypeLabel(e.docBaseType, e.isReturn, e.documentType, locale) })), [data, locale]);
   const listed = useMemo(() => {
     const [by, dir] = sort.split(':');
     return sortJournalEntries(searchJournalEntries(all, text, amount), by, dir);
@@ -409,7 +409,6 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
             dateText={dateText}
             totals={totals}
             ui={ui}
-            locale={locale}
             data-testid="JournalTable__journal" />
           {limit < listed.length && (
             <Button variant="outline" className="mt-3 h-8 text-xs" onClick={() => setLimit((l) => l + PAGE)} data-testid="DynamicJournalView__showMore">

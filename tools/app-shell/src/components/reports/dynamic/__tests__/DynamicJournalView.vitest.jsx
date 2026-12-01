@@ -153,6 +153,15 @@ describe('DynamicJournalView — list (ETP-6513)', () => {
     expect(queries()).toHaveLength(before);
   });
 
+  it('searches the document type as shown (docTypeLabel), not the dictionary name', async () => {
+    renderView();
+    await loaded();
+    fireEvent.change(screen.getByTestId('DynamicJournalView__search'), { target: { value: 'factura de venta' } });
+    expect(entryKeys()).toEqual(['G1|2026-02-10']);
+    fireEvent.change(screen.getByTestId('DynamicJournalView__search'), { target: { value: 'AR Invoice' } });
+    expect(screen.getByTestId('DynamicReportView__empty')).toBeInTheDocument();
+  });
+
   it('sorts by date descending and by entry number', async () => {
     renderView();
     await loaded();
