@@ -47,7 +47,7 @@ function fileToBase64(file) {
  * Display: GET /sws/neo/image/{imageId} (same NEO image endpoint as ImageField).
  * Upload: POST /sws/neo/image with base64 body, returns { imageId }.
  */
-export default function OrgLogoField({ imageId, orgName, token, apiBaseUrl, onChange, readOnly = false }) {
+export default function OrgLogoField({ imageId, orgName, token, apiBaseUrl, onChange, readOnly = false, uploadAnchorId }) {
   const ui = useUI();
   const [blobUrl, setBlobUrl] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -141,6 +141,7 @@ export default function OrgLogoField({ imageId, orgName, token, apiBaseUrl, onCh
               type="button"
               variant="outline"
               size="sm"
+              id={uploadAnchorId}
               onClick={openFilePicker}
               disabled={uploading}
               data-testid="OrgLogoField__upload">

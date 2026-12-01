@@ -164,6 +164,7 @@ function buildFormFromData(header, info) {
  */
 /** DOM ids of the sections another window can deep-link to (`/organization#<id>`). */
 export const ORG_SECTION_ANCHOR = Object.freeze({
+  logo: 'org-logo-upload',
   fiscal: 'org-section-fiscal',
   iae: 'org-section-iae',
   modelo390: 'org-section-390',
@@ -241,7 +242,9 @@ export default function OrganizationPage({ token, apiBaseUrl }) {
   useEffect(() => {
     if (loading || error || visibilityLoading) return;
     const anchor = sectionAnchorFromHash(typeof window !== 'undefined' ? window.location.hash : '');
-    if (anchor) document.getElementById(anchor)?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    const target = anchor && document.getElementById(anchor);
+    target?.scrollIntoView?.({ block: 'start', behavior: 'smooth' });
+    if (anchor === ORG_SECTION_ANCHOR.logo) target?.focus({ preventScroll: true });
   }, [loading, error, visibilityLoading]);
 
   const baseline = useMemo(() => buildFormFromData(header, info), [header, info]);
@@ -412,6 +415,7 @@ export default function OrganizationPage({ token, apiBaseUrl }) {
           testId="OrganizationPage__section-identity"
           data-testid="SectionRow__a5f503">
           <OrgLogoField
+            uploadAnchorId={ORG_SECTION_ANCHOR.logo}
             imageId={form.yourCompanyDocumentImage}
             orgName={form.name}
             token={token}

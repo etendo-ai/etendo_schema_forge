@@ -848,7 +848,7 @@ describe('OrganizationPage — fiscal section visibility', () => {
     expect(toastSuccess).not.toHaveBeenCalled();
   });
 
-  describe('deep link to a fiscal section', () => {
+  describe('deep links', () => {
     let scrollIntoView;
     const originalScrollIntoView = Element.prototype.scrollIntoView;
 
@@ -860,6 +860,16 @@ describe('OrganizationPage — fiscal section visibility', () => {
     afterEach(() => {
       Element.prototype.scrollIntoView = originalScrollIntoView;
       window.history.replaceState(null, '', window.location.pathname);
+    });
+
+    it('scrolls to and focuses the organization logo upload control', async () => {
+      window.history.replaceState(null, '', '#org-logo-upload');
+      globalThis.fetch = loadedFetch();
+      await renderLoaded();
+
+      const upload = screen.getByTestId('OrgLogoField__upload');
+      await waitFor(() => expect(upload).toHaveFocus());
+      expect(scrollIntoView.mock.contexts.at(-1)).toHaveAttribute('id', 'org-logo-upload');
     });
 
     it('does not throw nor scroll when the deep-linked section is hidden', async () => {

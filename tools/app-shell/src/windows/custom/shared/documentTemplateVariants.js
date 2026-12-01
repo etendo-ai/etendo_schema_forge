@@ -69,11 +69,10 @@ export function resolveDocumentTemplate(config, baseTemplate, baseCss) {
   };
 }
 
-/** The data to render: a copy carrying the configuration's logo and footer; the caller's object is not touched. */
+/** The data to render: a copy carrying the configured footer; the caller's object is not touched. */
 export function applyTemplateConfigData(data, config) {
   if (!config) return data;
   const next = { ...data };
-  if (config.logo) next.companyLogoDataUrl = config.logo;
   if (config.footerText) next.customFooter = config.footerText;
   return next;
 }
