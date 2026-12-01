@@ -246,7 +246,24 @@ tab (`artifacts/goods-shipment/custom/RelatedDocuments.jsx`) needs no separate r
 derives its chips straight from `data.linkedOrders` / `linkedInvoices` / `returnReceipts`, so
 refreshing the header via `onRefresh` is sufficient to update it — no manual reload required.
 
-## "Crear Factura" modal closed with no loading feedback — ETP-5333
+## "Crear Factura" amount is the shipment's, not the order's — ETP-6323
+
+On a completed shipment with a linked sales order, the card of the «Generar factura» modal
+(`CreateInvoiceConfirmModal`, opened by `GoodsShipmentActions.jsx`) used to show the linked
+order's `grandTotalAmount`: the whole order, whatever lines this shipment carried. Shipment 1000100
+of PV1000118 (the service line removed) showed 2.562,32 € and generated FV1000292 for 2.431,37 €.
+
+Now the shipment's single-record GET carries `pendingInvoiceAmount` (`GoodsShipmentHeaderHandler`,
+only on a completed shipment with `invoiceStatus` < 100 and an order): this shipment's own lines at
+the action's draft-aware pending quantity (the rule behind `pendingInvoiceLines`), priced like the
+invoice with the sales order's same arithmetic (`OrderInvoicePendingAmount`: order line unit price,
+the order's global discount % per tax, summary taxes through their children). `GoodsShipmentActions`
+reads it with `readPendingInvoiceAmount` and passes it formatted (`formatCurrency`) as
+`cardAmountLabel`; a partly invoiced shipment shows only what is still pending. MCP reads the same key
+on `etendo_get` of the shipment. A shipment without an order keeps the existing client-side quote;
+when the key is absent (legacy backend, failure) the modal keeps its previous figure. The shared
+modal is unchanged, so goods receipt, the return windows and the bulk «Crear Factura» behave as before.
+
 
 Same defect and same fix as `goods-receipt.md`'s equivalent note. On a **completed** shipment
 with no invoice yet, "Crear Factura" opens the shared `CreateInvoiceConfirmModal.jsx`
