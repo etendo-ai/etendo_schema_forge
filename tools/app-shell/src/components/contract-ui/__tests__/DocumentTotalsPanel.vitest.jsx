@@ -411,3 +411,45 @@ describe('DocumentTotalsPanel', () => {
     });
   });
 });
+
+// ETP-6284 (QA CP-5b) — the import taxes of a purchase invoice with DUA are inside the persisted
+// grand total; the panel must show them on a row of their own, apart from the line taxes.
+describe('DocumentTotalsPanel — split tax rows (splitTaxRows)', () => {
+  // 100 net + 21 line VAT + 1050 import VAT (Importaciones 21% on 5000).
+  const PERSISTED = { grandTotal: 1171, netSubtotal: 100 };
+  const SPLIT = [{ key: 'importDua', label: 'importDuaTaxesTotalsRow', amount: 1050 }];
+  const renderPanel = props => render(
+    <DocumentTotalsPanel
+      lines={LINES}
+      lineConfig={LINE_CONFIG}
+      formatAmount={(v) => `${v}`}
+      currency="EUR"
+      persistedTotals={PERSISTED}
+      {...props} />,
+  );
+
+  it('shows the line taxes and the import taxes on two rows', () => {
+    renderPanel({ splitTaxRows: SPLIT, taxLabelWhenSplit: 'lineTaxesTotalsRow' });
+    expect(screen.getByTestId('totals-row-tax')).toHaveTextContent('lineTaxesTotalsRow');
+    expect(screen.getByTestId('totals-row-tax-value')).toHaveTextContent('21');
+    expect(screen.getByTestId('totals-row-tax-importDua')).toHaveTextContent('importDuaTaxesTotalsRow');
+    expect(screen.getByTestId('totals-row-tax-importDua-value')).toHaveTextContent('1050');
+    expect(screen.getByTestId('totals-row-total-value')).toHaveTextContent('1171');
+  });
+
+  it('keeps one generic tax row without split amounts', () => {
+    renderPanel({ splitTaxRows: [{ key: 'importDua', label: 'x', amount: 0 }], taxLabelWhenSplit: 'lineTaxesTotalsRow' });
+    expect(screen.getByTestId('totals-row-tax')).toHaveTextContent('tax');
+    expect(screen.getByTestId('totals-row-tax-value')).toHaveTextContent('1071');
+    expect(screen.queryByTestId('totals-row-tax-importDua')).toBeNull();
+  });
+
+  it('does not split the live recompute (a line being edited), which carries no import taxes', () => {
+    renderPanel({
+      splitTaxRows: SPLIT,
+      taxLabelWhenSplit: 'lineTaxesTotalsRow',
+      pendingLine: { lineGrossAmount: 0, lineNetAmount: 0 },
+    });
+    expect(screen.queryByTestId('totals-row-tax-importDua')).toBeNull();
+  });
+});

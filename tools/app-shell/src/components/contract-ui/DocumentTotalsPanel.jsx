@@ -40,6 +40,14 @@ export const TOTALS_RIGHT_PADDING = 'clamp(0px, calc(100% - 456px), 48px)';
  *                            IS actively pending/being edited, the live recompute below is used as
  *                            before — nobody reported that transient in-progress number as wrong,
  *                            only what's shown once something is saved.
+ *   splitTaxRows           — optional [{ key, label, amount }]: tax amounts already inside the
+ *                            persisted grand total that must be shown on rows of their own (e.g.
+ *                            the import taxes of a purchase invoice with DUA, ETP-6284). Applied on
+ *                            the persisted baseline only (the live recompute never contains them):
+ *                            the tax row then shows the rest, labelled `taxLabelWhenSplit`, and each
+ *                            non-zero entry follows as its own row. Empty / all zero → one tax row.
+ *   taxLabelWhenSplit      — optional label of the tax row while split rows are shown (default:
+ *                            the generic "tax" label).
  */
 // Resolves the net/tax/grand totals shown when a persisted baseline is used
 // (see the `persistedTotals` prop doc above for the full rationale). Extracted
@@ -54,6 +62,19 @@ export const TOTALS_RIGHT_PADDING = 'clamp(0px, calc(100% - 456px), 48px)';
 // division introduced a rounding residue that silently undercut the displayed Subtotal
 // by 1 cent on completed documents (and on an invoice created from an
 // already-discounted order) — see docs/plans/2026-09-17-etp5292-total-discount-rounding-fix-plan.md.
+/**
+ * Splits the tax amount into the generic row and the `splitTaxRows` (non-zero amounts only). Only
+ * the persisted baseline carries those amounts; anything else keeps a single row.
+ */
+export function splitTaxAmount(taxAmt, splitTaxRows, useBaseline) {
+  const rows = useBaseline && taxAmt != null
+    ? (splitTaxRows ?? []).filter(r => Number(r?.amount))
+    : [];
+  if (rows.length === 0) return { mainTax: taxAmt, rows: [] };
+  const extra = rows.reduce((acc, r) => acc + Number(r.amount), 0);
+  return { mainTax: Math.round((taxAmt - extra) * 100) / 100, rows };
+}
+
 function resolvePersistedTotals(recomputed, persistedTotals, totalDiscountPct) {
   const factor = 1 - (totalDiscountPct || 0) / 100;
   const persistedNet = persistedTotals.netSubtotal;
@@ -77,6 +98,8 @@ export default function DocumentTotalsPanel({
   totalDiscountPct = 0,
   onTotalDiscountChange,
   persistedTotals = null,
+  splitTaxRows = null,
+  taxLabelWhenSplit = null,
 }) {
   const ui = useUI();
   const [totalDiscountOpen, setTotalDiscountOpen] = useState(totalDiscountPct > 0);
@@ -138,6 +161,9 @@ export default function DocumentTotalsPanel({
   // "always subtract" expression — that mix-up is exactly what silently
   // undercounted the baseline Subtotal by 1 cent (see resolvePersistedTotals's
   // own comment above).
+  const taxSplit = splitTaxAmount(taxAmt, splitTaxRows, useBaseline);
+  const isTaxSplit = taxSplit.rows.length > 0;
+
   const liveSubtotal = totalDiscountAmt != null ? netSubtotal - totalDiscountAmt : netSubtotal;
   const displaySubtotal = useBaseline ? netSubtotal : liveSubtotal;
 
@@ -251,13 +277,19 @@ export default function DocumentTotalsPanel({
           )}
 
           {/* Tax */}
-          {taxAmt != null && taxAmt !== 0 && (
+          {taxAmt != null && (taxAmt !== 0 || isTaxSplit) && (
             <>
               {divider}
               <div className="flex justify-between py-2 px-2" data-testid="totals-row-tax">
-                <span className="text-muted-foreground">{ui('tax')}</span>
-                <span className="tabular-nums" data-testid="totals-row-tax-value">{fmt(taxAmt)}</span>
+                <span className="text-muted-foreground">{isTaxSplit && taxLabelWhenSplit ? taxLabelWhenSplit : ui('tax')}</span>
+                <span className="tabular-nums" data-testid="totals-row-tax-value">{fmt(taxSplit.mainTax)}</span>
               </div>
+              {taxSplit.rows.map(row => (
+                <div key={row.key} className="flex justify-between py-2 px-2" data-testid={`totals-row-tax-${row.key}`}>
+                  <span className="text-muted-foreground">{row.label}</span>
+                  <span className="tabular-nums" data-testid={`totals-row-tax-${row.key}-value`}>{fmt(Number(row.amount))}</span>
+                </div>
+              ))}
             </>
           )}
 

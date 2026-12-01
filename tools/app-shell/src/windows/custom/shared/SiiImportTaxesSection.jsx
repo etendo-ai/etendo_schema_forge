@@ -25,9 +25,12 @@ import { isDuaDateAfterAccountingDate, useSiiImportDuaEnabled } from '@/windows/
  * import-with-DUA block of the Lines tab, rendered inside it right after the DUA data
  * (`SiiImportDuaSection` children, mounted by `ImportDuaLinesSection` while the header check
  * "Importación con DUA" is on), behind the same `siiImportDua` capability
- * (`useSiiImportDuaEnabled`). Independent of SII. No summary of its own: the invoice totals panel
- * below the Lines tab already includes the manual rows (C_INVOICETAX_TRG2 adds their tax amount to
- * the grand total), so only the per-row amounts are shown here.
+ * (`useSiiImportDuaEnabled`). Independent of SII. Its only summary is the "Total DUA" line under
+ * the table (`importDuaTotal`: base + cuota of the import rows, compensatory "=0%" rows excluded —
+ * the same figure the SII module sends as the DUA total, `SIISOAPUtils.createDeferredVATInvoicesRegistry`).
+ * The invoice totals panel below the Lines tab already includes the manual rows
+ * (C_INVOICETAX_TRG2 adds their tax amount to the grand total) and shows their tax amount on a row
+ * of its own (`useManualTaxTotal`, PurchaseInvoiceBottomPanel).
  *
  * Classic parity (module SII, purchase invoice "Tax" tab): an import is declared by adding manual
  * tax lines (`C_InvoiceTax` with `Recalculate = 'N'`) next to the ones the invoice lines generate.
@@ -229,6 +232,28 @@ export function planCompensatoryLines(rows, rateOf, catalog, multiDua = false) {
     }
   }
   return { groups: groups.size, toCreate, missing };
+}
+
+/**
+ * "Total DUA": base + tax amount of the import rows (`isImportTaxName`), the compensatory "=0%"
+ * rows and rows without a tax excluded. Null when there is no such row with an amount.
+ */
+export function importDuaTotal(rows) {
+  let total = null;
+  for (const row of rows ?? []) {
+    if (!row?.tax || !isImportTaxName(row.taxLabel)) continue;
+    const base = toNumberOrNull(row.taxableAmount);
+    const amount = toNumberOrNull(row.taxAmount);
+    if (base == null && amount == null) continue;
+    total = round2((total ?? 0) + (base ?? 0) + (amount ?? 0));
+  }
+  return total;
+}
+
+/** Sum of the tax amount of the manual (Recalculate = N) tax lines of an invoice, 2 decimals. */
+export function manualTaxAmount(serverRows) {
+  return round2(selectImportTaxRows(serverRows)
+    .reduce((acc, r) => acc + (toNumberOrNull(r?.taxAmount) ?? 0), 0));
 }
 
 /** Manual (import) tax lines only — the automatic ones belong to the invoice lines. */
@@ -611,9 +636,38 @@ export function useSiiDeferredVat({ apiBaseUrl, recordId, enabled, refreshKey })
   return deferredVat;
 }
 
+/**
+ * ETP-6284 — the tax amount of the invoice's manual tax lines (the import taxes of an import with
+ * DUA), read from `GET <neo>/purchase-invoice/tax?parentId=<id>`, for the invoice totals panel to
+ * show them apart from the line taxes. Fetched while `enabled`, refetched whenever `refreshKey`
+ * changes (the header totals move on every tax-line write); 0 while loading or on any failure, so
+ * the totals panel falls back to its single tax row.
+ */
+export function useManualTaxTotal({ apiBaseUrl, recordId, enabled, refreshKey }) {
+  const apiFetch = useApiFetch(apiBaseUrl);
+  const [amount, setAmount] = useState(0);
+  useEffect(() => {
+    if (!enabled || !recordId || !apiBaseUrl) {
+      setAmount(0);
+      return undefined;
+    }
+    let cancelled = false;
+    apiFetch(`/tax?parentId=${encodeURIComponent(recordId)}`)
+      .then(async res => {
+        if (!res.ok) throw new Error(String(res.status));
+        const body = await res.json();
+        const list = body?.response?.data ?? (Array.isArray(body) ? body : []);
+        if (!cancelled) setAmount(manualTaxAmount(Array.isArray(list) ? list : []));
+      })
+      .catch(() => { if (!cancelled) setAmount(0); });
+    return () => { cancelled = true; };
+  }, [apiFetch, apiBaseUrl, recordId, enabled, refreshKey]);
+  return amount;
+}
+
 function ImportTaxesBlock({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
-  deferredVat = false, accountingRegisterDate = null,
+  deferredVat = false, accountingRegisterDate = null, dateHintKey = 'sifDataTabs.dua.dateAfterAccountingDate',
 }) {
   const apiFetch = useApiFetch(apiBaseUrl);
   const { locale } = useLocaleSwitch();
@@ -775,6 +829,7 @@ function ImportTaxesBlock({
     }
   }, [deleteTarget, apiFetch, load, onHeaderRefresh, ui]);
 
+  const duaTotal = importDuaTotal(rows);
   const compensation = planCompensatoryLines(rows,
     row => parseRate(row.tax ? rateMap[row.tax] : null) ?? parseRate(row.serverRate), catalog, multiDua);
   let compensationHint = null;
@@ -873,13 +928,19 @@ function ImportTaxesBlock({
               </table>
             </div>
           )}
+          {duaTotal != null && (
+            <div className="flex justify-end gap-6 px-3 text-sm font-semibold text-foreground" data-testid="SiiImportTaxesSection__duaTotal">
+              <span data-testid="SiiImportTaxesSection__duaTotalLabel">{ui('sifDataTabs.importTaxes.duaTotal')}</span>
+              <span className="tabular-nums" data-testid="SiiImportTaxesSection__duaTotalValue">{formatCurrency(currency, duaTotal)}</span>
+            </div>
+          )}
           {multiDua && rows.some(r => isDuaDateAfterAccountingDate(r.aeatsiiFechaDua, accountingRegisterDate)) && (
             <InfoBanner
               tone="warning"
               icon={WarningIcon}
               dismissible={false}
               data-testid="SiiImportTaxesSection__dateHint">
-              {ui('sifDataTabs.dua.dateAfterAccountingDate')}
+              {ui(dateHintKey)}
             </InfoBanner>
           )}
           {rows.length === 0 && !editable && (
@@ -928,7 +989,7 @@ function ImportTaxesBlock({
 
 export default function SiiImportTaxesSection({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
-  deferredVat = false, accountingRegisterDate = null,
+  deferredVat = false, accountingRegisterDate = null, dateHintKey,
 }) {
   const enabled = useSiiImportDuaEnabled();
   if (!enabled) return null;
@@ -945,6 +1006,7 @@ export default function SiiImportTaxesSection({
       onHeaderRefresh={onHeaderRefresh}
       deferredVat={deferredVat}
       accountingRegisterDate={accountingRegisterDate}
+      dateHintKey={dateHintKey}
       data-testid="ImportTaxesBlock__siiImportTax" />
   );
 }

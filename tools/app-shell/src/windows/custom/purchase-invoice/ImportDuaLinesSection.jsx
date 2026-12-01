@@ -10,7 +10,7 @@ import { useAuth } from '@/auth/AuthContext.jsx';
 import { isDraftStatus } from '@/lib/docStatus.js';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
 import { normalizeDateInputValue } from '@/windows/custom/fiscal-config/fiscalConfig.utils.js';
-import SiiImportDuaSection, { useSiiImportDuaEnabled } from '@/windows/custom/shared/SiiImportDuaSection.jsx';
+import SiiImportDuaSection, { duaDateReference, useSiiImportDuaEnabled } from '@/windows/custom/shared/SiiImportDuaSection.jsx';
 import SiiImportTaxesSection, { useSiiDeferredVat } from '@/windows/custom/shared/SiiImportTaxesSection.jsx';
 import { getInvoiceFiscalTargets, isSifEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
 import { resolveInvoiceOrgId } from '@/windows/custom/shared/resolveInvoiceOrgId.js';
@@ -65,6 +65,13 @@ function useOrgSii(data, apiBaseUrl, active) {
  * header totals through `onHeaderRefresh`.
  *
  * Read-only on a document the user cannot edit (completed, read-only role) or already sent to SII.
+ *
+ * The Fecha DUA helper and its "later than" warning name the accounting date the user sees
+ * (`duaDateReference`): Fecha registro contable of the SIF tab for an organization in SII, the
+ * header's Fecha contable otherwise.
+ *
+ * Not rendered on a Factura rectificativa (PurchaseInvoiceBottomPanel, `getApSubtype`): a corrective
+ * invoice of an import is out of scope.
  *
  * Effective value: an SII invoice type F5 / LC counts as checked (a legacy or Classic import), so the
  * switch shows on. It is locked only for such a legacy import — F5 / LC with the stored check off
@@ -138,6 +145,7 @@ export default function ImportDuaLinesSection({
   };
   const getVal = key => data?.[key] ?? '';
   const getDateVal = key => normalizeDateInputValue(data?.[key] ?? '');
+  const dateReference = duaDateReference(orgFilesSii);
 
   return (
     <div className="space-y-3 px-4 pt-4" data-testid="ImportDuaLinesSection__root">
@@ -167,6 +175,7 @@ export default function ImportDuaLinesSection({
           onChange={onFieldChange}
           readOnly={readOnly}
           duaRequired={siiAdopted}
+          dateReference={dateReference}
           data-testid="SiiImportDuaSection__importDua">
           <SiiImportTaxesSection
             ui={ui}
@@ -179,7 +188,8 @@ export default function ImportDuaLinesSection({
             readOnly={readOnly || !isDraftStatus(data?.documentStatus)}
             onHeaderRefresh={onHeaderRefresh}
             deferredVat={deferredVat}
-            accountingRegisterDate={getDateVal('aeatsiiFechaRegCont')}
+            accountingRegisterDate={getDateVal(dateReference.field)}
+            dateHintKey={dateReference.hintKey}
             data-testid="SiiImportTaxesSection__importDua" />
         </SiiImportDuaSection>
       )}

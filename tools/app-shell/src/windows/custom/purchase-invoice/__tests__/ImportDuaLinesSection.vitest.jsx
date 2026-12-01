@@ -20,17 +20,22 @@ vi.mock('@/windows/custom/fiscal-config/useFiscalConfig.js', () => ({
 vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step, children }) => createElement('section', {
+    default: ({ duaRequired, step, dateReference, children }) => createElement('section', {
       'data-testid': 'stub-dua-block', 'data-required': String(duaRequired), 'data-step': String(step),
+      'data-date-field': dateReference?.field,
     }, children),
     useSiiImportDuaEnabled: () => caps.importDua,
+    duaDateReference: sii => (sii
+      ? { field: 'aeatsiiFechaRegCont', hintKey: 'sifDataTabs.dua.dateAfterAccountingDate' }
+      : { field: 'accountingDate', hintKey: 'sifDataTabs.dua.dateAfterAccountingDateNoSii' }),
   };
 });
 vi.mock('@/windows/custom/shared/SiiImportTaxesSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step }) => createElement('div', {
+    default: ({ duaRequired, step, accountingRegisterDate, dateHintKey }) => createElement('div', {
       'data-testid': 'stub-import-taxes', 'data-required': String(duaRequired), 'data-step': String(step),
+      'data-reference-date': accountingRegisterDate, 'data-hint-key': dateHintKey,
     }),
     useSiiDeferredVat: () => false,
   };
@@ -204,5 +209,28 @@ describe('ImportDuaLinesSection — DUA required boundaries', () => {
     fiscal.earliestSiiCutoverDate = undefined;
     renderSection({ ...draft, etgoImportDua: true, accountingDate: '2026-11-01' });
     expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-required', 'false');
+  });
+});
+
+describe('ImportDuaLinesSection — Fecha DUA reference date (QA obs a)', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; });
+
+  const dated = { ...draft, etgoImportDua: true, accountingDate: '2026-11-10', aeatsiiFechaRegCont: '2026-11-20' };
+
+  it('an organization in SII checks the DUA date against Fecha registro contable', () => {
+    renderSection(dated);
+    expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-date-field', 'aeatsiiFechaRegCont');
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-reference-date', '2026-11-20');
+    expect(screen.getByTestId('stub-import-taxes'))
+      .toHaveAttribute('data-hint-key', 'sifDataTabs.dua.dateAfterAccountingDate');
+  });
+
+  it('an organization not in SII checks it against the header Fecha contable', () => {
+    fiscal.profile = 'unconfigured';
+    renderSection(dated);
+    expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-date-field', 'accountingDate');
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-reference-date', '2026-11-10');
+    expect(screen.getByTestId('stub-import-taxes'))
+      .toHaveAttribute('data-hint-key', 'sifDataTabs.dua.dateAfterAccountingDateNoSii');
   });
 });

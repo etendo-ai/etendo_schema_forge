@@ -54,7 +54,8 @@ import SiiImportTaxesSection from '../SiiImportTaxesSection.jsx';
 import {
   selectImportTaxOptions, isImportTaxName, isCompensatoryTaxName, compensatoryBaseName,
   compensatoryNameRate, findCompensatoryTax, planCompensatoryLines, parseRate, rateLabel,
-  useSiiDeferredVat, missingImportTaxFields, buildImportTaxBody,
+  useSiiDeferredVat, missingImportTaxFields, buildImportTaxBody, importDuaTotal, manualTaxAmount,
+  useManualTaxTotal,
 } from '../SiiImportTaxesSection.jsx';
 
 describe('selectImportTaxOptions — the import-tax picker offers import taxes only', () => {
@@ -263,6 +264,60 @@ describe('useSiiDeferredVat — the compensatory line is offered only on deferre
   });
 });
 
+describe('importDuaTotal — the Total DUA line (QA CP-5)', () => {
+  it('sums base + cuota of the import rows, the compensatory =0% and tax-less rows excluded', () => {
+    expect(importDuaTotal([
+      { tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 3700, taxAmount: 777 },
+      { tax: 'imp10', taxLabel: 'Importaciones 10%', taxableAmount: 100, taxAmount: 10 },
+      { tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -3700, taxAmount: 0 },
+      { tax: '', taxLabel: '', taxableAmount: 50, taxAmount: null },
+    ])).toBe(4587);
+  });
+
+  it('is null with no import row carrying an amount', () => {
+    expect(importDuaTotal([])).toBeNull();
+    expect(importDuaTotal(null)).toBeNull();
+    expect(importDuaTotal([{ tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: null, taxAmount: null }])).toBeNull();
+  });
+});
+
+describe('manualTaxAmount / useManualTaxTotal — import taxes apart in the totals panel (QA CP-5b)', () => {
+  const jsonResponse = (body, ok = true) => ({ ok, status: ok ? 200 : 500, json: async () => body });
+  const props = { apiBaseUrl: '/sws/neo/purchase-invoice', recordId: 'inv 1', enabled: true, refreshKey: 'k1' };
+
+  beforeEach(() => { mockApiFetch.mockReset(); });
+
+  it('sums only the manual (Recalculate = N) tax lines', () => {
+    expect(manualTaxAmount([
+      { recalculate: true, taxAmount: 21 },
+      { recalculate: false, taxAmount: 777 },
+      { recalculate: 'N', taxAmount: 273.004 },
+      { recalculate: false, taxAmount: null },
+    ])).toBe(1050);
+    expect(manualTaxAmount(null)).toBe(0);
+  });
+
+  it('reads the invoice tax lines and returns their manual tax amount', async () => {
+    mockApiFetch.mockResolvedValue(jsonResponse({ response: { data: [
+      { recalculate: true, taxAmount: 21 }, { recalculate: false, taxAmount: 1050 },
+    ] } }));
+    const { result } = renderHook(() => useManualTaxTotal(props));
+    expect(result.current).toBe(0);
+    expect(mockApiFetch).toHaveBeenCalledWith('/tax?parentId=inv%201');
+    await waitFor(() => expect(result.current).toBe(1050));
+  });
+
+  it('is 0 when disabled, unsaved, or on a failure', async () => {
+    renderHook(() => useManualTaxTotal({ ...props, enabled: false }));
+    renderHook(() => useManualTaxTotal({ ...props, recordId: null }));
+    expect(mockApiFetch).not.toHaveBeenCalled();
+    mockApiFetch.mockResolvedValueOnce(jsonResponse({}, false));
+    const { result } = renderHook(() => useManualTaxTotal(props));
+    await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(1));
+    expect(result.current).toBe(0);
+  });
+});
+
 describe('missingImportTaxFields / buildImportTaxBody — per-line DUA only required for SII', () => {
   const row = { tax: 'imp21', taxableAmount: 100, taxAmount: 21, aeatsiiDua: '', aeatsiiFechaDua: '' };
 
@@ -461,16 +516,29 @@ describe('SiiImportTaxesSection — the card', () => {
     expect(screen.queryByTestId('SiiImportTaxesSection__dateHint')).toBeNull();
   });
 
-  it('is a section of the import block: title, no step number and no totals summary', async () => {
-    serverRows = [SERVER_ROW, AUTO_ROW];
+  it('Multiple DUA: the row date warning uses the text the caller names (Fecha contable outside SII)', async () => {
+    serverRows = [{ ...SERVER_ROW, id: 'a', aeatsiiDua: 'D', aeatsiiFechaDua: '2026-11-06' }, AUTO_ROW];
+    renderCard({
+      multiDua: true, readOnly: true, accountingRegisterDate: '2026-11-05',
+      dateHintKey: 'sifDataTabs.dua.dateAfterAccountingDateNoSii',
+    });
+    await screen.findByTestId('SiiImportTaxesSection__row_a');
+    expect(screen.getByTestId('SiiImportTaxesSection__dateHint'))
+      .toHaveTextContent('sifDataTabs.dua.dateAfterAccountingDateNoSii');
+  });
+
+  it('is a section of the import block: title, no step number, only the Total DUA line (CP-5)', async () => {
+    serverRows = [SERVER_ROW, { ...SERVER_ROW, id: 'tl-comp', tax: 'comp21', 'tax$_identifier': 'Importaciones 21%=0%', taxableAmount: -100, taxAmount: 0 }, AUTO_ROW];
     renderCard();
     await screen.findByTestId('SiiImportTaxesSection__row_tl-1');
     expect(screen.getByTestId('SiiImportTaxesSection__card__title')).toHaveTextContent('sifDataTabs.importTaxes.title');
     expect(screen.queryByTestId('SiiImportTaxesSection__card__step')).toBeNull();
     expect(screen.queryByTestId('SiiImportTaxesSection__summary')).toBeNull();
-    expect(screen.queryByText('sifDataTabs.importTaxes.duaTotal')).toBeNull();
+    expect(screen.getByTestId('SiiImportTaxesSection__duaTotalLabel')).toHaveTextContent('sifDataTabs.importTaxes.duaTotal');
+    // 100 base + 21 cuota of the import row; the compensatory =0% row does not count.
+    expect(screen.getByTestId('SiiImportTaxesSection__duaTotalValue').textContent).toMatch(/121/);
     // The per-row amounts stay.
-    expect(screen.getByTestId('SiiImportTaxesSection__amount')).toBeInTheDocument();
+    expect(screen.getAllByTestId('SiiImportTaxesSection__amount').length).toBeGreaterThan(0);
     expect(screen.getByTestId('Button__siiImportTaxAdd')).toBeInTheDocument();
   });
 

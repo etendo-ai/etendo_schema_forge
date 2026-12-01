@@ -10,7 +10,9 @@ import { render, screen, fireEvent } from '@testing-library/react';
 import {
   isDuaDateAfterAccountingDate, isLcNumberPrefixOff, lcHintKey, LC_PREFIXES,
 } from '../SiiImportDuaSection.jsx';
-import SiiImportDuaSection, { SiiLcPrefixHint } from '../SiiImportDuaSection.jsx';
+import SiiImportDuaSection, {
+  SiiLcPrefixHint, DUA_DATE_REFERENCE, duaDateReference,
+} from '../SiiImportDuaSection.jsx';
 
 describe('isDuaDateAfterAccountingDate — DUA date vs accounting register date hint', () => {
   it('warns only when the DUA date is a later calendar day', () => {
@@ -116,6 +118,42 @@ describe('SiiImportDuaSection — rendering', () => {
     expect(screen.getByTestId('SiiImportDuaSection__dateHint')).toHaveTextContent('sifDataTabs.dua.dateAfterAccountingDate');
     unmount();
     renderCard({ values: { aeatsiiFechaDua: '2026-11-05', aeatsiiFechaRegCont: '2026-11-05' } });
+    expect(screen.queryByTestId('SiiImportDuaSection__dateHint')).toBeNull();
+  });
+});
+
+describe('SiiImportDuaSection — Fecha DUA names the date the user sees (QA obs a)', () => {
+  const ui = key => key;
+  const render2 = (values, props = {}) => {
+    const getVal = key => values[key];
+    return render(h(SiiImportDuaSection, {
+      ui, siiTypeKey: 'F5', getVal, getDateVal: getVal, onChange: vi.fn(), readOnly: false, ...props,
+    }));
+  };
+
+  beforeEach(() => { flag.enabled = true; });
+
+  it('duaDateReference: SIF-tab Fecha registro contable in SII, header Fecha contable otherwise', () => {
+    expect(duaDateReference(true)).toBe(DUA_DATE_REFERENCE.sii);
+    expect(duaDateReference(false)).toBe(DUA_DATE_REFERENCE.accounting);
+    expect(DUA_DATE_REFERENCE.sii.field).toBe('aeatsiiFechaRegCont');
+    expect(DUA_DATE_REFERENCE.accounting.field).toBe('accountingDate');
+  });
+
+  it('outside SII: helper and warning name Fecha contable and compare against accountingDate', () => {
+    const { unmount } = render2(
+      { aeatsiiFechaDua: '2026-11-06', accountingDate: '2026-11-05', aeatsiiFechaRegCont: '2026-11-30' },
+      { dateReference: DUA_DATE_REFERENCE.accounting },
+    );
+    expect(screen.getByTestId('DuaField__sif-duaDate_helper')).toHaveTextContent('sifDataTabs.dua.dateHelperAccountingDate');
+    expect(screen.getByTestId('SiiImportDuaSection__dateHint')).toHaveTextContent('sifDataTabs.dua.dateAfterAccountingDateNoSii');
+    expect(screen.queryByText('sifDataTabs.dua.dateHelper')).toBeNull();
+    unmount();
+    // The SIF-tab register date is ignored outside SII.
+    render2(
+      { aeatsiiFechaDua: '2026-11-06', accountingDate: '2026-11-30', aeatsiiFechaRegCont: '2026-11-01' },
+      { dateReference: DUA_DATE_REFERENCE.accounting },
+    );
     expect(screen.queryByTestId('SiiImportDuaSection__dateHint')).toBeNull();
   });
 });
