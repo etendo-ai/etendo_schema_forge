@@ -14,6 +14,8 @@ import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
  *   - `splitBy`                  when it declares `splitBy`.
  *
  * ETP-6084: a chart-tree report also persists `groupBy`, its option toggles and `compareMovements` (see `chartSpec`).
+ * ETP-6513: every visible `list` parameter (its values comma-joined, each one of its `options`) and `number`
+ * parameter (digits only).
  *
  * Only what differs from the default is written, so an untouched period stays out and tomorrow still
  * opens on "1 January to today". The URL is user input: every value is checked and an invalid one is
@@ -31,6 +33,7 @@ const ID = /^[A-Za-z0-9_-]{1,64}$/;
 // Mirrors ReportSelectorsServlet MAX_IDS: the `ids` lookup resolves at most this many, so a filter holds at most this many.
 export const MAX_PICKER_IDS = 100;
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
+const NUMBER = /^\d{1,9}$/;
 
 /**
  * The controls `report` offers (the panel shows exactly these, and the URL persists exactly these):
@@ -69,6 +72,8 @@ export function urlStateSpec(report) {
     pickers: params.filter((p) => p.type === 'search' && !p.hidden && PICKER_SELECTORS.includes(p.selector)).map((p) => ({ name: p.name, selector: p.selector })),
     controls: Object.entries(reportOffers(report)).filter(([, on]) => on).map(([key]) => key),
     chart: chartSpec(report),
+    lists: params.filter((p) => p.type === 'list' && !p.hidden && Array.isArray(p.options)).map((p) => ({ name: p.name, values: p.options.map((o) => o.value) })),
+    numbers: params.filter((p) => p.type === 'number' && !p.hidden).map((p) => p.name),
   };
 }
 
@@ -78,6 +83,7 @@ export function reportUrlKeys(report) {
   const { toggles, groupBy, movements } = spec.chart;
   return [...(spec.org ? ['orgId'] : []), ...(spec.period ? ['dateFrom', 'dateTo'] : []), ...spec.controls, ...spec.pickers.map((p) => p.name),
     ...(groupBy ? ['groupBy'] : []), ...toggles.map((t) => t.name), ...(movements ? ['compareMovements'] : []),
+    ...spec.lists.map((l) => l.name), ...spec.numbers,
     // `_display_*` names are neither written nor read (see above); listing them only lets a write drop one an old link carried.
     ...spec.pickers.map((p) => `_display_${p.name}`)];
 }
@@ -103,7 +109,19 @@ export function readReportUrlState(search, report, { orgIds = [] } = {}) {
     ...readControls(q, spec, orgIds),
     ...readPickers(q, spec),
     ...readChartOptions(q, spec),
+    ...readListsAndNumbers(q, spec),
   };
+}
+
+/** A list keeps its values only when every one is an option (deduplicated); a number only when it is digits. */
+function readListsAndNumbers(q, spec) {
+  const patch = {};
+  for (const { name, values } of spec.lists) {
+    const picked = [...new Set((q.get(name) || '').split(',').filter(Boolean))];
+    if (picked.length && picked.every((v) => values.includes(v))) patch[name] = picked.join(',');
+  }
+  for (const name of spec.numbers) if (NUMBER.test(q.get(name) ?? '')) patch[name] = q.get(name);
+  return patch;
 }
 
 function readOrg(q, spec, orgIds) {
@@ -170,6 +188,7 @@ export function writeReportUrlState(search, state, report, defaults = {}) {
   if (spec.chart.groupBy) put('groupBy', state.groupBy);
   for (const t of spec.chart.toggles) if (t.name in state && Boolean(state[t.name]) !== t.default) q.set(t.name, String(Boolean(state[t.name])));
   if (spec.chart.movements && state.compareMovements) q.set('compareMovements', 'true');
+  for (const name of [...spec.lists.map((l) => l.name), ...spec.numbers]) put(name, state[name]);
   const out = q.toString();
   return out ? `?${out}` : '';
 }

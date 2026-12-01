@@ -129,7 +129,7 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
                     <button
                       type="button"
                       className="text-primary hover:underline"
-                      onClick={() => onOpenEntry({ id: r.fact_acct_group_id, dateDisplay: dateText(r.dateacct) })}
+                      onClick={() => onOpenEntry({ id: r.fact_acct_group_id, display: dateText(r.dateacct) })}
                       data-testid="DynamicDrillPanel__openEntry"
                     >
                       {dateText(r.dateacct)}
@@ -148,7 +148,7 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
   );
 }
 
-function Entry({ params, locale, accountValue, session }) {
+function Entry({ params, locale, accountValue, session, onOpenAccount = null }) {
   const ui = useUI();
   const { data, loading, error, errorCode, settled } = useReportQuery(ENTRY_REPORT_ID, params, { locale, required: ENTRY_REQUIRED_PARAMS, debounceMs: 0 });
   useDrillTiming(session, 'entry', settled, errorCode);
@@ -192,7 +192,18 @@ function Entry({ params, locale, accountValue, session }) {
                   data-source={r.account_no === accountValue || undefined}
                   data-testid="DynamicDrillPanel__entryRow"
                 >
-                  <td className={cell}>{r.account_no} - {r.account_name}</td>
+                  <td className={cell}>
+                    {onOpenAccount ? (
+                      <button
+                        type="button"
+                        className="text-primary hover:underline text-left"
+                        onClick={() => onOpenAccount({ node_id: r.account_id, value: r.account_no, name: r.account_name, sign: 'D' })}
+                        data-testid="DynamicDrillPanel__openAccount"
+                      >
+                        {r.account_no} - {r.account_name}
+                      </button>
+                    ) : `${r.account_no} - ${r.account_name}`}
+                  </td>
                   <td className={num}>{amount(r.amtacctdr)}</td>
                   <td className={num}>{amount(r.amtacctcr)}</td>
                 </tr>
@@ -223,26 +234,38 @@ function Entry({ params, locale, accountValue, session }) {
  * filters) › entry (the whole entry, source account highlighted) › document (new tab). Each crumb
  * goes back to its step. An entry whose table has no window mapped ends the drill-down there (Q5).
  * Each step emits `report_drilldown` (ledger / entry timed, document when the tab opens).
+ *
+ * ETP-6513: `startEntry` (`{ id, display }`) opens the panel at an entry instead (the Journal: report › entry ›
+ * document); each line's account then opens that account's ledger with the view's period and filters (report › entry
+ * › account), and the entry crumb goes back.
  */
-export default function DynamicDrillPanel({ reportTitle, account, range = null, queryParams, session, canOpenEntry = true, atDate = false, clicked = null, calculated = 0, onClose }) {
+export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, atDate = false, clicked = null, calculated = 0, onClose }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
-  const [entry, setEntry] = useState(null);
+  const [openedEntry, setEntry] = useState(null);
+  const [lineAccount, setLineAccount] = useState(null);
   const [allLines, setAllLines] = useState(false);
+  const entry = startEntry ?? openedEntry;
+  const account = startEntry ? lineAccount : startAccount;
   const dateText = (raw) => (raw ? formatCalendarDate(sqlDateDay(raw), locale.replace('_', '-')) : '');
   const ledger = useMemo(() => account && ledgerParams(queryParams, account, range, { atDate }), [account, range, queryParams, atDate]);
   const entryQuery = useMemo(() => entry && entryParams(queryParams, entry.id), [entry, queryParams]);
-  const close = () => { setEntry(null); setAllLines(false); onClose(); };
+  const close = () => { setEntry(null); setLineAccount(null); setAllLines(false); onClose(); };
+  const accountCrumb = account && { key: 'account', label: `${account.value} - ${account.name}` };
+  const entryCrumb = entry && { key: 'entry', label: `${ui('dynamicReportEntry')} ${entry.display}` };
 
   const crumbs = [
     { key: 'report', label: reportTitle, go: close },
-    account && { key: 'account', label: `${account.value} - ${account.name}`, go: entry ? () => setEntry(null) : null },
-    entry && { key: 'entry', label: `${ui('dynamicReportEntry')} ${entry.dateDisplay}`, go: null },
+    ...(startEntry
+      ? [{ ...entryCrumb, go: account ? () => { setLineAccount(null); setAllLines(false); } : null }, accountCrumb]
+      : [accountCrumb && { ...accountCrumb, go: entry ? () => setEntry(null) : null }, entryCrumb && { ...entryCrumb, go: null }]),
   ].filter(Boolean);
+  // The step shown: the entry opened from the ledger, or (from an entry) the ledger of a line's account.
+  const showLedger = startEntry ? Boolean(account) : Boolean(account) && !entry;
 
   return (
     <Sheet
-      open={Boolean(account)}
+      open={Boolean(startAccount || startEntry)}
       onOpenChange={(open) => !open && close()}
       data-testid="Sheet__7ed12e">
       <SheetContent side="right" className="w-[90vw] sm:max-w-2xl flex flex-col overflow-y-auto" data-testid="DynamicDrillPanel">
@@ -259,7 +282,7 @@ export default function DynamicDrillPanel({ reportTitle, account, range = null, 
             ))}
           </nav>
         </SheetDescription>
-        {account && !entry && <Ledger
+        {showLedger && <Ledger
           params={ledger}
           sign={account?.sign}
           atDate={atDate}
@@ -267,17 +290,18 @@ export default function DynamicDrillPanel({ reportTitle, account, range = null, 
           calculated={calculated}
           locale={locale}
           dateText={dateText}
-          onOpenEntry={canOpenEntry ? setEntry : null}
+          onOpenEntry={canOpenEntry && !startEntry ? setEntry : null}
           session={session}
           allLines={allLines}
           onLoadAll={() => setAllLines(true)}
           data-testid="Ledger__7ed12e" />}
-        {entry && <Entry
+        {entry && !showLedger && <Entry
           key={entry.id}
           params={entryQuery}
           locale={locale}
-          accountValue={account.value}
+          accountValue={account?.value}
           session={session}
+          onOpenAccount={startEntry && canOpenLedger ? setLineAccount : null}
           data-testid="Entry__7ed12e" />}
       </SheetContent>
     </Sheet>

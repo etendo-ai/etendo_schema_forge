@@ -295,6 +295,8 @@ function useDynamicReportFlags() {
 
 // ETP-6080: loaded only when its flag opens it.
 const DynamicReportView = lazy(() => import('@/components/reports/dynamic/DynamicReportView.jsx'));
+// ETP-6513: a report whose body is a list of entries (Journal) instead of an account tree.
+const DynamicJournalView = lazy(() => import('@/components/reports/dynamic/DynamicJournalView.jsx'));
 
 // Dropdown / search-as-you-type selector.
 // minLength=0 → shows all options on focus (used for small catalogs like org, accounting schema).
@@ -2279,13 +2281,14 @@ export default function ReportViewerPage() {
   }
 
   if (selectedReport && opensDynamicView(selectedReport.id, dynamicFlags, selectedReport)) {
+    const DynamicView = selectedReport.body === 'entries' ? DynamicJournalView : DynamicReportView;
     return (
       <Suspense
         fallback={<CircleNotchIcon
           className="w-5 h-5 m-auto animate-spin text-muted-foreground"
           data-testid="Loader2__3c998a" />}
         data-testid="Suspense__3c998a">
-        <DynamicReportView
+        <DynamicView
           report={selectedReport}
           onBack={clearReport}
           selectedOrgId={selectedOrg?.id || null}
