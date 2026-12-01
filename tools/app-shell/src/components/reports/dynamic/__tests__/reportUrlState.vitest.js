@@ -186,3 +186,55 @@ describe('chart-tree options in the URL (ETP-6084)', () => {
     expect(readReportUrlState('?groupBy=bpartner&openingEntryAmount=false&compareMovements=true', PL, { orgIds: ORGS })).toEqual({});
   });
 });
+
+// ETP-6513 — the Journal's `list` (type families) and `number` (entry range) parameters.
+describe('lists and numbers in the URL (ETP-6513)', () => {
+  const OPTIONS = ['invoice', 'goods', 'payment'].map((value) => ({ value }));
+  const JOURNAL = {
+    parameters: [
+      { name: 'dateFrom', type: 'date' }, { name: 'dateTo', type: 'date' },
+      { name: 'entryFamily', type: 'list', multi: true, options: OPTIONS },
+      { name: 'hiddenList', type: 'list', hidden: true, options: OPTIONS },
+      { name: 'noOptions', type: 'list' },
+      { name: 'fromEntryNo', type: 'number' }, { name: 'toEntryNo', type: 'number' },
+      { name: 'hiddenNo', type: 'number', hidden: true },
+    ],
+  };
+
+  it('owns the visible lists and numbers only', () => {
+    const spec = urlStateSpec(JOURNAL);
+    expect(spec.lists).toEqual([{ name: 'entryFamily', values: ['invoice', 'goods', 'payment'] }]);
+    expect(spec.numbers).toEqual(['fromEntryNo', 'toEntryNo']);
+    expect(reportUrlKeys(JOURNAL)).toEqual(expect.arrayContaining(['entryFamily', 'fromEntryNo', 'toEntryNo']));
+    expect(reportUrlKeys(JOURNAL)).not.toContain('hiddenList');
+    expect(urlStateSpec(PL).lists).toEqual([]);
+  });
+
+  it('writes a set list or number and omits an empty one, keeping other keys', () => {
+    const state = { entryFamily: 'invoice,payment', fromEntryNo: '10', toEntryNo: '' };
+    const search = writeReportUrlState('?report=report-journal-entries', state, JOURNAL, {});
+    expect(Object.fromEntries(new URLSearchParams(search))).toEqual({ report: 'report-journal-entries', entryFamily: 'invoice,payment', fromEntryNo: '10' });
+    expect(writeReportUrlState(search, { entryFamily: '', fromEntryNo: '', toEntryNo: '' }, JOURNAL, {})).toBe('?report=report-journal-entries');
+  });
+
+  it('reads them back (round trip)', () => {
+    const search = '?entryFamily=invoice,payment&fromEntryNo=10&toEntryNo=999999999';
+    expect(readReportUrlState(search, JOURNAL)).toEqual({ entryFamily: 'invoice,payment', fromEntryNo: '10', toEntryNo: '999999999' });
+  });
+
+  it('drops a list holding an unknown option, deduplicates a repeated one', () => {
+    expect(readReportUrlState('?entryFamily=invoice,drop', JOURNAL)).toEqual({});
+    expect(readReportUrlState('?entryFamily=goods,goods', JOURNAL)).toEqual({ entryFamily: 'goods' });
+  });
+
+  it('a number is 1 to 9 digits: anything else is dropped', () => {
+    for (const bad of ['abc', '-1', '1.5', '1234567890', '']) {
+      expect(readReportUrlState(`?fromEntryNo=${encodeURIComponent(bad)}`, JOURNAL)).toEqual({});
+    }
+    expect(readReportUrlState('?fromEntryNo=1', JOURNAL)).toEqual({ fromEntryNo: '1' });
+  });
+
+  it('a report without lists ignores those keys', () => {
+    expect(readReportUrlState('?entryFamily=invoice&fromEntryNo=3', PL, { orgIds: ORGS })).toEqual({});
+  });
+});
