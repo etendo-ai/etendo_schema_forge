@@ -11,8 +11,12 @@ import {
   pickVersion,
   notifyTargets,
   parse,
+  pkcePair,
+  callbackResult,
+  pastedCode,
   ghVariableArgs,
 } from '../src/flags-panel.js';
+import crypto from 'node:crypto';
 
 /** A flag as GET /api/state returns it: `audience.beta` is cumulative (it includes alpha). */
 function flag(overrides = {}) {
@@ -171,6 +175,32 @@ describe('parse', () => {
 
   it('keeps an explicit --test address', () => {
     assert.deepEqual(parse(['notify', 'some-flag', '--test', 'qa@etendo.ai']), { pos: ['notify', 'some-flag'], opts: { test: 'qa@etendo.ai' } });
+  });
+});
+
+describe('login helpers', () => {
+  it('pkcePair gives an RFC 7636 verifier and its S256 challenge', () => {
+    const { verifier, challenge } = pkcePair();
+    assert.match(verifier, /^[A-Za-z0-9_-]{43,128}$/);
+    assert.equal(challenge, crypto.createHash('sha256').update(verifier).digest('base64url'));
+    assert.notEqual(pkcePair().verifier, verifier);
+  });
+
+  it('callbackResult accepts only /callback with our state and a code', () => {
+    assert.deepEqual(callbackResult('/callback?code=abc&state=s1', 's1').code, 'abc');
+    assert.equal(callbackResult('/callback?code=abc&state=other', 's1').status, 400);
+    assert.equal(callbackResult('/callback?code=abc', 's1').status, 400);
+    assert.equal(callbackResult('/elsewhere?code=abc&state=s1', 's1').status, 404);
+    assert.equal(callbackResult('/callback?state=s1', 's1').status, 400);
+    assert.equal(callbackResult('/callback?error=access_denied&state=s1', 's1').error, 'access_denied');
+    assert.equal(callbackResult('/callback?code=abc&state=s1', 's1').error, undefined);
+  });
+
+  it('pastedCode takes a bare code or a callback URL with the right state', () => {
+    assert.equal(pastedCode('  abc123  ', 's1'), 'abc123');
+    assert.equal(pastedCode('', 's1'), null);
+    assert.equal(pastedCode('http://127.0.0.1:5000/callback?code=abc&state=s1', 's1'), 'abc');
+    assert.equal(pastedCode('http://127.0.0.1:5000/callback?code=abc&state=bad', 's1'), null);
   });
 });
 
