@@ -477,7 +477,8 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
     and "Indica el proveedor"). A confirmed / discarded document shows the vendor as plain text.
   - Cabecera: a 2-column grid: Nº factura | Fecha de factura * (calendar icon inside the input,
     `formatCalendarDate`; red border, the amber "Revisar" tag and "Indica la fecha de factura"
-    when `validation.missing` has `invoiceDate`), then Moneda. No Vencimiento (decision 1).
+    when `validation.missing` has `invoiceDate`), then Moneda, then Condición de pago and Vencimiento (ETP-6360, see "Payment terms and due dates" below; the
+    original ETP-6050 decision 1 of showing no Vencimiento is superseded).
     Moneda is the shared `CurrencyRatePicker` (ETP-6051: no longer read only). While the document is
     editable it is fed `value` = the currency id, `displayValue` = its ISO code, `formData
     {id, eTGOCurrencyRate: review.currency.rate, invoiceDate}` with `rateDateField="invoiceDate"` and
@@ -667,11 +668,103 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
 - The pure rules (totals, mismatch, neighbours, banners, vendor view, zoom) live in
   `invoiceInboxReviewModel.js`.
 
+### Payment terms and due dates (ETP-6360)
+
+The review header shows Payment terms and Due date. A printed due date supplies the initial date, and
+the earliest deadline is proposed when the source has multiple installments. In that case the header
+keeps a warning about the original schedule. The schedule counts as mixed whenever the document prints
+two distinct installments, whatever form each one takes (two dates, two «a N días» entries, or one date
+plus one relative entry); a single entry carrying both a date and days is still one installment. A
+relative entry is dated from the invoice date, and the extraction schema accepts at most 32 deadlines. The due date shown is always the one native Etendo will
+generate for the chosen term (including next business day and the supplier's fixed pay days): if it
+differs from the printed date, the form shows «El documento indica dd/mm/aaaa» alongside it.
+
+When the shown date differs from the date the user typed (or, if nothing was typed, the printed one)
+only because the term moves a non-business day to the next business day, the field explains why instead
+(`invoice-inbox-review-due-date-shifted`): «El dd/mm/aaaa no es día hábil; la condición «N Días» lo pasa
+al siguiente día hábil.» (only the date and the term name, no weekday). The review header carries
+`requestedDueDate` (the date the user typed; cleared by choosing a term, by a number of days or by an
+invoice date change) and `dueDateShifted` (the server's verdict, using Etendo's own weekday rule).
+Any other cause keeps the printed hint. The notice is informational and does not change the data.
+
+Three more hints sit under the due date when the document printed something the fields cannot show:
+- **Unreachable printed date (D22, `invoice-inbox-review-printed-due-date-unreachable`):** when the
+  supplier has fixed pay days and the printed date is not one of them, no new «N Días» condition is
+  proposed. The supplier chain applies (the supplier's condition, then the client default, then the
+  header default) and the hint reads «El documento indica 20/11/2026, pero el proveedor tiene días de
+  pago fijos: el vencimiento queda el 15/12/2026.». The header carries `printedDueUnreachable`; an
+  explicit due date or condition edit and a supplier change clear it. A date typed by the user is still
+  refused at edit time (`due_date_unreachable`).
+- **Printed date before the invoice date (D25):** the fields stay empty, confirmation stays blocked and the
+  printed-date hint reads «El documento indica dd/mm/aaaa, anterior a la fecha de factura.».
+- **Printed terms that resolve to nothing (D23, `invoice-inbox-review-printed-payment-terms`):** when the
+  header has `printedPaymentTerms` text but no printed date, condition or proposal, the hint reads «El
+  documento indica: {texto}». The OCR maps «al contado», «contado», «pago inmediato» and «pago al
+  contado» to `days: 0`, which resolves to the «Inmediato» condition, due on the invoice date.
+
+A payment term is identified by its days. Editing the due date reuses the existing simple term of the
+client with those days (no fixed day, no month offset, no installments, active or not) and otherwise
+proposes a new one named like the regular ones («N Días»), shown as «Nueva condición: se creará al
+confirmar». Terms with installments are not offered in the selector and are refused if submitted; when
+the supplier's own term has installments the default term is used and a notice says why.
+
+The condition of an existing supplier is, in order: the supplier's purchase condition; the client's
+default condition (same client and organization scope as Purchase Invoice); and, when there is none, the
+one the Purchase Invoice header itself shows by default (its `/defaults` resolution, reused through
+`NeoSingleFieldDefault`: today the first option of the condition combo, e.g. «1 Día»). Changing supplier
+re-applies that chain only when the document printed no payment data (no due date, no terms, no mixed
+schedule); with printed data the term and the due date are kept. A new supplier never takes a default:
+with no captured payment information it starts, and stays, without a condition until one is chosen. If the
+header's first option is a condition the inbox cannot offer (installments, inactive, or outside the
+organization tree), the field is left empty and confirmation asks for one; no other term is substituted.
+
+When the condition of those days exists but is inactive (D24), confirmation reactivates it instead of
+creating a duplicate, and the notice says so: `proposedPaymentTerms.reactivate = true` and «Se reactivará la
+condición «N Días» al confirmar» replaces «Nueva condición: se creará al confirmar». The confirmation
+dialog (batch and individual) counts reactivations on their own line («Se reactivará 1 condición de pago»
+/ «Se reactivarán N condiciones de pago», once per client and number of days) and keeps «Se creará(n) N
+condición(es) de pago» for real creations only.
+
+A proposal stored in the document («Nueva condición: se creará al confirmar») is read again every time
+the review is read: if another document's confirmation created the condition meanwhile, the header
+switches to that real condition and recomputes the native due date, the notice disappears and the batch
+confirmation summary no longer counts it as a condition to create. This is not an edit: it does not mark
+the document Ajustado and does not touch `originalPayment`. Confirmation accepts the same outcome: a
+stored proposal whose condition now exists is confirmed with that condition's own native date (the one the
+review showed), while a stored real condition whose date moved since is still refused. If the condition of
+those days now exists in the client but in an organization the document cannot use, the review stops saying
+«se creará» and shows the same «ya existe en la organización …» error on the due date as an edit would
+(`header.paymentError`, read only); confirmation then needs a condition to be chosen. The batch summary
+counts the conditions to create once per client and number of days (only one simple condition per days
+value can exist in a client), not once per organization.
+
+The fields save through `apply` with the rest of the header. The backend calculates the due date
+and resolves the payment term. The selector can propose a condition for a number of days, with the
+creation deferred to confirmation. The date field refuses dates before the invoice date, and, when the
+supplier has fixed pay days that make the date impossible for an «N days» term, shows the reason on the
+field itself. A missing condition blocks confirmation. Only an explicit edit of the term or the due
+date marks the document Ajustado; recalculating after an invoice date or supplier change does not. The
+AI proposal (term and due date) is stored as `header.originalPayment`, so the history is derived as AI
+value versus final value; the History tab is out of scope.
+
+The review footer opens the same confirmation summary used by a selection. The selection summary
+reads review data for eligible rows, skips documents with current confirmation blockers, and counts
+distinct proposed terms by creation scope and days. Confirmation reuses the simple term of those days
+(reactivating an inactive one) or creates it through the regular payment-term creation, and assigns
+it to the invoice and to a new supplier. If the confirmation preview of one row fails, that row is
+marked blocked and the rest of the selection can still be confirmed.
+
+The completed invoice carries a note in its description when the original document had multiple
+installments; an existing description is kept and the note is appended. The note gives the earliest
+deadline printed and the due date applied. It is written in the language of the user who confirms: the
+texts are `AD_MESSAGE` rows with the English wording, and the Spanish wording lives in
+`neo_hints_es.properties` (`com.etendoerp.go` is not a translation module, so there is no
+`AD_MESSAGE_TRL`), so a Spanish-speaking user gets a Spanish note and an English one gets English.
+
 ### Deferred (registered in `flags-registry.json`, feature `invoice-inbox`)
 
-- `due-date-extraction`: the panel shows no Vencimiento; the OCR schema does not extract a due date
-  and how to handle it is still open (to be treated later; user decision 2026-11-12, ETP-6050
-  decision 1).
+- `due-date-extraction` is CLOSED by ETP-6360: the OCR schema now extracts payment evidence and the
+  review shows Payment terms and Due date (see "Payment terms and due dates").
 - `review-edit-and-resolution`: the confirm (ETP-6051) creates the stored new supplier / products on the
   server, with the OCR unit and tenant defaults pre-filled (the ADJUSTED rule for a new product now marks only a
   user change). Still open: the document-level discount (`etgoTotalDiscount`).

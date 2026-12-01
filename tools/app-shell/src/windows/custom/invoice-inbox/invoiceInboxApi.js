@@ -174,6 +174,8 @@ function failedOutcome(res, json) {
     code: error.code ?? (res.status === HTTP_FORBIDDEN ? 'access_denied' : null),
     httpStatus: res.status,
     field: details.field ?? null,
+    // `payment_term_out_of_org` names the existing term and its organization.
+    params: details.termName ? { name: details.termName, org: details.orgName ?? '' } : null,
     index: Number.isInteger(details.index) ? details.index : null,
     missing: Array.isArray(details.missing) ? details.missing : null,
     documentStatus: details.documentStatus ?? null,
