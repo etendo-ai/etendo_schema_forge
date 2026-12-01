@@ -1,9 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
-import { Link } from 'react-router-dom';
 import { useUI, useMenuLabel } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
-import { useAuth, useWindowAccess } from '@/auth/AuthContext.jsx';
+import { useWindowAccess } from '@/auth/AuthContext.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { NEO_BASE } from '@/lib/neoWebhookClient.js';
 import { COMMERCIAL_DOC_TYPES, LISTING_DOC_TYPES, listDocTemplateConfigs } from '@/lib/docTemplateConfigApi.js';
@@ -22,9 +21,7 @@ export default function DocumentTemplatesPage() {
   const ui = useUI();
   const tMenu = useMenuLabel();
   const apiFetch = useApiFetch(NEO_BASE);
-  const orgId = useAuth().selectedOrg?.id;
-  const organizationAccess = useWindowAccess('110');
-  const [missingLogoOrg, setMissingLogoOrg] = useState(null);
+  const canEditOrganizationLogo = useWindowAccess('110') === 'full';
   const [configs, setConfigs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('documents');
@@ -47,28 +44,6 @@ export default function DocumentTemplatesPage() {
 
   useEffect(() => { load(); }, [load]);
 
-  useEffect(() => {
-    setMissingLogoOrg(null);
-    if (!orgId || organizationAccess !== 'full') return undefined;
-    let cancelled = false;
-    // The print session may fall back to a tenant logo. The shortcut is about the current
-    // organization's own logo, so read the same record as Organization settings.
-    async function checkOrganizationLogo() {
-      try {
-        const response = await apiFetch(`/organization/information/${encodeURIComponent(orgId)}`);
-        if (!response.ok) return;
-        const info = (await response.json())?.response?.data?.[0];
-        if (!cancelled && info?.id === orgId && !info.yourCompanyDocumentImage) {
-          setMissingLogoOrg(orgId);
-        }
-      } catch {
-        // The settings page is still usable if we cannot verify the shortcut target.
-      }
-    }
-    checkOrganizationLogo();
-    return () => { cancelled = true; };
-  }, [apiFetch, orgId, organizationAccess]);
-
   const tabButton = (key, label) => (
     <button
       type="button"
@@ -86,14 +61,6 @@ export default function DocumentTemplatesPage() {
   return (
     <div className="h-full overflow-y-auto space-y-4 p-6" data-testid="DocumentTemplatesPage">
       <p className="text-sm text-muted-foreground">{ui('documentTemplatesDescription')}</p>
-      {organizationAccess === 'full' && missingLogoOrg === orgId && (
-        <Link
-          to="/organization"
-          className="inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline"
-          data-testid="DocumentTemplatesPage__organization-logo">
-          {ui('documentTemplatesAddOrganizationLogo')}
-        </Link>
-      )}
       <div role="tablist" className="flex gap-1 border-b">
         {tabButton('documents', ui('documentTemplatesDocumentsTitle'))}
         {tabButton('listings', ui('documentTemplatesListingsTitle'))}
@@ -105,6 +72,7 @@ export default function DocumentTemplatesPage() {
           description={ui('documentTemplatesDocumentsDescription')}
           docTypes={COMMERCIAL_DOC_TYPES}
           configs={configs}
+          canEditOrganizationLogo={canEditOrganizationLogo}
           withFooter
           Preview={DocumentTemplatePreview}
           apiFetch={apiFetch}
@@ -119,6 +87,7 @@ export default function DocumentTemplatesPage() {
           description={ui('documentTemplatesListingsDescription')}
           docTypes={LISTING_DOC_TYPES}
           configs={configs}
+          canEditOrganizationLogo={canEditOrganizationLogo}
           withShowLogo
           stripesOptIn
           Preview={ListingTemplatePreview}

@@ -16,11 +16,17 @@ describe('printableStyle — color', () => {
 
   it('derives a very light tint and a readable ink from the color', () => {
     assert.equal(softTint('#000000'), '#E6E6E6');
-    assert.equal(softTint('#FFFFFF'), '#FFFFFF');
-    assert.equal(readableInk('#111827'), '#111827');
-    // a light yellow would print unreadable text: it is darkened until it reads on white
-    assert.notEqual(readableInk('#FFE600'), '#FFE600');
-    assert.match(readableInk('#FFE600'), /^#[0-9A-F]{6}$/);
+    assert.equal(softTint('#FFFFFF'), '#E8E8E8');
+    const luminance = (hex) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map((v) => v <= 0.04045 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+      .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+    for (const base of ['#000000', '#111827', '#2F5BEA', '#0F766E', '#B91C1C',
+      '#C2410C', '#6D28D9', '#FFE600', '#F0F0F0', '#FFFFFF']) {
+      const tint = softTint(base);
+      const ink = readableInk(base);
+      assert.equal(new Set([base, tint, ink]).size, 3, base);
+      assert.ok((luminance(tint) + 0.05) / (luminance(ink) + 0.05) >= 4.5, base);
+    }
   });
 });
 

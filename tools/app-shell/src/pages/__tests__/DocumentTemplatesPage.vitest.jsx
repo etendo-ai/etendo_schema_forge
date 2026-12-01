@@ -19,7 +19,6 @@ vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() 
 const stableFetch = vi.hoisted(() => vi.fn());
 const auth = vi.hoisted(() => ({ organizationAccess: 'full' }));
 vi.mock('@/auth/AuthContext.jsx', () => ({
-  useAuth: () => ({ selectedOrg: { id: 'ORG' } }),
   useWindowAccess: () => auth.organizationAccess,
 }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => stableFetch }));
@@ -66,7 +65,7 @@ const settingsOf = (testId) => JSON.parse(el(testId).dataset.settings);
 
 describe('DocumentTemplatesPage', () => {
   beforeEach(() => {
-    auth.organizationAccess = 'full';
+    auth.organizationAccess = 'none';
     stableFetch.mockReset().mockResolvedValue({ ok: false });
     api.list.mockReset();
     api.save.mockReset();
@@ -200,11 +199,16 @@ describe('DocumentTemplatesPage', () => {
     api.list.mockResolvedValue([{ docType: 'listing', variant: 'classic', color: '#B91C1C' }]);
     render(<DocumentTemplatesPage />);
     await waitFor(() => expect(settingsOf('listings-preview').color).toBe('#B91C1C'));
+    fireEvent.click(el('DocumentTemplatesPage__tab-listings'));
     fireEvent.click(el(`${LST}__color-default`));
     expect(settingsOf('listings-preview').color).toBeNull();
     expect(el(`${LST}__save`).disabled).toBe(false);
     fireEvent.change(el(`${LST}__color-custom`), { target: { value: '#00aa55' } });
     expect(settingsOf('listings-preview').color).toBe('#00AA55');
+    const listings = within(el(`${LST}__section`));
+    const custom = listings.getByRole('img', { name: 'documentTemplatesSelectedPalette' });
+    expect(new Set([...custom.children].map((swatch) => swatch.style.backgroundColor)).size).toBe(3);
+    expect(listings.getByText('#00AA55')).toBeInTheDocument();
   });
 
   it('shows the server refusal and its real state when a save fails', async () => {
@@ -256,44 +260,43 @@ describe('DocumentTemplatesPage', () => {
       'documentTemplatesLoadFailed', { description: 'boom' }));
   });
 
-  it('offers Organization settings when the user can edit and the organization has no logo', async () => {
+  it('offers a direct link to the logo editor in each tab without fetching organization data', async () => {
     api.list.mockResolvedValue([]);
-    stableFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ response: { data: [{ id: 'ORG', yourCompanyDocumentImage: null }] } }),
-    });
-    render(<MemoryRouter><DocumentTemplatesPage /></MemoryRouter>);
-    const link = await screen.findByRole('link', { name: 'documentTemplatesAddOrganizationLogo' });
-    expect(link).toHaveAttribute('href', '/organization');
-    expect(stableFetch).toHaveBeenCalledWith('/organization/information/ORG');
-  });
-
-  it.each([
-    ['has a logo', 'full', 'image-id', 'ORG'],
-    ['belongs to another organization', 'full', null, 'OTHER'],
-    ['has read-only access', 'read-only', null, 'ORG'],
-  ])('does not offer the shortcut when the organization %s', async (_reason, access, logo, id) => {
-    api.list.mockResolvedValue([]);
-    auth.organizationAccess = access;
-    stableFetch.mockResolvedValue({
-      ok: true,
-      json: async () => ({ response: { data: [{ id, yourCompanyDocumentImage: logo }] } }),
-    });
+    auth.organizationAccess = 'full';
     render(<MemoryRouter><DocumentTemplatesPage /></MemoryRouter>);
     await ready();
-    expect(screen.queryByRole('link', { name: 'documentTemplatesAddOrganizationLogo' })).toBeNull();
-    if (access !== 'full') expect(stableFetch).not.toHaveBeenCalled();
+
+    const link = { name: 'documentTemplatesChangeOrganizationLogo' };
+    expect(within(el(`${DOC}__section`)).getByRole('link', link))
+      .toHaveAttribute('href', '/organization#org-logo-upload');
+    fireEvent.click(el('DocumentTemplatesPage__tab-listings'));
+    expect(within(el(`${LST}__section`)).getByRole('link', link))
+      .toHaveAttribute('href', '/organization#org-logo-upload');
+    expect(stableFetch).not.toHaveBeenCalled();
   });
 
-  it('offers a tonal range within each family and selects a persisted lowercase shade', async () => {
+  it.each(['read-only', 'none'])('hides the logo link in both tabs with %s access', async (access) => {
+    api.list.mockResolvedValue([]);
+    auth.organizationAccess = access;
+    render(<MemoryRouter><DocumentTemplatesPage /></MemoryRouter>);
+    await ready();
+    const link = { name: 'documentTemplatesChangeOrganizationLogo' };
+    expect(screen.queryByRole('link', link)).toBeNull();
+    fireEvent.click(el('DocumentTemplatesPage__tab-listings'));
+    expect(screen.queryByRole('link', link)).toBeNull();
+  });
+
+  it('selects the whole palette and preserves a previously saved custom base', async () => {
     api.list.mockResolvedValue([{ docType: 'sales-invoice', variant: 'classic', color: '#355dad' }]);
     render(<DocumentTemplatesPage />);
     await ready();
-    const families = screen.getAllByRole('group', { name: 'documentTemplatesColorBlue' });
-    const blueShades = within(families[0]).getAllByRole('button');
-    expect(blueShades).toHaveLength(4);
-    expect(blueShades[1]).toHaveAttribute('aria-pressed', 'true');
-    fireEvent.click(blueShades[0]);
+    const documents = within(screen.getByTestId('DocumentTemplatesPage-documents__section'));
+    expect(documents.getByRole('img', { name: 'documentTemplatesSelectedPalette' })).toBeVisible();
+    const blue = documents.getByRole('button', { name: 'documentTemplatesColorBlue' });
+    expect(blue).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(blue);
+    expect(blue).toHaveAttribute('aria-pressed', 'true');
     expect(settingsOf('documents-preview').color).toBe('#2F5BEA');
+    expect(documents.queryByRole('img', { name: 'documentTemplatesSelectedPalette' })).toBeNull();
   });
 });

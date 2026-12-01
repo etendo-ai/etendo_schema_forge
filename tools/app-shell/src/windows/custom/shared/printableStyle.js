@@ -26,16 +26,19 @@ function luminance(hex) {
   return 0.2126 * r + 0.7152 * g + 0.0722 * b;
 }
 
-/** A very light tint of the color, for header backgrounds and striped rows. */
-export const softTint = (hex) => mix(hex, [255, 255, 255], 0.9);
+/** A light background that remains visible even with a nearly white base. */
+export function softTint(hex) {
+  return Math.min(...channels(hex)) >= 238 ? '#E8E8E8' : mix(hex, [255, 255, 255], 0.9);
+}
 
-/**
- * The color to print TEXT in over the tint: the color itself, darkened until it reads on white when
- * it is too light (a yellow accent would otherwise print unreadable titles).
- */
+/** A distinct text tone with at least 4.5:1 contrast against the palette background. */
 export function readableInk(hex) {
-  let ink = hex;
-  for (let i = 0; i < 6 && luminance(ink) > 0.2; i += 1) ink = mix(ink, [0, 0, 0], 0.25);
+  const background = luminance(softTint(hex));
+  const nearBlack = Math.max(...channels(hex)) < 64;
+  let ink = nearBlack ? mix(hex, [255, 255, 255], 0.16) : mix(hex, [0, 0, 0], 0.35);
+  while ((background + 0.05) / (luminance(ink) + 0.05) < 4.5) {
+    ink = mix(ink, [0, 0, 0], 0.25);
+  }
   return ink;
 }
 
