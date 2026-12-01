@@ -195,7 +195,8 @@ function HeaderSection({ review, currency, missing, readOnly, locked, locale }) 
           missing={missing}
           editable={editable && !locked}
           locked={locked}
-          locale={locale} />
+          locale={locale}
+          data-testid="InvoiceInboxReviewPayment__fd4b42" />
         <CurrencyField
           review={review}
           currency={currency}

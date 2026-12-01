@@ -40,7 +40,8 @@ function DeferredTermDialog({ query, onClose, onChoose }) {
       inputMode={CREATE.inputMode}
       inputPattern={CREATE.inputPattern}
       maxLength={CREATE.inputMaxLength}
-      rejectedMessage={ui(CREATE.inputRejectedKey)} />
+      rejectedMessage={ui(CREATE.inputRejectedKey)}
+      data-testid="InlineCreateModal__158bc6" />
   );
 }
 
@@ -85,9 +86,11 @@ function PaymentTermField({ header, missing, editable, locked, organizationId })
               onCreateRequest={setCreateQuery}
               sortOptions={CREATE.sortOptions}
               serverSearch
-              onChange={select} />
+              onChange={select}
+              data-testid="CreatableSearchSelect__158bc6" />
           </div>
-        ) : null} />
+        ) : null}
+        data-testid="ReviewField__158bc6" />
       {proposal && (
         <p className="mt-1.5 text-xs text-muted-foreground" data-testid="invoice-inbox-review-payment-proposal">
           {proposal.reactivate === true
@@ -104,7 +107,8 @@ function PaymentTermField({ header, missing, editable, locked, organizationId })
         <DeferredTermDialog
           query={createQuery}
           onClose={() => setCreateQuery(null)}
-          onChoose={(days) => editor.commit('header:payment', buildOp.setHeader({ newPaymentTermDays: days }))} />
+          onChoose={(days) => editor.commit('header:payment', buildOp.setHeader({ newPaymentTermDays: days }))}
+          data-testid="DeferredTermDialog__158bc6" />
       )}
     </div>
   );
@@ -171,7 +175,8 @@ function DueDateField({ header, editable, locked, locale }) {
               }}
               data-testid={DUE_DATE_ID} />
           </div>
-        ) : null} />
+        ) : null}
+        data-testid="ReviewField__158bc6" />
       {shifted && (
         <p className="mt-1.5 text-xs text-muted-foreground" data-testid="invoice-inbox-review-due-date-shifted">
           {ui('invoiceInboxReviewDueDateShifted', { date: formatCalendarDate(requestedDueDate, locale), term: termName })}
@@ -202,13 +207,20 @@ export default function InvoiceInboxReviewPayment({ header, missing, editable, l
   const ui = useUI();
   return (
     <>
-      <PaymentTermField header={header} missing={!locked && missing.has('paymentTerms')} editable={editable} locked={locked} organizationId={organizationId} />
+      <PaymentTermField
+        header={header}
+        missing={!locked && missing.has('paymentTerms')}
+        editable={editable}
+        locked={locked}
+        organizationId={organizationId}
+        data-testid="PaymentTermField__158bc6" />
       <DueDateField
         key={JSON.stringify([header?.invoiceDate, header?.dueDate])}
         header={header}
         editable={editable}
         locked={locked}
-        locale={locale} />
+        locale={locale}
+        data-testid="DueDateField__158bc6" />
       {header?.mixedPaymentSchedule && (
         <p className="col-span-2 rounded-md bg-[var(--status-warning-bg)] p-2 text-xs text-status-warning-foreground" role="status" data-testid="invoice-inbox-review-mixed-schedule">
           {ui(header.printedDueDate ? 'invoiceInboxReviewMixedSchedule' : 'invoiceInboxReviewMixedScheduleUnresolved', {
