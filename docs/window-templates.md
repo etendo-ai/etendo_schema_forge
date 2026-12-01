@@ -62,7 +62,9 @@ delete DELETE {baseUrl}/{entity}/{id}
 }
 ```
 
-All `templateConfig` strings are **i18n keys** (added to both `en_US.json` and `es_ES.json`), never raw user text.
+`backTo` (a route, not an i18n key; match-rule declares `"/financial-account"`) is the route of the parent window and has a **double role**: the toolbar Back button navigates there (push; without it, history `-1`, wrong for a direct URL), and the breadcrumb level before the last links to it (`listModalBreadcrumb.js`; needs at least 2 levels, one linked level per window, inside the TopBar overflow menu when there are more than 3 levels; without `backTo` the breadcrumb stays plain text). The target window's own access gate still applies.
+
+All other `templateConfig` strings are **i18n keys** (added to both `en_US.json` and `es_ES.json`), never raw user text.
 
 ### Compact look (ETP-5978)
 

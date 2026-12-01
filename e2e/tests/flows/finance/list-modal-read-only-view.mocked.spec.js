@@ -2,6 +2,7 @@
 // @covers tools/app-shell/src/components/contract-ui/ListModalCompactDialog.jsx
 // @covers tools/app-shell/src/components/contract-ui/EntityForm.jsx
 // @covers tools/app-shell/src/components/contract-ui/CreatableSearchSelect.jsx
+// @covers tools/app-shell/src/components/contract-ui/listModalBreadcrumb.js
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
@@ -214,3 +215,40 @@ for (const spec of Object.keys(WINDOWS)) {
     });
   });
 }
+
+/**
+ * match-rule declares `backTo: '/financial-account'`. Opened by DIRECT URL (not from Accounts), the
+ * history entry before it is /dashboard, so a `navigate(-1)` back button would land on the wrong
+ * page: the tests below fail against that behavior.
+ */
+test.describe('List-modal back navigation — match-rule opened by direct URL', () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+    await installRecordMock(page, 'match-rule');
+    await page.goto('/dashboard');
+    await expect(page).toHaveURL(/\/dashboard$/);
+    await page.goto('/match-rule');
+    await expect(page.getByTestId('list-modal-back')).toBeVisible();
+  });
+
+  test('Cancel goes to the parent window, not to the previous history entry', async ({ page }) => {
+    await page.getByTestId('list-modal-back').click();
+    await expect(page).toHaveURL(/\/financial-account$/);
+  });
+
+  test('the breadcrumb level before the last one links to the parent window', async ({ page }) => {
+    const breadcrumb = page.getByTestId('topbar-breadcrumb');
+    await expect(breadcrumb).toBeVisible();
+    // Only the penultimate level (Cuentas / Accounts) is navigable: the first and the last
+    // levels stay plain text.
+    const links = breadcrumb.getByRole('button');
+    await expect(links).toHaveCount(1);
+    await expect(links.first()).toHaveText(/^(Cuentas|Accounts)$/);
+    await expect(breadcrumb.getByRole('button', { name: /Tesorer|Treasury/ })).toHaveCount(0);
+    await expect(page.getByTestId('topbar-breadcrumb-current')).toBeVisible();
+    await expect(page.getByTestId('topbar-breadcrumb-current').getByRole('button')).toHaveCount(0);
+
+    await links.first().click();
+    await expect(page).toHaveURL(/\/financial-account$/);
+  });
+});
