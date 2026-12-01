@@ -28,9 +28,9 @@
     "summaryFields": [],
     "noHeaderBorder": true,
     "lockedAlert": {
-      "title": "goodsMovementsLockedTitle",
-      "message": "goodsMovementsLockedMessage",
-      "actionLabel": "goodsMovementsLockedAction",
+      "title": "physicalInventoryLockedTitle",
+      "message": "physicalInventoryLockedMessage",
+      "actionLabel": "physicalInventoryLockedAction",
       "navigateTo": "/physical-inventory/new"
     },
     "draftMode": {
