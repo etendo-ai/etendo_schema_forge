@@ -51,6 +51,9 @@ export function ListFilterBar({
   onDeletePreset = null,
   labelOverrides = null,
   hideStatusFilter = false,
+  // decisions.json -> window.listViewOptions.filterButtonVariant. 'icon' renders the advanced-filter
+  // button as a 40x40 funnel-only square (aria-label/title keep the name). Default: icon + label.
+  filterButtonVariant = 'label',
   // ETP-5509 — render the controls as items of the PARENT flex container (`display: contents`)
   // instead of a nowrap row of their own, so a wrapping parent (the list toolbar's filters
   // cluster) can move them onto a new line one by one when space runs out.
@@ -60,6 +63,7 @@ export function ListFilterBar({
   buildDistinctQuery = null,
 }) {
   const ui = useUI();
+  const iconOnlyFilter = filterButtonVariant === 'icon';
   const dictionary = useLocale();
 
   const statusCol = useMemo(
@@ -481,10 +485,15 @@ export function ListFilterBar({
           <button
             type="button"
             data-testid="filter-advanced"
-            className="relative inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-sm leading-6 font-medium text-[#121217] transition-colors hover:bg-[hsl(var(--muted))]"
+            aria-label={iconOnlyFilter ? ui('filters') : undefined}
+            title={iconOnlyFilter ? ui('filters') : undefined}
+            className={[
+              'relative inline-flex h-10 items-center rounded-lg border border-border bg-card text-sm leading-6 font-medium text-[#121217] transition-colors hover:bg-[hsl(var(--muted))]',
+              iconOnlyFilter ? 'w-10 justify-center' : 'gap-1.5 px-3',
+            ].join(' ')}
           >
             <FunnelSimpleIcon className="h-5 w-5 text-[#828FA3]" data-testid="Filter__6d5e90" />
-            <span>{ui('filters')}</span>
+            {!iconOnlyFilter && <span>{ui('filters')}</span>}
             {hasActiveAdvancedFilter && (
               <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-[hsl(var(--foreground))] text-primary-foreground text-[10px] font-semibold leading-none">
                 {advancedFilter.conditions.length}

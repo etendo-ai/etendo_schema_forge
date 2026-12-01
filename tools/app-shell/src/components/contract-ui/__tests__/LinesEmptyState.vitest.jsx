@@ -20,6 +20,12 @@ import LinesEmptyState from '../LinesEmptyState.jsx';
 const DRAFT = { id: 'H1', documentStatus: 'DR' };
 
 describe('LinesEmptyState (render)', () => {
+  // ETP-6516 — opt-in `title` replaces the generic «noLinesYet».
+  it('a `title` prop replaces the default title', () => {
+    render(<LinesEmptyState data={DRAFT} canAddLine={false} title="Custom title" />);
+    expect(screen.getByTestId('lines-empty-state-title')).toHaveTextContent('Custom title');
+  });
+
   describe('default mode (canAddLine omitted / true)', () => {
     it('renders title, default description and the primary add button', () => {
       render(<LinesEmptyState data={DRAFT} onAddLine={vi.fn()} />);

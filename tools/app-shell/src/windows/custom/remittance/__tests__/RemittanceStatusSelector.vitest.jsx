@@ -31,7 +31,7 @@ vi.mock('@generated/remittance/custom/RemittancePendingSendDialog.jsx', () => ({
 const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import RemittanceStatusSelector, { SELECTABLE_STATUSES } from '@generated/remittance/custom/RemittanceStatusSelector.jsx';
 import { REMITTANCE_STATUS_STEPS, isStepAllowed } from '@generated/remittance/custom/remittanceStatusFlow.js';
 
@@ -74,6 +74,18 @@ describe('RemittanceStatusSelector', () => {
     expect(option('SB')).not.toHaveAttribute('data-current');
     expect(option('SB')).toHaveTextContent('remittanceStatusSb');
     expect(option('CT')).toHaveTextContent('remittanceStatusCt');
+  });
+
+  // ETP-6516 — the current status is shown normally, checked (✓ + aria-checked), and is not actionable.
+  it('the current option is a checked menuitemradio with a ✓, the others are unchecked', () => {
+    renderSelector('PR');
+    open();
+    expect(option('PR')).toHaveAttribute('role', 'menuitemradio');
+    expect(option('PR')).toHaveAttribute('aria-checked', 'true');
+    expect(within(option('PR')).getByTestId('remittance-status-option-check')).toBeInTheDocument();
+    expect(option('SB')).toHaveAttribute('aria-checked', 'false');
+    expect(within(option('SB')).queryByTestId('remittance-status-option-check')).toBeNull();
+    expect(option('PR').className).not.toContain('opacity-50');
   });
 
   it('on SB «Pendiente de envío» (the way back) and «Cobrada» are clickable, SB is current', () => {

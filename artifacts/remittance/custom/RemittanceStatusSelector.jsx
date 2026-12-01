@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { CaretDownIcon } from '@phosphor-icons/react';
+import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
@@ -108,18 +108,19 @@ function StatusChipSelector({ data, apiBaseUrl, onRefresh }) {
                 <button
                   key={status}
                   type="button"
-                  role="menuitem"
+                  role="menuitemradio"
+                  aria-checked={isCurrent}
                   disabled={!allowed}
                   aria-current={isCurrent ? 'true' : undefined}
                   data-current={isCurrent ? 'true' : undefined}
                   data-testid={`remittance-status-option-${status}`}
-                  onClick={() => { setOpen(false); setStep({ Dialog }); }}
+                  onClick={() => { if (isCurrent) return; setOpen(false); setStep({ Dialog }); }}
                   className={cn(
-                    'flex items-center rounded-lg px-2 py-1.5 text-left transition-colors',
-                    allowed ? 'cursor-pointer hover:bg-secondary' : 'cursor-not-allowed opacity-50',
-                    isCurrent && 'bg-muted/60',
+                    'flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left transition-colors',
+                    isCurrent ? 'cursor-default bg-muted/60' : allowed ? 'cursor-pointer hover:bg-secondary' : 'cursor-not-allowed opacity-50',
                   )}>
                   <RemittanceStatusChip status={stepChipStatus(flowStep, direction)} data-testid="RemittanceStatusChip__option" />
+                  {isCurrent && <CheckIcon className="h-4 w-4 shrink-0 text-foreground" weight="bold" aria-hidden="true" data-testid="remittance-status-option-check" />}
                 </button>
               );
             })}

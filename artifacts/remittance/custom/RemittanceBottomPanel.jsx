@@ -1,10 +1,12 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { ListChecksIcon } from '@phosphor-icons/react';
+import { PlusIcon } from '@phosphor-icons/react';
 import { LinesEmptyState } from '@/components/contract-ui';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
+import { resolveRowCurrency } from '@/lib/rowCurrency.js';
+import { useCurrency } from '@/hooks/useCurrency';
 import SelectDueItemsModal from './SelectDueItemsModal';
 import { fetchLinesTotal } from './remittanceDueItemsApi.js';
 
@@ -27,17 +29,17 @@ function isProcessed(data) {
   return data?.processed === true || data?.processed === 'Y';
 }
 
-const BUTTON_STYLE = {
-  display: 'inline-flex', alignItems: 'center', gap: 5, alignSelf: 'flex-start',
-  border: '0.5px solid hsl(var(--muted-foreground))', borderRadius: 8, padding: '6px 14px',
-  fontSize: 13, fontWeight: 500, color: 'var(--color-text-secondary)', background: 'transparent', cursor: 'pointer',
-};
+// ETP-6516 (Figma): «+ Añadir vencimientos» is the primary (blue) button of the empty state; the
+// footer trigger next to the lines total stays a quiet outline button.
+const BUTTON_BASE = 'inline-flex items-center gap-1.5 self-start rounded-lg px-4 py-2 text-sm font-medium transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring';
+const BUTTON_PRIMARY = `${BUTTON_BASE} bg-primary text-primary-foreground hover:bg-primary/90`;
+const BUTTON_OUTLINE = `${BUTTON_BASE} border border-[hsl(var(--border-control))] bg-transparent text-foreground hover:bg-muted`;
 
-function SelectFromInvoicesButton({ onClick, testId }) {
+function SelectFromInvoicesButton({ onClick, testId, primary = false }) {
   const ui = useUI();
   return (
-    <button type="button" data-testid={testId} onClick={onClick} style={BUTTON_STYLE}>
-      <ListChecksIcon size={13} aria-hidden="true" data-testid="FileInput__remittance" />
+    <button type="button" data-testid={testId} onClick={onClick} className={primary ? BUTTON_PRIMARY : BUTTON_OUTLINE}>
+      <PlusIcon size={14} weight="bold" aria-hidden="true" data-testid="FileInput__remittance" />
       {ui('remittanceSelectFromInvoices')}
     </button>
   );
@@ -49,6 +51,8 @@ function SelectFromInvoicesButton({ onClick, testId }) {
  * new lines array (after a selection, a delete, a process or a reactivation). The currency is
  * the lines' own (REM's `Currency` column, the financial account's currency).
  */
+const LINE_CURRENCY_COLUMN = { currencyField: 'currency' };
+
 function RemittanceLinesTotal({ remittanceId, apiBaseUrl, lines }) {
   const ui = useUI();
   const apiFetch = useApiFetch(apiBaseUrl);
@@ -61,7 +65,12 @@ function RemittanceLinesTotal({ remittanceId, apiBaseUrl, lines }) {
     return () => { cancelled = true; };
   }, [apiFetch, remittanceId, lines]);
   if (!summary) return null;
-  const currency = lines.find((l) => l?.currency)?.currency;
+  // The same resolution as the lines grid's amount cells. The line endpoint carries no `currency$_identifier`
+  // (REM's `Currency` is a text SQL-logic column) and DetailView back-fills it with the session currency on
+  // the rows it gives the grid, but hands `bottomSection` the raw `lines`; so the session currency is the
+  // fallback here too (SEPA remittances are EUR only, ETP-6247).
+  const sessionCurrency = useCurrency();
+  const currency = lines.map((l) => resolveRowCurrency(l, LINE_CURRENCY_COLUMN, sessionCurrency)).find(Boolean) ?? sessionCurrency;
   return (
     <div
       data-testid="remittance-lines-total"
@@ -155,6 +164,7 @@ function RemittanceLinesEmptyState({ data, recordId, apiBaseUrl, onRefresh, onSa
     ? <SelectFromInvoicesButton
     onClick={handleClick}
     testId="action-select-due-items-empty-state"
+    primary
     data-testid="SelectFromInvoicesButton__20d752" />
     : null;
 
@@ -163,6 +173,7 @@ function RemittanceLinesEmptyState({ data, recordId, apiBaseUrl, onRefresh, onSa
       <LinesEmptyState
         data={data}
         canAddLine={false}
+        title={ui('remittanceLinesEmptyTitle')}
         description={ui('remittanceLinesEmptyDescription')}
         secondaryAction={button}
         data-testid="LinesEmptyState__remittance" />

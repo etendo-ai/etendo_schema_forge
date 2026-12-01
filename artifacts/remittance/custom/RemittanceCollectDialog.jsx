@@ -1,16 +1,16 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { WarningIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useLocaleSwitch, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';
 import { InfoBanner } from '@/components/InfoBanner';
 import { formatCurrency } from '@/lib/formatCurrency.js';
+import { useCurrency } from '@/hooks/useCurrency';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { fetchLinesTotal } from './remittanceDueItemsApi.js';
 import { fileActionErrorMessage, markRemittanceCollected } from './remittanceFileApi.js';
-import RemittanceStatusChange from './RemittanceStatusChange.jsx';
+import RemittanceStatusChange, { RemittanceBannerText } from './RemittanceStatusChange.jsx';
 import { directionalKey, settledStatusFor, useRemittanceDirection } from './remittanceDirection.js';
 
 /**
@@ -20,13 +20,15 @@ import { directionalKey, settledStatusFor, useRemittanceDirection } from './remi
  * that status; the wording and the «to» chip follow the remittance's direction (CP-14,
  * remittanceDirection.js): a payment remittance reads «Pagada», «pago», «proveedores». Built on
  * ActionChoiceModal with no options, like the return dialog. It shows what is settled (receipts,
- * total, the remittance's fecha esperada, which is the settlement date) and warns what it
- * does: the payments are settled at that date and the invoices become collected. It posts the
+ * total, the remittance's fecha esperada, which is the settlement date) and tells what it
+ * does (ETP-6516: a blue «Efectos de la confirmación» banner, as in the Figma): the payments are settled at that date and the invoices become collected. It posts the
  * action itself; success toasts, refreshes the record and closes, a refusal toasts (translated)
  * and keeps the dialog open.
  */
 export default function RemittanceCollectDialog({ record, apiBaseUrl, onRefresh, onClose }) {
   const ui = useUI();
+  // ETP-6516 — the lines carry no currency: use the session currency, as the lines grid does (EUR-only remittances).
+  const sessionCurrency = useCurrency();
   const { locale } = useLocaleSwitch();
   const apiFetch = useApiFetch(apiBaseUrl);
   const remittanceId = record?.id;
@@ -59,27 +61,28 @@ export default function RemittanceCollectDialog({ record, apiBaseUrl, onRefresh,
     <ActionChoiceModal
       title={key('remittanceCollectTitle')}
       summaryColumns={[
-        { key: 'count', label: ui('remittanceReturnLines'), testId: 'remittance-collect-count' },
+        { key: 'count', label: ui('remittanceConfirmInvoices'), testId: 'remittance-collect-count' },
         { key: 'total', label: ui('remittanceConfirmTotal'), testId: 'remittance-collect-total' },
-        { key: 'date', label: key('remittanceCollectDate'), testId: 'remittance-collect-date' },
+        { key: 'date', label: ui('remittanceConfirmDueDate'), testId: 'remittance-collect-date' },
       ]}
       summaryData={{
         count: totals?.count ?? '—',
-        total: formatCurrency(null, totals?.total),
+        total: formatCurrency(sessionCurrency, totals?.total),
         date: record?.dueDate ? formatCalendarDate(record.dueDate, locale) : '—',
       }}
       options={[]}
       onCancel={() => { if (!busy) onClose?.(); }}
       onContinue={handleCollect}
       loading={busy}
-      primaryLabel={key('remittanceAdvanceToCollected')}
-      loadingLabel={key('remittanceAdvanceToCollected')}
+      primaryLabel={key('remittanceCollectAction')}
+      loadingLabel={key('remittanceCollectAction')}
+      primaryTone="primary"
       testId="remittance-collect-dialog"
       data-testid="ActionChoiceModal__remittance-collect">
       <div className="flex flex-col gap-5">
         <RemittanceStatusChange from={record?.remittanceStatus === 'PR' ? 'PR' : 'SB'} to={settledStatusFor(direction)} data-testid="RemittanceStatusChange__collect" />
-        <InfoBanner tone="warning" icon={WarningIcon} dismissible={false} role="alert" data-testid="remittance-collect-warning">
-          {key('remittanceCollectWarning')}
+        <InfoBanner tone="info" dismissible={false} data-testid="remittance-collect-warning">
+          <RemittanceBannerText title={ui('remittanceCollectEffectsTitle')}>{key('remittanceCollectWarning')}</RemittanceBannerText>
         </InfoBanner>
       </div>
     </ActionChoiceModal>

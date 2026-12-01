@@ -5,7 +5,7 @@ import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';
 import { fileActionErrorMessage, markRemittancePendingSend } from './remittanceFileApi.js';
-import RemittanceStatusChange from './RemittanceStatusChange.jsx';
+import RemittanceStatusChange, { RemittanceStatusNote } from './RemittanceStatusChange.jsx';
 
 /**
  * ETP-6247 — «Volver a pendiente de envío» (`markPendingSend`, SB -> PR): the way back of «Pasar a
@@ -42,16 +42,16 @@ export default function RemittancePendingSendDialog({ record, apiBaseUrl, onRefr
       onCancel={() => { if (!busy) onClose?.(); }}
       onContinue={handleBack}
       loading={busy}
-      primaryLabel={ui('remittanceBackToPendingSend')}
-      loadingLabel={ui('remittanceBackToPendingSend')}
+      primaryLabel={ui('remittanceConfirmChange')}
+      loadingLabel={ui('remittanceConfirmChange')}
+      primaryTone="primary"
       testId="remittance-pending-send-dialog"
       data-testid="ActionChoiceModal__remittance-pending-send">
-      <div className="flex flex-col gap-5">
-        <RemittanceStatusChange from="SB" to="PR" data-testid="RemittanceStatusChange__pending-send" />
-        <p className="m-0 text-center text-sm text-[hsl(var(--muted-foreground))]" data-testid="remittance-pending-send-effect">
+      <RemittanceStatusChange from="SB" to="PR" data-testid="RemittanceStatusChange__pending-send">
+        <RemittanceStatusNote testId="remittance-pending-send-effect">
           {ui('remittancePendingSendEffect')}
-        </p>
-      </div>
+        </RemittanceStatusNote>
+      </RemittanceStatusChange>
     </ActionChoiceModal>
   );
   return typeof document === 'undefined' ? content : createPortal(content, document.body);

@@ -155,6 +155,8 @@ export default function SelectDueItemsModal({ remittanceId, apiBaseUrl, subtitle
       noticeBodyKey="remittanceDueItemsNoticeBody"
       confirmKey="remittanceDueItemsConfirm"
       footerKey="remittanceDueItemsFooter"
+      footerCountKey="remittanceDueItemsFooterCount"
+      selectAllPlacement="header"
       rows={rows}
       loading={loading}
       loadingMore={loadingMore}

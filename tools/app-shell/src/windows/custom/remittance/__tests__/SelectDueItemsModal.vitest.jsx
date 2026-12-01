@@ -241,8 +241,9 @@ describe('SelectDueItemsModal — dues already in the remittance', () => {
     expect(row('psd-1')).toHaveAttribute('aria-selected', 'true');
     expect(amountInput('psd-1').value).toMatch(/^30(,00)?$/);
     expect(row('psd-2')).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByTestId('document-picker-status').textContent)
-      .toBe(`remittanceDueItemsFooter:${JSON.stringify({ count: 1, total: formatCurrency('EUR', 30) })}`);
+    // ETP-6516 (Figma): check-circle + bold count, then « - <total>» (the total through formatCurrency).
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('remittanceDueItemsFooterCount:{"count":1}');
+    expect(screen.getByTestId('document-picker-status').textContent).toContain(`- ${formatCurrency('EUR', 30)}`);
     expect(confirm()).toBeDisabled();
   });
 });

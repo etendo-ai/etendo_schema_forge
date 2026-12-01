@@ -293,7 +293,7 @@ export function DetailView({
   // the secondary/outline look instead of competing as a second primary button.
   hasExternalPrimaryAction = false, primarySave = false, // ETP-5600 primarySave: existing-record Save keeps the primary look (saveActions.jsx)
   statusFieldLabel = null,
-  statusEnumLabels = null, statusEnumVariants = null, // statusEnumVariants: per-code pill tones (the status field's enumVariants)
+  statusEnumLabels = null, statusEnumVariants = null, statusShowIcon = true, // statusEnumVariants: per-code pill tones (the status field's enumVariants); statusShowIcon={false}: pill without the tone icon (opt-in)
   salesTheme = false,
   sidebarContent: sidebarContentProp = null,
   othersLabel = null,
@@ -1992,7 +1992,7 @@ export function DetailView({
             {statusField && data[statusField] != null && !WINDOW_HIDE_STATUS_PILL_FOR[windowName]?.has(data[statusField]) && (
               <DocumentStatusPill
                 status={data[statusField]}
-                enumLabels={statusEnumLabels} enumVariants={statusEnumVariants}
+                enumLabels={statusEnumLabels} enumVariants={statusEnumVariants} showIcon={statusShowIcon}
                 prefix={resolveStatusPrefix(statusFieldLabel, ui)}
                 data-testid="DocumentStatusPill__fa3275" />
             )}

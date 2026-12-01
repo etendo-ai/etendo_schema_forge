@@ -6,6 +6,7 @@ export default function LinesEmptyState({
   onAddLine,
   canAddLine = true,
   description,
+  title,
   secondaryAction,
   margin = '24px 16px',
   padding = '32px 24px',
@@ -66,7 +67,7 @@ export default function LinesEmptyState({
         </svg>
       </div>
       <span data-testid="lines-empty-state-title" style={{ fontSize: 14, fontWeight: 500, color: 'var(--color-text-primary)', marginBottom: 4 }}>
-        {ui('noLinesYet')}
+        {title ?? ui('noLinesYet')}
       </span>
       <span data-testid="lines-empty-state-description" style={{ fontSize: 13, color: 'var(--color-text-secondary)', marginBottom: 20 }}>
         {description ?? ui('addLinesManually')}

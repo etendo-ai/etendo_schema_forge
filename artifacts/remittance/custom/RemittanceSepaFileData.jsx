@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { WarningIcon, LockIcon } from '@phosphor-icons/react';
+import { WarningIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -45,7 +45,9 @@ const INPUT_CLASS = `${FIELD_HEIGHT} bg-card focus:ring-2 focus:ring-focus-ring 
 // IBAN input, the creditor cell is as tall as the input row so it centres on it).
 const GRID = `grid grid-cols-2 items-center gap-x-5 ${ROW_GAP_Y} md:grid-cols-4`;
 const INLINE_ROW = 'col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
-const VALUE = 'min-w-0 text-sm leading-5 text-foreground';
+// ETP-6516 (Figma): a read-only value reads as the disabled input of the header form (grey box), not as bare text.
+const VALUE_BOX = `${FIELD_HEIGHT} flex min-w-0 flex-1 items-center rounded-lg border border-[hsl(var(--border-control))] bg-[hsl(var(--muted))] px-3 text-sm leading-5 text-muted-foreground`;
+const HELPER = 'pt-1 text-xs text-[hsl(var(--muted-foreground))]';
 
 function isProcessed(data) {
   return data?.processed === true || data?.processed === 'Y';
@@ -94,17 +96,16 @@ function CreditorIdRow({ info, ui, editable, processed, draft, onDraft, alignToI
           )}
         </div>
       ) : (
-        <span className="inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="min-w-0 flex-1">
           {info.creditorIdAvailable
-            ? <span className={`${VALUE} tabular-nums`} data-testid="remittance-sepa-creditor-value">{info.creditorId}</span>
-            : <span className={VALUE} data-testid="remittance-sepa-creditor-value">—</span>}
+            ? <span className={`${VALUE_BOX} tabular-nums`} data-testid="remittance-sepa-creditor-value">{info.creditorId}</span>
+            : <span className={VALUE_BOX} data-testid="remittance-sepa-creditor-value">—</span>}
           {processed && info.remittanceCreditorId && (
-            <span className="inline-flex items-center gap-1 text-xs text-[hsl(var(--muted-foreground))]" data-testid="remittance-sepa-creditor-locked">
-              <LockIcon className="h-3 w-3 shrink-0" aria-hidden="true" data-testid="Lock__sepa-creditor" />
+            <div className={HELPER} data-testid="remittance-sepa-creditor-locked">
               {ui('sepaCreditorIdLocked')}
-            </span>
+            </div>
           )}
-        </span>
+        </div>
       )}
       {editable && !info.creditorIdAvailable && missingParts && (
         <span
@@ -167,8 +168,10 @@ function IbanEditor({ info, ui, draft, onDraft, requiredError }) {
 function IbanReadOnly({ info, ui }) {
   return (
     <div className={INLINE_ROW} data-testid="remittance-sepa-iban">
-      <Label className={FIELD_LABEL} data-testid="Label__sepa-iban-ro">{ui('remittanceSepaIban')}</Label>
-      <span className={`${VALUE} tabular-nums`} data-testid="remittance-sepa-iban-value">{info.iban ? chunkIban(info.iban) : '—'}</span>
+      <Label className={FIELD_LABEL} data-testid="Label__sepa-iban-ro">
+        {ui('remittanceSepaIban')}
+      </Label>
+      <span className={`${VALUE_BOX} tabular-nums`} data-testid="remittance-sepa-iban-value">{info.iban ? chunkIban(info.iban) : '—'}</span>
     </div>
   );
 }

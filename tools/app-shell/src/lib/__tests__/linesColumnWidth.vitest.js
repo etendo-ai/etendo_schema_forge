@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { columnFlex, isLineGridColumn } from '../linesColumnWidth.js';
+import { columnFlex, columnMinWidthPx, isLineGridColumn } from '../linesColumnWidth.js';
 
 describe('columnFlex — selector/search/foreignKey idx branch', () => {
   it('selector at idx=0 returns elastic flex, no shrink (1 0 192px)', () => {
@@ -56,5 +56,23 @@ describe('isLineGridColumn', () => {
       expect(() => isLineGridColumn({ type: 'dimensionsPanel', filterOnly: true })).not.toThrow();
       expect(isLineGridColumn({ type: 'dimensionsPanel', filterOnly: true })).toBe(false);
     });
+  });
+});
+
+// ETP-6516 — a title-only multiField (no subtitle, media or second part) sizes like a plain string column.
+describe('columnMinWidthPx — multiField basis', () => {
+  const plain = columnMinWidthPx({ type: 'string' });
+  it('title-only multiField uses the string basis', () => {
+    expect(columnMinWidthPx({ type: 'multiField', title: 'documentNo', parts: [{ key: 'documentNo' }] })).toBe(plain);
+  });
+  it('honours an explicit minWidth', () => {
+    expect(columnMinWidthPx({ type: 'multiField', title: 'documentNo', minWidth: 120 })).toBe(120);
+  });
+  it.each([
+    ['subtitle', { subtitle: 'searchKey' }],
+    ['media', { media: { field: 'image' } }],
+    ['several parts', { parts: [{ key: 'type' }, { key: 'iBAN' }] }],
+  ])('a multiField with %s keeps 240', (_n, extra) => {
+    expect(columnMinWidthPx({ type: 'multiField', title: 'name', ...extra })).toBe(240);
   });
 });

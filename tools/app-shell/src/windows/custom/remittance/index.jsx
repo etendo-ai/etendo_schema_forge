@@ -79,10 +79,12 @@ export function buildRowMenuActions(row, openStep, downloadFile, apiBaseUrl) {
     actions.push({
       key: 'changeStatus',
       labelKey: 'remittanceChangeStatus',
+      submenuTitleKey: 'selectStatus',
       icon: ClockIcon,
       submenu: REMITTANCE_STATUS_STEPS.map(({ status, process }) => ({
         key: status,
         content: <RemittanceFlowChip status={status} record={row} apiBaseUrl={apiBaseUrl} data-testid="RemittanceFlowChip__row" />,
+        selected: row?.remittanceStatus === status,
         disabled: !isStepAllowed(process, row),
         onClick: ({ row: clicked }) => openStep({ name: process, row: clicked }),
       })),
@@ -155,6 +157,7 @@ export default function RemittanceRoute(props) {
     <>
       <RemittanceApp
         statusEnumVariants={REMITTANCE_STATUS_VARIANTS}
+        statusShowIcon={false}
         draftMode={REMITTANCE_DRAFT_MODE}
         rowQuickActions={rowQuickActions}
         topbarSecondary={RemittanceDownloadButton}

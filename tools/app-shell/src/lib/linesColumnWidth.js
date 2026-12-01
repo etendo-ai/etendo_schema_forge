@@ -216,6 +216,14 @@ export function columnMinWidthPx(col) {
   return Math.max(listTypeBasisPx(col), col.headerMinWidthPx ?? 0);
 }
 
+// ETP-6516 — a `multiField` with no subtitle, no media and a single part only draws a bold title (the
+// remittance «Nº documento»): it sizes like a plain string column instead of the 240px identity-cell basis,
+// which stays for the cells that really compose several things (Product: subtitle + media; accounts: Tipo & IBAN).
+// An explicit `col.minWidth` is honoured first by `listTypeBasisPx`.
+function isTitleOnlyMultiField(col) {
+  return col.type === 'multiField' && !col.subtitle && !col.media && (col.parts?.length ?? 0) <= 1;
+}
+
 function listTypeBasisPx(col) {
   if (col.minWidth) return col.minWidth;
   if (col.display === 'tag') return TAG_BASIS_PX;
@@ -223,6 +231,7 @@ function listTypeBasisPx(col) {
   if (SELECTOR_TYPES.has(col.type)) return 192;
   if (col.type === 'percent') return PERCENT_LIST_BASIS_PX;
   if (col.type === 'amount') return AMOUNT_LIST_BASIS_PX;
+  if (isTitleOnlyMultiField(col)) return ELASTIC_BASIS_PX.string;
   if (LIST_BASIS_PX[col.type] !== undefined) return LIST_BASIS_PX[col.type];
   return ELASTIC_BASIS_PX[col.type] ?? FIXED_BASIS_PX[col.type] ?? 120;
 }

@@ -29,7 +29,7 @@ vi.mock('@/i18n', () => ({ useUI: () => mockUi, useLocaleSwitch: () => ({ locale
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
-import RemittanceConfirmDialog, { confirmSummary, groupingParam } from '@generated/remittance/custom/RemittanceConfirmDialog.jsx';
+import RemittanceConfirmDialog, { confirmSummary, groupingParam, schemeLabelKey } from '@generated/remittance/custom/RemittanceConfirmDialog.jsx';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 
@@ -285,7 +285,9 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     expect(screen.getByTestId('remittance-confirmed-total').textContent).toContain(formatCurrency('EUR', 1202.3));
     expect(screen.getByTestId('remittance-confirmed-type')).toHaveTextContent('SEPA CORE');
     expect(screen.getByTestId('remittance-confirmed-due-date').textContent).toContain(formatCalendarDate('2026-12-01', 'es-ES'));
-    expect(screen.getByTestId('remittance-confirmed-account')).toHaveTextContent('Banco · ES91 •••• •••• 1332');
+    // The account cell: the account name as the value, the masked IBAN as its sub-line (Figma).
+    expect(screen.getByTestId('remittance-confirmed-account')).toHaveTextContent('Banco');
+    expect(screen.getByTestId('remittance-confirmed-account')).toHaveTextContent('ES91 •••• •••• 1332');
     expect(screen.getByTestId('remittance-confirmed-account').textContent).not.toContain('0418');
     // The file name is not shown: the button is the way to the file.
     expect(screen.queryByTestId('remittance-confirmed-file')).toBeNull();
@@ -308,15 +310,16 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     expect(plain.querySelector('svg')).not.toBeNull();
   });
 
-  it('lays the card out like the sibling pickers: rows with separators, label left and value right', async () => {
+  it('lays the summary out as a two-column grid of cells: muted label over a bold value, the remittance name spanning both', async () => {
     await confirmNow();
     const card = screen.getByTestId('remittance-confirmed-summary');
-    expect(card.className).toContain('divide-y');
-    const row = screen.getByTestId('remittance-confirmed-total');
-    expect(row.className).toContain('min-h-14');
-    expect(row.className).toContain('justify-between');
-    expect(row.children[0].className).toContain('text-[hsl(var(--muted-foreground))]');
-    expect(row.children[1].className).toContain('justify-end');
+    expect(card.className).toContain('grid-cols-2');
+    expect(screen.getByTestId('remittance-confirmed-heading')).toHaveTextContent('remittanceConfirmedSummary');
+    expect(screen.getByTestId('remittance-confirmed-name').className).toContain('col-span-2');
+    const cell = screen.getByTestId('remittance-confirmed-total');
+    expect(cell.children[0]).toHaveTextContent('remittanceConfirmTotal');
+    expect(cell.children[0].className).toContain('text-[hsl(var(--muted-foreground))]');
+    expect(cell.children[1].className).toContain('font-semibold');
   });
 
   it('the success step uses one neutral subtitle (the status is PR for collections and payments alike)', async () => {
@@ -399,5 +402,15 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     fireEvent.click(screen.getByText('cancel'));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(confirmCalls()).toHaveLength(0);
+  });
+});
+
+// ETP-6516 — the type cell's sub-line names the SEPA scheme: a direct debit or a credit transfer.
+describe('schemeLabelKey', () => {
+  it.each([['CORE', 'remittanceConfirmedSchemeDebit'], ['B2B', 'remittanceConfirmedSchemeDebit'], ['SCT', 'remittanceConfirmedSchemeTransfer']])('%s -> %s', (scheme, key) => {
+    expect(schemeLabelKey(scheme)).toBe(key);
+  });
+  it.each([[null], [undefined], ['XYZ']])('%s has no sub-line', (scheme) => {
+    expect(schemeLabelKey(scheme)).toBeNull();
   });
 });

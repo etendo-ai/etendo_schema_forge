@@ -1,8 +1,8 @@
 {
-  "version": "0.43.0",
+  "version": "0.51.0",
   "generatedAt": "2026-11-05T18:53:39.346Z",
-  "updatedAt": "2026-12-01T13:26:39.556Z",
-  "checksum": "7c20c860bc1b479b",
+  "updatedAt": "2026-12-01T22:58:22.606Z",
+  "checksum": "64444d67eb15c658",
   "frontendContract": {
     "window": {
       "id": "FF8080812E71F7C7012E71FD0499001B",
@@ -167,6 +167,9 @@
         }
       },
       "titleField": "documentNo",
+      "listViewOptions": {
+        "filterButtonVariant": "icon"
+      },
       "subsetFilters": [
         {
           "label": "remittanceTabAll"
@@ -232,6 +235,13 @@
             "section": "principal",
             "seq": 5,
             "gridOrder": 1,
+            "multiField": {
+              "parts": [
+                {
+                  "field": "documentNo"
+                }
+              ]
+            },
             "validation": {
               "maxLength": 30
             },
@@ -261,8 +271,9 @@
             },
             "section": "principal",
             "seq": 20,
+            "display": "singleLine",
             "gridOrder": 3,
-            "columnWidth": 260,
+            "columnWidth": 240,
             "validation": {
               "required": true,
               "maxLength": 32
@@ -296,6 +307,7 @@
             "section": "principal",
             "seq": 50,
             "gridOrder": 5,
+            "columnWidth": 120,
             "dot": false,
             "validation": {
               "required": true,
@@ -328,6 +340,7 @@
             "section": "principal",
             "seq": 30,
             "gridOrder": 6,
+            "columnWidth": 120,
             "dot": false,
             "minDate": "today",
             "validation": {
@@ -354,8 +367,9 @@
             "sourceRequired": true,
             "section": "principal",
             "seq": 40,
+            "display": "singleLine",
             "gridOrder": 2,
-            "grow": true,
+            "columnWidth": 200,
             "validation": {
               "required": true,
               "maxLength": 60
@@ -382,8 +396,9 @@
             "inputMode": "selector",
             "section": "principal",
             "seq": 10,
+            "display": "singleLine",
             "gridOrder": 4,
-            "columnWidth": 290,
+            "grow": true,
             "optionBadge": {
               "field": "ibanValid",
               "equals": false,
@@ -528,14 +543,15 @@
             "enumVariants": {
               "PE": "neutral",
               "PR": "warning",
-              "SB": "info",
+              "SB": "blue",
               "CT": "success",
               "PT": "success",
-              "CP": "warning",
-              "PP": "warning",
+              "CP": "caution",
+              "PP": "caution",
               "AN": "destructive"
             },
             "gridOrder": 9,
+            "columnWidth": 170,
             "validation": {
               "required": true,
               "maxLength": 60
@@ -619,6 +635,7 @@
               "en_US": "Documents"
             },
             "gridOrder": 7,
+            "columnWidth": 110,
             "computed": {
               "mode": "stored",
               "refresh": "synchronous"
@@ -651,6 +668,7 @@
             },
             "summable": false,
             "gridOrder": 8,
+            "columnWidth": 120,
             "computed": {
               "mode": "stored",
               "refresh": "synchronous"
@@ -660,7 +678,9 @@
             }
           }
         ],
-        "searchableFields": [],
+        "searchableFields": [
+          "documentNo"
+        ],
         "computedFields": [
           {
             "name": "documentNo",
@@ -907,7 +927,7 @@
               "es_AR": "Estado del recibo",
               "en_US": "Receipt status"
             },
-            "gridOrder": 8,
+            "gridOrder": 5,
             "validation": {
               "maxLength": 40
             },
@@ -1026,7 +1046,7 @@
               "es_AR": "Total factura",
               "en_US": "Invoice total"
             },
-            "gridOrder": 5,
+            "gridOrder": 8,
             "currencyField": "currency"
           },
           {
@@ -1261,6 +1281,9 @@
         }
       },
       "titleField": "documentNo",
+      "listViewOptions": {
+        "filterButtonVariant": "icon"
+      },
       "subsetFilters": [
         {
           "label": "remittanceTabAll"
@@ -1835,7 +1858,9 @@
         "method": "GET",
         "path": "/remittance",
         "entity": "remittance",
-        "supportedFilters": []
+        "supportedFilters": [
+          "documentNo"
+        ]
       },
       {
         "method": "GET",
@@ -1907,7 +1932,9 @@
         "delete": true,
         "listUrl": "/sws/neo/remittance/remittance",
         "detailUrl": "/sws/neo/remittance/remittance/{id}",
-        "supportedFilters": []
+        "supportedFilters": [
+          "documentNo"
+        ]
       },
       "lines": {
         "get": true,
@@ -3184,6 +3211,14 @@
         "description": "Rule 'Settle Undo' (process) should be declared"
       },
       {
+        "id": "t-searchable-filters-remittance-documentNo",
+        "category": "searchable-filters",
+        "entity": "remittance",
+        "field": "documentNo",
+        "runner": "node",
+        "description": "Field 'documentNo' should be a supported filter for remittance"
+      },
+      {
         "id": "t-selector-endpoint-lines-businessPartner",
         "category": "selector-endpoint",
         "entity": "lines",
@@ -3519,7 +3554,7 @@
       }
     ],
     "summary": {
-      "total": 184,
+      "total": 185,
       "byCategory": {
         "action-endpoint": 6,
         "crud-flags": 2,
@@ -3529,12 +3564,13 @@
         "readonlylogic-evaluable": 10,
         "readonlylogic-valid": 10,
         "rule-declared": 47,
+        "searchable-filters": 1,
         "selector-endpoint": 6,
         "system-field": 34,
         "visibility": 2
       },
       "byRunner": {
-        "node": 184,
+        "node": 185,
         "junit": 0
       }
     }

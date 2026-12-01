@@ -114,6 +114,25 @@ describe('RemittanceReturnDialog', () => {
     expect(submit()).toBeDisabled();
   });
 
+  it('the list has a header row: select-all checkbox, then Recibo, Cliente and Importe', async () => {
+    routes();
+    await renderDialog();
+    const header = screen.getByTestId('remittance-return-header');
+    expect(within(header).getByRole('checkbox')).toBe(screen.getByTestId('remittance-return-select-all'));
+    expect(header).toHaveTextContent('remittanceReturnColReceipt');
+    expect(header).toHaveTextContent('remittanceReturnColCustomer');
+    expect(header).toHaveTextContent('remittanceReturnColAmount');
+  });
+
+  it('the select-all checkbox is mixed when only some lines are selected, and the primary is the destructive one', async () => {
+    routes();
+    await renderDialog();
+    expect(screen.getByTestId('remittance-return-select-all')).toHaveAttribute('aria-checked', 'false');
+    fireEvent.click(checks()[0]);
+    expect(screen.getByTestId('remittance-return-select-all')).toHaveAttribute('aria-checked', 'mixed');
+    expect(submit().style.background).toContain('var(--destructive)');
+  });
+
   it('a payment remittance shows the reason and offers no list', async () => {
     routes({ state: data({ ...STATE, collection: false }) });
     await renderDialog();
@@ -129,12 +148,12 @@ describe('RemittanceReturnDialog', () => {
     expect(submit()).toBeDisabled();
   });
 
-  it('ticking a shared payment selects both its lines, and the summary counts one instruction', async () => {
+  it('ticking a shared payment selects both its lines, and the summary counts the selected invoice lines (ETP-6516)', async () => {
     routes();
     await renderDialog();
     fireEvent.click(checks()[0]);
     expect(checks()[0]).toBeChecked();
-    expect(screen.getByTestId('remittance-return-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('remittance-return-count')).toHaveTextContent('2');
     expect(submit()).toBeEnabled();
   });
 
@@ -263,7 +282,7 @@ describe('RemittanceReturnDialog', () => {
     await renderDialog();
     fireEvent.click(checks()[0]);
     fireEvent.change(screen.getByTestId('remittance-return-search'), { target: { value: 'beta' } });
-    expect(screen.getByTestId('remittance-return-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('remittance-return-count')).toHaveTextContent('2');
     expect(submit()).toBeEnabled();
   });
 
@@ -445,14 +464,15 @@ describe('RemittanceReturnDialog — one row per bank instruction', () => {
     expect(rows[0].textContent).toMatch(/34,50/);
     // A payment with one line reads as before.
     expect(within(rows[1]).queryByTestId('remittance-return-group')).toBeNull();
-    expect(rows[1]).toHaveTextContent('FV9 · Beta');
+    expect(rows[1]).toHaveTextContent('FV9');
+    expect(rows[1]).toHaveTextContent('Beta');
   });
 
-  it('one check selects the three lines; the summary counts one instruction, totals their sum, and the POST sends all three ids', async () => {
+  it('one check selects the three lines; the summary counts the selected invoice lines (ETP-6516), totals their sum, and the POST sends all three ids', async () => {
     routes({ state: data(GROUPED_STATE), lines: data(GROUPED_LINES), ret: data({ status: 'CP', returned: ['g1', 'g2', 'g3'] }) });
     await renderDialog();
     fireEvent.click(checks()[0]);
-    expect(screen.getByTestId('remittance-return-count')).toHaveTextContent('1');
+    expect(screen.getByTestId('remittance-return-count')).toHaveTextContent('3');
     expect(screen.getByTestId('remittance-return-total').textContent).toMatch(/34,50/);
     await act(async () => { fireEvent.click(submit()); });
     expect(JSON.parse(returnCalls()[0][1].body).fieldValues.lineIds.sort()).toEqual(['g1', 'g2', 'g3']);
@@ -480,7 +500,7 @@ describe('RemittanceReturnDialog — one row per bank instruction', () => {
     routes({ state: data(GROUPED_STATE), lines: data(GROUPED_LINES) });
     await renderDialog();
     fireEvent.click(screen.getByTestId('remittance-return-select-all'));
-    expect(screen.getByTestId('remittance-return-count')).toHaveTextContent('2');
+    expect(screen.getByTestId('remittance-return-count')).toHaveTextContent('4');
     await act(async () => { fireEvent.click(submit()); });
     expect(JSON.parse(returnCalls()[0][1].body).fieldValues.lineIds.sort()).toEqual(['g1', 'g2', 'g3', 's1']);
   });

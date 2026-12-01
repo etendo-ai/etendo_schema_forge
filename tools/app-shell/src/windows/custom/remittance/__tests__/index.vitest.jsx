@@ -174,7 +174,7 @@ describe('Remittance status labels', () => {
     renderRoute();
     const variants = JSON.parse(screen.getByTestId('remittance-app').dataset.statusVariants);
     expect(variants).toEqual(decisions.entities.remittance.fields.remittanceStatus.enumVariants);
-    expect(variants).toMatchObject({ CT: 'success', PT: 'success', PE: 'neutral', PR: 'warning', SB: 'info', AN: 'destructive' });
+    expect(variants).toMatchObject({ CT: 'success', PT: 'success', PE: 'neutral', PR: 'warning', SB: 'blue', AN: 'destructive' });
   });
 
   it('declares «Devolver» as a confirmModal header process gated on the status, and names a voided receipt «Devuelto»', () => {
@@ -202,7 +202,7 @@ describe('Remittance status chip tones (grid chip and detail pill read the same 
   const variants = decisions.entities.remittance.fields.remittanceStatus.enumVariants;
 
   it.each([
-    ['PE', 'neutral'], ['PR', 'warning'], ['SB', 'info'], ['CT', 'success'], ['PT', 'success'], ['CP', 'warning'], ['PP', 'warning'], ['AN', 'destructive'],
+    ['PE', 'neutral'], ['PR', 'warning'], ['SB', 'blue'], ['CT', 'success'], ['PT', 'success'], ['CP', 'caution'], ['PP', 'caution'], ['AN', 'destructive'],
   ])('%s resolves to the %s tone', (code, tone) => {
     expect(resolveStatusTone(code, variants)).toBe(tone);
   });

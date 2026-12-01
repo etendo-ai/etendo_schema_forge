@@ -1,9 +1,10 @@
-import { CheckCircleIcon, InfoIcon, WarningIcon, LockIcon, ProhibitIcon, PaperPlaneRightIcon } from '@phosphor-icons/react';
+import { CheckCircleIcon, InfoIcon, WarningIcon, ProhibitIcon } from '@phosphor-icons/react';
 import { InfoBanner } from '@/components/InfoBanner';
 import { useMemo } from 'react';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { getApiBase } from '@/hooks/useNeoResource.js';
+import { RemittanceBannerText } from './RemittanceStatusChange.jsx';
 import { directionalKey, useRemittanceDirection } from './remittanceDirection.js';
 
 /**
@@ -12,16 +13,18 @@ import { directionalKey, useRemittanceDirection } from './remittanceDirection.js
  * REM status code (`remittanceStatus`, list REM_RemittanceStatus); a code without an entry, or a
  * new record that has no status yet, renders nothing. Not dismissible: it explains the state the
  * record is in, it is not a one-off advice.
+ *
+ * ETP-6516 (Figma) — each status has a title key (`titleKey`, `<key>Title`) and a description key (`key`).
  */
 const STATUS_BANNERS = {
-  PE: { tone: 'info', icon: InfoIcon, key: 'remittanceBannerPending' },
-  PR: { tone: 'info', icon: LockIcon, key: 'remittanceBannerProcessed' },
-  SB: { tone: 'info', icon: PaperPlaneRightIcon, key: 'remittanceBannerSent' },
-  CT: { tone: 'success', icon: CheckCircleIcon, key: 'remittanceBannerCollected' },
-  PT: { tone: 'success', icon: CheckCircleIcon, key: 'remittanceBannerPaid' },
-  CP: { tone: 'warning', icon: WarningIcon, key: 'remittanceBannerPartiallyCollected' },
-  PP: { tone: 'warning', icon: WarningIcon, key: 'remittanceBannerPartiallyPaid' },
-  AN: { tone: 'danger', icon: ProhibitIcon, key: 'remittanceBannerVoided' },
+  PE: { tone: 'info', icon: InfoIcon, key: 'remittanceBannerPending', titleKey: 'remittanceBannerPendingTitle', inline: true },
+  PR: { tone: 'info', icon: InfoIcon, key: 'remittanceBannerProcessed', titleKey: 'remittanceBannerProcessedTitle' },
+  SB: { tone: 'info', icon: InfoIcon, key: 'remittanceBannerSent', titleKey: 'remittanceBannerSentTitle' },
+  CT: { tone: 'success', icon: CheckCircleIcon, key: 'remittanceBannerCollected', titleKey: 'remittanceBannerCollectedTitle' },
+  PT: { tone: 'success', icon: CheckCircleIcon, key: 'remittanceBannerPaid', titleKey: 'remittanceBannerPaidTitle' },
+  CP: { tone: 'warning', icon: WarningIcon, key: 'remittanceBannerPartiallyCollected', titleKey: 'remittanceBannerPartiallyCollectedTitle' },
+  PP: { tone: 'warning', icon: WarningIcon, key: 'remittanceBannerPartiallyPaid', titleKey: 'remittanceBannerPartiallyPaidTitle' },
+  AN: { tone: 'danger', icon: ProhibitIcon, key: 'remittanceBannerVoided', titleKey: 'remittanceBannerVoidedTitle' },
 };
 
 // ETP-6247 — a remittance settled by GO's «Cobrada» (markCollected sets EM_Etar_Automaticprocess
@@ -52,6 +55,20 @@ export function remittanceStatusBanner(status, automated = false, direction = nu
   return banner;
 }
 
+// InfoBanner wraps its children in a <p>: title and description are spans (no block elements inside it).
+function BannerText({ title, inline = false, children }) {
+  if (inline) {
+    return (
+      <>
+        <strong className="font-semibold" data-testid="remittance-banner-title">{title}</strong>
+        {' '}
+        <span data-testid="remittance-banner-body">{children}</span>
+      </>
+    );
+  }
+  return <RemittanceBannerText title={title}>{children}</RemittanceBannerText>;
+}
+
 // The subHeader slot receives only the record, so the banner reads the remittance spec on its own.
 const remittanceApiBase = () => `${getApiBase()}/sws/neo/remittance`;
 
@@ -72,7 +89,7 @@ export default function RemittanceStatusBanner({ data }) {
       data-status={data.remittanceStatus}
       data-testid="remittance-status-banner"
     >
-      {ui(banner.key)}
+      <BannerText title={ui(banner.titleKey)} inline={banner.inline}>{ui(banner.key)}</BannerText>
     </InfoBanner>
   );
 }

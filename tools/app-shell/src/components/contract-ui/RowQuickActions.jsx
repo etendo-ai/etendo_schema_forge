@@ -1,7 +1,9 @@
 import { useState, useRef, useEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
+  CaretLeftIcon,
   CaretRightIcon,
+  CheckIcon,
   CircleNotchIcon,
   CopyIcon,
   DotsThreeVerticalIcon,
@@ -44,9 +46,10 @@ function isActionVisible(config, fallbackVisibleWhen, row) {
  *   4. More (kebab)    — popover containing every menuActions[] item from the window config
  *   5. Delete          — respects the same hideDeleteWhenComplete + statusField gate as DetailView
  *
- * A `menuActions` entry may carry a `submenu` (ETP-6247): `[{ key, label | labelKey, content?, disabled?, onClick }]`.
- * The entry then renders as a row with a chevron that opens a side panel to its left (hover or click),
- * instead of running anything itself. `content` is an optional node drawn in place of the text (e.g. a
+ * A `menuActions` entry may carry a `submenu` (ETP-6247): `[{ key, label | labelKey, content?, selected?, disabled?, onClick }]`.
+ * The entry then renders as a row with a chevron; opening it (click, Enter or ArrowRight) REPLACES the
+ * menu content in place (ETP-6516) with «‹ Back», an optional muted title (`submenuTitleKey`, an i18n key; none declared = no title row) and the items (the list is a `role="group"` labelled with that title or the entry label); the
+ * `selected` one carries a check + aria-checked. Esc/ArrowLeft/«Back» return. It runs nothing itself. `content` is an optional node drawn in place of the text (e.g. a
  * status chip); a `disabled` item is dimmed and not clickable (it stays listed, never hidden). A click
  * closes the kebab and calls `item.onClick({ row, windowName, apiBaseUrl, token })`. Entries without
  * `submenu` are unchanged.
@@ -235,6 +238,45 @@ export default function RowQuickActions({
     // `show: false` hide — fall back to the visibleWhen possibly attached to the
     // menuAction descriptor itself.
     .filter(a => isActionVisible(actionsConfig?.[a.key], a.visibleWhen, row));
+
+  // In-place drill-in (Figma, ETP-6516): opening a `submenu` entry REPLACES the menu content with
+  // «‹ Back», a muted title and the items (the current one checked), instead of a side flyout.
+  const activeSubmenuAction = openSubmenu == null
+    ? null
+    : visibleMenuActions.find((a, i) => Array.isArray(a.submenu) && a.submenu.length > 0 && (a.key ?? String(i)) === openSubmenu) ?? null;
+  const activeSubKey = activeSubmenuAction ? openSubmenu : null;
+  const closeSubmenu = () => setOpenSubmenu(null);
+  const onSubmenuKeyDown = (e) => {
+    if (e.key === 'Escape' || e.key === 'ArrowLeft') {
+      e.preventDefault();
+      e.stopPropagation();
+      closeSubmenu();
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      const items = Array.from(menuRef.current?.querySelectorAll('[role="menuitemradio"]:not([disabled])') ?? []);
+      if (items.length === 0) return;
+      e.preventDefault();
+      const idx = items.indexOf(document.activeElement);
+      const next = e.key === 'ArrowDown' ? (idx + 1) % items.length : (idx <= 0 ? items.length - 1 : idx - 1);
+      items[next].focus();
+    }
+  };
+  // Focus follows the view: first enabled item (else «Back») when drilling in, the entry that opened
+  // it when going back.
+  const lastSubKeyRef = useRef(null);
+  useEffect(() => {
+    if (!showMenu) { lastSubKeyRef.current = null; return; }
+    const root = menuRef.current;
+    if (!root) return;
+    if (activeSubKey) {
+      lastSubKeyRef.current = activeSubKey;
+      (root.querySelector('[role="menuitemradio"]:not([disabled])') ?? root.querySelector('[data-testid^="submenu-back-"]'))?.focus();
+    } else if (lastSubKeyRef.current) {
+      root.querySelector(`[data-submenu-trigger="${lastSubKeyRef.current}"]`)?.focus();
+      lastSubKeyRef.current = null;
+    }
+  }, [activeSubKey, showMenu, menuPos]);
 
   // ETP-5600 — Figma "Fila Contactos / Hover" buttons: sm 32x32, Round, Tertiary, 20px icon,
   // 200ms ease-in. No fill at rest. Neutral icons stay #828FA3 (gray/400) in every state and
@@ -450,68 +492,85 @@ export default function RowQuickActions({
                   '0px 0px 0px 1px hsl(var(--foreground) / 0.1), 0px 24px 48px hsl(var(--foreground) / 0.03), 0px 10px 18px hsl(var(--foreground) / 0.03), 0px 5px 8px hsl(var(--foreground) / 0.04), 0px 2px 4px hsl(var(--foreground) / 0.04)',
               }}
             >
-              {visibleMenuActions.map((action, i) => {
+              {activeSubmenuAction ? (
+                <div
+                  role="group"
+                  aria-label={activeSubmenuAction.submenuTitleKey
+                    ? ui(activeSubmenuAction.submenuTitleKey)
+                    : (activeSubmenuAction.label ?? (activeSubmenuAction.labelKey ? ui(activeSubmenuAction.labelKey) : undefined))}
+                  data-testid={`submenu-${activeSubKey}`}
+                  onKeyDown={onSubmenuKeyDown}
+                >
+                  <button
+                    type="button"
+                    data-testid={`submenu-back-${activeSubKey}`}
+                    onClick={(e) => { stop(e); closeSubmenu(); }}
+                    className="w-full text-left px-3 py-1.5 text-sm leading-6 transition-colors flex items-center gap-2 text-foreground hover:bg-secondary border-b border-border mb-1"
+                  >
+                    <CaretLeftIcon className="h-4 w-4 flex-shrink-0 text-[hsl(var(--text-disabled))]" aria-hidden="true" data-testid="ChevronLeft__ec6673" />
+                    <span>{ui('back')}</span>
+                  </button>
+                  {activeSubmenuAction.submenuTitleKey && (
+                    <div className="px-3 pt-1.5 pb-1 text-xs leading-5 text-[hsl(var(--text-disabled))]" data-testid={`submenu-title-${activeSubKey}`}>
+                      {ui(activeSubmenuAction.submenuTitleKey)}
+                    </div>
+                  )}
+                  {activeSubmenuAction.submenu.map((item) => (
+                    <button
+                      key={item.key}
+                      type="button"
+                      role="menuitemradio"
+                      aria-checked={item.selected === true}
+                      disabled={item.disabled === true}
+                      aria-disabled={item.disabled === true}
+                      data-testid={`submenu-action-${activeSubKey}-${item.key}`}
+                      onClick={(e) => {
+                        stop(e);
+                        if (item.disabled) return;
+                        setShowMenu(false);
+                        item.onClick?.({ row, windowName, apiBaseUrl, token });
+                      }}
+                      className={[
+                        'w-full text-left px-3 py-1.5 text-sm leading-6 transition-colors flex items-center gap-2',
+                        item.disabled ? 'cursor-not-allowed' : 'hover:bg-secondary',
+                        item.disabled && !item.selected ? 'opacity-50' : '',
+                      ].filter(Boolean).join(' ')}
+                    >
+                      <span className="flex-1">{item.content ?? (item.labelKey ? ui(item.labelKey) : item.label)}</span>
+                      {item.selected === true && (
+                        <CheckIcon className="h-4 w-4 flex-shrink-0 text-[hsl(var(--primary))]" aria-hidden="true" data-testid="submenu-check" />
+                      )}
+                    </button>
+                  ))}
+                </div>
+              ) : visibleMenuActions.map((action, i) => {
                 const ActionIcon = action.icon;
                 if (Array.isArray(action.submenu) && action.submenu.length > 0) {
                   const subKey = action.key ?? String(i);
-                  const subOpen = openSubmenu === subKey;
                   const subLabel = action.labelKey ? ui(action.labelKey) : action.label;
                   return (
-                    <div
+                    <button
                       key={subKey}
-                      className="relative"
-                      onMouseEnter={() => setOpenSubmenu(subKey)}
-                      onMouseLeave={() => setOpenSubmenu((current) => (current === subKey ? null : current))}
+                      type="button"
+                      data-testid={`menu-action-${subKey}`}
+                      data-submenu-trigger={subKey}
+                      aria-haspopup="menu"
+                      aria-expanded="false"
+                      onClick={(e) => { stop(e); setOpenSubmenu(subKey); }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'ArrowRight') { e.preventDefault(); e.stopPropagation(); setOpenSubmenu(subKey); }
+                      }}
+                      className="w-full text-left px-3 py-1.5 text-sm leading-6 transition-colors flex items-center gap-2 text-foreground hover:bg-secondary"
                     >
-                      <button
-                        type="button"
-                        data-testid={`menu-action-${subKey}`}
-                        aria-haspopup="menu"
-                        aria-expanded={subOpen}
-                        onClick={(e) => { stop(e); setOpenSubmenu(subKey); }}
-                        className="w-full text-left px-3 py-1.5 text-sm leading-6 transition-colors flex items-center gap-2 text-foreground hover:bg-secondary"
-                      >
-                        {ActionIcon && (
-                          <ActionIcon
-                            className="h-4 w-4 flex-shrink-0"
-                            style={{ color: 'hsl(var(--text-disabled))' }}
-                            data-testid="ActionIcon__ec6673" />
-                        )}
-                        <span className="flex-1">{subLabel}</span>
-                        <CaretRightIcon className="h-4 w-4 flex-shrink-0 text-[hsl(var(--text-disabled))]" aria-hidden="true" data-testid="ChevronRight__ec6673" />
-                      </button>
-                      {subOpen && (
-                        <div
-                          role="menu"
-                          className="absolute right-full top-0 z-[62] min-w-[160px] rounded-lg bg-card py-2"
-                          style={{ boxShadow: '0px 0px 0px 1px hsl(var(--foreground) / 0.1), 0px 10px 18px hsl(var(--foreground) / 0.03), 0px 2px 4px hsl(var(--foreground) / 0.04)' }}
-                          data-testid={`submenu-${subKey}`}
-                        >
-                          {action.submenu.map((item) => (
-                            <button
-                              key={item.key}
-                              type="button"
-                              role="menuitem"
-                              disabled={item.disabled === true}
-                              aria-disabled={item.disabled === true}
-                              data-testid={`submenu-action-${subKey}-${item.key}`}
-                              onClick={(e) => {
-                                stop(e);
-                                if (item.disabled) return;
-                                setShowMenu(false);
-                                item.onClick?.({ row, windowName, apiBaseUrl, token });
-                              }}
-                              className={[
-                                'w-full text-left px-3 py-1.5 text-sm leading-6 transition-colors flex items-center gap-2',
-                                item.disabled ? 'cursor-not-allowed opacity-50' : 'hover:bg-secondary',
-                              ].join(' ')}
-                            >
-                              {item.content ?? (item.labelKey ? ui(item.labelKey) : item.label)}
-                            </button>
-                          ))}
-                        </div>
+                      {ActionIcon && (
+                        <ActionIcon
+                          className="h-4 w-4 flex-shrink-0"
+                          style={{ color: 'hsl(var(--text-disabled))' }}
+                          data-testid="ActionIcon__ec6673" />
                       )}
-                    </div>
+                      <span className="flex-1">{subLabel}</span>
+                      <CaretRightIcon className="h-4 w-4 flex-shrink-0 text-[hsl(var(--text-disabled))]" aria-hidden="true" data-testid="ChevronRight__ec6673" />
+                    </button>
                   );
                 }
                 const label = action.labelKey ? ui(action.labelKey) : action.label;

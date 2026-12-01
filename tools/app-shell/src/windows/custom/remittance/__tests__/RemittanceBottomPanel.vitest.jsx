@@ -5,6 +5,8 @@
 // through the real `fetchLinesTotal` and `formatCurrency`; only the request boundary
 // (`useApiFetch`) and the heavy picker are stubbed.
 const mockApiFetch = vi.fn();
+const mockSessionCurrency = { value: 'EUR' };
+vi.mock('@/hooks/useCurrency', () => ({ useCurrency: () => mockSessionCurrency.value }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 
 // Stable translator (a new function per render would re-run every effect that depends on it).
@@ -17,6 +19,7 @@ vi.mock('@/components/contract-ui', () => ({
       data-testid="lines-empty-state"
       data-can-add-line={String(props.canAddLine)}
       data-description={props.description}
+      data-title={props.title}
     >
       {props.secondaryAction}
     </div>
@@ -117,6 +120,15 @@ describe('RemittanceBottomPanel — with lines', () => {
     expect(screen.getByTestId('remittance-lines-total-amount')).toHaveTextContent('1.202,30 €');
     const [url] = mockApiFetch.mock.calls[0];
     expect(url).toMatch(/^\/lines\?parentId=rem-1&_summary=/);
+  });
+
+  // ETP-6516 — the real line payload has neither `currency$_identifier` nor an ISO `currency` (REM's text
+  // SQL-logic column); the grid gets its symbol from DetailView's session-currency back-fill, so the total
+  // falls back to the session currency too (it showed «$»).
+  it('formats the total with the session currency when the lines carry no currency', async () => {
+    mockApiFetch.mockResolvedValue(summaryAnswer(40.91, 1));
+    renderPanel({ lines: [{ id: 'l1', amount: 40.91 }] });
+    expect(await screen.findByTestId('remittance-lines-total-amount')).toHaveTextContent('40,91 €');
   });
 
   it('falls back to the loaded lines when the summary request fails', async () => {
@@ -232,6 +244,7 @@ describe('RemittanceBottomPanel.linesEmptyState', () => {
     const empty = screen.getByTestId('lines-empty-state');
     expect(empty).toHaveAttribute('data-can-add-line', 'false');
     expect(empty).toHaveAttribute('data-description', 'remittanceLinesEmptyDescription');
+    expect(empty).toHaveAttribute('data-title', 'remittanceLinesEmptyTitle');
   });
 
   it('shows the button on a pending remittance with type and account', () => {

@@ -8,6 +8,7 @@
 const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock('@/hooks/useCurrency', () => ({ useCurrency: () => 'EUR' }));
 const mockDictionary = { 'backendError.remittanceMarkCollectedNotAllowed': 'T:notAllowed' };
 const mockUi = (key, params) => mockDictionary[key] ?? (params ? `${key}:${JSON.stringify(params)}` : key);
 vi.mock('@/i18n', () => ({ useUI: () => mockUi, useLocaleSwitch: () => ({ locale: 'es-ES' }) }));
@@ -65,6 +66,8 @@ describe('RemittanceCollectDialog', () => {
     await renderDialog();
     expect(screen.getByRole('dialog')).toHaveTextContent('remittanceCollectTitle');
     expect(screen.getByTestId('remittance-collect-count')).toHaveTextContent('4');
+    // ETP-6516 — the lines carry no currency: the total uses the session currency (symbol present).
+    expect(screen.getByTestId('remittance-collect-total').textContent).toContain('€');
     expect(screen.getByTestId('remittance-collect-date')).toHaveTextContent(formatCalendarDate('2026-12-15', 'es-ES'));
     expect(screen.getByTestId('remittance-collect-warning')).toHaveTextContent('remittanceCollectWarning');
     expect(screen.queryByRole('radiogroup')).toBeNull();
@@ -78,7 +81,7 @@ describe('RemittanceCollectDialog', () => {
     expect(change).toHaveAttribute('data-to', 'CT');
     expect(change).toHaveTextContent('remittanceStatusSb');
     expect(change).toHaveTextContent('remittanceStatusCt');
-    expect(screen.getByTestId('action-confirm-modal')).toHaveTextContent('remittanceAdvanceToCollected');
+    expect(screen.getByTestId('action-confirm-modal')).toHaveTextContent('remittanceCollectAction');
   });
 
   it('posts markCollected, toasts, refreshes and closes', async () => {
@@ -128,8 +131,8 @@ describe('RemittanceCollectDialog — from PR, and a payment remittance', () => 
     await renderDialog(PAYMENT);
     expect(await screen.findByText('remittanceCollectWarningPayment')).toBeInTheDocument();
     expect(screen.getByRole('dialog')).toHaveTextContent('remittanceCollectTitlePayment');
-    expect(screen.getByRole('dialog')).toHaveTextContent('remittanceCollectDatePayment');
-    expect(screen.getByTestId('action-confirm-modal')).toHaveTextContent('remittanceAdvanceToCollectedPayment');
+    expect(screen.getByRole('dialog')).toHaveTextContent('remittanceConfirmDueDate');
+    expect(screen.getByTestId('action-confirm-modal')).toHaveTextContent('remittanceCollectActionPayment');
     const change = screen.getByTestId('remittance-status-change');
     expect(change).toHaveAttribute('data-to', 'PT');
     expect(change).toHaveTextContent('remittanceStatusPt');
