@@ -1,6 +1,12 @@
 import { useState, useCallback, useEffect, useMemo, useRef } from 'react';
-import { Search, X, Loader2, Plus, AlertCircle } from 'lucide-react';
-import { isNetworkError } from '@etendosoftware/app-shell-core/auth';
+import {
+  MagnifyingGlassIcon,
+  XIcon,
+  CircleNotchIcon,
+  PlusIcon,
+  WarningCircleIcon,
+} from '@phosphor-icons/react';
+import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { buildUrlWithParams } from '@/lib/buildUrlWithParams.js';
@@ -13,6 +19,7 @@ import {
 } from './productSelectorDrawerShared.jsx';
 import { hasCommittedValue, pinSearchTerms, prependCurrentSelection, resolveSelectedIndex } from './selectorSelection.js';
 import { useLocateCommittedValue } from './useLocateCommittedValue.js';
+import { LocatingNotice } from './LocatingNotice.jsx';
 
 // Stable no-op so swapping it in for `onClose` does not churn the hook's ref effect.
 const NOOP = () => {};
@@ -206,12 +213,14 @@ export default function ProductDrawerShell({
   // - a failed page ends the walk (`hasMore` alone stays true after an append error).
   const { results, pageQuery, rawOffsetRef, doFetch, loading, loadingMore, hasMore, error, listRef } = fetchState;
   const walkPage = useCallback(() => doFetch('', rawOffsetRef.current, true), [doFetch, rawOffsetRef]);
-  useLocateCommittedValue({
+  // largePages: false — every mounted row fetches its own avatar (`/image/<id>`), so 100-row walk
+  // pages would fire ~3x the image requests per step. The hold still applies.
+  const { locating } = useLocateCommittedValue({
     open, query: fetchState.query, value, dropdownRef: listRef, interactedRef, selectorUrl,
     rows: pageQuery !== null && pageQuery === fetchState.query.trim() ? results : null,
     loadedRows: rawOffsetRef.current, loading: loading || loadingMore,
     panelLoading: loading && results.length === 0, hasMore: hasMore && !error,
-    pageSize: PRODUCT_SELECTOR_PAGE_SIZE, settledFetches: fetchState.settledFetches,
+    pageSize: PRODUCT_SELECTOR_PAGE_SIZE, largePages: false, settledFetches: fetchState.settledFetches,
     locateDone, setLocateDone, fetchPage: walkPage, offsetRef: rawOffsetRef,
     selectedIndex: variant.selectedIndex ?? -1, renderedCount: renderedResults.length, layoutKey: open,
   });
@@ -275,7 +284,7 @@ export default function ProductDrawerShell({
             >
               {/* Search bar */}
               <div className="flex items-center gap-3 px-4 py-3 border-b border-border">
-                <Search
+                <MagnifyingGlassIcon
                   className="h-4 w-4 text-muted-foreground shrink-0"
                   data-testid="Search__pds" />
                 <input
@@ -297,11 +306,11 @@ export default function ProductDrawerShell({
                   // such ancestor override, for every window that mounts this shared drawer.
                   className="flex-1 !bg-transparent text-sm text-foreground placeholder:text-muted-foreground focus:outline-none"
                 />
-                {(loading || loadingMore) && <Loader2
+                {(loading || loadingMore) && <CircleNotchIcon
                   className="h-4 w-4 text-muted-foreground animate-spin shrink-0"
                   data-testid="Loader2__pds" />}
                 <button onClick={onClose} className="h-6 w-6 flex items-center justify-center rounded text-muted-foreground hover:text-foreground shrink-0">
-                  <X className="h-4 w-4" data-testid="X__pds" />
+                  <XIcon className="h-4 w-4" data-testid="X__pds" />
                 </button>
               </div>
 
@@ -309,7 +318,7 @@ export default function ProductDrawerShell({
               {toolbar}
 
               {/* Results */}
-              <div className="flex-1 overflow-y-auto" ref={listRef} onScroll={handleScroll}>
+              <div className={`flex-1 ${locating ? 'overflow-hidden' : 'overflow-y-auto'}`} ref={listRef} onScroll={handleScroll}>
                 {/*
                   Pinned create row. Sits at the TOP of the list rather than in the footer
                   because the footer is gated on `hasResults` — i.e. hidden in exactly the
@@ -328,14 +337,14 @@ export default function ProductDrawerShell({
                     onClick={() => setCreateOpen(true)}
                     className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-primary hover:bg-muted/50 border-b border-border text-left"
                   >
-                    <Plus className="h-4 w-4 shrink-0" data-testid="Plus__pds" />
+                    <PlusIcon className="h-4 w-4 shrink-0" data-testid="Plus__pds" />
                     <span className="truncate">{ui(createTarget.ctaKey)}</span>
                   </button>
                 )}
 
                 {loading && results.length === 0 && (
                   <div className="flex items-center justify-center py-12">
-                    <Loader2
+                    <CircleNotchIcon
                       className="h-6 w-6 text-muted-foreground animate-spin"
                       data-testid="Loader2__pds" />
                   </div>
@@ -352,7 +361,7 @@ export default function ProductDrawerShell({
                     role="alert"
                     className="flex flex-col items-center justify-center gap-3 py-12 px-6 text-center"
                   >
-                    <AlertCircle className="h-6 w-6 text-destructive" data-testid="AlertCircle__pds" />
+                    <WarningCircleIcon className="h-6 w-6 text-destructive" data-testid="AlertCircle__pds" />
                     <p className="text-sm text-foreground">{errorMessage}</p>
                     <button
                       type="button"
@@ -373,7 +382,8 @@ export default function ProductDrawerShell({
                   </div>
                 )}
 
-                {hasResults && body}
+                {locating && !loading && <LocatingNotice data-testid="product-search-locating" />}
+                {hasResults && <div className={locating ? 'invisible' : undefined}>{body}</div>}
 
                 {/* A failed "load more" keeps the rows already shown and offers a retry below them. */}
                 {!loadingMore && error && results.length > 0 && (
@@ -396,7 +406,7 @@ export default function ProductDrawerShell({
 
                 {loadingMore && (
                   <div className="flex items-center justify-center py-3">
-                    <Loader2
+                    <CircleNotchIcon
                       className="h-4 w-4 text-muted-foreground animate-spin"
                       data-testid="Loader2__pds" />
                   </div>

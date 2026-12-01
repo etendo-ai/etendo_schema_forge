@@ -103,10 +103,13 @@ describe('BillingPreferencesForm', () => {
       {
         side: 'customer', terms: 'paymentTerms', method: 'paymentMethod', account: 'account',
         blockKey: 'customerBlocking', blockColumn: 'Customer_Blocking', label: 'customerBlockField',
+        last: 'paymentTerms', count: 4,
       },
       {
         side: 'vendor', terms: 'pOPaymentTerms', method: 'pOPaymentMethod', account: 'pOFinancialAccount',
         blockKey: 'vendorBlocking', blockColumn: 'Vendor_Blocking', label: 'vendorBlockField',
+        // ETP-6428: the vendor tax category sits between payment terms and Bloquear.
+        last: 'taxCategory', count: 5,
       },
     ];
 
@@ -166,11 +169,11 @@ describe('BillingPreferencesForm', () => {
       expect(within(form).getByTestId(`BlockingToggle__7f0756-${side}`)).toBeInTheDocument();
     });
 
-    it.each(SIDES)('$side: payment terms is the last field and Bloquear is passed as `trailing`', ({ terms, label }) => {
+    it.each(SIDES)('$side: $last is the last field and Bloquear is passed as `trailing`', ({ terms, label, last, count }) => {
       renderBoth();
       const props = lastPropsWithField(terms);
-      expect(props.fields.at(-1).key).toBe(terms);
-      expect(props.fields).toHaveLength(4);
+      expect(props.fields.at(-1).key).toBe(last);
+      expect(props.fields).toHaveLength(count);
       expect(props.trailing).toBeTruthy();
       expect(props.trailing.props.label).toBe(label);
     });

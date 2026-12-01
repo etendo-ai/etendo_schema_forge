@@ -4,7 +4,17 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFoo
 import { Checkbox } from '@/components/ui/checkbox';
 import { AmountText } from '@/components/currency-summary';
 import { Skeleton } from '@/components/ui/skeleton';
-import { Search, Inbox, X, Trash2, Copy, Loader2, Pencil, Check, ArrowUpRight } from 'lucide-react';
+import {
+  MagnifyingGlassIcon,
+  TrayIcon,
+  XIcon,
+  TrashIcon,
+  CopyIcon,
+  CircleNotchIcon,
+  PencilSimpleIcon,
+  CheckIcon,
+  ArrowUpRightIcon,
+} from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useLabel, useUI, useLocale, useMenuLabel, useLocaleSwitch } from '@/i18n';
 import { getCatalogOptions } from '@/lib/selectorCatalog.js';
@@ -25,7 +35,7 @@ import { DateField } from '@/components/ui/date-field';
 import { CELL_RENDERERS, renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
 import { gridHeaderProps, gridReorderHandle, gridResizeHandle } from './GridColumnHeaderControls.jsx';
 import { tagColumnsFromAux } from '@/lib/auxReference.js';
-import { resolveFkNavigation } from './fkNavigation.js';
+import { resolveColumnLink, resolveFkNavigation } from './fkNavigation.js';
 import { getEmailFieldError, getPhoneFieldError, getWebsiteFieldError } from './recipientEdits.js';
 import { getContactsTextFieldError, filterContactsInputValue } from './contactsFieldValidation.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
@@ -607,7 +617,9 @@ import RowQuickActions from './RowQuickActions.jsx';
 import { trackSearchResultSelected } from '@/lib/productUsageTelemetry.js';
 import { LOOKUP_DRAWERS } from './lookupDrawers.js';
 import { committedItemFromRow } from './selectorSelection.js';
-import { ROW_LIFT_SHADOW, ROW_LIFT_HOVER_NO_BORDERS, ROW_CHECKED_BG, QUICK_ACTIONS_MIN_BAND_PX } from './rowVisuals.js';
+import {
+  ROW_CHECKED_BG, QUICK_ACTIONS_MIN_BAND_PX, listRowClassName, rowLifts,
+} from './rowVisuals.js';
 
 import { apiFetch } from '@/auth/api.js';
 /**
@@ -881,14 +893,14 @@ function TableSkeleton({ columns }) {
  * filters, where "create a new record" is wrong. `{ title, description?, action?, testId? }`;
  * `action` is any node (typically a "clear filters" button).
  */
-function EmptyState({ hasFilter, totalCount, override }) {
+function EmptyState({ hasFilter, totalCount, override, readOnly = false }) {
   const ui = useUI();
   if (override) {
     return (
       <div
         className="flex flex-col items-center justify-center py-12 text-muted-foreground"
         data-testid={override.testId}>
-        <Inbox className="h-10 w-10 mb-3 opacity-40" data-testid="Inbox__eb5261" />
+        <TrayIcon className="h-10 w-10 mb-3 opacity-40" data-testid="Inbox__eb5261" />
         <p className="text-sm font-medium">{override.title}</p>
         {override.description && <p className="text-xs mt-1">{override.description}</p>}
         {override.action && <div className="mt-4">{override.action}</div>}
@@ -897,7 +909,7 @@ function EmptyState({ hasFilter, totalCount, override }) {
   }
   return (
     <div className="flex flex-col items-center justify-center py-12 text-muted-foreground">
-      <Inbox className="h-10 w-10 mb-3 opacity-40" data-testid="Inbox__eb5261" />
+      <TrayIcon className="h-10 w-10 mb-3 opacity-40" data-testid="Inbox__eb5261" />
       {hasFilter ? (
         <>
           <p className="text-sm font-medium">{ui('noMatchingRecords')}</p>
@@ -906,7 +918,7 @@ function EmptyState({ hasFilter, totalCount, override }) {
       ) : (
         <>
           <p className="text-sm font-medium">{ui('noRecordsYet')}</p>
-          <p className="text-xs mt-1">{ui('createNewRecord')}</p>
+          {!readOnly && <p className="text-xs mt-1">{ui('createNewRecord')}</p>}
         </>
       )}
     </div>
@@ -1777,7 +1789,7 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
       {selectable && (
         <TableCell style={{ width: CHECKBOX_COLUMN_WIDTH }} className="px-1" data-testid="TableCell__eb5261">
           <div className="flex items-center justify-center h-7">
-            {isSaving && <Loader2
+            {isSaving && <CircleNotchIcon
               className="h-4 w-4 animate-spin text-muted-foreground"
               aria-label={ui('savingLineTooltip')}
               data-testid="Loader2__eb5261" />}
@@ -1949,7 +1961,7 @@ function LookupField({ value, committedValue = null, committedItem = null, field
         }}
         className={`w-full h-8 text-sm rounded-md border bg-card px-2 text-left flex items-center gap-2 focus:ring-2 focus:outline-none transition-colors${isInvalid ? ' border-destructive focus:ring-destructive' : ' border-input hover:border-primary/50 focus:ring-primary'}`}
       >
-        <Search
+        <MagnifyingGlassIcon
           className="h-3.5 w-3.5 text-muted-foreground shrink-0"
           data-testid="Search__eb5261" />
         {value ? (
@@ -1997,7 +2009,7 @@ function LookupButton({ selectorUrl, selectorContext, token, onSelect, title }) 
         className="h-8 w-8 flex items-center justify-center rounded border border-input hover:bg-muted/50 text-muted-foreground hover:text-foreground transition-colors shrink-0"
         title={title || ''}
       >
-        <Search className="h-3.5 w-3.5" data-testid="Search__eb5261" />
+        <MagnifyingGlassIcon className="h-3.5 w-3.5" data-testid="Search__eb5261" />
       </button>
       {/* committed-selection-ok: an add-a-row button, it holds no value to reopen on. */}
       <DefaultDrawer
@@ -2120,27 +2132,10 @@ function isQuickActionsEnabled(rowQuickActions) {
 }
 
 // ETP-5600 — the shared row visuals (Shadows/lg, the checked colour, the lifted row's
-// hover border reset) live in rowVisuals.js, shared with InlineLinesPanel's line rows.
-// The two below are DataTable-only.
+// hover borders) and the row hover logic itself (`listRowClassName`, ETP-6209) live in
+// rowVisuals.js, shared with InlineLinesPanel's line rows and the portal's document table.
+// The selection colour below is DataTable-only.
 const ROW_ACTIVE_BG = 'bg-primary/10 hover:bg-primary/10 [--row-hover-bg:color-mix(in_srgb,hsl(var(--primary))_10%,hsl(var(--card)))]';
-// The composited `bg-muted/50` tint, for a row that tints on hover: a clickable row under
-// `rowHoverStyle="tint"`, or any non-clickable row (TableRow's own base `hover:bg-muted/50`).
-const ROW_TINT_HOVER_BG = '[--row-hover-bg:color-mix(in_srgb,hsl(var(--muted))_50%,hsl(var(--card)))]';
-
-/** `'tint'` is the only opt-out; `'elevated'` (pre-ETP-5600 name) and anything else lift. */
-function isLiftHover(rowHoverStyle) {
-  return rowHoverStyle !== 'tint';
-}
-
-/**
- * Whether a row raises on hover. Under `lift` only a clickable row does; `lift-always`
- * (ETP-5526) lifts every row, for a grid whose rows have no click target of their own but
- * expose hover actions (the attachments table), so it still reads like every other list.
- */
-function rowLifts(rowHoverStyle, clickable) {
-  if (rowHoverStyle === 'lift-always') return true;
-  return Boolean(clickable) && isLiftHover(rowHoverStyle);
-}
 
 function rowSelectionClass({ isChecked, selectedRowBg, selectedId, row, isSelectedLine }) {
   // Inline-lines focus keeps its own look: a muted fill plus the focus ring.
@@ -2151,14 +2146,15 @@ function rowSelectionClass({ isChecked, selectedRowBg, selectedId, row, isSelect
 }
 
 /**
- * `rowHoverStyle` picks how a clickable row reacts to hover:
+ * `rowHoverStyle` picks how a clickable row reacts to hover (`listRowClassName` in
+ * rowVisuals.js holds the classes):
  *   - `lift` (default, ETP-5600 — Figma "Fila"): transparent at rest; on hover an
  *     opaque white background plus Shadows/lg, raised with `z-10` so the shadow falls
  *     over the row below. Instant — no colour transition (a fading background made the
- *     chips inside the row flash). Figma's hover row has NO borders: the hovered row's
- *     own `border-b` and the previous row's `border-b` (its top line) turn transparent
- *     while hovered (ROW_LIFT_HOVER_NO_BORDERS); resting rows keep their separators.
- *     `elevated` is the former name of this style and stays an alias.
+ *     chips inside the row flash). The hovered row's own `border-b` turns transparent;
+ *     the line above it (the previous row's `border-b`) stays, so it keeps one grey top
+ *     line (ROW_LIFT_HOVER_BORDERS, restored by ETP-6209); resting rows keep their
+ *     separators. `elevated` is the former name of this style and stays an alias.
  *   - `tint`: the pre-ETP-5600 translucent `bg-muted/50` wash, kept as an explicit
  *     opt-out for a grid where a raised white row would read wrong.
  *   - `lift-always` (ETP-5526): the `lift` look on EVERY row, clickable or not — for a
@@ -2172,29 +2168,13 @@ function getRowClassName({
   onRowClick, onNavigate, isChecked, selectedRowBg, selectedId, row, isSelectedLine,
   rowHoverStyle = 'lift',
 }) {
-  const clickable = onRowClick || onNavigate;
-  // Only a clickable row lifts (non-clickable rows render as before ETP-5600), unless
-  // the caller opted into `lift-always`.
-  const liftRow = rowLifts(rowHoverStyle, clickable);
   const selectionClass = rowSelectionClass({ isChecked, selectedRowBg, selectedId, row, isSelectedLine });
-  let hoverClass = '';
-  if (liftRow && !isSelectedLine) {
-    hoverClass = [
-      'hover:z-10', ROW_LIFT_SHADOW, ROW_LIFT_HOVER_NO_BORDERS,
-      selectionClass ? '' : 'hover:bg-card [--row-hover-bg:hsl(var(--card))]',
-    ].filter(Boolean).join(' ');
-  } else if (!isSelectedLine && !selectionClass) {
-    // A non-clickable row still tints through TableRow's base `hover:bg-muted/50`, so it
-    // only needs the matching `--row-hover-bg` for the quick-actions fade to end on it.
-    hoverClass = clickable ? `hover:bg-muted/50 ${ROW_TINT_HOVER_BG}` : ROW_TINT_HOVER_BG;
-  }
-  return [
-    'h-12 group/row',
-    liftRow ? 'relative transition-none' : 'transition-colors',
-    clickable ? 'cursor-pointer' : 'cursor-default',
+  return `h-12 ${listRowClassName({
+    clickable: Boolean(onRowClick || onNavigate),
+    hoverStyle: rowHoverStyle,
     selectionClass,
-    hoverClass,
-  ].filter(Boolean).join(' ');
+    selectedLine: Boolean(isSelectedLine),
+  })}`;
 }
 
 // Sums the pixel widths reserved in the fixed-layout <colgroup> for the
@@ -2798,6 +2778,7 @@ function TableDataRow({
   onCloneRow,
   quickActionsEnabled,
   rowQuickActions,
+  rowWritesOff = false,
   entity,
   apiBaseUrl,
   token,
@@ -2806,6 +2787,7 @@ function TableDataRow({
 }) {
   const isSelectedLine = selectedRowId != null && row.id === selectedRowId;
   const rowDisabled = isRowSelectable && !isRowSelectable(row);
+  // Read-only: the hover pencil is a write affordance; row click still opens the record to view.
 
   return (
     <TableRow
@@ -2879,9 +2861,9 @@ function TableDataRow({
                 className="h-8 w-8 flex items-center justify-center rounded-full text-[var(--status-success-fg)] hover:bg-[var(--status-success-bg)] transition-all"
                 aria-label={ui('save')}
               >
-                <Check className="h-5 w-5" aria-hidden="true" data-testid="Check__eb5261" />
+                <CheckIcon className="h-5 w-5" aria-hidden="true" data-testid="Check__eb5261" />
               </button>
-            ) : (
+            ) : !rowWritesOff && (
               <button
                 type="button"
                 onClick={(e) => {
@@ -2892,7 +2874,7 @@ function TableDataRow({
                 className="opacity-0 group-hover/row:opacity-100 focus-visible:opacity-100 h-8 w-8 flex items-center justify-center rounded-full text-[hsl(var(--text-disabled))] hover:bg-[hsl(var(--muted))] transition-all"
                 aria-label={ui('edit')}
               >
-                <Pencil className="h-5 w-5" aria-hidden="true" data-testid="Pencil__eb5261" />
+                <PencilSimpleIcon className="h-5 w-5" aria-hidden="true" data-testid="Pencil__eb5261" />
               </button>
             )}
           </TableCell>
@@ -2908,7 +2890,7 @@ function TableDataRow({
                   className="h-8 w-8 flex items-center justify-center rounded-full text-[hsl(var(--text-disabled))] hover:bg-[hsl(var(--muted))] transition-all"
                   aria-label={ui('cancel')}
                 >
-                  <X className="h-5 w-5" aria-hidden="true" data-testid="X__eb5261" />
+                  <XIcon className="h-5 w-5" aria-hidden="true" data-testid="X__eb5261" />
                 </button>
               ) : (
                 <button
@@ -2923,11 +2905,11 @@ function TableDataRow({
                   data-testid={`row-delete-${row.id}`}
                 >
                   {deletingRows[row.id]
-                    ? <Loader2
+                    ? <CircleNotchIcon
                     className="h-5 w-5 animate-spin"
                     aria-hidden="true"
                     data-testid="Loader2__eb5261" />
-                    : <Trash2 className="h-5 w-5" aria-hidden="true" data-testid="Trash2__eb5261" />}
+                    : <TrashIcon className="h-5 w-5" aria-hidden="true" data-testid="Trash2__eb5261" />}
                 </button>
               )}
             </TableCell>
@@ -2951,10 +2933,10 @@ function TableDataRow({
                 aria-label={ui('deleteRowTooltip')}
                 data-testid={`row-delete-${row.id}`}
               >
-                {deletingRows[row.id] ? <Loader2
+                {deletingRows[row.id] ? <CircleNotchIcon
                   className="h-3.5 w-3.5 animate-spin"
                   aria-hidden="true"
-                  data-testid="Loader2__eb5261" /> : <Trash2 className="h-3.5 w-3.5" aria-hidden="true" data-testid="Trash2__eb5261" />}
+                  data-testid="Loader2__eb5261" /> : <TrashIcon className="h-3.5 w-3.5" aria-hidden="true" data-testid="Trash2__eb5261" />}
               </button>
             </TableCell>
           )}
@@ -2976,7 +2958,7 @@ function TableDataRow({
                   style={{ width: 26, height: 26 }}
                   aria-label={ui('cloneOrderBtn')}
                 >
-                  <Copy className="h-3.5 w-3.5" aria-hidden="true" data-testid="Copy__eb5261" />
+                  <CopyIcon className="h-3.5 w-3.5" aria-hidden="true" data-testid="Copy__eb5261" />
                 </button>
                 <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-1.5 px-2 py-1 text-xs font-medium text-primary-foreground bg-foreground rounded whitespace-nowrap opacity-0 group-hover/clonebtn:opacity-100 pointer-events-none transition-opacity z-10">
                   {ui('cloneOrderBtn')}
@@ -3042,6 +3024,7 @@ function renderTableRows({
   emptyState,
   ...rowProps
 }) {
+  const { rowWritesOff } = rowProps;
   if (hideDataRows) return null;
   if (filteredData.length === 0 && !addRow?.active) {
     return (
@@ -3051,6 +3034,7 @@ function renderTableRows({
             hasFilter={hasActiveFilter}
             totalCount={data.length}
             override={emptyState}
+            readOnly={rowWritesOff}
             data-testid="EmptyState__eb5261" />
         </TableCell>
       </TableRow>
@@ -3105,6 +3089,16 @@ function renderFooterCell({ col, totals, serverTotals, filteredData, sessionCurr
  * there is nothing to total or the caller opted out via `showFooterTotals`.
  * Extracted so its column-mapping branches don't nest inside DataTable.
  */
+// Row write handlers are dropped when the window or its quick actions are read-only (ETP-5830).
+function gateRowWriteHandlers(rowQuickActions, windowReadOnly, onDeleteRowProp, onEditRowProp) {
+  const rowWritesOff = !!(rowQuickActions?.readOnly || windowReadOnly);
+  return {
+    rowWritesOff,
+    onDeleteRow: rowWritesOff ? null : onDeleteRowProp,
+    onEditRow: rowWritesOff ? null : onEditRowProp,
+  };
+}
+
 function renderFooterRow({
   totals, showFooterTotals, selectable, visibleColumns, filteredData,
   hoverRowActions, onDeleteRow, legacyDeleteEnabled, onCloneRow, quickActionsEnabled,
@@ -3211,7 +3205,7 @@ export function DataTable({
   selectorContext,
   onDataMutated,
   labelOverrides,
-  onDeleteRow,
+  onDeleteRow: onDeleteRowProp,
   onCloneRow,
   /**
    * Row Quick Actions overlay (ETP-3914 slice 2).
@@ -3251,7 +3245,7 @@ export function DataTable({
   hiddenColumns = [],
   linesLayout,
   hoverRowActions = false,
-  onEditRow = null,
+  onEditRow: onEditRowProp = null,
   editingRowId = null,
   onSaveRow = null,
   onCancelEdit = null,
@@ -3269,7 +3263,13 @@ export function DataTable({
   // ETP-5757 — list GET envelope siblings (`meta.listTotals`); see serverTotals below.
   meta,
   gridView = null,
+  windowReadOnly = false,
 }) {
+  // A read-only window drops the row write handlers once, at the entry: every branch below
+  // (legacy trash column, hover actions, row pencil) reads these names.
+  const { rowWritesOff, onDeleteRow, onEditRow } = gateRowWriteHandlers(
+    rowQuickActions, windowReadOnly, onDeleteRowProp, onEditRowProp,
+  );
   const t = useLabel(labelOverrides);
   const tMenu = useMenuLabel();
   const ui = useUI();
@@ -3506,7 +3506,9 @@ export function DataTable({
     // column works whatever cell type it resolves to. Fails closed: no registry entry, no
     // resolvable id, or no `navigate` prop (DataTable is deliberately Router-agnostic) all
     // fall through to the renderer's own output, untouched.
-    const navigateTo = navigate ? resolveFkNavigation(col.column, row) : null;
+    // ETP-6148 — a column's own declarative `link` (decisions.json) wins over the shared
+    // AD-column registry; both fail closed.
+    const navigateTo = navigate ? (resolveColumnLink(col.link, row) ?? resolveFkNavigation(col.column, row)) : null;
     const rendered = renderer({
       row,
       col,
@@ -3536,7 +3538,7 @@ export function DataTable({
         className="inline-flex items-center gap-1 text-left underline decoration-[hsl(var(--border-control))] underline-offset-4 hover:decoration-[hsl(var(--foreground))]"
         data-testid={`fk-link-${col.key}`}>
         {rendered}
-        <ArrowUpRight className="h-3 w-3 shrink-0" data-testid="ArrowUpRight__eb5261" />
+        <ArrowUpRightIcon className="h-3 w-3 shrink-0" data-testid="ArrowUpRight__eb5261" />
       </button>
     );
   };
@@ -3807,7 +3809,7 @@ export function DataTable({
               rowHoverStyle,
               editingRowId, handleRowActivation, hoverRowActions, onSaveRow, onCancelEdit,
               onEditRow, onDeleteRow, deletingRows, setDeletingRows, ui, legacyDeleteEnabled,
-              onCloneRow, quickActionsEnabled, rowQuickActions, entity, apiBaseUrl, token,
+              onCloneRow, quickActionsEnabled, rowQuickActions, rowWritesOff, entity, apiBaseUrl, token,
               hasDimensionsPanel, quickActionsColWidthPx,
             })}
             {addRow?.active && (

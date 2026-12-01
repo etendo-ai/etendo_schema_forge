@@ -1,5 +1,11 @@
 import { useState, useRef, useMemo } from 'react';
-import { Save, RefreshCw, PlusCircle, MoreVertical, AlertTriangle } from 'lucide-react';
+import {
+  FloppyDiskIcon,
+  ArrowsClockwiseIcon,
+  PlusIcon,
+  DotsThreeVerticalIcon,
+  WarningIcon,
+} from '@phosphor-icons/react';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -38,8 +44,6 @@ import { buildSystems, buildTerritories } from './fiscalCatalog.js';
 // Profiles that represent a real, active fiscal config (i.e. "Change SIF" applies).
 const CONFIGURED_PROFILES = ['sii', 'sii-navarra', 'sii+tbai', 'tbai', 'verifactu'];
 
-const PROFILE_LABEL = { sii: 'SII', 'sii-navarra': 'SII', 'sii+tbai': 'SII + TBAI', tbai: 'TBAI', verifactu: 'VERI*FACTU' };
-
 // Label and class for the save button, reflecting the current save state.
 function resolveSaveLabel(ui, saving, savedOk) {
   if (saving) return ui('fiscal.saving');
@@ -55,10 +59,6 @@ function resolveEffectiveProfile(mockOverride, profile) {
   return mockOverride
     ? detectProfile(mockOverride.sii, mockOverride.tbai, mockOverride.verifactu)
     : profile;
-}
-
-function resolvePageTitle(ui, profileLabel) {
-  return profileLabel ? `${ui('fiscal.title')} ${profileLabel}` : ui('fiscal.title');
 }
 
 /**
@@ -185,9 +185,10 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
   // effectiveProfile is still used for canAddComplementary, canChangeSif, handleSave logic.
   const renderProfile = resolveRenderProfile(addingComplementary, effectiveProfile);
 
-  const profileLabel = PROFILE_LABEL[effectiveProfile];
-  const pageTitle = resolvePageTitle(ui, profileLabel);
-  useSetPageMeta({ title: pageTitle, breadcrumb: `${ui('settings')} / ${ui('fiscal.monitor.nav')} / ${pageTitle}` });
+  // ETP-6380 — the title is the plain window name, as in the menu; the active system is shown in
+  // the page body (status panel, tabs), never in the title or the breadcrumb.
+  const pageTitle = ui('fiscal.title');
+  useSetPageMeta({ title: pageTitle, breadcrumb: `${ui('taxes')} / ${pageTitle}` });
   const [effectiveSii, effectiveTbai, effectiveVerifactu] = mockOverride
     ? [mockOverride.sii, mockOverride.tbai, mockOverride.verifactu]
     : [siiRecord, tbaiRecord, verifactuRecord];
@@ -389,7 +390,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
                   aria-label={ui('fiscal.actions.menu')}
                   data-testid="FiscalConfigPage__actionsMenu"
                   className="flex h-7 w-7 items-center justify-center rounded-md text-topbar-icon hover:bg-muted hover:text-foreground transition-colors disabled:opacity-50 disabled:pointer-events-none">
-                  <MoreVertical className="h-4 w-4" data-testid="MoreVertical__310303" />
+                  <DotsThreeVerticalIcon className="h-4 w-4" data-testid="MoreVertical__310303" />
                 </button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end" className="w-52" data-testid="DropdownMenuContent__310303">
@@ -398,7 +399,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
                     disabled={creatingComplementary}
                     onSelect={handleAddComplementary}
                     data-testid="FiscalConfigPage__addComplementary">
-                    <PlusCircle
+                    <PlusIcon
                       className="h-4 w-4 mr-2 text-muted-foreground"
                       data-testid="PlusCircle__310303" />
                     {creatingComplementary
@@ -410,7 +411,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
                   <DropdownMenuItem
                     onSelect={() => setChangeSifOpen(true)}
                     data-testid="FiscalConfigPage__changeSif">
-                    <RefreshCw
+                    <ArrowsClockwiseIcon
                       className="h-4 w-4 mr-2 text-muted-foreground"
                       data-testid="RefreshCw__310303" />
                     {ui('fiscal.changeSif.action')}
@@ -425,7 +426,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
             data-dirty={String(isDirty)}
             className={resolveSaveClass(savedOk)}
             data-testid="Button__310303">
-            <Save size={14} className="mr-1.5" data-testid="Save__310303" />
+            <FloppyDiskIcon size={14} className="mr-1.5" data-testid="Save__310303" />
             {saveLabel}
           </Button>
         </div>
@@ -465,7 +466,7 @@ function FiscalConfigPageContent({ token, apiBaseUrl }) {
           <div className="px-6 pt-4">
             <InfoBanner
               tone="warning"
-              icon={AlertTriangle}
+              icon={WarningIcon}
               data-testid="FiscalConfigPage__testModeBanner">
               {ui('fiscal.testModeLock.warning')}
             </InfoBanner>

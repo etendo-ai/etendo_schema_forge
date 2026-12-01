@@ -22,8 +22,6 @@ vi.mock('../chatSounds.js', () => ({
 }));
 
 const caps = { value: {} };
-const agentChat = { value: true };
-vi.mock('@/lib/flags', () => ({ useFeatureFlag: () => agentChat.value, WEBMCP_AGENT_CHAT: 'webmcp-agent-chat' }));
 vi.mock('@/hooks/useCapabilitiesSafe.js', () => ({ useCapabilitiesSafe: () => caps.value }));
 
 import { SupportChatProvider, useSupportChat } from '../SupportChatContext.jsx';
@@ -1010,7 +1008,7 @@ describe('SupportChatContext', () => {
 
   describe('app context for support (Epic ETP-3504, behind unified-support-copilot)', () => {
     const WRAPPED = Symbol.for('etendo.supportFetchCapture');
-    afterEach(() => { caps.value = {}; agentChat.value = true; __resetSupportContext(); });
+    afterEach(() => { caps.value = {}; __resetSupportContext(); });
 
     async function sentBody() {
       recordSupportFailedCall({ method: 'POST', path: '/sws/neo/x', status: 500, message: 'boom' });
@@ -1024,14 +1022,6 @@ describe('SupportChatContext', () => {
     }
 
     it('flag off: no capture and no context, exactly as before', async () => {
-      const { body, wrapped } = await sentBody();
-      expect(body.context).toBeUndefined();
-      expect(wrapped).toBe(false);
-    });
-
-    it('capability on but agent chat off: the old widget captures nothing (same gate as the Copilot)', async () => {
-      caps.value = { unifiedSupportCopilot: true };
-      agentChat.value = false;
       const { body, wrapped } = await sentBody();
       expect(body.context).toBeUndefined();
       expect(wrapped).toBe(false);

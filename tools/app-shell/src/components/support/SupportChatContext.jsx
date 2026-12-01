@@ -8,7 +8,6 @@ import { playReceiveSound } from './chatSounds.js';
 import { useCurrentWindowContext } from '@/components/CurrentWindowContext';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { isUnifiedSupportEnabled } from '@/lib/capabilityVisibility.js';
-import { useFeatureFlag, WEBMCP_AGENT_CHAT } from '@/lib/flags';
 import {
   buildSupportContext, installSupportActionCapture, installSupportFetchCapture,
 } from '@/lib/supportContext.js';
@@ -242,7 +241,7 @@ export function SupportChatProvider({ children }) {
   currentWindowRef.current = currentWindow;
   // Epic ETP-3504: all of it only with the backend flag `unified-support-copilot` (served as a
   // capability). Off: no capture, no X-Request-Id header and no context, exactly as before.
-  const appContextEnabled = isUnifiedSupportEnabled(useCapabilitiesSafe(), useFeatureFlag(WEBMCP_AGENT_CHAT));
+  const appContextEnabled = isUnifiedSupportEnabled(useCapabilitiesSafe());
   const appContextEnabledRef = React.useRef(appContextEnabled);
   appContextEnabledRef.current = appContextEnabled;
   React.useEffect(() => (appContextEnabled ? installSupportActionCapture() : undefined), [appContextEnabled]);

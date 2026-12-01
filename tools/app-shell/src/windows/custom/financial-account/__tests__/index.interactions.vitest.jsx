@@ -15,7 +15,7 @@
  * Every child is stubbed (each has its own suite) so the assertions are about the
  * callbacks crossing the boundary, not about any child's internals.
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { forwardRef, useImperativeHandle } from 'react';
 
 let currentSearchParams = new URLSearchParams();
@@ -30,6 +30,24 @@ vi.mock('react-router-dom', () => ({
 // The key itself.
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
+  // SyncStatusInline's last-sync label (rendered from the page-meta title extra) reads the locale.
+  useLocaleSwitch: () => ({ locale: 'es_ES' }),
+}));
+
+// ETP-6154 — the bank-sync network edge. Left at "nothing running", it is never even reached
+// unless a test makes the account bank-connected (only those are tracked).
+const syncStatusMock = vi.fn();
+vi.mock('@/hooks/useBankConnectionActions.js', () => ({
+  useBankConnectionActions: () => ({ sync: vi.fn(), syncStatus: syncStatusMock }),
+}));
+
+// The account-list cache, so the "and the list" half of reloadAccountAndList is observable.
+// Stable object across renders — the hook memoizes on `cache`.
+const invalidateCacheMock = vi.fn();
+const dataCacheValue = { cache: { invalidate: (...a) => invalidateCacheMock(...a) } };
+vi.mock('@etendo-ai/app-shell-core/data', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useOptionalDataCache: () => dataCacheValue,
 }));
 
 let currentWindowAccessTier = 'full';
@@ -57,9 +75,11 @@ vi.mock('@/hooks/useReconciliationList', () => ({
 // `type` is undefined (a bank account) unless a test sets it — ETP-5457 flips it to CASH to mount
 // the cash-close branch of the reconciliation tab.
 let currentAccountType;
+// ETP-6154 — extra account fields (bankConnected) a test can set.
+let currentAccountExtra = {};
 vi.mock('@/hooks/useFinancialAccount', () => ({
   useFinancialAccount: () => ({
-    account: { id: 'acc-1', name: 'BBVA', pendingCount: 2, type: currentAccountType },
+    account: { id: 'acc-1', name: 'BBVA', pendingCount: 2, type: currentAccountType, ...currentAccountExtra },
     loading: false,
     error: null,
     reload: reloadAccountMock,
@@ -155,6 +175,8 @@ vi.mock('../ReconciliationTab.jsx', () => ({
       <button type="button" data-testid="stub-reconcile-success" onClick={onReconcileSuccess} />
       <button type="button" data-testid="stub-panel-dismiss" onClick={() => bounceReview?.onDismiss('bp-review')} />
       <button type="button" data-testid="stub-panel-focus-consumed" onClick={() => bounceReview?.onFocusConsumed()} />
+      {/* ETP-6359 — the panel picks another outflow for the bp-review rejection (B2). */}
+      <button type="button" data-testid="stub-panel-pick" onClick={() => bounceReview?.onPick?.('B2', { id: 'O-PICK' })} />
     </div>
   ),
 }));
@@ -217,8 +239,8 @@ vi.mock('../BankConnectionFlowUI.jsx', () => ({
 // (`onReviewPair`) are surfaced the same way; `onReviewPair` and the toggle act on the `bp-review` pair.
 vi.mock('@/components/contract-ui/AutoMatchSuggestionModal', () => ({
   AutoMatchSuggestionModal: ({
-    open, onClose, onSuccess, groups, selection, dismissedPairKeys, onReviewPair, sentToPanelKeys,
-    autoOpened,
+    open, onClose, onSuccess, onChanged, groups, selection, dismissedPairKeys, onReviewPair,
+    sentToPanelKeys, autoOpened,
   }) => {
     const reviewPair = (groups ?? []).find((g) => g.groupKey === 'bp-review');
     return (
@@ -228,9 +250,12 @@ vi.mock('@/components/contract-ui/AutoMatchSuggestionModal', () => ({
         data-checked={(groups ?? []).filter((g) => selection?.isChecked(g)).map((g) => g.groupKey).join(',')}
         data-dismissed={[...(dismissedPairKeys ?? [])].join(',')}
         data-sent-to-panel={[...(sentToPanelKeys ?? [])].join(',')}
-        data-auto-opened={String(autoOpened)}>
+        data-auto-opened={String(autoOpened)}
+        data-review-outflow={reviewPair ? `${selection?.pairOutflow?.(reviewPair)?.line?.id ?? ''}:${selection?.pairOutflow?.(reviewPair)?.source ?? ''}` : ''}>
         <button type="button" data-testid="stub-automatch-close" onClick={onClose} />
         <button type="button" data-testid="stub-automatch-success" onClick={onSuccess} />
+        <button type="button" data-testid="stub-automatch-changed" onClick={onChanged} />
+        <button type="button" data-testid="stub-automatch-changed-reload" onClick={() => onChanged?.({ reloadSuggestions: true })} />
         <button type="button" data-testid="stub-automatch-review" onClick={() => onReviewPair?.(reviewPair)} />
         <button type="button" data-testid="stub-automatch-toggle-review" onClick={() => selection?.toggle(reviewPair)} />
       </div>
@@ -239,6 +264,8 @@ vi.mock('@/components/contract-ui/AutoMatchSuggestionModal', () => ({
 }));
 
 import { FinancialAccountDetail } from '../index.jsx';
+import { BankSyncProvider, BANK_SYNC_POLL_INTERVAL_MS } from '../BankSyncContext.jsx';
+import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { ACCOUNT_TYPE } from '@/components/financial-accounts/tokens';
 
 const WINDOW_ID = '94EAA455D2644E04AB25D93BE5157B6D';
@@ -247,6 +274,10 @@ beforeEach(() => {
   currentSearchParams = new URLSearchParams();
   currentWindowAccessTier = 'full';
   currentAccountType = undefined;
+  currentAccountExtra = {};
+  syncStatusMock.mockReset();
+  syncStatusMock.mockResolvedValue({});
+  invalidateCacheMock.mockClear();
   currentMovements = [{ id: 'm1' }];
   mockMovementsApi = { filtered: [{ id: 'm1' }] };
   mockStatementsApi = { selected: [], filtered: [] };
@@ -522,6 +553,45 @@ describe('FinancialAccountDetail — automatch modal', () => {
     expect(screen.getByTestId('tab-reconciliation')).not.toBe(before);
   });
 
+  // ETP-6359 — "Excluir de la conciliación" is immediate: the modal stays open and keeps its own
+  // checks, so the host refreshes what the exclusion changed but must NOT reload the suggestions.
+  it('reloads the account, the list and the movements after an Excluir, but NOT the cached automatch', () => {
+    render(<FinancialAccountDetail recordId="acc-1" />);
+    reloadAccountMock.mockClear();
+    reloadMovementsMock.mockClear();
+    reloadAutoMatchMock.mockClear();
+
+    fireEvent.click(screen.getByTestId('stub-automatch-changed'));
+
+    expect(reloadAccountMock).toHaveBeenCalled();
+    expect(reloadMovementsMock).toHaveBeenCalled();
+    expect(reloadAutoMatchMock).not.toHaveBeenCalled();
+  });
+
+  // ETP-6359 — a 409 LINE_NOT_PENDING means the suggestions are stale: the modal asks for a reload.
+  it('reloads the automatch too when the Excluir asks for it (reloadSuggestions)', () => {
+    render(<FinancialAccountDetail recordId="acc-1" />);
+    reloadAccountMock.mockClear();
+    reloadMovementsMock.mockClear();
+    reloadAutoMatchMock.mockClear();
+
+    fireEvent.click(screen.getByTestId('stub-automatch-changed-reload'));
+
+    expect(reloadAutoMatchMock).toHaveBeenCalledTimes(1);
+    expect(reloadAccountMock).toHaveBeenCalled();
+    expect(reloadMovementsMock).toHaveBeenCalled();
+  });
+
+  it('remounts the reconciliation panel after an Excluir so it shows the pairs as discarded', () => {
+    render(<FinancialAccountDetail recordId="acc-1" />);
+    fireEvent.click(screen.getByTestId('detail-tab-reconciliation'));
+    const before = screen.getByTestId('tab-reconciliation');
+
+    fireEvent.click(screen.getByTestId('stub-automatch-changed'));
+
+    expect(screen.getByTestId('tab-reconciliation')).not.toBe(before);
+  });
+
   it('reloads all three data sources after a manual reconcile', () => {
     render(<FinancialAccountDetail recordId="acc-1" />);
     fireEvent.click(screen.getByTestId('detail-tab-reconciliation'));
@@ -706,6 +776,54 @@ describe('FinancialAccountDetail — bounce-pair review (Revisar en el panel)', 
     return utils;
   }
 
+  // The modal also opens by itself when the run found ONLY possible rejections (no transaction
+  // group): one non-dismissed pair is enough (ETP-6359).
+  const landWith = (groups, beforeLanding) => {
+    const utils = render(<FinancialAccountDetail recordId="acc-1" />);
+    currentAutoMatchLoading = true;
+    fireEvent.click(screen.getByTestId('detail-tab-reconciliation'));
+    beforeLanding?.();
+    currentAutoMatchGroups = groups;
+    currentAutoMatchLoading = false;
+    utils.rerender(<FinancialAccountDetail recordId="acc-1" />);
+    return utils;
+  };
+
+  it('auto-opens with only bounce pairs (no transaction group), as an automatic opening', () => {
+    landWith([HIGH, REVIEW]);
+    expect(modal()).toHaveAttribute('data-open', 'true');
+    expect(modal()).toHaveAttribute('data-auto-opened', 'true');
+  });
+
+  it('does not auto-open with zero groups and zero pairs', () => {
+    landWith([]);
+    expect(modal()).toHaveAttribute('data-open', 'false');
+  });
+
+  // ETP-6359 — the outflow picked in the panel is the one the modal row of that rejection shows
+  // (and a tick excludes), sourced "user".
+  it('an outflow picked in the panel reaches the modal row of that rejection, sourced "user"', () => {
+    renderWithPairs();
+    expect(modal()).toHaveAttribute('data-review-outflow', 'O2:');
+    fireEvent.click(screen.getByTestId('stub-automatch-close'));
+    fireEvent.click(screen.getByTestId('stub-panel-pick'));
+    expect(modal()).toHaveAttribute('data-review-outflow', 'O-PICK:user');
+  });
+
+  it('does not auto-open when every pair was dismissed in the panel', () => {
+    landWith([REVIEW], () => fireEvent.click(screen.getByTestId('stub-panel-dismiss')));
+    expect(modal()).toHaveAttribute('data-open', 'false');
+  });
+
+  it('auto-opens once: after the user closes it, a reload of the pairs does not pop it again', () => {
+    const { rerender } = landWith([HIGH]);
+    expect(modal()).toHaveAttribute('data-open', 'true');
+    fireEvent.click(screen.getByTestId('stub-automatch-close'));
+    currentAutoMatchGroups = [HIGH, REVIEW];
+    rerender(<FinancialAccountDetail recordId="acc-1" />);
+    expect(modal()).toHaveAttribute('data-open', 'false');
+  });
+
   it('starts with the default checks', () => {
     renderWithPairs();
     expect(modal()).toHaveAttribute('data-checked', 'tx-1,bp-high');
@@ -851,5 +969,101 @@ describe('FinancialAccountDetail — bounce-pair review (Revisar en el panel)', 
     fireEvent.click(screen.getByTestId('stub-automatch-review'));
     fireEvent.click(screen.getByTestId('stub-panel-focus-consumed'));
     expect(screen.getByTestId('tab-reconciliation')).toHaveAttribute('data-focus-line', '');
+  });
+});
+
+// ETP-6154 — the detail tracks its account in the window's shared bank-sync state, so a sync
+// already running when the page loads shows in the banner above the tabs and, when it ends, the
+// account and the list reload. The header line (page chrome, outside the BankSyncProvider) is
+// handed `syncing={false}` on purpose: it keeps the last-sync age, and the banner is this view's
+// only in-progress signal (product decision).
+describe('FinancialAccountDetail — bank sync already running (ETP-6154)', () => {
+  /** Renders the latest page-meta title extra on its own, as the chrome does: no provider. */
+  function renderHeaderExtra() {
+    const meta = useSetPageMeta.mock.calls.at(-1)[0];
+    return render(meta.titleExtra);
+  }
+
+  function renderDetail() {
+    return render(
+      <BankSyncProvider>
+        <FinancialAccountDetail recordId="acc-1" />
+      </BankSyncProvider>,
+    );
+  }
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('shows the sync banner above the tabs (not a header line) for a bank-connected account whose sync is running', async () => {
+    currentAccountExtra = { bankConnected: true };
+    syncStatusMock.mockResolvedValue({ 'acc-1': { inProgress: true } });
+
+    renderDetail();
+
+    await waitFor(() => expect(syncStatusMock).toHaveBeenCalledWith(['acc-1']));
+    expect(await screen.findByTestId('account-detail-bank-sync-banner')).toBeInTheDocument();
+    expect(useSetPageMeta.mock.calls.at(-1)[0].titleExtra.props.syncing).toBe(false);
+    renderHeaderExtra();
+    expect(screen.queryByTestId('account-sync-in-progress-acc-1')).toBeNull();
+    expect(reloadAccountMock).not.toHaveBeenCalled();
+  });
+
+  it('reloads the account and the list once that sync ends, and the banner goes away', async () => {
+    vi.useFakeTimers();
+    currentAccountExtra = { bankConnected: true, lastSyncDate: new Date(Date.now()).toISOString() };
+    syncStatusMock
+      .mockResolvedValueOnce({ 'acc-1': { inProgress: true } })
+      .mockResolvedValueOnce({ 'acc-1': { inProgress: false, lastSyncDate: new Date(Date.now() + 1000).toISOString() } });
+
+    renderDetail();
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    expect(screen.getByTestId('account-detail-bank-sync-banner')).toBeInTheDocument();
+    invalidateCacheMock.mockClear();
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(BANK_SYNC_POLL_INTERVAL_MS); });
+
+    expect(reloadAccountMock).toHaveBeenCalledTimes(1);
+    expect(invalidateCacheMock).toHaveBeenCalledWith({ entity: 'account' });
+    expect(screen.queryByTestId('account-detail-bank-sync-banner')).toBeNull();
+    // Discovered, not asked for by this tab: no result toast.
+    expect(toastSuccessMock).not.toHaveBeenCalled();
+    expect(toastErrorMock).not.toHaveBeenCalled();
+  });
+
+  it('never tracks an account that is not bank-connected', async () => {
+    vi.useFakeTimers();
+    currentAccountExtra = { bankConnected: false };
+    syncStatusMock.mockResolvedValue({ 'acc-1': { inProgress: true } });
+
+    renderDetail();
+    await act(async () => { await vi.advanceTimersByTimeAsync(BANK_SYNC_POLL_INTERVAL_MS * 3); });
+
+    expect(syncStatusMock).not.toHaveBeenCalled();
+    expect(screen.queryByTestId('account-detail-bank-sync-banner')).toBeNull();
+    expect(reloadAccountMock).not.toHaveBeenCalled();
+  });
+
+  it('shows no sync banner and reloads nothing when the connected account is idle', async () => {
+    currentAccountExtra = { bankConnected: true };
+    syncStatusMock.mockResolvedValue({ 'acc-1': { inProgress: false } });
+
+    renderDetail();
+    await waitFor(() => expect(syncStatusMock).toHaveBeenCalledTimes(1));
+
+    expect(screen.queryByTestId('account-detail-bank-sync-banner')).toBeNull();
+    expect(reloadAccountMock).not.toHaveBeenCalled();
+  });
+});
+
+// Cuentas lives under Tesorería: the detail's breadcrumb starts with the same label as the sidebar
+// group, not Finanzas.
+describe('FinancialAccountDetail — breadcrumb', () => {
+  it('publishes "treasury / financeAccountsPageTitle / <account name>"', () => {
+    render(<FinancialAccountDetail recordId="acc-1" />);
+    const meta = useSetPageMeta.mock.calls.at(-1)[0];
+    expect(meta.title).toBe('BBVA');
+    expect(meta.breadcrumb).toBe('treasury / financeAccountsPageTitle / BBVA');
   });
 });

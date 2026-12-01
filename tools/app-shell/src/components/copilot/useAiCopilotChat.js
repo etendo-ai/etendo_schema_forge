@@ -3,14 +3,17 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { buildWriteHeaders } from '@/auth/api.js';
-import { getStoredLocale, useMenuLabel } from '@/i18n';
+import { getStoredLocale, useMenuLabel, useUI } from '@/i18n';
 import { useCurrentWindowContext } from '@/components/CurrentWindowContext';
 import { buildSupportContext } from '@/lib/supportContext.js';
 import { createAgentConversation, appendAgentMessages, getAgentConversationMessages } from './agentChatApi.js';
-import { conversationTitle, hasPendingTool, toUiMessages, unsavedMessages } from './agentHistory.js';
+import { ATTACHED_NOTE, attachedNote, conversationTitle, hasPendingTool, toUiMessages, unsavedMessages } from './agentHistory.js';
 import { useAgentConversations } from './useAgentConversations.js';
-import { messageFiles, readAttachment, selectAttachable, toFilePart, withoutEarlierFileData } from './chatAttachments.js';
+import { readAttachment, selectAttachable, toFilePart, withoutEarlierFileData } from './chatAttachments.js';
 import { AmbiguousWindowError, UnknownWindowError, assertInternalPath, buildWindowRouteIndex, knownWindowSlugs, normalizeWindowKey } from './windowRoutes.js';
+import { FIELD_TESTID_PREFIX, accessibleElementName, fieldAccessibleName, isOrContainsPassword, isVisibleElement } from './domVisibility.js';
+import { useHighlight } from './highlight/HighlightContext.jsx';
+import { resolveHighlightTarget } from './highlight/highlightTarget.js';
 
 // Re-exported so existing importers of the guard keep their current path.
 export { assertInternalPath } from './windowRoutes.js';
@@ -91,31 +94,71 @@ function createOpencodeSessionId() {
   return `etendo-${Date.now()}-${fallbackSessionSequence}`;
 }
 
-function isVisibleElement(element) {
-  const style = window.getComputedStyle(element);
-  const rect = element.getBoundingClientRect();
-  return style.display !== 'none' && style.visibility !== 'hidden'
-    && rect.width > 0 && rect.height > 0 && !element.closest('[aria-hidden="true"]');
+/**
+ * Every form field carries `data-testid="field-<contract key>"`. Indexing them
+ * alongside the interactive elements is what lets `highlight_element` point at
+ * a READ-ONLY field: those are not focusable, not clickable, and therefore
+ * invisible to DOM_INTERACTIVE_SELECTOR — the model could not name them at all
+ * before.
+ */
+const DOM_FIELD_SELECTOR = `[data-testid^="${FIELD_TESTID_PREFIX}"]`;
+
+function fieldKeyOf(element) {
+  const testId = element.getAttribute?.('data-testid') || '';
+  return testId.startsWith(FIELD_TESTID_PREFIX) ? testId.slice(FIELD_TESTID_PREFIX.length) : undefined;
 }
 
-function accessibleElementName(element) {
-  const label = element.getAttribute('aria-label')
-    || element.getAttribute('placeholder')
-    || element.getAttribute('title');
-  if (label) return label.trim();
-  return (element.innerText || element.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160);
+/**
+ * How many VISIBLE `field-*` anchors carry each fieldKey. A key is only an
+ * address when it names one node: line grids repeat `field-<column>` on every
+ * row, and a header field can share its key with a line column. Resolving such
+ * a key would point at whichever row happens to match first, not the one the
+ * model meant.
+ */
+function countVisibleFieldKeys(fields) {
+  const counts = new Map();
+  for (const element of fields) {
+    if (!isVisibleElement(element)) continue;
+    const fieldKey = fieldKeyOf(element);
+    counts.set(fieldKey, (counts.get(fieldKey) ?? 0) + 1);
+  }
+  return counts;
 }
 
 export function inspectInteractiveDom(root = document, registry = new Map()) {
   registry.clear();
-  const elements = [...root.querySelectorAll(DOM_INTERACTIVE_SELECTOR)]
-    .filter(isVisibleElement)
+  // Interactive elements first so their positional dom-N ids stay stable for
+  // interact_with_page; fields are appended, de-duplicated by node.
+  const seen = new Set();
+  const candidates = [];
+  const interactive = [...root.querySelectorAll(DOM_INTERACTIVE_SELECTOR)];
+  const interactiveSet = new Set(interactive);
+  const fields = [...root.querySelectorAll(DOM_FIELD_SELECTOR)];
+  const fieldKeyCounts = countVisibleFieldKeys(fields);
+  for (const element of [...interactive, ...fields]) {
+    if (seen.has(element) || !isVisibleElement(element)) continue;
+    // Only the field pass is filtered: dropping an interactive element would shift
+    // every later dom-N. Fields that are, or wrap, a password input stay unlisted,
+    // as DOM_INTERACTIVE_SELECTOR already does for password inputs themselves.
+    if (!interactiveSet.has(element) && isOrContainsPassword(element)) continue;
+    seen.add(element);
+    candidates.push(element);
+  }
+  const elements = candidates
     .slice(0, 200)
     .map((element, index) => {
       const elementId = `dom-${index + 1}`;
       registry.set(elementId, element);
+      const fieldKey = fieldKeyOf(element);
+      // A repeated key is withheld (left undefined, so it never reaches the
+      // model) and the model addresses that node by its elementId instead of a
+      // key that would resolve to another row.
+      const uniqueFieldKey = fieldKeyCounts.get(fieldKey) === 1 ? fieldKey : undefined;
       return {
         elementId,
+        // Prefer this over elementId when highlighting: a fieldKey survives a
+        // re-render, a dom-N does not.
+        ...(fieldKey ? { fieldKey: uniqueFieldKey, kind: 'field', label: fieldAccessibleName(element) } : {}),
         tag: element.tagName.toLowerCase(),
         role: element.getAttribute('role') || element.tagName.toLowerCase(),
         name: accessibleElementName(element),
@@ -210,6 +253,41 @@ function traceHistory(stage, payload) {
   console.warn(`[copilot:history] ${stage}`, payload);
 }
 
+const fileNameOf = part => part.filename || '';
+const AGENT_FILE_EXTENSIONS = /\.(csv|tsv|txt|xlsx)$/i;
+const AGENT_FILE_MEDIA_TYPES = new Set([
+  'text/csv', 'text/tab-separated-values', 'text/plain',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  // Browsers (notably on Windows) report these for .csv/.xlsx.
+  'application/csv', 'application/vnd.ms-excel', 'application/octet-stream',
+]);
+// Keeps the base64 body under the BFF's 1 MB request limit.
+export const AGENT_FILE_MAX_BYTES = 512 * 1024;
+// Budget for the WHOLE chat request (history + tool outputs + base64 files), kept below the
+// BFF's 1 MB BFF_MAX_BODY_BYTES with headroom for the tool round-trips of the turn.
+export const AGENT_REQUEST_MAX_CHARS = 900 * 1024;
+
+function readFileAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(file);
+  });
+}
+
+// useChat resends every message on each request: keep each data URL to the one request it
+// belongs to, leaving a short note (also used to show the file name).
+function filePartsToNotes(messages) {
+  return messages.map(message => (
+    message.role === 'user' && (message.parts || []).some(part => part.type === 'file')
+      ? { ...message, parts: message.parts.map(part => (
+        part.type === 'file' ? { type: 'text', text: attachedNote(fileNameOf(part)) } : part
+      )) }
+      : message
+  ));
+}
+
 function messageText(message) {
   if (typeof message.content === 'string') return message.content;
   return (message.parts || [])
@@ -235,6 +313,10 @@ export function attachmentProblem(rejected) {
 export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = false, attachmentsEnabled = false }) {
   const navigate = useNavigate();
   const menuLabel = useMenuLabel();
+  const ui = useUI();
+  // No-op when no HighlightProvider is mounted (see HighlightContext.jsx), so
+  // the Copilot still works in previews and isolated tests.
+  const { highlight } = useHighlight();
   // filterMenuGroupsByAccess() returns a fresh array on every AppLayout
   // render, so memoize on what actually changes — which windows are reachable
   // — or the index (and the tool callback holding it) would be rebuilt each
@@ -333,6 +415,16 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
         case 'interact_with_page':
           result = interactWithDom(domRegistryRef.current, args);
           break;
+        case 'highlight_element': {
+          // Read-only by contract: this tool points, it never clicks, focuses
+          // or writes. Anything else belongs to interact_with_page.
+          const element = resolveHighlightTarget(args, domRegistryRef.current, document);
+          const fieldKey = args.fieldKey || fieldKeyOf(element);
+          const label = fieldAccessibleName(element);
+          highlight({ element, note: typeof args.note === 'string' ? args.note : '', durationMs: args.durationMs });
+          result = { ok: true, fieldKey, label };
+          break;
+        }
         default:
           traceToolCall('unsupported', { toolName: toolCall.toolName, args });
           return;
@@ -368,7 +460,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       ...(errorText ? { state: 'output-error', errorText } : { output: result }),
     });
     pendingRef.current.push(outputPromise);
-  }, [location.hash, location.pathname, location.search, navigate, onOpenCopilot, windowRouteIndex]);
+  }, [highlight, location.hash, location.pathname, location.search, navigate, onOpenCopilot, windowRouteIndex]);
 
   const executeTool = useCallback(({ toolCall }) => executeToolCall({
     toolCall,
@@ -390,6 +482,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     }
     return lastAssistantMessageIsCompleteWithToolCalls({ messages });
   }, []);
+  // File parts stay until the whole turn ends (see sendMessage), so every client-tool round-trip carries the CSV.
   const sendAutomaticallyWhen = useCallback(
     options => sendAutomaticallyWhenFor(options, pendingToolOutputsRef),
     [sendAutomaticallyWhenFor]
@@ -446,6 +539,11 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     commitPendingFiles([]);
   }, [commitPendingFiles]);
   const [attachError, setAttachError] = useState('');
+  // Files queued for the next message when native support is off (the contact-import tables): File objects.
+  const [files, setFiles] = useState([]);
+  const filesRef = useRef([]);
+  filesRef.current = files;
+  const [fileError, setFileError] = useState('');
   const handlePageHelpFinish = useCallback(({ message }) => {
     if (!pageHelpPendingRef.current) return;
     const hasPendingTool = (message.parts || []).some(part => (
@@ -502,6 +600,8 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     savedIdsRef.current = new Set();
     turnAbortedRef.current = false;
     setLoadError('');
+    setFileError('');
+    setFiles([]);
     setIsLoadingMessages(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- isBusy only reads a ref
   }, [chat.setMessages, chat.stop, chat.clearError]);
@@ -580,6 +680,8 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     resetPendingFiles();
     firstSeenRef.current.clear();
     setAttachError('');
+    setFileError('');
+    setFiles([]);
     conversationIdRef.current = id;
     setConversationId(id);
     conversationCreatedRef.current = true;
@@ -611,8 +713,19 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     chat.clearError();
     setLoadError('');
     setAttachError('');
+    setFileError('');
     clearHistoryError();
   }, [chat.clearError, clearHistoryError]);
+
+  // A file error is about the attachment the user picked, not about the last turn. Retrying it
+  // must not regenerate that turn: the agent would run its tools again and could repeat writes.
+  const retry = useCallback(() => {
+    if (fileError) {
+      setFileError('');
+      return;
+    }
+    chat.regenerate();
+  }, [fileError, chat.regenerate]);
 
   const pageHelpChat = useChat({
     id: 'etendo-go-page-help',
@@ -632,13 +745,20 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
 
   // When each message happened: the server's time for history, first sight for live ones. Lets the
   // replies of a person from support be placed in order among them (11-26).
-  const messages = useMemo(() => chat.messages.map(message => {
+  const messages = useMemo(() => chat.messages.map((message) => {
     if (!firstSeenRef.current.has(message.id)) firstSeenRef.current.set(message.id, Date.now());
+    const attached = [];
+    const textParts = [];
+    for (const part of message.role === 'user' ? (message.parts || []) : []) {
+      if (part.type === 'file') attached.push({ name: fileNameOf(part) || 'archivo' });
+      else if (part.type === 'text' && ATTACHED_NOTE.test(part.text)) attached.push({ name: part.text.match(ATTACHED_NOTE)[1] });
+      else if (part.type === 'text') textParts.push(part);
+    }
     return {
       id: message.id,
       role: message.role === 'user' ? 'user' : 'copilot',
-      text: messageText(message),
-      ...(message.role === 'user' && messageFiles(message).length ? { files: messageFiles(message) } : {}),
+      text: attached.length ? messageText({ ...message, parts: textParts }) : messageText(message),
+      ...(attached.length ? { files: attached } : {}),
       at: message.metadata?.at ?? firstSeenRef.current.get(message.id),
     };
   }).filter(message => message.text || message.role === 'user'), [chat.messages]);
@@ -648,29 +768,66 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   // active scheme, and an unauthenticated request surfaces through the chat's error path.
   const sendMessage = useCallback(async (text) => {
     const value = text?.trim();
-    const files = attachmentsEnabled ? pendingFilesRef.current.map(toFilePart) : [];
-    if (!value && files.length === 0) return;
-    setInput('');
-    if (files.length === 0) {
+    // Native support: the files picked with attachFiles (any type support can use) travel with the message.
+    const nativeFiles = attachmentsEnabled ? pendingFilesRef.current.map(toFilePart) : [];
+    if (nativeFiles.length > 0) {
+      setInput('');
+      const sentFiles = pendingFilesRef.current;
+      const epoch = filesEpochRef.current;
+      commitPendingFiles([]);
+      setAttachError('');
+      // A failed send gives the files back (unless the user already moved to another conversation).
+      const restore = () => {
+        if (filesEpochRef.current === epoch) commitPendingFiles([...sentFiles, ...pendingFilesRef.current]);
+      };
+      try {
+        await chat.sendMessage(value ? { text: value, files: nativeFiles } : { files: nativeFiles });
+      } catch (error) {
+        restore();
+        throw error;
+      }
+      if (statusRef.current === 'error') restore();
+      return;
+    }
+    if (!value) return;
+    setFileError('');
+    const pending = files;
+    if (!pending.length) {
+      setInput('');
       await chat.sendMessage({ text: value });
       return;
     }
-    const sentFiles = pendingFilesRef.current;
-    const epoch = filesEpochRef.current;
-    commitPendingFiles([]);
-    setAttachError('');
-    // A failed send gives the files back (unless the user already moved to another conversation).
-    const restore = () => {
-      if (filesEpochRef.current === epoch) commitPendingFiles([...sentFiles, ...pendingFilesRef.current]);
-    };
+    // Read first: if a file cannot be read, nothing is cleared and the user can retry.
+    let parts;
     try {
-      await chat.sendMessage(value ? { text: value, files } : { files });
-    } catch (error) {
-      restore();
-      throw error;
+      parts = await Promise.all(pending.map(async file => ({
+        type: 'file',
+        mediaType: file.type || 'application/octet-stream',
+        filename: file.name,
+        url: await readFileAsDataUrl(file),
+      })));
+    } catch {
+      setFileError(ui('copilotFileReadError'));
+      return;
     }
-    if (statusRef.current === 'error') restore();
-  }, [attachmentsEnabled, chat, commitPendingFiles]);
+    // The raw file limit is not enough: the request also carries every earlier message and tool output.
+    const requestChars = JSON.stringify(chat.messages ?? []).length
+      + parts.reduce((total, part) => total + part.url.length, 0) + value.length;
+    if (requestChars > AGENT_REQUEST_MAX_CHARS) {
+      setFileError(ui('copilotRequestTooLarge'));
+      return;
+    }
+    setInput('');
+    setFiles([]);
+    try {
+      await chat.sendMessage({ text: value, files: parts });
+    } finally {
+      // sendMessage settles after the automatic client-tool resends: only now drop the data URLs.
+      chat.setMessages(filePartsToNotes);
+    }
+
+
+  }, [attachmentsEnabled, chat, commitPendingFiles, files, ui]);
 
   // Native support (F4): attach files to the next message. What cannot be attached is said, never silently dropped.
   const attachFiles = useCallback(async (picked) => {
@@ -701,10 +858,36 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     }
   }, [commitPendingFiles]);
 
+  // Queued on the client only: the file travels with the next message to the agent.
+  const uploadFile = useCallback((file) => {
+    if (!file) return;
+    if (!AGENT_FILE_EXTENSIONS.test(file.name || '') || (file.type && !AGENT_FILE_MEDIA_TYPES.has(file.type))) {
+      setFileError(ui('copilotFileUnsupported'));
+      return;
+    }
+    if (file.size > AGENT_FILE_MAX_BYTES) {
+      setFileError(ui('copilotFileTooLarge'));
+      return;
+    }
+    const queued = filesRef.current;
+    if (queued.reduce((total, item) => total + item.size, 0) + file.size > AGENT_FILE_MAX_BYTES) {
+      setFileError(ui('copilotFilesTotalTooLarge'));
+      return;
+    }
+    setFileError('');
+    filesRef.current = [...queued, file];
+    setFiles(filesRef.current);
+  }, [ui]);
+
   const removeFile = useCallback((index) => {
-    commitPendingFiles(pendingFilesRef.current.filter((_, i) => i !== index));
-    setAttachError('');
-  }, [commitPendingFiles]);
+    if (attachmentsEnabled) {
+      commitPendingFiles(pendingFilesRef.current.filter((_, i) => i !== index));
+      setAttachError('');
+      return;
+    }
+    filesRef.current = filesRef.current.filter((_, i) => i !== index);
+    setFiles(filesRef.current);
+  }, [attachmentsEnabled, commitPendingFiles]);
 
   const requestPageHelp = useCallback(async () => {
     // ETP-4576: the missing-session case is no longer detectable from a token the client does
@@ -744,6 +927,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   const actions = useMemo(() => ({
     sendMessage,
     attachFiles,
+    uploadFile,
     removeFile,
     setInput,
     resetConversation: startNewConversation,
@@ -755,20 +939,22 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     deleteConversation: history.deleteConversation,
     restoreConversation: history.restoreConversation,
     permanentDelete: history.permanentDelete,
-    retry: chat.regenerate,
+    retry,
     dismissError,
     stop,
     addToolResult: chat.addToolOutput,
     requestPageHelp,
     showPageHelp,
-  }), [attachFiles, removeFile, chat.addToolOutput, chat.regenerate, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, requestPageHelp, selectConversation, sendMessage, showPageHelp, startNewConversation, stop]);
+  }), [attachFiles, uploadFile, removeFile, chat.addToolOutput, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, requestPageHelp, retry, selectConversation, sendMessage, showPageHelp, startNewConversation, stop]);
 
   return {
     messages,
     input,
+    files: attachmentsEnabled ? pendingFiles : files,
     isSending: chat.status === 'submitted' || chat.status === 'streaming',
-    error: chat.error?.message || loadError || history.historyError || attachError,
-    files: pendingFiles,
+    error: fileError || attachError || chat.error?.message || loadError || history.historyError,
+    // False while the shown error is a file error: there is no turn to retry for it.
+    errorRetryable: !(fileError || attachError),
     conversationId,
     isLoadingMessages,
     conversations: history.conversations,

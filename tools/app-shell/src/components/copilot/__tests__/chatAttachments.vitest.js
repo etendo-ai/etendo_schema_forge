@@ -1,6 +1,9 @@
+/**
+ * @covers tools/app-shell/src/components/copilot/chatAttachments.js
+ */
 import { describe, expect, it } from 'vitest';
 import {
-  ACCEPT, MAX_FILE_BYTES, MAX_FILES, MAX_TURN_BYTES, attachableType, messageFiles, readAttachment, selectAttachable, toFilePart,
+  ACCEPT, MAX_FILE_BYTES, MAX_FILES, MAX_TURN_BYTES, attachableType, readAttachment, selectAttachable, toFilePart,
   withoutEarlierFileData,
 } from '../chatAttachments.js';
 
@@ -95,10 +98,5 @@ describe('withoutEarlierFileData', () => {
   it('leaves messages without files untouched', () => {
     const plain = { id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hola' }] };
     expect(withoutEarlierFileData([plain])[0]).toBe(plain);
-  });
-
-  it('lists the names of a message\'s files for the chips', () => {
-    expect(messageFiles(withFile('m1', 'user', 'a.png'))).toEqual([{ name: 'a.png' }]);
-    expect(messageFiles({ parts: [{ type: 'text', text: 'x' }] })).toEqual([]);
   });
 });

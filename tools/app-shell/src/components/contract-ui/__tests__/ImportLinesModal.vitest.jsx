@@ -866,7 +866,8 @@ describe('ImportLinesModal', () => {
       });
     });
 
-    it('expands and fetches lines on demand when the doc-level checkbox is clicked before lines exist (toggleDoc empty-lines branch)', async () => {
+    // ETP-5828 (QA UI-3): the same click that loads the lines also selects them.
+    it('expands, fetches AND selects the lines when the doc-level checkbox is clicked before lines exist (toggleDoc empty-lines branch)', async () => {
       await renderWithLateDocuments();
 
       const docCheckbox = screen.getAllByTestId('checkbox')[0];
@@ -876,6 +877,43 @@ describe('ImportLinesModal', () => {
         expect(defaultProps.fetchLines).toHaveBeenCalledWith(expect.objectContaining({ docId: 'doc-1' }));
         expect(screen.getByText('Widget A')).toBeInTheDocument();
       });
+      await waitFor(() => expect(screen.getAllByTestId('ImportLinesModal__lineRow')
+        .map(r => r.getAttribute('data-selected'))).toEqual(['true', 'true']));
+    });
+
+    // S1: a tick whose read failed is forgotten, so a later successful expand selects nothing.
+    it('a tick whose line read failed does not auto-select on a later expand', async () => {
+      const flakyFetchLines = vi.fn()
+        .mockRejectedValueOnce(new Error('network fail'))
+        .mockResolvedValue(LINE_ROWS);
+      await renderWithLateDocuments({ fetchLines: flakyFetchLines });
+
+      fireEvent.click(screen.getAllByTestId('checkbox')[0]);
+      await waitFor(() => expect(flakyFetchLines).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByText('loadingLines')).not.toBeInTheDocument());
+      // Collapse, then expand again: the second read succeeds.
+      const docRow = screen.getByText('INV-001').closest('[data-testid="ImportLinesModal__docRow"]');
+      fireEvent.click(docRow);
+      fireEvent.click(docRow);
+      await waitFor(() => expect(screen.getByText('Widget A')).toBeInTheDocument());
+      expect(screen.getAllByTestId('ImportLinesModal__lineRow').map(r => r.getAttribute('data-selected')))
+        .toEqual(['false', 'false']);
+    });
+
+    // The tick also counts when the chevron already started the read: it selects on arrival.
+    it('selects on arrival when the checkbox is ticked while the lines are still loading', async () => {
+      let resolveLines;
+      const pendingFetchLines = vi.fn(() => new Promise(resolve => { resolveLines = resolve; }));
+      await renderWithLateDocuments({ fetchLines: pendingFetchLines });
+
+      fireEvent.click(screen.getByText('INV-001').closest('[data-testid="ImportLinesModal__docRow"]'));
+      await waitFor(() => expect(screen.getByText('loadingLines')).toBeInTheDocument());
+      fireEvent.click(screen.getAllByTestId('checkbox')[0]);
+      resolveLines(LINE_ROWS);
+
+      await waitFor(() => expect(screen.getAllByTestId('ImportLinesModal__lineRow')
+        .map(r => r.getAttribute('data-selected'))).toEqual(['true', 'true']));
+      expect(pendingFetchLines).toHaveBeenCalledTimes(1);
     });
 
     it('shows the per-document "loading lines" indicator while an on-demand fetch is pending, and clears it once resolved', async () => {
@@ -953,7 +991,7 @@ describe('ImportLinesModal', () => {
 
       const lineRow = screen.getByText('Widget A').closest('[data-testid="ImportLinesModal__lineRow"]');
       fireEvent.click(lineRow);
-      expect(screen.getByText('selected:{"count":1}')).toBeInTheDocument();
+      expect(screen.getByTestId('ImportLinesModal__selectionHint')).toHaveTextContent('importLinesSelectedCountOne:{"count":1}');
 
       fireEvent.click(lineRow);
       expect(screen.getByText('selectLinesToImport')).toBeInTheDocument();
@@ -1070,6 +1108,71 @@ describe('ImportLinesModal', () => {
       expect(call.invoiceId).toBe('inv-1');
       expect(toast.success).toHaveBeenCalledWith('importSuccess:{"count":1}');
       expect(toast.warning).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+    });
+
+    describe('a line the server refuses', () => {
+      const accepted = () => ({ ok: true, status: 200, json: () => Promise.resolve({}) });
+      const refused = (body) => ({ ok: false, status: 422, json: () => Promise.resolve(body) });
+      const exceeds = (product, requested, pending) => refused({
+        error: {
+          status: 422,
+          code: 'importQuantityExceedsPending',
+          message: `Cannot import ${requested} of ${product}`,
+          product,
+          requested,
+          pending,
+        },
+      });
+      const sentence = (product, requested, pending) => 'backendError.importQuantityExceedsPending:'
+        + JSON.stringify({ product, requested, pending });
+
+      async function importBothLines(responses, overrides = {}) {
+        const queue = [...responses];
+        globalThis.fetch = vi.fn(() => Promise.resolve(queue.shift()));
+        const { props } = await renderExpandedAndSelectFirstLine(overrides);
+        fireEvent.click(screen.getByText('Widget B').closest('[data-testid="ImportLinesModal__lineRow"]'));
+        fireEvent.click(screen.getByText(/importSelected/).closest('button'));
+        await waitFor(() => expect(props.onSuccess).toHaveBeenCalledTimes(1));
+        expect(globalThis.fetch).toHaveBeenCalledTimes(responses.length);
+        return props;
+      }
+
+      it('shows the reason once and keeps the partial-success flow for the line that was imported', async () => {
+        const afterImport = vi.fn().mockResolvedValue();
+        const getSuccessToast = vi.fn(() => ({ message: 'partial-notice', variant: 'warning' }));
+
+        await importBothLines([accepted(), exceeds('Widget B', 3, 1)], { afterImport, getSuccessToast });
+
+        expect(toast.error).toHaveBeenCalledTimes(1);
+        expect(toast.error).toHaveBeenCalledWith(sentence('Widget B', 3, 1));
+        expect(toast.warning).toHaveBeenCalledWith('importedLinesWithErrors:{"count":1,"errors":1}');
+        expect(toast.warning).toHaveBeenCalledWith('partial-notice');
+        expect(toast.success).not.toHaveBeenCalled();
+        expect([...afterImport.mock.calls[0][0].importedDocIds]).toEqual(['doc-1']);
+        expect(getSuccessToast).toHaveBeenCalledWith(expect.objectContaining({ count: 1, partial: true }));
+      });
+
+      it.each([
+        ['two refusals show only the first reason',
+          () => [exceeds('Widget A', 5, 2), exceeds('Widget B', 3, 1)],
+          '{"count":0,"errors":2}', sentence('Widget A', 5, 2)],
+        ['a failure without a reason does not hide the refusal after it',
+          () => [refused({ error: { message: 'Server text' } }), exceeds('Widget B', 3, 1)],
+          '{"count":0,"errors":2}', sentence('Widget B', 3, 1)],
+        ['another refusal code adds no error toast',
+          () => [refused({ error: { code: 'business_rule', message: 'Server text' } }), accepted()],
+          '{"count":1,"errors":1}', null],
+        ['a body that is not JSON adds no error toast',
+          () => [{ ok: false, status: 500, json: () => Promise.reject(new SyntaxError('Unexpected token <')) }, accepted()],
+          '{"count":1,"errors":1}', null],
+      ])('%s', async (_label, responses, counts, reason) => {
+        await importBothLines(responses());
+
+        expect(toast.warning).toHaveBeenCalledWith(`importedLinesWithErrors:${counts}`);
+        expect(toast.error).toHaveBeenCalledTimes(reason ? 1 : 0);
+        if (reason) expect(toast.error).toHaveBeenCalledWith(reason);
+      });
     });
 
     it('reports a warning toast but still calls onSuccess when the import POST fails', async () => {
@@ -1230,7 +1333,7 @@ describe('ImportLinesModal', () => {
 
       await waitFor(() => expect(screen.getByText('Widget A')).toBeInTheDocument());
       // Both lines auto-selected -> footer shows the count.
-      await waitFor(() => expect(screen.getByText('selected:{"count":2}')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('ImportLinesModal__selectionHint')).toHaveTextContent('importLinesSelectedCountMany:{"count":2}'));
     });
 
     it('does NOT auto-select lines on expand when false (default)', async () => {
@@ -1242,7 +1345,7 @@ describe('ImportLinesModal', () => {
 
       await waitFor(() => expect(screen.getByText('Widget A')).toBeInTheDocument());
       // No line selected -> the footer still shows the "nothing selected" prompt,
-      // not the `selected:{"count":N}` label autoSelectOnExpand would produce.
+      // not the line count autoSelectOnExpand would produce.
       expect(screen.getByText('selectLinesToImport')).toBeInTheDocument();
     });
   });
@@ -1379,7 +1482,7 @@ describe('ImportLinesModal', () => {
       expect(toggle).toHaveTextContent('selectAll');
       fireEvent.click(toggle);
       expect(toggle).toHaveTextContent('deselectAll');
-      expect(screen.getByText('selected:{"count":2}')).toBeInTheDocument();
+      expect(screen.getByTestId('ImportLinesModal__selectionHint')).toHaveTextContent('importLinesSelectedCountMany:{"count":2}');
 
       fireEvent.click(screen.getByTestId('ImportLinesModal__import'));
       await waitFor(() => expect(submitImport).toHaveBeenCalled());
@@ -1395,7 +1498,7 @@ describe('ImportLinesModal', () => {
       await renderSettled();
       fireEvent.change(screen.getByPlaceholderText('searchOrders'), { target: { value: 'INV-002' } });
       fireEvent.click(screen.getByTestId('ImportLinesModal__selectAll'));
-      expect(screen.getByText('selected:{"count":2}')).toBeInTheDocument();
+      expect(screen.getByTestId('ImportLinesModal__selectionHint')).toHaveTextContent('importLinesSelectedCountMany:{"count":2}');
     });
 
     it('loads and selects the lines of documents not loaded yet (eagerLoadLines off)', async () => {
@@ -1405,23 +1508,55 @@ describe('ImportLinesModal', () => {
       expect(defaultProps.fetchLines).not.toHaveBeenCalled();
 
       fireEvent.click(screen.getByTestId('ImportLinesModal__selectAll'));
-      await waitFor(() => expect(screen.getByText('selected:{"count":4}')).toBeInTheDocument());
+      await waitFor(() => expect(screen.getByTestId('ImportLinesModal__selectionHint')).toHaveTextContent('importLinesSelectedCountMany:{"count":4}'));
       expect(defaultProps.fetchLines).toHaveBeenCalledTimes(2);
     });
 
-    it('counts DOCUMENTS in the footer and the import button when selectedDocumentsKey is given', async () => {
+    // ETP-5651: every import popup counts the selected LINES with singular/plural wording.
+    it('counts the selected LINES in the footer, singular and plural', async () => {
       defaultProps.fetchLines.mockImplementation(linesPerDoc);
-      await renderSettled({ selectedDocumentsKey: 'importOrdersSelectedCount', importButtonKey: 'importSelectedOrders' });
+      await renderSettled();
 
       fireEvent.click(screen.getByText('INV-001').closest('[data-testid="ImportLinesModal__docRow"]'));
       await waitFor(() => expect(screen.getByText('Widget A')).toBeInTheDocument());
-      // Two lines of ONE order: «1 pedido(s) seleccionado(s)», «Importar seleccionados (1)».
-      fireEvent.click(screen.getAllByTestId('checkbox')[0]);
-
       const hint = screen.getByTestId('ImportLinesModal__selectionHint');
-      expect(hint).toHaveTextContent('importOrdersSelectedCount:{"count":1}');
-      expect(hint).toHaveTextContent('importSelectedSuffix');
-      expect(screen.getByTestId('ImportLinesModal__import')).toHaveTextContent('importSelectedOrders:{"count":" (1)"}');
+      expect(screen.getByTestId('ImportLinesModal__import')).toBeDisabled();
+      // Figma: the import button is black while enabled and grey while disabled.
+      const importClasses = screen.getByTestId('ImportLinesModal__import').className;
+      expect(importClasses).toContain('bg-foreground');
+      expect(importClasses).toContain('disabled:bg-muted');
+      expect(importClasses).not.toContain('bg-primary');
+
+      fireEvent.click(screen.getByText('Widget A').closest('[data-testid="ImportLinesModal__lineRow"]'));
+      expect(hint).toHaveTextContent('importLinesSelectedCountOne:{"count":1}');
+      expect(hint).toHaveTextContent('importLinesSelectedSuffixOne');
+      // The generic «N Seleccionados» footer is gone.
+      expect(hint).not.toHaveTextContent('selected:');
+      expect(screen.getByTestId('ImportLinesModal__import')).not.toBeDisabled();
+
+      // Two lines of ONE document: «2 líneas seleccionadas», «Importar seleccionadas (2)».
+      fireEvent.click(screen.getByText('Widget B').closest('[data-testid="ImportLinesModal__lineRow"]'));
+      expect(hint).toHaveTextContent('importLinesSelectedCountMany:{"count":2}');
+      expect(hint).toHaveTextContent('importLinesSelectedSuffixMany');
+      expect(screen.getByTestId('ImportLinesModal__import')).toHaveTextContent('importSelected:{"count":" (2)"}');
+    });
+
+    it('describeLine replaces the note under a greyed-out line (null keeps «ya importado») and adds one to a selectable line', async () => {
+      defaultProps.fetchLines.mockResolvedValue([
+        { ...LINE_ROWS[0], id: 'x1', _alreadyImported: true, _heldBy: 'FV1' },
+        { ...LINE_ROWS[1], id: 'x2', _alreadyImported: true },
+        { ...LINE_ROWS[0], id: 'x3', _productName: 'Widget C' },
+        { ...LINE_ROWS[0], id: 'x4', _productName: 'Widget D', _heldBy: 'FV9' },
+      ]);
+      await renderSettled({ describeLine: (line) => (line._heldBy ? `held:${line._heldBy}` : null) });
+      fireEvent.click(screen.getByText('INV-001').closest('[data-testid="ImportLinesModal__docRow"]'));
+      await waitFor(() => expect(screen.getAllByTestId('ImportLinesModal__importedNote')).toHaveLength(2));
+      expect(screen.getAllByTestId('ImportLinesModal__importedNote').map(n => n.textContent))
+        .toEqual(['held:FV1', 'alreadyImported']);
+      // Only the selectable line with a note gets one (none for Widget C), with its tooltip.
+      const lineNotes = screen.getAllByTestId('ImportLinesModal__lineNote');
+      expect(lineNotes.map(n => n.textContent)).toEqual(['held:FV9']);
+      expect(lineNotes[0]).toHaveAttribute('title', 'held:FV9');
     });
   });
 });

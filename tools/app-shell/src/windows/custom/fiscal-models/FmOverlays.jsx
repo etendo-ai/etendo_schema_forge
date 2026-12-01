@@ -1,10 +1,19 @@
-import React, { useState, useRef, useEffect, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useId } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useUI } from '@/i18n';
 import { SELECTABLE_YEARS } from './models/303/fm303Layouts';
 import { neoBase } from '@/components/related-documents/helpers.js';
-import { FileText, Landmark, OctagonAlert, TriangleAlert, X, Check, ChevronDown, Search } from 'lucide-react';
+import {
+  FileTextIcon,
+  BankIcon,
+  WarningOctagonIcon,
+  WarningIcon,
+  XIcon,
+  CheckIcon,
+  CaretDownIcon,
+  MagnifyingGlassIcon,
+} from '@phosphor-icons/react';
 import { CheckboxField } from '@/windows/custom/shared/CheckboxField.jsx';
 import { formatPeriod, showIaeActivityReminder, RECEIPT_ATTACHMENT_CONFIG } from './fiscalModelsUtils.js';
 import { buildAcceptAttribute, buildTypesLabel, isFileTypeAllowed } from '@/components/attachments/attachmentPolicy.js';
@@ -13,6 +22,8 @@ import { listModels, getModel, DEFAULT_MODEL_ID, modelTitleKey } from './modelRe
 import { ANNUAL_PERIOD, isAnnualPeriod, isAnnualOnlyModel } from './fiscalPeriods.js';
 import { getConfigSection } from './modelRegistryConfig.js';
 import { CfgField, INPUT_ST } from './FmConfigFields.jsx';
+import { useModalFocus } from './useModalFocus.js';
+import { nextOptionId } from '@/components/contract-ui/ActionChoiceModal.jsx';
 import './fiscal-models.css';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -44,12 +55,26 @@ function parseCityLine(cityLine) {
 // columns of PresentModal. Extracted so the "Registrar presentación" and
 // "Presentar a la AEAT" columns render identical card visuals without duplicating
 // the inline-style block twice.
-function PresentOptionCard({ p, selected, onSelect, t, acuseFile, onPickFile, fileRef }) {
+//
+// Keyboard (ETP-5716, GEN-03 retest): the card's choice part is a `role="radio"` of the
+// modal's single radiogroup (roving tabindex — only the checked option, or the first one while
+// nothing is checked, is a Tab stop; arrows move AND select, Space / Enter select). The acuse
+// upload row sits OUTSIDE the radio, in the same bordered card, so it is its own Tab stop and
+// not a control nested inside another. The card shows the focus ring of its radio
+// (`.fm-present-card:has(.fm-present-option:focus-visible)`).
+function PresentOptionCard({ p, selected, tabbable, onSelect, t, acuseFile, onPickFile, fileRef }) {
+  const titleId = useId();
+  const descId = useId();
+  const onKeyDown = (e) => {
+    if (e.key !== ' ' && e.key !== 'Enter') return;
+    e.preventDefault();
+    onSelect();
+  };
   return (
     <div
+      className="fm-present-card"
       onClick={onSelect}
       style={{
-        display: 'flex', alignItems: 'flex-start', gap: 12,
         padding: '14px 16px', borderRadius: 12, cursor: 'pointer',
         border: `1px solid ${selected ? 'hsl(var(--primary))' : 'hsl(var(--border-subtle))'}`,
         background: selected ? 'hsl(var(--muted))' : 'hsl(var(--card))',
@@ -57,48 +82,61 @@ function PresentOptionCard({ p, selected, onSelect, t, acuseFile, onPickFile, fi
         transition: 'border-color .12s, background .12s, box-shadow .12s',
       }}
     >
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: 'hsl(var(--foreground))', lineHeight: '20px' }}>
-          {t(p.titleKey)}
-        </div>
-        <div style={{ fontSize: 13, fontWeight: 400, color: 'hsl(var(--text-disabled))', lineHeight: '18px', marginTop: 2 }}>
-          {t(p.descKey)}
-        </div>
-        {p.id === 'submitted_ack' && selected && (
-          // Fixed-height row (`.fm-present-acuse-upload`, ETP-5584 P6): its height is
-          // the exact amount PresentModalColumn reserves while it is hidden, so the
-          // modal keeps its size when "Con acuse de recibo" is picked.
-          <div className="fm-present-acuse-upload" data-testid="PresentModal__acuseUpload">
-            <button
-              type="button"
-              className="fm-btn fm-present-acuse-upload__btn"
-              title={acuseFile ? acuseFile.name : undefined}
-              onClick={(e) => { e.stopPropagation(); fileRef.current?.click(); }}
-            >
-              {acuseFile ? acuseFile.name : t('fm.present.upload_acuse', { types: buildTypesLabel(RECEIPT_ATTACHMENT_CONFIG, t) })}
-            </button>
-            {/* ETP-5584 P13 — label and `accept` derive from the same constant as the
-                "Justificante" tab, so the three can never disagree again. */}
-            <input
-              ref={fileRef}
-              type="file"
-              accept={buildAcceptAttribute(RECEIPT_ATTACHMENT_CONFIG)}
-              data-testid="PresentModal__acuseInput"
-              style={{ display: 'none' }}
-              onChange={onPickFile}
-            />
+      <div
+        role="radio"
+        aria-checked={selected}
+        aria-labelledby={titleId}
+        aria-describedby={descId}
+        tabIndex={tabbable ? 0 : -1}
+        className="fm-present-option"
+        data-path-id={p.id}
+        data-testid={`PresentModal__option_${p.id}`}
+        onKeyDown={onKeyDown}
+        style={{ display: 'flex', alignItems: 'flex-start', gap: 12 }}
+      >
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div id={titleId} style={{ fontSize: 14, fontWeight: 600, color: 'hsl(var(--foreground))', lineHeight: '20px' }}>
+            {t(p.titleKey)}
           </div>
-        )}
+          <div id={descId} style={{ fontSize: 13, fontWeight: 400, color: 'hsl(var(--text-disabled))', lineHeight: '18px', marginTop: 2 }}>
+            {t(p.descKey)}
+          </div>
+        </div>
+        <span aria-hidden="true" style={{
+          width: 18, height: 18, borderRadius: '50%', flexShrink: 0, marginTop: 1,
+          border: `2px solid ${selected ? 'hsl(var(--primary))' : 'hsl(var(--border-control))'}`,
+          background: selected ? 'hsl(var(--primary))' : 'transparent',
+          display: 'flex', alignItems: 'center', justifyContent: 'center',
+          transition: 'border-color .12s, background .12s',
+        }}>
+          {selected && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'hsl(var(--card))', display: 'block' }} />}
+        </span>
       </div>
-      <span style={{
-        width: 18, height: 18, borderRadius: '50%', flexShrink: 0, marginTop: 1,
-        border: `2px solid ${selected ? 'hsl(var(--primary))' : 'hsl(var(--border-control))'}`,
-        background: selected ? 'hsl(var(--primary))' : 'transparent',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
-        transition: 'border-color .12s, background .12s',
-      }}>
-        {selected && <span style={{ width: 6, height: 6, borderRadius: '50%', background: 'hsl(var(--card))', display: 'block' }} />}
-      </span>
+      {p.id === 'submitted_ack' && selected && (
+        // Fixed-height row (`.fm-present-acuse-upload`, ETP-5584 P6): its height is
+        // the exact amount PresentModalColumn reserves while it is hidden, so the
+        // modal keeps its size when "Con acuse de recibo" is picked.
+        <div className="fm-present-acuse-upload" data-testid="PresentModal__acuseUpload">
+          <button
+            type="button"
+            className="fm-btn fm-present-acuse-upload__btn"
+            title={acuseFile ? acuseFile.name : undefined}
+            onClick={(e) => { e.stopPropagation(); fileRef.current?.click(); }}
+          >
+            {acuseFile ? acuseFile.name : t('fm.present.upload_acuse', { types: buildTypesLabel(RECEIPT_ATTACHMENT_CONFIG, t) })}
+          </button>
+          {/* ETP-5584 P13 — label and `accept` derive from the same constant as the
+              "Justificante" tab, so the three can never disagree again. */}
+          <input
+            ref={fileRef}
+            type="file"
+            accept={buildAcceptAttribute(RECEIPT_ATTACHMENT_CONFIG)}
+            data-testid="PresentModal__acuseInput"
+            style={{ display: 'none' }}
+            onChange={onPickFile}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -117,7 +155,7 @@ function PresentOptionCard({ p, selected, onSelect, t, acuseFile, onPickFile, fi
 // `showHeading` (ETP-5584 P14): the single-column variant (349) is already titled
 // "Registrar presentación", so repeating it as the column heading is dropped there; the
 // column description stays.
-function PresentModalColumn({ icon, titleKey, descKey, paths, path, setPath, t, acuseFile, onPickFile, fileRef, showHeading = true }) {
+function PresentModalColumn({ icon, titleKey, descKey, paths, path, setPath, tabbableId, t, acuseFile, onPickFile, fileRef, showHeading = true }) {
   const reservesAcuseSlot = paths.some(p => p.id === 'submitted_ack') && path !== 'submitted_ack';
   return (
     <div style={{ flex: 1, minWidth: 0 }}>
@@ -136,6 +174,7 @@ function PresentModalColumn({ icon, titleKey, descKey, paths, path, setPath, t, 
             key={p.id}
             p={p}
             selected={path === p.id}
+            tabbable={tabbableId === p.id}
             onSelect={() => setPath(p.id)}
             t={t}
             acuseFile={acuseFile}
@@ -188,6 +227,7 @@ export function PresentModal({ decl, onConfirm, onClose, showAeatPath }) {
   const t = ui;
   const [path, setPath] = useState(null);
   const [acuseFile, setAcuseFile] = useState(null);
+  const dialogRef = useModalFocus(onClose);
   const fileRef = useRef(null);
 
   const isRegisterPath = REGISTER_PATHS.some(p => p.id === path);
@@ -217,6 +257,18 @@ export function PresentModal({ decl, onConfirm, onClose, showAeatPath }) {
   const AEAT_PATHS = showAeatPath
     ? [{ id: 'aeat_telematic', titleKey: 'fm.present.path.aeat', descKey: 'fm.present.path.aeat_desc' }]
     : [];
+  // One radiogroup across both columns (GEN-03 retest): the checked option is the Tab stop, or
+  // the first one while nothing is checked; the arrows walk every option in reading order.
+  const allPaths = [...REGISTER_PATHS, ...AEAT_PATHS];
+  const tabbableId = path ?? allPaths[0].id;
+  function handleOptionKeyDown(e) {
+    if (e.target?.getAttribute?.('role') !== 'radio') return;
+    const nextId = nextOptionId(allPaths, path ?? allPaths[0].id, e.key);
+    if (!nextId) return;
+    e.preventDefault();
+    setPath(nextId);
+    e.currentTarget.querySelector(`[data-path-id="${nextId}"]`)?.focus();
+  }
 
   // Dynamic subtitle: "Modelo <model> · <period> <year>" (reuses the same
   // formatting key NewDeclModal's preview line already uses). Falls back to
@@ -233,7 +285,7 @@ export function PresentModal({ decl, onConfirm, onClose, showAeatPath }) {
   }
 
   return (
-    <div className="fm-modal-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="fm-modal-overlay" role="dialog" aria-modal="true" onClick={onClose} ref={dialogRef} tabIndex={-1}>
       <div
         className={`fm-config-modal fm-present-modal${showAeatPath ? ' fm-present-modal--two-col' : ''}`}
         onClick={e => e.stopPropagation()}
@@ -256,14 +308,21 @@ export function PresentModal({ decl, onConfirm, onClose, showAeatPath }) {
         {/* Body — two columns divided by a vertical separator when the AEAT
             path is available; a single full-width column otherwise (349). */}
         <div className="fm-config-modal__body">
-          <div style={{ display: 'flex', gap: 20 }}>
+          <div
+            style={{ display: 'flex', gap: 20 }}
+            role="radiogroup"
+            aria-label={showAeatPath ? t('fm.present.title') : t('fm.present.title_register_only')}
+            onKeyDown={handleOptionKeyDown}
+            data-testid="PresentModal__options"
+          >
           <PresentModalColumn
-            icon={<FileText size={16} strokeWidth={1.75} data-testid="FileText__cda0bb" />}
+            icon={<FileTextIcon size={16} data-testid="FileText__cda0bb" />}
             titleKey="fm.present.register_section.title"
             descKey="fm.present.register_section.desc"
             paths={REGISTER_PATHS}
             path={path}
             setPath={setPath}
+            tabbableId={tabbableId}
             t={t}
             acuseFile={acuseFile}
             onPickFile={onPickFile}
@@ -275,12 +334,13 @@ export function PresentModal({ decl, onConfirm, onClose, showAeatPath }) {
             <>
               <div style={{ width: 1, alignSelf: 'stretch', background: 'hsl(var(--border-subtle))' }} aria-hidden="true" data-testid="PresentModal__columnDivider" />
               <PresentModalColumn
-                icon={<Landmark size={16} strokeWidth={1.75} data-testid="Landmark__cda0bb" />}
+                icon={<BankIcon size={16} data-testid="Landmark__cda0bb" />}
                 titleKey="fm.present.aeat_section.title"
                 descKey="fm.present.aeat_section.desc"
                 paths={AEAT_PATHS}
                 path={path}
                 setPath={setPath}
+                tabbableId={tabbableId}
                 t={t}
                 acuseFile={acuseFile}
                 onPickFile={onPickFile}
@@ -364,6 +424,7 @@ function nextAeatContact(prev, raw) {
 export function FileGenModal({ decl, substitutive, formerStatement: formerStatementProp, onConfirm, onClose }) {
   const ui = useUI();
   const t = ui;
+  const dialogRef = useModalFocus(onClose);
   const [fileName,            setFileName]            = React.useState('');
   const [phone,                setPhone]               = React.useState(decl?.phone   ?? '');
   const [contact,              setContact]             = React.useState(decl?.contact ?? '');
@@ -395,7 +456,7 @@ export function FileGenModal({ decl, substitutive, formerStatement: formerStatem
   };
   const checkboxRowSt = { display: 'flex', alignItems: 'center', gap: 8, fontSize: 14, color: 'hsl(var(--foreground))', cursor: 'pointer' };
   return (
-    <div className="fm-modal-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="fm-modal-overlay" role="dialog" aria-modal="true" onClick={onClose} ref={dialogRef} tabIndex={-1}>
       <div className="fm-config-modal" style={{ maxWidth: 480 }} onClick={e => e.stopPropagation()}>
 
         {/* Header */}
@@ -520,13 +581,14 @@ export function FileGenModal303({ decl, defaultFilename, onConfirm, onClose }) {
   const ui = useUI();
   const t = ui;
   const [filename, setFilename] = React.useState(defaultFilename ?? `303_${decl?.period}_${decl?.year}.txt`);
+  const dialogRef = useModalFocus(onClose);
   const inputSt = {
     width: '100%', fontSize: 14, padding: '8px 12px',
     border: '1px solid hsl(var(--border-control))', borderRadius: 8, height: 40,
     boxSizing: 'border-box', color: 'hsl(var(--foreground))', outline: 'none', background: 'hsl(var(--card))',
   };
   return (
-    <div className="fm-modal-overlay" role="dialog" aria-modal="true" onClick={onClose}>
+    <div className="fm-modal-overlay" role="dialog" aria-modal="true" onClick={onClose} ref={dialogRef} tabIndex={-1}>
       <div className="fm-config-modal" style={{ maxWidth: 480 }} onClick={e => e.stopPropagation()}>
         <div className="fm-config-modal__header">
           <div className="fm-config-modal__titles">
@@ -594,7 +656,7 @@ function ModelSelectMenu({ model, availableModels, onSelect, onClose, t }) {
   return (
     <div className="fm-newdecl-model-panel" ref={ref} role="listbox">
       <div className="fm-newdecl-model-search">
-        <Search size={14} strokeWidth={1.75} data-testid="Search__cda0bb" />
+        <MagnifyingGlassIcon size={14} data-testid="Search__cda0bb" />
         <input
           type="text"
           value={search}
@@ -620,7 +682,7 @@ function ModelSelectMenu({ model, availableModels, onSelect, onClose, t }) {
                 <div className="fm-newdecl-model-option__desc">{t(`fm.catalog.${id}.desc`) ?? ''}</div>
               </div>
               {selected && (
-                <Check size={16} strokeWidth={2} className="fm-newdecl-model-option__check" data-testid="Check__cda0bb" />
+                <CheckIcon size={16} className="fm-newdecl-model-option__check" data-testid="Check__cda0bb" />
               )}
             </div>
           );
@@ -652,7 +714,7 @@ function YearSelectMenu({ year, years, onSelect, onClose }) {
             >
               <span className="fm-newdecl-year-option__label">{y}</span>
               {selected && (
-                <Check size={16} strokeWidth={2} className="fm-newdecl-year-option__check" data-testid="Check__cda0bb" />
+                <CheckIcon size={16} className="fm-newdecl-year-option__check" data-testid="Check__cda0bb" />
               )}
             </div>
           );
@@ -837,7 +899,7 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
                   <span className="fm-newdecl-model-trigger__desc" data-testid="NewDeclModal__modelDesc">{selectedModelDesc}</span>
                 )}
               </span>
-              <ChevronDown size={16} strokeWidth={1.75} className="fm-newdecl-model-trigger__chevron" data-testid="ChevronDown__cda0bb" />
+              <CaretDownIcon size={16} className="fm-newdecl-model-trigger__chevron" data-testid="ChevronDown__cda0bb" />
             </button>
             {modelMenuOpen && canCreate && (
               <ModelSelectMenu
@@ -871,7 +933,7 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
                 onClick={() => setYearMenuOpen(o => !o)}
               >
                 <span className="fm-newdecl-year-trigger__value">{year}</span>
-                <ChevronDown size={16} strokeWidth={1.75} className="fm-newdecl-year-trigger__chevron" data-testid="ChevronDown__cda0bb" />
+                <CaretDownIcon size={16} className="fm-newdecl-year-trigger__chevron" data-testid="ChevronDown__cda0bb" />
               </button>
               {yearMenuOpen && (
                 <YearSelectMenu
@@ -976,7 +1038,7 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
 
           {existingOrdinary && (
             <div className="fm-banner fm-banner--warning fm-newdecl-notice" role="alert" data-testid="NewDeclModal__duplicateOrdinary">
-              <TriangleAlert size={16} strokeWidth={1.75} className="fm-newdecl-notice__icon" data-testid="TriangleAlert__newDeclDuplicate" />
+              <WarningIcon size={16} className="fm-newdecl-notice__icon" data-testid="TriangleAlert__newDeclDuplicate" />
               <strong className="fm-newdecl-notice__text">{t('fm.new_decl.duplicate_ordinary', { model, year })}</strong>
               {onOpenExisting && (
                 <button
@@ -992,7 +1054,7 @@ export function NewDeclModal({ onConfirm, onClose, activeModels, existingDeclara
           )}
           {!existingOrdinary && modelWarning && (
             <div className="fm-banner fm-banner--warning fm-newdecl-notice" role="status" data-testid="NewDeclModal__modelWarning">
-              <TriangleAlert size={16} strokeWidth={1.75} className="fm-newdecl-notice__icon" data-testid="TriangleAlert__newDeclWarning" />
+              <WarningIcon size={16} className="fm-newdecl-notice__icon" data-testid="TriangleAlert__newDeclWarning" />
               <span className="fm-newdecl-notice__text">
                 <strong>{t(modelWarning.key, modelWarning.params)}</strong>
                 {modelWarning.bodyKey && <>{' '}{t(modelWarning.bodyKey, modelWarning.params)}</>}
@@ -1041,7 +1103,7 @@ export function IncidentTray({ incidents, onClose }) {
           onClick={onClose}
           aria-label={t('fm.action.close')}
         >
-          <X size={14} data-testid="X__cda0bb" />
+          <XIcon size={14} data-testid="X__cda0bb" />
         </button>
       </div>
       {incidents.map((inc) => (
@@ -1049,7 +1111,7 @@ export function IncidentTray({ incidents, onClose }) {
           key={inc.message}
           className={`fm-incident-tray__item fm-incident-tray__item--${inc.blocking ? 'blocking' : 'warning'}`}
         >
-          {inc.blocking ? <OctagonAlert size={14} data-testid="OctagonAlert__cda0bb" /> : <TriangleAlert size={14} data-testid="TriangleAlert__cda0bb" />} {inc.message}
+          {inc.blocking ? <WarningOctagonIcon size={14} data-testid="OctagonAlert__cda0bb" /> : <WarningIcon size={14} data-testid="TriangleAlert__cda0bb" />} {inc.message}
         </div>
       ))}
     </div>
@@ -1221,7 +1283,7 @@ export function ConfigDrawer({ model, onClose, token, apiBaseUrl }) {
             onClick={() => { setIsDirty(false); onClose(); }}
             style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
           >
-            <Check size={14} strokeWidth={2} data-testid="Check__cda0bb" />
+            <CheckIcon size={14} data-testid="Check__cda0bb" />
             {t('fm.action.save') ?? 'Guardar'}
           </button>
         </div>

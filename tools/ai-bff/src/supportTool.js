@@ -1,6 +1,6 @@
 import { tool } from 'ai';
 import { z } from 'zod';
-import { toWireAttachments } from './attachments.js';
+import { toWireAttachments } from './supportAttachments.js';
 
 /**
  * Unified Copilot + ValerIA (11-26): the Copilot handles actions itself and hands anything that is

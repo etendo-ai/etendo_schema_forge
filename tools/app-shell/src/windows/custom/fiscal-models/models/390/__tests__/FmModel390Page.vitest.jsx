@@ -4,6 +4,8 @@
 // @covers tools/app-shell/src/windows/custom/fiscal-models/models/390/Reconciliation390.jsx
 // @covers tools/app-shell/src/windows/custom/fiscal-models/models/390/Settlements303Table390.jsx
 // @covers tools/app-shell/src/windows/custom/fiscal-models/models/390/Incidents390Tab.jsx
+// @covers tools/app-shell/src/windows/custom/fiscal-models/FmDetailChrome.jsx
+// @covers tools/app-shell/src/windows/custom/fiscal-models/usePendingEdits.js
 //
 // Also: the Facturas tab wiring — "Ver facturas" on an invoice box opens the tab filtered by it.
 //
@@ -11,13 +13,16 @@
 // `GET /fiscal390/boxes` payload, the box search, manual inputs (live derivation + the saved
 // manualData), the substitute identifier validation, and the save ordering (inputs are saved in
 // their own PUT before generating the file or changing the status).
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
+// `ui()` returns the key unless a test switches `i18nState.ui` to a real locale dictionary
+// (the TopBar breadcrumb suite asserts the exact es_ES / en_US text).
+const i18nState = vi.hoisted(() => ({ ui: null, locale: 'es_ES' }));
 vi.mock('@/i18n', () => ({
-  useUI: () => (key) => key,
-  useLocaleSwitch: () => ({ locale: 'es_ES' }),
+  useUI: () => i18nState.ui ?? ((key) => key),
+  useLocaleSwitch: () => ({ locale: i18nState.locale }),
 }));
 vi.mock('sonner', () => ({ toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() } }));
 const navigateMock = vi.hoisted(() => vi.fn());
@@ -85,9 +90,10 @@ vi.mock('../FileGenModal390.jsx', () => ({
     type: 'button', 'data-testid': 'FileGenModal390-confirm', onClick: () => onConfirm({ fileName: undefined }),
   }, 'filegen-confirm'),
 }));
+const listReceiptsMock = vi.hoisted(() => vi.fn());
 vi.mock('@/components/attachments', () => ({
   AttachmentsTab: () => null,
-  useAttachments: () => ({ count: 0, upload: vi.fn() }),
+  useAttachments: () => ({ count: 0, upload: vi.fn(), list: listReceiptsMock }),
 }));
 vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
   CheckboxField: ({ checked, disabled, onToggle, 'data-testid': testId }) => React.createElement('input', {
@@ -97,9 +103,13 @@ vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
 }));
 
 import FmModel390Page, { substituteIdentifierError, summaryOf } from '../FmModel390Page.jsx';
+import { breadcrumbToText, normalizeBreadcrumb } from '@/components/layout/TopBar/breadcrumb.js';
+import { lastMeta, renderWithMeta } from '../../../__tests__/testUtils/topBarMetaTestUtils.jsx';
+import { loadLocaleDictionary, makeRealUI } from '../../../../shared/__tests__/testUtils/realLocaleUI.js';
 import { fetchBoxes390, generate390File, fetchPreload390, validate390 } from '../fm390Api.js';
 import { persistManualData, fetchDeclarationIncidents, fetchDeclaration } from '../../../fiscalModelsUtils.js';
 import { toast } from 'sonner';
+import { hasUnsavedChanges, resetUnsavedChangesForTests } from '@/lib/unsavedChanges.js';
 
 const PAYLOAD = {
   boxes: {
@@ -988,5 +998,221 @@ describe('FmModel390Page — incidents (ETP-5716)', () => {
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('fm.m390.blocked_by_incidents'));
     await waitFor(() => expect(screen.getByTestId('IncidentsTab__row_TERRITORY_PERCENT_SUM')).toBeTruthy());
     expect(validate390).toHaveBeenCalledTimes(2);
+  });
+});
+
+// "Generar fichero 390" validates the file with the AEAT in the same request: the page says so
+// only for a clean file, re-reads the incidents only when the AEAT answered, and refreshes the
+// Justificante tab only when it left its validation PDF there (an accepted file).
+describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)', () => {
+  const ACCEPTED_KEY = 'fm.m390.file_validation.accepted';
+  const validation = (outcome, extra = {}) => ({ outcome, errors: [], warnings: [], ...extra });
+
+  /** Opens the page, waits for the opening incidents read, generates and waits for it to settle. */
+  async function generateWith(result) {
+    generate390File.mockResolvedValue(result);
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    // opening: validate390 resolves null, so the stored incidents are read once
+    await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId('FmModel390Page__generate'));
+    await act(async () => { fireEvent.click(screen.getByTestId('FileGenModal390-confirm')); });
+    await waitFor(() => expect(generate390File).toHaveBeenCalledTimes(1));
+    await act(async () => {});
+  }
+
+  it('accepted without warnings: success toast, incidents re-read, receipts refreshed', async () => {
+    await generateWith({ ok: true, validation: validation('accepted') });
+    expect(toast.success).toHaveBeenCalledWith(ACCEPTED_KEY);
+    await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
+    expect(listReceiptsMock).toHaveBeenCalledTimes(1);
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('accepted with AEAT warnings: no success toast, incidents re-read, receipts refreshed', async () => {
+    await generateWith({ ok: true, validation: validation('accepted', { warnings: [{ code: '390A01', message: 'warn' }] }) });
+    expect(toast.success).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
+    expect(listReceiptsMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('rejected: no success toast, incidents re-read, receipts left alone', async () => {
+    await generateWith({ ok: true, validation: validation('rejected', { errors: [{ code: '390E01', message: 'err' }] }) });
+    expect(toast.success).not.toHaveBeenCalled();
+    await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
+    expect(listReceiptsMock).not.toHaveBeenCalled();
+    // the AEAT answer is the popup's result step, not an error toast
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it.each(['connection_failure', 'not_validated'])(
+    '%s: the AEAT did not answer — no toast, no incidents re-read, no receipts refresh',
+    async (outcome) => {
+      await generateWith({ ok: true, validation: validation(outcome) });
+      expect(toast.success).not.toHaveBeenCalled();
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(1);
+      expect(listReceiptsMock).not.toHaveBeenCalled();
+    },
+  );
+
+  it('a failed generation: its error toast, nothing re-read or refreshed', async () => {
+    await generateWith({ ok: false, error: 'http_500', serverMessage: 'boom' });
+    expect(toast.error).toHaveBeenCalledWith('boom');
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(1);
+    expect(listReceiptsMock).not.toHaveBeenCalled();
+  });
+
+  it('the re-read after an AEAT answer reads the stored incidents, without recomputing the rules', async () => {
+    await generateWith({ ok: true, validation: validation('rejected') });
+    await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
+    expect(validate390).toHaveBeenCalledTimes(1);
+  });
+
+  // The Incidencias banner text follows the rule-blocking count the page hands the tab
+  // (`gatingBlocking`): a stored AEAT error is blocking-severity but does not gate the file.
+  describe('Incidencias banner (gatingBlocking)', () => {
+    const openIncidents = () => fireEvent.click(screen.getByRole('tab', { name: 'fm.tab.incidents' }));
+    const AEAT_ERROR = { origin: 'AEAT-390E01', severity: 'block', message: 'Error de la AEAT' };
+    const RULE_ERROR = { origin: 'NO_MAIN_IAE', severity: 'block', message: 'iae', action: { type: 'organization', section: 'iae' } };
+
+    it('only AEAT errors: "review before presenting", and Generar is not blocked', async () => {
+      validate390.mockResolvedValue({ blocking: 1, warning: 0, items: [AEAT_ERROR] });
+      render(<FmModel390Page decl={makeDecl()} {...props()} />);
+      await waitFor(() => expect(screen.getByTestId('FmModel390Page__incidentsCount').textContent).toBe('1'));
+      openIncidents();
+      const tab = screen.getByTestId('Incidents390Tab');
+      expect(screen.getByTestId('IncidentsTab__row_AEAT-390E01').textContent).toContain('Error de la AEAT');
+      expect(tab.textContent).toContain('fm.incidents.review_sub');
+      expect(tab.textContent).not.toContain('fm.incidents.block_sub');
+      expect(screen.getByText('fm.incidents.review_sub').style.color).toBe('hsl(var(--destructive))');
+      fireEvent.click(screen.getByTestId('FmModel390Page__generate'));
+      expect(toast.error).not.toHaveBeenCalledWith('fm.m390.blocked_by_incidents');
+      expect(screen.getByTestId('FileGenModal390-confirm')).toBeInTheDocument();
+    });
+
+    it('a rule error next to an AEAT error: "resolve before generating"', async () => {
+      validate390.mockResolvedValue({ blocking: 2, warning: 0, items: [AEAT_ERROR, RULE_ERROR] });
+      render(<FmModel390Page decl={makeDecl()} {...props()} />);
+      await waitForBlocked();
+      openIncidents();
+      const tab = screen.getByTestId('Incidents390Tab');
+      expect(tab.textContent).toContain('fm.incidents.block_sub');
+      expect(tab.textContent).not.toContain('fm.incidents.review_sub');
+    });
+  });
+});
+
+// The breadcrumb published to the app TopBar has the 303/349 shape: Impuestos, then "Modelos
+// Fiscales" as a link back to the declarations list (onBack), then the declaration title. It used
+// to be a plain string, so no level was clickable.
+describe('FmModel390Page — TopBar breadcrumb', () => {
+  const realUiEs = makeRealUI(loadLocaleDictionary('es_ES'));
+  const realUiEn = makeRealUI(loadLocaleDictionary('en_US'));
+
+  afterEach(() => {
+    i18nState.ui = null;
+    i18nState.locale = 'es_ES';
+  });
+
+  it('publishes three levels: taxes, the section and the declaration title', () => {
+    renderWithMeta(<FmModel390Page decl={makeDecl()} {...props()} />);
+    const items = normalizeBreadcrumb(lastMeta.breadcrumb);
+    expect(items.map(item => item.label)).toEqual(['taxes', 'fm.breadcrumb.section', lastMeta.title]);
+  });
+
+  it('es_ES: resolves to "Impuestos / Modelos Fiscales / <title>"', () => {
+    i18nState.ui = realUiEs;
+    renderWithMeta(<FmModel390Page decl={makeDecl()} {...props()} />);
+    expect(lastMeta.title).toMatch(/^Modelo 390/);
+    expect(breadcrumbToText(lastMeta.breadcrumb)).toBe(`Impuestos / Modelos Fiscales / ${lastMeta.title}`);
+  });
+
+  it('en_US: resolves to "Taxes / Fiscal Models / <title>"', () => {
+    i18nState.ui = realUiEn;
+    i18nState.locale = 'en_US';
+    renderWithMeta(<FmModel390Page decl={makeDecl()} {...props()} />);
+    expect(lastMeta.title).toMatch(/^Form 390/);
+    expect(breadcrumbToText(lastMeta.breadcrumb)).toBe(`Taxes / Fiscal Models / ${lastMeta.title}`);
+  });
+
+  it('only the "Modelos Fiscales" level is a link, and clicking it calls onBack', () => {
+    i18nState.ui = realUiEs;
+    const p = props();
+    renderWithMeta(<FmModel390Page decl={makeDecl()} {...p} />);
+    const items = normalizeBreadcrumb(lastMeta.breadcrumb);
+    expect(items.filter(item => item.onClick).map(item => item.label)).toEqual(['Modelos Fiscales']);
+    act(() => { items[1].onClick(); });
+    expect(p.onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+// OBS-17 (ETP-5716) — the leave guard: only the USER's unsaved edits register in the app's
+// unsaved-changes registry (the real one, `@/lib/unsavedChanges.js`); the 303 preload is saved
+// with the next save but never asks before leaving.
+describe('FmModel390Page — unsaved-changes guard', () => {
+  beforeEach(() => resetUnsavedChangesForTests());
+
+  function deferredSave() {
+    let resolve;
+    const promise = new Promise((res) => { resolve = res; });
+    return { promise, resolve };
+  }
+
+  it('the 303 preload does not register unsaved changes, though Guardar still saves it', async () => {
+    fetchPreload390.mockResolvedValue(PRELOAD);
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidaciones');
+    await waitFor(() => expect(screen.getByTestId('FmBoxes390__input_INGRESAR_03').getAttribute('data-origin')).toBe('preloaded'));
+    expect(hasUnsavedChanges()).toBe(false);
+    fireEvent.click(screen.getByTestId('FmModel390Page__save'));
+    await waitFor(() => expect(persistManualData).toHaveBeenCalledTimes(1));
+  });
+
+  it('a user input registers them and a successful Guardar clears them', async () => {
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidacion');
+    typeInput('LIQANUAL_VAT_IMPORT', '12');
+    expect(hasUnsavedChanges()).toBe(true);
+    fireEvent.click(screen.getByTestId('FmModel390Page__save'));
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('recordSaved'));
+    expect(hasUnsavedChanges()).toBe(false);
+  });
+
+  it('a failed Guardar keeps them', async () => {
+    persistManualData.mockResolvedValue({ ok: false, error: 'http_500' });
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidacion');
+    typeInput('LIQANUAL_VAT_IMPORT', '12');
+    fireEvent.click(screen.getByTestId('FmModel390Page__save'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('fm.action.save_error'));
+    expect(hasUnsavedChanges()).toBe(true);
+  });
+
+  it('an edit typed while Guardar is in flight survives that save and goes in the next one', async () => {
+    const first = deferredSave();
+    persistManualData.mockReturnValueOnce(first.promise);
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidacion');
+    typeInput('LIQANUAL_VAT_IMPORT', '12');
+    fireEvent.click(screen.getByTestId('FmModel390Page__save'));
+    await waitFor(() => expect(persistManualData).toHaveBeenCalledTimes(1));
+    typeInput('LIQANUAL_VAT_LAW_REGULARIZATION', '7');
+    await act(async () => { first.resolve({ ok: true }); });
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('recordSaved'));
+    expect(hasUnsavedChanges()).toBe(true);
+
+    fireEvent.click(screen.getByTestId('FmModel390Page__save'));
+    await waitFor(() => expect(persistManualData).toHaveBeenCalledTimes(2));
+    expect(persistManualData.mock.calls[1][1].aeatInputs.LIQANUAL_VAT_LAW_REGULARIZATION).toBe('7.00');
+    await waitFor(() => expect(hasUnsavedChanges()).toBe(false));
+  });
+
+  it('a submitted declaration never arms it', async () => {
+    fetchPreload390.mockResolvedValue(PRELOAD);
+    render(<FmModel390Page decl={makeDecl({ status: 'submitted', submittedSnapshot: PAYLOAD, _precomputed: null })} {...props()} />);
+    await waitFor(() => expect(fetchPreload390).toHaveBeenCalled());
+    await act(async () => {});
+    expect(hasUnsavedChanges()).toBe(false);
   });
 });

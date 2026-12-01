@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/lib/supportContext.js
+ */
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import {

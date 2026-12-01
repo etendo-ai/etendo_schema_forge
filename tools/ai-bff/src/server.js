@@ -12,7 +12,8 @@ import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSe
 import { manualTools } from './manualTools.js';
 import { fetchDiagnostics } from './diagnostics.js';
 import { sanitizeTextStream } from './answerSanitizer.js';
-import { MAX_TURN_BYTES, createAttachmentStore, turnFiles, withAttachmentNotes } from './attachments.js';
+import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
+import { MAX_TURN_BYTES, createAttachmentStore, turnFiles, withAttachmentNotes } from './supportAttachments.js';
 import { attachmentContentParts, withAttachmentContent } from './attachmentContent.js';
 import {
   createHistoryStore, elideOldToolResults, fingerprintResponse, fingerprintUiMessages,
@@ -225,9 +226,27 @@ export function browserTools() {
       description: [
         'Inspect the current Etendo page from the browser.',
         'Returns a compact accessibility-oriented list of visible interactive elements with temporary elementId values.',
+        'It also lists form fields, read-only ones included, each with kind "field" and a label, plus a stable fieldKey when that key is unique on the page; prefer that fieldKey for highlight_element.',
+        'A field listed without a fieldKey repeats on the page (for example one per line of a grid): address it by its elementId.',
         'Call this before interacting with a page element. Sensitive field values are not included.',
       ].join(' '),
       inputSchema: z.object({}),
+    }),
+    highlight_element: tool({
+      description: [
+        'Point at ONE element on the current Etendo page and explain it to the user, tutorial style.',
+        'This tool only draws a highlight and shows your note next to the element: it never clicks, focuses, types or changes any value.',
+        'Prefer fieldKey (a stable form field key reported by inspect_page_dom) over elementId, because a fieldKey survives a re-render. Only send a fieldKey that inspect_page_dom reported; when a field has none, use its elementId.',
+        'Use elementId from inspect_page_dom for anything that is not a form field, such as a button or a tab.',
+        'Highlight one element per call; to walk the user through several elements, call this tool again — each call replaces the previous highlight.',
+        'Put the explanation in note, written for the user in the language of the conversation. Password fields cannot be highlighted.',
+      ].join(' '),
+      inputSchema: z.object({
+        fieldKey: z.string().min(1).optional(),
+        elementId: z.string().min(1).optional(),
+        note: z.string().optional(),
+        durationMs: z.number().int().positive().optional(),
+      }),
     }),
     interact_with_page: tool({
       description: [
@@ -299,8 +318,46 @@ function accountCapabilities(credentials) {
 const historyConfig = historyConfigFromEnv();
 export const historyStore = createHistoryStore(historyConfig);
 
-/** The chat's attached files until they are escalated (native support, plan 11-30 F4); see attachments.js. */
+/** The chat's attached files until they are escalated (native support, plan 11-30 F4); see supportAttachments.js. */
 export const attachmentStore = createAttachmentStore();
+
+/**
+ * Attachments become text first (so the model never gets a file part), on both
+ * the cached and uncached history paths. History is matched on the notes form
+ * of the messages, which is what the client sends on later turns.
+ *
+ * Native support (plan 11-30) adds two things on top, both off otherwise: every file part that is not a
+ * table in the LAST message (and every file part of earlier messages) becomes a short name-and-type note
+ * instead of the "not supported" line, and `contentParts` (the content of this turn's images, PDFs and
+ * text files, see attachmentContent.js) is appended to the last message in what the model receives only.
+ *
+ * @param {Array} clientMessages UI messages as the client sent them.
+ * @param {{entry?: object, tools: object, native?: boolean, contentParts?: Array}} context Cached history
+ *   entry (if any), the tool set, native support on/off and the content parts of this turn's files.
+ * @returns {Promise<{plan: object, keyMessages: Array, modelMessages: Array}>} The history plan,
+ *   the notes-form messages used as history key, and the messages for the model.
+ */
+export async function buildModelMessages(clientMessages, { entry, tools, native = false, contentParts = [] }) {
+  const lastIndex = clientMessages.length - 1;
+  const source = native
+    ? withAttachmentNotes(clientMessages, (part, index) => index === lastIndex && isTabularAttachment(part))
+    : clientMessages;
+  const converted = await tabularAttachmentsToText(source);
+  const keyMessages = attachmentNotes(clientMessages);
+  const plan = entry ? resolveHistory(entry, keyMessages) : { hit: false, reason: 'miss' };
+  if (plan.hit) {
+    const trailing = converted.slice(keyMessages.length - plan.trailing.length);
+    return {
+      plan,
+      keyMessages,
+      modelMessages: elideOldToolResults(
+        [...entry.messages, ...await convertToModelMessages(withAttachmentContent(trailing, contentParts), { tools })],
+        historyConfig.toolResultBudget,
+      ),
+    };
+  }
+  return { plan, keyMessages, modelMessages: await convertToModelMessages(withAttachmentContent(converted, contentParts), { tools }) };
+}
 
 export async function handleChat(req, res) {
   if (!hasConfiguredSecret(process.env.OPENCODE_API_KEY)) {
@@ -411,26 +468,22 @@ export async function handleChat(req, res) {
       }),
     };
     trace('tools', { mode: isPageHelpRequest ? 'page-help' : 'chat', available: Object.keys(tools) });
-    // File parts become text notes (name and type). `uiMessages` stays that way: it is what the history cache
-    // fingerprints. The content of this turn's files (images, PDF and text; see attachmentContent.js) is added to
-    // the last message only in what the model receives, so the next turn's request still matches the history.
-    // Without native support nothing changes: the messages go as they came.
-    const uiMessages = nativeSupport ? withAttachmentNotes(body.messages) : (body.messages || []);
-    const contentParts = attached.files.length ? await attachmentContentParts(attached.files) : [];
+    // Native support: the content of this turn's images, PDFs and text files (see attachmentContent.js) goes to
+    // the last message only in what the model receives, so the next turn's request still matches the history
+    // key (notes form). The tables (csv, tsv, txt, xlsx) are read by attachments.js for every account instead.
+    const contentParts = attached.files.length
+      ? await attachmentContentParts(attached.files.filter(f => !isTabularAttachment({ filename: f.name, mediaType: f.mimeType })))
+      : [];
     if (contentParts.length) trace('attachment-content', { parts: contentParts.map(p => (p.type === 'file' ? p.mediaType : 'text')) });
-    const withContent = messages => withAttachmentContent(messages, contentParts);
-    let modelMessages;
+    const { modelMessages, keyMessages, plan } = await buildModelMessages(body.messages || [], {
+      entry: storeKey ? historyStore.get(storeKey) : undefined,
+      tools,
+      native: nativeSupport,
+      contentParts,
+    });
     if (storeKey) {
-      const plan = resolveHistory(historyStore.get(storeKey), uiMessages);
       trace('history', { session: cacheKey, cache: plan.hit ? 'hit' : plan.reason === 'miss' ? 'miss' : 'ignored', reason: plan.reason });
-      if (plan.hit) {
-        modelMessages = elideOldToolResults(
-          [...historyStore.get(storeKey).messages, ...await convertToModelMessages(withContent(plan.trailing), { tools })],
-          historyConfig.toolResultBudget,
-        );
-      }
     }
-    modelMessages ??= await convertToModelMessages(withContent(uiMessages), { tools });
     const diagnostics = diagnosticsPending ? await diagnosticsPending : null;
     if (diagnosticsPending) {
       trace('diagnostics', diagnostics
@@ -504,6 +557,15 @@ export async function handleChat(req, res) {
       },
       onError: ({ error }) => {
         console.error('[ai-bff] model stream error:', error instanceof Error ? error.stack : error);
+        // An AI_APICallError wraps the upstream status in a generic "Provider
+        // returned error". Log only the URL and status code: the response body
+        // can echo conversation content, so it is deliberately never written.
+        if (error && typeof error === 'object' && 'responseBody' in error) {
+          console.error('[ai-bff] provider response:', {
+            url: error.url,
+            statusCode: error.statusCode,
+          });
+        }
         usage.fail();
       },
       onAbort: event => usage.abort(event),
@@ -511,7 +573,7 @@ export async function handleChat(req, res) {
       onFinish: async event => {
         watchdog?.clear();
         usage.finish(event);
-        rememberTurn(storeKey, uiMessages, modelMessages, event);
+        rememberTurn(storeKey, keyMessages, modelMessages, event);
         await mcpClient?.close();
       },
     });
@@ -519,7 +581,7 @@ export async function handleChat(req, res) {
     // Native support only: the answer is cleaned (links, credentials, "no date" talk) before the user sees it.
     await pipeUIMessageStreamToResponse({
       response: res,
-      stream: nativeSupport ? sanitizeTextStream(uiStream, { query: lastUserText(uiMessages) }) : uiStream,
+      stream: nativeSupport ? sanitizeTextStream(uiStream, { query: lastUserText(keyMessages) }) : uiStream,
     });
   } catch (error) {
     if (mcpClient) await mcpClient.close().catch(() => {});

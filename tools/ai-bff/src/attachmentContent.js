@@ -4,7 +4,7 @@ import { redactSecrets } from './answerSanitizer.js';
 /**
  * What the model can SEE of the files the user attaches on a chat turn (native support).
  *
- * attachments.js keeps the bytes for the support person and gives the model a name-and-type note. This
+ * supportAttachments.js keeps the bytes for the support person and gives the model a name-and-type note. This
  * module adds the content of the files of the CURRENT turn, so the Copilot can read a screenshot of an
  * error or answer about a PDF:
  *  - images (png, jpg, webp, gif): sent to the model as image input;

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 import { useUI, useMenuLabel } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { useWindowAccess } from '@/auth/AuthContext.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { NEO_BASE } from '@/lib/neoWebhookClient.js';
 import { COMMERCIAL_DOC_TYPES, LISTING_DOC_TYPES, listDocTemplateConfigs } from '@/lib/docTemplateConfigApi.js';
@@ -20,6 +21,7 @@ export default function DocumentTemplatesPage() {
   const ui = useUI();
   const tMenu = useMenuLabel();
   const apiFetch = useApiFetch(NEO_BASE);
+  const canEditOrganizationLogo = useWindowAccess('110') === 'full';
   const [configs, setConfigs] = useState([]);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState('documents');
@@ -70,7 +72,7 @@ export default function DocumentTemplatesPage() {
           description={ui('documentTemplatesDocumentsDescription')}
           docTypes={COMMERCIAL_DOC_TYPES}
           configs={configs}
-          withLogo
+          canEditOrganizationLogo={canEditOrganizationLogo}
           withFooter
           Preview={DocumentTemplatePreview}
           apiFetch={apiFetch}
@@ -85,7 +87,7 @@ export default function DocumentTemplatesPage() {
           description={ui('documentTemplatesListingsDescription')}
           docTypes={LISTING_DOC_TYPES}
           configs={configs}
-          withLogo
+          canEditOrganizationLogo={canEditOrganizationLogo}
           withShowLogo
           stripesOptIn
           Preview={ListingTemplatePreview}

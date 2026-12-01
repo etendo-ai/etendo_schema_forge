@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { useSupportChatSafe } from '@/components/support/SupportChatContext.jsx';
-import { CheckCircle } from 'lucide-react';
+import { CheckCircleIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { CSATCard } from '@/components/support/ConversationView.jsx';
 import { ChatView } from './ChatView.jsx';
@@ -84,13 +84,16 @@ export function SupportCaseClosure({ supportConversation, onSubmitRating, onDism
   return (
     <div className="space-y-2 px-3 pb-2" data-testid="SupportCaseClosure">
       <div className="sc-closed-bar">
-        <CheckCircle size={14} />
+        <CheckCircleIcon size={14} data-testid="CheckCircleIcon__8e7760" />
         {ui('supportConversationEnded')}
       </div>
-      {!rated && !dismissed && <CSATCard onSubmit={onSubmitRating} onDismiss={onDismissRating} />}
+      {!rated && !dismissed && <CSATCard
+        onSubmit={onSubmitRating}
+        onDismiss={onDismissRating}
+        data-testid="CSATCard__8e7760" />}
       {rated && (
         <div className="sc-csat-thanks">
-          <CheckCircle />
+          <CheckCircleIcon data-testid="CheckCircleIcon__8e7760" />
           {ui('supportRatingThanks')}
         </div>
       )}

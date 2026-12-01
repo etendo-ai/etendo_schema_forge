@@ -1,4 +1,8 @@
 /**
+ * @covers tools/app-shell/src/components/copilot/useAiCopilotChat.js
+ * @covers tools/app-shell/src/components/copilot/chatAttachments.js
+ */
+/**
  * Files in the agent chat (native support, F4): picking, the limits, what is sent with the message, and what
  * the request body carries. `useChat` is a small fake whose sendMessage is observable.
  */
@@ -34,7 +38,7 @@ vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
 }));
 vi.mock('@/auth/api.js', () => ({ buildWriteHeaders: () => ({}) }));
-vi.mock('@/i18n', () => ({ useMenuLabel: () => (key) => key, getStoredLocale: () => 'es_ES' }));
+vi.mock('@/i18n', () => ({ useMenuLabel: () => (key) => key, useUI: () => (key) => key, getStoredLocale: () => 'es_ES' }));
 vi.mock('../agentChatApi.js', () => ({
   createAgentConversation: vi.fn().mockResolvedValue({ success: true }),
   appendAgentMessages: vi.fn().mockResolvedValue({ success: true }),

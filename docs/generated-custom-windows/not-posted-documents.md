@@ -477,9 +477,19 @@ code, or a missing id, shows no link. It opens in the same tab; Back restores th
    post, or "Actualizar") uses the filters in effect **when it runs**, so a post that finishes
    after the user changed a filter never brings back the old results.
 4. **Contabilizar (selection)** — `POST /header/0/action/bulk-post` (`timeout: 0`); outcome via
-   the shared `showBulkActionToast` (same toast as every other list's bulk "Contabilizar"; a single
-   failed row shows its real backend error; when several failures share the same identity —
-   `messageKeys` + `messageParams` — that reason is shown once as the toast description, ETP-5591). Selected rows without `tableId` are never sent and are
+   the shared `showBulkActionToast` with `listFailures: true` (ETP-6286). A single failed row
+   (nothing else selected) shows its real backend error. Otherwise the count summary
+   ("Proceso ejecutado: …") carries, as description, the failed documents grouped by translated
+   reason, one line per reason: `INV-1, INV-2 +3 — <motivo>`. The reason is the same text the
+   per-row **Contabilizar** shows (same `messageKeys`/`messageParams` translation). Caps: 3 reason
+   lines, 3 labels per line (`+N` for the rest), labels clipped to 40 characters, reasons to 200
+   (whitespace collapsed); the documents of further reasons are counted in one
+   `bulkFailuresMore` line ("Y {n} documentos más; usa Contabilizar en la fila para ver el
+   motivo"). The Estado column only shows the coarse bucket (e.g. "Error"), so the per-row action
+   is the way to see a hidden reason. The label is the row's `description` (joined by `recordId`),
+   else its document-type label, never the UUID. A plan-quota refusal (ETP-5051) still replaces
+   the listing. The listing toast stays 10 s. Other lists keep the ETP-5316 default (counts only,
+   plus the ETP-5591 shared reason). Selected rows without `tableId` are never sent and are
    reported in the toast's **omitted** count (ETP-5209 bucket), not silently dropped. Then:
    selection cleared, reload. Leaving the page aborts an in-flight rows request.
 
@@ -495,7 +505,8 @@ document windows: `NotPostedDocumentsHandler` forwards `messageKeys` + `messageP
 
 This is exactly the text Relación albarán-factura shows (see `matched-purchase-invoices.md`).
 The bulk **Contabilizar** goes through `showBulkActionToast`: when exactly one row was sent and it
-failed, it shows that row's translated error (same identity); otherwise only the ok/failed counts.
+failed, it shows that row's translated error (same identity); otherwise the counts plus the
+failed documents grouped by that same translated reason (ETP-6286, see step 4 above).
 
 ### Locked-record posting error (ETP-5529)
 
@@ -558,7 +569,7 @@ means "this document has no accounting", not "pending".
 - `artifacts/not-posted-documents/decisions.json` — `layoutType: "custom"`, `javaQualifier: "not-posted-documents"`, Finance category.
 - `tools/app-shell/src/windows/registry.js` — `not-posted-documents` in `customLoaders`.
 - `tools/app-shell/src/windows/custom/not-posted-documents/NotPostedDocumentsPage.jsx` — main component; `notPostedDocumentsFilters.js` (filter state, URL form, status table — `__tests__/notPostedDocumentsFilters.vitest.js`); `NotPostedRowActions.jsx` (hover actions, "Abrir documento" targets). Page behaviour: `__tests__/NotPostedDocumentsPage.vitest.jsx`, real-locale copy: `__tests__/NotPostedDocumentsPage.breadcrumb.i18n.vitest.jsx`, browser flows: `e2e/tests/flows/accounting/not-posted-documents.mocked.spec.js`.
-- `tools/app-shell/src/components/contract-ui/DataTable.jsx` — opt-in `emptyState` prop (ETP-5591), `__tests__/DataTable.emptyState.vitest.jsx`. Multi-select / heading / badge options of `DistinctValuesFilter` come from `@etendosoftware/app-shell-core` (documented in schema_forge_core `docs/list-filters.md`).
+- `tools/app-shell/src/components/contract-ui/DataTable.jsx` — opt-in `emptyState` prop (ETP-5591), `__tests__/DataTable.emptyState.vitest.jsx`. Multi-select / heading / badge options of `DistinctValuesFilter` come from `@etendo-ai/app-shell-core` (documented in schema_forge_core `docs/list-filters.md`).
 - `tools/app-shell/src/windows/custom/not-posted-documents/index.jsx` — route entry wrapped in `ProcessAccessGuard` (ETP-5485); covered by `__tests__/index.access.vitest.jsx`, `components/access/__tests__/ProcessAccessGuard.vitest.jsx`, the 403/error cases in `__tests__/NotPostedDocumentsPage.vitest.jsx`, and the "direct route without process access" block of `e2e/tests/flows/accounting/not-posted-documents.mocked.spec.js`.
 - `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/handlers/NotPostedDocumentsHandler.java` — `@Named("not-posted-documents")`; dynamic `c_acctschema_table` check + `APRM_DISABLED_TYPES` static exclusion set (includes BS, PIN, POT, R plus the ETP-4452 global exclusions BMP, DD, LC, LCC, CA); `DS_LABEL_TO_DOCUMENT_TYPE_CODE` + `tableIdForLabel` row enrichment (ETP-5591; replaced `DOCUMENT_TYPE_TO_TABLE_ID`), `enrichWithAccountingState` / `loadAccountingStates` (row status + transaction account), all covered by `NotPostedDocumentsHandlerTest`; `ACCOUNTING_STATUS_KEY_TO_ID` UUID map; `DEFAULT_ACCOUNTING_STATUS_KEYS`; `AccessibleDS` inner subclass.
 - `modules/com.etendoerp.go/src-db/database/sourcedata/ETGO_SF_ENTITY.xml` — `isget=Y, ispost=Y`.

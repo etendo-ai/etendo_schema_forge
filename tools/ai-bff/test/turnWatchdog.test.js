@@ -1,3 +1,6 @@
+/**
+ * @covers tools/ai-bff/src/turnWatchdog.js
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { TURN_ABORTED_MESSAGE, createTurnWatchdog } from '../src/turnWatchdog.js';

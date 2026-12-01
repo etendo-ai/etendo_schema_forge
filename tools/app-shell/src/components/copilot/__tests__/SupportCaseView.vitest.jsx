@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/components/copilot/SupportCases.jsx
+ */
 import { describe, expect, it, vi } from 'vitest';
 import { render, screen, fireEvent } from '@testing-library/react';
 

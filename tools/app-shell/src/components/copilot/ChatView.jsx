@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Bot, Paperclip, Send, X } from 'lucide-react';
+import { RobotIcon, PaperclipIcon, PaperPlaneRightIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
 import { Input } from '@/components/ui/input.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
@@ -90,14 +90,16 @@ export function ChatView({
             data-testid="ChatError__61b427">
             <p>{error}</p>
             <div className="mt-2 flex gap-2">
-              <Button
-                type="button"
-                size="sm"
-                onClick={onRetry}
-                disabled={isSending}
-                data-testid="Button__61b427">
-                Retry
-              </Button>
+              {onRetry && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={onRetry}
+                  disabled={isSending}
+                  data-testid="Button__61b427">
+                  Retry
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
@@ -121,50 +123,50 @@ export function ChatView({
           const hasFiles = Array.isArray(message.files) && message.files.length > 0;
           if (message.role !== 'user' && !String(message.text ?? '').trim() && !hasFiles) return null;
           return (
-          <div
-            key={message.id}
-            className={cn(
-              'flex gap-2 max-w-[88%]',
-              message.role === 'user' ? 'ml-auto flex-row-reverse' : 'mr-auto',
-            )}
-          >
-            {message.role !== 'user' && (
-              message.fromSupport ? (
-                // A person from the support team: the Etendo logo tile, as in the old support chat.
-                <div className="shrink-0" data-testid="SupportAvatar">
-                  <ValerIATile size={28} radius={999} />
-                </div>
-              ) : (
-                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
-                  <Bot className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
-                </div>
-              )
-            )}
             <div
+              key={message.id}
               className={cn(
-                'rounded-lg px-3 py-2 text-sm',
-                message.role === 'user' && 'bg-primary text-primary-foreground',
-                message.role === 'copilot' && 'bg-muted text-foreground',
-                message.role === 'error' &&
-                  'bg-destructive/10 text-destructive',
+                'flex gap-2 max-w-[88%]',
+                message.role === 'user' ? 'ml-auto flex-row-reverse' : 'mr-auto',
               )}
             >
-              <MarkdownContent data-testid="MarkdownContent__61b427">{message.text}</MarkdownContent>
-              {Array.isArray(message.files) && message.files.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {message.files.map((file, index) => (
-                    <Badge
-                      key={`${file.name}-${index}`}
-                      variant="secondary"
-                      className="max-w-full truncate"
-                      data-testid="Badge__61b427">
-                      {file.name}
-                    </Badge>
-                  ))}
-                </div>
+              {message.role !== 'user' && (
+                message.fromSupport ? (
+                  // A person from the support team: the Etendo logo tile, as in the old support chat.
+                  <div className="shrink-0" data-testid="SupportAvatar">
+                    <ValerIATile size={28} radius={999} data-testid="ValerIATile__61b427" />
+                  </div>
+                ) : (
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
+                    <RobotIcon className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
+                  </div>
+                )
               )}
+              <div
+                className={cn(
+                  'rounded-lg px-3 py-2 text-sm',
+                  message.role === 'user' && 'bg-primary text-primary-foreground',
+                  message.role === 'copilot' && 'bg-muted text-foreground',
+                  message.role === 'error' &&
+                    'bg-destructive/10 text-destructive',
+                )}
+              >
+                <MarkdownContent data-testid="MarkdownContent__61b427">{message.text}</MarkdownContent>
+                {Array.isArray(message.files) && message.files.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {message.files.map((file, index) => (
+                      <Badge
+                        key={`${file.name}-${index}`}
+                        variant="secondary"
+                        className="max-w-full truncate"
+                        data-testid="Badge__61b427">
+                        {file.name}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
           );
         })}
 
@@ -172,7 +174,7 @@ export function ChatView({
         {isSending && (
           <div className="flex gap-2 mr-auto">
             <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
-              <Bot className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
+              <RobotIcon className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
             </div>
             <div className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
               <span className="inline-flex gap-1">
@@ -215,7 +217,7 @@ export function ChatView({
                   className="text-muted-foreground hover:text-foreground"
                   aria-label={`${ui('remove')} ${file.name}`}
                 >
-                  <X className="h-3 w-3" data-testid="X__61b427" />
+                  <XIcon className="h-3 w-3" data-testid="X__61b427" />
                 </button>
               </Badge>
             ))}
@@ -246,7 +248,7 @@ export function ChatView({
           disabled={isSending}
           aria-label={ui('copilotAttachFile')}
           data-testid="Button__61b427">
-          <Paperclip className="h-4 w-4" data-testid="Paperclip__61b427" />
+          <PaperclipIcon className="h-4 w-4" data-testid="Paperclip__61b427" />
         </Button>
 
         <Input
@@ -265,7 +267,7 @@ export function ChatView({
           disabled={(!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending}
           aria-label={ui('send')}
           data-testid="Button__61b427">
-          <Send className="h-4 w-4" data-testid="Send__61b427" />
+          <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />
         </Button>
       </form>
     </>

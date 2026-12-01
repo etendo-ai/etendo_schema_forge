@@ -56,11 +56,16 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   TAGS: 'tags',
   TOTAL: 'total',
   SPEC_NAME: 'specName',
+  // ETP-6080: random per report session (crypto.randomUUID), never a user or record id.
+  REPORT_SESSION_ID: 'reportSessionId',
   STATUS: 'status',
   STEP: 'step',
   STEP_ID: 'stepId',
   SUPPORT_REQUESTED: 'supportRequested',
   TYPE: 'type',
+  // ETP-6239: `state` is denylisted by the payload policy, so the panel state travels as `panelState`.
+  PANEL_STATE: 'panelState',
+  TRIGGER: 'trigger',
   USERNAME: 'username',
   VALUE: 'value',
   VARIANT: 'variant',
@@ -69,6 +74,11 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   PAIRS_PRESELECTED: 'pairs_preselected',
   PAIRS_CHECKED_AT_CLOSE: 'pairs_checked_at_close',
   AUTO_OPENED: 'auto_opened',
+  // ETP-5889 — product Movements tab: which filter / sort the user changed and to what.
+  FILTER_TYPE: 'filter_type',
+  FILTER_VALUE: 'filter_value',
+  SORT_COLUMN: 'sort_column',
+  SORT_DIRECTION: 'sort_direction',
 });
 
 function defineEvent(name, { channels = [], properties = [] } = {}) {
@@ -177,6 +187,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   WALKTHROUGH_STARTED: defineEvent('walkthrough_started', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
       OBSERVABILITY_PROPERTY_KEYS.FLOW_ID,
       // The status the flow held BEFORE this run, which separates a first-timer
       // from a repeater from someone coming back to a revised tour.
@@ -189,6 +200,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   WALKTHROUGH_FINISHED: defineEvent('walkthrough_finished', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
       OBSERVABILITY_PROPERTY_KEYS.FLOW_ID,
       // 'completed' | 'abandoned' -- one event with an outcome rather than two
       // events, so the funnel is a single step with a breakdown.
@@ -322,6 +334,44 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.ENTITY,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+    ],
+  }),
+  // ETP-5889 (MV-59) — one event per user-initiated change of a Movements filter. `filter_type` is
+  // 'direction' | 'period' | 'warehouse'; `filter_value` the new value (direction todos/entradas/salidas,
+  // a period key or 'custom', 'all' or 'specific' for the warehouse, never its id). Same tenant-only payload as the opened event.
+  PRODUCT_MOVEMENTS_FILTERED: defineEvent('product_movements_filtered', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+      OBSERVABILITY_PROPERTY_KEYS.ENTITY,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.FILTER_TYPE,
+      OBSERVABILITY_PROPERTY_KEYS.FILTER_VALUE,
+    ],
+  }),
+  // ETP-5889 (MV-60) — one event per user-initiated change of the Movements sort: the column and the
+  // new direction ('asc' | 'desc').
+  PRODUCT_MOVEMENTS_SORTED: defineEvent('product_movements_sorted', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+      OBSERVABILITY_PROPERTY_KEYS.ENTITY,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.SORT_COLUMN,
+      OBSERVABILITY_PROPERTY_KEYS.SORT_DIRECTION,
+    ],
+  }),
+  // ETP-6050 — one event per time the Invoice Inbox page is shown. Makes the backend-only
+  // `invoice-inbox` flag measurable (adoption = this event over `session_started`). The tenant only
+  // (`account_id`) plus the spec: no user, file name, vendor, amount or document id.
+  INVOICE_INBOX_OPENED: defineEvent('invoice_inbox_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
     ],
   }),
@@ -818,6 +868,77 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   // "Ir a Mis empresas" pressed on /account, where the flag replaced the subscription.
   ACCOUNT_SUBSCRIPTION_MOVED_CLICKED: defineEvent('account_subscription_moved_clicked', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+  }),
+  // --- interactive reports (ETP-6080, flag `dynamic-reports`; KPI analysis PR #25) -----------
+  // Every event carries `specName` (the report id) and `reportSessionId`. `errorCode` is a class
+  // (`network`, `http_500`, `org_access_denied`), never a message.
+  // Once per report session, when the first result is visible. `source`: 'menu' | 'deep_link'.
+  REPORT_OPENED: defineEvent('report_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+      OBSERVABILITY_PROPERTY_KEYS.DURATION_MS,
+      OBSERVABILITY_PROPERTY_KEYS.ERROR_CODE,
+    ],
+  }),
+  // One per user change, once its result is visible or its request failed; never for the defaults,
+  // "Limpiar filtros" or an aborted request. `type`: 'period' | 'organization' | 'account_level' |
+  // 'business_partner' | 'product' | 'comparison' | 'columns'.
+  REPORT_FILTER_APPLIED: defineEvent('report_filter_applied', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.TYPE,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+      OBSERVABILITY_PROPERTY_KEYS.DURATION_MS,
+      OBSERVABILITY_PROPERTY_KEYS.ERROR_CODE,
+    ],
+  }),
+  // `type`: 'expand' | 'collapse' | 'expand_all' | 'collapse_all'. `outcome` is always 'success':
+  // the interactions KPI only counts events with it.
+  REPORT_GROUP_TOGGLED: defineEvent('report_group_toggled', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.TYPE,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+    ],
+  }),
+  // ETP-6239 D8/D9: the "Personalizar informe" panel hidden or shown. `panelState`: 'collapsed' |
+  // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre) |
+  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`).
+  REPORT_PANEL_TOGGLED: defineEvent('report_panel_toggled', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.PANEL_STATE,
+      OBSERVABILITY_PROPERTY_KEYS.TRIGGER,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+    ],
+  }),
+  // `type`: 'ledger' | 'entry' (with `durationMs`, click to detail visible) | 'result' (ETP-6083: the income-summary
+  // row's explanation opens, no duration) | 'document' (when the tab opens, no duration). `outcome`: 'success' | 'error' | 'no_document'.
+  REPORT_DRILLDOWN: defineEvent('report_drilldown', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.TYPE,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+      OBSERVABILITY_PROPERTY_KEYS.DURATION_MS,
+      OBSERVABILITY_PROPERTY_KEYS.ERROR_CODE,
+    ],
   }),
 });
 

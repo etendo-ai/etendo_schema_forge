@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
-import { ExternalLink } from 'lucide-react';
+import { ArrowSquareOutIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { assertInternalPath } from './windowRoutes.js';
 
@@ -38,13 +38,16 @@ function ManualLink({ href }) {
       className={`${LINK_CLASS} inline-flex items-center gap-1 break-words`}
       data-testid="ManualLink">
       {ui('openInManual')}
-      <ExternalLink className="h-3 w-3 shrink-0" aria-hidden="true" />
+      <ArrowSquareOutIcon
+        className="h-3 w-3 shrink-0"
+        aria-hidden="true"
+        data-testid="ArrowSquareOutIcon__e0b411" />
     </a>
   );
 }
 
 function renderLinkNode(raw, label, href, key) {
-  if (MANUAL_URL_RE.test(href) && sameUrl(label, href)) return <ManualLink key={key} href={href} />;
+  if (MANUAL_URL_RE.test(href) && sameUrl(label, href)) return <ManualLink key={key} href={href} data-testid="ManualLink__e0b411" />;
   if (EXTERNAL_HREF_RE.test(href)) {
     return (
       <a
@@ -83,7 +86,7 @@ function renderInline(text) {
     else if (match[6] !== undefined) {
       // Bare help.etendo.ai URL: drop trailing sentence punctuation, which is not part of it.
       const url = match[6].replace(TRAILING_PUNCTUATION_RE, '');
-      nodes.push(<ManualLink key={nodes.length} href={url} />);
+      nodes.push(<ManualLink key={nodes.length} href={url} data-testid="ManualLink__e0b411" />);
       lastIndex = match.index + url.length;
       INLINE_RE.lastIndex = lastIndex;
       continue;

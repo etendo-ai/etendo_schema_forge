@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/components/CurrentWindowContext.jsx
+ */
 import React from 'react';
 import { describe, it, expect } from 'vitest';
 import { renderHook, act } from '@testing-library/react';

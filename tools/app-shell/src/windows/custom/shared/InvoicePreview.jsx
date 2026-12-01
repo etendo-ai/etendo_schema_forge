@@ -1,5 +1,13 @@
 import { useRef, useState } from 'react';
-import { Edit2, FileText, Loader2, AlertCircle, Mail, Download, Wallet } from 'lucide-react';
+import {
+  PencilSimpleIcon,
+  FileTextIcon,
+  CircleNotchIcon,
+  WarningCircleIcon,
+  EnvelopeSimpleIcon,
+  DownloadSimpleIcon,
+  WalletIcon,
+} from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
 import { useMenuLabel, useUI } from '@/i18n';
 import { getLatestInstallmentDueDate } from '@/lib/invoiceDueDate';
@@ -23,7 +31,8 @@ import EmailsCard from './preview-cards/EmailsCard.jsx';
 import RelatedDocumentsCard from './preview-cards/RelatedDocumentsCard.jsx';
 import { useDocumentCurrency, resolveDualCurrencyDisplay } from './useDocumentCurrency.js';
 import { useCurrencyPrecision } from '@/hooks/useCurrencyPrecision.js';
-import { getArSubtype } from '@generated/sales-invoice/custom/invoiceSubtype.js';
+import { getArSubtype, salesInvoiceSendDocumentType } from '@generated/sales-invoice/custom/invoiceSubtype.js';
+import { isCompletedStatus, isDraftStatus } from '../../../lib/docStatus.js';
 
 // ETP-4841: a credit instrument is identified by the SIGN of its total, not by its
 // document type. This used to compare `arInvoiceSubtype` against the pre-ETP-4737
@@ -43,7 +52,15 @@ function isCreditNote(invoice) {
  *   - sales invoice, completed: managed by GenericPreviewModal (cached as a marked Attachment)
  *   - purchase invoice:         managed by GenericPreviewModal (drop zone → persisted)
  */
-function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey = 'sendToSifLabelSii', onOpenSif, canAddPayment, addPaymentBlockedByDraft, onAddPayment, isSalesInvoice, onDownloadPdf, hasPdf, readOnly = false }) {
+// The tooltip of a disabled add-payment action. The remittance reason wins: deleting a draft would
+// not unblock an invoice whose outstanding is in a confirmed remittance (ETP-6247).
+function addPaymentBlockedTitle({ addPaymentBlockedByRemittance, addPaymentBlockedByDraft, ui }) {
+  if (addPaymentBlockedByRemittance) return ui('cpAddPaymentBlockedByRemittance');
+  if (addPaymentBlockedByDraft) return ui('cpAddPaymentBlockedByDraft');
+  return undefined;
+}
+
+function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey = 'sendToSifLabelSii', onOpenSif, canAddPayment, addPaymentBlockedByDraft, addPaymentBlockedByRemittance = false, onAddPayment, isSalesInvoice, onDownloadPdf, hasPdf, readOnly = false }) {
   const ui = useUI();
   return (
     <>
@@ -53,7 +70,7 @@ function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey 
           className="gap-1 px-2 py-1 h-8 rounded-lg text-sm font-medium bg-primary hover:bg-primary/90 text-primary-foreground [&_svg]:size-5"
           onClick={onEmail}
           data-testid="Button__cf88e6">
-          <Mail data-testid="Mail__cf88e6" />
+          <EnvelopeSimpleIcon data-testid="Mail__cf88e6" />
           {ui('invoicePreviewSend')}
         </Button>
       )}
@@ -64,7 +81,7 @@ function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey 
           className="gap-1 px-2 py-1 h-8 rounded-lg text-sm font-medium bg-card border-border shadow-sm text-foreground [&_svg]:size-5"
           onClick={onOpenSif}
           data-testid="Button__cf88e6">
-          <FileText className="text-muted-foreground" data-testid="FileText__cf88e6" />
+          <FileTextIcon className="text-muted-foreground" data-testid="FileText__cf88e6" />
           {ui(sifLabelKey)}
         </Button>
       )}
@@ -75,9 +92,9 @@ function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey 
         className="gap-1 px-2 py-1 h-8 rounded-lg text-sm font-medium bg-card border-border shadow-sm text-foreground disabled:opacity-40 disabled:cursor-not-allowed [&_svg]:size-5"
         disabled={!canAddPayment}
         onClick={canAddPayment ? onAddPayment : undefined}
-        title={addPaymentBlockedByDraft ? ui('cpAddPaymentBlockedByDraft') : undefined}
+        title={addPaymentBlockedTitle({ addPaymentBlockedByRemittance, addPaymentBlockedByDraft, ui })}
         data-testid="Button__cf88e6">
-        <Wallet className="text-muted-foreground" data-testid="Wallet__cf88e6" />
+        <WalletIcon className="text-muted-foreground" data-testid="Wallet__cf88e6" />
         {ui(isSalesInvoice ? 'invoicePreviewAddCollection' : 'invoicePreviewAddPayment')}
       </Button>}
       {isSalesInvoice && (
@@ -88,7 +105,7 @@ function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey 
           onClick={hasPdf && onDownloadPdf ? onDownloadPdf : undefined}
           disabled={!hasPdf || !onDownloadPdf}
           data-testid="Button__cf88e6">
-          <Download className="text-muted-foreground" data-testid="Download__cf88e6" />
+          <DownloadSimpleIcon className="text-muted-foreground" data-testid="Download__cf88e6" />
           {ui('invoicePreviewDownloadPdf')}
         </Button>
       )}
@@ -98,7 +115,7 @@ function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey 
         className="gap-1 px-2 py-1 h-8 rounded-lg text-sm font-medium bg-card border-border shadow-sm text-foreground [&_svg]:size-5"
         onClick={triggerEdit}
         data-testid="Button__cf88e6">
-        <Edit2 className="text-muted-foreground" data-testid="Edit2__cf88e6" />
+        <PencilSimpleIcon className="text-muted-foreground" data-testid="Edit2__cf88e6" />
         {ui('invoicePreviewEdit')}
       </Button>
     </>
@@ -107,7 +124,7 @@ function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey 
 
 // ── General tab content ───────────────────────────────────────────────────────
 
-function InvoiceGeneralTab({ invoice, relatedDocs, partnerName, badgeProps, statusLabel, installments, payments, loadingPayments, totalOutstanding, canAddPayment, addPaymentBlockedByDraft, isFullyPaid, isCreditNote: isNC, specName, apiBaseUrl, token, profile, territory, earliestSiiCutoverDate, earliestTbaiCutoverDate, earliestVerifactuCutoverDate, onAddPayment, onSend, orgCurrencyCode, exchangeRate, orgGrandTotal, ratePrecision, emailsRefreshSignal }) {
+function InvoiceGeneralTab({ invoice, relatedDocs, partnerName, badgeProps, statusLabel, installments, payments, loadingPayments, totalOutstanding, totalRemitted = 0, canAddPayment, addPaymentBlockedByDraft, addPaymentBlockedByRemittance = false, isFullyPaid, isCreditNote: isNC, specName, apiBaseUrl, token, profile, territory, earliestSiiCutoverDate, earliestTbaiCutoverDate, earliestVerifactuCutoverDate, onAddPayment, onSend, orgCurrencyCode, exchangeRate, orgGrandTotal, ratePrecision, emailsRefreshSignal }) {
   const ui = useUI();
   const fiscalTargets = getInvoiceFiscalTargets(specName, profile, territory);
   // ETP-5229 (corrected): the status VALUE below still reads directly off the
@@ -203,8 +220,10 @@ function InvoiceGeneralTab({ invoice, relatedDocs, partnerName, badgeProps, stat
         payments={payments}
         currencyCode={currencyCode}
         totalOutstanding={totalOutstanding}
+        totalRemitted={totalRemitted}
         canAddPayment={canAddPayment}
         addPaymentBlockedByDraft={addPaymentBlockedByDraft}
+        addPaymentBlockedByRemittance={addPaymentBlockedByRemittance}
         isFullyPaid={isFullyPaid}
         isCreditNote={isNC}
         loading={loadingPayments}
@@ -231,6 +250,15 @@ function InvoiceGeneralTab({ invoice, relatedDocs, partnerName, badgeProps, stat
       )}
     </div>
   );
+}
+
+/**
+ * The document type a send from the preview names: a sales credit note is «Factura rectificativa»
+ * (ETP-6209, `salesInvoiceSendDocumentType`); a purchase invoice keeps the window's label.
+ */
+function invoiceSendDocumentType(specName, invoice, { tMenu, ui }) {
+  if (specName === 'purchase-invoice') return tMenu('Purchase Invoice');
+  return salesInvoiceSendDocumentType(invoice, { tMenu, ui });
 }
 
 // ── Main component ────────────────────────────────────────────────────────────
@@ -278,13 +306,13 @@ export default function InvoicePreview({ invoice, token, apiBaseUrl, windowName,
     <div className="flex flex-col h-full min-h-0 w-full overflow-hidden">
       {p.pdfLoading && (
         <div className="flex flex-1 items-center justify-center gap-2 text-muted-foreground">
-          <Loader2 className="h-5 w-5 animate-spin" data-testid="Loader2__cf88e6" />
+          <CircleNotchIcon className="h-5 w-5 animate-spin" data-testid="Loader2__cf88e6" />
           <span className="text-sm">{ui('invoicePdfGenerating')}</span>
         </div>
       )}
       {p.pdfError && !p.pdfLoading && (
         <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
-          <AlertCircle className="h-8 w-8 text-status-warning-foreground" data-testid="AlertCircle__cf88e6" />
+          <WarningCircleIcon className="h-8 w-8 text-status-warning-foreground" data-testid="AlertCircle__cf88e6" />
           <p className="text-sm text-muted-foreground">{ui('invoicePdfError')}</p>
           <p className="text-xs text-muted-foreground/60">{p.pdfError}</p>
         </div>
@@ -295,11 +323,11 @@ export default function InvoicePreview({ invoice, token, apiBaseUrl, windowName,
 
   // ── Attachment config ──────────────────────────────────────────────────────
 
-  const isDraft = invoice?.documentStatus === 'DR';
+  const isDraft = isDraftStatus(invoice?.documentStatus);
   // ETP-4717 — Send is only available once the invoice is Confirmed (CO),
   // matching the Grid row quick-action and Form-view topbar gates. The
   // existing purchase-invoice exclusion stays: this window never sends email.
-  const isDownloadable = specName !== 'purchase-invoice' && invoice?.documentStatus === 'CO';
+  const isDownloadable = specName !== 'purchase-invoice' && isCompletedStatus(invoice?.documentStatus);
   // ETP-5205 — Solo-Lectura tier: Send, Add payment and Send-to-SIF are writes and are
   // hidden; Download PDF stays (D1), and the stored document stays visible.
   const isSendable = isDownloadable && !readOnly;
@@ -390,8 +418,10 @@ export default function InvoicePreview({ invoice, token, apiBaseUrl, windowName,
           payments={p.payments}
           loadingPayments={p.loadingPayments}
           totalOutstanding={p.totalOutstanding}
+          totalRemitted={p.totalRemitted}
           canAddPayment={canAddPayment}
           addPaymentBlockedByDraft={p.addPaymentBlockedByDraft}
+          addPaymentBlockedByRemittance={p.addPaymentBlockedByRemittance}
           isDraft={p.isDraft}
           isFullyPaid={p.isFullyPaid}
           isCreditNote={isCreditNote(p.displayInvoice)}
@@ -428,6 +458,7 @@ export default function InvoicePreview({ invoice, token, apiBaseUrl, windowName,
       onOpenSif={() => p.setShowSifModal(true)}
       canAddPayment={canAddPayment}
       addPaymentBlockedByDraft={p.addPaymentBlockedByDraft}
+      addPaymentBlockedByRemittance={p.addPaymentBlockedByRemittance}
       onAddPayment={() => p.setShowPaymentModal(true)}
       isSalesInvoice={p.isSalesInvoice}
       onDownloadPdf={isDownloadable ? handleDownloadPdf : undefined}
@@ -456,6 +487,7 @@ export default function InvoicePreview({ invoice, token, apiBaseUrl, windowName,
           invoiceId={p.displayInvoice?.id}
           invoiceData={p.displayInvoice}
           outstanding={p.freeToAllocate}
+          scheduleId={p.paymentScheduleId || undefined}
           apiBaseUrl={apiBaseUrl}
           onClose={() => p.setShowPaymentModal(false)}
           onSaved={async () => {
@@ -489,7 +521,7 @@ export default function InvoicePreview({ invoice, token, apiBaseUrl, windowName,
       )}
       {p.showSendModal && (
         <SendDocumentModal
-          documentType={windowLabel}
+          documentType={invoiceSendDocumentType(specName, p.displayInvoice, { tMenu, ui })}
           documentNo={p.displayInvoice?.documentNo}
           bpName={p.partnerName}
           bPartnerId={p.displayInvoice?.businessPartner}

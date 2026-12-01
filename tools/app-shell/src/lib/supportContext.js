@@ -173,6 +173,7 @@ export function buildSupportContext(current) {
 
 const CLICKABLE = 'button, [role="button"], [role="menuitem"], [role="tab"]';
 
+// committed-selection-ok: not a picker; these are CSS selectors of the DOM capture, no option is rendered here.
 // Where a clickable's text is DATA, not an action name: the support chat itself
 // (SupportChatWidget's .sc-overlay / .sc-fab-wrap) and the Copilot panel ([data-copilot-panel]), table rows/cells, and selector dropdowns
 // (their options are records — "Renz SLA" — seen live 11-11).

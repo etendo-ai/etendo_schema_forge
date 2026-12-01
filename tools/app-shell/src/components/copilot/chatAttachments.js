@@ -110,10 +110,3 @@ export function withoutEarlierFileData(messages) {
     };
   });
 }
-
-/** `{ name }` of each file part of a message, for the chips under a user message. */
-export function messageFiles(message) {
-  return (message?.parts || [])
-    .filter(part => part?.type === 'file')
-    .map(part => ({ name: part.filename || 'archivo' }));
-}

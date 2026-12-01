@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/components/copilot/unifiedConversations.js
+ */
 import { describe, expect, it } from 'vitest';
 import { caseIdForChat, mergeConversations, personMessagesAsUi, withClosureMarker } from '../unifiedConversations.js';
 

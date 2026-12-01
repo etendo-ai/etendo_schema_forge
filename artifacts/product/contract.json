@@ -1,8 +1,8 @@
 {
-  "version": "0.18.0",
+  "version": "0.20.0",
   "generatedAt": "2026-09-11T00:36:11.322Z",
-  "updatedAt": "2026-11-03T16:29:54.985Z",
-  "checksum": "77070d8743266a96",
+  "updatedAt": "2026-11-27T13:47:57.906Z",
+  "checksum": "5f9166774e5df943",
   "frontendContract": {
     "window": {
       "id": "140",
@@ -52,7 +52,8 @@
           "M_Product_Category_ID": "Category",
           "ProductType": "Type",
           "DateFrom": "Start Date",
-          "DateTo": "Expiry Date"
+          "DateTo": "Expiry Date",
+          "AD_Image_ID": "Product image"
         },
         "es_ES": {
           "M_Product_Category_ID": "Categoría",
@@ -60,19 +61,21 @@
           "Value": "Código",
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         },
         "es_AR": {
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         }
       },
       "noHeaderBorder": true,
       "toolbarBorderBottom": true,
       "compactSidebarPadding": true,
       "whiteFormBackground": true,
-      "sidebarClassName": "w-[320px] shrink-0 overflow-y-auto pt-2 pl-0 pr-4 pb-5 border-l border-border-subtle has-[[data-product-sidebar-collapsed=true]]:w-12 has-[[data-product-sidebar-collapsed=true]]:pr-0 has-[[data-product-sidebar-collapsed=true]]:overflow-hidden",
+      "sidebarClassName": "relative flex flex-col w-[320px] shrink-0 border-l border-border-subtle transition-[width] duration-200 ease-in-out motion-reduce:transition-none has-[[data-product-sidebar-collapsed=true]]:w-12",
       "formCardPadding": "px-2",
       "tabsBarPaddingX": "px-2",
       "toolbarPaddingX": "px-2",
@@ -236,7 +239,7 @@
             "exampleKey": "importExampleProductCost",
             "labelKey": "importHeaderCost",
             "column": "Cost",
-            "type": "string"
+            "type": "decimal"
           },
           {
             "required": false,
@@ -559,6 +562,7 @@
             "section": "principal",
             "seq": 10,
             "span": 3,
+            "rows": 2,
             "explicitType": true,
             "validation": {
               "maxLength": 255
@@ -1049,8 +1053,8 @@
             "apiKey": "cost",
             "column": "Cost",
             "label": "Cost",
-            "type": "string",
-            "tsType": "string",
+            "type": "decimal",
+            "tsType": "number",
             "visibility": "editable",
             "required": true,
             "grid": false,
@@ -1887,8 +1891,7 @@
               "source": "context.organization"
             }
           }
-        ],
-        "javaQualifier": "productTransactionsHandler"
+        ]
       },
       "productCharacteristic": {
         "tableName": "M_Product_Ch",
@@ -2304,8 +2307,7 @@
               "source": "0"
             }
           }
-        ],
-        "javaQualifier": "productStockWarehouseHandler"
+        ]
       },
       "categoryPriceRuleVersion": {
         "tableName": "M_ServicePriceRule_Version",
@@ -2663,7 +2665,8 @@
           "M_Product_Category_ID": "Category",
           "ProductType": "Type",
           "DateFrom": "Start Date",
-          "DateTo": "Expiry Date"
+          "DateTo": "Expiry Date",
+          "AD_Image_ID": "Product image"
         },
         "es_ES": {
           "M_Product_Category_ID": "Categoría",
@@ -2671,19 +2674,21 @@
           "Value": "Código",
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         },
         "es_AR": {
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         }
       },
       "noHeaderBorder": true,
       "toolbarBorderBottom": true,
       "compactSidebarPadding": true,
       "whiteFormBackground": true,
-      "sidebarClassName": "w-[320px] shrink-0 overflow-y-auto pt-2 pl-0 pr-4 pb-5 border-l border-border-subtle has-[[data-product-sidebar-collapsed=true]]:w-12 has-[[data-product-sidebar-collapsed=true]]:pr-0 has-[[data-product-sidebar-collapsed=true]]:overflow-hidden",
+      "sidebarClassName": "relative flex flex-col w-[320px] shrink-0 border-l border-border-subtle transition-[width] duration-200 ease-in-out motion-reduce:transition-none has-[[data-product-sidebar-collapsed=true]]:w-12",
       "formCardPadding": "px-2",
       "tabsBarPaddingX": "px-2",
       "toolbarPaddingX": "px-2",
@@ -2847,7 +2852,7 @@
             "exampleKey": "importExampleProductCost",
             "labelKey": "importHeaderCost",
             "column": "Cost",
-            "type": "string"
+            "type": "decimal"
           },
           {
             "required": false,
@@ -4002,7 +4007,7 @@
             "name": "cost",
             "apiKey": "cost",
             "column": "Cost",
-            "type": "string",
+            "type": "decimal",
             "visibility": "editable",
             "required": true
           },
@@ -5147,8 +5152,7 @@
             "visibility": "readOnly",
             "required": false
           }
-        ],
-        "javaQualifier": "productTransactionsHandler"
+        ]
       },
       "productCharacteristic": {
         "tableName": "M_Product_Ch",
@@ -5482,8 +5486,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "productStockWarehouseHandler"
+        ]
       },
       "categoryPriceRuleVersion": {
         "tableName": "M_ServicePriceRule_Version",
@@ -6558,7 +6561,8 @@
         "M_Product_Category_ID": "Category",
         "ProductType": "Type",
         "DateFrom": "Start Date",
-        "DateTo": "Expiry Date"
+        "DateTo": "Expiry Date",
+        "AD_Image_ID": "Product image"
       },
       "es_ES": {
         "M_Product_Category_ID": "Categoría",
@@ -6566,12 +6570,14 @@
         "Value": "Código",
         "IsStocked": "Almacenable",
         "DateFrom": "Fecha de inicio",
-        "DateTo": "Fecha de expiración"
+        "DateTo": "Fecha de expiración",
+        "AD_Image_ID": "Imagen del producto"
       },
       "es_AR": {
         "IsStocked": "Almacenable",
         "DateFrom": "Fecha de inicio",
-        "DateTo": "Fecha de expiración"
+        "DateTo": "Fecha de expiración",
+        "AD_Image_ID": "Imagen del producto"
       }
     }
   },
@@ -7915,7 +7921,7 @@
         "entity": "price",
         "field": "cost",
         "runner": "node",
-        "description": "Field 'cost' should have type 'string' in price"
+        "description": "Field 'cost' should have type 'number' in price"
       },
       {
         "id": "t-field-type-price-listPrice",

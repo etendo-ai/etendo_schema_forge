@@ -2,8 +2,7 @@
 
 The BFF keeps the OpenCode Go credential server-side and forwards only the
 current browser session credential to Etendo Go's MCP endpoint. The existing
-Copilot popup calls this BFF when the `webmcp-agent-chat` feature flag is on;
-when it is off, the legacy Copilot API remains unchanged.
+Copilot popup always calls this BFF; there is no feature flag or override.
 
 ## The forwarded credential: two schemes, three headers
 
@@ -60,13 +59,26 @@ code. In production, expose the same `/api/ai/chat` contract through the
 server-side Cloud Function/BFF and keep the browser session token as the only
 credential forwarded to the Etendo MCP endpoint.
 
-When the feature flag is enabled, the BFF also advertises the browser-side
+The BFF also advertises the browser-side
 `inspect_page_dom` and `interact_with_page` tools. The browser returns visible
 interactive elements as temporary IDs, and subsequent interactions must use an
 ID from the latest inspection. The interaction surface is limited to click,
 fill, type, and key press operations; it does not expose arbitrary selectors,
 JavaScript execution, password values, or a second authorization mechanism.
-The app-shell also provides a throttled floating page-help action that asks the
+`highlight_element` is the tutorial half of that surface: it draws a ring
+around one element and shows the model's explanation next to it, and nothing
+else — it never clicks, focuses, types, or changes a value, and it refuses
+password fields. `inspect_page_dom` reports a stable `fieldKey` for every form
+field (read-only fields included) whose key is unique among the visible fields,
+which the model should prefer over the positional `dom-N` id because it
+survives a re-render. A key that repeats (one per grid row, or a header field
+sharing its key with a line column) is withheld, so the model addresses that
+field by its `dom-N` id instead; resolving a `fieldKey` always picks its first
+visible match, never a hidden twin. One element is
+highlighted at a time: a second call replaces the first, which is how a
+sequence of atomic calls reads as a guided tour.
+
+The app-shell also provides a throttled floating page-help action (behind the `page-help-suggestions` flag) that asks the
 model to inspect the current page after navigation or meaningful UI interaction
 and present a contextual suggestion in a floating callout. Clicking that callout
 opens the existing Copilot conversation with the help context. It is advisory:
@@ -186,6 +198,16 @@ For local experiments set `AI_BFF_SYSTEM_PROMPT_FILE=/path/to/prompt.md`: if the
 file is readable and non-empty, its content replaces the default for both modes.
 It is read on every request, so edits apply without a restart; an unreadable or
 empty file falls back to the default.
+
+## Spreadsheet attachments (CSV, TSV, TXT, XLSX)
+
+The agent chat accepts tabular files (paperclip in the copilot panel), e.g. a contact list to import.
+
+- **Client** (`useAiCopilotChat`): queues files locally (`uploadFile` / `removeFile`) and sends them as AI SDK `file` parts with the next message. Limits: 512 KB per file and in total, plus a whole-request budget (`AGENT_REQUEST_MAX_CHARS`, 900 KB of serialized `chat.messages` + base64 files, under the BFF's 1 MB `BFF_MAX_BODY_BYTES`): a send over it is refused with `copilotRequestTooLarge` and the files stay queued; other formats are rejected with a translated error (`copilotFile*` keys). A file error is not retryable (`errorRetryable: false`): the panel shows only Dismiss, because Retry regenerates the last turn and the agent would run its tools again.
+- **BFF** (`src/attachments.js`): `tabularAttachmentsToText` replaces each file part with a text part holding the table as CSV, so the model never receives a binary part. It never trusts the client: it re-checks `maxBytes` (512 KB), caps the *uncompressed* size of an XLSX at 8 MB (decompression-bomb guard: `fflate` inflates the entries in 1 KB input steps and counts the bytes really produced, stopping at the cap, so a zip whose headers lie about its sizes is caught too; only then does `read-excel-file` parse it), reads at most 3 sheets, 500 rows per sheet and 100,000 characters per file (shared across its sheets), and appends a note when it truncates so the agent tells the user. The content is marked as DATA, not instructions.
+- **History**: the file part is resent with every request of the turn (client-tool round-trips included), so each one carries the converted CSV; when the whole send ends, the client rewrites it to the note `[Archivo adjunto "<name>"]` (the data URL is not resent on later turns). The history cache fingerprints that notes form (`attachmentNotes`), and the cached/uncached paths both go through `buildModelMessages`. Saved conversation text leaves the notes out. The rewrite also happens when the send fails, so a retry or regenerate of that turn sends only the note: the agent will ask for the file again and the user must re-attach it.
+- **Dependencies**: `read-excel-file` (XLSX parsing) and `fflate` (size check).
+- **Native support files** (backend flag `copilot-native-support`, ETP-6521): for those accounts the paperclip takes the types support can use (images, PDF, Word, Excel, CSV, text, Markdown; up to 10 MB each) with `attachFiles` instead. `src/supportAttachments.js` keeps the bytes for the support person (they go to the ticket on escalation) and `src/attachmentContent.js` shows the model images, PDF and text; a table (CSV, TSV, TXT, XLSX) of the same turn is still read by `src/attachments.js`, so contact import works the same. Every other account is unchanged.
 
 ## Conversation history cache
 
@@ -313,7 +335,7 @@ pipeline itself is broken), run the same script on a Linux host with Docker
 update the service:
 
 ```bash
-export GH_TOKEN=<token with repo + read:packages>   # the build installs @etendosoftware packages
+export GH_TOKEN=<token with repo + read:packages>   # the build installs @etendo-ai packages
 bash $S build  production <forge_sha>              # prints DIGEST=sha256:…
 bash $S deploy production sha256:<digest>          # verifies, rolls back on failure
 ```

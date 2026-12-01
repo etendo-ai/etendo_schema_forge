@@ -10,9 +10,10 @@ import React from 'react';
 
 // `ui()` returns the key; a test that must see an interpolated value (a server message inside a
 // translated sentence) turns `withParams` on, and `ui()` then appends the params' values.
-const i18nMode = vi.hoisted(() => ({ withParams: false }));
+// A test that must see the real text a user reads sets `i18nMode.ui` to a real locale dictionary.
+const i18nMode = vi.hoisted(() => ({ withParams: false, ui: null }));
 vi.mock('@/i18n', () => ({
-  useUI: () => (key, params) => (i18nMode.withParams && params ? `${key} ${Object.values(params).join(' ')}` : key),
+  useUI: () => i18nMode.ui ?? ((key, params) => (i18nMode.withParams && params ? `${key} ${Object.values(params).join(' ')}` : key)),
   useLocaleSwitch: () => ({ locale: 'es_ES' }),
 }));
 
@@ -188,8 +189,9 @@ vi.mock('../OnboardingWizard.jsx', () => ({
   ),
 }));
 
+// Exposes the daysLeft the page hands it, so the hook → banner wiring is observable.
 vi.mock('../CertExpiryBanner.jsx', () => ({
-  default: () => <div data-testid="cert-expiry-banner" />,
+  default: ({ daysLeft }) => <div data-testid="cert-expiry-banner" data-days-left={String(daysLeft)} />,
 }));
 
 vi.mock('../TabBar.jsx', () => ({
@@ -218,14 +220,14 @@ vi.mock('@/components/ui/button', () => ({
   ),
 }));
 
-vi.mock('lucide-react', () => ({
-  Save: () => <svg data-testid="icon-save" />,
-  RefreshCw: () => <svg data-testid="icon-refresh" />,
-  PlusCircle: () => <svg data-testid="icon-plus-circle" />,
-  MoreVertical: () => <svg data-testid="icon-more-vertical" />,
-  AlertTriangle: () => <svg data-testid="icon-alert-triangle" />,
-  X: () => <svg data-testid="icon-x" />,
-  Info: () => <svg data-testid="icon-info" />,
+vi.mock('@phosphor-icons/react', () => ({
+  FloppyDiskIcon: () => <svg data-testid="icon-save" />,
+  ArrowsClockwiseIcon: () => <svg data-testid="icon-refresh" />,
+  PlusIcon: () => <svg data-testid="icon-plus-circle" />,
+  DotsThreeVerticalIcon: () => <svg data-testid="icon-more-vertical" />,
+  WarningIcon: () => <svg data-testid="icon-alert-triangle" />,
+  XIcon: () => <svg data-testid="icon-x" />,
+  InfoIcon: () => <svg data-testid="icon-info" />,
 }));
 
 // DropdownMenu: stub out Radix primitives so the content renders only when the
@@ -291,6 +293,7 @@ import { buildTerritories, buildSystems } from '../fiscalCatalog.js';
 import { useFiscalCatalog } from '../useFiscalCatalog.js';
 import { FISCAL_SYSTEM_CATALOG } from './fiscalSystemCatalog.fixture.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
+import { loadLocaleDictionary, makeRealUI } from '../../shared/__tests__/testUtils/realLocaleUI.js';
 import { detectProfile } from '../fiscalConfig.utils.js';
 import { FiscalAccessDeniedError } from '../fiscalSystemApi.js';
 
@@ -299,6 +302,7 @@ import { FiscalAccessDeniedError } from '../fiscalSystemApi.js';
 beforeEach(() => {
   catalogState.value = { catalog: FISCAL_SYSTEM_CATALOG, error: null, loading: false };
   i18nMode.withParams = false;
+  i18nMode.ui = null;
 });
 
 const BASE_PROPS = {
@@ -516,6 +520,18 @@ describe('FiscalConfigPage — profile: sii', () => {
     fireEvent.click(screen.getByTestId('FiscalConfigPage__actionsMenu'));
     expect(screen.queryByTestId('FiscalConfigPage__addComplementary')).not.toBeInTheDocument();
   });
+
+  // The certificate's daysLeft read by useCertExpiry is what the expiry banner receives; the
+  // banner's own suite and useCertExpiry's banner integration cover what it then shows.
+  it('hands the certificate daysLeft of useCertExpiry to the expiry banner', () => {
+    certExpiry.value = { daysLeft: 15, validTo: '2026-11-25' };
+    try {
+      renderPage();
+      expect(screen.getByTestId('cert-expiry-banner')).toHaveAttribute('data-days-left', '15');
+    } finally {
+      certExpiry.value = { daysLeft: null, validTo: null };
+    }
+  });
 });
 
 describe('FiscalConfigPage — profile: sii-navarra', () => {
@@ -704,7 +720,8 @@ describe('FiscalConfigPage — profile: tbai', () => {
 });
 
 // ETP-6053 — after "Añadir SII" the page title and the "Estado" panel kept saying TicketBAI until
-// a reload. Here the REAL useFiscalConfig drives the page (only apiFetch is mocked), from a
+// a reload. Since ETP-6380 the title is the plain window name (no system in it), so the "Estado"
+// panel is what must switch to the combined configuration; the title must simply stay put. Here the REAL useFiscalConfig drives the page (only apiFetch is mocked), from a
 // TicketBAI-only Gipuzkoa organization: the action creates the SII record, the read-back returns
 // it, and the page must show the combined configuration at once.
 describe('FiscalConfigPage — "Añadir SII" with the real useFiscalConfig', () => {
@@ -762,7 +779,7 @@ describe('FiscalConfigPage — "Añadir SII" with the real useFiscalConfig', () 
   async function renderTbaiOnly() {
     renderPage();
     await screen.findByTestId('tbai-section');
-    expect(lastPageTitle()).toBe('fiscal.title TBAI');
+    expect(lastPageTitle()).toBe('fiscal.title');
     expect(screen.getByTestId('FiscalStatusSummary__title')).toHaveTextContent('fiscal.status.active TicketBAI');
     expect(screen.getByTestId('FiscalStatusSummary__row-national')).toHaveTextContent('fiscal.onboarding.applied.national.na');
   }
@@ -772,14 +789,14 @@ describe('FiscalConfigPage — "Añadir SII" with the real useFiscalConfig', () 
     fireEvent.click(screen.getByTestId('FiscalConfigPage__addComplementary'));
   }
 
-  it('shows SII + TicketBAI in the title and the "Estado" panel as soon as the call resolves', async () => {
+  it('shows SII + TicketBAI in the "Estado" panel as soon as the call resolves, title unchanged', async () => {
     await renderTbaiOnly();
     const readsBefore = listReads();
 
     clickAddSii();
 
-    await waitFor(() => expect(lastPageTitle()).toBe('fiscal.title SII + TBAI'));
-    expect(screen.getByTestId('FiscalStatusSummary__title')).toHaveTextContent('fiscal.status.active SII + TicketBAI');
+    await waitFor(() => expect(screen.getByTestId('FiscalStatusSummary__title')).toHaveTextContent('fiscal.status.active SII + TicketBAI'));
+    expect(lastPageTitle()).toBe('fiscal.title');
     expect(screen.getByTestId('FiscalStatusSummary__row-national')).toHaveTextContent('fiscal.onboarding.applied.national.active');
     // No reload: the lists were not read again and no loading skeleton replaced the form.
     expect(listReads()).toBe(readsBefore);
@@ -792,13 +809,13 @@ describe('FiscalConfigPage — "Añadir SII" with the real useFiscalConfig', () 
 
     clickAddSii();
 
-    await waitFor(() => expect(lastPageTitle()).toBe('fiscal.title SII + TBAI'));
+    await waitFor(() => expect(screen.getByTestId('FiscalStatusSummary__title')).toHaveTextContent('fiscal.status.active SII + TicketBAI'));
     const menu = screen.queryByTestId('FiscalConfigPage__actionsMenu');
     if (menu) fireEvent.click(menu);
     expect(screen.queryByTestId('FiscalConfigPage__addComplementary')).not.toBeInTheDocument();
   });
 
-  it('keeps the TicketBAI title and panel when the action refuses', async () => {
+  it('keeps the TicketBAI panel (and the plain title) when the action refuses', async () => {
     actionAnswer = () => jsonResponse(
       { error: { message: 'Ya hay un SIF activo', status: 409 } },
       { ok: false, status: 409 },
@@ -808,7 +825,7 @@ describe('FiscalConfigPage — "Añadir SII" with the real useFiscalConfig', () 
     clickAddSii();
 
     await screen.findByText('fiscal.addComplementary.err.createFailed Ya hay un SIF activo');
-    expect(lastPageTitle()).toBe('fiscal.title TBAI');
+    expect(lastPageTitle()).toBe('fiscal.title');
     expect(screen.getByTestId('FiscalStatusSummary__title')).toHaveTextContent('fiscal.status.active TicketBAI');
     expect(screen.getByTestId('FiscalStatusSummary__row-national')).toHaveTextContent('fiscal.onboarding.applied.national.na');
     expect(screen.queryByTestId('sii-section')).not.toBeInTheDocument();
@@ -1784,6 +1801,27 @@ describe('FiscalStatusSummary — deriveConfiguredStatus / buildConfiguredStatus
   // ETP-6053 — the territory comes from the backend catalog (fiscalSystemCatalog).
   const catalog = FISCAL_SYSTEM_CATALOG;
 
+  // ETP-6053 — the certificate row formats the ISO validTo of GET /certificate as dd/MM/yyyy for
+  // es_ES: 1 July 2027 reads 01/07/2027, never the month-first 07/01/2027.
+  it('formats the certificate validTo as dd/MM/yyyy for es_ES', () => {
+    const uiParams = (key, params) => (params ? `${key} ${Object.values(params).join(' ')}` : key);
+    const status = deriveConfiguredStatus({ profile: 'sii', siiRecord: { id: 'sii-1', taxtype: 'IVA' }, catalog });
+    const rows = buildConfiguredStatusRows({
+      status, territories, systems, cert: { validTo: '2027-07-01' }, locale: 'es_ES', ui: uiParams,
+    });
+    expect(rowValue(rows, 'cert')).toBe('fiscal.cert.validUntil 01/07/2027');
+  });
+
+  // The locale is passed through, not pinned to es_ES: en_US reads the same date month-first.
+  it('formats the certificate validTo as MM/dd/yyyy for en_US', () => {
+    const uiParams = (key, params) => (params ? `${key} ${Object.values(params).join(' ')}` : key);
+    const status = deriveConfiguredStatus({ profile: 'sii', siiRecord: { id: 'sii-1', taxtype: 'IVA' }, catalog });
+    const rows = buildConfiguredStatusRows({
+      status, territories, systems, cert: { validTo: '2027-07-01' }, locale: 'en_US', ui: uiParams,
+    });
+    expect(rowValue(rows, 'cert')).toBe('fiscal.cert.validUntil 07/01/2027');
+  });
+
   it('maps sii-navarra to the Navarra territory with no national-operation row', () => {
     const status = deriveConfiguredStatus({ profile: 'sii-navarra', siiRecord: { id: 'sii-1', navarra: 'Y', taxtype: 'IVA' }, catalog });
     expect(status.system).toBe('SII');
@@ -1861,5 +1899,61 @@ describe('FiscalStatusSummary — deriveConfiguredStatus / buildConfiguredStatus
 
   it.each(['conflict', 'unconfigured', 'something-else', undefined])('returns null for profile %s', (profile) => {
     expect(deriveConfiguredStatus({ profile, siiRecord: { id: 'sii-1' } })).toBeNull();
+  });
+});
+
+// The TopBar breadcrumb is "Impuestos / <title>" (en: "Taxes / <title>"): the page belongs to the
+// Impuestos menu group, so it carries no Configuración / Settings level and no "Monitor fiscal" one.
+// ETP-6380 CP-17 — the title is the plain window name, as in the menu: the active system ("SII",
+// "SII + TBAI", ...) is shown in the page body, never in the title or the breadcrumb.
+describe('FiscalConfigPage — TopBar breadcrumb', () => {
+  const lastMeta = () => vi.mocked(useSetPageMeta).mock.calls.at(-1)[0];
+  const mockProfile = (profile, records = {}) => vi.mocked(useFiscalConfig).mockReturnValue({
+    loading: false,
+    error: null,
+    profile,
+    siiRecord: null,
+    tbaiRecord: null,
+    verifactuRecord: null,
+    refetch: vi.fn(),
+    ...records,
+  });
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    vi.mocked(useAuth).mockReturnValue({
+      selectedOrg: { id: 'org-1', name: 'Test Org' },
+      selectedRole: { orgList: [{ id: 'org-1', name: 'Test Org' }] },
+      selectOrg: vi.fn(),
+    });
+    mockProfile('sii', { siiRecord: { id: 'sii-1' } });
+  });
+
+  it('es_ES: "Impuestos / Configuración Fiscal", two levels only, no system in it', () => {
+    i18nMode.ui = makeRealUI(loadLocaleDictionary('es_ES'));
+    renderPage();
+    const { title, breadcrumb } = lastMeta();
+    expect(title).toBe('Configuración Fiscal');
+    expect(breadcrumb).toBe('Impuestos / Configuración Fiscal');
+    expect(breadcrumb.split(' / ')).toHaveLength(2);
+    expect(breadcrumb).not.toMatch(/Monitor fiscal|SII/i);
+  });
+
+  it('en_US: "Taxes / Fiscal Configuration", with no Settings level', () => {
+    i18nMode.ui = makeRealUI(loadLocaleDictionary('en_US'));
+    renderPage();
+    const { title, breadcrumb } = lastMeta();
+    expect(title).toBe('Fiscal Configuration');
+    expect(breadcrumb).toBe('Taxes / Fiscal Configuration');
+    expect(breadcrumb).not.toMatch(/Settings|Fiscal Monitor/i);
+  });
+
+  it('keeps the plain title for a combined SII + TBAI profile', () => {
+    i18nMode.ui = makeRealUI(loadLocaleDictionary('es_ES'));
+    mockProfile('sii+tbai', { siiRecord: { id: 'sii-1' }, tbaiRecord: { id: 'tbai-1' } });
+    renderPage();
+    const { title, breadcrumb } = lastMeta();
+    expect(title).toBe('Configuración Fiscal');
+    expect(breadcrumb).toBe('Impuestos / Configuración Fiscal');
   });
 });

@@ -56,7 +56,7 @@ vi.mock('../ListFilterBar.jsx', () => ({
 }));
 import { noOpExtractQueryParamConditions } from './testUtils/gridQueryMock.js';
 
-vi.mock('@/lib/gridQuery', () => ({
+vi.mock('@etendo-ai/app-shell-core/lib/gridQuery.js', () => ({
   buildAdvancedFilterCriteria: () => null,
   extractQueryParamConditions: noOpExtractQueryParamConditions,
 }));
@@ -66,7 +66,7 @@ vi.mock('@/hooks/useWindowFilterPresets', () => ({
 
 // Mock ImportDialog — exposes onImported via a button so tests can simulate the real
 // component reporting { okCount, failedCount } without driving the full upload flow.
-vi.mock('@etendosoftware/app-shell-core/components/import/ImportDialog.jsx', () => ({
+vi.mock('@etendo-ai/app-shell-core/components/import/ImportDialog.jsx', () => ({
   ImportDialog: ({ open, onImported, onOpenChange, initialFile }) => open ? (
     <div data-testid="ImportDialog__mock">
       <span data-testid="ImportDialog__mock-initialFile">{initialFile?.name ?? ''}</span>
@@ -163,7 +163,7 @@ describe('ListView — a newActions item that opens the import dialog', () => {
     // [case, props, menu item shown, standalone import icon shown]
     ['the menu offers the import', { import: IMPORT }, true, false],
     ['hideCreate removes the menu', { import: IMPORT, hideCreate: true }, false, true],
-    ['a read-only window removes the menu', { import: IMPORT, window: { readOnly: true } }, false, true],
+    ['a read-only window removes the menu and the import', { import: IMPORT, window: { readOnly: true } }, false, false],
     ['the import is disabled', { import: { ...IMPORT, enabled: false } }, false, false],
   ])('offers the import exactly where it is reachable when %s', (_label, props, itemShown, iconShown) => {
     render(<ListView {...defaultProps} {...props} />);

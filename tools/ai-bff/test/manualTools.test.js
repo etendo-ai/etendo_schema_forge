@@ -1,3 +1,6 @@
+/**
+ * @covers tools/ai-bff/src/manualTools.js
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {

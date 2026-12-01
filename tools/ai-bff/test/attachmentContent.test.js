@@ -1,3 +1,6 @@
+/**
+ * @covers tools/ai-bff/src/attachmentContent.js
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -6,7 +9,7 @@ import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import {
   MAX_IMAGE_BYTES, MAX_IMAGES, MAX_TEXT_CHARS, MAX_TOTAL_TEXT_CHARS, attachmentContentParts, withAttachmentContent,
 } from '../src/attachmentContent.js';
-import { withAttachmentNotes } from '../src/attachments.js';
+import { withAttachmentNotes } from '../src/supportAttachments.js';
 import { redactSecrets } from '../src/answerSanitizer.js';
 import { buildSystemPrompt } from '../src/systemPrompt.js';
 
@@ -126,8 +129,8 @@ test('the native prompt tells the model to use the content as data, never repeat
   assert.match(native, /Never repeat passwords, tokens, API keys/);
   assert.match(native, /only saw the first part/);
   assert.match(native, /do not pretend to have read it/);
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat' }), /Attached file/);
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', unifiedSupport: true }), /Attached file/);
+  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat' }), /\[Attached file:/);
+  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', unifiedSupport: true }), /\[Attached file:/);
 });
 
 const MESSAGE = { id: 'm1', role: 'user', parts: [

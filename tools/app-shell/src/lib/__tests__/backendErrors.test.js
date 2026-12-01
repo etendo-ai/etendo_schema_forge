@@ -15,7 +15,9 @@ import {
   parseBackendError,
   translateBackendErrorResponse,
   translateBackendErrorBody,
+  hasMappedMessageKey,
   translateImportRefusal,
+  translateMappedImportRefusal,
   isImportRefusalCode,
   translateQuotaRefusalBody,
   quotaRefusalFields,
@@ -708,12 +710,18 @@ describe('translateBackendError — exchange-rate refusals rendered from their i
 
   const rendered = [
     ['save / order date / es_ES', es, onSave('ETGO_RateRefDateOrder'),
-      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento o agregue el rango de conversión en Finanzas → Rangos de conversión.'],
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento o agregue la tasa de conversión en Sistema → Configuración → Conversión de divisas.'],
     ['save / accounting date / en_US', en, onSave('ETGO_RateRefDateAccounting'),
-      'There is no exchange rate from EUR to USD for 15/01/2026 (Accounting date). Enter the Exchange rate on the document or add the conversion rate range in Finance → Conversion Rates.'],
+      'There is no exchange rate from EUR to USD for 15/01/2026 (Accounting date). Enter the Exchange rate on the document or add the conversion rate in System → Settings → Currency Conversion.'],
     ['save / unknown referenceDate param falls back to the key list (quotation date)', es,
       onSave('ETGO_RateRefDateQuotation', { referenceDate: 'ETGO_RateRefDateFuture' }),
-      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de presupuesto). Indique la Tasa de cambio en el documento o agregue el rango de conversión en Finanzas → Rangos de conversión.'],
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de presupuesto). Indique la Tasa de cambio en el documento o agregue la tasa de conversión en Sistema → Configuración → Conversión de divisas.'],
+    ['save / flag on (manualRates true) / es_ES', es, onSave('ETGO_RateRefDateOrder', { manualRates: true }),
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento o agregue la tasa de conversión en Sistema → Configuración → Conversión de divisas.'],
+    ['save / flag off (manualRates false): no window named / es_ES', es, onSave('ETGO_RateRefDateOrder', { manualRates: false }),
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento.'],
+    ['save / flag off (manualRates false): no window named / en_US', en, onSave('ETGO_RateRefDateAccounting', { manualRates: false }),
+      'There is no exchange rate from EUR to USD for 15/01/2026 (Accounting date). Enter the Exchange rate on the document.'],
     ['complete / es_ES', es, onComplete,
       'No se puede confirmar el documento: falta la Tasa de cambio de EUR a USD.'],
     ['complete / en_US', en, onComplete,
@@ -798,6 +806,23 @@ describe('bank bounce-pair refusals (ETP-5581)', () => {
     });
   }
 
+  // ETP-6359 — discardPair with choiceSource "ai": the cached recommendation no longer matches (409).
+  it('routes ETGO_BounceAiSuggestionStale (BOUNCE_AI_SUGGESTION_STALE) to backendError.bounceAiSuggestionStale', () => {
+    const body = { error: { code: 'BOUNCE_AI_SUGGESTION_STALE', message: 'x', messageKeys: ['ETGO_BounceAiSuggestionStale'] } };
+    assert.equal(translateBackendErrorBody(body, (k) => `translated:${k}`, 'fallback'),
+      'translated:backendError.bounceAiSuggestionStale');
+  });
+
+  for (const locale of ['en_US', 'es_ES', 'es_AR']) {
+    it(`resolves the stale AI suggestion refusal to a non-empty ${locale} translation`, () => {
+      const json = JSON.parse(readFileSync(new URL(`../../locales/${locale}.json`, import.meta.url), 'utf8'));
+      const out = translateBackendErrorBody(
+        { error: { messageKeys: ['ETGO_BounceAiSuggestionStale'] } }, localeTranslator(locale), 'f');
+      assert.equal(out, json.genericLabels['backendError.bounceAiSuggestionStale']);
+      assert.ok(out.trim());
+    });
+  }
+
   it('routes each refusal to its own locale key', () => {
     const keys = KEYED.map(([code, messageKey]) => translateBackendErrorBody(
       { error: { code, message: 'x', messageKeys: [messageKey] } }, (k) => `translated:${k}`, 'f'));
@@ -871,6 +896,96 @@ describe('extractBackendMessageParams (ETP-5175)', () => {
     assert.equal(extractBackendMessageParams({ messageParams: {} }), undefined);
     assert.equal(extractBackendMessageParams({ messageParams: ['x'] }), undefined);
     assert.equal(extractBackendMessageParams({ messageParams: 'x' }), undefined);
+  });
+});
+
+describe('remittance refusals of the invoice (ETP-6247)', () => {
+  // com.etendoerp.go InvoiceRemittance: the values travel as top-level error keys, not messageParams.
+  const es = localeTranslator('es_ES');
+  const en = localeTranslator('en_US');
+  const invoiceBody = (extra = {}) => ({
+    error: {
+      message: 'Parte de esta factura está en la remesa R-0001 y se cobra con ella; solo puedes registrar 1234.50.',
+      messageKeys: ['ETGO_InvoiceInRemittance'],
+      remittanceId: 'ABC', remittanceDocumentNo: 'R-0001', payableAmount: 1234.5, remittedAmount: 60,
+      ...extra,
+    },
+  });
+
+  it('turns the error keys into the sentence params, the amount through formatCurrency', () => {
+    const params = extractBackendMessageParams(invoiceBody({ currency: 'EUR' }));
+    assert.equal(params.remittance, 'R-0001');
+    // formatCurrency puts a no-break space before the symbol; \s covers it.
+    assert.match(params.amount, /^1\.234,50\s€$/);
+  });
+
+  it('renders the locale sentence with the formatted amount and the remittance number', () => {
+    const out = translateBackendErrorBody(invoiceBody({ currency: 'EUR' }), es, 'f');
+    assert.match(out, /R-0001/);
+    assert.match(out, /1\.234,50\s€/);
+    assert.doesNotMatch(out, /1234\.50/);
+    assert.match(translateBackendErrorBody(invoiceBody({ currency: 'EUR' }), en, 'f'), /remittance R-0001/);
+  });
+
+  it('formats the amount without a symbol when the body names no currency', () => {
+    assert.equal(extractBackendMessageParams(invoiceBody()).amount, '1.234,50');
+  });
+
+  it('names the remittance of a refused payment action', () => {
+    const body = { error: { message: 'prose', messageKeys: ['ETGO_PaymentInRemittance'], remittanceDocumentNo: 'R-9' } };
+    assert.deepEqual(extractBackendMessageParams(body), { remittance: 'R-9' });
+    assert.match(translateBackendErrorBody(body, es, 'f'), /R-9/);
+  });
+
+  it('falls back to the backend text when the remittance number or amount is missing', () => {
+    const noNumber = invoiceBody({ remittanceDocumentNo: '' });
+    assert.equal(extractBackendMessageParams(noNumber), undefined);
+    assert.equal(translateBackendErrorBody(noNumber, es, 'f'), noNumber.error.message);
+    const noAmount = invoiceBody({ payableAmount: null });
+    assert.equal(translateBackendErrorBody(noAmount, es, 'f'), noAmount.error.message);
+  });
+
+  // The whole invoice is remitted: the backend adds ETGO_InvoiceFullyInRemittance after the partial key
+  // (and error.fullyRemitted). The first key's sentence would read "solo puedes registrar 0,00 €".
+  const fullyBody = (keys, extra = {}) => ({
+    error: {
+      message: 'Esta factura está en la remesa R-0001; quedará saldada cuando se liquide la remesa.',
+      messageKeys: keys, remittanceDocumentNo: 'R-0001', payableAmount: 0, remittedAmount: 500,
+      currency: 'EUR', ...extra,
+    },
+  });
+
+  it('renders the locale sentence of a wholly remitted invoice, never "0,00 €"', () => {
+    const body = fullyBody(['ETGO_InvoiceInRemittance', 'ETGO_InvoiceFullyInRemittance'], { fullyRemitted: true });
+    assert.deepEqual(extractBackendMessageParams(body), { remittance: 'R-0001', fullyRemitted: true });
+    for (const t of [es, en]) {
+      const out = translateBackendErrorBody(body, t, 'f');
+      assert.equal(out, t('backendError.invoiceFullyInRemittance', { remittance: 'R-0001' }));
+      assert.doesNotMatch(out, /0,00/);
+      assert.match(out, /R-0001/);
+    }
+  });
+
+  it('treats error.fullyRemitted alone, or the second key alone, as wholly remitted', () => {
+    const expected = es('backendError.invoiceFullyInRemittance', { remittance: 'R-0001' });
+    assert.equal(translateBackendErrorBody(fullyBody(['ETGO_InvoiceInRemittance'], { fullyRemitted: true }), es, 'f'), expected);
+    assert.equal(translateBackendErrorBody(fullyBody(['ETGO_InvoiceFullyInRemittance']), es, 'f'), expected);
+  });
+
+  it('keeps the partial sentence when fullyRemitted is false', () => {
+    const out = translateBackendErrorBody(invoiceBody({ currency: 'EUR', fullyRemitted: false }), es, 'f');
+    assert.match(out, /1\.234,50\s€/);
+    assert.notEqual(out, es('backendError.invoiceFullyInRemittance', { remittance: 'R-0001' }));
+  });
+
+  it('falls back to the backend text for a wholly remitted invoice without the remittance number', () => {
+    const body = fullyBody(['ETGO_InvoiceInRemittance', 'ETGO_InvoiceFullyInRemittance'], { remittanceDocumentNo: '', fullyRemitted: true });
+    assert.equal(translateBackendErrorBody(body, es, 'f'), body.error.message);
+  });
+
+  it('leaves real messageParams and unrelated bodies alone', () => {
+    assert.deepEqual(extractBackendMessageParams({ error: { messageKeys: ['ETGO_InvoiceInRemittance'], messageParams: { x: 1 }, remittanceDocumentNo: 'R-1' } }), { x: 1 });
+    assert.equal(extractBackendMessageParams({ error: { messageKeys: ['Other'], remittanceDocumentNo: 'R-1' } }), undefined);
   });
 });
 
@@ -1468,6 +1583,228 @@ describe('translateBackendError — country/IBAN validation (ETP-4896)', () => {
     const body = { success: false, message: 'Access denied to accounting for current role',
       messageKeys: ['ETGO_AccountingAccessDenied'] };
     assert.equal(translateBackendErrorBody(body, ui, 'fallback'), 'Tu rol no puede ver la contabilidad');
+  });
+});
+
+// ETP-6148 — the SEPA remittance refusals (SepaRemittancesFlag and the remittance handlers in
+// com.etendoerp.go), mapped by key through the real locales.
+describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => {
+  const KEYED = [
+    ['ETGO_SepaRemittancesDisabled', 'backendError.sepaRemittancesDisabled'],
+    ['ETGO_RemittanceAccountNotBank', 'backendError.remittanceAccountNotBank'],
+    // ETP-6247 — SEPA remittances are EUR only.
+    ['ETGO_RemittanceAccountNotEur', 'backendError.remittanceAccountNotEur'],
+    ['ETGO_RemittanceAccountIbanRequired', 'backendError.remittanceAccountIbanRequired'],
+    ['ETGO_RemittanceIbanInvalid', 'backendError.remittanceIbanInvalid'],
+    ['ETGO_RemittanceSchemeInvalid', 'backendError.remittanceSchemeInvalid'],
+    ['ETGO_RemittanceOptionsCollectionOnly', 'backendError.remittanceOptionsCollectionOnly'],
+    ['ETGO_RemittanceMethodAccountNotAllowed', 'backendError.remittanceMethodAccountNotAllowed'],
+    // RemittanceHeaderHandler: an account with no remittance payment methods linked (422), and the
+    // Bank-account create racing on that provisioning (409, retry).
+    ['ETGO_RemittanceAccountNotAllowed', 'backendError.remittanceAccountNotAllowed'],
+    ['ETGO_RemittanceProvisioningConflict', 'backendError.remittanceProvisioningConflict'],
+    // ETP-6148 — the creditor identifier saved on the account (saveCreditorId 422s and the two readiness problem codes).
+    ['ETGO_SepaCreditorIdRequired', 'backendError.sepaCreditorIdRequired'],
+    ['ETGO_SepaCreditorIdInvalidFormat', 'backendError.sepaCreditorIdInvalidFormat'],
+    ['ETGO_SepaCreditorIdInvalidCheckDigits', 'backendError.sepaCreditorIdInvalidCheckDigits'],
+    ['ETGO_RemittanceCreditorIdNotApplicable', 'backendError.remittanceCreditorIdNotApplicable'],
+    ['ETGO_RemittanceCreditorIdNeedsAccount', 'backendError.remittanceCreditorIdNeedsAccount'],
+    ['ETGO_RemittanceFileAccountNoCreditorId', 'backendError.remittanceFileAccountNoCreditorId'],
+    ['ETGO_RemittanceFileAccountInvalidCreditorId', 'backendError.remittanceFileAccountInvalidCreditorId'],
+    // RemittanceHeaderHandler: a new or changed due date earlier than today (422), the safety
+    // net behind the dueDate field's `minDate`.
+    ['ETGO_RemittanceDueDatePast', 'backendError.remittanceDueDatePast'],
+    // RemittanceHeaderHandler: a write on a processed remittance, and the «Seleccionar desde
+    // factura» refusals (availableDueItems / selectDueItems, 422).
+    ['ETGO_RemittanceProcessedNotEditable', 'backendError.remittanceProcessedNotEditable'],
+    ['ETGO_RemittanceTypeOrAccountMissing', 'backendError.remittanceTypeOrAccountMissing'],
+    ['ETGO_RemittanceDueItemsRequired', 'backendError.remittanceDueItemsRequired'],
+    ['ETGO_RemittanceDueItemNotAvailable', 'backendError.remittanceDueItemNotAvailable'],
+    // «Procesar» / «Reactivar» refusals with a fixed sentence (422).
+    ['ETGO_RemittanceAlreadyProcessed', 'backendError.remittanceAlreadyProcessed'],
+    ['ETGO_RemittanceNoLines', 'backendError.remittanceNoLines'],
+    ['ETGO_RemittanceNotProcessed', 'backendError.remittanceNotProcessed'],
+    // ETP-6247 — markSent / markCollected / reactivate refusals (the step-by-step flow).
+    ['ETGO_RemittanceMarkSentNotAllowed', 'backendError.remittanceMarkSentNotAllowed'],
+    ['ETGO_RemittanceMarkCollectedNotAllowed', 'backendError.remittanceMarkCollectedNotAllowed'],
+    ['ETGO_RemittanceReactivateNotAllowed', 'backendError.remittanceReactivateNotAllowed'],
+    // syncDueItems / the in-place «A remesar» cell (422).
+    ['ETGO_RemittanceLineAmountInvalid', 'backendError.remittanceLineAmountInvalid'],
+    ['ETGO_RemittanceLineAmountNotEditable', 'backendError.remittanceLineAmountNotEditable'],
+    ['ETGO_RemittanceDueItemNotIncluded', 'backendError.remittanceDueItemNotIncluded'],
+  ];
+  // The *Failed refusals embed the cause (REM's own text) as `{0}` and the backend sends no
+  // messageParams, so their sentences take `{detail}`: without it the key route yields and the
+  // backend text, already in the request language and carrying the cause, is shown.
+  const DETAIL_KEYED = [
+    ['ETGO_RemittanceDueItemsSelectionFailed', 'backendError.remittanceDueItemsSelectionFailed'],
+    ['ETGO_RemittanceProcessFailed', 'backendError.remittanceProcessFailed'],
+    ['ETGO_RemittanceReactivateFailed', 'backendError.remittanceReactivateFailed'],
+    ['ETGO_RemittanceMarkCollectedFailed', 'backendError.remittanceMarkCollectedFailed'],
+  ];
+  const LOCALES = ['en_US', 'es_ES', 'es_AR'];
+  const labels = Object.fromEntries(LOCALES.map((loc) => [
+    loc, JSON.parse(readFileSync(new URL(`../../locales/${loc}.json`, import.meta.url), 'utf8')).genericLabels,
+  ]));
+
+  // FinancialAccountHandler: changing a Bank account's type while it has open remittances (422).
+  // The count travels inside the backend text ({0}) with no messageParams, so the sentence takes
+  // `{count}`: without it the backend text (count included) is shown, never a number-less sentence.
+  describe('ETGO_RemittanceAccountTypeChangeBlocked', () => {
+    const KEY = 'ETGO_RemittanceAccountTypeChangeBlocked';
+    const UI_KEY = 'backendError.remittanceAccountTypeChangeBlocked';
+
+    it('has a {count} sentence in every locale', () => {
+      for (const loc of LOCALES) assert.match(labels[loc][UI_KEY] ?? '', /\{count\}/, loc);
+    });
+
+    it('without messageParams.count, shows the backend text with its count', () => {
+      const prose = 'No se puede cambiar el tipo de una cuenta bancaria que tiene 3 remesas abiertas.';
+      for (const loc of LOCALES) {
+        assert.equal(translateBackendError(prose, localeTranslator(loc), { messageKeys: [KEY] }), prose, loc);
+      }
+      const body = { error: { status: 422, message: prose, messageKeys: [KEY] } };
+      assert.equal(translateBackendErrorBody(body, localeTranslator('es_ES'), 'fallback'), prose);
+    });
+
+    it('with messageParams.count, renders the locale sentence with the number', () => {
+      for (const loc of LOCALES) {
+        const out = translateBackendError('raw', localeTranslator(loc), { messageKeys: [KEY], messageParams: { count: 3 } });
+        assert.equal(out, labels[loc][UI_KEY].replace('{count}', '3'), loc);
+      }
+    });
+  });
+
+  it('has every key, non-empty, in en_US, es_ES and es_AR', () => {
+    for (const loc of LOCALES) {
+      for (const [, uiKey] of [...KEYED, ...DETAIL_KEYED]) {
+        assert.ok(typeof labels[loc][uiKey] === 'string' && labels[loc][uiKey].trim(), `${loc} is missing ${uiKey}`);
+      }
+    }
+  });
+
+  it('translates the Spanish locales instead of copying the English sentence', () => {
+    for (const [, uiKey] of [...KEYED, ...DETAIL_KEYED]) {
+      assert.notEqual(labels.es_ES[uiKey], labels.en_US[uiKey], `es_ES ${uiKey}`);
+      assert.notEqual(labels.es_AR[uiKey], labels.en_US[uiKey], `es_AR ${uiKey}`);
+    }
+  });
+
+  for (const [messageKey, uiKey] of DETAIL_KEYED) {
+    it(`${messageKey}: every locale sentence takes a {detail} param`, () => {
+      for (const loc of LOCALES) assert.match(labels[loc][uiKey], /\{detail\}/, `${loc} ${uiKey}`);
+    });
+
+    it(`${messageKey}: without messageParams.detail, shows the backend text (cause included)`, () => {
+      const prose = 'No se pudo procesar: el vencimiento 1001 ya está pagado.';
+      for (const loc of LOCALES) {
+        assert.equal(translateBackendError(prose, localeTranslator(loc), { messageKeys: [messageKey] }), prose, loc);
+        assert.equal(
+          translateBackendError(prose, localeTranslator(loc), { messageKeys: [messageKey], messageParams: { other: 'x' } }),
+          prose, loc,
+        );
+      }
+      const body = { error: { status: 422, message: prose, messageKeys: [messageKey] } };
+      assert.equal(translateBackendErrorBody(body, localeTranslator('es_ES'), 'fallback'), prose);
+    });
+
+    it(`${messageKey}: with messageParams.detail, renders the locale sentence around it`, () => {
+      for (const loc of LOCALES) {
+        const out = translateBackendError('raw', localeTranslator(loc), {
+          messageKeys: [messageKey], messageParams: { detail: 'CAUSE-42' },
+        });
+        assert.equal(out, labels[loc][uiKey].replace('{detail}', 'CAUSE-42'), loc);
+        assert.doesNotMatch(out, /\{detail\}/);
+      }
+    });
+  }
+
+  for (const [messageKey, uiKey] of KEYED) {
+    it(`${messageKey}: maps by key in every locale, whatever language the prose is in`, () => {
+      for (const loc of LOCALES) {
+        const t = localeTranslator(loc);
+        assert.equal(translateBackendError('Some English prose.', t, { messageKeys: [messageKey] }), labels[loc][uiKey], loc);
+        assert.equal(translateBackendError('Un texto en castellano.', t, { messageKeys: [messageKey] }), labels[loc][uiKey], loc);
+      }
+    });
+
+    it(`${messageKey}: reads the key out of the NEO error body`, () => {
+      const body = { error: { status: 400, message: 'raw', messageKeys: [messageKey] } };
+      assert.equal(translateBackendErrorBody(body, localeTranslator('es_ES'), 'fallback'), labels.es_ES[uiKey]);
+    });
+  }
+
+});
+
+// The invoice side of a confirmed remittance (InvoiceRemittance in com.etendoerp.go, 422). The
+// remittance number and the amount travel inside the backend text with no messageParams, so the
+// sentences take `{remittance}` / `{amount}`: without them the backend text is shown, never a
+// sentence missing the remittance it names.
+describe('translateBackendError — invoice in a confirmed remittance', () => {
+  const LOCALES = ['en_US', 'es_ES', 'es_AR'];
+  const labels = Object.fromEntries(LOCALES.map((loc) => [
+    loc, JSON.parse(readFileSync(new URL(`../../locales/${loc}.json`, import.meta.url), 'utf8')).genericLabels,
+  ]));
+  const CASES = [
+    {
+      messageKey: 'ETGO_InvoiceInRemittance',
+      uiKey: 'backendError.invoiceInRemittance',
+      params: ['remittance', 'amount'],
+      prose: 'Parte de esta factura está en la remesa 1000123 y se liquida con ella; solo puedes registrar 40,00 €.',
+    },
+    {
+      messageKey: 'ETGO_PaymentInRemittance',
+      uiKey: 'backendError.paymentInRemittance',
+      params: ['remittance'],
+      prose: 'Este pago pertenece a la remesa 1000123; gestiónalo desde la remesa.',
+    },
+  ];
+
+  for (const { messageKey, uiKey, params, prose } of CASES) {
+    it(`${messageKey}: maps to ${uiKey}`, () => {
+      assert.equal(hasMappedMessageKey([messageKey]), true);
+    });
+
+    it(`${messageKey}: every locale sentence takes ${params.map((p) => `{${p}}`).join(' and ')}`, () => {
+      for (const loc of LOCALES) {
+        for (const param of params) assert.match(labels[loc][uiKey] ?? '', new RegExp(`\\{${param}\\}`), `${loc} ${uiKey}`);
+      }
+    });
+
+    it(`${messageKey}: translates the Spanish locales instead of copying the English sentence`, () => {
+      assert.notEqual(labels.es_ES[uiKey], labels.en_US[uiKey]);
+      assert.notEqual(labels.es_AR[uiKey], labels.en_US[uiKey]);
+    });
+
+    it(`${messageKey}: without messageParams, shows the backend text (remittance number included)`, () => {
+      for (const loc of LOCALES) {
+        const out = translateBackendError(prose, localeTranslator(loc), { messageKeys: [messageKey] });
+        assert.equal(out, prose, loc);
+        assert.doesNotMatch(out, /\{\w+\}/);
+      }
+      const body = { error: { status: 422, message: prose, messageKeys: [messageKey] } };
+      assert.equal(translateBackendErrorBody(body, localeTranslator('es_ES'), 'fallback'), prose);
+    });
+
+    it(`${messageKey}: with every messageParam, renders the locale sentence around them`, () => {
+      const values = { remittance: '1000123', amount: '40,00 €' };
+      const messageParams = Object.fromEntries(params.map((p) => [p, values[p]]));
+      for (const loc of LOCALES) {
+        const out = translateBackendError('raw', localeTranslator(loc), { messageKeys: [messageKey], messageParams });
+        let expected = labels[loc][uiKey];
+        for (const p of params) expected = expected.replace(`{${p}}`, values[p]);
+        assert.equal(out, expected, loc);
+        assert.match(out, /1000123/);
+      }
+    });
+  }
+
+  it('ETGO_InvoiceInRemittance: with only the remittance param, still falls back to the backend text', () => {
+    const { prose } = CASES[0];
+    const out = translateBackendError(prose, localeTranslator('es_ES'), {
+      messageKeys: ['ETGO_InvoiceInRemittance'], messageParams: { remittance: '1000123' },
+    });
+    assert.equal(out, prose);
   });
 });
 
@@ -3558,9 +3895,9 @@ describe('translateBackendError — invoice post/unpost refusals by identity (ET
     ['ETGO_InvoiceFieldsLockedSiiSent', 'backendError.invoiceSiiSentReferenceLocked',
       "This purchase invoice has already been sent to the SII, so orderReference (the supplier's invoice number) can no longer be changed."],
     ['PostedDocument', 'backendError.documentAlreadyPosted', 'Document already Posted.'],
-    // ETP-5714: costing is stalled, so retrying will not help (the retryable 409 is NotCalculatedCost).
+    // ETP-5714 / ETP-6406: cost pending for over 10 minutes (409 flagged stalled, not retried automatically).
     ['ETGO_CostCalculationStalled', 'backendError.costCalculationStalled',
-      'Cost calculation looks stalled: transactions have been waiting for their cost for a long time, so repeating the post will not help. An administrator must check the Costing Background process and the pending transactions.'],
+      'Cost has been pending for more than 10 minutes, usually because a product has no cost set. Fix the missing costs and post the document again.'],
     ['NotCalculatedCost', 'backendError.costNotCalculated',
       'Cost has not yet been calculated for all products in the document.'],
     // ETP-5591: a disabled document, generic or with its certain reason.
@@ -3606,9 +3943,12 @@ describe('translateBackendError — invoice post/unpost refusals by identity (ET
   });
 
   it('tells the user a stalled costing is not worth retrying, and who to ask', () => {
-    assert.match(es('backendError.costCalculationStalled'), /administrador/);
-    assert.match(en('backendError.costCalculationStalled'), /administrator/);
+    assert.match(es('backendError.costCalculationStalled'), /Regularice los costos/);
+    assert.match(en('backendError.costCalculationStalled'), /Fix the missing costs/);
     assert.doesNotMatch(es('backendError.costCalculationStalled'), /unos minutos/);
+    // ETP-6406: the wait is long but the post is not hopeless — never say it "will not help".
+    assert.doesNotMatch(es('backendError.costCalculationStalled'), /no servirá/);
+    assert.doesNotMatch(en('backendError.costCalculationStalled'), /will not help/);
   });
 
   it('keeps the backend prose when the locale has no entry (never the raw key)', () => {
@@ -3729,6 +4069,83 @@ describe('translateBackendError — invoice reactivate fiscal-rectified refusal 
   });
 });
 
+// ── ETP-5745 CP-19/CP-23: rectification fiscal-code-required refusal (RectificationFiscalCodeGuard)
+// — `messageParams.systems` is a raw array of ACTIVE fiscal systems still missing their own
+// rectification code/motive, joined with the SAME locale-aware conjunction as fiscalSystem above
+// (the backend's own `message` field is deliberately plain English prose — the wire contract for
+// MCP/scripts; the SPA never shows it, it renders this localized sentence instead).
+describe('translateBackendError — rectification fiscal-code-required refusal (ETP-5745)', () => {
+  const es = localeTranslator('es_ES');
+  const en = localeTranslator('en_US');
+  const KEY = 'ETGO_InvoiceRectificationCodeRequired';
+
+  it('renders the key in es_ES and en_US, never the raw key or the backend prose', () => {
+    const prose = 'Select a rectification reason/code in the SIF tab for SII.';
+    const esText = translateBackendError(prose, es, { messageKeys: [KEY], messageParams: { systems: ['SII'] } });
+    const enText = translateBackendError(prose, en, { messageKeys: [KEY], messageParams: { systems: ['SII'] } });
+    assert.notEqual(esText, 'backendError.rectificationCodeRequired');
+    assert.notEqual(enText, 'backendError.rectificationCodeRequired');
+    assert.notEqual(esText, enText);
+  });
+
+  it('names a single missing system with no conjunction needed', () => {
+    const text = translateBackendError('ignored', es, { messageKeys: [KEY], messageParams: { systems: ['Verifactu'] } });
+    assert.match(text, /Verifactu/);
+  });
+
+  it('joins a 2-element systems array with the real es_ES/en_US conjunction, not a comma', () => {
+    const params = { systems: ['SII', 'TicketBAI'] };
+    const esText = translateBackendError('ignored', es, { messageKeys: [KEY], messageParams: params });
+    const enText = translateBackendError('ignored', en, { messageKeys: [KEY], messageParams: params });
+    assert.match(esText, /SII y TicketBAI/);
+    assert.match(enText, /SII and TicketBAI/);
+    assert.doesNotMatch(esText, /SII, TicketBAI/);
+  });
+
+  it('joins a 3-element systems array with no Oxford comma before the conjunction', () => {
+    const params = { systems: ['SII', 'TicketBAI', 'Verifactu'] };
+    const esText = translateBackendError('ignored', es, { messageKeys: [KEY], messageParams: params });
+    const enText = translateBackendError('ignored', en, { messageKeys: [KEY], messageParams: params });
+    assert.match(esText, /SII, TicketBAI y Verifactu/);
+    assert.match(enText, /SII, TicketBAI and Verifactu/);
+  });
+
+  it('keeps the backend prose when the locale has no entry for the key', () => {
+    const prose = 'raw backend prose';
+    assert.equal(translateBackendError(prose, (k) => k, {
+      messageKeys: [KEY], messageParams: { systems: ['SII'] },
+    }), prose);
+  });
+});
+
+// ── ETP-5745 CP-26: a non-rectificative invoice with a stray VERI*FACTU R1-R5 code BLOCKS
+// completion instead of being silently corrected (reverted from the original CP-20 behavior).
+// No dynamic messageParams — a single fixed sentence naming one field on one system, resolved
+// through the generic BACKEND_ERROR_KEY_MAP route (not a dedicated composer).
+describe('translateBackendError — Verifactu invoice type not rectificative (ETP-5745 CP-26)', () => {
+  const es = localeTranslator('es_ES');
+  const en = localeTranslator('en_US');
+  const KEY = 'ETGO_InvoiceVerifactuInvTypeNotRectificative';
+
+  it('renders the key in es_ES and en_US, never the raw key or the backend prose', () => {
+    const prose = 'The VERI*FACTU invoice type cannot be a rectification code (R1-R5) on an '
+      + 'invoice that is not rectificative. Fix it in the SIF tab before confirming.';
+    const esText = translateBackendError(prose, es, { messageKeys: [KEY] });
+    const enText = translateBackendError(prose, en, { messageKeys: [KEY] });
+    assert.notEqual(esText, 'backendError.verifactuInvTypeNotRectificative');
+    assert.notEqual(enText, 'backendError.verifactuInvTypeNotRectificative');
+    assert.notEqual(esText, prose);
+    assert.notEqual(esText, enText);
+    assert.match(esText, /Verifactu|VERI\*FACTU/i);
+    assert.match(esText, /rectificaci/i);
+  });
+
+  it('keeps the backend prose when the locale has no entry for the key', () => {
+    const prose = 'raw backend prose';
+    assert.equal(translateBackendError(prose, (k) => k, { messageKeys: [KEY] }), prose);
+  });
+});
+
 // ── translateByMessageKey messageParams forwarding — no regression on param-less keys ──
 //
 // translateByMessageKey now forwards messageParams to t(key, params) for EVERY keyed message,
@@ -3844,7 +4261,7 @@ describe('parseBackendError / translateBackendErrorResponse (ETP-5692)', () => {
 // com.etendoerp.go refuses a contact category, or a contact, saved with neither Customer nor
 // Vendor/Creditor. Both are AD_MESSAGE records of a module with no es_ES translation pack, so the
 // SPA's map is where they become Spanish. Reads the REAL locale files so a missing entry fails.
-describe('translateBackendError — contact-type refusals by identity', () => {
+describe('translateBackendError — contact-type and contact identity refusals by identity', () => {
   const es = localeTranslator('es_ES');
   const en = localeTranslator('en_US');
   // [messageKey, i18n key, the backend's English prose]
@@ -3853,6 +4270,15 @@ describe('translateBackendError — contact-type refusals by identity', () => {
       'At least one contact type must be checked: Customer or Vendor/Creditor.'],
     ['ETGO_BPartnerContactTypeRequired', 'backendError.bpartnerContactTypeRequired',
       'The contact must have at least one type: Customer or Vendor/Creditor.'],
+    // ETP-6175 — person or company identity (ContactIdentityRules).
+    ['ETGO_BPartnerPersonNamesRequired', 'backendError.bpartnerPersonNamesRequired',
+      'A person contact requires both a first name and a last name.'],
+    ['ETGO_BPartnerPersonNameNotAllowed', 'backendError.bpartnerPersonNameNotAllowed',
+      'The name of a person contact is built from its first and last name, so it cannot be set: send the first and last name instead.'],
+    ['ETGO_BPartnerCompanyNameRequired', 'backendError.bpartnerCompanyNameRequired',
+      'A company contact requires a legal name.'],
+    ['ETGO_BPartnerCompanyPersonNamesNotAllowed', 'backendError.bpartnerCompanyPersonNamesNotAllowed',
+      'First and last name are only for a person contact. To create or turn the contact into a person, send etgoIsperson=true (is_person: true in the public API) together with both names; for a company, leave them empty and send its legal name.'],
   ];
 
   for (const [messageKey, i18nKey, prose] of CASES) {
@@ -3933,6 +4359,129 @@ describe('extractBackendErrorCode (ETP-5782)', () => {
     const t = (key) => es[key] ?? key;
     assert.match(translateBackendError('Internal error.', t, { code: 'service_unavailable' }), /no está disponible/);
     assert.equal(translateBackendError('A value sent is not valid.', t, { code: 'weird' }), 'A value sent is not valid.');
+  });
+});
+
+// ── PSD2 bank sync: the client timeout sentinel and the lock refusal code ──────────
+describe('translateBackendError — PSD2 bank sync sentinels and codes', () => {
+  const LOCALES = ['en_US', 'es_ES', 'es_AR'];
+  const readLabels = (locale) => JSON.parse(
+    readFileSync(new URL(`../../locales/${locale}.json`, import.meta.url), 'utf8')).genericLabels;
+
+  it('maps the BANK_CONNECTION_TIMEOUT sentinel to the timeout label, never the raw token', () => {
+    const es = fakeUiTranslator({ financeAccountsBankConnectionTimeout: 'El banco no respondió a tiempo.' });
+    assert.equal(translateBackendError('BANK_CONNECTION_TIMEOUT', es), 'El banco no respondió a tiempo.');
+  });
+
+  it('translates BANK_SYNC_LOCK_UNAVAILABLE by its code alone, whatever prose the server sent', () => {
+    for (const locale of LOCALES) {
+      const labels = readLabels(locale);
+      const t = (key) => labels[key] ?? key;
+      assert.equal(
+        translateBackendError('Could not acquire the sync lock for account X', t, { code: 'BANK_SYNC_LOCK_UNAVAILABLE' }),
+        labels['backendError.bankSyncLockUnavailable'],
+        locale,
+      );
+    }
+  });
+
+  it('translates BANK_SYNC_DUPLICATE_CHECK_FAILED by its code alone, English or server-translated prose', () => {
+    for (const locale of LOCALES) {
+      const labels = readLabels(locale);
+      const t = (key) => labels[key] ?? key;
+      for (const prose of [
+        'Could not verify whether 3 transactions were already imported; they were skipped.',
+        'No se pudo verificar si 3 movimientos ya estaban importados.',
+      ]) {
+        assert.equal(
+          translateBackendError(prose, t, { code: 'BANK_SYNC_DUPLICATE_CHECK_FAILED' }),
+          labels['backendError.bankSyncDuplicateCheckFailed'],
+          `${locale}: ${prose}`,
+        );
+      }
+    }
+  });
+
+  it('a message BACKEND_ERROR_MAP knows word for word keeps its own translation over the duplicate-check code', () => {
+    const labels = readLabels('es_ES');
+    const t = (key) => labels[key] ?? key;
+    const known = 'No active bank connection found for financial account %s. Connect the account first.';
+    assert.equal(
+      translateBackendError(known, t, { code: 'BANK_SYNC_DUPLICATE_CHECK_FAILED' }),
+      labels['backendError.psd2NoActiveConnection'],
+    );
+  });
+
+  it('keeps the server prose when the lock label is missing (guard)', () => {
+    const prose = 'Could not acquire the sync lock';
+    assert.equal(translateBackendError(prose, (k) => k, { code: 'BANK_SYNC_LOCK_UNAVAILABLE' }), prose);
+  });
+
+  for (const key of [
+    'financeAccountsBankSyncTooltip',
+    'financeAccountsBankSyncInProgress',
+    'backendError.bankSyncLockUnavailable',
+    'backendError.bankSyncDuplicateCheckFailed',
+  ]) {
+    it(`ships ${key} in every locale, translated in the Spanish ones`, () => {
+      const en = readLabels('en_US')[key];
+      assert.ok(typeof en === 'string' && en.trim(), `en_US.${key}`);
+      for (const locale of ['es_ES', 'es_AR']) {
+        const text = readLabels(locale)[key];
+        assert.ok(typeof text === 'string' && text.trim(), `${locale}.${key}`);
+        assert.notEqual(text, en, `${locale}.${key} is untranslated`);
+      }
+    });
+  }
+});
+
+// ── ETP-6151: PSD2 import-settings refusals of link / createAndLink / import-settings ──
+// FinancialAccountBankConnectionHandler validates the two import settings the link now persists.
+// The connect modal and the edit panel enforce both fields before sending, so these are a safety
+// net; they reuse the fields' own required/range copy, which only en_US and es_ES ship.
+describe('translateBackendError — PSD2 import-settings refusals (ETP-6151)', () => {
+  const readLabels = (locale) => JSON.parse(
+    readFileSync(new URL(`../../locales/${locale}.json`, import.meta.url), 'utf8')).genericLabels;
+  const CASES = [
+    ['The import from date is required', 'financeAccountsBankConnectionImportFromRequired'],
+    ['The import from date is not a valid date (expected yyyy-MM-dd)', 'financeAccountsBankConnectionImportFromRequired'],
+    ['The statement grouping is required', 'financeAccountsBankConnectionGroupingRequired'],
+    ['The statement grouping must be one of 1BD, 1BW, 1BM, 1BE', 'financeAccountsBankConnectionGroupingRequired'],
+    ['The import from date cannot be later than the import to date', 'financeAccountsBankConnectionImportRangeInvalid'],
+  ];
+
+  for (const [raw, key] of CASES) {
+    it(`maps "${raw}" to ${key}`, () => {
+      const requested = [];
+      const t = (k) => {
+        requested.push(k);
+        return `translated:${k}`;
+      };
+      assert.equal(translateBackendError(raw, t), `translated:${key}`);
+      assert.ok(requested.includes(key));
+    });
+
+    for (const locale of ['en_US', 'es_ES']) {
+      it(`resolves "${raw}" to a real ${locale} sentence`, () => {
+        const labels = readLabels(locale);
+        const translated = translateBackendError(raw, (k) => labels[k] ?? k);
+        assert.equal(translated, labels[key]);
+        assert.ok(typeof translated === 'string' && translated.trim());
+      });
+    }
+  }
+
+  it('tolerates surrounding whitespace', () => {
+    const labels = readLabels('es_ES');
+    assert.equal(
+      translateBackendError('  The statement grouping is required\n', (k) => labels[k] ?? k),
+      labels.financeAccountsBankConnectionGroupingRequired,
+    );
+  });
+
+  it('keeps the raw text when the label is missing (guard)', () => {
+    const raw = 'The import from date is required';
+    assert.equal(translateBackendError(raw, (k) => k), raw);
   });
 });
 
@@ -4622,6 +5171,82 @@ describe('translateImportRefusal / isImportRefusalCode — line-import refusals 
     assert.equal(result, translateBackendErrorBody(body, t, FALLBACK));
   });
 
+  // The paths that are not an import action but can receive its refusal: a line saved from the
+  // grid or the form, and the document modals that read the body themselves.
+  describe('the same refusal outside an import action', () => {
+    const SERVER_TEXT = 'The warehouse is closed for inventory';
+    const PATHS = [
+      ['translateMappedImportRefusal', (body, t) => translateMappedImportRefusal(body, t)],
+      ['translateBackendErrorBody', (body, t) => translateBackendErrorBody(body, t, FALLBACK)],
+      ['translateBackendErrorResponse', (body, t) => translateBackendErrorResponse({ status: 422, json: async () => body }, t)],
+    ];
+    const ES_ABOVE_PENDING = 'No se pueden importar 9 de Fernet: solo quedan 2 pendientes en esta línea '
+      + '(las cantidades ya incluidas en documentos en borrador cuentan como usadas).';
+
+    const SENTENCES = [
+      ['es_ES', 'above the pending', DETAILS, ES_ABOVE_PENDING],
+      ['en_US', 'above the pending', DETAILS, 'Cannot import 9 of Fernet: only 2 is still pending on this line '
+        + '(quantities already in draft documents count as taken).'],
+      ['es_ES', 'above the line maximum', { ...DETAILS, pending: 4, maximumAllowed: 4 },
+        'No se puede guardar 9 de Fernet: el máximo para esta línea es 4.'],
+      ['en_US', 'above the line maximum', { ...DETAILS, pending: 4, maximumAllowed: 4 },
+        'Cannot save 9 of Fernet: the maximum for this line is 4.'],
+      // A maximum of 0 is still a maximum: it must not read as "nothing pending".
+      ['es_ES', 'a line maximum of 0', { ...DETAILS, pending: 0, maximumAllowed: 0 },
+        'No se puede guardar 9 de Fernet: el máximo para esta línea es 0.'],
+      ['es_ES', 'a null maximum', { ...DETAILS, maximumAllowed: null }, ES_ABOVE_PENDING],
+      // A quantity of 0 or below: the sign is the problem, whatever is pending (create or edit).
+      ['es_ES', 'a quantity not above 0', { ...DETAILS, requested: 0, quantityNotPositive: true },
+        'La cantidad de Fernet tiene que ser mayor que 0.'],
+      ['en_US', 'a quantity not above 0', { ...DETAILS, requested: -1, quantityNotPositive: true },
+        'The quantity of Fernet must be greater than 0.'],
+      ['es_ES', 'a negative edit with a maximum', { ...DETAILS, requested: -1, maximumAllowed: 4, quantityNotPositive: true },
+        'La cantidad de Fernet tiene que ser mayor que 0.'],
+    ];
+
+    for (const [locale, label, details, expected] of SENTENCES) {
+      it(`${locale}: ${label} renders the full sentence on every path`, async () => {
+        const t = fakeUiTranslator(loadLabels(locale));
+        for (const [path, render] of PATHS) {
+          assert.equal(await render(refusal('importQuantityExceedsPending', details), t), expected, path);
+        }
+      });
+    }
+
+    for (const [label, code] of [
+      ['another code', 'business_rule'],
+      ['an import code with no sentence', 'importSomethingNew'],
+      ['no code', undefined],
+    ]) {
+      it(`${label} keeps the server text, even when the body carries quantity details`, async () => {
+        const body = {
+          error: { status: 422, ...(code ? { code } : {}), message: SERVER_TEXT, ...DETAILS, maximumAllowed: 4 },
+        };
+        assert.equal(translateMappedImportRefusal(body, es), null);
+        assert.equal(translateBackendErrorBody(body, es, FALLBACK), SERVER_TEXT);
+        assert.equal(await translateBackendErrorResponse({ status: 422, json: async () => body }, es), SERVER_TEXT);
+      });
+    }
+
+    it('a mapped code whose sentence the locale lacks keeps the server text', async () => {
+      const body = refusal('importTargetNotDraft');
+      const noLabels = fakeUiTranslator({});
+      assert.equal(translateMappedImportRefusal(body, noLabels), null);
+      assert.equal(translateMappedImportRefusal(body, undefined), null);
+      assert.equal(translateBackendErrorBody(body, noLabels, FALLBACK), body.error.message);
+      assert.equal(
+        await translateBackendErrorResponse({ status: 422, json: async () => body }, noLabels),
+        body.error.message,
+      );
+    });
+
+    it('an inherited property name or an empty body is not a refusal', () => {
+      for (const body of [refusal('constructor'), refusal('toString'), {}, null, undefined]) {
+        assert.equal(translateMappedImportRefusal(body, es), null, JSON.stringify(body));
+      }
+    });
+  });
+
   it('every mapped key exists in en_US and es_ES; the quantity sentences keep their placeholders', () => {
     const keys = [...MAPPED.map(([, key]) => key), NOTHING_PENDING_ON_LINE];
     for (const locale of ['en_US', 'es_ES']) {
@@ -4633,5 +5258,30 @@ describe('translateImportRefusal / isImportRefusalCode — line-import refusals 
       assert.match(labels['backendError.importQuantityExceedsPending'], /\{requested\}.*\{product\}.*\{pending\}/, locale);
       assert.match(labels[NOTHING_PENDING_ON_LINE], /\{requested\}.*\{product\}/, locale);
     }
+  });
+});
+
+// ETP-6148 — hasMappedMessageKey: whether a refusal names a key the SPA translates. The account
+// create/edit flows use it to tell a code-less 409 that carries a mapped key
+// (ETGO_RemittanceProvisioningConflict) from a real duplicate name.
+describe('hasMappedMessageKey', () => {
+  it('is true for a mapped key', () => {
+    assert.equal(hasMappedMessageKey(['ETGO_RemittanceProvisioningConflict']), true);
+  });
+
+  it('is false for an unmapped key', () => {
+    assert.equal(hasMappedMessageKey(['ETGO_SomethingNobodyMapped']), false);
+  });
+
+  it('is true when any key of a mix is mapped, wherever it sits', () => {
+    assert.equal(hasMappedMessageKey(['ETGO_SomethingNobodyMapped', 'ETGO_RemittanceProvisioningConflict']), true);
+    assert.equal(hasMappedMessageKey(['ETGO_RemittanceAccountNotBank', 'ETGO_SomethingNobodyMapped']), true);
+  });
+
+  it('is false for an empty list, undefined, null or a non-array', () => {
+    assert.equal(hasMappedMessageKey([]), false);
+    assert.equal(hasMappedMessageKey(undefined), false);
+    assert.equal(hasMappedMessageKey(null), false);
+    assert.equal(hasMappedMessageKey('ETGO_RemittanceProvisioningConflict'), false);
   });
 });

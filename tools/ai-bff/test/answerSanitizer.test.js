@@ -1,3 +1,6 @@
+/**
+ * @covers tools/ai-bff/src/answerSanitizer.js
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { sanitizeAnswer, sanitizeTextStream } from '../src/answerSanitizer.js';

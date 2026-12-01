@@ -1,3 +1,6 @@
+/**
+ * @covers tools/ai-bff/src/server.js
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -149,7 +152,7 @@ test('the capabilities call to the core is made once per user, not on every turn
   });
 });
 
-test('flags off: a body over the usual limit is refused, and file parts reach the model as before (no note)', async () => {
+test('flags off: a body over the usual limit is refused, and file parts are only converted by the shared tabular reader (no support note)', async () => {
   await withWorld({ unified: false, native: false }, async ({ chat, model }) => {
     const big = Buffer.alloc(2 * 1024 * 1024, 1).toString('base64');
     let status;
@@ -163,7 +166,8 @@ test('flags off: a body over the usual limit is refused, and file parts reach th
     assert.equal(await chat('__Host-go_session=erin', withFile('mira esto')), 200);
     const sent = JSON.stringify(model.requests[0].messages);
     assert.doesNotMatch(sent, /\[Attached file:/, 'no note without native support');
-    assert.match(sent, /image_url/, 'the file part goes as it came');
+    assert.doesNotMatch(sent, /image_url/, 'the model never gets the file bytes');
+    assert.match(sent, /no soportado en este chat/, 'the shared reader says it cannot read an image');
   });
 });
 

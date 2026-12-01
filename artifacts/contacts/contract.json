@@ -1,8 +1,8 @@
 {
-  "version": "0.7.0",
+  "version": "0.16.0",
   "generatedAt": "2026-09-20T18:16:41.258Z",
-  "updatedAt": "2026-11-02T22:48:26.037Z",
-  "checksum": "279e307ad19abaf0",
+  "updatedAt": "2026-11-30T18:06:41.705Z",
+  "checksum": "93d16ebc9a89a4a9",
   "frontendContract": {
     "window": {
       "id": "123",
@@ -94,6 +94,7 @@
           "Name": "Legal Name",
           "FIN_Financial_Account_ID": "Account",
           "PO_Financial_Account_ID": "Account",
+          "PO_BP_TaxCategory_ID": "Vendor Tax Category",
           "EM_Etgo_Web": "Website",
           "EM_Etgo_Firstname": "First Name",
           "EM_Etgo_Lastname": "Last Name",
@@ -104,6 +105,7 @@
           "EM_Etgo_Identifier": "Identificador",
           "FIN_Financial_Account_ID": "Cuenta",
           "PO_Financial_Account_ID": "Cuenta",
+          "PO_BP_TaxCategory_ID": "Categoría de impuestos de proveedor",
           "EM_Etgo_Web": "Página web",
           "EM_Etgo_Firstname": "Nombre",
           "EM_Etgo_Lastname": "Apellidos",
@@ -295,6 +297,7 @@
               "telefono",
               "teléfono"
             ],
+            "isPhone": true,
             "label": "Phone",
             "example": "910 000 001",
             "column": "EM_Etgo_Phone",
@@ -416,15 +419,42 @@
           {
             "required": false,
             "type": "string",
-            "target": "address",
+            "target": "streetName",
             "aliases": [
+              "calle",
+              "nombre de la calle",
+              "via",
+              "vía",
+              "street",
+              "street name",
               "direccion",
-              "dirección"
+              "dirección",
+              "address"
             ],
-            "label": "Address",
-            "example": "Calle Mayor 12",
-            "exampleKey": "importExampleContactAddress",
-            "labelKey": "importHeaderAddress",
+            "label": "Street",
+            "example": "Calle Mayor",
+            "exampleKey": "importExampleContactStreet",
+            "labelKey": "importHeaderStreet",
+            "headerScope": "address"
+          },
+          {
+            "required": false,
+            "type": "string",
+            "target": "buildingNumber",
+            "aliases": [
+              "numero",
+              "número",
+              "num",
+              "nº",
+              "numero de calle",
+              "número de calle",
+              "number",
+              "building number",
+              "street number"
+            ],
+            "label": "Number",
+            "example": "12",
+            "labelKey": "importHeaderBuildingNumber",
             "headerScope": "address"
           },
           {
@@ -495,22 +525,6 @@
         "uiPattern": "STD",
         "fields": [
           {
-            "name": "etgoIdentifier",
-            "apiKey": "etgoIdentifier",
-            "column": "EM_Etgo_Identifier",
-            "label": "Identifier",
-            "type": "string",
-            "tsType": "string",
-            "visibility": "readOnly",
-            "required": false,
-            "grid": false,
-            "form": true,
-            "section": "principal",
-            "validation": {
-              "maxLength": 32
-            }
-          },
-          {
             "name": "searchKey",
             "apiKey": "searchKey",
             "column": "Value",
@@ -553,7 +567,59 @@
             "publicApi": {
               "exposed": true,
               "name": "name",
-              "required": true
+              "description": "Name of the contact. Required for a company (is_person false or omitted). For a person Etendo derives it from first_name and last_name: send none; a value other than first name + last name is refused."
+            }
+          },
+          {
+            "name": "etgoFirstname",
+            "apiKey": "etgoFirstname",
+            "column": "EM_Etgo_Firstname",
+            "label": "First Name",
+            "type": "string",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": true,
+            "grid": false,
+            "form": true,
+            "section": "principal",
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            },
+            "publicApi": {
+              "exposed": true,
+              "name": "firstName",
+              "description": "First name of a person. Required when is_person is true. Refused for a company, and on a create without is_person true."
+            },
+            "displayLogic": {
+              "raw": "@EM_Etgo_Isperson@='Y'",
+              "evaluable": true
+            }
+          },
+          {
+            "name": "etgoLastname",
+            "apiKey": "etgoLastname",
+            "column": "EM_Etgo_Lastname",
+            "label": "Last Name",
+            "type": "string",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": true,
+            "grid": false,
+            "form": true,
+            "section": "principal",
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            },
+            "publicApi": {
+              "exposed": true,
+              "name": "lastName",
+              "description": "Last name of a person. Required when is_person is true. Refused for a company, and on a create without is_person true."
+            },
+            "displayLogic": {
+              "raw": "@EM_Etgo_Isperson@='Y'",
+              "evaluable": true
             }
           },
           {
@@ -579,48 +645,12 @@
             "validation": {
               "required": true,
               "maxLength": 22
-            }
-          },
-          {
-            "name": "etgoFirstname",
-            "apiKey": "etgoFirstname",
-            "column": "EM_Etgo_Firstname",
-            "label": "First Name",
-            "type": "string",
-            "tsType": "string",
-            "visibility": "editable",
-            "required": true,
-            "grid": false,
-            "form": true,
-            "section": "principal",
-            "validation": {
-              "required": true,
-              "maxLength": 60
             },
-            "displayLogic": {
-              "raw": "@EM_Etgo_Isperson@='Y'",
-              "evaluable": true
-            }
-          },
-          {
-            "name": "etgoLastname",
-            "apiKey": "etgoLastname",
-            "column": "EM_Etgo_Lastname",
-            "label": "Last Name",
-            "type": "string",
-            "tsType": "string",
-            "visibility": "editable",
-            "required": true,
-            "grid": false,
-            "form": true,
-            "section": "principal",
-            "validation": {
-              "required": true,
-              "maxLength": 60
-            },
-            "displayLogic": {
-              "raw": "@EM_Etgo_Isperson@='Y'",
-              "evaluable": true
+            "publicApi": {
+              "exposed": true,
+              "name": "category",
+              "lookup": true,
+              "description": "Category of the contact. When omitted on create, Etendo assigns the default category."
             }
           },
           {
@@ -694,6 +724,27 @@
             "validation": {
               "required": true,
               "maxLength": 60
+            },
+            "publicApi": {
+              "exposed": true,
+              "name": "taxIdKey",
+              "description": "Kind of tax id held in tax_id. When omitted, Etendo applies the default kind before it validates tax_id."
+            }
+          },
+          {
+            "name": "etgoIdentifier",
+            "apiKey": "etgoIdentifier",
+            "column": "EM_Etgo_Identifier",
+            "label": "Identifier",
+            "type": "string",
+            "tsType": "string",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": false,
+            "form": true,
+            "section": "principal",
+            "validation": {
+              "maxLength": 32
             }
           },
           {
@@ -713,7 +764,8 @@
             },
             "publicApi": {
               "exposed": true,
-              "name": "taxId"
+              "name": "taxId",
+              "description": "Tax identification number. Etendo validates it for the kind in tax_id_key and refuses an invalid one."
             }
           },
           {
@@ -846,6 +898,11 @@
             "validation": {
               "required": true,
               "maxLength": 1
+            },
+            "publicApi": {
+              "exposed": true,
+              "name": "isPerson",
+              "description": "true for a person, false for a company. A contact created without it is a company, so a create that sends first_name or last_name without is_person true is refused. A person sends first_name and last_name; a company sends name. Switching a contact to a company clears its first and last name."
             }
           },
           {
@@ -991,6 +1048,11 @@
               "required": true,
               "maxLength": 1
             },
+            "publicApi": {
+              "exposed": true,
+              "name": "isCustomer",
+              "description": "true when the contact can be used on sales documents. When omitted on create, Etendo applies the default (true), or the type defined by the contact's category."
+            },
             "displayLogic": {
               "raw": "false",
               "evaluable": true,
@@ -1013,6 +1075,11 @@
             "validation": {
               "required": true,
               "maxLength": 1
+            },
+            "publicApi": {
+              "exposed": true,
+              "name": "isVendor",
+              "description": "true when the contact can be used on purchase documents; a purchase order only accepts a vendor as its contact. When omitted on create, Etendo applies the default (false), or the type defined by the contact's category."
             },
             "displayLogic": {
               "raw": "false",
@@ -1395,6 +1462,14 @@
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_PaymentMethod_FinAccount"
             },
+            "publicApi": {
+              "exposed": true,
+              "lookup": {
+                "context": {
+                  "FIN_ISRECEIPT": "Y"
+                }
+              }
+            },
             "displayLogic": {
               "raw": "record.customer",
               "evaluable": true,
@@ -1439,6 +1514,29 @@
               "raw": "record.customer",
               "evaluable": true,
               "js": "record.customer"
+            }
+          },
+          {
+            "name": "taxCategory",
+            "apiKey": "taxCategory",
+            "column": "PO_BP_TaxCategory_ID",
+            "label": "PO_BP_TaxCategory_ID",
+            "type": "foreignKey",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": false,
+            "reference": "BP_TaxCategory",
+            "inputMode": "selector",
+            "section": "principal",
+            "validation": {
+              "maxLength": 12
+            },
+            "displayLogic": {
+              "raw": "record.vendor",
+              "evaluable": true,
+              "js": "record.vendor"
             }
           },
           {
@@ -1525,6 +1623,14 @@
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_PaymentMethod_FinAccount"
             },
+            "publicApi": {
+              "exposed": true,
+              "lookup": {
+                "context": {
+                  "FIN_ISRECEIPT": "N"
+                }
+              }
+            },
             "displayLogic": {
               "raw": "record.vendor",
               "evaluable": true,
@@ -1601,6 +1707,40 @@
             },
             "validation": {
               "maxLength": 32
+            }
+          },
+          {
+            "name": "obsepadMandateDate",
+            "apiKey": "obsepadMandateDate",
+            "column": "EM_Obsepad_Mandate_Date",
+            "label": "Mandate Date of Signature",
+            "type": "date",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": false,
+            "section": "principal",
+            "visibleWhenCapability": "sepaRemittances",
+            "validation": {
+              "maxLength": 19
+            }
+          },
+          {
+            "name": "obsepadMandateIdentifier",
+            "apiKey": "obsepadMandateIdentifier",
+            "column": "EM_Obsepad_Mandate_Identifier",
+            "label": "Mandate Identification",
+            "type": "string",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": false,
+            "section": "principal",
+            "visibleWhenCapability": "sepaRemittances",
+            "validation": {
+              "maxLength": 35
             }
           }
         ],
@@ -1713,8 +1853,7 @@
               "source": "N"
             }
           }
-        ],
-        "javaQualifier": "businessPartnerHandler"
+        ]
       },
       "customer": {
         "tableName": "C_BPartner",
@@ -4846,8 +4985,7 @@
               "source": "N"
             }
           }
-        ],
-        "javaQualifier": "contactsLocationAddressHandler"
+        ]
       },
       "contact": {
         "tableName": "AD_User",
@@ -5465,6 +5603,7 @@
           "Name": "Legal Name",
           "FIN_Financial_Account_ID": "Account",
           "PO_Financial_Account_ID": "Account",
+          "PO_BP_TaxCategory_ID": "Vendor Tax Category",
           "EM_Etgo_Web": "Website",
           "EM_Etgo_Firstname": "First Name",
           "EM_Etgo_Lastname": "Last Name",
@@ -5475,6 +5614,7 @@
           "EM_Etgo_Identifier": "Identificador",
           "FIN_Financial_Account_ID": "Cuenta",
           "PO_Financial_Account_ID": "Cuenta",
+          "PO_BP_TaxCategory_ID": "Categoría de impuestos de proveedor",
           "EM_Etgo_Web": "Página web",
           "EM_Etgo_Firstname": "Nombre",
           "EM_Etgo_Lastname": "Apellidos",
@@ -5665,6 +5805,7 @@
               "telefono",
               "teléfono"
             ],
+            "isPhone": true,
             "label": "Phone",
             "example": "910 000 001",
             "column": "EM_Etgo_Phone",
@@ -5786,15 +5927,42 @@
           {
             "required": false,
             "type": "string",
-            "target": "address",
+            "target": "streetName",
             "aliases": [
+              "calle",
+              "nombre de la calle",
+              "via",
+              "vía",
+              "street",
+              "street name",
               "direccion",
-              "dirección"
+              "dirección",
+              "address"
             ],
-            "label": "Address",
-            "example": "Calle Mayor 12",
-            "exampleKey": "importExampleContactAddress",
-            "labelKey": "importHeaderAddress",
+            "label": "Street",
+            "example": "Calle Mayor",
+            "exampleKey": "importExampleContactStreet",
+            "labelKey": "importHeaderStreet",
+            "headerScope": "address"
+          },
+          {
+            "required": false,
+            "type": "string",
+            "target": "buildingNumber",
+            "aliases": [
+              "numero",
+              "número",
+              "num",
+              "nº",
+              "numero de calle",
+              "número de calle",
+              "number",
+              "building number",
+              "street number"
+            ],
+            "label": "Number",
+            "example": "12",
+            "labelKey": "importHeaderBuildingNumber",
             "headerScope": "address"
           },
           {
@@ -5864,15 +6032,6 @@
         "tabName": "Business Partner",
         "fields": [
           {
-            "name": "etgoIdentifier",
-            "apiKey": "etgoIdentifier",
-            "column": "EM_Etgo_Identifier",
-            "type": "string",
-            "visibility": "readOnly",
-            "required": false,
-            "order": 0
-          },
-          {
             "name": "searchKey",
             "apiKey": "searchKey",
             "column": "Value",
@@ -5891,28 +6050,28 @@
             "order": 2
           },
           {
-            "name": "businessPartnerCategory",
-            "apiKey": "businessPartnerCategory",
-            "column": "C_BP_Group_ID",
-            "type": "foreignKey",
-            "visibility": "editable",
-            "required": true,
-            "order": 3
-          },
-          {
             "name": "etgoFirstname",
             "apiKey": "etgoFirstname",
             "column": "EM_Etgo_Firstname",
             "type": "string",
             "visibility": "editable",
             "required": true,
-            "order": 4
+            "order": 3
           },
           {
             "name": "etgoLastname",
             "apiKey": "etgoLastname",
             "column": "EM_Etgo_Lastname",
             "type": "string",
+            "visibility": "editable",
+            "required": true,
+            "order": 4
+          },
+          {
+            "name": "businessPartnerCategory",
+            "apiKey": "businessPartnerCategory",
+            "column": "C_BP_Group_ID",
+            "type": "foreignKey",
             "visibility": "editable",
             "required": true,
             "order": 5
@@ -5927,13 +6086,22 @@
             "order": 6
           },
           {
+            "name": "etgoIdentifier",
+            "apiKey": "etgoIdentifier",
+            "column": "EM_Etgo_Identifier",
+            "type": "string",
+            "visibility": "readOnly",
+            "required": false,
+            "order": 7
+          },
+          {
             "name": "taxID",
             "apiKey": "taxID",
             "column": "TaxID",
             "type": "string",
             "visibility": "editable",
             "required": false,
-            "order": 7
+            "order": 8
           },
           {
             "name": "oBTIKVIESStatus",
@@ -5942,7 +6110,7 @@
             "type": "enum",
             "visibility": "readOnly",
             "required": false,
-            "order": 8
+            "order": 9
           },
           {
             "name": "etgoWeb",
@@ -5951,7 +6119,7 @@
             "type": "string",
             "visibility": "editable",
             "required": false,
-            "order": 9
+            "order": 10
           },
           {
             "name": "etgoEmail",
@@ -5960,7 +6128,7 @@
             "type": "string",
             "visibility": "editable",
             "required": false,
-            "order": 10
+            "order": 11
           },
           {
             "name": "etgoPhone",
@@ -5969,7 +6137,7 @@
             "type": "string",
             "visibility": "editable",
             "required": false,
-            "order": 11
+            "order": 12
           },
           {
             "name": "organization",
@@ -6544,7 +6712,7 @@
             "apiKey": "taxCategory",
             "column": "PO_BP_TaxCategory_ID",
             "type": "foreignKey",
-            "visibility": "system",
+            "visibility": "editable",
             "required": false
           },
           {
@@ -6770,9 +6938,24 @@
             "type": "foreignKey",
             "visibility": "readOnly",
             "required": false
+          },
+          {
+            "name": "obsepadMandateDate",
+            "apiKey": "obsepadMandateDate",
+            "column": "EM_Obsepad_Mandate_Date",
+            "type": "date",
+            "visibility": "editable",
+            "required": false
+          },
+          {
+            "name": "obsepadMandateIdentifier",
+            "apiKey": "obsepadMandateIdentifier",
+            "column": "EM_Obsepad_Mandate_Identifier",
+            "type": "string",
+            "visibility": "editable",
+            "required": false
           }
-        ],
-        "javaQualifier": "businessPartnerHandler"
+        ]
       },
       "customer": {
         "tableName": "C_BPartner",
@@ -7673,6 +7856,22 @@
             "column": "em_etgo_location",
             "type": "foreignKey",
             "visibility": "system",
+            "required": false
+          },
+          {
+            "name": "obsepadMandateDate",
+            "apiKey": "obsepadMandateDate",
+            "column": "EM_Obsepad_Mandate_Date",
+            "type": "date",
+            "visibility": "discarded",
+            "required": false
+          },
+          {
+            "name": "obsepadMandateIdentifier",
+            "apiKey": "obsepadMandateIdentifier",
+            "column": "EM_Obsepad_Mandate_Identifier",
+            "type": "string",
+            "visibility": "discarded",
             "required": false
           }
         ]
@@ -8831,6 +9030,22 @@
             "column": "em_etgo_location",
             "type": "foreignKey",
             "visibility": "system",
+            "required": false
+          },
+          {
+            "name": "obsepadMandateDate",
+            "apiKey": "obsepadMandateDate",
+            "column": "EM_Obsepad_Mandate_Date",
+            "type": "date",
+            "visibility": "discarded",
+            "required": false
+          },
+          {
+            "name": "obsepadMandateIdentifier",
+            "apiKey": "obsepadMandateIdentifier",
+            "column": "EM_Obsepad_Mandate_Identifier",
+            "type": "string",
+            "visibility": "discarded",
             "required": false
           }
         ]
@@ -9998,6 +10213,22 @@
             "type": "foreignKey",
             "visibility": "system",
             "required": false
+          },
+          {
+            "name": "obsepadMandateDate",
+            "apiKey": "obsepadMandateDate",
+            "column": "EM_Obsepad_Mandate_Date",
+            "type": "date",
+            "visibility": "discarded",
+            "required": false
+          },
+          {
+            "name": "obsepadMandateIdentifier",
+            "apiKey": "obsepadMandateIdentifier",
+            "column": "EM_Obsepad_Mandate_Identifier",
+            "type": "string",
+            "visibility": "discarded",
+            "required": false
           }
         ]
       },
@@ -10754,8 +10985,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "contactsLocationAddressHandler"
+        ]
       },
       "contact": {
         "tableName": "AD_User",
@@ -11983,6 +12213,14 @@
       },
       {
         "entity": "businessPartner",
+        "field": "taxCategory",
+        "column": "PO_BP_TaxCategory_ID",
+        "reference": "BP_TaxCategory",
+        "inputMode": "selector",
+        "url": "/sws/neo/contacts/businessPartner/selectors/taxCategory"
+      },
+      {
+        "entity": "businessPartner",
         "field": "pOFinancialAccount",
         "column": "PO_Financial_Account_ID",
         "reference": "FIN_Financial_Account",
@@ -12325,6 +12563,7 @@
         "Name": "Legal Name",
         "FIN_Financial_Account_ID": "Account",
         "PO_Financial_Account_ID": "Account",
+        "PO_BP_TaxCategory_ID": "Vendor Tax Category",
         "EM_Etgo_Web": "Website",
         "EM_Etgo_Firstname": "First Name",
         "EM_Etgo_Lastname": "Last Name",
@@ -12335,6 +12574,7 @@
         "EM_Etgo_Identifier": "Identificador",
         "FIN_Financial_Account_ID": "Cuenta",
         "PO_Financial_Account_ID": "Cuenta",
+        "PO_BP_TaxCategory_ID": "Categoría de impuestos de proveedor",
         "EM_Etgo_Web": "Página web",
         "EM_Etgo_Firstname": "Nombre",
         "EM_Etgo_Lastname": "Apellidos",
@@ -13035,6 +13275,14 @@
         "description": "Display logic for 'purchasePricelist' in businessPartner should have evaluable flag"
       },
       {
+        "id": "t-displaylogic-evaluable-businessPartner-taxCategory",
+        "category": "displaylogic-evaluable",
+        "entity": "businessPartner",
+        "field": "taxCategory",
+        "runner": "node",
+        "description": "Display logic for 'taxCategory' in businessPartner should have evaluable flag"
+      },
+      {
         "id": "t-displaylogic-evaluable-businessPartner-vendor",
         "category": "displaylogic-evaluable",
         "entity": "businessPartner",
@@ -13497,6 +13745,14 @@
         "field": "purchasePricelist",
         "runner": "node",
         "description": "Display logic for 'purchasePricelist' in businessPartner should be valid JS"
+      },
+      {
+        "id": "t-displaylogic-valid-businessPartner-taxCategory",
+        "category": "displaylogic-valid",
+        "entity": "businessPartner",
+        "field": "taxCategory",
+        "runner": "node",
+        "description": "Display logic for 'taxCategory' in businessPartner should be valid JS"
       },
       {
         "id": "t-displaylogic-valid-businessPartner-vendor",
@@ -14147,6 +14403,22 @@
         "description": "Field 'name2' should be present in businessPartner"
       },
       {
+        "id": "t-field-presence-businessPartner-obsepadMandateDate",
+        "category": "field-presence",
+        "entity": "businessPartner",
+        "field": "obsepadMandateDate",
+        "runner": "node",
+        "description": "Field 'obsepadMandateDate' should be present in businessPartner"
+      },
+      {
+        "id": "t-field-presence-businessPartner-obsepadMandateIdentifier",
+        "category": "field-presence",
+        "entity": "businessPartner",
+        "field": "obsepadMandateIdentifier",
+        "runner": "node",
+        "description": "Field 'obsepadMandateIdentifier' should be present in businessPartner"
+      },
+      {
         "id": "t-field-presence-businessPartner-oBTIKTaxIDKey",
         "category": "field-presence",
         "entity": "businessPartner",
@@ -14257,6 +14529,14 @@
         "field": "setNewCurrency",
         "runner": "node",
         "description": "Field 'setNewCurrency' should be present in businessPartner"
+      },
+      {
+        "id": "t-field-presence-businessPartner-taxCategory",
+        "category": "field-presence",
+        "entity": "businessPartner",
+        "field": "taxCategory",
+        "runner": "node",
+        "description": "Field 'taxCategory' should be present in businessPartner"
       },
       {
         "id": "t-field-presence-businessPartner-taxID",
@@ -15299,6 +15579,22 @@
         "description": "Field 'name2' should have type 'string' in businessPartner"
       },
       {
+        "id": "t-field-type-businessPartner-obsepadMandateDate",
+        "category": "field-type",
+        "entity": "businessPartner",
+        "field": "obsepadMandateDate",
+        "runner": "node",
+        "description": "Field 'obsepadMandateDate' should have type 'string' in businessPartner"
+      },
+      {
+        "id": "t-field-type-businessPartner-obsepadMandateIdentifier",
+        "category": "field-type",
+        "entity": "businessPartner",
+        "field": "obsepadMandateIdentifier",
+        "runner": "node",
+        "description": "Field 'obsepadMandateIdentifier' should have type 'string' in businessPartner"
+      },
+      {
         "id": "t-field-type-businessPartner-oBTIKTaxIDKey",
         "category": "field-type",
         "entity": "businessPartner",
@@ -15409,6 +15705,14 @@
         "field": "setNewCurrency",
         "runner": "node",
         "description": "Field 'setNewCurrency' should have type 'string' in businessPartner"
+      },
+      {
+        "id": "t-field-type-businessPartner-taxCategory",
+        "category": "field-type",
+        "entity": "businessPartner",
+        "field": "taxCategory",
+        "runner": "node",
+        "description": "Field 'taxCategory' should have type 'string' in businessPartner"
       },
       {
         "id": "t-field-type-businessPartner-taxID",
@@ -16397,6 +16701,20 @@
         "description": "Rule 'contacts-Customer-EM_Aeatsii_Siikeylist-displayLogic' (displayLogic) should be declared"
       },
       {
+        "id": "t-rule-declared-contacts-Customer-EM-Obsepad-Mandate-Date-displayLogic",
+        "category": "rule-declared",
+        "rule": "contacts-Customer-EM_Obsepad_Mandate_Date-displayLogic",
+        "runner": "node",
+        "description": "Rule 'contacts-Customer-EM_Obsepad_Mandate_Date-displayLogic' (displayLogic) should be declared"
+      },
+      {
+        "id": "t-rule-declared-contacts-Customer-EM-Obsepad-Mandate-Identifier-displayLogic",
+        "category": "rule-declared",
+        "rule": "contacts-Customer-EM_Obsepad_Mandate_Identifier-displayLogic",
+        "runner": "node",
+        "description": "Rule 'contacts-Customer-EM_Obsepad_Mandate_Identifier-displayLogic' (displayLogic) should be declared"
+      },
+      {
         "id": "t-rule-declared-contacts-Customer-FIN-Financial-Account-ID-displayLogic",
         "category": "rule-declared",
         "rule": "contacts-Customer-FIN_Financial_Account_ID-displayLogic",
@@ -17017,6 +17335,14 @@
         "field": "salaryCategory",
         "runner": "node",
         "description": "Selector endpoint for 'salaryCategory' in businessPartner should exist"
+      },
+      {
+        "id": "t-selector-endpoint-businessPartner-taxCategory",
+        "category": "selector-endpoint",
+        "entity": "businessPartner",
+        "field": "taxCategory",
+        "runner": "node",
+        "description": "Selector endpoint for 'taxCategory' in businessPartner should exist"
       },
       {
         "id": "t-selector-endpoint-costSalaryCategory-salaryCategory",
@@ -17955,14 +18281,6 @@
         "description": "System field 'summaryLevel' should exist in backend but not frontend for businessPartner"
       },
       {
-        "id": "t-system-field-businessPartner-taxCategory",
-        "category": "system-field",
-        "entity": "businessPartner",
-        "field": "taxCategory",
-        "runner": "node",
-        "description": "System field 'taxCategory' should exist in backend but not frontend for businessPartner"
-      },
-      {
         "id": "t-system-field-businessPartner-taxExempt",
         "category": "system-field",
         "entity": "businessPartner",
@@ -18753,6 +19071,22 @@
         "field": "numberOfCopies",
         "runner": "node",
         "description": "System field 'numberOfCopies' should exist in backend but not frontend for customer"
+      },
+      {
+        "id": "t-system-field-customer-obsepadMandateDate",
+        "category": "system-field",
+        "entity": "customer",
+        "field": "obsepadMandateDate",
+        "runner": "node",
+        "description": "System field 'obsepadMandateDate' should exist in backend but not frontend for customer"
+      },
+      {
+        "id": "t-system-field-customer-obsepadMandateIdentifier",
+        "category": "system-field",
+        "entity": "customer",
+        "field": "obsepadMandateIdentifier",
+        "runner": "node",
+        "description": "System field 'obsepadMandateIdentifier' should exist in backend but not frontend for customer"
       },
       {
         "id": "t-system-field-customer-oBTIKTaxIDKey",
@@ -19721,6 +20055,22 @@
         "field": "numberOfCopies",
         "runner": "node",
         "description": "System field 'numberOfCopies' should exist in backend but not frontend for employee"
+      },
+      {
+        "id": "t-system-field-employee-obsepadMandateDate",
+        "category": "system-field",
+        "entity": "employee",
+        "field": "obsepadMandateDate",
+        "runner": "node",
+        "description": "System field 'obsepadMandateDate' should exist in backend but not frontend for employee"
+      },
+      {
+        "id": "t-system-field-employee-obsepadMandateIdentifier",
+        "category": "system-field",
+        "entity": "employee",
+        "field": "obsepadMandateIdentifier",
+        "runner": "node",
+        "description": "System field 'obsepadMandateIdentifier' should exist in backend but not frontend for employee"
       },
       {
         "id": "t-system-field-employee-oBTIKTaxIDKey",
@@ -21059,6 +21409,22 @@
         "description": "System field 'numberOfCopies' should exist in backend but not frontend for vendorCreditor"
       },
       {
+        "id": "t-system-field-vendorCreditor-obsepadMandateDate",
+        "category": "system-field",
+        "entity": "vendorCreditor",
+        "field": "obsepadMandateDate",
+        "runner": "node",
+        "description": "System field 'obsepadMandateDate' should exist in backend but not frontend for vendorCreditor"
+      },
+      {
+        "id": "t-system-field-vendorCreditor-obsepadMandateIdentifier",
+        "category": "system-field",
+        "entity": "vendorCreditor",
+        "field": "obsepadMandateIdentifier",
+        "runner": "node",
+        "description": "System field 'obsepadMandateIdentifier' should exist in backend but not frontend for vendorCreditor"
+      },
+      {
         "id": "t-system-field-vendorCreditor-oBTIKTaxIDKey",
         "category": "system-field",
         "entity": "vendorCreditor",
@@ -21453,23 +21819,23 @@
       }
     ],
     "summary": {
-      "total": 1155,
+      "total": 1171,
       "byCategory": {
         "action-endpoint": 6,
         "crud-flags": 15,
         "default-value-type": 50,
-        "displaylogic-evaluable": 58,
-        "displaylogic-valid": 58,
-        "field-presence": 144,
-        "field-type": 144,
-        "rule-declared": 104,
+        "displaylogic-evaluable": 59,
+        "displaylogic-valid": 59,
+        "field-presence": 147,
+        "field-type": 147,
+        "rule-declared": 106,
         "searchable-filters": 4,
-        "selector-endpoint": 40,
-        "system-field": 517,
+        "selector-endpoint": 41,
+        "system-field": 522,
         "visibility": 15
       },
       "byRunner": {
-        "node": 1155,
+        "node": 1171,
         "junit": 0
       }
     }

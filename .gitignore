@@ -23,6 +23,7 @@ window-locks.json
 tools/app-shell/dist/
 tools/app-shell/dist-e2e/
 gateway/dist/
+gateway/e2e-results/
 tools/app-shell/.env.local
 tools/app-shell/.env.development
 tools/app-shell/.env.development.local
@@ -44,6 +45,7 @@ e2e/recordings/
 e2e/auth.json
 e2e/.auth-credentials.json
 e2e/.auth-credentials-*.json
+e2e/.bench/
 .fyso/
 tmp/
 sonar-results.md

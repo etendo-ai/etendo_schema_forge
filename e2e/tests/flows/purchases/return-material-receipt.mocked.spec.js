@@ -1,5 +1,8 @@
 // @covers tools/app-shell/src/windows/custom/return-material-receipt/ConfirmWithCreditButton.jsx
 // @covers tools/app-shell/src/components/contract-ui/ConfirmResultModal.jsx
+// @covers tools/app-shell/src/windows/custom/shared/InvoiceSifStep.jsx
+// @covers tools/app-shell/src/components/contract-ui/CreateInvoiceConfirmModal.jsx
+// @covers tools/app-shell/src/components/contract-ui/ConfirmInOutModal.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 import { buildRectifiableInvoicesPayload } from '../../helpers/rectifiable-invoices-mock.js';
@@ -152,7 +155,7 @@ const RECTIFIABLE_INVOICES = [
  * @param {object} [opts.state] capture bag — `state.invoicePosts` collects every
  *        createReturnInvoice request body.
  */
-async function installReturnReceiptMocks(page, { suggestedInvoiceIds = [], state } = {}) {
+async function installReturnReceiptMocks(page, { suggestedInvoiceIds = [], state, sifPreview } = {}) {
   // NOTE: two page.route() registrations per endpoint, not the `{/**,}**`
   // brace pattern — Playwright's glob→regex compiler only treats `**` as
   // "crosses path separators" when it is immediately followed by `/` (or the
@@ -186,8 +189,22 @@ async function installReturnReceiptMocks(page, { suggestedInvoiceIds = [], state
     const url = req.url();
     const method = req.method();
 
+    // ETP-6179: POST action/sifDefaults → the "Datos fiscales" preview of the invoice. Only
+    // answered when a test passes `sifPreview`; otherwise it falls through to login()'s generic
+    // stub, which lists no fiscal system, so the flows above run without the step as before.
+    if (sifPreview && method === 'POST' && url.includes('/action/sifDefaults')) {
+      state?.sifRequests?.push(url);
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ response: { data: sifPreview } }),
+      });
+      return;
+    }
+
     // POST action/documentAction → complete the record
     if (method === 'POST' && url.includes('/action/documentAction')) {
+      state?.calls?.push('documentAction');
       const idMatch = url.match(/\/returnMaterialReceipt\/([^/]+)\/action/);
       const row = ROWS.find(r => r.id === idMatch?.[1]) ?? ROWS[0];
       await route.fulfill({
@@ -237,14 +254,19 @@ async function installReturnReceiptMocks(page, { suggestedInvoiceIds = [], state
     // ETP-4737: the generated invoice carries a NEGATIVE total (return flow) — the
     // response key must be `grandTotalAmount` (not `grandTotal`), matching the field
     // useConfirmWithCredit.js / ConfirmInOutModal.jsx actually read from the API.
+    // ETP-6179 CP-12: a `validateOnly` body is the dry run the draft Confirmar asks before
+    // completing — answered with the backend's success shape for it (nothing is created).
     if (method === 'POST' && url.includes('/action/createReturnInvoice')) {
-      state?.invoicePosts?.push(req.postData() ? JSON.parse(req.postData()) : {});
+      const invoiceBody = req.postData() ? JSON.parse(req.postData()) : {};
+      state?.invoicePosts?.push(invoiceBody);
+      state?.calls?.push(invoiceBody.validateOnly ? 'createReturnInvoice:validateOnly' : 'createReturnInvoice');
+      const data = invoiceBody.validateOnly
+        ? { validateOnly: true, rectifiedInvoices: invoiceBody.originInvoices ?? [] }
+        : { id: 'inv-new', documentNo: 'FC/00100', grandTotalAmount: -150 };
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({
-          response: { data: { id: 'inv-new', documentNo: 'FC/00100', grandTotalAmount: -150 } },
-        }),
+        body: JSON.stringify({ response: { data } }),
       });
       return;
     }
@@ -368,7 +390,7 @@ test.describe('return-material-receipt — DR form actions', () => {
   let state;
 
   test.beforeEach(async ({ page }) => {
-    state = { invoicePosts: [], rectifiableRequests: [] };
+    state = { invoicePosts: [], rectifiableRequests: [], calls: [] };
     await login(page);
     await installReturnReceiptMocks(page, { suggestedInvoiceIds: [], state });
   });
@@ -477,8 +499,14 @@ test.describe('return-material-receipt — DR form actions', () => {
     // originInvoices the backend falls back to the auto-detected chain and, with none
     // detected (this fixture), answers 400 before writing anything — deliberately, since
     // the alternative is a rectificative invoice that can never be confirmed.
-    expect(state.invoicePosts).toHaveLength(1);
-    expect(state.invoicePosts[0].originInvoices).toEqual(['rect-inv-b']);
+    // ETP-6179 CP-12: the draft Confirmar dry-runs the invoice (`validateOnly`) BEFORE
+    // completing, so a refused invoice never leaves the return confirmed; the real invoice is
+    // created AFTER documentAction. Exactly one of each, both carrying the user's choice.
+    expect(state.invoicePosts).toEqual([
+      { originInvoices: ['rect-inv-b'], validateOnly: true },
+      { originInvoices: ['rect-inv-b'] },
+    ]);
+    expect(state.calls).toEqual(['createReturnInvoice:validateOnly', 'documentAction', 'createReturnInvoice']);
   });
 });
 
@@ -583,5 +611,92 @@ test.describe('return-material-receipt — CO form actions (no existing invoice)
     // useConfirmWithCredit.handleCreateReturnInvoice(originInvoices).
     expect(state.invoicePosts).toHaveLength(1);
     expect(state.invoicePosts[0].originInvoices).toEqual(['rect-inv-a']);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Test suite 4 — CO rectificative invoice through the "Datos fiscales" step (ETP-6179)
+// ---------------------------------------------------------------------------
+
+/**
+ * A rectificative invoice is created AND confirmed in one call, so the modal shows the mandatory
+ * "Datos fiscales" step before creating it. The backend preview of a customer return's
+ * rectificative preselects R1 (SII motive, VERI*FACTU type): the step shows it, marks the fields
+ * mandatory, lets the user change it, keeps the confirm disabled while one is cleared, and the
+ * values travel as `sifFields` in createReturnInvoice next to `originInvoices`.
+ */
+test.describe('return-material-receipt — CO rectificative invoice with the fiscal data step', () => {
+  const SIF_PREVIEW = {
+    systems: ['SII', 'Verifactu'],
+    rectificative: true,
+    sales: true,
+    fields: { etsgDateOperation: '2026-11-10', aeatsiiMotivoRectif: 'R1', etvfacInvType: 'R1' },
+    fieldSpecs: [
+      { name: 'etsgDateOperation', system: 'SII', type: 'date' },
+      { name: 'aeatsiiMotivoRectif', system: 'SII', type: 'option', options: ['R1', 'R2', 'R3', 'R4', 'R5'] },
+      { name: 'etvfacInvType', system: 'Verifactu', type: 'option', options: ['R1', 'R2', 'R3', 'R4', 'R5'] },
+    ],
+    siiAuthorizationAvailable: false,
+  };
+  let state;
+
+  test.beforeEach(async ({ page }) => {
+    state = { invoicePosts: [], rectifiableRequests: [], sifRequests: [] };
+    await login(page);
+    await installReturnReceiptMocks(page, { suggestedInvoiceIds: ['rect-inv-a'], state, sifPreview: SIF_PREVIEW });
+  });
+
+  test('preselects R1 per system, is editable and mandatory, Atrás keeps the modal, and posts sifFields on confirm', async ({ page }) => {
+    await page.goto('/return-material-receipt/ret-003');
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
+    await page.getByTestId('action-create-return-invoice').click();
+    const invoiceModal = page.getByTestId('create-invoice-confirm-modal');
+    await expect(invoiceModal.getByTestId('invoice-confirm-rectify-selected-rect-inv-a')).toBeVisible({ timeout: 8_000 });
+
+    // First press: the step, not the invoice.
+    const primary = invoiceModal.getByTestId('invoice-confirm-primary-btn');
+    await expect(primary).toBeEnabled({ timeout: 5_000 });
+    await primary.click();
+
+    const step = invoiceModal.getByTestId('invoice-sif-step');
+    await expect(step).toBeVisible({ timeout: 8_000 });
+    expect(state.sifRequests[0]).toContain('/return-material-receipt/returnMaterialReceipt/ret-003/action/sifDefaults');
+    expect(state.invoicePosts).toHaveLength(0);
+    await expect(step.getByTestId('invoice-sif-step-SII')).toBeVisible();
+    await expect(step.getByTestId('invoice-sif-step-Verifactu')).toBeVisible();
+    // R1 is preselected in both systems, marked mandatory, and nothing blocks the confirm.
+    const motive = step.getByTestId('SelectTrigger__sifstep_aeatsiiMotivoRectif');
+    const vfType = step.getByTestId('SelectTrigger__sifstep_etvfacInvType');
+    await expect(motive).toContainText('R1 - ');
+    await expect(vfType).toContainText('R1 - ');
+    await expect(motive).toHaveAttribute('aria-required', 'true');
+    await expect(vfType).toHaveAttribute('aria-required', 'true');
+    await expect(step.getByTestId('invoice-sif-step-required')).toHaveCount(0);
+    await expect(primary).toBeEnabled();
+
+    // Still editable: the user changes the VERI*FACTU code.
+    await vfType.click();
+    await page.getByTestId('SelectItem__sifstep_R2').click();
+    await expect(vfType).toContainText('R2 - ');
+    await expect(motive).toContainText('R1 - ');
+    await expect(primary).toBeEnabled();
+
+    // Atrás: back to the first screen, nothing created; the step comes back unchanged.
+    await invoiceModal.getByTestId('invoice-confirm-sif-back-btn').click();
+    await expect(step).toHaveCount(0);
+    await expect(invoiceModal.getByTestId('invoice-confirm-rectify-selected-rect-inv-a')).toBeVisible();
+    await primary.click();
+    await expect(invoiceModal.getByTestId('invoice-sif-step')).toBeVisible();
+    expect(state.invoicePosts).toHaveLength(0);
+
+    // Final confirm: the invoice, carrying the step's values.
+    await primary.click();
+    await expect(page.getByTestId('confirm-result-modal')).toBeVisible({ timeout: 8_000 });
+    expect(state.invoicePosts).toHaveLength(1);
+    expect(state.invoicePosts[0]).toEqual({
+      originInvoices: ['rect-inv-a'],
+      sifFields: { ...SIF_PREVIEW.fields, aeatsiiMotivoRectif: 'R1', etvfacInvType: 'R2' },
+    });
   });
 });

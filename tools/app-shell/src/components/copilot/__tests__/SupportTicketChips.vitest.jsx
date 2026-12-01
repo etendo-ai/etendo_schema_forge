@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/components/copilot/SupportTicketChips.jsx
+ */
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen } from '@testing-library/react';
 

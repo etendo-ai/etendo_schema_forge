@@ -2,9 +2,15 @@ import React, { useState, useCallback, useRef, useEffect, useMemo } from 'react'
 import { toast } from 'sonner';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import {
-  LayoutGrid, ArrowUpDown,
-  ChevronDown, Calendar, Clock, TriangleAlert, OctagonAlert, Check,
-} from 'lucide-react';
+  SquaresFourIcon,
+  ArrowsDownUpIcon,
+  CaretDownIcon,
+  CalendarBlankIcon,
+  ClockIcon,
+  WarningIcon,
+  WarningOctagonIcon,
+  CheckIcon,
+} from '@phosphor-icons/react';
 import { EmptyState, KpiWidget, FmInfoTooltip } from './FmCommon.jsx';
 import { FmStatusChip } from './FmDetailChrome.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
@@ -32,6 +38,8 @@ import { getListBehavior } from './modelRegistryList.js';
 import { useFiscalModelsCatalog } from './useFiscalModelsCatalog.js';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { neoBase } from '@/components/related-documents/helpers.js';
+import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { parseBackendError, isDuplicateConflict } from '@/lib/backendErrors.js';
 
 // committed-selection-ok: short, fully rendered lists that already set aria-selected from their value; nothing to page or centre.
@@ -110,9 +118,8 @@ function FilterDropdown({ label, value, options, onChange }) {
         aria-expanded={open}
       >
         {selectedLabel}
-        <ChevronDown
+        <CaretDownIcon
           size={12}
-          strokeWidth={1.75}
           style={{ opacity: .6 }}
           data-testid="ChevronDown__cb728e" />
       </button>
@@ -126,9 +133,8 @@ function FilterDropdown({ label, value, options, onChange }) {
             onClick={() => { onChange('all'); setOpen(false); }}
           >
             <span style={{ fontSize: 14, color: 'hsl(var(--foreground))', fontWeight: value === 'all' ? 500 : 400 }}>{label}</span>
-            {value === 'all' && <Check
+            {value === 'all' && <CheckIcon
               size={14}
-              strokeWidth={2}
               style={{ color: 'hsl(var(--foreground))', flexShrink: 0 }}
               data-testid="Check__cb728e" />}
           </button>
@@ -151,9 +157,8 @@ function FilterDropdown({ label, value, options, onChange }) {
                 onClick={() => { onChange(opt.value); setOpen(false); }}
               >
                 {optLabel}
-                {value === opt.value && <Check
+                {value === opt.value && <CheckIcon
                   size={14}
-                  strokeWidth={2}
                   style={{ color: 'hsl(var(--foreground))', flexShrink: 0 }}
                   data-testid="Check__cb728e" />}
               </button>
@@ -369,7 +374,7 @@ function KpiCardsRow({ decls, t, kpiFilter, onFilterClick }) {
     <div data-testid="fm-list-kpi-row" style={{ display: 'flex', gap: 12, padding: '8px 16px 12px', background: 'hsl(var(--card))', flexShrink: 0 }}>
       <div style={{ flex: '1 1 0%', minWidth: 0 }}>
         <KpiWidget
-          icon={<Calendar size={20} strokeWidth={1.75} data-testid="Calendar__cb728e" />}
+          icon={<CalendarBlankIcon size={20} data-testid="Calendar__cb728e" />}
           iconColor="hsl(var(--muted-foreground))"
           label={t('fm.kpi.upcoming') ?? 'Por vencer'}
           badge={t('fm.kpi.upcoming_sub') ?? 'Esta semana'}
@@ -382,7 +387,7 @@ function KpiCardsRow({ decls, t, kpiFilter, onFilterClick }) {
       </div>
       <div style={{ flex: '1 1 0%', minWidth: 0 }}>
         <KpiWidget
-          icon={<Clock size={20} strokeWidth={1.75} data-testid="Clock__cb728e" />}
+          icon={<ClockIcon size={20} data-testid="Clock__cb728e" />}
           iconColor="hsl(var(--muted-foreground))"
           label={t('fm.kpi.pending') ?? 'Pendientes'}
           badge={t('fm.kpi.pending_sub') ?? 'Sin presentar'}
@@ -395,7 +400,7 @@ function KpiCardsRow({ decls, t, kpiFilter, onFilterClick }) {
       </div>
       <div style={{ flex: '1 1 0%', minWidth: 0 }}>
         <KpiWidget
-          icon={<TriangleAlert size={20} strokeWidth={1.75} data-testid="TriangleAlert__cb728e" />}
+          icon={<WarningIcon size={20} data-testid="TriangleAlert__cb728e" />}
           iconColor="hsl(var(--muted-foreground))"
           label={t('fm.m303.kpi.incidents') ?? 'Incidencias'}
           badge={incidentIndicator?.label ?? t('fm.incidents.none') ?? 'Sin incidencias'}
@@ -492,7 +497,7 @@ function IncidentsCell({ blocking, warning, t }) {
           padding: '2px 8px', borderRadius: 6, fontSize: 12, fontWeight: 500,
           background: 'var(--status-destructive-bg)', color: 'hsl(var(--destructive))',
         }}>
-          <OctagonAlert size={12} strokeWidth={1.75} data-testid="OctagonAlert__cb728e" /> {blocking}
+          <WarningOctagonIcon size={12} data-testid="OctagonAlert__cb728e" /> {blocking}
         </span>
       )}
       {warning > 0 && (
@@ -501,7 +506,7 @@ function IncidentsCell({ blocking, warning, t }) {
           padding: '2px 8px', borderRadius: 6, fontSize: 12, fontWeight: 500,
           background: 'var(--status-warning-bg)', color: 'var(--status-warning-fg)',
         }}>
-          <TriangleAlert size={12} strokeWidth={1.75} data-testid="TriangleAlert__cb728e" /> {warning}
+          <WarningIcon size={12} data-testid="TriangleAlert__cb728e" /> {warning}
         </span>
       )}
     </span>
@@ -665,7 +670,10 @@ function useDeclarationsAutoCompute(decls, { token, apiBaseUrl, onComputeUpdate 
       checkModifiedFn: neverModifiedFn,
       token,
       apiBaseUrl,
-      enabled:         Boolean(token && apiBaseUrl),
+      // ETP-5716 OBS-5/OBS-18 (ETP-6037): gated like the draft/other buckets. A cookie session has
+      // no `token` (the request helper authenticates on its own); requiring one left every legacy
+      // submitted declaration on the "…" computing indicator forever.
+      enabled:         Boolean(apiBaseUrl),
     }).computedMap);
   }
 
@@ -781,6 +789,11 @@ export default function FmListPage({ declarations: propDecls, onSelect, onComput
   const apiFetch = useApiFetch(apiBaseUrl);
 
   const [decls, setDecls] = useState(propDecls ?? []);
+  // OBS-4 (ETP-5716) — until the first declarations fetch settles the list shows the loading
+  // state, never "No se encontraron declaraciones" (which read as lost declarations). Only the
+  // FIRST load gates it: a later refetch (locale change) keeps the rows on screen. A failed fetch
+  // also ends the loading state, so the empty state is still reachable.
+  const [declsLoaded, setDeclsLoaded] = useState(propDecls != null || !apiBaseUrl);
 
   useEffect(() => {
     if (!apiBaseUrl) return;
@@ -788,7 +801,8 @@ export default function FmListPage({ declarations: propDecls, onSelect, onComput
     apiFetch(`${base}/fiscal303/declarations`, { baseUrl: '' })
       .then(r => r.ok ? r.json() : Promise.reject(r.status))
       .then(data => setDecls((Array.isArray(data) ? data : (data?.data ?? [])).map(d => normDecl(d, bcpLocale))))
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setDeclsLoaded(true));
   }, [token, apiBaseUrl, apiFetch, bcpLocale]);
 
   // ETP-5338 CRITICAL FIX — this component "stays mounted at all times" (see the render
@@ -874,9 +888,61 @@ export default function FmListPage({ declarations: propDecls, onSelect, onComput
 
   // Shared catalog reader (ETP-5831): same endpoint, same `{}` = no model active rule as the
   // Organization window's fiscal sections. `setActiveModels` stays local for the drawer's save.
+  // Catalog PUTs still in flight (see saveCatalog below). While any is pending, a re-read of the
+  // catalog (the token refresh re-reads it) must not overwrite the optimistic toggle.
+  const pendingCatalogSavesRef = useRef(0);
   const {
     activeModels, setActiveModels, unavailableModels, loaded: catalogLoaded, error: catalogError,
-  } = useFiscalModelsCatalog(apiBaseUrl, token);
+  } = useFiscalModelsCatalog(apiBaseUrl, token, { holdActiveModels: () => pendingCatalogSavesRef.current > 0 });
+
+  // ETP-5831 CP-22 — the catalog drawer saves on every toggle. The PUTs are chained so that fast
+  // consecutive toggles reach the server in order (the last toggle wins), and a failed one rolls
+  // back to the last catalog the server confirmed.
+  //   confirmedCatalogRef — last server-confirmed catalog: the read result, then every PUT that
+  //                         answered OK. Tracked from `activeModels` only while no save is pending
+  //                         (otherwise `activeModels` holds an optimistic, unconfirmed value).
+  //   latestCatalogRef    — the most recent selection requested; only its failure rolls back and
+  //                         toasts (an earlier failed PUT is superseded by the later full catalog).
+  const confirmedCatalogRef = useRef(activeModels);
+  const latestCatalogRef = useRef(null);
+  const catalogSaveChainRef = useRef(Promise.resolve());
+  useEffect(() => {
+    if (pendingCatalogSavesRef.current === 0) confirmedCatalogRef.current = activeModels;
+  }, [activeModels]);
+
+  const saveCatalog = useCallback((newActive) => {
+    // The PUT replaces the whole catalog: never send one built without a successful read
+    // (it would switch off every model the drawer could not see).
+    if (!catalogLoaded || catalogError) {
+      toast.error(t('fm.catalog.save_unavailable'));
+      // Hand the drawer the unchanged catalog back so its switch does not stay flipped.
+      setActiveModels(current => ({ ...current }));
+      return;
+    }
+    setActiveModels(newActive);
+    if (!apiBaseUrl) return;
+    latestCatalogRef.current = newActive;
+    pendingCatalogSavesRef.current += 1;
+    const base = neoBase(apiBaseUrl);
+    catalogSaveChainRef.current = catalogSaveChainRef.current
+      .then(() => apiFetch(`${base}/fiscal-models-catalog`, {
+        method: 'PUT',
+        baseUrl: '',
+        body: JSON.stringify(newActive),
+      }))
+      .then((r) => {
+        if (!r.ok) throw new Error(`HTTP ${r.status}`);
+        confirmedCatalogRef.current = newActive;
+      })
+      .catch((err) => {
+        // A failed save is never silent (ETP-5831 CP-22): unless a later toggle already sent the
+        // full catalog again, the optimistic update is undone and the user is told.
+        if (latestCatalogRef.current !== newActive) return;
+        setActiveModels(confirmedCatalogRef.current);
+        toast.error(isNetworkError(err) ? err.message : t('fm.catalog.save_failed'));
+      })
+      .finally(() => { pendingCatalogSavesRef.current -= 1; });
+  }, [catalogLoaded, catalogError, apiBaseUrl, apiFetch, setActiveModels, t]);
 
   // "Resultado" auto-compute, one bucket set per registered model — see
   // `useDeclarationsAutoCompute` above for the draft / other / submitted split.
@@ -1128,7 +1194,7 @@ export default function FmListPage({ declarations: propDecls, onSelect, onComput
   // If/else-if chain instead of a nested ternary (SonarQube S3358) — same four
   // outcomes in the same order of precedence, same JSX per outcome.
   let tableSection;
-  if (!catalogLoaded) {
+  if (!catalogLoaded || !declsLoaded) {
     tableSection = (
       <EmptyState
         message={t('loading') ?? 'Cargando…'}
@@ -1303,7 +1369,7 @@ export default function FmListPage({ declarations: propDecls, onSelect, onComput
       {active && (
         <ListPageMeta
           title={windowTitle}
-          breadcrumb={`${ui('finance')} / ${windowTitle}`}
+          breadcrumb={`${ui('taxes')} / ${windowTitle}`}
           recordCount={decls.length}
           data-testid="ListPageMeta__cb728e" />
       )}
@@ -1324,7 +1390,7 @@ export default function FmListPage({ declarations: propDecls, onSelect, onComput
           onClick={() => setShowCatalog(true)}
           data-testid="fm-list-catalog-button"
         >
-          <LayoutGrid className="h-3.5 w-3.5" data-testid="LayoutGrid__cb728e" />
+          <SquaresFourIcon className="h-3.5 w-3.5" data-testid="LayoutGrid__cb728e" />
           {t('fm.catalog.title') ?? 'Catálogo de modelos'}{catalogLoaded ? ` (${activeCount})` : ''}
         </Button>
         {catalogLoaded && activeCount > 0 && (
@@ -1384,7 +1450,7 @@ export default function FmListPage({ declarations: propDecls, onSelect, onComput
             onClick={() => setShowSortMenu(o => !o)}
             style={sortColumn ? { color: 'hsl(var(--foreground))', borderColor: 'var(--fm-border-2)' } : undefined}
           >
-            <ArrowUpDown size={16} strokeWidth={1.75} data-testid="ArrowUpDown__cb728e" />
+            <ArrowsDownUpIcon size={16} data-testid="ArrowUpDown__cb728e" />
           </button>
           {showSortMenu && (
             // Right-anchored: the sort button is the last item of the toolbar row (ETP-5584).
@@ -1435,7 +1501,7 @@ export default function FmListPage({ declarations: propDecls, onSelect, onComput
       {/* ── Overlays ─────────────────────────────────────────────── */}
       {/* Mounted only while a delete is pending confirmation (matches the
           showNewDecl/showCatalog convention below) — Dialog/DialogContent pulls
-          in lucide-react's X icon at render time even when `open` is false, so
+          in the close (X) icon at render time even when `open` is false, so
           keeping this unconditionally mounted needlessly drags that dependency
           into every render of this page. */}
       {deleteTarget && (
@@ -1469,26 +1535,7 @@ export default function FmListPage({ declarations: propDecls, onSelect, onComput
           activeModels={activeModels}
           unavailableModels={unavailableModels}
           onBack={() => setShowCatalog(false)}
-          onSave={(newActive) => {
-            setShowCatalog(false);
-            // The PUT replaces the whole catalog: never send one built without a successful read
-            // (it would switch off every model the drawer could not see).
-            if (!catalogLoaded || catalogError) {
-              toast.error(t('fm.catalog.save_unavailable'));
-              return;
-            }
-            setActiveModels(newActive);
-            if (apiBaseUrl) {
-              const base = apiBaseUrl.replace(/\/[^/]+$/, '');
-              apiFetch(`${base}/fiscal-models-catalog`, {
-                method: 'PUT',
-                baseUrl: '',
-                body: JSON.stringify(newActive),
-              })
-                .then(r => { if (!r.ok) throw new Error(r.status); })
-                .catch(() => {});
-            }
-          }}
+          onSave={saveCatalog}
           token={token}
           apiBaseUrl={apiBaseUrl}
           data-testid="FmCatalogPage__cb728e" />

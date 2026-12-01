@@ -2,7 +2,7 @@ import { useState, useEffect, useMemo } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { FilePlus } from 'lucide-react';
+import { FilePlusIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { translateBackendError, translateQuotaRefusalBody } from '@/lib/backendErrors.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
@@ -264,7 +264,13 @@ export default function BulkInvoiceFromReceipt({ selectedRows, clearSelection, t
         ? ui('selectReceiptsSameCurrency')
         : undefined;
 
-  const handleCreate = async (priceListId) => {
+  // ETP-6179: the ONE invoice these documents become gets the modal's "Datos fiscales" step.
+  const sifIds = invoiceableRows.map(r => r.id);
+  const sifDefaultsUrl = sifIds.length > 0
+    ? `${base}/goods-receipt/goodsReceipt/${sifIds[0]}/action/sifDefaults`
+    : undefined;
+
+  const handleCreate = async (priceListId, _originInvoices, sifFields) => {
     if (creating) return;
     setCreating(true);
     try {
@@ -274,7 +280,9 @@ export default function BulkInvoiceFromReceipt({ selectedRows, clearSelection, t
           method: 'POST',
           baseUrl: '',
           token,
-          body: JSON.stringify({ receiptIds: invoiceableRows.map(r => r.id), priceListId }),
+          body: JSON.stringify({
+            receiptIds: invoiceableRows.map(r => r.id), priceListId, ...(sifFields ? { sifFields } : {}),
+          }),
         },
       );
       if (!res.ok) {
@@ -316,7 +324,7 @@ export default function BulkInvoiceFromReceipt({ selectedRows, clearSelection, t
           opacity: canCreate ? 1 : 0.5,
         }}
       >
-        <FilePlus className="h-3.5 w-3.5" data-testid="FilePlus__bulkInvoiceReceipt" />
+        <FilePlusIcon className="h-3.5 w-3.5" data-testid="FilePlus__bulkInvoiceReceipt" />
         {ui('createInvoiceBtn')}
       </button>
 
@@ -331,6 +339,8 @@ export default function BulkInvoiceFromReceipt({ selectedRows, clearSelection, t
           isSOTrx={false}
           apiBaseUrl={apiBaseUrl}
           token={token}
+          sifDefaultsUrl={sifDefaultsUrl}
+          sifDefaultsBody={{ receiptIds: sifIds }}
           onConfirm={handleCreate}
           onClose={() => setShowModal(false)}
           onPriceListChange={setSelectedPriceListId}

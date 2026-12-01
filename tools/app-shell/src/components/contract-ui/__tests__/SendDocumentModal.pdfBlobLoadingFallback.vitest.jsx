@@ -18,15 +18,7 @@ vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
 
-vi.mock('lucide-react', () => ({
-  Download: () => null,
-  Mail: () => null,
-  Maximize: () => null,
-  X: () => null,
-  Plus: () => null,
-  Search: () => null,
-  Loader2: () => null,
-}));
+vi.mock('@phosphor-icons/react', async importOriginal => allIconsAs(() => null, importOriginal));
 
 // A PDF blob is previewed through the react-pdf viewer (ETP-5598); pdfjs cannot run in jsdom.
 vi.mock('@/windows/custom/shared/PdfViewer.jsx', () => ({
@@ -43,10 +35,14 @@ vi.mock('@/windows/custom/shared/documentPdfRegistry.js', () => ({
 // The send path stops at the email-send boundary: what it receives as `pdfBlobUrl` is the file
 // cached as the record's main attachment, i.e. the one the customer gets.
 const mockSendDocumentEmail = vi.fn();
-vi.mock('../documentEmailSend.js', () => ({
+// Partial mock: only the send is replaced; every other export (e.g. `documentEmailBodyKey`, which
+// the modal calls to pick its default message) stays real, so a new export cannot break this file.
+vi.mock('../documentEmailSend.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   sendDocumentEmail: (...args) => mockSendDocumentEmail(...args),
 }));
 
+import { allIconsAs } from '@/test/iconMock.js';
 import { render, screen, waitFor, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import SendDocumentModal from '../SendDocumentModal.jsx';

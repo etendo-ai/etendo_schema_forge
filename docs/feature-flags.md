@@ -38,7 +38,7 @@ authorization boundary; backend access checks are independent.
 
 | Variable | Meaning |
 |---|---|
-| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"proof-of-concept-menu":true,"import-batch-size":10}` |
+| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"page-help-suggestions":true,"import-batch-size":10}` |
 | `VITE_FLAGS_PROVIDER` | `datadog` or `configcat`; preference between configured remote providers, default `datadog`. CI sets it from the `VITE_FLAGS_PROVIDER` Actions variable, which is the rollback lever to ConfigCat |
 | `VITE_DATADOG_APPLICATION_ID`, `VITE_DATADOG_CLIENT_TOKEN`, `VITE_DATADOG_SITE` | Shared with RUM; enable Datadog Feature Flags |
 | `VITE_APP_ENV` | Datadog flag environment (`production`, `experimental`, `staging`, `development`) |
@@ -97,6 +97,25 @@ Flags (ETP-5751)*.
 **Rollback:** set the `VITE_FLAGS_PROVIDER` Actions variable to `configcat` and redeploy. The
 backend rolls back independently, by removing `DD_FEATURE_FLAGS_ENABLED` from its task definition
 (com.etendoerp.go `docs/feature-flags-and-tenant-upgrade.md` §1).
+
+### Flags panel CLI
+
+The rollout panel (`https://flags.jc.proxy.vpn.etendo.cloud`, Google login) manages each
+flag's stage (`off`/`alpha`/`beta`/`ga`), its alpha/beta rings (emails and `@groups`) and pushes
+them to Datadog. `cli/src/flags-panel.js` calls the same JSON API from the terminal. The bot monitor
+CLI (`make bots`) reuses its login. Full guide (login flow, session, every command, environment
+variables, exit codes, troubleshooting): [flags-cli.md](flags-cli.md).
+
+```bash
+make flags ARGS=login                        # approve in the browser; the session renews itself
+make flags ARGS="list --mine"                # flags I own or whose audience includes me
+make flags ARGS="stage grid-column-views beta"
+make flags ARGS="apply grid-column-views"    # dry run: prints the plan
+make flags ARGS="apply grid-column-views --yes"
+```
+
+`stage`, `ring` and `env` only change the panel's desired state; nothing reaches Datadog until
+`apply --yes`, and `apply` is a dry run by default. `make flags ARGS=help` lists every command.
 
 ### ConfigCat (fallback)
 
@@ -218,27 +237,85 @@ are documented in [paid tenant infrastructure](paid-tenant-infrastructure.md).
 A flag evaluated only in `com.etendoerp.go` (backend framework `featureflags/`, see
 *Architecture: flag code layout* above) has **no key in `flag-keys.js`, and none must be added**:
 the SPA reacts to what the backend answers, never to the flag itself — a browser key would be a
-second evaluator on a different control plane. Its owned paths, symbols and TTL are registered in
-[`flags-registry.json`](../flags-registry.json) under root `backend`, like every other flag, and
-its behaviour is documented in its topic doc and in `com.etendoerp.go`
+second evaluator on a different control plane. Its header (description, TTL, `defaultValue`) is registered in
+[`flags-registry.json`](../flags-registry.json) with `"scope": "backend"`. Its owned paths and specs are a
+contribution in `com.etendoerp.go`'s own `flags-registry.json`.
+Its behaviour is documented in its topic doc and in `com.etendoerp.go`
 `docs/feature-flags-and-tenant-upgrade.md`. This page keeps only the list:
 
 | Key | Registry entry | Topic doc |
 |---|---|---|
-| `bank-bounce-suggestions` | `bank-bounce-suggestions` | ETP-5581 (TTL placeholder 2026-12-31). Backend-only, per account: gates the automatic bounce-pair suggestions of the bank reconciliation for PSD2-synced accounts (the "Rechazos bancarios" section of the auto-match modal, the pair review in the reconciliation panel, accepting a pair). The SPA only renders what the auto-match answer carries. Honouring already-discarded lines is gated too: with the flag off they are plain pending lines, as before ETP-5581; only the stored account counter *Por conciliar* keeps leaving them out (known limitation in the registry entry). Registered on day one, before any code; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `bank-bounce-suggestions` | `bank-bounce-suggestions` | ETP-5581 (TTL placeholder 2026-12-31). Backend-only, per account: gates the automatic bounce-pair suggestions of the bank reconciliation for PSD2-synced accounts (the "Rechazos bancarios" section of the auto-match modal, the pair review in the reconciliation panel, accepting a pair). ETP-6359 adds an AI second layer under this same flag plus a configured Decisions API key — no flag of its own, by product decision (the ticket asked for a separate `bank-bounce-ai` flag; it was deliberately not created): the auto-match answer may carry `bounceAiAssessments`, rendered as percentages, an ordered and, when clear, preselected list of outflows in the panel, the outflow an ambiguous pair shows and excludes in the modal, and discards (panel and modal) that send `choiceSource`; absent, an ambiguous pair is resolved in the panel as in ETP-5581. The SPA only renders what the auto-match answer carries. Honouring already-discarded lines is gated too: with the flag off they are plain pending lines, as before ETP-5581; only the stored account counter *Por conciliar* keeps leaving them out (known limitation in the registry entry). Registered on day one, before any code; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `billing-reconciliation-schedule` | `billing-reconciliation-schedule` | Go-live (flag plus production Process Request): "2.10 Billing reconciliation go-live" in `com.etendoerp.go` `docs/open-and-notable-topics.md`; behaviour: "`billing-reconciliation-schedule` (ETP-5048)" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
-| `bp-portal-link` | `bp-self-service-portal` | [BP self-service portal](plans/2026-09-10-bp-self-service-portal.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `bp-portal-link` | `bp-self-service-portal` | [BP self-service portal](plans/2026-09-10-bp-self-service-portal.md), extended to every sales document email with 48 h links and renewal by [ETP-6209](plans/2026-11-11-customer-portal-sales-documents.md) — with the flag on, the portal link replaces the email's download button; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `currency-conversion-v2` | `currency-conversion-v2` | ETP-6365 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `CurrencyConversionV2Flag` gates the manual conversion rate writes of `conversion-rates` (`createManualCurrency`, `createManualRate`, `updateManualRate`, `previewManualRate`, DELETE: `403 feature_disabled` when off, every channel; the MCP only sees the read actions). The browser reads `capabilities.currencyConversionV2` off `SFWindowAccessMap` (`CURRENCY_CONVERSION_V2_CAPABILITY`, `CurrencyConversionRoute`): on, the redesigned Currency Conversion page; off, the generated window read-only under its old name. No web key. The menu has two alternate entries on the `conversion-rates` route: on, *Currency Conversion* in System › Settings (`capability: "currencyConversionV2"`); off or capabilities not loaded yet, the pre-ETP-6365 *Conversion Rates* / *Rangos de conversión* in Finance (`conversion-rates-legacy`, `hideWhenCapability: "currencyConversionV2"`, see *Menu entries gated by a capability* below); window guide: [`conversion-rates.md`](generated-custom-windows/conversion-rates.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `demo-data-transfer` | `demo-data-transfer` | Retired in `com.etendoerp.go` by ETP-5480 (`docs/feature-flags-and-tenant-upgrade.md`, "`demo-data-transfer` — retired"); the registry entry still awaits its retirement |
 | `environment-access-enforcement-off` | `environment-access-enforcement-kill-switch` | [Paid tenant infrastructure](paid-tenant-infrastructure.md) §3.7; local testing: [`stripe-local-testing.md`](stripe-local-testing.md) "The 402 body and the kill switch"; operating it: "Operating environment-access enforcement" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `fiscal-model-390` | `fiscal-model-390` | ETP-5716 (TTL 2027-01-01): hides the whole Modelo 390 — the catalog answer drops it and marks it `_unavailable`, and every surface (catalog drawer, declarations list, Organization's Modelo 390 section) reacts to that answer; [fiscal models guide](generated-custom-windows/fiscal-models.md) "Modelo 390 behind the backend-only flag `fiscal-model-390`"; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `invoice-inbox` | `invoice-inbox` | ETP-6047 (TTL 2027-01-31, provisional). Backend-only, per account (lowercase `email` rules): gates the Invoice Inbox upload endpoint (evaluated at request entry, never in the OCR worker) and, through `capabilities.invoiceInbox` off `SFWindowAccessMap` (ETP-6049), the inbox menu entry and page. No web key: the browser only reads the capability. The page's Discard (batch bar and row trash, ETP-6049) calls the NEO action `POST /sws/neo/invoice-inbox/header/{id}/action/discard`, behind the same backend gate; with the flag off it answers `403 feature_disabled` and the SPA stops the batch. The table, window and read-only NEO spec ship unconditionally; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `sepa-remittances` | `sepa-remittances` | ETP-6148 (TTL 2027-03-31, provisional). Backend-only, per account (lowercase `email` rules): gates the automatic linking of the two SEPA remittance payment methods when a **Bank** financial account is created (manual create and bank-connection `createAndLink`, with lazy per-client provisioning; 409 `ETGO_RemittanceProvisioningConflict` on a race), the default SEPA mandate of a customer and the `remittance` spec (`403 feature_disabled` when off). There is no per-account «Admite remesas» switch and no `EM_ETGO_Allow_Remittance` column (removed in ETP-6148). The browser reads `capabilities.sepaRemittances` off `SFWindowAccessMap` (`SEPA_REMITTANCES_CAPABILITY`) for the menu entry, the page guard and the contact mandate section. The SPA shows no creditor identifier and no schemes. No web key. The remittance status is REM's own `REM_REMITTANCE.REMITTANCE_STATUS`, added in ETP-6148 on `feature/ETP-6148` and set by REM's processes; the remittance PR must be merged and its module built before this `com.etendoerp.go` change is deployed; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `sii-import-dua` | `sii-import-dua` | ETP-6284 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `SiiImportDuaFlag` gates turning the purchase-invoice "Importación con DUA" check (`etgoImportDua`) on, the tax-line writes and the `siiDeferredVat` action (`403 feature_disabled` when off, every channel); the browser reads `capabilities.siiImportDua` off `SFWindowAccessMap` (`SII_IMPORT_DUA_CAPABILITY`, `useSiiImportDuaEnabled`) for the Lines-tab check with its DUA and import-taxes cards, the SIF tab's F5 auto-switch and the Confirm of an import invoice without lines. No web key. Reads, the header DUA fields, `hasManualTaxLines` and `aeatsiiFacturaIds` are not gated; window guide: [`purchase-invoice.md`](generated-custom-windows/purchase-invoice.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `structured-address-for-sepa` | `structured-address-for-sepa` | ETP-5806 relaunch (TTL 2026-11-15, driven by [etendosoftware/etendo-ai#24](https://github.com/etendosoftware/etendo-ai/issues/24) — SEPA 2025 rulebooks ban unstructured addresses in remittance files from that date); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `product-movements-tab` | `product-movements-tab` | ETP-5889 (TTL placeholder 2027-01-31). Backend-only, per account: the browser reads `capabilities.productMovements` off `SFWindowAccessMap`; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
-| `unified-support-copilot` | `unified-support-copilot` | Epic ETP-3504 (TTL placeholder 2027-03-31). Backend-only, per account: the Copilot (AI agent chat) becomes the one help & support window (support answered by ValerIA through the BFF's `consult_support`, one case per chat, survey in the chat, "Ayuda y soporte" opens it, no floating bubbles), plus the app context of support messages and ValerIA's diagnostics (server log, GitHub, known errors). The browser reads `capabilities.unifiedSupportCopilot` off `SFWindowAccessMap` (on top of `webmcp-agent-chat`); the AI BFF reads `GET /sws/support/capabilities` with the user's credential and never trusts the browser. Off: everything as before; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
-| `copilot-native-support` | `copilot-native-support` | Epic ETP-3504 (11-30, TTL placeholder 2027-03-31). Backend-only, per account, only meaningful with `unified-support-copilot` on (the core publishes unified AND native): the Copilot answers support itself (manual, escalation to a person through the core, diagnostics) without ValerIA. The AI BFF reads `copilotNativeSupport` from `GET /sws/support/capabilities` with the user's credential; no browser end. Off: the Copilot keeps consulting ValerIA; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
-| `support-ticket-on-escalation-only` | `support-ticket-on-escalation-only` | Epic ETP-3504 (TTL placeholder 2027-03-31). Backend-only, per account: ValerIA opens the EGS ticket only when a person is needed. No browser end; ValerIA receives the core's verdict in the ADK session state (`flags`); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
-| `support-direct-escalation` | `support-direct-escalation` | Epic ETP-3504 (TTL placeholder 2027-03-31). Backend-only, per account: on a system failure ValerIA escalates directly and answers discreetly. Same channel as `support-ticket-on-escalation-only`; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `unified-support-copilot` | `unified-support-copilot` | Epic ETP-3504, ETP-6521 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): the Copilot (AI agent chat) becomes the one help & support window (support answered by ValerIA through the BFF's `consult_support`, one case per chat, survey in the chat, "Ayuda y soporte" opens it, no floating bubbles), plus the app context of support messages and ValerIA's diagnostics (server log, GitHub, known errors). The browser reads `capabilities.unifiedSupportCopilot` off `SFWindowAccessMap` (`UNIFIED_SUPPORT_CAPABILITY`, `isUnifiedSupportEnabled`; the agent chat itself is GA, no other gate); the AI BFF reads `GET /sws/support/capabilities` with the user's credential and never trusts the browser. No web key. Off: everything as before; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `copilot-native-support` | `copilot-native-support` | Epic ETP-3504, ETP-6521 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules), only meaningful with `unified-support-copilot` on (the core publishes unified AND native): the Copilot answers support itself (manual, escalation to a person through the core, diagnostics, files for the support person, product suggestions sent to the team with `etendo_feedback`) without ValerIA. The AI BFF reads `copilotNativeSupport` from `GET /sws/support/capabilities` with the user's credential; the browser reads `capabilities.copilotNativeSupport` off `SFWindowAccessMap` (`COPILOT_NATIVE_SUPPORT_CAPABILITY`) only to offer attaching support files to the agent chat. No web key. Off: the Copilot keeps consulting ValerIA; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `support-ticket-on-escalation-only` | `support-ticket-on-escalation-only` | Epic ETP-3504, ETP-6521 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): ValerIA opens the EGS ticket only when a person is needed. No capability and no browser end; ValerIA receives the core's verdict in the ADK session state (`flags`). No web key; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `support-direct-escalation` | `support-direct-escalation` | Epic ETP-3504, ETP-6521 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): on a system failure ValerIA escalates directly and answers discreetly. Same channel as `support-ticket-on-escalation-only` (no capability, no browser end, no web key); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `usage-aggregation-schedule` | `usage-aggregation-schedule` | [Usage measurement](usage-measurement.md) §7.1; go-live (flag plus production Process Request): "5.1 Turning the usage schedule on" in `com.etendoerp.go` `docs/plan-quotas.md`; behaviour: "`usage-aggregation-schedule` (ETP-5051)" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+
+### Backend flags that also have a web key
+
+One flag is evaluated on **both** ends with the same key and the same identity, so it is the exception
+to the rule above: `psd2-statement-import-settings` (ETP-6151, TTL placeholder 2026-12-31).
+
+| Key | Web key | Registry entry | What it gates |
+|---|---|---|---|
+| `psd2-statement-import-settings` | `PSD2_STATEMENT_IMPORT_SETTINGS` in `tools/app-shell/src/lib/flags/flag-keys.js` (default `false`), read only through `hooks/usePsd2ImportSettingsFlag.js` | `psd2-statement-import-settings` (header here, contribution in `com.etendoerp.go`'s `flags-registry.json`) | Required "Importar desde" and statement grouping when linking a PSD2 bank account (connect modal and Edit-account panel), the `import-settings` / financial-account update validation, `maxFetchInterval` on `accounts`, and deleting statements of bank-connected accounts. Off (the default, and what an absent key means) reproduces the behaviour before ETP-6151 |
+
+The browser key is **visual gating only**: the backend (`Psd2ImportSettingsFlag`) evaluates the same
+key per account (targeting key = the account email, lowercase `email` attribute) and enforces the
+rules on its own, so both ends must be targeted with the same rules or the SPA shows fields the
+backend ignores, or the reverse. Backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md`
+section "`psd2-statement-import-settings` (ETP-6151)". Feature behaviour:
+[financial-account](generated-custom-windows/financial-account.md) and
+[financial-account-management](generated-custom-windows/financial-account-management.md).
+
+**Ends can disagree.** SPA ON + backend OFF: link / createAndLink report success but the import-from date and
+grouping are not stored (the first sync imports everything), and delete shows the trash and notice but the
+backend answers the old 409. SPA OFF + backend ON: link / createAndLink with empty fields get a 400 whose
+English text shows raw in the toast (the SPA translates it only with its flag ON), and the trash for
+processed statements is hidden. ON to OFF for an account: the stored date and grouping stay and the PSD2
+sync keeps using them, while any grouping can be saved again. Hence: create the flag and its per-email rules
+(lowercase `email`) for **both ends at the same time**, enable a test email first, verify on SPA and backend,
+then widen. Details: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md`.
+
+**Control-plane setup (not yet done in any environment):** create a **boolean** flag named exactly
+`psd2-statement-import-settings` in Datadog Feature Flags (and the same setting in ConfigCat as the
+fallback), **default `false`**, in each environment (production, experimental, staging, development),
+then add per-account targeting rules on the lowercase `email` attribute for the accounts to enable. Until
+the key exists it resolves to `false` and nobody is targeted.
+
+### Menu entries gated by a capability
+
+A backend-only flag reaches the sidebar through `SFWindowAccessMap`'s `capabilities`, read by two
+`menu.json` item keys. Both go through one function, `isHiddenByCapability`
+(`tools/app-shell/src/lib/capabilityVisibility.js`), used by `filterMenuGroupsByAccess`
+(`windows/registry.js`), the command palette and SideMenu's favorite labels:
+
+| Key | Item shown when | While the map is null / loading |
+|---|---|---|
+| `"capability": "<key>"` | `capabilities[key] === true` | hidden (fails closed) |
+| `"hideWhenCapability": "<key>"` (ETP-6365) | `capabilities[key] !== true` | shown (the default) |
+
+A pair — one entry with `capability: K`, its alternate with `hideWhenCapability: K` — is exactly one
+visible at a time, the alternate by default, so nobody sees both. When both open the same route,
+the alternate gets its own `name` and declares the shared route as a plain `path` (no query
+string): name-keyed lookups (React keys, test ids, `windowMap`, the command palette) never collide,
+links and the Copilot's window index (`windowRoutes.js`) go to `path`, the favorite label of the
+route follows the member visible now, and the roles matrix (`buildMenuWindowIndex`) prefers the
+non-alternate entry for the shared window id. The only pair today is `conversion-rates` /
+`conversion-rates-legacy` (`currency-conversion-v2`). Like every flag gate it hides an entry point,
+it is not an access boundary: the route and the backend decide on their own.
 
 ## Personal business-grid views
 

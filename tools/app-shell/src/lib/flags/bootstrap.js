@@ -4,7 +4,7 @@ import { createFlagExposureHook, resetExposureCache } from './flag-exposure.js';
 
 import { reset, identify, group } from '../observability.js';
 import { loadDatadogFlags } from '../observability/sdk.js';
-import { authHeaders, apiFetch } from '@etendosoftware/app-shell-core/auth/api';
+import { authHeaders, apiFetch } from '@etendo-ai/app-shell-core/auth/api';
 import { clearSessionIdentity, getSessionIdentity, setSessionIdentity } from '../sessionIdentity.js';
 import { reportFlagDiagnostic } from './diagnostics.js';
 /**
@@ -143,7 +143,7 @@ export function buildEvaluationContext({ username, clientId, accountId, accountE
 
 /**
  * Parses `VITE_FEATURE_FLAGS` — a JSON map of flag key to boolean or finite
- * number, e.g. `{"proof-of-concept-menu":true,"import-batch-size":10}`. Returns an empty map when unset or malformed, so
+ * number, e.g. `{"page-help-suggestions":true,"import-batch-size":10}`. Returns an empty map when unset or malformed, so
  * a bad value degrades to the declared defaults instead of breaking startup.
  */
 export function parseFlagConfig(raw, logger = console) {

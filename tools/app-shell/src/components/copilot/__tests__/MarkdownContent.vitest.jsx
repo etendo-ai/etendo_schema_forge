@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/components/copilot/MarkdownContent.jsx
+ */
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
