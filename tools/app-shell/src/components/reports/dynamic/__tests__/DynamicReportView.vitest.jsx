@@ -293,6 +293,13 @@ describe('DynamicReportView — comparison and chips', () => {
     expect(screen.queryByTestId('DynamicReportView__chip-bp')).not.toBeInTheDocument();
   });
 
+  it('wraps each picker in DynamicReportPanel__picker-<name>, the hook the report-adjust benchmark uses', async () => {
+    renderView();
+    await waitFor(() => expect(queries()).toHaveLength(1));
+    expect(screen.getByTestId('DynamicReportPanel__picker-bPartnerId')).toContainElement(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    expect(screen.getByTestId('DynamicReportPanel__picker-productId')).toBeInTheDocument();
+  });
+
   it('the org picker shows only when the role reaches more than one org (0 not counted)', async () => {
     const { unmount } = renderView({ roleOrgs: [{ id: '0', name: '*' }, { id: 'O1', name: 'Spain' }] });
     await waitFor(() => expect(queries()).toHaveLength(1));
@@ -700,6 +707,14 @@ describe('DynamicReportView — telemetry (F10, T9)', () => {
     fireEvent.click((await screen.findAllByTestId('DynamicDrillPanel__openEntry'))[1]);
     await screen.findByTestId('DynamicDrillPanel__noDocument');
     await waitFor(() => expect(sent('report_drilldown').map((e) => [e.type, e.outcome])).toContainEqual(['document', 'no_document']));
+    expect(screen.queryByTestId('DynamicDrillPanel__manualEntry')).toBeNull();
+
+    // A manual journal entry (QA CP-18): the panel says so and the button opens the journal, not "the document".
+    entryAnswer = { kind: 'rows', rows: ENTRY.rows.map((r) => ({ ...r, doc_window: 'manual-journals', doc_record_id: 'GLJ1' })) };
+    fireEvent.click(screen.getByTestId('DynamicDrillPanel__crumb-account'));
+    fireEvent.click((await screen.findAllByTestId('DynamicDrillPanel__openEntry'))[0]);
+    expect(await screen.findByTestId('DynamicDrillPanel__manualEntry')).toHaveTextContent('dynamicReportManualEntry');
+    expect(screen.getByTestId('DynamicDrillPanel__openDocument')).toHaveTextContent('dynamicReportOpenManualEntry');
     open.mockRestore();
   });
 
@@ -1810,12 +1825,16 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       click('lastMonthEnd');
       await waitFor(() => expect(bsQueries().at(-1)).toMatchObject({ dateFrom: '2026-07-01', dateTo: '2026-10-31' }));
       expect(screen.getByTestId('DynamicReportPanel__shortcut-lastMonthEnd')).toHaveAttribute('aria-pressed', 'true');
+      // Ejercicio names the fiscal year holding Hasta, not "Seleccionar…" (ETP-6083 QA observation).
+      expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('Y26');
       click('lastQuarterEnd');
       await waitFor(() => expect(bsQueries().at(-1).dateTo).toBe('2026-09-30'));
+      expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('Y26');
       // The last COMPLETED fiscal year ends 30 June 2026 (never "31 December"): Desde moves to that year's start.
       click('lastFiscalYearEnd');
       await waitFor(() => expect(bsQueries().at(-1)).toMatchObject({ dateFrom: '2025-07-01', dateTo: '2026-06-30' }));
       expect(screen.getByTestId('DynamicReportPanel__dateFrom')).toHaveValue('2025-07-01');
+      expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('Y25');
       click('today');
       await waitFor(() => expect(bsQueries().at(-1)).toMatchObject({ dateFrom: '2026-07-01', dateTo: '2026-11-03' }));
     });
@@ -1938,6 +1957,16 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       expect(screen.queryByTestId('DynamicReportBalance__error')).toBeNull();
       fireEvent.click(screen.getByTestId('DynamicReportPanel__productId'));
       await waitFor(() => expect(screen.getByTestId('DynamicReportBalance__partial')).toHaveTextContent('dynamicReportSheetProductNote'));
+    });
+
+    it('with a contact filter a balanced sheet is still a partial note, never the success line (ETP-6083 QA CP-8)', async () => {
+      renderBs();
+      await screen.findByTestId('DynamicReportBalance__ok');
+      fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+      const note = await screen.findByTestId('DynamicReportBalance__partial');
+      expect(note).toHaveTextContent('dynamicReportSheetPartial');
+      expect(note).toHaveTextContent('dynamicReportSheetDiff:700,00,700,00,0,00');
+      expect(screen.queryByTestId('DynamicReportBalance__ok')).toBeNull();
     });
 
     it('no balance in the answer (a core without balanceCheck): no line at all', async () => {

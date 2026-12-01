@@ -115,6 +115,13 @@ export function entryDocument(rows = []) {
     : null;
 }
 
+/**
+ * ETP-6083 (QA CP-18): an entry posted from a manual journal (GL_Journal → the Manual Journals window) has no source
+ * document behind it: the drill-down ends at the entry and says so, while still offering to open the journal.
+ */
+const MANUAL_ENTRY_WINDOW = 'manual-journals';
+export const isManualEntry = (doc) => doc?.docWindow === MANUAL_ENTRY_WINDOW;
+
 /** Cents: the report rounds to two decimals, the ledger sums raw lines. */
 export const sameAmount = (a, b) => Math.abs(num(a) - num(b)) < 0.005;
 

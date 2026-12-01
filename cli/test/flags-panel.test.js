@@ -14,6 +14,7 @@ import {
   pkcePair,
   callbackResult,
   pastedCode,
+  ghVariableArgs,
 } from '../src/flags-panel.js';
 import crypto from 'node:crypto';
 
@@ -200,5 +201,16 @@ describe('login helpers', () => {
     assert.equal(pastedCode('', 's1'), null);
     assert.equal(pastedCode('http://127.0.0.1:5000/callback?code=abc&state=s1', 's1'), 'abc');
     assert.equal(pastedCode('http://127.0.0.1:5000/callback?code=abc&state=bad', 's1'), null);
+  });
+});
+
+describe('ghVariableArgs', () => {
+  it('reads the Actions variable from etendo-ai through gh api', () => {
+    assert.deepEqual(ghVariableArgs('VITE_DATADOG_CLIENT_TOKEN_PRODUCTION'), [
+      'api',
+      'repos/etendo-ai/etendo_schema_forge/actions/variables/VITE_DATADOG_CLIENT_TOKEN_PRODUCTION',
+      '--jq',
+      '.value',
+    ]);
   });
 });

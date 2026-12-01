@@ -42,3 +42,18 @@ export const READONLY_KEY = process.env.PUBLIC_API_KEY_READONLY?.trim() || undef
 // One unique prefix per process (each e2e file runs in its own process), put in
 // searchKey / name of every record the run creates so leftovers are recognisable.
 export const RUN_PREFIX = `e2e-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`;
+
+// The state of the `structured-address-for-sepa` feature flag the environment was started with,
+// when the caller knows it (the CI lanes run the suite once per state): `on` or `off`. With it the
+// contacts flow checks the address read matches that state, so a run meant to exercise the flag
+// fails instead of silently testing the other state. Unset: that check is skipped.
+function resolveStructuredAddress(): 'on' | 'off' | undefined {
+  const value = process.env.PUBLIC_API_E2E_STRUCTURED_ADDRESS?.trim();
+  if (!value) return undefined;
+  if (value !== 'on' && value !== 'off') {
+    throw new Error(`[public-api e2e] PUBLIC_API_E2E_STRUCTURED_ADDRESS must be on or off, got '${value}'.`);
+  }
+  return value;
+}
+
+export const STRUCTURED_ADDRESS = resolveStructuredAddress();

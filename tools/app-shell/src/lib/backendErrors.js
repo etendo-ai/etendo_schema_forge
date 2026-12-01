@@ -969,7 +969,8 @@ function translateRectificationCodeRequired(messageKeys, messageParams, t) {
 // HTTP 422 on every channel:
 //   - on save: messageKeys ["ETGO_ExchangeRateMissingOnSave", "ETGO_RateRefDate<Accounting|Order|
 //     Quotation>"], messageParams { orgCurrency, documentCurrency, date (yyyy-MM-dd), dateField,
-//     referenceDate (the same ETGO_RateRefDate* key) };
+//     referenceDate (the same ETGO_RateRefDate* key), manualRates (ETP-6365: whether the user
+//     can add rates — false words the advice without the Currency Conversion window) };
 //   - on complete: messageKeys ["ETGO_ExchangeRateMissingOnComplete"], messageParams
 //     { orgCurrency, documentCurrency }.
 // Same rules as translateInvalidAccount: runs only with params, fails as a whole (null → the
@@ -1003,8 +1004,12 @@ function translateExchangeRateMissing(messageKeys, messageParams, t) {
     const date = rawDate ? formatCalendarDate(rawDate) : null;
     const field = resolveRateReferenceDateLabel(t, messageKeys, messageParams);
     if (!date || date === '—' || !field) return null;
-    return resolveLocaleKey(t, 'backendError.exchangeRateMissingOnSave',
-      { orgCurrency, documentCurrency, date, field });
+    // ETP-6365: `manualRates: false` (currency-conversion-v2 off) — the user cannot add rates, so
+    // the sentence names no window. Absent (older backend) keeps the window advice.
+    const key = messageParams.manualRates === false
+      ? 'backendError.exchangeRateMissingOnSaveNoManualRates'
+      : 'backendError.exchangeRateMissingOnSave';
+    return resolveLocaleKey(t, key, { orgCurrency, documentCurrency, date, field });
   }
   if (messageKeys.includes(EXCHANGE_RATE_MISSING_ON_COMPLETE_KEY)) {
     return resolveLocaleKey(t, 'backendError.exchangeRateMissingOnComplete',

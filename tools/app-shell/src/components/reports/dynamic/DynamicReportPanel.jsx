@@ -179,7 +179,7 @@ export default function DynamicReportPanel({
         {pickers.map(({ name, selector }) => {
           const named = state[`_display_${name}`] ? '-named' : '';
           return (
-          <div key={name} className="text-xs">
+          <div key={name} className="text-xs" data-testid={`DynamicReportPanel__picker-${name}`}>
             <span>{label(name)}</span>
             <PopupMultiSelector
               // Remounts when the restored names land (the selector seeds its chips from props only once).

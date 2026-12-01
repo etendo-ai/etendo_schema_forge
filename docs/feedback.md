@@ -3422,3 +3422,18 @@ form Confirmar (`ConfirmWithCreditButton`) and its row-hover Confirmar
 `validateInvoiceFirst` to its `ConfirmInOutModal`. Never pass the prop to an action without the dry
 run: it would be refused on the draft. Reference: `docs/ui-customization.md` → *Dry run before
 completing*, `modules/com.etendoerp.go/docs/neo-headless.md` → ETP-6179.
+
+## [2026-11-30] ETP-6428 — BP tax category follow-ups left open
+
+**Context:** ETP-6428 restored "Categoría de impuestos de proveedor" on the System taxes and moved
+`C_BP_TaxCategory` to System (see `docs/etendo-ad/onboarding-gaps.md` → U3). Three related gaps
+were found and deliberately left out of scope:
+
+- **Customer-side category not exposed in GO.** Contactos → Financiero → Proveedor shows the vendor
+  category (`PO_BP_TaxCategory_ID`); the customer one (`SO_BP_TaxCategory_ID`) is still not shown,
+  so a sales-side withholding variant cannot be selected from GO.
+- **Cash VAT (IVA de caja) taxes are absent from the GO dataset** (`Spanish_Fiscal_Taxes_Go.xml`).
+  Product decision pending.
+- **144 active leftover taxes from ETP-4944 on pre-ETP-4944 installs.** Environments installed from
+  dataset 1.0.x still hold active System taxes that ETP-4944 dropped from the XML; R59 links their
+  BP category but does not deactivate them.

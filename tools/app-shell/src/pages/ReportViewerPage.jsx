@@ -669,7 +669,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
     optionsListContent = orderedOptions.map(o => {
       const isSelected = pending.some(s => s.id === o.id);
       return (
-        <label key={o.id} className={`flex items-center gap-3 px-4 py-2 hover:bg-muted/40 ${!isSelected && pending.length >= maxItems ? 'opacity-60' : 'cursor-pointer'}`}>
+        <label key={o.id} data-testid="PopupMultiSelector__option" className={`flex items-center gap-3 px-4 py-2 hover:bg-muted/40 ${!isSelected && pending.length >= maxItems ? 'opacity-60' : 'cursor-pointer'}`}>
           <input
             type="checkbox"
             checked={isSelected}
@@ -713,6 +713,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
         <button
           type="button"
           onClick={openModal}
+          data-testid="PopupMultiSelector__open"
           className="h-8 px-3 text-xs font-medium rounded-md border border-border bg-card hover:bg-muted/50 flex items-center gap-1.5 text-muted-foreground"
         >
           <span className="text-sm font-bold leading-none">+</span>
@@ -744,7 +745,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
               <span className="text-xs text-muted-foreground">{ui('selected', { count: pending.length })}<span role="status" data-testid="PopupMultiSelector__maxItems">{pending.length >= maxItems && ` · ${ui('dynamicReportMaxItems', { max: maxItems })}`}</span></span>
               <div className="flex gap-2">
                 <button onClick={() => setOpen(false)} className="h-8 px-3 text-xs rounded-md border border-border hover:bg-muted/50">{ui('cancel')}</button>
-                <button onClick={confirm} className="h-8 px-3 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90">OK</button>
+                <button onClick={confirm} data-testid="PopupMultiSelector__confirm" className="h-8 px-3 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90">OK</button>
               </div>
             </div>
           </div>
@@ -1032,6 +1033,15 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
     const errorBorder = hasError ? 'border-destructive ring-1 ring-destructive/30' : 'border-border';
     const ctx = { label, hasError, labelEl, errorBorder };
 
+    // A plain block wrapper: it takes the section's `space-y` margin and fills a date-grid cell; it only scopes the param for E2E (ETP-6490).
+    return (
+      <div key={p.name} data-testid={`ReportSidebar__param-${p.name}`}>
+        {renderParamControl(p, ctx)}
+      </div>
+    );
+  };
+
+  const renderParamControl = (p, ctx) => {
     if (p.type === 'search') return renderSearchParam(p, ctx);
     if (p.type === 'select') return renderSelectParam(p, ctx);
     if (p.type === 'toggle') return renderToggleParam(p, ctx);
@@ -1119,6 +1129,7 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
                 <button
                   type="button"
                   onClick={() => setOpenSections(prev => ({ ...prev, [id]: !prev[id] }))}
+                  data-testid={`ReportSidebar__section-${id}`}
                   className={`w-full flex items-center justify-between px-2 py-3 text-left text-xs font-semibold transition-colors ${
                     isOpen ? 'bg-accent-highlight text-accent-highlight-foreground' : 'bg-card text-foreground hover:bg-muted/40'
                   }`}
@@ -1156,6 +1167,7 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
         <button
           onClick={onSubmit}
           disabled={loading || !hasAllRequiredFilled}
+          data-testid="ReportSidebar__run"
           className="flex-1 h-10 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {loading ? ui('running') : ui('runReport')}
