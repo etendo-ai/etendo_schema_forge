@@ -6,11 +6,11 @@
 
 Every dynamic report renders in one layout, so a design change is made once. Three pieces:
 
-- **`DynamicReportLayout.jsx`**: render only. Zones: `toolbar` (Cancelar + exports), `filters` ("Personalizar informe"), `report` (the sheet: title, chips, balance/KPIs, table) and `overlays` (the drill-down and result sheets, always on the right). It knows nothing about reports or data.
+- **`DynamicReportLayout.jsx`**: render only; it drops the panel (`filters: 'none'`) and the sheets (`drill: false`) from the resolved `layout`. Zones: `toolbar` (Cancelar + exports), `filters` ("Personalizar informe"), `report` (the sheet: title, chips, balance/KPIs, table) and `overlays` (the drill-down and result sheets, always on the right). It knows nothing about reports or data.
 - **`useReportLayout(report, { emit, restored })`**: the template state for any view: the resolved opt-outs, the panel (collapsed, focus, `report_panel_toggled`), `togglePanel` and `autoCollapse(key)`. A future view with its own body (Stock, Aging, …) calls the same hook and renders the same layout. How a non-tree body plugs in is designed by the first such report, not here.
 - **`reportLayout.js`**: `REPORT_LAYOUT.filtersSide` (`'left'` by default) is the one place that decides the arrangement for **every** report. `'right'` reverses the row visually: the DOM order stays filters → report, so tab and screen-reader order do not change. The panel's border and both carets (open panel and collapsed strip) follow it. It is a code constant, not a user or tenant setting. On a phone the panel is always on top.
 
-**Mobile default.** With nothing saved, a screen below Tailwind's `md` (767 px) opens with the panel collapsed (the bar on top), so the report gets the screen. A saved choice always wins (`useReportPanelCollapsed` `read()`), and the default is never written.
+**Mobile default.** With nothing saved, a screen narrower than Tailwind's `md` (768 px) opens with the panel collapsed (the bar on top), so the report gets the screen. A saved choice always wins (`useReportPanelCollapsed` `read()`), and the default is never written.
 
 **Opt-outs: the contract's `layout` key.** Core's `buildReportDescriptor` forwards it (the dev engine too), so nothing in the view names a report. Every key defaults to today's behaviour: a contract without `layout`, or a core too old to forward it, renders the full template. Unknown keys and invalid values are ignored (`resolveReportLayout`).
 

@@ -40,6 +40,22 @@ describe('resolveReportLayout (ETP-6511)', () => {
   });
 });
 
+describe('DynamicReportLayout zones (ETP-6511)', () => {
+  const zones = { toolbar: <nav data-testid="T" />, filters: <aside data-testid="F" />, report: <p data-testid="R" />, overlays: <div data-testid="O" /> };
+
+  it('renders every zone with the default layout', () => {
+    render(<DynamicReportLayout {...zones} />);
+    for (const id of ['T', 'F', 'R', 'O']) expect(screen.getByTestId(id)).toBeInTheDocument();
+  });
+
+  it('drops the panel with `filters: none` and the drill-down sheets with `drill: false`', () => {
+    render(<DynamicReportLayout {...zones} layout={{ ...DEFAULT_REPORT_LAYOUT, filters: 'none', drill: false }} />);
+    expect(screen.queryByTestId('F')).toBeNull();
+    expect(screen.queryByTestId('O')).toBeNull();
+    expect(screen.getByTestId('R')).toBeInTheDocument();
+  });
+});
+
 describe('the flip: filters on the right (REPORT_LAYOUT.filtersSide)', () => {
   it('the layout reverses the row visually and keeps the DOM order filters → report', () => {
     render(<DynamicReportLayout side="right" filters={<aside data-testid="F" />} report={<p data-testid="R" />} />);

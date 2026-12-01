@@ -160,6 +160,15 @@ function syncReportUrl({ state, report, selectedOrgId, opening, current, onSearc
   else window.history.replaceState(window.history.state, '', `${window.location.pathname}${next}${window.location.hash}`);
 }
 
+/**
+ * ETP-6511: the row handlers of the shared drill-down. `layout.drill: false` turns both off (the layout does not
+ * mount the sheets, but only the view can stop a click inside the table); the ledger also needs the role's access.
+ */
+function drillHandlers(drillOn, canOpenLedger, openLedger, openResult) {
+  if (!drillOn) return { onOpenLedger: null, onOpenResult: null };
+  return { onOpenLedger: canOpenLedger ? openLedger : null, onOpenResult: openResult };
+}
+
 /** The export buttons of the top bar. */
 function ExportButtons({ formats, exporting, disabled, exportTooLong, onExport }) {
   if (!formats.length) return null;
@@ -182,8 +191,9 @@ function ExportButtons({ formats, exporting, disabled, exportTooLong, onExport }
   );
 }
 
-/** The active-filter chips under the title; each one with a `clear` can be removed. */
-function ReportChips({ chips, ui, onClear }) {
+/** The active-filter chips under the title; each one with a `clear` can be removed. `enabled: false` (ETP-6511 `layout.chips`) hides them. */
+function ReportChips({ chips, ui, onClear, enabled = true }) {
+  if (!enabled) return null;
   return (
     <div className="flex flex-wrap gap-x-4 gap-y-1 my-3 text-xs text-muted-foreground" data-testid="DynamicReportView__chips">
       {chips.map((c) => (
@@ -489,8 +499,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   const errorText = reversed ? ui('dynamicReportErrorReversedDates') : queryErrorText(error, errorCode, ui);
   const shownError = errorText || exportError;
 
-  // ETP-6511: `layout.drill: false` turns the shared drill-down off: no row opens it and the sheets are not mounted.
-  const drillOn = layout.drill;
+  const drillRows = drillHandlers(layout.drill, canOpen(LEDGER_REPORT_ID), openLedger, openResult);
   const toolbar = (
     <div className="flex items-center justify-between px-2 py-2 bg-card border-b border-border/30 shrink-0" data-testid="DynamicReportView__toolbar">
       <Button variant="outline" className="h-9 px-3 rounded-lg" data-testid="action-cancel" onClick={onBack}>
@@ -505,12 +514,12 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         data-testid="ExportButtons__c51cea" />
     </div>
   );
-  const filters = layout.filters === 'none' ? null : (
+  const filters = (
     <DynamicReportPanel
       side={tpl.side}
       selectorOf={selectorOf}
       collapsed={tpl.collapsed}
-      onToggleCollapsed={tpl.collapsible ? tpl.togglePanel : undefined}
+      onToggleCollapsed={tpl.onToggleCollapsed}
       activeFilterCount={activeFilterCount}
       collapseRef={tpl.collapseRef}
       expandRef={tpl.expandRef}
@@ -549,13 +558,12 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
       </div>
 
-      {layout.chips && (
-        <ReportChips
-          chips={chips}
-          ui={ui}
-          onClear={userChange}
-          data-testid="ReportChips__c51cea" />
-      )}
+      <ReportChips
+        chips={chips}
+        ui={ui}
+        onClear={userChange}
+        enabled={layout.chips}
+        data-testid="ReportChips__c51cea" />
 
       {exportTooLong && <p className="text-xs text-muted-foreground mb-3" data-testid="DynamicReportView__exportTooLong">{ui('dynamicReportExportTooLong')}</p>}
       {shownError && (
@@ -572,7 +580,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         chartTree={chartTree}
         partialFilters={partialFilters}
         productFiltered={productFiltered}
-        onOpenResult={drillOn ? openResult : null}
+        onOpenResult={drillRows.onOpenResult}
         kpis={kpis}
         compare={compare}
         groups={groups}
@@ -583,13 +591,13 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         splits={splits}
         hasRange={hasRange}
         onToggleSplit={toggleSplit}
-        onOpenLedger={drillOn && canOpen(LEDGER_REPORT_ID) ? openLedger : null}
+        onOpenLedger={drillRows.onOpenLedger}
         hiddenCount={hiddenCount}
         hasPartial={hasPartial}
         data-testid="ReportResults__c51cea" />
     </div>
   );
-  const overlays = drillOn && (
+  const overlays = (
     <>
       <DynamicDrillPanel
         reportTitle={title}
@@ -617,6 +625,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   return (
     <DynamicReportLayout
       side={tpl.side}
+      layout={layout}
       toolbar={toolbar}
       filters={filters}
       report={sheet}

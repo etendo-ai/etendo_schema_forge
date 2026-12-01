@@ -47,5 +47,7 @@ export function useReportLayout(report, { emit, restored = {} } = {}) {
     focusAfter.current = null;
   }, [collapsed]);
 
-  return { layout, side: REPORT_LAYOUT.filtersSide, collapsed, collapsible, collapseRef, expandRef, togglePanel, autoCollapse };
+  // The panel's collapse button only exists on a collapsible panel.
+  const onToggleCollapsed = collapsible ? togglePanel : undefined;
+  return { layout, side: REPORT_LAYOUT.filtersSide, collapsed, collapsible, collapseRef, expandRef, togglePanel, onToggleCollapsed, autoCollapse };
 }
