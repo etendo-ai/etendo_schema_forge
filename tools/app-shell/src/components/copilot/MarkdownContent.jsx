@@ -7,12 +7,23 @@ import { assertInternalPath } from './windowRoutes.js';
 const HEADING_RE = /^(#{1,3})\s+(\S.*)$/;
 const BULLET_RE = /^[-*]\s+(\S.*)$/;
 const ORDERED_RE = /^\d+\.\s+(\S.*)$/;
-const INLINE_RE = /\*\*([^*\n]{1,500})\*\*|\*([^*\n]{1,500})\*|`([^`\n]{1,500})`|\[([^\]\n]{1,200})\]\(([^\s)]{1,2000})\)|(https?:\/\/help\.etendo\.ai(?:[/?#][^\s<>)\]]*)?)/g;
+const INLINE_RE = new RegExp([
+  String.raw`\*\*([^*\n]{1,500})\*\*`,
+  String.raw`\*([^*\n]{1,500})\*`,
+  String.raw`\`([^\`\n]{1,500})\``,
+  String.raw`\[([^\]\n]{1,200})\]\(([^\s)]{1,2000})\)`,
+  String.raw`(https?:\/\/help\.etendo\.ai(?:[/?#][^\s<>)\]]*)?)`,
+].join('|'), 'g');
 // Only http(s) is opened in a new tab; every other absolute scheme is refused.
 const EXTERNAL_HREF_RE = /^https?:\/\//i;
 // Links to the manual (help.etendo.ai) are shown short; only that host is linkified when bare.
 const MANUAL_URL_RE = /^https?:\/\/help\.etendo\.ai(?:[/?#]|$)/i;
-const TRAILING_PUNCTUATION_RE = /[.,;:!?]+$/;
+const TRAILING_PUNCTUATION = '.,;:!?';
+function stripTrailingPunctuation(text) {
+  let end = text.length;
+  while (end > 0 && TRAILING_PUNCTUATION.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
 const sameUrl = (a, b) => a.trim().replace(/\/$/, '') === b.trim().replace(/\/$/, '');
 const LINK_CLASS = 'underline underline-offset-2 font-medium hover:opacity-80';
 
@@ -85,7 +96,7 @@ function renderInline(text) {
     else if (match[3] !== undefined) nodes.push(<code key={nodes.length}>{match[3]}</code>);
     else if (match[6] !== undefined) {
       // Bare help.etendo.ai URL: drop trailing sentence punctuation, which is not part of it.
-      const url = match[6].replace(TRAILING_PUNCTUATION_RE, '');
+      const url = stripTrailingPunctuation(match[6]);
       nodes.push(<ManualLink key={nodes.length} href={url} data-testid="ManualLink__e0b411" />);
       lastIndex = match.index + url.length;
       INLINE_RE.lastIndex = lastIndex;

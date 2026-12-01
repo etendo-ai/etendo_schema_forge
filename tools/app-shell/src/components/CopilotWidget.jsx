@@ -115,6 +115,70 @@ function PageHelpButton({ isLoading, onClick }) {
   );
 }
 
+// When the team closes the case: "conversation ended" + satisfaction survey (11-26), shown where
+// the case was closed so that anything written afterwards appears below it.
+function withCaseClosure(merged, linkedCase, supportActions) {
+  if (linkedCase?.status !== 'closed') return merged;
+  return withClosureMarker(merged, {
+    id: 'support-case-closure',
+    role: 'closure',
+    closure: (
+      <SupportCaseClosure
+        supportConversation={linkedCase}
+        onSubmitRating={(score, comment) => supportActions.submitRating(linkedCase.id, score, comment)}
+        onDismissRating={() => supportActions.dismissRating(linkedCase.id)}
+        data-testid="SupportCaseClosure__bbc4ba" />
+    ),
+  }, linkedCase.closedAt ?? linkedCase.lastActivity);
+}
+
+// Proactive page guidance is intentionally throttled: route changes and
+// meaningful UI clicks can trigger a single DOM inspection, but typing in a
+// field or repeatedly clicking a control must not create an AI request loop.
+function usePageHelpTriggers(pageHelpEnabled, actionsRef, pageHelpCooldownRef, location) {
+  const fireThrottled = React.useCallback(() => {
+    const now = Date.now();
+    if (now < pageHelpCooldownRef.current) return;
+    pageHelpCooldownRef.current = now + 10000;
+    actionsRef.current.requestPageHelp();
+  }, [actionsRef, pageHelpCooldownRef]);
+
+  React.useEffect(() => {
+    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp || location.pathname === '/dashboard') return undefined;
+    const timer = window.setTimeout(fireThrottled, 700);
+    return () => window.clearTimeout(timer);
+  }, [location.pathname, location.search, pageHelpEnabled, actionsRef, fireThrottled]);
+
+  React.useEffect(() => {
+    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp) return undefined;
+    let timer;
+    const handleInteraction = (event) => {
+      if (event.target.closest('[data-testid="CopilotWidget__bbc4ba"], [data-testid="PageHelpButton__bbc4ba"], input, textarea, [contenteditable="true"]')) return;
+      if (!event.target.closest('button, a, [role="button"], [role="tab"], [role="menuitem"]')) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(fireThrottled, 1000);
+    };
+    document.addEventListener('click', handleInteraction, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('click', handleInteraction, true);
+    };
+  }, [pageHelpEnabled, actionsRef, fireThrottled]);
+}
+
+// Escape key: un-maximize first, then close
+function useEscapeToClose(open, maximized, setMaximized, closePanel) {
+  React.useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key !== 'Escape' || !open) return;
+      if (maximized) setMaximized(false);
+      else closePanel();
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [closePanel, open, maximized, setMaximized]);
+}
+
 export function CopilotWidget({ hideTrigger = false }) {
   const { isOpen: open, close: closePanel, toggle, state, actions, unifiedSupport, maximized, setMaximized, pendingUnread, clearPendingUnread } = useCopilot();
   // Unified Copilot + ValerIA (11-26): with the flag on, the Copilot is THE help & support chat,
@@ -192,55 +256,8 @@ export function CopilotWidget({ hideTrigger = false }) {
     }
   }, [wide, assistantAppId, conversationId]);
 
-  // Proactive page guidance is intentionally throttled: route changes and
-  // meaningful UI clicks can trigger a single DOM inspection, but typing in a
-  // field or repeatedly clicking a control must not create an AI request loop.
-  React.useEffect(() => {
-    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp || location.pathname === '/dashboard') return undefined;
-    const timer = window.setTimeout(() => {
-      const now = Date.now();
-      if (now < pageHelpCooldownRef.current) return;
-      pageHelpCooldownRef.current = now + 10000;
-      actionsRef.current.requestPageHelp();
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, [location.pathname, location.search, pageHelpEnabled]);
-
-  React.useEffect(() => {
-    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp) return undefined;
-    let timer;
-    const handleInteraction = (event) => {
-      if (event.target.closest('[data-testid="CopilotWidget__bbc4ba"], [data-testid="PageHelpButton__bbc4ba"], input, textarea, [contenteditable="true"]')) return;
-      if (!event.target.closest('button, a, [role="button"], [role="tab"], [role="menuitem"]')) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const now = Date.now();
-        if (now < pageHelpCooldownRef.current) return;
-        pageHelpCooldownRef.current = now + 10000;
-        actionsRef.current.requestPageHelp();
-      }, 1000);
-    };
-    document.addEventListener('click', handleInteraction, true);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('click', handleInteraction, true);
-    };
-  }, [pageHelpEnabled]);
-
-  // Escape key: un-maximize first, then close
-  React.useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key === 'Escape' && open) {
-        if (maximized) {
-          setMaximized(false);
-        } else {
-          closePanel();
-        }
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [closePanel, open, maximized, setMaximized]);
+  usePageHelpTriggers(pageHelpEnabled, actionsRef, pageHelpCooldownRef, location);
+  useEscapeToClose(open, maximized, setMaximized, closePanel);
 
   const handleSelectAssistant = React.useCallback((assistant) => {
     actions.selectAssistant(assistant);
@@ -371,9 +388,9 @@ export function CopilotWidget({ hideTrigger = false }) {
     ? supportConversations.find((c) => String(c.id).toUpperCase() === caseIdForChat(state.conversationId)) || null
     : null;
   // The case behind what is on screen (a linked chat or a legacy case): its ticket shows in the header.
-  const headerCase = unified
-    ? (supportCaseId ? supportConversations.find((c) => c.id === supportCaseId) || null : linkedCase)
-    : null;
+  let headerCase = null;
+  if (unified) headerCase = supportCaseId ? supportConversations.find((c) => c.id === supportCaseId) || null : linkedCase;
+  const hideBackButton = unified && (wide || showSidebar);
   const linkedCaseId = linkedCase?.id;
   const linkedCaseActivity = linkedCase?.lastActivity;
   React.useEffect(() => {
@@ -407,23 +424,7 @@ export function CopilotWidget({ hideTrigger = false }) {
 
   const chatProps = {
     // The replies of the person from support (after an escalation) show in the same chat.
-    messages: (() => {
-      const merged = mergeByTime(state.messages, personMessages);
-      // When the team closes the case: "conversation ended" + satisfaction survey (11-26), shown where
-      // the case was closed so that anything written afterwards appears below it.
-      if (linkedCase?.status !== 'closed') return merged;
-      return withClosureMarker(merged, {
-        id: 'support-case-closure',
-        role: 'closure',
-        closure: (
-          <SupportCaseClosure
-            supportConversation={linkedCase}
-            onSubmitRating={(score, comment) => supportActions.submitRating(linkedCase.id, score, comment)}
-            onDismissRating={() => supportActions.dismissRating(linkedCase.id)}
-            data-testid="SupportCaseClosure__bbc4ba" />
-        ),
-      }, linkedCase.closedAt ?? linkedCase.lastActivity);
-    })(),
+    messages: withCaseClosure(mergeByTime(state.messages, personMessages), linkedCase, supportActions),
     input: state.input,
     onInputChange: actions.setInput,
     onSubmit: handleSendMessage,
@@ -467,7 +468,7 @@ export function CopilotWidget({ hideTrigger = false }) {
             className="flex flex-row items-center justify-between space-y-0 p-4"
             data-testid="CardHeader__bbc4ba">
             <div className="flex min-w-0 items-center gap-2">
-              {state.selectedAssistant ? (unified && (wide || showSidebar) ? null : (
+              {state.selectedAssistant && !hideBackButton && (
                 <Button
                   variant="ghost"
                   size="icon"
@@ -477,7 +478,8 @@ export function CopilotWidget({ hideTrigger = false }) {
                   data-testid="Button__bbc4ba">
                   <ArrowLeftIcon className="h-4 w-4" data-testid="ArrowLeft__bbc4ba" />
                 </Button>
-              )) : (
+              )}
+              {!state.selectedAssistant && (
                 <SparkleIcon
                   className="h-4 w-4 shrink-0 text-primary animate-pulse"
                   data-testid="Sparkles__bbc4ba" />

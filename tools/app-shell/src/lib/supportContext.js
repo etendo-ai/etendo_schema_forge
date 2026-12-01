@@ -36,13 +36,20 @@ function trimTo(value, max) {
  * Server error text may echo values (a duplicate-key detail, an email, a token). Names stay, values go:
  * `Key (email)=(a@b.c)` -> `Key (email)=(***)`, emails, JWTs, Bearer tokens and long token-like strings.
  */
+function looksLikeEmail(tok) {
+  const at = tok.indexOf('@');
+  if (at < 1 || at !== tok.lastIndexOf('@')) return false;
+  const dot = tok.lastIndexOf('.');
+  return dot > at + 1 && dot < tok.length - 1;
+}
+
 export function maskSensitive(text) {
   if (text == null) return '';
   return String(text)
     .replace(/\(([^()]*)\)=\((.*?)\)/g, '($1)=(***)')
     .replace(/eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/g, '***')
     .replace(/\bBearer\s+\S+/gi, 'Bearer ***')
-    .replace(/[^\s@<>()"']+@[^\s@<>()"']+\.[^\s@<>()"']+/g, '***@***')
+    .replace(/[^\s<>()"']+/g, (tok) => (looksLikeEmail(tok) ? '***@***' : tok))
     .replace(/[A-Za-z0-9_-]{24,}/g, (m) => (/\d/.test(m) && /[A-Za-z]/.test(m) ? '***' : m));
 }
 
@@ -61,7 +68,10 @@ export function recordSupportAction(name) {
 }
 
 // UUIDs, Etendo 32-hex ids and plain numbers in a path are record ids: never send them.
-const ID_SEGMENT = /^(?:[0-9a-f]{32}|[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d+)$/i;
+const HEX32_SEGMENT = /^[0-9a-f]{32}$/i;
+const UUID_SEGMENT = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const NUMERIC_SEGMENT = /^\d+$/;
+const isIdSegment = (seg) => HEX32_SEGMENT.test(seg) || UUID_SEGMENT.test(seg) || NUMERIC_SEGMENT.test(seg);
 
 /** `/sws/neo/sales-invoice/ABC…123/lines?x=1` → `/sws/neo/sales-invoice/:id/lines`. */
 export function normalizeApiPath(path) {
@@ -73,7 +83,7 @@ export function normalizeApiPath(path) {
     // keep as-is
   }
   p = p.split(/[?#]/)[0];
-  return trimTo(p.split('/').map((seg) => (ID_SEGMENT.test(seg) ? ':id' : seg)).join('/'), MAX_STR);
+  return trimTo(p.split('/').map((seg) => (isIdSegment(seg) ? ':id' : seg)).join('/'), MAX_STR);
 }
 
 /** Best-effort error message out of the usual Etendo/NEO error body shapes. */
@@ -144,24 +154,28 @@ function recordStatus(rec) {
  * The `context` object the support endpoints accept. `current` is CurrentWindowContext's value
  * (null outside a window). formValues are deliberately NOT read.
  */
+function buildRecordContext(current) {
+  const recs = Array.isArray(current.selectedRecords) ? current.selectedRecords : [];
+  if (recs.length !== 1) return null;
+  const record = { type: trimTo(current.spec, MAX_STR) };
+  // A new record is not in the database yet: its number (e.g. "<1000044>") is a placeholder, so it is not sent as a lookup key.
+  const identifier = current.isNew ? '' : trimTo(recordIdentifier(recs[0]), MAX_STR);
+  const status = trimTo(recordStatus(recs[0]), MAX_STR);
+  if (identifier) record.identifier = identifier;
+  if (status) record.status = status;
+  if (current.isNew) record.unsaved = true;
+  const missing = Array.isArray(current.missingRequired) ? current.missingRequired.map(l => trimTo(l, MAX_LABEL)).filter(Boolean) : [];
+  if (missing.length) record.missing_required = trimTo(missing.join(', '), MAX_STR);
+  if (Number.isInteger(current.lineCount)) record.lines = current.lineCount;
+  return record;
+}
+
 export function buildSupportContext(current) {
   const ctx = {};
   if (current?.spec) {
     ctx.screen = trimTo(current.windowTitle || current.tabTitle || current.spec, MAX_STR);
-    const recs = Array.isArray(current.selectedRecords) ? current.selectedRecords : [];
-    if (recs.length === 1) {
-      const record = { type: trimTo(current.spec, MAX_STR) };
-      // A new record is not in the database yet: its number (e.g. "<1000044>") is a placeholder, so it is not sent as a lookup key.
-      const identifier = current.isNew ? '' : trimTo(recordIdentifier(recs[0]), MAX_STR);
-      const status = trimTo(recordStatus(recs[0]), MAX_STR);
-      if (identifier) record.identifier = identifier;
-      if (status) record.status = status;
-      if (current.isNew) record.unsaved = true;
-      const missing = Array.isArray(current.missingRequired) ? current.missingRequired.map(l => trimTo(l, MAX_LABEL)).filter(Boolean) : [];
-      if (missing.length) record.missing_required = trimTo(missing.join(', '), MAX_STR);
-      if (Number.isInteger(current.lineCount)) record.lines = current.lineCount;
-      ctx.record = record;
-    }
+    const record = buildRecordContext(current);
+    if (record) ctx.record = record;
   }
   if (actions.length) ctx.actions = actions.slice();
   if (errors.length) ctx.errors = errors.map((e) => ({ ...e }));
@@ -185,6 +199,13 @@ function isInsideSupportOrData(el) {
   return Boolean(el.closest(DATA_AREAS));
 }
 
+function stripTrailingCount(text) {
+  const trimmed = text.trimEnd();
+  let end = trimmed.length;
+  while (end > 0 && trimmed[end - 1] >= '0' && trimmed[end - 1] <= '9') end--;
+  return end === trimmed.length ? text : trimmed.slice(0, end).trimEnd();
+}
+
 function fieldLabel(el) {
   if (el.id) {
     const lbl = el.ownerDocument?.querySelector?.(`label[for="${CSS.escape(el.id)}"]`);
@@ -203,7 +224,7 @@ export function installSupportActionCapture(doc = globalThis.document) {
     if (!el || isInsideSupportOrData(el)) return;
     const label = el.getAttribute('aria-label') || el.getAttribute('title') || el.textContent;
     // Tabs carry a count badge ("Adjuntos 0", "Líneas 3"): keep the name only.
-    const name = trimTo(String(label || '').replace(/\s*\d+\s*$/, ''), MAX_LABEL);
+    const name = trimTo(stripTrailingCount(String(label || '')), MAX_LABEL);
     if (name) recordSupportAction(`Botón: ${name}`);
   };
   const onChange = (ev) => {

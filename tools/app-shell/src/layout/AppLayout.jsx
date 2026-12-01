@@ -575,12 +575,17 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
   // página" open the Copilot window (support lives inside it) and the support bubble is gone.
   const copilot = useCopilotOptional();
   const unifiedHelp = Boolean(copilot?.unifiedSupport);
+  let onHelpClick;
+  if (unifiedHelp) onHelpClick = copilot.isOpen ? copilot.close : (copilot.openAtUnread || copilot.open);
+  else onHelpClick = supportState.isOpen ? supportActions.close : supportActions.open;
   // ETP-5051 — the ONE app-level owner of the environment-list freshness triggers (focus, interval,
   // quota refusal). Off in an embedded window: it shows no banner and is a page of its own.
   useEnvironmentListFreshness({ enabled: !embedded });
   // ETP-5351 — the operator in a support session IS support: no help chat (floating button and
   // panel), and the provider below runs none of its conversation requests or polls.
   const { isSupportMode } = useSupportSession();
+  let pageHelpHandler = unifiedHelp ? copilot.open : meta?.onPageHelp;
+  if (isSupportMode) pageHelpHandler = null;
 
   return (
     <>
@@ -603,9 +608,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
           menuGroups={menuGroups}
           expanded={expanded}
           onToggle={toggle}
-          onHelpClick={unifiedHelp
-            ? (copilot.isOpen ? copilot.close : (copilot.openAtUnread || copilot.open))
-            : (supportState.isOpen ? supportActions.close : supportActions.open)}
+          onHelpClick={onHelpClick}
           unreadCount={supportState.unreadCount}
           helpOpensDirectly={unifiedHelp}
           data-testid="SideMenu__488148" />
@@ -634,7 +637,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
             menuAction={meta?.menuAction}
             onAddToFavorites={meta?.onAddToFavorites}
             isFavorite={meta?.isFavorite}
-            onPageHelp={isSupportMode ? null : (unifiedHelp ? copilot.open : meta?.onPageHelp)}
+            onPageHelp={pageHelpHandler}
             onAIClick={meta?.onAIClick}
             quickActions={meta?.quickActions}
             rightExtras={meta?.rightExtras}

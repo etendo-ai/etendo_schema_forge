@@ -145,28 +145,28 @@ function cleanSupportText(text) {
  * case opened before the unification looks and behaves exactly like any other Copilot chat.
  * user -> user bubble, ai -> assistant bubble, human -> assistant bubble labelled with the person.
  */
+function supportMessageAsUi(m, teamLabel) {
+  if (!m || m.typing) return null;
+  const sender = m.sender;
+  if (sender !== 'user' && sender !== 'ai' && sender !== 'human') return null;
+  const files = (Array.isArray(m.attachments) ? m.attachments : [])
+    .map((a) => ({ name: a?.filename || a?.name }))
+    .filter((f) => f.name);
+  let text = cleanSupportText(m.text);
+  if (!text && !files.length) return null;
+  if (sender === 'human' && text) text = `**${m.senderName || 'Soporte'}** · ${teamLabel}\n\n${text}`;
+  return {
+    id: `support-${m.id}`,
+    role: sender === 'user' ? 'user' : 'copilot',
+    ...(sender === 'human' ? { fromSupport: true } : {}),
+    at: parseTime(m.timestamp),
+    text,
+    ...(files.length ? { files } : {}),
+  };
+}
+
 export function supportMessagesAsUi(supportMessages = [], teamLabel = 'Equipo de Soporte') {
-  const out = [];
-  for (const m of supportMessages || []) {
-    if (!m || m.typing) continue;
-    const sender = m.sender;
-    if (sender !== 'user' && sender !== 'ai' && sender !== 'human') continue;
-    const files = (Array.isArray(m.attachments) ? m.attachments : [])
-      .map((a) => ({ name: a?.filename || a?.name }))
-      .filter((f) => f.name);
-    let text = cleanSupportText(m.text);
-    if (!text && !files.length) continue;
-    if (sender === 'human' && text) text = `**${m.senderName || 'Soporte'}** · ${teamLabel}\n\n${text}`;
-    out.push({
-      id: `support-${m.id}`,
-      role: sender === 'user' ? 'user' : 'copilot',
-      ...(sender === 'human' ? { fromSupport: true } : {}),
-      at: parseTime(m.timestamp),
-      text,
-      ...(files.length ? { files } : {}),
-    });
-  }
-  return out;
+  return (supportMessages || []).map((m) => supportMessageAsUi(m, teamLabel)).filter(Boolean);
 }
 
 /**
@@ -178,9 +178,9 @@ export function supportMessagesAsUi(supportMessages = [], teamLabel = 'Equipo de
  * @param {{id: string, role: string, closure: any}} marker
  * @param {number|string|null} closedAt — epoch ms or a server timestamp
  */
-export function withClosureMarker(messages = [], marker, closedAt) {
+export function withClosureMarker(messages, marker, closedAt) {
   const at = typeof closedAt === 'number' ? closedAt : parseTime(closedAt);
-  const out = [...messages];
+  const out = [...(messages || [])];
   const pos = at == null ? -1 : out.findIndex((m) => m.at != null && m.at > at);
   const item = { ...marker, at };
   if (pos === -1) out.push(item); else out.splice(pos, 0, item);
