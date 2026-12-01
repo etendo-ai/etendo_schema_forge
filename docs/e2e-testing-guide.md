@@ -671,10 +671,13 @@ npm run report-benchmark:load -- <etendo_schema_forge>/e2e/.bench/report-adjust-
   allowlist only admits 3000/3100/4173/5173 locally; another port fails the login with *Origin not
   allowed*) with its own dependency cache (`scripts/bench/vite.bench.config.mjs`), so a running
   `make dev` on :3100 is not disturbed. The dynamic-report flags are fixed at Vite start, so it runs the
-  old phase with both flags off and the new phase with both on. Output: `e2e/.bench/` (gitignored).
+  old phase with both flags off and the new phase with both on. Output: `e2e/.bench/report-adjust-<date>.ndjson`
+  (gitignored; a Vite log goes next to it). Options: `--company <name>=<credentials.json>` (repeatable,
+  required), `--reps N` (default 10, must be a positive integer or the script exits before starting Vite) and
+  `--out <file>`. `BENCH_REPORTS` / `BENCH_SCENARIOS` (comma lists) narrow a run of the spec.
 - **Rules:** a click, an option pick, a native select change or a committing key press is one action;
   typing is free. Time runs from the first action to the data on screen (the old viewer's `/render` answer
-  plus iframe rows; the new view's `/query` answer plus rows, or the table's own change for account level
+  plus iframe rows; the new view's `DynamicReportView__loading` indicator hidden again and rows on screen, or the table's own change for account level
   and comparison, which send no query). 10 measured runs plus a discarded warm-up per cell. It is machine
   time: a person's reading and deciding is not in it.
 - **Scenarios:** opening, period, business partner, account level, comparison. No organization scenario
@@ -682,7 +685,9 @@ npm run report-benchmark:load -- <etendo_schema_forge>/e2e/.bench/report-adjust-
   interactive view offers it).
 - The old viewer's sidebar has `data-testid`s for this: `ReportSidebar__param-<name>`,
   `ReportSidebar__section-<id>`, `ReportSidebar__run`, and `PopupMultiSelector__open|option|confirm`
-  (shared with the new view's `DynamicReportPanel__picker-<name>`).
+  (shared with the new view's `DynamicReportPanel__picker-<name>`, which wraps the picker). The new view is
+  driven through `DynamicReportPanel__year|shortcut-quarter|level|compare` and read through
+  `DynamicReportView`, `DynamicReportView__loading`, `DynamicReportTable` and `DynamicReportTable__row|variation`.
 
 ## Deployed MCP OAuth2 Smoke
 
