@@ -57,13 +57,19 @@ export default function DynamicReportPanel({
   state, onChange, onShortcut, onPickYear, onLevel, onExpandAll, onCollapseAll, onReset,
   shortcut, yearId, years, orgs, splitDimensions, levelOptions, label, sectionLabel, noFiscalYear, selectorOf, endShortcuts = null, ledgerStart = false, compareOptions = null, endShortcutDates = {},
   offers = { columns: true, compare: true, splitBy: true }, pickers = DEFAULT_PICKERS, toggles = [], groupByOptions = null, collapsed = false, onToggleCollapsed, activeFilterCount = 0, collapseRef, expandRef,
+  side = 'left',
 }) {
   const ui = useUI();
+  // ETP-6511: the panel sits on `side` (REPORT_LAYOUT.filtersSide); its border faces the report and collapsing points to its edge.
+  const right = side === 'right';
+  const edgeBorder = right ? 'md:border-l' : 'md:border-r';
+  const ExpandIcon = right ? CaretLeftIcon : CaretRightIcon;
+  const CollapseIcon = right ? CaretRightIcon : CaretLeftIcon;
   const toggleLabel = ui(collapsed ? 'dynamicReportShowPanel' : 'dynamicReportHidePanel');
   if (collapsed) {
     // Desktop: a narrow strip; mobile: a bar across the top. Both keep the filters one click away.
     return (
-      <aside className="shrink-0 flex md:flex-col items-center gap-2 bg-card border-b md:border-b-0 md:border-r border-border/30 px-3 py-2 md:w-10 md:px-0 md:py-3" data-testid="DynamicReportPanel__strip">
+      <aside className={cn('shrink-0 flex md:flex-col items-center gap-2 bg-card border-b md:border-b-0 border-border/30 px-3 py-2 md:w-10 md:px-0 md:py-3', edgeBorder)} data-testid="DynamicReportPanel__strip">
         <button
           type="button"
           ref={expandRef}
@@ -74,7 +80,7 @@ export default function DynamicReportPanel({
           onClick={() => onToggleCollapsed?.(false)}
           data-testid="DynamicReportPanel__expand"
         >
-          <CaretRightIcon className="w-4 h-4 hidden md:block" data-testid="ChevronRight__panel" />
+          <ExpandIcon className="w-4 h-4 hidden md:block" data-testid="ChevronRight__panel" />
           <SlidersHorizontalIcon className="w-4 h-4 md:hidden" data-testid="SlidersHorizontal__panel" />
           {activeFilterCount > 0 && (
             <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-foreground text-background text-[10px] leading-4 text-center" aria-label={ui('dynamicReportActiveFilters', { count: activeFilterCount })} data-testid="DynamicReportPanel__activeCount">
@@ -87,7 +93,7 @@ export default function DynamicReportPanel({
     );
   }
   return (
-    <aside id={PANEL_ID} className="w-full md:w-72 shrink-0 flex flex-col bg-card border-b md:border-b-0 md:border-r border-border/30 overflow-y-auto max-h-[60vh] md:max-h-none" data-testid="DynamicReportPanel">
+    <aside id={PANEL_ID} className={cn('w-full md:w-72 shrink-0 flex flex-col bg-card border-b md:border-b-0 border-border/30 overflow-y-auto max-h-[60vh] md:max-h-none', edgeBorder)} data-testid="DynamicReportPanel">
       <div className="px-3 pt-3 flex items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">{ui('customizeReport')}</h2>
@@ -105,7 +111,7 @@ export default function DynamicReportPanel({
             onClick={() => onToggleCollapsed(true)}
             data-testid="DynamicReportPanel__collapse"
           >
-            <CaretLeftIcon className="w-4 h-4" data-testid="ChevronLeft__panel" />
+            <CollapseIcon className="w-4 h-4" data-testid="ChevronLeft__panel" />
           </button>
         )}
       </div>

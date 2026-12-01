@@ -146,6 +146,8 @@ function listReports() {
             // buildRenderChartTree) forwarding `tree` would open a dynamic view that cannot work.
             ...(CHART_TREE_SUPPORTED && contract.tree !== undefined ? { tree: contract.tree } : {}),
             ...(CHART_TREE_SUPPORTED && contract.amountColumns !== undefined ? { amountColumns: contract.amountColumns } : {}),
+            // ETP-6511: the template opt-outs (mirrors core). A plain key, safe with any core: not gated.
+            ...(contract.layout !== undefined ? { layout: contract.layout } : {}),
           });
         }
       } catch { /* skip malformed */ }
