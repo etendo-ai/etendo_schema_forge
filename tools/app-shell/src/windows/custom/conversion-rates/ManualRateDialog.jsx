@@ -19,7 +19,7 @@ import {
 import {
   NO_ZONE, nowWallClock,
   isOpenEnded, validToWallClock, addMillisToWallClock, isAfterWallClock,
-  formatWallClock, formatInZone,
+  formatWallClock, formatInZone, withZone,
   OVERLAP_KEY, overlapMessage,
 } from './conversionRatesModel.js';
 
@@ -97,26 +97,40 @@ export function isEnterSubmitKey(event, form) {
 }
 
 /**
- * A server wall clock in the viewer's zone, WITHOUT the zone label: the dialog's summary lines
- * leave it out (it would wrap them) since the date field above names it in its helper text.
+ * A server wall clock in the viewer's zone, without the zone label: a summary line names the zone
+ * once, at its end ({@link withFieldZone}), instead of after every datetime.
  */
 function shownTime(raw, zone) {
   return formatWallClock(zone.show(raw));
+}
+
+/**
+ * `text (Hora estándar de Argentina)`: the zone of the datetimes in `text`, named as the helper
+ * text under the date fields names it (`zone.fieldHint`); `text` alone without a zone (QA pass 3).
+ */
+function withFieldZone(text, zone, ui) {
+  return withZone(text, zone.fieldHint, ui);
 }
 
 function PreviewLine({ item, zone, ui }) {
   const range = isOpenEnded(item.validTo)
     ? ui('convRatePreviewOpenRange', { from: shownTime(item.validFrom, zone) })
     : ui('convRatePreviewClosedRange', { from: shownTime(item.validFrom, zone), to: shownTime(item.validTo, zone) });
-  return <div>{`${item.fromIso} → ${item.toIso} · ${formatRate(item.rate)} · ${range}`}</div>;
+  return (
+    <div data-testid="convrate-dialog-summary-create">
+      {`${item.fromIso} → ${item.toIso} · ${formatRate(item.rate)} · ${withFieldZone(range, zone, ui)}`}
+    </div>
+  );
 }
 
 /**
- * Summary box: the two rates that will be created and the open range they close; datetimes in
- * the viewer's zone.
+ * Summary box: the rate that will be created (organization currency → the other one; the server
+ * also writes its inverse, which the summary does not show — QA pass 3) and the open range it
+ * closes; datetimes in the viewer's zone, named.
  */
 function PreviewSummary({ preview, mode, destIso, orgIso, zone, ui }) {
   if (!preview?.creates?.length) return null;
+  const forwardCreate = preview.creates.find((c) => c.fromIso === orgIso) ?? preview.creates[0];
   const closes = preview.closes ?? [];
   const forwardClose = closes.find((c) => c.fromIso === orgIso) ?? closes[0];
   return (
@@ -126,20 +140,13 @@ function PreviewSummary({ preview, mode, destIso, orgIso, zone, ui }) {
           ? ui('convRatePreviewNewCurrencyTitle', { currency: destIso })
           : ui('convRatePreviewNewRateTitle')}
       </div>
-      {preview.creates.map((item) => (
-        <PreviewLine
-          key={`${item.fromIso}-${item.toIso}`}
-          item={item}
-          zone={zone}
-          ui={ui}
-          data-testid="PreviewLine__51f9a2" />
-      ))}
+      <PreviewLine item={forwardCreate} zone={zone} ui={ui} data-testid="PreviewLine__51f9a2" />
       {forwardClose && (
         <div className="text-muted-foreground" data-testid="convrate-dialog-summary-close">
           {ui('convRatePreviewCloses', {
             currency: destIso,
             from: shownTime(forwardClose.validFrom, zone),
-            to: shownTime(forwardClose.newValidTo, zone),
+            to: withFieldZone(shownTime(forwardClose.newValidTo, zone), zone, ui),
           })}
         </div>
       )}
@@ -179,9 +186,9 @@ function EditSummary({ lines, destIso, orgIso, ui }) {
  * "Confirmar cambio" is the only action that saves.
  */
 function ConfirmRateChangeDialog({ open, lines, row, destIso, orgIso, saving, onBack, onConfirm, zone, ui }) {
-  const period = row && !isOpenEnded(row.validToDate)
+  const period = withFieldZone(row && !isOpenEnded(row.validToDate)
     ? ui('convRateConfirmPeriodClosed', { from: shownTime(row.validFromDate, zone), to: shownTime(validToWallClock(row), zone) })
-    : ui('convRateConfirmPeriodOpen', { from: shownTime(row?.validFromDate, zone) });
+    : ui('convRateConfirmPeriodOpen', { from: shownTime(row?.validFromDate, zone) }), zone, ui);
   return (
     <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onBack(); }} data-testid="Dialog__convrate-confirm">
       <DialogContent

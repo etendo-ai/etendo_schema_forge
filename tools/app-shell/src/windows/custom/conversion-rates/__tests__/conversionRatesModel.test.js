@@ -129,21 +129,21 @@ describe('overlapMessage (QA CP-13)', () => {
   const ui = (key, p) => (key === 'convRateWithZone' ? `${p.text} (${p.zone})` : `${key}${JSON.stringify(p ?? {})}`);
   const details = {
     conflictFrom: '2026-11-26T12:00:00', conflictTo: null, conflictOpen: true,
-    suggestedFrom: '2026-11-26T12:00:00', timeZone: 'UTC',
+    suggestedFrom: '2026-11-26T12:01:00', timeZone: 'UTC',
   };
 
   it('words the server instants in the viewer zone, naming it once', () => {
     const text = overlapMessage(details, { fromIso: 'EUR', toIso: 'CHF' }, view, ui);
     assert.match(text, /"start":"26\/11\/2026 09:00"/);
     assert.match(text, /"end":"convRateNoEndDate\{\}"/);
-    assert.ok(text.includes(`"suggested":"26/11/2026 09:00 (${view.label})"`), text);
+    assert.ok(text.includes(`"suggested":"26/11/2026 09:01 (${view.label})"`), text);
     assert.ok(!text.includes('12:00'), text);
   });
 
   it('without a zone view it keeps server time and names the server zone', () => {
     const off = createZoneView(null);
     const text = overlapMessage(details, { fromIso: 'EUR', toIso: 'CHF' }, off, ui);
-    assert.ok(text.includes('"suggested":"26/11/2026 12:00 (UTC)"'), text);
+    assert.ok(text.includes('"suggested":"26/11/2026 12:01 (UTC)"'), text);
   });
 
   it('answers null without details, so the server text is kept', () => {
