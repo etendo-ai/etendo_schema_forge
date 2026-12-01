@@ -1,8 +1,8 @@
 {
   "version": "0.4.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
-  "updatedAt": "2026-09-22T15:19:48.238Z",
-  "checksum": "407a9c37dc6d18b9",
+  "updatedAt": "2026-11-30T13:26:36.215Z",
+  "checksum": "f20195daa5be21a7",
   "frontendContract": {
     "window": {
       "id": "117",
@@ -156,8 +156,7 @@
               "source": "false"
             }
           }
-        ],
-        "javaQualifier": "year-close"
+        ]
       }
     }
   },
@@ -357,8 +356,7 @@
             "visibility": "discarded",
             "required": true
           }
-        ],
-        "javaQualifier": "year-close"
+        ]
       }
     },
     "endpoints": [

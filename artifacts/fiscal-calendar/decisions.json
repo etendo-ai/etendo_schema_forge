@@ -56,7 +56,6 @@
       "exclude": true
     },
     "year": {
-      "javaQualifier": "year-close",
       "fields": {
         "fiscalYear": {
           "grid": true,

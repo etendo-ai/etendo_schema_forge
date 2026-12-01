@@ -651,25 +651,6 @@
       ]
     },
     {
-      "group": "Proof of Concept",
-      "icon": "FlaskConical",
-      "section": "System",
-      "items": [
-        {
-          "name": "quick-sales-order",
-          "label": "Quick Sales Order",
-          "favname": "Quick Sales Order",
-          "featureFlag": "proof-of-concept-menu"
-        },
-        {
-          "name": "quick-purchase-order",
-          "label": "Quick Purchase Order",
-          "favname": "Quick Purchase Order",
-          "featureFlag": "proof-of-concept-menu"
-        }
-      ]
-    },
-    {
       "group": "Marketplace",
       "icon": "Store",
       "hidden": true,

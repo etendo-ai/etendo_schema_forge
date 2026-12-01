@@ -142,9 +142,9 @@ test.describe('Balance Sheet — interactive view (ETP-6083)', () => {
     expect(queries.sheet).toHaveLength(sent);
     await page.getByTestId('DynamicReportPanel__compare').selectOption('');
 
-    // Folding by Grupo leaves the two roots; Cuenta brings every row back. Neither asks again.
+    // Folding by Masa leaves the two roots (ACTIVO / PN y PASIVO); Cuenta brings every row back. Neither asks again.
     const level = page.getByTestId('DynamicReportPanel__level');
-    await level.selectOption('G');
+    await level.selectOption('M');
     await expect(rows(page)).toHaveCount(2);
     await level.selectOption('C');
     await expect(rows(page)).toHaveCount(7);

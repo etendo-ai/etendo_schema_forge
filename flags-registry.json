@@ -112,42 +112,6 @@
       "$testSpecsComment": "expected:true means the spec is agreed but not written yet (pending Tester). Those paths are a contract: they are where the specs are expected to land, following each suite's existing naming convention."
     },
     {
-      "id": "proof-of-concept-section",
-      "description": "Temporarily reveals the internal Proof of Concept side-menu section to selected users.",
-      "owner": "sebastianbarrozo",
-      "jira": "ETP-4694",
-      "created": "2026-07-27",
-      "flag": {
-        "key": "proof-of-concept-menu",
-        "defaultValue": false,
-        "ttl": "2026-09-30",
-        "ttlNote": "Removal target after the internal Proof of Concept menu validation completes.",
-        "symbols": [
-          "proof-of-concept-menu",
-          "PROOF_OF_CONCEPT_MENU",
-          "Proof of Concept"
-        ],
-        "$symbolsComment": "The menu-group label is included because the shared SideMenu filter is the only non-framework reference that does not need the key in its source text."
-      },
-      "paths": [],
-      "$pathsComment": "This pure visibility flag owns no feature module: flag infrastructure is framework code and SideMenu.jsx is a shared toggle point, so neither is an owned path.",
-      "testSpecs": {
-        "unit": [
-          {
-            "path": "tools/app-shell/src/lib/flags/__tests__/useFeatureFlag.vitest.jsx"
-          },
-          {
-            "path": "tools/app-shell/src/components/layout/SideMenu/__tests__/SideMenu.vitest.jsx"
-          }
-        ],
-        "e2e": [
-          {
-            "path": "e2e/tests/flows/proof-of-concept-menu.mocked.spec.js"
-          }
-        ]
-      }
-    },
-    {
       "id": "flag-debt-scorer",
       "description": "Per-flag technical debt scorer: the flags-registry contract, the sf-flag-debt CLI and the feature-debt workflow that make debt visible per feature.",
       "owner": "sebastianbarrozo",
@@ -1004,7 +968,7 @@
     },
     {
       "id": "public-api-keys",
-      "description": "Admin-only page (/api-keys) to create, rename, rotate, revoke and delete the user's own public API keys, backed by the /oauth2/api-keys credential-management API. Visual gating only: the backend API is not controlled by this flag. The flag value and its targeting are managed in ConfigCat.",
+      "description": "Admin-only page (/api-keys) to create, rename, rotate, revoke and delete the user's own public API keys, backed by the /oauth2/api-keys credential-management API. Visual gating only: the backend API is not controlled by this flag. The flag value and its targeting are managed in Datadog Feature Flags, the remote control plane (ETP-5751); ConfigCat stays configured as a fallback provider until the cutover (docs/feature-flags.md).",
       "owner": "platform-team",
       "jira": "ETP-5345",
       "created": "2026-09-16",
@@ -1015,13 +979,17 @@
         "ttlNote": "PLACEHOLDER date: no removal date defined yet; platform team to decide. The 2026-12-31 value is not a commitment and has no justification.",
         "symbols": [
           "public-api-keys",
-          "PUBLIC_API_KEYS",
-          "ApiKeysPage",
+          "PUBLIC_API_KEYS,",
+          "PUBLIC_API_KEYS }",
+          "(PUBLIC_API_KEYS)",
+          "[PUBLIC_API_KEYS]",
+          "./pages/ApiKeysPage",
           "apiKeysApi",
-          "api-keys",
-          "apiKeys"
+          "'api-keys'",
+          "\"api-keys\"",
+          "\"apiKeysTitle\""
         ],
-        "$symbolsComment": "ApiKeysPage and apiKeysApi are how runtime-routes.jsx and the page reference the feature without naming the flag; `api-keys` is the menu.json item name, the route path and the navigationExpectations.js catalog entry; `apiKeys` is the i18n key prefix this feature adds to the locale files. The flag is frontend-only: no backend feature-flag entry exists for it, and /oauth2/api-keys stays available when the flag is off."
+        "$symbolsComment": "The scorer matches each symbol as a plain substring per file, so every symbol carries its own delimiter. `public-api-keys` is the flag key (flag-keys.js, menu.json featureFlag, navigationExpectations.js). `PUBLIC_API_KEYS,` matches the named imports of the constant (SideMenu.jsx, CommandPalette.jsx, the lib/flags/index.js re-export), `PUBLIC_API_KEYS }` the same import when the constant is the last name in the list (ApiKeysPage.jsx), `(PUBLIC_API_KEYS)` the useFeatureFlag(PUBLIC_API_KEYS) calls and `[PUBLIC_API_KEYS]` the computed key of the flag-to-value map that filters the menu items in both. `./pages/ApiKeysPage` is the lazy import in runtime-routes.jsx; `apiKeysApi` is the client module the page imports. `'api-keys'` (single quotes) is the route path in runtime-routes.jsx lazyRoute and the SUPPORT_RESTRICTED_ROUTES entry in supportSession.js; `\"api-keys\"` (double quotes) is the menu.json item name. `\"apiKeysTitle\"` anchors the locale files, which hold the whole apiKeys* key family; the scorer skips locales/ anyway, so it only serves the retirement grep (grep the apiKeys prefix there to remove every key). Dropped bare forms and why: bare `PUBLIC_API_KEYS` also matched NeoOpenAPIEndpoint.PUBLIC_API_KEYS_PATH; bare `api-keys` matched every mention of the /oauth2/api-keys backend route (OAuth2Servlet and PublicApiKeyStore javadoc, the gateway/src/main.ts curl example, scripts/public-api-e2e-ci.mjs); bare `apiKeys` matched unrelated identifiers (the PostingAccountGuard local map, body.apiKeys in the e2e script); bare `ApiKeysPage` matched a comment in UploadDropzone.jsx; `\"apiKeys` (open quote) still matched the JSON response key of the backend list endpoint (OAuth2Servlet, NeoOpenAPIEndpoint). Remaining hits outside this repo, all unscored because neither repo has a contribution for this flag: the com.etendoerp.go OAuth2ServletManagementAuthTest javadoc names apiKeysApi.js (a test, so the tests bucket), and a schema_forge_core datadog-adapter test uses public-api-keys as a sample flag key. None of those are toggle points: the flag is frontend-only, no backend feature-flag entry exists for it, and /oauth2/api-keys stays available when the flag is off."
       },
       "paths": [
         "tools/app-shell/src/pages/ApiKeysPage.jsx",
@@ -1035,7 +1003,7 @@
           },
           {
             "path": "tools/app-shell/src/components/layout/SideMenu/__tests__/SideMenu.vitest.jsx",
-            "note": "Shared spec; flag constant is stubbed here. Whether it carries an on/off case for the public-api-keys item was not verified."
+            "note": "Covers the api-keys menu item on/off: with useFeatureFlag(public-api-keys) off the item is absent while its siblings stay, with it on the item renders linking to /api-keys, and another flag on does not reveal it. The admin restriction (capability isAdminOrClientAdmin) is not applied in SideMenu: it is applied upstream by filterMenuGroupsByAccess, so the non-admin case is out of this spec; CommandPalette.vitest.jsx covers admin and non-admin."
           },
           {
             "path": "tools/app-shell/src/components/__tests__/CommandPalette.vitest.jsx",
@@ -1055,7 +1023,7 @@
         "key": "grid-column-views",
         "defaultValue": false,
         "ttl": "2026-12-31",
-        "ttlNote": "PLACEHOLDER, not a decision: the date to retire the flag has not been set. The feature ships dark (default off); the real TTL depends on the rollout phases a human still has to approve (see the contract-approval-not-recorded item).",
+        "ttlNote": "Placeholder retirement date. The committee beta scope is approved in ETP-6499; retirement will follow a separate rollout decision.",
         "symbols": [
           "grid-column-views",
           "GRID_COLUMN_VIEWS",
@@ -1092,17 +1060,7 @@
             "note": "The flag-off half runs on the plain server (what CI runs) and proves the grids are inert; the flag-on half skips itself unless E2E_GRID_COLUMN_VIEWS_FLAG=on and the server was started with VITE_FEATURE_FLAGS."
           }
         ]
-      },
-      "deferredItems": [
-        {
-          "id": "contract-approval-not-recorded",
-          "kind": "precondition",
-          "note": "The human approval of the ETP-5834 contract (surfaces, view content, storage, rollout, width precedence) is still recorded as PENDING, so the flag must not be turned on beyond a test environment, and the TTL above stays a placeholder until a person decides.",
-          "refs": [
-            "docs/plans/grid-customization-evaluation.md — 'Decision record'"
-          ]
-        }
-      ]
+      }
     },
     {
       "id": "doc-template-selection",
@@ -2064,8 +2022,8 @@
         "key": "mcp-routines",
         "scope": "backend",
         "defaultValue": false,
-        "ttl": "2026-12-01",
-        "ttlNote": "Agreed with the owner on 2026-11-26 (ETP-6461), replacing the end-of-Q1-2027 placeholder. Rollout is managed in the flags panel (beta = @etendo-ai, alpha = 2 emails). On this date decide whether it goes GA (retire the flag, keep the tool) or the TTL moves, based on the beta feedback and the KR2.1 child KPI (agent_kr21_routines_win_rate).",
+        "ttl": "2026-12-07",
+        "ttlNote": "Moved from 2026-12-01 (agreed with the owner on 2026-11-26, ETP-6461) on that same date: the alpha (9 people) made 1 etendo_routine call in production since 2026-11-13, too little to decide. The same day the flag went to beta in Production (@comite, @smfconsulting, @etendo-ai, @etendo-software, @salva: 72 accounts plus the alpha), managed in the flags panel. Since ETP-6421, etendo_how_to tells flagged users when to run and offer routines. On this date decide whether it goes GA (retire the flag, keep the tool), stays in beta with a new TTL or is rolled back, based on the beta's use and errors and the KR2.1 child KPI (agent_kr21_routines_win_rate).",
         "symbols": [
           "mcp-routines",
           "MCP_ROUTINES"
