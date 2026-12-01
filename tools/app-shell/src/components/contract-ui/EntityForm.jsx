@@ -1354,9 +1354,17 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     trackSaveBlockToast(toastId);
   };
 
-  // Wraps the field's <Label> with its opt-in adornment (see supportsLabelAdornment); returns
-  // the label untouched for every field without the opt-in.
-  const adornLabel = (f, labelEl, isReadOnly) => {
+  // The plain field label (+ marker: required asterisk / optional suffix) with its opt-in
+  // adornment (see supportsLabelAdornment) as a sibling; no wrapper for fields without the opt-in.
+  const renderFieldLabel = (f, label, marker, isReadOnly) => {
+    const labelEl = (
+      <Label
+        htmlFor={f.key}
+        className="text-sm text-foreground font-medium"
+        data-testid="Label__a8d626">
+        {label}{marker}
+      </Label>
+    );
     if (!supportsLabelAdornment(f)) return labelEl;
     const Adornment = f.customRenderer;
     return (
@@ -1375,14 +1383,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
 
   const renderDateField = (f, label, isReadOnly) => (
     <div key={f.key} className={LABEL_GAP}>
-      {adornLabel(f, (
-        <Label
-          htmlFor={f.key}
-          className="text-sm text-foreground font-medium"
-          data-testid="Label__a8d626">
-          {label}{requiredAsteriskIfEditable(f, isReadOnly)}
-        </Label>
-      ), isReadOnly)}
+      {renderFieldLabel(f, label, requiredAsteriskIfEditable(f, isReadOnly), isReadOnly)}
       <DateField
         id={f.key}
         name={f.key}
@@ -1568,14 +1569,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     }
     return (
       <div key={f.key} className={LABEL_GAP}>
-        {adornLabel(f, (
-          <Label
-            htmlFor={f.key}
-            className="text-sm text-foreground font-medium"
-            data-testid="Label__a8d626">
-            {label}{labelMarker(f, isReadOnly, optionalSuffix, ui)}
-          </Label>
-        ), isReadOnly)}
+        {renderFieldLabel(f, label, labelMarker(f, isReadOnly, optionalSuffix, ui), isReadOnly)}
         <PrefixedInput
           prefix={f.inputPrefix}
           testId={`field-${f.key}-prefix-wrapper`}
@@ -1595,14 +1589,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     const placeholder = !isReadOnly ? resolveUiKey(ui, f.placeholderKey) : undefined;
     return (
       <div key={f.key} className={LABEL_GAP}>
-        {adornLabel(f, (
-          <Label
-            htmlFor={f.key}
-            className="text-sm text-foreground font-medium"
-            data-testid="Label__a8d626">
-            {label}{requiredAsteriskIfEditable(f, isReadOnly)}
-          </Label>
-        ), isReadOnly)}
+        {renderFieldLabel(f, label, requiredAsteriskIfEditable(f, isReadOnly), isReadOnly)}
         <textarea
           id={f.key}
           name={f.key}
