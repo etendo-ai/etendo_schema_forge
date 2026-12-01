@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
-import { browserTools, createServer, handleChat, hasConfiguredSecret, mcpClientOptions, opencodeProviderOptions, opencodeSessionId, sessionCredentials } from '../src/server.js';
+import { browserTools, createServer, handleChat, hasConfiguredSecret, mcpClientOptions, opencodeProviderOptions, opencodeSessionId, sessionCredentials, supportMode } from '../src/server.js';
 
 function request(headers = {}) {
   const req = new EventEmitter();
@@ -267,4 +267,13 @@ test('handleChat resolves the usage credential from the session instead of a fre
     }
   }
   assert.doesNotMatch(res.body, /authorization is not defined/);
+});
+
+test('support mode: native needs unified; page help and failures read both off', () => {
+  assert.deepEqual(supportMode({ unified: true, native: true }), { unified: true, native: true });
+  assert.deepEqual(supportMode({ unified: true, native: false }), { unified: true, native: false });
+  assert.deepEqual(supportMode({ unified: false, native: true }), { unified: false, native: false });
+  assert.deepEqual(supportMode({ unified: false, native: false }), { unified: false, native: false });
+  assert.deepEqual(supportMode(null), { unified: false, native: false });
+  assert.deepEqual(supportMode(undefined), { unified: false, native: false });
 });

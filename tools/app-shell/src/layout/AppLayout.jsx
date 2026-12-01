@@ -21,7 +21,7 @@ import { QuotaStatusBanner } from '@/components/billing/QuotaStatusBanner.jsx';
 import { useEnvironmentListFreshness } from '@/hooks/useEnvironmentListFreshness.js';
 import { CommandPalette } from '@/components/CommandPalette.jsx';
 import { GlobalSearchProvider } from '@/components/global-search/GlobalSearchContext.jsx';
-import { CopilotProvider } from '@/components/CopilotContext';
+import { CopilotProvider, useCopilotOptional } from '@/components/CopilotContext';
 import { CopilotWidget } from '@/components/CopilotWidget';
 import { CurrentWindowProvider } from '@/components/CurrentWindowContext';
 import { FirstStepsProvider, useFirstStepsProgressOptional }
@@ -561,6 +561,10 @@ function AppLayoutInner({ menuGroups, embedded }) {
   const meta = usePageMeta();
   const marginLeft = expanded ? EXPANDED_W : COLLAPSED_W;
   const { state: supportState, actions: supportActions } = useSupportChat();
+  // Unified Copilot + ValerIA (11-26): with the BFF agent on, "Ayuda y soporte" and "Ayuda de esta
+  // página" open the Copilot window (support lives inside it) and the support bubble is gone.
+  const copilot = useCopilotOptional();
+  const unifiedHelp = Boolean(copilot?.unifiedSupport);
   // ETP-5051 — the ONE app-level owner of the environment-list freshness triggers (focus, interval,
   // quota refusal). Off in an embedded window: it shows no banner and is a page of its own.
   useEnvironmentListFreshness({ enabled: !embedded });
@@ -575,8 +579,11 @@ function AppLayoutInner({ menuGroups, embedded }) {
           menuGroups={menuGroups}
           expanded={expanded}
           onToggle={toggle}
-          onHelpClick={supportState.isOpen ? supportActions.close : supportActions.open}
+          onHelpClick={unifiedHelp
+            ? (copilot.isOpen ? copilot.close : (copilot.openAtUnread || copilot.open))
+            : (supportState.isOpen ? supportActions.close : supportActions.open)}
           unreadCount={supportState.unreadCount}
+          helpOpensDirectly={unifiedHelp}
           data-testid="SideMenu__488148" />
 
       )}
@@ -603,7 +610,7 @@ function AppLayoutInner({ menuGroups, embedded }) {
             menuAction={meta?.menuAction}
             onAddToFavorites={meta?.onAddToFavorites}
             isFavorite={meta?.isFavorite}
-            onPageHelp={isSupportMode ? null : meta?.onPageHelp}
+            onPageHelp={isSupportMode ? null : (unifiedHelp ? copilot.open : meta?.onPageHelp)}
             onAIClick={meta?.onAIClick}
             quickActions={meta?.quickActions}
             rightExtras={meta?.rightExtras}
@@ -629,7 +636,7 @@ function AppLayoutInner({ menuGroups, embedded }) {
       </div>
       {!embedded && <CommandPalette data-testid="CommandPalette__488148" />}
       {!embedded && <CopilotWidget hideTrigger data-testid="CopilotWidget__488148" />}
-      {!embedded && !isSupportMode && <SupportChatWidget data-testid="SupportChatWidget__488148" />}
+      {!embedded && !isSupportMode && !unifiedHelp && <SupportChatWidget data-testid="SupportChatWidget__488148" />}
     </>
   );
 }

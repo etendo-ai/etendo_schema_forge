@@ -348,7 +348,7 @@ describe('useMainAttachment', () => {
         'https://example.com/f.pdf',
         {
           credentials: 'include', signal: expect.any(AbortSignal),
-          headers: { Authorization: 'Bearer test-token', 'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String) },
+          headers: { Authorization: 'Bearer test-token', 'Accept-Language': 'es_ES' },
         },
       );
       expect(uploadAndMarkMainAttachment).toHaveBeenCalledWith(expect.objectContaining({

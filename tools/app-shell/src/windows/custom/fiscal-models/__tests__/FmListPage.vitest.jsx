@@ -906,7 +906,7 @@ describe('FmListPage — fiscal-models-catalog backend integration', () => {
     await waitForCatalogLoad();
     expect(globalThis.fetch).toHaveBeenCalledWith(
       `${BASE}/fiscal-models-catalog`,
-      expect.objectContaining({ headers: { Authorization: `Bearer ${TOKEN}`, 'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String) } })
+      expect.objectContaining({ headers: { Authorization: `Bearer ${TOKEN}`, 'Accept-Language': 'es_ES' } })
     );
   });
 
@@ -956,7 +956,7 @@ describe('FmListPage — fiscal-models-catalog backend integration', () => {
         `${BASE}/fiscal-models-catalog`,
         expect.objectContaining({
           method: 'PUT',
-          headers: { Authorization: `Bearer ${TOKEN}`, 'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String), 'Content-Type': 'application/json' },
+          headers: { Authorization: `Bearer ${TOKEN}`, 'Accept-Language': 'es_ES', 'Content-Type': 'application/json' },
           body: JSON.stringify({ '303': true, '349': false }),
         })
       );
@@ -976,7 +976,7 @@ describe('FmListPage — fiscal-models-catalog backend integration', () => {
         `${BASE}/fiscal-models-catalog`,
         expect.objectContaining({
           method: 'PUT',
-          headers: { Authorization: `Bearer ${TOKEN}`, 'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String), 'Content-Type': 'application/json' },
+          headers: { Authorization: `Bearer ${TOKEN}`, 'Accept-Language': 'es_ES', 'Content-Type': 'application/json' },
           body: JSON.stringify({ '303': false, '349': false }),
         })
       );

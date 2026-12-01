@@ -104,3 +104,37 @@ test('newRequestId da un UUID distinto cada vez', () => {
   assert.match(a, /^[0-9a-f-]{36}$/);
   assert.notEqual(a, newRequestId());
 });
+
+test('registro nuevo sin guardar: marca unsaved, no manda el número provisional y lista los obligatorios vacíos (solo nombres)', () => {
+  const ctx = buildSupportContext({
+    spec: 'sales-order', tabTitle: 'Header', windowTitle: 'Pedido de Venta',
+    selectedRecords: [{ documentNo: '<1000044>', documentStatus: 'DR' }],
+    isFormEditing: true, isNew: true,
+    missingRequired: ['Contacto', 'Dirección', 'Almacén'], lineCount: 0,
+  });
+  assert.deepEqual(ctx, {
+    screen: 'Pedido de Venta',
+    record: { type: 'sales-order', status: 'DR', unsaved: true, missing_required: 'Contacto, Dirección, Almacén', lines: 0 },
+  });
+  assert.ok(!JSON.stringify(ctx).includes('1000044'));
+});
+
+test('registro guardado: sin unsaved y con el número; obligatorios vacíos solo si los hay', () => {
+  const ctx = buildSupportContext({
+    spec: 'sales-order', tabTitle: 'Header', selectedRecords: [{ documentNo: '1000044' }],
+    isNew: false, missingRequired: [], lineCount: 2,
+  });
+  assert.deepEqual(ctx.record, { type: 'sales-order', identifier: '1000044', lines: 2 });
+});
+
+test('el mensaje de error del servidor se enmascara: emails, tokens, JWT y valores de Key (...)=(...)', () => {
+  recordSupportFailedCall({
+    method: 'POST', path: '/sws/neo/x', status: 409,
+    message: 'duplicate key: Key (email)=(ana@example.com) already exists; user bob@corp.io token eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0In0.abcDEF123 id ' + 'sk_' + 'live_' + '4eC39HqLyjWDarjtT1zdp7dc' + ' Bearer abc123',
+  });
+  const msg = buildSupportContext(null)?.errors?.[0]?.message ?? buildSupportContext({ spec: 'x' }).errors[0].message;
+  assert.ok(msg.includes('Key (email)=(***)'));
+  for (const leak of ['ana@example.com', 'bob@corp.io', 'eyJhbGci', 'sk_live_4eC39', 'abc123']) {
+    assert.ok(!msg.includes(leak), leak);
+  }
+});

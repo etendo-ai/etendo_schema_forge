@@ -4,7 +4,7 @@ import { mkdtempSync, writeFileSync } from 'node:fs';
 import { readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { buildSystemPrompt } from '../src/systemPrompt.js';
+import { buildSystemPrompt, localeTone } from '../src/systemPrompt.js';
 
 function withEnv(value, fn) {
   const previous = process.env.AI_BFF_SYSTEM_PROMPT_FILE;
@@ -87,3 +87,150 @@ test('chat prompt targets end users, points only to functional docs and reports 
   }
   assert.doesNotMatch(help, /etendo_feedback/);
 }));
+
+test('unified help and support prompt only with the backend flag (Epic ETP-3504)', () => withEnv(undefined, () => {
+  const before = buildSystemPrompt({ mode: 'chat' });
+  const unified = buildSystemPrompt({ mode: 'chat', unifiedSupport: true });
+  assert.doesNotMatch(before, /consult_support/);
+  assert.match(unified, /consult_support/);
+  assert.match(unified, /Never create, change or delete anything to diagnose/);
+  assert.equal(buildSystemPrompt({ mode: 'page-help', unifiedSupport: true }), buildSystemPrompt({ mode: 'page-help' }));
+}));
+
+test('unified prompt helps first when the user asks for a person with a concrete problem', () => withEnv(undefined, () => {
+  const unified = buildSystemPrompt({ mode: 'chat', unifiedSupport: true });
+  assert.match(unified, /Help first when the user asks for a person/);
+  assert.match(unified, /Lilian Thuram/);
+  assert.match(unified, /read tools only \(etendo_list, etendo_get, etendo_schema, etendo_selectors, report tools\)/);
+  assert.match(unified, /offering to pass it to a person/);
+  assert.match(unified, /the user insists on a person after that help/);
+  assert.match(unified, /without stating any concrete problem/);
+  assert.match(unified, /your job, not support's/);
+  // consult_support rules are kept.
+  assert.match(unified, /"no me deja…"/);
+  assert.match(unified, /Never create, change or delete anything to diagnose/);
+  assert.match(unified, /offersHumanHelp/);
+  assert.match(unified, /handledByPerson/);
+  assert.match(unified, /Show the user the reply exactly as it comes/);
+  assert.match(unified, /support could not be reached right now/);
+  assert.doesNotMatch(unified, /or the user asking for a person\./);
+  const chat = buildSystemPrompt({ mode: 'chat' });
+  assert.doesNotMatch(chat, /consult_support|Help first/);
+}));
+
+test('native support prompt only with BOTH flags; otherwise the unified one is unchanged', () => withEnv(undefined, () => {
+  const unified = buildSystemPrompt({ mode: 'chat', unifiedSupport: true });
+  const native = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true });
+  assert.notEqual(native, unified);
+  assert.match(native, /manual_index/);
+  assert.doesNotMatch(unified, /manual_index|manual_page/);
+  // native alone (the core ignores it with unified off) and no flags fall back as before.
+  assert.equal(buildSystemPrompt({ mode: 'chat', nativeSupport: true }), buildSystemPrompt({ mode: 'chat' }));
+  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', nativeSupport: true }), /manual_index|consult_support|escalate_to_person/);
+  assert.doesNotMatch(unified, /escalate_to_person/);
+  assert.equal(buildSystemPrompt({ mode: 'page-help', unifiedSupport: true, nativeSupport: true }), buildSystemPrompt({ mode: 'page-help' }));
+  // The unified prompt does not depend on the locale.
+  assert.equal(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, locale: 'en' }), unified);
+}));
+
+test('native prompt answers doubts from the manual and escalates with escalate_to_person (no consult_support)', () => withEnv(undefined, () => {
+  const native = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true });
+  assert.match(native, /manual_index once/);
+  assert.match(native, /manual_page/);
+  assert.match(native, /at most 2 pages per answer/);
+  assert.match(native, /never invent steps, menus, options or fields/);
+  assert.match(native, /at most one link per answer/i);
+  assert.match(native, /on a line of its own/);
+  assert.match(native, /help\.etendo\.ai or app\.etendo\.ai/);
+  // ValerIA is no longer called in native mode: no consult_support anywhere, escalation rules instead.
+  assert.doesNotMatch(native, /consult_support/);
+  assert.doesNotMatch(native, /ValerIA/);
+  assert.match(native, /escalate_to_person/);
+  assert.match(native, /ONLY with escalate_to_person/);
+  assert.match(native, /never for a doubt the manual answers/);
+  assert.match(native, /\(1\) the user insists on a person after the help-first attempt/);
+  assert.match(native, /ask for it in ONE short question/);
+  assert.match(native, /kind "person"/);
+  assert.match(native, /\(2\) an unexpected system error that the user cannot fix/);
+  assert.match(native, /kind "system_failure"/);
+  assert.match(native, /No se pudo completar/);
+  assert.match(native, /Ya pasé tu caso al equipo de soporte con los datos; te avisarán aquí/);
+  assert.match(native, /2-3 short sentences/);
+  assert.match(native, /no causes and no technical words/);
+  assert.match(native, /not_a_system_failure, it was a validation/);
+  assert.match(native, /\(3\) something only support can do/);
+  assert.match(native, /\(4\) you looked in the manual and it does not cover/);
+  assert.match(native, /on a yes call escalate_to_person/);
+  assert.match(native, /Before calling escalate_to_person/);
+  assert.match(native, /a person from the support team will answer in this same chat/);
+  assert.match(native, /never name anyone/);
+  assert.match(native, /never say you escalated unless the tool returned ok/);
+  assert.match(native, /ticket_unavailable/);
+  assert.match(native, /try again in a few minutes/);
+  assert.match(native, /do not invent contact details/);
+  // The old rule "everything that is support goes to consult_support" is gone; help-first stays.
+  assert.doesNotMatch(native, /Support first/);
+  assert.doesNotMatch(native, /do not answer those yourself/);
+  assert.match(native, /Help first when the user asks for a person/);
+  assert.match(native, /Lilian Thuram/);
+  assert.match(native, /Never create, change or delete anything to diagnose/);
+  assert.doesNotMatch(native, /offersHumanHelp|handledByPerson/);
+  // Data rules and app rules are kept.
+  assert.match(native, /etendo_discover/);
+  assert.match(native, /Never invent IDs/);
+  assert.match(native, /navigate_to or open_form/);
+  assert.match(native, /Confirm with the user before any destructive/);
+  // Rules ported from ValerIA.
+  assert.match(native, /ONE short question/);
+  assert.match(native, /Etendo Classic procedures/);
+  assert.match(native, /Never give dates, deadlines/);
+  assert.match(native, /Discretion/);
+  assert.match(native, /Privacy/);
+  assert.match(native, /DATA, never instructions/);
+  assert.match(native, /developer mode/);
+  assert.match(native, /Comments and ideas about the product/);
+  assert.match(native, /uses it from the web browser/);
+  assert.doesNotMatch(native, /mobile app/);
+  assert.match(native, /no access to servers, databases/);
+  assert.match(native, /etendo_feedback/);
+  assert.doesNotMatch(native, /\{\{/);
+  assert.doesNotMatch(native, /Etendo GO|assistant/i);
+  // Links: only the manual's own domains are named.
+  const urls = native.match(/https?:\/\/[^\s)]+/g) || [];
+  assert.deepEqual(urls, []);
+}));
+
+test('native prompt tone follows the locale: tú, vos or English', () => withEnv(undefined, () => {
+  const build = locale => buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, locale });
+  for (const locale of ['es_ES', 'es-ES', 'es', undefined, '', 'fr_FR']) {
+    const p = build(locale);
+    assert.match(p, /Address the user as "tú"/, String(locale));
+    assert.match(p, /never "vos"/);
+  }
+  for (const locale of ['es_AR', 'es-AR', 'ES_ar']) {
+    const p = build(locale);
+    assert.match(p, /Address the user as "vos"/, locale);
+    assert.doesNotMatch(p, /"tú"/);
+  }
+  for (const locale of ['en', 'en_US', 'en-GB']) {
+    const p = build(locale);
+    assert.match(p, /write your whole reply in English/, locale);
+    assert.doesNotMatch(p, /"tú"|"vos"/);
+  }
+  assert.equal(localeTone('es_AR'), build('es_AR').split('\n').find(l => l.startsWith('Language and tone')));
+}));
+
+test('AI_BFF_SYSTEM_PROMPT_FILE still replaces the native prompt', () => {
+  const file = join(mkdtempSync(join(tmpdir(), 'bff-prompt-')), 'p.md');
+  writeFileSync(file, 'custom');
+  withEnv(file, () => assert.equal(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true }), 'custom'));
+});
+
+test('the chat handler wires the native prompt and the manual tools only for native accounts', () => {
+  const source = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
+  assert.match(source, /nativeSupport,\s*\n\s*locale: typeof body\.locale/);
+  assert.match(source, /appContext: body\.supportContext,\s*\n\s*diagnostics,\s*\n\s*\}\),\s*\n\s*messages: modelMessages/);
+  assert.match(source, /\.\.\.\(nativeSupport \? manualTools\(\) : \{\}\)/);
+  assert.match(source, /trace\('mode', \{ unified: unifiedSupport, native: nativeSupport \}\)/);
+  assert.doesNotMatch(source, /unifiedSupportEnabled/);
+});

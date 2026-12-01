@@ -1047,7 +1047,7 @@ describe('AccountTreeView', () => {
 
       await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(
         `${TEST_API_BASE_URL}/elementValue?_startRow=0&_endRow=9999`,
-        expect.objectContaining({ headers: { Authorization: `Bearer ${defaultProps.token}`, 'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String) } }),
+        expect.objectContaining({ headers: { Authorization: `Bearer ${defaultProps.token}`, 'Accept-Language': 'es_ES' } }),
       ));
     });
 

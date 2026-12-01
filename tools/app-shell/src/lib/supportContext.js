@@ -11,8 +11,9 @@
  * Privacy rules (mirrored server-side by SupportAppContext.java and by ValerIA's
  * agent/app_context.py, which re-validate everything):
  *  - NAMES, never values: button labels and field labels, never what the user typed;
- *  - the only record data sent is its type, its visible identifier and its status;
- *  - server error messages are sent as the server returned them (trimmed);
+ *  - the only record data sent is its type, its visible identifier and its status, plus whether it
+ *    is new (unsaved), the LABELS of its empty mandatory fields and its line count;
+ *  - server error messages are sent trimmed and masked (emails, tokens, `Key (col)=(value)` values);
  *  - in-memory only, never persisted; small fixed buffers.
  */
 
@@ -29,6 +30,20 @@ function trimTo(value, max) {
   if (value == null) return '';
   const s = String(value).replace(/\s+/g, ' ').trim();
   return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/**
+ * Server error text may echo values (a duplicate-key detail, an email, a token). Names stay, values go:
+ * `Key (email)=(a@b.c)` -> `Key (email)=(***)`, emails, JWTs, Bearer tokens and long token-like strings.
+ */
+export function maskSensitive(text) {
+  if (text == null) return '';
+  return String(text)
+    .replace(/\(([^()]*)\)=\((.*?)\)/g, '($1)=(***)')
+    .replace(/eyJ[\w-]{5,}\.[\w-]{5,}\.[\w-]*/g, '***')
+    .replace(/\bBearer\s+\S+/gi, 'Bearer ***')
+    .replace(/[^\s@<>()"']+@[^\s@<>()"']+\.[^\s@<>()"']+/g, '***@***')
+    .replace(/[A-Za-z0-9_-]{24,}/g, (m) => (/\d/.test(m) && /[A-Za-z]/.test(m) ? '***' : m));
 }
 
 function pushBounded(list, item, max) {
@@ -98,7 +113,7 @@ export function recordSupportFailedCall({ method, path, status, message, screen,
   const entry = {
     method: trimTo((method || 'GET').toUpperCase(), 10),
     path: normPath,
-    message: trimTo(message, MAX_MESSAGE),
+    message: trimTo(maskSensitive(message), MAX_MESSAGE),
     at: new Date().toISOString(),
   };
   if (Number.isInteger(status) && status >= 100 && status <= 599) entry.http_status = status;
@@ -109,7 +124,7 @@ export function recordSupportFailedCall({ method, path, status, message, screen,
 
 /** Record an uncaught JS error (short message only, no stack). */
 export function recordSupportJsError(message, screen) {
-  const msg = trimTo(message, MAX_MESSAGE);
+  const msg = trimTo(maskSensitive(message), MAX_MESSAGE);
   if (!msg) return;
   const entry = { method: 'JS', message: msg, at: new Date().toISOString() };
   if (screen) entry.screen = trimTo(screen, MAX_STR);
@@ -136,10 +151,15 @@ export function buildSupportContext(current) {
     const recs = Array.isArray(current.selectedRecords) ? current.selectedRecords : [];
     if (recs.length === 1) {
       const record = { type: trimTo(current.spec, MAX_STR) };
-      const identifier = trimTo(recordIdentifier(recs[0]), MAX_STR);
+      // A new record is not in the database yet: its number (e.g. "<1000044>") is a placeholder, so it is not sent as a lookup key.
+      const identifier = current.isNew ? '' : trimTo(recordIdentifier(recs[0]), MAX_STR);
       const status = trimTo(recordStatus(recs[0]), MAX_STR);
       if (identifier) record.identifier = identifier;
       if (status) record.status = status;
+      if (current.isNew) record.unsaved = true;
+      const missing = Array.isArray(current.missingRequired) ? current.missingRequired.map(l => trimTo(l, MAX_LABEL)).filter(Boolean) : [];
+      if (missing.length) record.missing_required = trimTo(missing.join(', '), MAX_STR);
+      if (Number.isInteger(current.lineCount)) record.lines = current.lineCount;
       ctx.record = record;
     }
   }
@@ -154,9 +174,9 @@ export function buildSupportContext(current) {
 const CLICKABLE = 'button, [role="button"], [role="menuitem"], [role="tab"]';
 
 // Where a clickable's text is DATA, not an action name: the support chat itself
-// (SupportChatWidget's .sc-overlay / .sc-fab-wrap), table rows/cells, and selector dropdowns
+// (SupportChatWidget's .sc-overlay / .sc-fab-wrap) and the Copilot panel ([data-copilot-panel]), table rows/cells, and selector dropdowns
 // (their options are records — "Renz SLA" — seen live 11-11).
-const DATA_AREAS = '.sc-overlay, .sc-fab-wrap, tr, td, [role="row"], [role="gridcell"], '
+const DATA_AREAS = '.sc-overlay, .sc-fab-wrap, [data-copilot-panel], tr, td, [role="row"], [role="gridcell"], '
   + '[role="option"], [role="listbox"], [role="combobox"], [aria-haspopup="listbox"], '
   + '[cmdk-item], [cmdk-list], [data-radix-popper-content-wrapper]';
 
@@ -207,6 +227,96 @@ export function installSupportActionCapture(doc = globalThis.document) {
     doc.removeEventListener('change', onChange, true);
     win?.removeEventListener?.('error', onError);
     win?.removeEventListener?.('unhandledrejection', onRejection);
+  };
+}
+
+// ---------------------------------------------------------------------------------------------
+// Global capture of failed server calls + request id (ValerIA capas 1 y 2).
+//
+// Done on the browser's `fetch`, not in the app's useApiFetch hook: ~27 modules (PDFs via
+// jsreport, email send, batch delete, imports, fiscal models...) call the core `apiFetch`
+// directly and their failures never reached ValerIA (seen live 11-19: "No se pudo generar el
+// PDF", jsreport 500, empty context). The core's apiFetch and the hook both end in `fetch`.
+//
+// Only OUR backend is touched: same origin and an API path (/sws, /webhooks, /jsreport, also
+// under a context prefix like /etendo/sws). Third parties (Mixpanel, Datadog, Stripe...) and
+// static files pass through untouched. The response is returned as is; bookkeeping never throws.
+
+const API_PATH = /(?:^|\/)(?:sws|webhooks|jsreport)\//;
+const HEALTH_CHECK = /\/(?:ping|health)\/?$/;
+const WRAPPED = Symbol.for('etendo.supportFetchCapture');
+
+function requestUrl(input, base) {
+  try {
+    const raw = typeof input === 'string' || input instanceof URL ? String(input) : input?.url;
+    return raw ? new URL(raw, base) : null;
+  } catch {
+    return null;
+  }
+}
+
+async function rememberFailedResponse(method, url, res, requestId) {
+  try {
+    if (res.ok || res.status === 401) return; // 401 = session expiring, handled by auto-logout
+    // Health checks the app runs on its own (e.g. /jsreport/api/ping) are not something the user did.
+    if (HEALTH_CHECK.test(url.pathname)) return;
+    let message = '';
+    try {
+      const text = await res.clone().text();
+      try {
+        message = extractErrorMessage(JSON.parse(text));
+      } catch {
+        message = text;
+      }
+    } catch {
+      // body not readable: keep the status alone
+    }
+    // The server echoes the id it actually logged (ours, or its own when ours was rejected).
+    const loggedId = res.headers?.get?.('X-Request-Id') || requestId;
+    recordSupportFailedCall({ method, path: url.pathname, status: res.status, message, requestId: loggedId });
+  } catch {
+    // never let support bookkeeping break a request
+  }
+}
+
+/** Wrap `win.fetch` once; returns an uninstall function. */
+export function installSupportFetchCapture(win = globalThis) {
+  const original = win?.fetch;
+  if (typeof original !== 'function' || original[WRAPPED]) return () => {};
+  const origin = win.location?.origin;
+  const wrapped = async function supportFetch(input, init) {
+    const url = origin ? requestUrl(input, win.location.href) : null;
+    if (!url || url.origin !== origin || !API_PATH.test(url.pathname)) {
+      return original.call(this, input, init);
+    }
+    let sentInit = init;
+    let requestId;
+    try {
+      // Tag only when we own the headers (string/URL input); a caller's own id wins.
+      if (!(typeof input === 'object' && !(input instanceof URL))) {
+        const headers = new Headers(init?.headers);
+        if (headers.has('X-Request-Id')) {
+          requestId = headers.get('X-Request-Id');
+        } else {
+          requestId = newRequestId();
+          if (requestId) {
+            headers.set('X-Request-Id', requestId);
+            sentInit = { ...init, headers };
+          }
+        }
+      }
+    } catch {
+      sentInit = init;
+    }
+    const res = await original.call(this, input, sentInit);
+    const method = init?.method || (typeof input === 'object' && input?.method) || 'GET';
+    if (res && !res.ok) rememberFailedResponse(method, url, res, requestId);
+    return res;
+  };
+  wrapped[WRAPPED] = true;
+  win.fetch = wrapped;
+  return () => {
+    if (win.fetch === wrapped) win.fetch = original;
   };
 }
 

@@ -3,6 +3,9 @@ import { useCopilotChat } from './copilot/useCopilotChat.js';
 import { useAiCopilotChat } from './copilot/useAiCopilotChat.js';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useFeatureFlag, WEBMCP_AGENT_CHAT } from '@/lib/flags';
+import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { COPILOT_NATIVE_SUPPORT_CAPABILITY, isCapabilityVisible, isUnifiedSupportEnabled } from '@/lib/capabilityVisibility.js';
+import { ACCEPT } from './copilot/chatAttachments.js';
 
 const CopilotContext = createContext(null);
 
@@ -14,11 +17,22 @@ const CopilotContext = createContext(null);
  */
 export function CopilotProvider({ children, menuGroups }) {
   const [isOpen, setIsOpen] = useState(false);
+  // Lives here (not in the widget) so it survives the widget remounting, e.g. on returning to the tab.
+  const [maximized, setMaximized] = useState(false);
+  // Set when opened from the help menu: the widget then jumps to the newest unread support activity.
+  const [pendingUnread, setPendingUnread] = useState(false);
   const { token } = useAuth();
   const legacy = useCopilotChat({ token });
   const open = useCallback(() => setIsOpen(true), []);
+  const openAtUnread = useCallback(() => { setPendingUnread(true); setIsOpen(true); }, []);
+  const clearPendingUnread = useCallback(() => setPendingUnread(false), []);
   const agentEnabled = useFeatureFlag(WEBMCP_AGENT_CHAT);
-  const ai = useAiCopilotChat({ onOpenCopilot: open, menuGroups });
+  // Unified help and support (Epic ETP-3504): the backend's per-account verdict, on top of the agent chat.
+  const capabilities = useCapabilitiesSafe();
+  const unifiedSupport = isUnifiedSupportEnabled(capabilities, agentEnabled);
+  // Native support (F4): the user's files go to the support person, so the chat can take them.
+  const attachmentsEnabled = unifiedSupport && isCapabilityVisible(capabilities, COPILOT_NATIVE_SUPPORT_CAPABILITY);
+  const ai = useAiCopilotChat({ onOpenCopilot: open, menuGroups, unifiedSupport, attachmentsEnabled });
   const state = useMemo(() => {
     if (!agentEnabled) return legacy.state;
     return {
@@ -31,7 +45,7 @@ export function CopilotProvider({ children, menuGroups }) {
       isLoadingMessages: ai.isLoadingMessages,
       selectedAssistant: {
         app_id: 'etendo-go-ai',
-        name: 'Etendo AI',
+        name: unifiedSupport ? 'ValerIA' : 'Etendo AI',
       },
       messages: ai.messages,
       input: ai.input,
@@ -41,8 +55,10 @@ export function CopilotProvider({ children, menuGroups }) {
       pageHelpError: ai.pageHelpError,
       pageHelpActive: ai.pageHelpActive,
       pageHelpLoading: ai.pageHelpLoading,
+      // With attachments the chat's own pending files replace the legacy ones (those go to the old Copilot service).
+      ...(attachmentsEnabled ? { files: ai.files.map(file => ({ name: file.filename, size: file.size })), fileAccept: ACCEPT } : {}),
     };
-  }, [agentEnabled, ai.archivedConversations, ai.conversationId, ai.conversations, ai.error, ai.input, ai.isLoadingArchivedConversations, ai.isLoadingConversations, ai.isLoadingMessages, ai.isSending, ai.messages, ai.pageHelpActive, ai.pageHelpError, ai.pageHelpLoading, ai.pageHelpSuggestion, legacy.state]);
+  }, [attachmentsEnabled, agentEnabled, ai.archivedConversations, ai.conversationId, ai.conversations, ai.error, ai.input, ai.isLoadingArchivedConversations, ai.isLoadingConversations, ai.isLoadingMessages, ai.isSending, ai.files, ai.messages, ai.pageHelpActive, ai.pageHelpError, ai.pageHelpLoading, ai.pageHelpSuggestion, legacy.state, unifiedSupport]);
   const actions = useMemo(() => {
     if (!agentEnabled) return legacy.actions;
     return {
@@ -64,8 +80,9 @@ export function CopilotProvider({ children, menuGroups }) {
       startNewConversation: ai.actions.startNewConversation,
       requestPageHelp: ai.actions.requestPageHelp,
       showPageHelp: ai.actions.showPageHelp,
+      ...(attachmentsEnabled ? { attachFiles: ai.actions.attachFiles, removeFile: ai.actions.removeFile } : {}),
     };
-  }, [agentEnabled, ai.actions, legacy.actions]);
+  }, [agentEnabled, attachmentsEnabled, ai.actions, legacy.actions]);
 
   const close = useCallback(() => {
     setIsOpen(false);
@@ -83,8 +100,9 @@ export function CopilotProvider({ children, menuGroups }) {
   }, [actions]);
 
   const value = useMemo(
-    () => ({ isOpen, open, close, toggle, state, actions, token }),
-    [isOpen, open, close, toggle, state, actions, token, agentEnabled],
+    // unifiedSupport: the Copilot is the help & support window (backend flag `unified-support-copilot`).
+    () => ({ isOpen, open, openAtUnread, pendingUnread, clearPendingUnread, close, toggle, maximized, setMaximized, state, actions, token, agentEnabled, unifiedSupport }),
+    [isOpen, open, openAtUnread, pendingUnread, clearPendingUnread, close, toggle, maximized, state, actions, token, agentEnabled, unifiedSupport],
   );
 
   return (

@@ -124,8 +124,7 @@ describe('useApiFetch — cross-spec cache invalidation after a write (ETP-5525)
     const returned = await result.current(path, options);
 
     expect(returned).toBe(res);
-    // Same options, plus the request id header (ValerIA capa 2).
-    expect(request).toHaveBeenCalledWith(path, { ...options, headers: { 'X-Request-Id': expect.any(String) } });
+    expect(request).toHaveBeenCalledWith(path, options);
     expect(cache.isFresh(SO_KEY)).toBe(!expectStale);
     expect(cache.isFresh(PO_KEY), 'a shipment write must not touch purchase-order').toBe(true);
   });
@@ -139,7 +138,7 @@ describe('useApiFetch — cross-spec cache invalidation after a write (ETP-5525)
     const returned = await result.current('/goodsShipment', { method: 'POST' });
 
     expect(returned).toBe(res);
-    expect(request).toHaveBeenCalledWith('/goodsShipment', { method: 'POST', headers: { 'X-Request-Id': expect.any(String) } });
+    expect(request).toHaveBeenCalledWith('/goodsShipment', { method: 'POST' });
   });
 });
 
@@ -170,82 +169,5 @@ describe('useApiFetch — announces a successful write (ETP-6060)', () => {
     await result.current('/header/INV-1', options);
 
     expect(heard).toBe(expected);
-  });
-});
-
-// ValerIA "capa 1": a failed call is remembered for the support chat; the caller still gets the
-// untouched response, and 401 (session expiry) is not recorded.
-describe('useApiFetch — llamadas fallidas para el chat de soporte', () => {
-  beforeEach(async () => {
-    vi.clearAllMocks();
-    mockUseAuthOptional.mockReturnValue({ token: 'tok-1' });
-    (await import('@/lib/supportContext.js')).__resetSupportContext();
-  });
-
-  const flush = () => new Promise((r) => setTimeout(r, 0));
-
-  it('apunta método, ruta sin id, código y mensaje del servidor; devuelve la respuesta intacta', async () => {
-    const res = new Response(
-      JSON.stringify({ response: { error: { message: '@NoStandardCostDefined@ Queso Sardo' } } }),
-      { status: 500, headers: { 'Content-Type': 'application/json' } },
-    );
-    mockCreateApiFetch.mockReturnValue(vi.fn().mockResolvedValue(res));
-    const { result } = renderHook(() => useApiFetch('/api'));
-
-    const out = await result.current('/sws/neo/goods-shipment/0A1B2C3D4E5F60718293A4B5C6D7E8F9/complete',
-      { method: 'POST' });
-    await flush();
-
-    expect(out).toBe(res);
-    expect(await out.json()).toEqual({ response: { error: { message: '@NoStandardCostDefined@ Queso Sardo' } } });
-    const { buildSupportContext } = await import('@/lib/supportContext.js');
-    expect(buildSupportContext(null).errors).toEqual([expect.objectContaining({
-      method: 'POST', path: '/sws/neo/goods-shipment/:id/complete', http_status: 500,
-      message: '@NoStandardCostDefined@ Queso Sardo',
-    })]);
-  });
-
-  it('no apunta 401 ni respuestas correctas', async () => {
-    const call = vi.fn()
-      .mockResolvedValueOnce(new Response('', { status: 401 }))
-      .mockResolvedValueOnce(new Response('{}', { status: 200 }));
-    mockCreateApiFetch.mockReturnValue(call);
-    const { result } = renderHook(() => useApiFetch('/api'));
-    await result.current('/sws/neo/x');
-    await result.current('/sws/neo/y');
-    await flush();
-    const { buildSupportContext } = await import('@/lib/supportContext.js');
-    expect(buildSupportContext(null)).toBeUndefined();
-  });
-
-  // ValerIA "capa 2": every call carries an id the server logs; a failed call keeps it.
-  it('manda X-Request-Id sin pisar las cabeceras del llamador y guarda el id que devolvió el servidor', async () => {
-    const call = vi.fn().mockResolvedValue(new Response('{"message":"boom"}', {
-      status: 500, headers: { 'X-Request-Id': 'srv-logged-id-123' },
-    }));
-    mockCreateApiFetch.mockReturnValue(call);
-    const { result } = renderHook(() => useApiFetch('/api'));
-
-    await result.current('/sws/neo/x', { method: 'POST', headers: { 'Content-Type': 'application/json' } });
-    await flush();
-
-    const sentHeaders = call.mock.calls[0][1].headers;
-    expect(sentHeaders['Content-Type']).toBe('application/json');
-    expect(sentHeaders['X-Request-Id']).toMatch(/^[0-9a-f-]{36}$/);
-    const { buildSupportContext } = await import('@/lib/supportContext.js');
-    expect(buildSupportContext(null).errors[0].request_id).toBe('srv-logged-id-123');
-  });
-
-  it('un id que pone el llamador gana, y un Headers no se toca', async () => {
-    const call = vi.fn().mockResolvedValue(new Response('{}', { status: 200 }));
-    mockCreateApiFetch.mockReturnValue(call);
-    const { result } = renderHook(() => useApiFetch('/api'));
-    const h = new Headers({ A: '1' });
-
-    await result.current('/sws/neo/x', { headers: { 'X-Request-Id': 'mine-12345678' } });
-    await result.current('/sws/neo/y', { headers: h });
-
-    expect(call.mock.calls[0][1].headers['X-Request-Id']).toBe('mine-12345678');
-    expect(call.mock.calls[1][1].headers).toBe(h);
   });
 });

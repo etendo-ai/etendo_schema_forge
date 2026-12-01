@@ -3,10 +3,13 @@ import { useChat } from '@ai-sdk/react';
 import { DefaultChatTransport, lastAssistantMessageIsCompleteWithToolCalls } from 'ai';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { buildWriteHeaders } from '@/auth/api.js';
-import { useMenuLabel } from '@/i18n';
+import { getStoredLocale, useMenuLabel } from '@/i18n';
+import { useCurrentWindowContext } from '@/components/CurrentWindowContext';
+import { buildSupportContext } from '@/lib/supportContext.js';
 import { createAgentConversation, appendAgentMessages, getAgentConversationMessages } from './agentChatApi.js';
 import { conversationTitle, hasPendingTool, toUiMessages, unsavedMessages } from './agentHistory.js';
 import { useAgentConversations } from './useAgentConversations.js';
+import { messageFiles, readAttachment, selectAttachable, toFilePart, withoutEarlierFileData } from './chatAttachments.js';
 import { AmbiguousWindowError, UnknownWindowError, assertInternalPath, buildWindowRouteIndex, knownWindowSlugs, normalizeWindowKey } from './windowRoutes.js';
 
 // Re-exported so existing importers of the guard keep their current path.
@@ -215,9 +218,21 @@ function messageText(message) {
     .join('');
 }
 
+/** One sentence on the files that could not be attached (Spanish, like the rest of this hook's messages). */
+export function attachmentProblem(rejected) {
+  const names = rejected.map(r => r.name).join(', ');
+  const reasons = new Set(rejected.map(r => r.reason));
+  const why = [];
+  if (reasons.has('type')) why.push('solo se admiten imágenes, PDF, Word, Excel, CSV y texto');
+  if (reasons.has('size')) why.push('cada archivo puede pesar hasta 10 MB');
+  if (reasons.has('count')) why.push('máximo 10 archivos por mensaje');
+  if (reasons.has('total')) why.push('máximo 20 MB por mensaje');
+  return `No se adjuntó: ${names} (${why.join('; ')}).`;
+}
+
 // No `token` prop: under the cookie session (ETP-4576) the client holds none, and the
 // request credential is resolved per request from the active scheme instead.
-export function useAiCopilotChat({ onOpenCopilot, menuGroups }) {
+export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = false, attachmentsEnabled = false }) {
   const navigate = useNavigate();
   const menuLabel = useMenuLabel();
   // filterMenuGroupsByAccess() returns a fresh array on every AppLayout
@@ -230,6 +245,13 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups }) {
   );
   const menuGroupsRef = useRef(menuGroups);
   menuGroupsRef.current = menuGroups;
+  // Unified Copilot + ValerIA (11-26): what the user is looking at (screen, record, last actions,
+  // failed calls) travels with every turn, so the BFF can hand it to support when it consults it.
+  const { current: currentWindow } = useCurrentWindowContext();
+  const currentWindowRef = useRef(currentWindow);
+  currentWindowRef.current = currentWindow;
+  const unifiedSupportRef = useRef(unifiedSupport);
+  unifiedSupportRef.current = unifiedSupport;
   // Built from the access-filtered sidebar groups, so the agent can only
   // navigate where this role can — see windowRoutes.js.
   const windowRouteIndex = useMemo(
@@ -391,8 +413,39 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups }) {
       ...buildWriteHeaders(),
       'x-opencode-session': conversationIdRef.current,
     }),
+    // Resolved per request, like the headers: the context is the one at send time.
+    // Only with unified help & support on (the BFF also asks the backend itself before using it).
+    body: () => (unifiedSupportRef.current ? {
+      supportContext: buildSupportContext(currentWindowRef.current),
+      locale: getStoredLocale(),
+    } : {}),
+    // Native support (F4): the files of the message being sent travel once. Earlier messages keep their files'
+    // names with no bytes, so a long chat does not send them again on every turn (the BFF keeps them).
+    prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => ({
+      body: { ...body, id, messages: withoutEarlierFileData(messages), trigger, messageId },
+    }),
   }), []);
   const [input, setInput] = useState('');
+  // Files picked for the next message (native support): { type: 'file', mediaType, filename, url, size }.
+  const [pendingFiles, setPendingFiles] = useState([]);
+  const pendingFilesRef = useRef(pendingFiles);
+  pendingFilesRef.current = pendingFiles;
+  // Slots (count and bytes) claimed by reads still in flight, so a second pick cannot exceed the limits;
+  // `filesEpochRef` changes on every conversation switch so late reads of the old chat are dropped.
+  const firstSeenRef = useRef(new Map());
+  const inflightFilesRef = useRef([]);
+  const filesEpochRef = useRef(0);
+  // Updates the ref at once too: the render that refreshes it comes later than a quick second call.
+  const commitPendingFiles = useCallback((next) => {
+    pendingFilesRef.current = next;
+    setPendingFiles(next);
+  }, []);
+  const resetPendingFiles = useCallback(() => {
+    filesEpochRef.current += 1;
+    inflightFilesRef.current = [];
+    commitPendingFiles([]);
+  }, [commitPendingFiles]);
+  const [attachError, setAttachError] = useState('');
   const handlePageHelpFinish = useCallback(({ message }) => {
     if (!pageHelpPendingRef.current) return;
     const hasPendingTool = (message.parts || []).some(part => (
@@ -439,6 +492,9 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups }) {
     if (isBusy()) chat.stop();
     chat.setMessages([]);
     chat.clearError();
+    resetPendingFiles();
+    firstSeenRef.current.clear();
+    setAttachError('');
     const id = createOpencodeSessionId();
     conversationIdRef.current = id;
     setConversationId(id);
@@ -521,6 +577,9 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups }) {
     if (isBusy()) chat.stop();
     chat.setMessages([]);
     chat.clearError();
+    resetPendingFiles();
+    firstSeenRef.current.clear();
+    setAttachError('');
     conversationIdRef.current = id;
     setConversationId(id);
     conversationCreatedRef.current = true;
@@ -551,6 +610,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups }) {
   const dismissError = useCallback(() => {
     chat.clearError();
     setLoadError('');
+    setAttachError('');
     clearHistoryError();
   }, [chat.clearError, clearHistoryError]);
 
@@ -570,21 +630,81 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups }) {
     setPageHelpError(pageHelpChat.error.message || 'No se pudo analizar esta pantalla.');
   }, [pageHelpChat.error]);
 
-  const messages = useMemo(() => chat.messages.map(message => ({
-    id: message.id,
-    role: message.role === 'user' ? 'user' : 'copilot',
-    text: messageText(message),
-  })).filter(message => message.text || message.role === 'user'), [chat.messages]);
+  // When each message happened: the server's time for history, first sight for live ones. Lets the
+  // replies of a person from support be placed in order among them (11-26).
+  const messages = useMemo(() => chat.messages.map(message => {
+    if (!firstSeenRef.current.has(message.id)) firstSeenRef.current.set(message.id, Date.now());
+    return {
+      id: message.id,
+      role: message.role === 'user' ? 'user' : 'copilot',
+      text: messageText(message),
+      ...(message.role === 'user' && messageFiles(message).length ? { files: messageFiles(message) } : {}),
+      at: message.metadata?.at ?? firstSeenRef.current.get(message.id),
+    };
+  }).filter(message => message.text || message.role === 'user'), [chat.messages]);
 
   // ETP-4576: no `token` in this gate. Under the cookie session the client holds none, so
   // gating on it would swallow every message silently. authHeaders() already resolves the
   // active scheme, and an unauthenticated request surfaces through the chat's error path.
   const sendMessage = useCallback(async (text) => {
     const value = text?.trim();
-    if (!value) return;
+    const files = attachmentsEnabled ? pendingFilesRef.current.map(toFilePart) : [];
+    if (!value && files.length === 0) return;
     setInput('');
-    await chat.sendMessage({ text: value });
-  }, [chat]);
+    if (files.length === 0) {
+      await chat.sendMessage({ text: value });
+      return;
+    }
+    const sentFiles = pendingFilesRef.current;
+    const epoch = filesEpochRef.current;
+    commitPendingFiles([]);
+    setAttachError('');
+    // A failed send gives the files back (unless the user already moved to another conversation).
+    const restore = () => {
+      if (filesEpochRef.current === epoch) commitPendingFiles([...sentFiles, ...pendingFilesRef.current]);
+    };
+    try {
+      await chat.sendMessage(value ? { text: value, files } : { files });
+    } catch (error) {
+      restore();
+      throw error;
+    }
+    if (statusRef.current === 'error') restore();
+  }, [attachmentsEnabled, chat, commitPendingFiles]);
+
+  // Native support (F4): attach files to the next message. What cannot be attached is said, never silently dropped.
+  const attachFiles = useCallback(async (picked) => {
+    const epoch = filesEpochRef.current;
+    const { accepted, rejected } = selectAttachable(
+      [...pendingFilesRef.current, ...inflightFilesRef.current],
+      Array.from(picked || []),
+    );
+    setAttachError(rejected.length ? attachmentProblem(rejected) : '');
+    if (accepted.length === 0) return;
+    // Reserve the slots now, before the async read, so a second pick sees them taken.
+    const reserved = accepted.map(file => ({ size: file.size }));
+    inflightFilesRef.current = [...inflightFilesRef.current, ...reserved];
+    const release = () => {
+      inflightFilesRef.current = inflightFilesRef.current.filter(r => !reserved.includes(r));
+    };
+    try {
+      const read = await Promise.all(accepted.map(readAttachment));
+      if (filesEpochRef.current !== epoch) return; // the conversation changed meanwhile
+      release();
+      commitPendingFiles([...pendingFilesRef.current, ...read]);
+    } catch (error) {
+      if (filesEpochRef.current === epoch) {
+        setAttachError(error instanceof Error ? error.message : 'No se pudo leer el archivo.');
+      }
+    } finally {
+      if (filesEpochRef.current === epoch) release();
+    }
+  }, [commitPendingFiles]);
+
+  const removeFile = useCallback((index) => {
+    commitPendingFiles(pendingFilesRef.current.filter((_, i) => i !== index));
+    setAttachError('');
+  }, [commitPendingFiles]);
 
   const requestPageHelp = useCallback(async () => {
     // ETP-4576: the missing-session case is no longer detectable from a token the client does
@@ -623,6 +743,8 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups }) {
 
   const actions = useMemo(() => ({
     sendMessage,
+    attachFiles,
+    removeFile,
     setInput,
     resetConversation: startNewConversation,
     startNewConversation,
@@ -639,13 +761,14 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups }) {
     addToolResult: chat.addToolOutput,
     requestPageHelp,
     showPageHelp,
-  }), [chat.addToolOutput, chat.regenerate, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, requestPageHelp, selectConversation, sendMessage, showPageHelp, startNewConversation, stop]);
+  }), [attachFiles, removeFile, chat.addToolOutput, chat.regenerate, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, requestPageHelp, selectConversation, sendMessage, showPageHelp, startNewConversation, stop]);
 
   return {
     messages,
     input,
     isSending: chat.status === 'submitted' || chat.status === 'streaming',
-    error: chat.error?.message || loadError || history.historyError,
+    error: chat.error?.message || loadError || history.historyError || attachError,
+    files: pendingFiles,
     conversationId,
     isLoadingMessages,
     conversations: history.conversations,

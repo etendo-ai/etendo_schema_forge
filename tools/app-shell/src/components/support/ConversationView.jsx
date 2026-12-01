@@ -386,7 +386,8 @@ function PendingAttachmentChip({ file, onRemove }) {
   );
 }
 
-function CSATCard({ onSubmit, onDismiss }) {
+// Exported for the unified Copilot window (11-26), where support cases close too.
+export function CSATCard({ onSubmit, onDismiss }) {
   const ui = useUI();
   const [rating, setRating] = React.useState(null);
   const [comment, setComment] = React.useState('');

@@ -157,7 +157,7 @@ describe('NewAccountModal', () => {
 
     await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledWith(
       `${BASE_URL}/elementValue?_startRow=0&_endRow=9999`,
-      expect.objectContaining({ credentials: 'include', headers: { 'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String) } }),
+      expect.objectContaining({ credentials: 'include', headers: { 'Accept-Language': 'es_ES' } }),
     ));
     await openParent(user);
     expect(await screen.findByText('4000 - Sales')).toBeInTheDocument();
@@ -295,7 +295,7 @@ describe('NewAccountModal', () => {
 
     expect(globalThis.fetch).toHaveBeenCalledWith(`${BASE_URL}/elementValue`, expect.objectContaining({
       method: 'POST',
-      headers: { 'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String), 'Content-Type': 'application/json' },
+      headers: { 'Accept-Language': 'es_ES', 'Content-Type': 'application/json' },
       body: JSON.stringify({ searchKey: '40001234', name: 'US Sales', accountType: 'E' }),
     }));
     expect(toast.success).toHaveBeenCalledWith('newSubAccountSuccess');
@@ -610,7 +610,7 @@ describe('NewAccountModal', () => {
         `${BASE_URL}/elementValue`,
         expect.objectContaining({
           method: 'POST',
-          headers: { 'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String), 'Content-Type': 'application/json' },
+          headers: { 'Accept-Language': 'es_ES', 'Content-Type': 'application/json' },
           body: JSON.stringify({ searchKey: '43001000', name: 'Customer provision', accountType: 'A' }),
         }),
       ));

@@ -90,7 +90,7 @@ describe('usePriceListPicker', () => {
     await waitFor(() => {
       expect(fetch).toHaveBeenCalledWith(
         `${BASE}/price-list/priceList?_startRow=0&_endRow=200`,
-        { headers: { ...HEADERS, 'X-Request-Id': expect.any(String) }, credentials: 'include', signal: expect.any(AbortSignal) },
+        { headers: HEADERS, credentials: 'include', signal: expect.any(AbortSignal) },
       );
     });
   });

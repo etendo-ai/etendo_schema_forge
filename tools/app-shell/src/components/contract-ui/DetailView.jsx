@@ -671,8 +671,13 @@ export function DetailView({
       selectedRecords: [_headerData],
       formValues: hook.editing || null,
       isFormEditing: _isFormEditing,
+      // For the support chat (names and counts, never values): a new record is not saved yet, so
+      // its document number is only a placeholder and nothing exists in the database for it.
+      isNew: recordId === 'new',
+      missingRequired: (hook.missingRequiredFields || []).map(f => tField(f.column) || f.label || f.key).filter(Boolean),
+      lineCount: Array.isArray(hook.children) ? hook.children.length : null,
     } : null
-  ), [_headerData, windowName, _detailTabTitle, hook.editing, _isFormEditing, breadcrumb, tMenu]);
+  ), [_headerData, windowName, _detailTabTitle, hook.editing, _isFormEditing, breadcrumb, tMenu, recordId, hook.missingRequiredFields, hook.children, tField]);
   useRegisterWindowContext(_windowContextInfo);
   // Window-level read-only (GO view-only windows, e.g. Conversion Rates, OR the
   // ETP-4520 runtime 'read-only' access tier via the `window` prop): forces the

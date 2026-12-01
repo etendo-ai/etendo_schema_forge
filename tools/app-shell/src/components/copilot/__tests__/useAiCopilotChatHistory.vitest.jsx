@@ -198,9 +198,10 @@ describe('agent chat history', () => {
     await act(async () => { await result.current.actions.selectConversation({ conversation_id: 'OLD-1' }); });
     expect(result.current.conversationId).toBe('OLD-1');
     expect(api.getAgentConversationMessages).toHaveBeenCalledWith('OLD-1');
+    // `at` (11-26): when each message happened, to order the replies of a person from support.
     expect(result.current.messages).toEqual([
-      { id: 'm1', role: 'user', text: 'pregunta' },
-      { id: 'm2', role: 'copilot', text: 'respuesta' },
+      { id: 'm1', role: 'user', text: 'pregunta', at: expect.any(Number) },
+      { id: 'm2', role: 'copilot', text: 'respuesta', at: expect.any(Number) },
     ]);
     expect(globalThis.__transportOptions.headers()['x-opencode-session']).toBe('OLD-1');
     const hydrated = [user('m1', 'pregunta'), assistant('m2', 'respuesta')];

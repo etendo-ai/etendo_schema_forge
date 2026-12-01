@@ -237,3 +237,57 @@ describe('ConversationItem', () => {
     expect(wrapper.className).toContain('hover:bg-muted/60');
   });
 });
+
+describe('ConversationItem last-update label (unified list)', () => {
+  it('shows the compact date when the conversation has a lastUpdate, nothing otherwise', () => {
+    const { rerender } = render(<ConversationItem conversation={{ conversation_id: 'a', title: 'T' }} />);
+    expect(screen.queryByTestId('ConversationTime__238ff6')).toBeNull();
+    rerender(<ConversationItem conversation={{ conversation_id: 'a', title: 'T', lastUpdate: Date.now() - 17 * 60000 }} />);
+    expect(screen.getByTestId('ConversationTime__238ff6').textContent).toBe('supportTimeMinutesAgo');
+  });
+});
+
+describe('ConversationItem layout and support-only actions', () => {
+  it('a support-only item can be renamed and deleted like a chat', () => {
+    const onDelete = vi.fn();
+    render(<ConversationItem conversation={{ conversation_id: 'support:X', kind: 'support', title: 'Caso' }} onDelete={onDelete} />);
+    fireEvent.click(screen.getByLabelText('copilotDeleteConversation'));
+    expect(onDelete).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText('copilotRenameConversation')).toBeInTheDocument();
+  });
+
+  it('unified rows reserve a fixed time column (even with no date) and truncate the title', () => {
+    render(<ConversationItem conversation={{ conversation_id: 'a', title: 'T', lastUpdate: null }} />);
+    expect(screen.getByTestId('ConversationTime__238ff6').className).toContain('w-16');
+    expect(screen.getByText('T').className).toContain('min-w-0');
+  });
+});
+
+describe('ConversationItem has no chips (they live in the Copilot header)', () => {
+  it('a support item with a ticket still renders one line, no chips', () => {
+    render(<ConversationItem conversation={{ conversation_id: 'a', title: 'T', lastUpdate: Date.now(), supportTicketKey: 'EGS-627', supportStatus: 'open' }} />);
+    expect(screen.queryByTestId('ConversationSupportChips__238ff6')).toBeNull();
+    expect(screen.queryByText('EGS-627')).toBeNull();
+  });
+});
+
+describe('short relative time (one unit, never wraps)', () => {
+  it('now / minutes / hours (no minutes) / yesterday / dd/mm', async () => {
+    const { formatShortRelative } = await import('../unifiedConversations.js');
+    const ui = (k, v) => (v ? `${k}:${JSON.stringify(v)}` : k);
+    const now = Date.now();
+    expect(formatShortRelative(now, ui, now)).toBe('supportTimeNow');
+    expect(formatShortRelative(now - 45 * 60000, ui, now)).toBe('supportTimeMinutesAgo:{"n":45}');
+    // 78 min -> "hace 1h", never "1h 18m"
+    expect(formatShortRelative(now - 78 * 60000, ui, now)).toBe('supportTimeHoursAgo:{"h":1}');
+    expect(formatShortRelative(now - 30 * 3600000, ui, now)).toBe('supportTimeYesterday');
+    expect(formatShortRelative(new Date(2020, 0, 5).getTime(), ui, now)).toBe('05/01');
+  });
+
+  it('the time cell does not wrap and is hidden on hover (icons take its slot)', () => {
+    render(<ConversationItem conversation={{ conversation_id: 'a', title: 'T', lastUpdate: Date.now() }} />);
+    const cls = screen.getByTestId('ConversationTime__238ff6').className;
+    expect(cls).toContain('whitespace-nowrap');
+    expect(cls).toContain('group-hover:invisible');
+  });
+});

@@ -39,7 +39,6 @@ export function ConversationSidebar({
   const ui = useUI();
   const [search, setSearch] = React.useState('');
   const [archiveOpen, setArchiveOpen] = React.useState(false);
-
   const filteredActive = React.useMemo(() => {
     const term = search.trim().toLowerCase();
     if (!term) return conversations;

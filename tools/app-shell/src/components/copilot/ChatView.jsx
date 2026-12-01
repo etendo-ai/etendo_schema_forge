@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useUI } from '@/i18n';
 import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
+import { ValerIATile } from '@/components/support/ValerIATile.jsx';
 
 /**
  * ChatView — scrollable message area + file upload bar + input form.
@@ -20,7 +21,9 @@ import { MarkdownContent } from './MarkdownContent.jsx';
  *   onFilePick        {Function} triggers the hidden file input
  *   onFileChange      {Function} called with the file input change event
  *   onRemoveFile      {Function} called with file index to remove
- *   files             {Array}    pending File objects
+ *   files             {Array}    pending files (File objects, or anything with a `name`)
+ *   accept            {string}   optional `accept` of the file input (agent chat: the types support can use)
+ *   allowFileOnlySend {boolean}  the send button works with files and no text (agent chat)
  *   isSending         {boolean}
  *   welcomeMessage    {string}
  *   inputPlaceholder  {string}
@@ -34,6 +37,8 @@ export function ChatView({
   onFileChange,
   onRemoveFile,
   files = [],
+  accept,
+  allowFileOnlySend = false,
   attachments = [],
   onRemoveAttachment,
   isSending = false,
@@ -42,6 +47,7 @@ export function ChatView({
   onDismissError,
   welcomeMessage,
   inputPlaceholder,
+  footer = null,
 }) {
   const ui = useUI();
   const inputRef = React.useRef(null);
@@ -109,7 +115,12 @@ export function ChatView({
           </div>
         )}
 
-        {messages.map((message) => (
+        {messages.map((message) => {
+          if (message.closure) return <div key={message.id} data-testid="ChatView__closure">{message.closure}</div>;
+          // An assistant turn with nothing to show (e.g. a support hand-off) never draws an empty bubble.
+          const hasFiles = Array.isArray(message.files) && message.files.length > 0;
+          if (message.role !== 'user' && !String(message.text ?? '').trim() && !hasFiles) return null;
+          return (
           <div
             key={message.id}
             className={cn(
@@ -118,9 +129,16 @@ export function ChatView({
             )}
           >
             {message.role !== 'user' && (
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
-                <Bot className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
-              </div>
+              message.fromSupport ? (
+                // A person from the support team: the Etendo logo tile, as in the old support chat.
+                <div className="shrink-0" data-testid="SupportAvatar">
+                  <ValerIATile size={28} radius={999} />
+                </div>
+              ) : (
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
+                  <Bot className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
+                </div>
+              )
             )}
             <div
               className={cn(
@@ -147,7 +165,8 @@ export function ChatView({
               )}
             </div>
           </div>
-        ))}
+          );
+        })}
 
         {/* Typing indicator */}
         {isSending && (
@@ -203,6 +222,8 @@ export function ChatView({
           </div>
         </>
       )}
+      {/* Above the input: e.g. "your case was resolved" + the satisfaction survey (11-26). */}
+      {footer}
       <Separator data-testid="Separator__61b427" />
       {/* Input form */}
       <form onSubmit={handleSubmit} className="flex items-center gap-2 p-3">
@@ -211,6 +232,7 @@ export function ChatView({
           ref={fileInputRef}
           type="file"
           multiple
+          accept={accept}
           className="hidden"
           onChange={onFileChange}
         />
@@ -240,7 +262,7 @@ export function ChatView({
           type="submit"
           size="icon"
           className="h-9 w-9 shrink-0"
-          disabled={!input.trim() || isSending}
+          disabled={(!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending}
           aria-label={ui('send')}
           data-testid="Button__61b427">
           <Send className="h-4 w-4" data-testid="Send__61b427" />

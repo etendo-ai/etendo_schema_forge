@@ -128,7 +128,7 @@ describe('WarehouseWindow', () => {
       method: 'POST',
       credentials: 'include',
       headers: {
-        Authorization: 'Bearer ctx-token', 'Accept-Language': 'es_ES', 'X-Request-Id': expect.any(String),
+        Authorization: 'Bearer ctx-token', 'Accept-Language': 'es_ES',
         'Content-Type': 'application/json',
       },
       body: JSON.stringify({

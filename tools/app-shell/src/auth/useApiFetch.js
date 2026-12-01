@@ -6,37 +6,6 @@ import { useLogout } from '@/auth/useLogout.js';
 import { useOptionalDataCache } from '@etendosoftware/app-shell-core/data';
 import { invalidateAfterWrite } from '@/lib/crossSpecCacheInvalidation.js';
 import { announceRecordWrite } from '@/lib/planQuotas.js';
-import {
-  extractErrorMessage, newRequestId, recordSupportFailedCall,
-} from '@/lib/supportContext.js';
-
-// ValerIA "capa 1": remember the last failed calls (server error text, normalized path, status)
-// so the support chat can tell ValerIA what just went wrong. Reads a CLONE of the body, never
-// blocks or alters the caller's response, never throws. 401 is the session expiring (handled by
-// auto-logout), not something the user is asking about.
-async function rememberFailedCall(path, options, res, requestId) {
-  try {
-    if (!res || res.ok || res.status === 401) return;
-    let message = '';
-    try {
-      const text = await res.clone().text();
-      try {
-        message = extractErrorMessage(JSON.parse(text));
-      } catch {
-        message = text;
-      }
-    } catch {
-      // body not readable: keep the status alone
-    }
-    // The server echoes the id it actually logged (ours, or its own when ours was rejected).
-    const loggedId = res.headers?.get?.('X-Request-Id') || requestId;
-    recordSupportFailedCall({
-      method: options?.method, path, status: res.status, message, requestId: loggedId,
-    });
-  } catch {
-    // never let support bookkeeping break a request
-  }
-}
 
 /**
  * The app's authenticated `fetch`: the core helper bound to this session, with the same
@@ -110,16 +79,7 @@ export function useApiFetch(baseUrl) {
     // write is also announced, so the plan-quota banner re-reads the environment list. The
     // response is returned untouched.
     return async (path, options = {}) => {
-      // ValerIA "capa 2": one id per call, logged by the server on every line of that request
-      // (RequestTimingFilter + log4j2-web.xml), so a failed call can be found in the logs.
-      // The core's createApiFetch spreads `headers` as a plain object, so only add to one.
-      const requestId = newRequestId();
-      const { headers } = options;
-      const canTag = requestId && (headers == null
-        || (typeof headers === 'object' && Object.getPrototypeOf(headers) === Object.prototype));
-      const sent = canTag ? { ...options, headers: { 'X-Request-Id': requestId, ...headers } } : options;
-      const res = await request(path, sent);
-      if (res && !res.ok) rememberFailedCall(path, options, res, canTag ? requestId : undefined);
+      const res = await request(path, options);
       if (res?.ok) {
         // `?? ''` deliberately differs from core's `defaultBaseUrl()` fallback: only the path
         // segments matter for spec matching, and the spec is always in the path, so the real

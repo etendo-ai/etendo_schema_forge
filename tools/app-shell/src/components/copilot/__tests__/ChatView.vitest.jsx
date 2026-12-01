@@ -57,6 +57,25 @@ describe('ChatView', () => {
     expect(screen.queryByText('copilotWelcome')).not.toBeInTheDocument();
   });
 
+  it('a person-from-support message shows the Etendo logo avatar, ValerIA keeps the Bot icon', () => {
+    render(<ChatView messages={[
+      { id: '1', role: 'copilot', text: 'ai msg' },
+      { id: '2', role: 'copilot', fromSupport: true, text: 'human msg' },
+    ]} />);
+    expect(screen.getAllByTestId('Bot__61b427')).toHaveLength(1);
+    expect(screen.getAllByTestId('SupportAvatar')).toHaveLength(1);
+    expect(screen.getByAltText('Etendo')).toBeInTheDocument();
+  });
+
+  it('an assistant message without content renders nothing', () => {
+    render(<ChatView messages={[
+      { id: '1', role: 'user', text: 'hola' },
+      { id: '2', role: 'copilot', text: '' },
+    ]} />);
+    expect(screen.getByText('hola')).toBeInTheDocument();
+    expect(screen.queryByTestId('Bot__61b427')).not.toBeInTheDocument();
+  });
+
   it('renders user, copilot and error message bubbles', () => {
     const messages = [
       { id: '1', role: 'user', text: 'user msg' },
@@ -229,6 +248,23 @@ describe('ChatView', () => {
     const file = new File(['data'], 'upload.txt', { type: 'text/plain' });
     await user.upload(hiddenInput, file);
     expect(onFileChange).toHaveBeenCalledTimes(1);
+  });
+
+  it('restricts the file input to the accepted types when the chat asks for it, and not otherwise', () => {
+    const { container, rerender } = render(<ChatView messages={[]} accept="image/*,.pdf" />);
+    expect(container.querySelector('input[type="file"]').getAttribute('accept')).toBe('image/*,.pdf');
+    rerender(<ChatView messages={[]} />);
+    expect(container.querySelector('input[type="file"]').hasAttribute('accept')).toBe(false);
+  });
+
+  it('allows sending with a file and no text only when the chat says so', () => {
+    const files = [{ name: 'saldo.png' }];
+    const { rerender } = render(<ChatView messages={[]} files={files} input="" />);
+    expect(screen.getByLabelText('send')).toBeDisabled();
+    rerender(<ChatView messages={[]} files={files} input="" allowFileOnlySend />);
+    expect(screen.getByLabelText('send')).not.toBeDisabled();
+    rerender(<ChatView messages={[]} files={[]} input="" allowFileOnlySend />);
+    expect(screen.getByLabelText('send')).toBeDisabled();
   });
 
   it('auto-scrolls to the bottom anchor on mount and when messages change', async () => {

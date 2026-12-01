@@ -11,6 +11,7 @@
     "@ai-sdk/mcp": "^2.0.39",
     "@ai-sdk/openai-compatible": "^3.0.39",
     "ai": "^7.0.83",
+    "unpdf": "^2.2.3",
     "zod": "^3.25.76"
   }
 }
