@@ -9,12 +9,13 @@ import { formatCurrency } from '@/lib/formatCurrency.js';
  *
  * ETP-6083: a balance sheet's check ({ balanced, activo, pnPasivo, diff }, core `balanceCheck`): assets = equity and
  * liabilities. With a filter the result is partial; with a product filter (`productFiltered`) the opening balances
- * carry no product, so the prior years of a closed year are missing too.
+ * carry no product, so the prior years of a closed year are missing too. A filtered sheet is always the partial note, even
+ * when it happens to balance (QA CP-8): a "balanced" line would read as proof of a balance that is only partial.
  */
 export default function DynamicReportBalance({ balance, partial = false, productFiltered = false }) {
   const ui = useUI();
   const sheet = 'activo' in balance;
-  if (balance.balanced) {
+  if (balance.balanced && !(sheet && partial)) {
     return (
       <p className="flex items-center gap-1.5 text-xs text-status-success-foreground mb-3" data-testid="DynamicReportBalance__ok">
         <CheckCircleIcon className="w-4 h-4" data-testid="CheckCircle__balance" />{ui(sheet ? 'dynamicReportSheetBalanced' : 'dynamicReportBalanced')}

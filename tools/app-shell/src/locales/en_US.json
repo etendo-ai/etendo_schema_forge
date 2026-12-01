@@ -27235,6 +27235,8 @@
     "dynamicReportEntry": "Entry",
     "dynamicReportOpenDocument": "Open document",
     "dynamicReportNoDocument": "This entry has no document window to open.",
+    "dynamicReportManualEntry": "This is a manual entry: it has no source document.",
+    "dynamicReportOpenManualEntry": "Open manual entry",
     "dynamicReportDrillPath": "Drill-down path",
     "dynamicReportColumns": "Columns",
     "dynamicReportColumnsTotal": "Total",
