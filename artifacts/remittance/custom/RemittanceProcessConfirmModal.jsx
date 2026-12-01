@@ -9,12 +9,13 @@ import RemittanceConfirmDialog from './RemittanceConfirmDialog.jsx';
 import RemittanceReturnDialog from './RemittanceReturnDialog.jsx';
 import RemittanceCollectDialog from './RemittanceCollectDialog.jsx';
 import RemittanceSentDialog from './RemittanceSentDialog.jsx';
+import RemittancePendingSendDialog from './RemittancePendingSendDialog.jsx';
 
 /**
  * ETP-6148 — the window's `processConfirmModal` slot. DetailView routes a header process here
  * when its style is a danger one (`primary-danger`, «Reactivar») or when it declares
- * `confirmModal` (ETP-6247: «Confirmar», `processOverrides.confirm`; «Devolver», «Pasar a Cobrada» and
- * «Pasar a Enviada al banco»). «Confirmar» gets its own
+ * `confirmModal` (ETP-6247: «Confirmar», `processOverrides.confirm`; «Devolver», «Pasar a Cobrada»,
+ * «Pasar a Enviada al banco» and «Volver a pendiente de envío»). «Confirmar» gets its own
  * dialog (RemittanceConfirmDialog), which runs the atomic `confirm` action itself, downloads the
  * SEPA file and refreshes through `onRefresh`. Reactivating deletes the payments the process created, so the
  * user confirms a translated warning first. Confirming runs the process through the generic
@@ -55,6 +56,16 @@ export default function RemittanceProcessConfirmModal({ process, onConfirm, onCl
         onRefresh={onRefresh}
         onClose={onClose}
         data-testid="RemittanceSentDialog__remittance" />
+    );
+  }
+  if (process?.name === 'markPendingSend') {
+    return (
+      <RemittancePendingSendDialog
+        record={record}
+        apiBaseUrl={apiBaseUrl}
+        onRefresh={onRefresh}
+        onClose={onClose}
+        data-testid="RemittancePendingSendDialog__remittance" />
     );
   }
   if (process?.name === 'markCollected') {

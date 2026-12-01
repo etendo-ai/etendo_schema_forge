@@ -251,7 +251,7 @@
     {
       "id": "bp-self-service-portal",
       "description": "Read-only customer portal a tenant's Business Partner opens from a link in a sales document email and sees their quotations, orders, shipments and invoices (lists, detail, related documents, PDFs) and their outstanding balance. The portal surface, its /sws/portal/* endpoints and the etgo_portal_link table are UNCONDITIONAL; the flag gates only whether a sales quotation, order, shipment or invoice email carries the link (ETP-6209; ETP-5267 covered the invoice only), and is targeted at the ETGO_ACCOUNT email of the user sending the document. Each link lives 48 hours from its send; renewing an expired link is not gated.",
-      "owner": "sebastianbarrozo",
+      "owner": "IrinaUrri",
       "jira": "ETP-5267",
       "created": "2026-09-10",
       "flag": {
@@ -259,7 +259,7 @@
         "scope": "backend",
         "defaultValue": false,
         "ttl": "2026-12-31",
-        "ttlNote": "PLACEHOLDER, not a commitment: removal target once the read-only MVP is validated with a first real tenant. Revisit the date when that tenant goes live rather than letting it drift.",
+        "ttlNote": "PLACEHOLDER, not a commitment. Release flag: it gates only whether sales document emails (quotations, orders, shipments, invoices) carry the portal link, per account. Removal when the feature reaches production: unwrap the toggle points keeping the ON branch and delete the flag object. Next milestone is reaching beta; revisit the date then.",
         "symbols": [
           "bp-portal-link",
           "BP_PORTAL_LINK"
@@ -726,8 +726,8 @@
       "flag": {
         "key": "contact-category-type",
         "defaultValue": false,
-        "ttl": "2026-11-15",
-        "ttlNote": "About 15 days of testing with the flag on in the experimental environment; then the flag is turned on everywhere and its code removed (ship branch of the technical debt playbook: unwrap every toggle point, delete the flag object, keep this entry).",
+        "ttl": "2026-12-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set by product as a margin. Release flag, rolled out per account through a Datadog targeting rule (Production, 'Ring: beta (+alpha)'), not per environment. Next milestone is reaching beta; the rollout target to all customers is not defined yet. Removal: turn it on for everyone, then retire it on the ship branch of the technical debt playbook (unwrap every toggle point keeping the ON branch, delete the flag object, keep this entry). Revisit the date when the beta rollout is decided.",
         "symbols": [
           "contact-category-type",
           "CONTACT_CATEGORY_TYPE",
@@ -816,7 +816,7 @@
         {
           "id": "db-columns-and-datafixes-before-flag-on",
           "kind": "precondition",
-          "note": "Not gated: the C_BP_Group columns EM_Etgo_Iscustomer / EM_Etgo_Isvendor exist (default N) and data-fixes R55/R56 flag the categories regardless of the flag. Categories created while the flag is OFF are saved N/N (the type group is hidden and the backend does not refuse them), and with the flag ON an N/N category defines no type and cannot be saved again without choosing one. Therefore R55/R56 must be re-run (or a follow-up fix repeating R56's rule) right before the flag is turned on in each environment.",
+          "note": "Not gated: the C_BP_Group columns EM_Etgo_Iscustomer / EM_Etgo_Isvendor exist (default N) and data-fixes R55/R56 flag the categories regardless of the flag. Categories created while the flag is OFF are saved N/N (the type group is hidden and the backend does not refuse them), and with the flag ON an N/N category defines no type and cannot be saved again without choosing one. Therefore R55/R56 (or a follow-up fix repeating R56's rule) must be re-run right before adding accounts to the targeting ring and right before turning the flag on for everyone, because enablement is per account, not per environment: accounts outside the ring keep creating N/N categories.",
           "refs": [
             "cli/src/data-fixes/sql/20261026T120000Z__R55-bp-category-customer-vendor-flags.sql",
             "cli/src/data-fixes/sql/20261026T130000Z__R56-bp-category-custom-flags-from-contacts.sql",
@@ -2022,8 +2022,8 @@
         "key": "mcp-routines",
         "scope": "backend",
         "defaultValue": false,
-        "ttl": "2026-12-01",
-        "ttlNote": "Agreed with the owner on 2026-11-26 (ETP-6461), replacing the end-of-Q1-2027 placeholder. Rollout is managed in the flags panel (beta = @etendo-ai, alpha = 2 emails). On this date decide whether it goes GA (retire the flag, keep the tool) or the TTL moves, based on the beta feedback and the KR2.1 child KPI (agent_kr21_routines_win_rate).",
+        "ttl": "2026-12-07",
+        "ttlNote": "Moved from 2026-12-01 (agreed with the owner on 2026-11-26, ETP-6461) on that same date: the alpha (9 people) made 1 etendo_routine call in production since 2026-11-13, too little to decide. The same day the flag went to beta in Production (@comite, @smfconsulting, @etendo-ai, @etendo-software, @salva: 72 accounts plus the alpha), managed in the flags panel. Since ETP-6421, etendo_how_to tells flagged users when to run and offer routines. On this date decide whether it goes GA (retire the flag, keep the tool), stays in beta with a new TTL or is rolled back, based on the beta's use and errors and the KR2.1 child KPI (agent_kr21_routines_win_rate).",
         "symbols": [
           "mcp-routines",
           "MCP_ROUTINES"

@@ -3,7 +3,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
@@ -291,7 +291,8 @@ describe('public-api-e2e-ci helpers', () => {
     });
 
     it('the reporter records nested describe paths, skip, todo, and an import failure with its file', () => {
-      const dir = mkdtempSync(join(tmpdir(), 'e2e-reporter-'));
+      // realpath: on macOS tmpdir() is /var, a symlink node also reports as /private/var.
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'e2e-reporter-')));
       try {
         const good = join(dir, 'nested.test.mjs');
         writeFileSync(good, [
@@ -327,7 +328,8 @@ describe('public-api-e2e-ci helpers', () => {
     });
 
     it('the reporter records a failing hook inside a describe as a failure of its file (B2)', () => {
-      const dir = mkdtempSync(join(tmpdir(), 'e2e-reporter-'));
+      // realpath: on macOS tmpdir() is /var, a symlink node also reports as /private/var.
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'e2e-reporter-')));
       try {
         const file = join(dir, 'hook.test.mjs');
         writeFileSync(file, [

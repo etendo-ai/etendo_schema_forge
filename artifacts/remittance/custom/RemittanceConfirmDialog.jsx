@@ -22,6 +22,7 @@ import {
 import { AccountLogoAvatar } from '@/components/financial-accounts/AccountLogoAvatar';
 import { fetchAccountLogo, fetchSepaFileData } from './sepaFileDataApi.js';
 import { ReadinessProblemsBlock } from './RemittanceFileCard.jsx';
+import { directionalKey, useRemittanceDirection } from './remittanceDirection.js';
 
 /** The grouping param declared on processOverrides.confirm (its options and default), if any. */
 export function groupingParam(process) {
@@ -62,15 +63,27 @@ const GROUPING_CARD = {
   GGPD: { descriptionKey: 'remittanceGroupingByBpAndDueDateDescription', icon: UsersIcon },
 };
 
+// ETP-6247 (CP-14) — the grouping texts that name the counterpart («cliente», «cobro», «recibo») and
+// have a payment variant (`<key>Payment`: «proveedor», «transferencia», «pago»).
+const PAYMENT_WORDED_KEYS = new Set([
+  'remittanceGroupingByBp', 'remittanceGroupingByBpAndDueDate', 'remittanceGroupingNoneDescription',
+  'remittanceGroupingByBpDescription', 'remittanceGroupingByBpAndDueDateDescription',
+]);
+
+/** The key worded for the direction when it has a payment variant, else the key itself. */
+export function groupingTextKey(key, direction) {
+  return PAYMENT_WORDED_KEYS.has(key) ? directionalKey(key, direction) : key;
+}
+
 /** The choice cards: the grouping param's options, or the single «Sin agrupar» card without a param. */
-function groupingOptions(param, ui) {
+function groupingOptions(param, ui, direction = null) {
   const options = param?.options?.length ? param.options : [{ value: GROUPING_NONE }];
   return options.map((option) => {
     const card = GROUPING_CARD[option.value] ?? {};
     return {
       id: option.value,
-      label: ui(option.label ?? card.labelKey),
-      description: card.descriptionKey ? ui(card.descriptionKey) : '',
+      label: ui(groupingTextKey(option.label ?? card.labelKey, direction)),
+      description: card.descriptionKey ? ui(groupingTextKey(card.descriptionKey, direction)) : '',
       icon: card.icon,
       testId: `remittance-confirm-grouping-${option.value}`,
     };
@@ -99,10 +112,10 @@ function ConfirmedRow({ label, children, testId }) {
 
 /**
  * ETP-6247 — the success step of «Confirmar remesa» («¡Remesa confirmada!»), in the same modal:
- * a summary card (remittance, status chip, invoices, total, type, fecha de cargo/abono, account
+ * a summary card (remittance, status chip, invoices, total, type, fecha esperada, account
  * with a masked IBAN) and «Descargar fichero» (the on-the-fly `downloadFile`, as everywhere else: the file is
  * not stored on the remittance), «Cerrar». Nothing is downloaded by itself. Every way of leaving (Cerrar, ×, Esc, the backdrop) goes through
- * `onFinish`, which refreshes the page behind the modal and closes it.
+ * `onFinish`, which closes it (the page behind was already refreshed when `confirm` succeeded).
  */
 function ConfirmedStep({ record, summary, result, apiBaseUrl, onFinish }) {
   const ui = useUI();
@@ -191,11 +204,12 @@ function ConfirmedStep({ record, summary, result, apiBaseUrl, onFinish }) {
  * ActionChoiceModal (the Figma «PopUps» confirm: summary strip, choice cards, footer), like the
  * follow-up document modal. The grouping is the selected card (`onContinue(optionId)`). It re-checks
  * `fileReadiness` and lists any problem (Confirmar stays disabled), summarizes what is being sent
- * (invoices, total, fecha de cargo/abono), asks the grouping and warns that confirming cannot be
+ * (invoices, total, fecha esperada), asks the grouping and warns that confirming cannot be
  * undone: the payments are created AND settled and the remittance ends Cobrada or Pagada. Confirming
  * posts the atomic `confirm` action itself (not DetailView's `handleProcess`, which would drop its
  * response) and moves to the success step, which offers «Descargar fichero» (generated on the fly by
- * `downloadFile`, nothing is stored on the remittance); the record is refreshed when the user leaves. A refusal keeps
+ * `downloadFile`, nothing is stored on the remittance); the record is refreshed as soon as `confirm` succeeds
+ * (CP-13), with the success step still open. The texts follow the remittance's direction (CP-14). A refusal keeps
  * the dialog open; a readiness refusal lists its problems.
  */
 export default function RemittanceConfirmDialog({ process, record, apiBaseUrl, onRefresh, onClose }) {
@@ -233,6 +247,7 @@ export default function RemittanceConfirmDialog({ process, record, apiBaseUrl, o
   useEffect(() => { check(); }, [check]);
 
   const summary = confirmSummary(readiness, linesTotal, record);
+  const direction = useRemittanceDirection(record, apiFetch, { scheme: readiness?.scheme });
   const canConfirm = !checking && !busy && !checkFailed && readiness?.ready === true && problems.length === 0;
 
   const handleConfirm = async (grouping) => {
@@ -240,11 +255,13 @@ export default function RemittanceConfirmDialog({ process, record, apiBaseUrl, o
     setBusy(true);
     try {
       const confirmed = await confirmRemittance(apiFetch, remittanceId, grouping ?? GROUPING_NONE);
-      // The success step lives in this dialog's own state: the page behind is refreshed only when
-      // the user leaves it (finish), so nothing unmounts the modal under them. It always offers the
+      // The success step lives in this dialog's own state, so the page behind is refreshed right away
+      // (CP-13: it must not keep showing «Pendiente» under the success step); the host keeps the dialog
+      // mounted while it is open (ConfirmHost in RemittanceStatusSelector). It always offers the
       // download: the file is generated on the fly, nothing has to be attached first.
       setResult(confirmed);
       setBusy(false);
+      onRefresh?.();
     } catch (err) {
       const refused = problemsFromError(err);
       if (refused.length > 0) setProblems(refused);
@@ -254,7 +271,7 @@ export default function RemittanceConfirmDialog({ process, record, apiBaseUrl, o
   };
 
   const dueDate = summary.dueDate ? formatCalendarDate(summary.dueDate, locale) : '—';
-  const options = useMemo(() => groupingOptions(param, ui), [param, ui]);
+  const options = useMemo(() => groupingOptions(param, ui, direction), [param, ui, direction]);
   const defaultOptionId = options.some((o) => o.id === param?.defaultValue) ? param.defaultValue : options[0].id;
   const summaryColumns = [
     { key: 'count', label: ui(summary.countKey), testId: 'remittance-confirm-count' },
@@ -267,7 +284,8 @@ export default function RemittanceConfirmDialog({ process, record, apiBaseUrl, o
     dueDate,
   };
 
-  const finish = () => { onRefresh?.(); onClose?.(); };
+  // The record was already refreshed when `confirm` succeeded; leaving the success step only closes.
+  const finish = () => { onClose?.(); };
   if (result) {
     return <ConfirmedStep record={record} summary={summary} result={result} apiBaseUrl={apiBaseUrl} onFinish={finish} data-testid="ConfirmedStep__remittance" />;
   }
@@ -293,7 +311,7 @@ export default function RemittanceConfirmDialog({ process, record, apiBaseUrl, o
           tone="info"
           dismissible={false}
           data-testid="remittance-confirm-info">
-          {ui('remittanceConfirmInfo')}
+          {ui(directionalKey('remittanceConfirmInfo', direction))}
         </InfoBanner>
         {checking && <p className="m-0 text-xs text-[hsl(var(--muted-foreground))]" data-testid="remittance-confirm-checking">{ui('remittanceFileReadinessChecking')}</p>}
         {!checking && checkFailed && (

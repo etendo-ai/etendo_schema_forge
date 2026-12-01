@@ -8,6 +8,8 @@
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicResultPanel.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportBalance.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/reportTelemetry.js
+// @covers tools/app-shell/src/components/reports/dynamic/useReportLayout.js
+// @covers tools/app-shell/src/components/reports/dynamic/DynamicReportLayout.jsx
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearSessionIdentity, setSessionIdentity } from '@/lib/sessionIdentity.js';
 
@@ -291,6 +293,13 @@ describe('DynamicReportView — comparison and chips', () => {
     fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-bp'));
     await waitFor(() => expect(queries().at(-1).bPartnerId).toBe(''));
     expect(screen.queryByTestId('DynamicReportView__chip-bp')).not.toBeInTheDocument();
+  });
+
+  it('wraps each picker in DynamicReportPanel__picker-<name>, the hook the report-adjust benchmark uses', async () => {
+    renderView();
+    await waitFor(() => expect(queries()).toHaveLength(1));
+    expect(screen.getByTestId('DynamicReportPanel__picker-bPartnerId')).toContainElement(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    expect(screen.getByTestId('DynamicReportPanel__picker-productId')).toBeInTheDocument();
   });
 
   it('the org picker shows only when the role reaches more than one org (0 not counted)', async () => {
@@ -2188,6 +2197,87 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       expect(screen.queryByTestId('DynamicResultPanel')).toBeNull();
       expect(queriesTo('report-general-ledger')[0].openingEntryAmount).toBeUndefined();
     });
+  });
+});
+
+describe('DynamicReportView — base layout and contract opt-outs (ETP-6511)', () => {
+  const KEY = 'etendo.reports.panel.collapsed:anonymous';
+  const sent = (name) => trackMock.mock.calls.filter(([event]) => event === name).map(([, props]) => props);
+  const withLayout = (layout, extra = {}) => ({ ...REPORT, outputs: ['pdf', 'xlsx', 'csv', 'html'], layout, ...extra });
+  const ready = async (props) => {
+    const view = renderView(props);
+    await waitFor(() => expect(rowIds()).toEqual(['E1', 'C1']));
+    return view;
+  };
+  const exportsShown = () => ['pdf', 'xlsx', 'csv', 'html'].filter((f) => screen.queryByTestId(`DynamicReportView__export-${f}`));
+  beforeEach(() => localStorage.clear());
+
+  it('without `layout` the template is as before: collapsible panel on the left, chips, PDF/Excel/CSV but no HTML', async () => {
+    await ready({ report: { ...REPORT, outputs: ['pdf', 'xlsx', 'csv', 'html'] } });
+    expect(screen.getByTestId('DynamicReportView')).toBeInTheDocument();
+    expect(screen.getByTestId('DynamicReportLayout__body')).toHaveClass('md:flex-row');
+    expect(screen.getByTestId('DynamicReportPanel')).toHaveClass('md:border-r');
+    expect(screen.getByTestId('DynamicReportPanel__collapse')).toBeInTheDocument();
+    expect(screen.getByTestId('DynamicReportView__chips')).toBeInTheDocument();
+    expect(exportsShown()).toEqual(['pdf', 'xlsx', 'csv']);
+  });
+
+  it('`exports` picks the buttons in the template order, only among the contract outputs; [] hides them', async () => {
+    const { unmount } = await ready({ report: withLayout({ exports: ['html', 'pdf'] }) });
+    expect(exportsShown()).toEqual(['pdf', 'html']);
+    unmount();
+    const second = await ready({ report: withLayout({ exports: ['pdf', 'html'] }, { outputs: ['pdf'] }) });
+    expect(exportsShown()).toEqual(['pdf']);
+    second.unmount();
+    await ready({ report: withLayout({ exports: [] }) });
+    expect(exportsShown()).toEqual([]);
+  });
+
+  it('`chips: false` hides the active-filter chips', async () => {
+    await ready({ report: withLayout({ chips: false }) });
+    expect(screen.queryByTestId('DynamicReportView__chips')).toBeNull();
+  });
+
+  it('`filters: none` renders no panel and no strip, and still queries', async () => {
+    await ready({ report: withLayout({ filters: 'none' }) });
+    expect(screen.queryByTestId('DynamicReportPanel')).toBeNull();
+    expect(screen.queryByTestId('DynamicReportPanel__strip')).toBeNull();
+    expect(queries()).toHaveLength(1);
+  });
+
+  it('`filters: fixed` has no collapse button, ignores the saved state and Mes does not hide it', async () => {
+    localStorage.setItem(KEY, '1');
+    await ready({ report: withLayout({ filters: 'fixed' }) });
+    expect(screen.getByTestId('DynamicReportPanel')).toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicReportPanel__collapse')).toBeNull();
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: 'month' } });
+    expect(screen.getByTestId('DynamicReportPanel')).toBeInTheDocument();
+    expect(sent('report_panel_toggled')).toHaveLength(0);
+  });
+
+  it('`autoCollapseOn: [compare]` hides the panel on a comparison (auto_compare, nothing saved), not on Mes', async () => {
+    await ready({ report: withLayout({ autoCollapseOn: ['compare'] }) });
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: 'month' } });
+    expect(screen.getByTestId('DynamicReportPanel')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous' } });
+    expect(screen.queryByTestId('DynamicReportPanel')).toBeNull();
+    expect(sent('report_panel_toggled')).toEqual([expect.objectContaining({ panelState: 'collapsed', trigger: 'auto_compare' })]);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('a link restored with a comparison hides the panel silently when the report auto-collapses on it', async () => {
+    window.history.replaceState(null, '', '/?report=profit-loss&compare=previous');
+    renderView({ report: withLayout({ autoCollapseOn: ['compare'] }) });
+    await waitFor(() => expect(screen.getByTestId('DynamicReportPanel__expand')).toBeInTheDocument());
+    expect(sent('report_panel_toggled')).toHaveLength(0);
+  });
+
+  it('`drill: false` makes no row open the ledger, even with General Ledger access', async () => {
+    renderView({ report: withLayout({ drill: false }) });
+    fireEvent.click(await screen.findByTestId('DynamicReportPanel__expandAll'));
+    await waitFor(() => expect(rowIds()).toContain('S1'));
+    expect(screen.queryByTestId('DynamicReportTable__ledger')).toBeNull();
+    expect(screen.getByText('700 - Ventas nacionales')).toBeInTheDocument();
   });
 });
 

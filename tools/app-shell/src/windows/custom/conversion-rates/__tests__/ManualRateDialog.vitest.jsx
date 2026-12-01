@@ -294,19 +294,40 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     expect(api.createManualRate.mock.calls[0][1]).toMatchObject({ validFromDate: '2026-11-20T10:00:00' });
   });
 
-  it('the preview line shows the time in the viewer zone without the zone label', async () => {
+  // QA pass 3: only the forward rate is listed (the server still writes the inverse), and the
+  // zone is named once per line, as the date field's helper text names it.
+  it('the preview shows only the forward rate, its time in the viewer zone and that zone named', async () => {
     const user = userEvent.setup();
     api.previewManualRate.mockResolvedValue({
-      creates: [{ fromIso: 'EUR', toIso: 'USD', rate: 1.3, validFrom: '2026-11-20T10:00:00', validTo: null }],
-      closes: [],
+      creates: [
+        { fromIso: 'EUR', toIso: 'USD', rate: 1.3, validFrom: '2026-11-20T10:00:00', validTo: null },
+        { fromIso: 'USD', toIso: 'EUR', rate: 0.769231, validFrom: '2026-11-20T10:00:00', validTo: null },
+      ],
+      closes: [{ id: 'old', fromIso: 'EUR', toIso: 'USD', validFrom: '2026-11-01T10:00:00', newValidTo: '2026-11-20T09:59:00' }],
     });
     renderDialog(DIALOG_MODES.NEW_RATE, { zone, ui: (key, params) => (params ? `${key}${JSON.stringify(params)}` : key) });
     await waitFor(() => expect(screen.getByTestId('convrate-dialog-valid-from-input')).toHaveValue('2026-11-20T07:00:00'));
     await typeRate(user, '1,3');
 
     const summary = await screen.findByTestId('convrate-dialog-summary');
-    expect(summary).toHaveTextContent('20/11/2026 07:00');
-    expect(summary).not.toHaveTextContent('convRateWithZone');
+    expect(screen.getAllByTestId('convrate-dialog-summary-create')).toHaveLength(1);
+    expect(summary).toHaveTextContent('EUR → USD');
+    expect(summary).not.toHaveTextContent('USD → EUR');
+    expect(screen.getByTestId('convrate-dialog-summary-create')).toHaveTextContent('20/11/2026 07:00');
+    expect(screen.getByTestId('convrate-dialog-summary-create')).toHaveTextContent(zone.fieldHint);
+    expect(screen.getByTestId('convrate-dialog-summary-close')).toHaveTextContent(zone.fieldHint);
+    expect(summary).not.toHaveTextContent('GMT');
+  });
+
+  it('the confirmation of Modificar names the zone of its period', async () => {
+    const user = userEvent.setup();
+    renderDialog(DIALOG_MODES.EDIT, { zone, ui: (key, params) => (params ? `${key}${JSON.stringify(params)}` : key) });
+    await fillValid(user, DIALOG_MODES.EDIT);
+    await user.click(screen.getByTestId('convrate-dialog-submit'));
+
+    const period = await screen.findByTestId('convrate-confirm-period');
+    expect(period).toHaveTextContent(zone.fieldHint);
+    expect(period).not.toHaveTextContent('GMT');
   });
 
   it('a start after the server minute in the viewer zone is refused, though earlier than its server wall clock', async () => {
@@ -332,9 +353,10 @@ describe('ManualRateDialog — the overlap refusal in the viewer zone (QA CP-13)
   };
   const DETAILS = {
     conflictFrom: '2026-11-26T12:00:00', conflictTo: null, conflictOpen: true,
-    suggestedFrom: '2026-11-26T12:00:00', timeZone: 'UTC',
+    // The earliest valid start: one minute after the open range's start (QA pass 3).
+    suggestedFrom: '2026-11-26T12:01:00', timeZone: 'UTC',
   };
-  const SERVER_TEXT = 'Ya existe … posterior al 26/11/2026 12:00. Las horas están en la zona horaria del servidor (UTC).';
+  const SERVER_TEXT = 'Ya existe … a partir del 26/11/2026 12:01. Las horas están en la zona horaria del servidor (UTC).';
 
   it('a refused preview is worded from its instants, converted and with the viewer zone', async () => {
     const user = userEvent.setup();
@@ -347,7 +369,7 @@ describe('ManualRateDialog — the overlap refusal in the viewer zone (QA CP-13)
 
     const box = await screen.findByTestId('convrate-dialog-error');
     expect(box).toHaveTextContent('convRateOverlapError');
-    expect(box).toHaveTextContent(`26/11/2026 09:00 (${zone.label})`);
+    expect(box).toHaveTextContent(`26/11/2026 09:01 (${zone.label})`);
     expect(box).not.toHaveTextContent('12:00');
   });
 
@@ -365,7 +387,7 @@ describe('ManualRateDialog — the overlap refusal in the viewer zone (QA CP-13)
     await user.click(screen.getByTestId('convrate-dialog-submit'));
 
     const box = await screen.findByTestId('convrate-dialog-error');
-    expect(box).toHaveTextContent(`26/11/2026 09:00 (${zone.label})`);
+    expect(box).toHaveTextContent(`26/11/2026 09:01 (${zone.label})`);
     expect(box).not.toHaveTextContent('12:00');
   });
 });

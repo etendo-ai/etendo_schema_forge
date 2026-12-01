@@ -22,6 +22,9 @@
 //     → { status, fileName }   (nothing is attached: the file is downloaded with `downloadFile`)
 //     Refusals: 422 `error: { message (localized, params substituted), messageKeys: [key] }`, plus
 //     `error.problems` for ETGO_RemittanceFileNotReady only; everything is rolled back.
+//   POST <spec>/remittance/{id}/action/markSent | markPendingSend | markCollected   {}
+//     PR -> SB, SB -> PR (the way back), PR or SB -> CT/PT. → { status } (markCollected adds settledOn).
+//     Refusals: 422 ETGO_RemittanceMark*NotAllowed on a status the step does not leave from.
 //   POST <spec>/remittance/{id}/action/downloadFile      {}   (read-only, processed remittances)
 //     → { fileName (e.g. 1000016_Cobros_nandu_enero.xml), contentType: 'application/xml', content (the XML,
 //          UTF-8 text), returnedCount }   A file with returns is never refused (it is the one sent to the bank).
@@ -246,7 +249,21 @@ export async function markRemittanceSent(apiFetch, remittanceId) {
 }
 
 /**
- * «Pasar a Cobrada» (`markCollected`): settles every payment at the remittance's due date and
+ * «Volver a pendiente de envío» (`markPendingSend`): SB -> PR, the way back of `markSent`. Informational
+ * too: only the status changes. Refused with 422 ETGO_RemittanceMarkPendingSendNotAllowed on any status
+ * but SB.
+ *
+ * @returns {Promise<{ status: string|null }>}
+ * @throws {Error} with `status` and `body` (messageKeys) when the backend refuses
+ */
+export async function markRemittancePendingSend(apiFetch, remittanceId) {
+  const res = await apiFetch(actionPath(remittanceId, 'markPendingSend'), { method: 'POST', body: JSON.stringify({}) });
+  if (!res.ok) throw await httpError(res, 'markPendingSend');
+  return { status: textOrNull(unwrap(await res.json()).status) };
+}
+
+/**
+ * «Pasar a Cobrada/Pagada» (`markCollected`, from PR or SB): settles every payment at the remittance's due date and
  * the invoices become collected; the status becomes CT (collection) or PT (payment). All or nothing.
  *
  * @returns {Promise<{ status: string|null, settledOn: string|null }>}

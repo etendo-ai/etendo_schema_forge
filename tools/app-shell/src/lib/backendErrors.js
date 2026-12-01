@@ -582,12 +582,18 @@ const BACKEND_ERROR_KEY_MAP = {
   // they are created, and that create answers 409 ETGO_RemittanceProvisioningConflict on a race
   // (retry).
   ETGO_RemittanceAccountNotBank: 'backendError.remittanceAccountNotBank',
+  // ETP-6247 — SEPA remittances are EUR only: an account in another currency is refused by the header
+  // write, prepareRemittanceAccount, sepaFileData, process and confirm.
+  ETGO_RemittanceAccountNotEur: 'backendError.remittanceAccountNotEur',
   ETGO_RemittanceAccountIbanRequired: 'backendError.remittanceAccountIbanRequired',
   // The remittance's own IBAN (REM_REMITTANCE.IBAN, written with the header): length 15-34 or mod 97 failed.
   ETGO_RemittanceIbanInvalid: 'backendError.remittanceIbanInvalid',
   // Collection-only option of the remittance header (direct debit scheme CORE|B2B).
   ETGO_RemittanceSchemeInvalid: 'backendError.remittanceSchemeInvalid',
   ETGO_RemittanceOptionsCollectionOnly: 'backendError.remittanceOptionsCollectionOnly',
+  // ETP-6148 CP-16 — the account cannot be set up for remittances (prepareRemittanceAccount, or the
+  // header save that provisions as a fallback): provisioning failed, or its links were deactivated when
+  // it stopped being Bank. Nothing is kept.
   ETGO_RemittanceAccountNotAllowed: 'backendError.remittanceAccountNotAllowed',
   ETGO_RemittanceProvisioningConflict: 'backendError.remittanceProvisioningConflict',
   // ETP-6148 — the SEPA creditor identifier saved on the financial account (saveCreditorId, 422). The SPA
@@ -620,7 +626,7 @@ const BACKEND_ERROR_KEY_MAP = {
   // reactivated on, a non-Bank account (financial-account paymentMethod tab, MCP etendo_create /
   // etendo_update, or Classic). 422 business_rule.
   ETGO_RemittanceMethodAccountNotAllowed: 'backendError.remittanceMethodAccountNotAllowed',
-  // ETP-6148 — RemittanceHeaderHandler: a new or changed «Fecha de cargo/abono» earlier than
+  // ETP-6148 — RemittanceHeaderHandler: a new or changed «Fecha esperada» (Duedate) earlier than
   // today (422). The SPA blocks it first through the field's `minDate`; this is the safety net.
   ETGO_RemittanceDueDatePast: 'backendError.remittanceDueDatePast',
   // ETP-6148 — «Seleccionar desde factura» refusals (RemittanceHeaderHandler availableDueItems /
@@ -655,6 +661,13 @@ const BACKEND_ERROR_KEY_MAP = {
   ETGO_RemittanceMarkCollectedNotAllowed: 'backendError.remittanceMarkCollectedNotAllowed',
   ETGO_RemittanceMarkCollectedFailed: 'backendError.remittanceMarkCollectedFailed',
   ETGO_RemittanceReactivateNotAllowed: 'backendError.remittanceReactivateNotAllowed',
+  // ETP-6247 — «Volver a pendiente de envío» (markPendingSend, SB -> PR) on any status but SB.
+  ETGO_RemittanceMarkPendingSendNotAllowed: 'backendError.remittanceMarkPendingSendNotAllowed',
+  // ETP-6247 CP-16 — selectDueItems / syncDueItems: a due detail is already in another remittance or
+  // already paid, so nothing was saved. The backend embeds the invoice numbers as `{0}` and sends no
+  // `messageParams`, so the sentence takes `{invoices}`: while the param is absent the key route yields
+  // (UNFILLED_PARAM) and the backend's own text, already in the request language, is shown.
+  ETGO_RemittanceDueDetailAlreadyTaken: 'backendError.remittanceDueDetailAlreadyTaken',
   // ETP-6247 — the invoice side of a confirmed remittance (InvoiceRemittance, 422).
   // ETGO_InvoiceInRemittance: a payment registered from the invoice over its free part (the rest is
   // in remittance `{0}`; only `{1}` can be registered). ETGO_PaymentInRemittance: a reactivation or
@@ -969,7 +982,8 @@ function translateRectificationCodeRequired(messageKeys, messageParams, t) {
 // HTTP 422 on every channel:
 //   - on save: messageKeys ["ETGO_ExchangeRateMissingOnSave", "ETGO_RateRefDate<Accounting|Order|
 //     Quotation>"], messageParams { orgCurrency, documentCurrency, date (yyyy-MM-dd), dateField,
-//     referenceDate (the same ETGO_RateRefDate* key) };
+//     referenceDate (the same ETGO_RateRefDate* key), manualRates (ETP-6365: whether the user
+//     can add rates — false words the advice without the Currency Conversion window) };
 //   - on complete: messageKeys ["ETGO_ExchangeRateMissingOnComplete"], messageParams
 //     { orgCurrency, documentCurrency }.
 // Same rules as translateInvalidAccount: runs only with params, fails as a whole (null → the
@@ -1003,8 +1017,12 @@ function translateExchangeRateMissing(messageKeys, messageParams, t) {
     const date = rawDate ? formatCalendarDate(rawDate) : null;
     const field = resolveRateReferenceDateLabel(t, messageKeys, messageParams);
     if (!date || date === '—' || !field) return null;
-    return resolveLocaleKey(t, 'backendError.exchangeRateMissingOnSave',
-      { orgCurrency, documentCurrency, date, field });
+    // ETP-6365: `manualRates: false` (currency-conversion-v2 off) — the user cannot add rates, so
+    // the sentence names no window. Absent (older backend) keeps the window advice.
+    const key = messageParams.manualRates === false
+      ? 'backendError.exchangeRateMissingOnSaveNoManualRates'
+      : 'backendError.exchangeRateMissingOnSave';
+    return resolveLocaleKey(t, key, { orgCurrency, documentCurrency, date, field });
   }
   if (messageKeys.includes(EXCHANGE_RATE_MISSING_ON_COMPLETE_KEY)) {
     return resolveLocaleKey(t, 'backendError.exchangeRateMissingOnComplete',

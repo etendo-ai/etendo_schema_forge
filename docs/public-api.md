@@ -15,6 +15,7 @@ Source locations are given as file paths. Paths without a prefix belong to this 
 2. [Field selection: `publicApi` curation and window-form default](#2-field-selection-publicapi-curation-and-window-form-default)
 3. [Generation chain](#3-generation-chain)
 4. [Public resource contract (`/api/v1/*`)](#4-public-resource-contract-apiv1)
+   - [4.13 Response language: `Accept-Language` and `Content-Language`](#413-response-language-accept-language-and-content-language)
 5. [API key management contract (`/oauth2/api-keys`)](#5-api-key-management-contract-oauth2api-keys)
 6. [UI exposure](#6-ui-exposure)
 7. [OpenAPI sources and endpoint matrix](#7-openapi-sources-and-endpoint-matrix)
@@ -534,7 +535,7 @@ Every failure is an error document, built from Etendo's answer when Etendo refus
 
 #### Running the end-to-end suite
 
-`gateway/e2e/` holds an end-to-end suite that drives a **running** gateway over HTTP (`node:test` plus global `fetch`). It is not part of `npm test` and not part of the deploy gate; the full CI pipelines run it unattended through `make public-api-e2e-ci` (below). One file per flow: `contacts` (with its location address, and the person-or-company rules: a person with a derived name, a company, the `400` for a company with `first_name`, a person without `last_name` and a person with `name`, the category lookup, `tax_id_key` and an invalid NIF), `product`, `sales-order` and `purchase-order` (header plus lines), and `errors` (the JSON:API error contract). Each flow creates a record, reads it, lists it, `PATCH`es it with the `If-Match` of the read, checks `412` for a stale ETag and `428` for a missing one, deletes it and checks `404` afterwards. The order flows (`gateway/e2e/support/orders.ts`, shared by both orders) then follow an integrator's flow with no id known beforehand: an order for the new contact (no payment method) is refused with `422` and stays `DR`, and an undeclared action answers `404 unknown_action`; the payment-method lookup of the contact (`payment_method` for sales, `purchase_payment_method` for purchases) and of the order list a value (an empty list fails with a message naming the missing tenant setup), `filter[search]` finds it by its label, and an undeclared lookup answers `404 unknown_lookup`; the value is set on the contact with `If-Match`; a new order inherits it; completing it answers `200` with `document_status` `CO`, a second call answers `meta.alreadyApplied`, and a `PATCH` and a `DELETE` on the completed order answer `422`. Further files cover the rest of the V1 scope: `sales-quotation` (header and `quotation-line`), `list-queries` (`page[number]`, `links.*`, the `page[size]` limit of 100, `sort` and every filter operator, scoped to three records the run creates), `contacts` also covers the people of a contact (`contacts/{id}/contact`), `product` also covers `product-category` and the read-only `product/{id}/costing`, and `errors` runs the `PUBLIC_API_KEY_READONLY` cases (`403` with a snake_case `code` on POST, PATCH, PUT, DELETE and `complete`, each followed by a check that nothing changed). `PUT` is exercised with the same `If-Match` rules as `PATCH`. Both order files also run the document rules (`describeOrderDocumentRules`): completing an order with no lines is `422`, changing the product of a line re-prices it (see [4.12](#412-document-currency-exchange-rate-and-line-prices); skipped only when, among the first 10 products of the tenant, fewer than two create a line with different positive catalog prices on the price list), `currency_rate` is recalculated when `currency` or `order_date` changes, and, on an order with several lines (one with a discount), every line has a tax, and a line `POST`, `PATCH` (of its quantity) and `DELETE` on the completed order are refused with `422`. It also checks that `grand_total_amount` equals the sum of the `line_gross_amount` of the lines within one cent per line, and that it does not change between `DR` and `CO`: this is a parity check with a rounding tolerance (taxes are rounded, so the two can differ by cents), not a guarantee the API documents. The header publishes no net or tax amount, so tax is checked per line and through the gross total.
+`gateway/e2e/` holds an end-to-end suite that drives a **running** gateway over HTTP (`node:test` plus global `fetch`). It is not part of `npm test` and not part of the deploy gate; the full CI pipelines run it unattended through `make public-api-e2e-ci` (below). One file per flow: `contacts` (with its location address, and the person-or-company rules: a person with a derived name, a company, the `400` for a company with `first_name`, a person without `last_name` and a person with `name`, the category lookup, `tax_id_key` and an invalid NIF), `product`, `sales-order` and `purchase-order` (header plus lines), and `errors` (the JSON:API error contract; its `error language` block checks that an Etendo error answers with the `Content-Language` asked for (`en-US`, `es-ES`) and `Vary`, and that its `detail` differs between the two (skipped when the instance has no `es_ES` translation for those messages), and that a gateway error stays in English with no `Content-Language`, [4.13](#413-response-language-accept-language-and-content-language)). Each flow creates a record, reads it, lists it, `PATCH`es it with the `If-Match` of the read, checks `412` for a stale ETag and `428` for a missing one, deletes it and checks `404` afterwards. The order flows (`gateway/e2e/support/orders.ts`, shared by both orders) then follow an integrator's flow with no id known beforehand: an order for the new contact (no payment method) is refused with `422` and stays `DR`, and an undeclared action answers `404 unknown_action`; the payment-method lookup of the contact (`payment_method` for sales, `purchase_payment_method` for purchases) and of the order list a value (an empty list fails with a message naming the missing tenant setup), `filter[search]` finds it by its label, and an undeclared lookup answers `404 unknown_lookup`; the value is set on the contact with `If-Match`; a new order inherits it; completing it answers `200` with `document_status` `CO`, a second call answers `meta.alreadyApplied`, and a `PATCH` and a `DELETE` on the completed order answer `422`. Further files cover the rest of the V1 scope: `sales-quotation` (header and `quotation-line`), `list-queries` (`page[number]`, `links.*`, the `page[size]` limit of 100, `sort` and every filter operator, scoped to three records the run creates), `contacts` also covers the people of a contact (`contacts/{id}/contact`), `product` also covers `product-category` and the read-only `product/{id}/costing`, `reference-data` covers the read-only `tax`, `tax-category` and `conversion-rates` (list, read, `404` on `POST`, `PATCH` and `DELETE` with the record unchanged, and the tax-to-tax-category relationship) and the response language ([4.13](#413-response-language-accept-language-and-content-language)): a lookup labelled in `en-US` and `es-ES` with the matching `Content-Language` and `Vary` (skipped when no payment method has an `es_ES` translation), an inactive language (`xx-XX`) answering `200` in the key owner's language, and a `tax` list answering `Content-Language: es-ES`, and `errors` runs the `PUBLIC_API_KEY_READONLY` cases (`403` with a snake_case `code` on POST, PATCH, PUT, DELETE and `complete`, each followed by a check that nothing changed). `PUT` is exercised with the same `If-Match` rules as `PATCH`. Both order files also run the document rules (`describeOrderDocumentRules`): completing an order with no lines is `422`, changing the product of a line re-prices it (see [4.12](#412-document-currency-exchange-rate-and-line-prices); skipped only when, among the first 10 products of the tenant, fewer than two create a line with different positive catalog prices on the price list), `currency_rate` is recalculated when `currency` or `order_date` changes, and, on an order with several lines (one with a discount), every line has a tax, and a line `POST`, `PATCH` (of its quantity) and `DELETE` on the completed order are refused with `422`. It also checks that `grand_total_amount` equals the sum of the `line_gross_amount` of the lines within one cent per line, and that it does not change between `DR` and `CO`: this is a parity check with a rounding tolerance (taxes are rounded, so the two can differ by cents), not a guarantee the API documents. The header publishes no net or tax amount, so tax is checked per line and through the gross total.
 
 Every successful response body is also validated with Ajv against the schema of its operation in the gateway's own `/api/openapi.json`, so a drift between the document and the real answers fails the run with the path and the schema error.
 
@@ -744,6 +745,66 @@ above). **Changing the product of a line.** A `PATCH` that changes the `product`
 Changing the
 header's `currency` or `currency_rate` later does not re-price existing lines (neither does the
 application); delete and re-create a line to price it at the new rate.
+
+### 4.13 Response language: `Accept-Language` and `Content-Language`
+
+A client chooses the language of the answer with the standard `Accept-Language` request header
+(RFC 9110). It is optional on every operation and the OpenAPI document declares it on each one,
+together with `Content-Language` and `Vary` on every response except `406`, `415`, `428` and `429`,
+which the gateway answers itself. Without it, Etendo answers in the language of the user who owns the API key, as before.
+
+**Normalization.** The gateway (`preferredNeoLanguage` in `public-api.controller.ts`) takes the tag
+with the highest `q` weight (ties: the first one listed; `q=0` means "not this one") and turns it
+into an Etendo language code before forwarding it to Etendo. One malformed `q` anywhere in the
+header (`es-ES, en;q=2`) discards the whole header: nothing is forwarded and the fallback below
+applies.
+
+| Client sends (top choice) | Forwarded to Etendo |
+|---------------------------|---------------------|
+| `es-ES`, `es_ES`, `ES-es` | `es_ES` (language lowercase, region uppercase) |
+| `es` | `es_ES` |
+| `en` | `en_US` |
+| another bare tag (`fr`, `de`) | nothing |
+| `*`, a malformed header or value (`es-419`, `zh-Hant-TW`, `q=2`), missing header | nothing |
+
+**Fallback.** Etendo uses the code only when it is an active language of the instance; an
+unknown or inactive one is ignored and the answer comes in the key owner's language. Only the top
+choice is forwarded: `Accept-Language: fr-FR, es-ES;q=0.8` on an instance without French answers in
+the key owner's language, **not** in Spanish. Send the language you want first.
+
+**What is translated.** Everything Etendo resolves from its translation tables: names of
+referenced records that have translations (countries, units of measure, document types, payment
+terms, ...), the `label` of lookup values ([4.2.2](#422-lookups)), list values and their labels,
+and the text of Etendo's errors (`detail`, `meta.detail`, `meta.hint`). Record data typed by users
+(a contact's name, a product's description) is never translated. Field names, `code` values, enum
+codes and the OpenAPI document are not translated either. **Errors raised by the gateway itself**
+(unknown resource, invalid query parameter, `401 Missing API key`, `406`, `415`, `428`, `429`,
+`502` for an Etendo that did not answer) are always in English.
+
+**`Content-Language`.** Every answer built from an Etendo response, success or Etendo error
+(including a `502` that relays Etendo's `meta.hint`), carries the language Etendo used, as a BCP 47
+tag (`Content-Language: es-ES`; Etendo answers `es_ES` and the gateway converts it). An error the
+gateway raises before Etendo answers (validation, authentication, rate limit, no answer) carries no
+`Content-Language`, and neither does a `502` whose text the gateway writes because Etendo's answer
+was unusable (a lookup Etendo does not serve, a success answer without the record). Etendo's own
+`401` (a revoked or expired key) carries `Vary` but no `Content-Language`: Etendo refuses it before
+it knows the user, so it has no language to name. Compare `Content-Language` with what you asked for
+to detect a fallback.
+
+**`Vary`.** The same answers also carry `Vary: Accept-Language` (added to any `Vary` already
+present), so a shared cache never serves one language's answer, or its `ETag`, to a client that
+asked for another.
+
+```http
+GET /api/v1/contacts/lookups/category HTTP/1.1
+Authorization: Bearer etgo-0123456789abcdef:<secret>
+Accept-Language: es-ES, en;q=0.5
+
+HTTP/1.1 200 OK
+Content-Type: application/vnd.api+json
+Content-Language: es-ES
+Vary: Accept-Language
+```
 
 ## 5. API key management contract (`/oauth2/api-keys`)
 
@@ -1037,6 +1098,9 @@ Testable statements derived from this document, each linked to its section.
 - [ ] `publicApi.lookup` on a child resource, on an unpublished field or on a field without a reference makes the generator throw; a child path segment `lookups` is refused ([4.2.2](#422-lookups))
 - [ ] A published string field holding an AD list carries `dataType.enum` and `enumLabels`, and the OpenAPI document lists the codes under `enum`, with their labels as `x-enumDescriptions` and in the description ([Field rules](#field-rules-applied-by-the-manifest-generator))
 - [ ] `contacts` publishes `is_person`, `first_name`, `last_name`, `tax_id_key` (enum) and `category` (lookup); no person-or-company field is `required`, and their descriptions state the rule ([4.3](#43-fields-and-fail-closed-filtering))
+- [ ] `Accept-Language: es-ES` (or `es_ES`, or `es`) reaches Etendo as `es_ES`; `en` as `en_US`; the highest-`q` tag wins and ties keep the first; `*`, a malformed header, another bare tag or no header forward nothing ([4.13](#413-response-language-accept-language-and-content-language))
+- [ ] A response built from Etendo's answer (CRUD, list, lookup, action, Etendo error) carries `Content-Language` in BCP 47 (`es-ES`) and `Vary: Accept-Language`; a gateway-originated error carries neither ([4.13](#413-response-language-accept-language-and-content-language))
+- [ ] Every OpenAPI operation declares the optional `Accept-Language` header, and its responses (except the gateway-only `406`, `415`, `428` and `429`) the `Content-Language` and `Vary` headers ([4.13](#413-response-language-accept-language-and-content-language))
 - [ ] `contacts` publishes `is_customer` and `is_vendor` as writable booleans, so a contact created through the API can be used on a purchase order ([4.3](#43-fields-and-fail-closed-filtering))
 
 ### Key management ([5](#5-api-key-management-contract-oauth2api-keys))

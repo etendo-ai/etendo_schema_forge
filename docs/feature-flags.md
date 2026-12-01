@@ -100,48 +100,22 @@ backend rolls back independently, by removing `DD_FEATURE_FLAGS_ENABLED` from it
 
 ### Flags panel CLI
 
-The rollout panel (`https://flags.jc.proxy.vpn.etendo.cloud`, VPN + Google login) manages each
+The rollout panel (`https://flags.jc.proxy.vpn.etendo.cloud`, Google login) manages each
 flag's stage (`off`/`alpha`/`beta`/`ga`), its alpha/beta rings (emails and `@groups`) and pushes
-them to Datadog. `cli/src/flags-panel.js` calls the same JSON API from the terminal:
+them to Datadog. `cli/src/flags-panel.js` calls the same JSON API from the terminal. The bot monitor
+CLI (`make bots`) reuses its login. Full guide (login flow, session, every command, environment
+variables, exit codes, troubleshooting): [flags-cli.md](flags-cli.md).
 
 ```bash
-make flags ARGS=login                        # once: browser sign-in, cookie in ~/.config/etendo-flags/
-make flags ARGS="list --mine"                # flags I own (GitHub login) or whose audience includes me
-make flags ARGS="show grid-column-views"
-make flags ARGS="ring grid-column-views alpha add someone@etendo.ai"
+make flags ARGS=login                        # approve in the browser; the session renews itself
+make flags ARGS="list --mine"                # flags I own or whose audience includes me
 make flags ARGS="stage grid-column-views beta"
 make flags ARGS="apply grid-column-views"    # dry run: prints the plan
 make flags ARGS="apply grid-column-views --yes"
 ```
 
 `stage`, `ring` and `env` only change the panel's desired state; nothing reaches Datadog until
-`apply --yes`. `apply` refuses, unless `--force` is passed, when the plan removes someone's access
-or deletes a targeting rule the panel does not manage. `make flags ARGS=help` lists every command.
-
-`apply --yes` then verifies the result outside the panel: `check <key>` asks Datadog's flag CDN
-(`precompute-assignments`, the call the SPA makes, with the SPA's public client token read from
-the GitHub Actions variables) what each ring member gets, and exits 2 when someone the panel puts
-in the current stage does not get the flag. `extra rule` rows are people who get it through a rule
-the panel does not manage; `not applied` rows belong to a flag still pending in the panel. Flags the
-panel marks backend only (Datadog channel `SERVER`) are never served by that CDN, so `check` skips
-them instead of reporting a false mismatch.
-
-Tester communication uses the panel's Communication tab through the same API. A flag has
-versioned messages (`email` to the testers of its stage, or `release-notes` for Novedades at GA);
-the panel sends one email per tester from its Gmail and remembers who was notified:
-
-```bash
-make flags ARGS="comms grid-column-views"                     # versions, sends, testers not notified yet
-make flags ARGS="comms grid-column-views save --subject 'Prueba …' --body-file /tmp/mail.md"
-make flags ARGS="comms grid-column-views preview"             # HTML file, as testers will see it
-make flags ARGS="notify grid-column-views --test"             # a copy to you, like the panel's test button
-make flags ARGS="notify grid-column-views"                    # dry run: lists the recipients
-make flags ARGS="notify grid-column-views --yes"
-```
-
-`notify` refuses while the flag is pending in the panel (`--force` overrides it): testers would get
-an email for something they cannot open yet. The rollout process and the email templates live in
-the `feature-flag-rollout` skill.
+`apply --yes`, and `apply` is a dry run by default. `make flags ARGS=help` lists every command.
 
 ### ConfigCat (fallback)
 
