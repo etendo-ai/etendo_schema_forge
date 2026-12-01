@@ -6,6 +6,7 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';
 import { fileActionErrorMessage, markRemittanceSent } from './remittanceFileApi.js';
 import RemittanceStatusChange from './RemittanceStatusChange.jsx';
+import { directionalKey, useRemittanceDirection } from './remittanceDirection.js';
 
 /**
  * ETP-6247 — «Pasar a Enviada al banco» (`markSent`, `confirmModal`, routed by
@@ -18,6 +19,8 @@ export default function RemittanceSentDialog({ record, apiBaseUrl, onRefresh, on
   const ui = useUI();
   const apiFetch = useApiFetch(apiBaseUrl);
   const [busy, setBusy] = useState(false);
+  // CP-14: «Después podrás pasarla a Cobrada» reads «Pagada» on a payment remittance.
+  const direction = useRemittanceDirection(record, apiFetch);
 
   const handleSent = async () => {
     if (busy) return;
@@ -47,7 +50,7 @@ export default function RemittanceSentDialog({ record, apiBaseUrl, onRefresh, on
       <div className="flex flex-col gap-5">
         <RemittanceStatusChange from="PR" to="SB" data-testid="RemittanceStatusChange__sent" />
         <p className="m-0 text-center text-sm text-[hsl(var(--muted-foreground))]" data-testid="remittance-sent-effect">
-          {ui('remittanceSentEffect')}
+          {ui(directionalKey('remittanceSentEffect', direction))}
         </p>
       </div>
     </ActionChoiceModal>

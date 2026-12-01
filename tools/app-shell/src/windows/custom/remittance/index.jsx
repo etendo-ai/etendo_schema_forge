@@ -1,7 +1,6 @@
 import { useCallback, useMemo, useState } from 'react';
 import { ClockIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
-import { evalRowVisibleWhen } from '@/utils/recordActions.js';
 import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUI } from '@/i18n';
@@ -11,9 +10,12 @@ import { AccessDeniedMessage } from '@/components/access/ProcessAccessGuard.jsx'
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { SEPA_REMITTANCES_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import decisions from '@generated/remittance/decisions.json';
-import RemittanceSentDialog from '@generated/remittance/custom/RemittanceSentDialog.jsx';
-import RemittanceCollectDialog from '@generated/remittance/custom/RemittanceCollectDialog.jsx';
-import { RemittanceStatusChip } from '@generated/remittance/custom/RemittanceStatusChange.jsx';
+import { RemittanceFlowChip } from '@generated/remittance/custom/RemittanceStatusChange.jsx';
+import {
+  REMITTANCE_STATUS_STEPS,
+  REMITTANCE_STEP_DIALOGS,
+  isStepAllowed,
+} from '@generated/remittance/custom/remittanceStatusFlow.js';
 import { FILE_STATUSES, downloadRemittanceFileNotifying } from '@generated/remittance/custom/remittanceFileApi.js';
 import RemittanceDownloadButton from '@generated/remittance/custom/RemittanceDownloadButton.jsx';
 import { REMITTANCE_CONFIRM_EVENT } from '@generated/remittance/custom/RemittanceStatusSelector.jsx';
@@ -52,22 +54,15 @@ export const REMITTANCE_DRAFT_MODE = {
 export const REMITTANCE_STATUS_VARIANTS = decisions.entities.remittance.fields.remittanceStatus.enumVariants;
 
 // ETP-6247 — the grid's row menu (⋮): one «Cambiar estado» entry with a submenu that lists the flow's
-// statuses as chips (Pendiente de envío, Enviada al banco, Cobrada), as Holded does. Only the
-// transitions the detail header offers today are clickable, with the same visibility (the process
-// overrides' own displayLogicRaw, evaluated on the row) and the same dialogs; the current status and
-// the transitions that do not exist (no way back, no PR -> Cobrada) stay listed but dimmed. The entry
-// is hidden on a row with no transition at all (PE, CT, PT, CP, PP, AN). `RowQuickActions` runs a
-// submenu item's `onClick` for a host-owned dialog (the pattern of the invoice windows), so the route
-// keeps the open step and refreshes the grid through `refreshTrigger` when the dialog finishes.
-const ROW_STEP_DIALOGS = { markSent: RemittanceSentDialog, markCollected: RemittanceCollectDialog };
-// Target status -> the process that moves a row there.
-const ROW_STATUS_STEPS = [
-  { status: 'PR', process: null },
-  { status: 'SB', process: 'markSent' },
-  { status: 'CT', process: 'markCollected' },
-];
-const stepAllowed = (process, row) => Boolean(process)
-  && evalRowVisibleWhen(decisions.window.processOverrides[process].displayLogicRaw, row);
+// statuses as chips (Pendiente de envío, Enviada al banco, Cobrada/Pagada), as Holded does. The steps are
+// the header selector's own (remittanceStatusFlow.js): same order, same dialogs and the same visibility
+// (each action's declared displayLogicRaw, evaluated on the row), so from PR «Enviada al banco» and
+// «Cobrada/Pagada» are clickable, from SB «Pendiente de envío» (the way back) and «Cobrada/Pagada»; the
+// current status stays listed but dimmed. The settled chip reads «Pagada» on a payment row
+// (RemittanceFlowChip). The entry is hidden on a row with no transition at all (PE, CT, PT, CP, PP,
+// AN). `RowQuickActions` runs a submenu item's `onClick` for a host-owned dialog (the pattern of the
+// invoice windows), so the route keeps the open step and refreshes the grid through `refreshTrigger`
+// when the dialog finishes.
 
 // «Descargar fichero» is offered on a row that has been confirmed (FILE_STATUSES: it has a file); PE has
 // none yet and AN is voided.
@@ -75,19 +70,20 @@ const stepAllowed = (process, row) => Boolean(process)
 /**
  * The row menu's entries for one row: «Cambiar estado» (when a transition exists) and «Descargar
  * fichero» (when the row was confirmed). `openStep({ name, row })` opens a step dialog;
- * `downloadFile(row)` downloads the main SEPA file.
+ * `downloadFile(row)` downloads the main SEPA file; `apiBaseUrl` lets each settled chip read the row's
+ * direction.
  */
-export function buildRowMenuActions(row, openStep, downloadFile) {
+export function buildRowMenuActions(row, openStep, downloadFile, apiBaseUrl) {
   const actions = [];
-  if (ROW_STATUS_STEPS.some(({ process }) => stepAllowed(process, row)) && row?.remittanceStatus != null) {
+  if (REMITTANCE_STATUS_STEPS.some(({ process }) => isStepAllowed(process, row)) && row?.remittanceStatus != null) {
     actions.push({
       key: 'changeStatus',
       labelKey: 'remittanceChangeStatus',
       icon: ClockIcon,
-      submenu: ROW_STATUS_STEPS.map(({ status, process }) => ({
+      submenu: REMITTANCE_STATUS_STEPS.map(({ status, process }) => ({
         key: status,
-        content: <RemittanceStatusChip status={status} data-testid="RemittanceStatusChip__row" />,
-        disabled: !stepAllowed(process, row),
+        content: <RemittanceFlowChip status={status} record={row} apiBaseUrl={apiBaseUrl} data-testid="RemittanceFlowChip__row" />,
+        disabled: !isStepAllowed(process, row),
         onClick: ({ row: clicked }) => openStep({ name: process, row: clicked }),
       })),
     });
@@ -134,8 +130,8 @@ export default function RemittanceRoute(props) {
   );
   const rowQuickActions = useMemo(() => ({
     ...(decisions.window.rowQuickActions ?? {}),
-    menuActions: ({ row }) => buildRowMenuActions(row, setRowStep, downloadRowFile),
-  }), [downloadRowFile]);
+    menuActions: ({ row }) => buildRowMenuActions(row, setRowStep, downloadRowFile, props.apiBaseUrl),
+  }), [downloadRowFile, props.apiBaseUrl]);
   const capabilities = useCapabilitiesSafe();
   const tier = useWindowAccess(REMITTANCE_WINDOW_ID);
   const accessLoaded = useAuthOptional()?.accessLoaded;
@@ -154,7 +150,7 @@ export default function RemittanceRoute(props) {
   // the right-most button, as in Sales Invoice (whose Confirmar is the draftMode button that
   // already follows Guardar). Procesar is a declared process, which DetailView renders before
   // the save actions unless the window opts in. Order only: no saveBeforeProcesses.
-  const StepDialog = rowStep ? ROW_STEP_DIALOGS[rowStep.name] : null;
+  const StepDialog = rowStep ? REMITTANCE_STEP_DIALOGS[rowStep.name] : null;
   return (
     <>
       <RemittanceApp

@@ -60,7 +60,8 @@ function isScrolledToEnd(el) {
  * The caller owns the data and the columns; this component owns the selection and the amounts.
  * - `columns`: `{ key, labelKey, align?: 'left'|'right', width?, render(row, { close }) }`, drawn
  *   left to right; `render` gets `close` so a link can leave the modal.
- * - `amount`: the editable last column, `{ labelKey, getMax(row), getReset(row), getCurrency(row) }`.
+ * - `amount`: the editable last column, `{ labelKey, getMax(row), getReset(row), getCurrency(row),
+ *   pasteMaxDecimals? }` (`pasteMaxDecimals`: decimals a pasted amount is rounded to, ETP-6247 CP-20).
  *   Each selected row carries an amount, validated like the line grid's in-place cell
  *   (ResettableAmountInput / validateBoundedAmount); it starts at `getInitialAmount(row)`.
  * - Committed rows (`isCommitted(row)`, e.g. dues already in the remittance) open checked
@@ -247,6 +248,7 @@ export function DocumentPickerModal({
                 max={max}
                 currency={rowCurrency}
                 onChange={(clean) => setAmount(id, clean)}
+                pasteMaxDecimals={amount.pasteMaxDecimals ?? null}
                 ariaLabel={ui(amount.labelKey)}
                 data-testid={`document-picker-amount-${id}`} />
               {error && (

@@ -82,8 +82,17 @@ Wiring:
 | 3 | `remittanceType` | `REM_Remittance_Type_ID` | Tipo de remesa | its name ("Remesa de cobro" / "Remesa de pago") gives both the direction and the SEPA scheme; `columnWidth: 260` («Remesa de cobro (adeudo SEPA)» fits) |
 | 4 | `financialAccount` | `FIN_Financial_Account_ID` | Cuenta | `columnWidth: 290`, enough for a typical account name |
 | 5 | `transactionDate` | `Datetrx` | Fecha | default order `transactionDate desc` |
-| 6 | `dueDate` | `Duedate` | Fecha de cargo/abono | |
-| 7 | `remittanceStatus` | `Remittance_Status` | Estado | `columnType: "status"` |
+| 6 | `dueDate` | `Duedate` | Fecha esperada | |
+| 7 | `etgoLineCount` | `EM_Etgo_Line_Count` | Documentos | ETP-6148 CP-8: stored computed column of com.etendoerp.go (`Computation_Mode` S, `Refresh_Mode` S), the number of lines; 0 when none |
+| 8 | `etgoTotalAmt` | `EM_Etgo_Total_Amt` | Total | ETP-6148 CP-8: stored computed column, the sum of the lines' `Amount`; 0 when none. `columnType: "amount"` (the grid's amount cell, `formatCurrency`), `summable: false` (a total of remittances that mix collections and payments means nothing). No currency column on `REM_Remittance`: the cell falls back to the session currency (`resolveRowCurrency`, step 4); the account currency is part of the currency decision on hold |
+| 9 | `remittanceStatus` | `Remittance_Status` | Estado | `columnType: "status"` |
+
+**CP-8 columns in the AD cache.** After `update.database` the two columns were added to the AD cache by
+hand (no re-extract): their rows, read from the DB, in the three remittance-window queries of
+`cli/cache/ad-snapshot/` (`d68e740d…` columns without an AD_Field, `e2ccbb82…`, `8f0fec65…`), with the
+version checksums recomputed by the CLI's `ad-cache.js` (`upsertVersion`). Then
+`make regen ONLY=remittance FROM_CACHE=1` and `npx sf-push-neo remittance`; `./gradlew export.database` makes the
+new `ETGO_SF_FIELD` rows and the agent prompt durable.
 
 Column order and widths are a user decision (2026-11-06, Holded-inspired).
 - A plain list gives exactly one column the leftover width (`withImplicitGrowColumn`,
@@ -103,12 +112,14 @@ Every column is a real AD column, so it sorts and filters on the server. Labels 
 
 **Row menu (⋮).** Each row's menu has ONE «Cambiar estado» entry (clock icon) whose submenu opens to the
 left (as Holded does) and lists the flow's statuses as chips (the detail's standard `DocumentStatusPill`: same 14px text, padding, radius and tone icon as every window's header chip and as the plain pill of the other statuses, so the chip does not change size between PR/SB and CT), labelled and toned like the status chip:
-Pendiente de envío (`PR`), Enviada al banco (`SB`), Cobrada (`CT`). Only the transitions the detail header
-offers are clickable: from `PR` → «Enviada al banco» (`RemittanceSentDialog`) and from `SB` → «Cobrada»
-(`RemittanceCollectDialog`, with the «A → B» chips). The current status, the way back and PR → Cobrada
-stay listed but dimmed, never hidden. The entry is hidden on a row with no transition (`PE`, `CT`, `PT`,
-`CP`, `PP`, `AN`). Visibility reads the two process overrides' own `displayLogicRaw` on the row, so the grid
-and the detail cannot drift. «Devolver» and «Reactivar» are not in the row menu.
+Pendiente de envío (`PR`), Enviada al banco (`SB`), Cobrada (`CT`) — «Pagada» (`PT`) on a payment row
+(`RemittanceFlowChip`, which reads the row's direction). The steps are the header selector's own
+(`remittanceStatusFlow.js`): from `PR` → «Enviada al banco» (`RemittanceSentDialog`) and «Cobrada/Pagada»
+(`RemittanceCollectDialog`); from `SB` → «Pendiente de envío» (`RemittancePendingSendDialog`, the way back)
+and «Cobrada/Pagada». The current status stays listed but dimmed, never hidden. The entry is hidden on a row
+with no transition (`PE`, `CT`, `PT`, `CP`, `PP`, `AN`). Visibility reads the three process overrides' own
+`displayLogicRaw` on the row, so the grid and the detail cannot drift. «Devolver» and «Reactivar» are not in
+the row menu.
 
 Below it, **«Descargar fichero»** (download icon) is offered on a confirmed row (`PR`, `SB`, `CT`, `PT`,
 `CP`, `PP`; not `PE`, which has no file yet, nor `AN`). It reuses the detail button's download,
@@ -152,7 +163,7 @@ sit flush on the page between the blue status banner and the Líneas tab. The ba
 
 | Key | Visibility | Notes |
 |---|---|---|
-| `financialAccount` | editable, required | first editable field (after `documentNo`). The handler's selector offers active Bank accounts with the remittance payment methods linked (Bank accounts get them when created; there is no «Admite remesas» switch). Accounts without a valid IBAN are offered too, with a «Sin IBAN» badge (`optionBadge`); their IBAN is entered in «Datos para el fichero SEPA». A header write with another account is refused with 422: `ETGO_RemittanceAccountNotBank`, `ETGO_RemittanceAccountIbanRequired` or `ETGO_RemittanceAccountNotAllowed` (no remittance methods: an account created before the feature or with the flag off; no backfill), mapped in `backendErrors.js` |
+| `financialAccount` | editable, required | first editable field (after `documentNo`). The handler's selector offers active Bank accounts **in euros** (ETP-6247: SEPA remittances are EUR only) with the remittance payment methods linked (Bank accounts in euros get them when created; there is no «Admite remesas» switch). Accounts without a valid IBAN are offered too, with a «Sin IBAN» badge (`optionBadge`); their IBAN is entered in «Datos para el fichero SEPA». A header write with another account is refused with 422: `ETGO_RemittanceAccountNotBank`, `ETGO_RemittanceAccountNotEur` (not in euros), `ETGO_RemittanceAccountIbanRequired` or `ETGO_RemittanceAccountNotAllowed` (no remittance methods: an account created before the feature or with the flag off; no backfill), mapped in `backendErrors.js` |
 | `remittanceType` | editable, required | `dependsOn: { field: "financialAccount", filterKey: "FIN_Financial_Account_ID" }`. The selector request carries the chosen account, and the handler only offers the types whose payment method is linked to it |
 | `dueDate` | editable, required | the date the bank charges or credits the remittance. `"minDate": "today"`: the picker disables past days, and a typed past date is refused with «La fecha no puede ser anterior a hoy.» (`fieldMinDateError`); the save is blocked too. Only a new value is checked, so a saved remittance with a past date still opens. The backend refuses the same with 422 `ETGO_RemittanceDueDatePast`, translated through `backendErrors.js` (`backendError.remittanceDueDatePast`) |
 | `name` | editable, required | at most 60 characters, checked by the handler. The AD field has no read-only logic, so `decisions.json` adds `readOnlyLogic: "@Processed@='Y'"`, the same lock as the other header fields; the handler already refuses the edit (422 `ETGO_RemittanceProcessedNotEditable`) |
@@ -223,6 +234,15 @@ The column set is a user decision (2026-11-06).
   - The input refuses inline an empty amount, 0, a sign different from the due's, or an amount
     over the due's outstanding (`lib/boundedAmount.js`). The refusal shows a red border, the
     message as tooltip and a toast, and nothing is sent.
+  - **Pasting an amount (CP-20).** A paste that replaces the whole value is read with the instance's
+    decimal separator (the shared `MaskedAmountInput` paste path, `parseAmountInput(text, { decimalSeparator })`):
+    on a comma-decimal instance «10.5» is 10,5, and «1.234,56» and «1,234.56» are 1.234,56. Rounding is opt-in
+    per field (`pasteMaxDecimals`, default none, because price fields accept 4 decimals): the two «A remesar»
+    inputs pass 2. Those are the in-place cell (`InlineLinesPanel` passes it for an `editInPlace` column of
+    type `amount`, through `ResettableAmountInput`) and the picker's amount column (`SelectDueItemsModal`'s
+    `amount.pasteMaxDecimals`, through `DocumentPickerModal`). So «10,555» pasted there is 10,56. Typing is unchanged: the strict amount mask keeps only the
+    configured decimal separator while typing, so a typed «.» is still dropped (it cannot be told from
+    grouping mid-typing).
   - A valid amount is committed on blur or Enter through the generic inline handler:
     `PATCH /lines/{id}` with the whole row. NEO writes only `amount`, the one line field with
     `ISREADONLY = 'N'`, and drops the read-only and path keys.
@@ -323,7 +343,8 @@ order only, not `saveBeforeProcesses`.
 |---|---|---|---|---|
 | `confirm` (ETP-6247, was `process`) | «Confirmar», primary (`positive`) | `@Processed@='N'` and `requiresLines` | `confirmModal: true` routes it to `customComponents.processConfirmModal` → `RemittanceProcessConfirmModal` → `RemittanceConfirmDialog` (see «Confirmar y fichero SEPA» below). The dialog reads the grouping from the entry's `params` (default `P` «Sin agrupar», `GGP` «Agrupar por cliente» or `GGPD` «Agrupar por cliente y vencimiento») | `confirm`, posted by the dialog itself → `{ status, fileName }` (nothing attached; the file is downloaded with `downloadFile`) |
 | `markSent` (ETP-6247) | none: not a header button. The step is chosen from the status chip (`RemittanceStatusSelector`) or the grid's row menu | `@RemittanceStatus@='PR'` in `decisions.json` (`exclude: true` + `add: true`: declared, not emitted) | `RemittanceSentDialog` (the chips «Pendiente de envío → Enviada al banco» and what it does), which posts the action itself | `markSent` → `{ status: 'SB' }` |
-| `markCollected` (ETP-6247) | none: same as `markSent` | `@RemittanceStatus@='SB'` (no longer straight from PR in the UI; the backend still allows it) | `RemittanceCollectDialog` (the chips «Enviada al banco → Cobrada» and the settlement warning), which posts the action itself | `markCollected` → `{ status: 'CT'\|'PT', settledOn }` |
+| `markPendingSend` (ETP-6247) | none: same as `markSent` | `@RemittanceStatus@='SB'` | `RemittancePendingSendDialog` (the chips «Enviada al banco → Pendiente de envío» and what it does: only the status changes), which posts the action itself | `markPendingSend` → `{ status: 'PR' }`; any other status 422 `ETGO_RemittanceMarkPendingSendNotAllowed` |
+| `markCollected` (ETP-6247) | none: same as `markSent` | PR or SB, written «not PE/CT/PT/CP/PP/AN» (the evaluator has no OR) | `RemittanceCollectDialog` (the chips «<current status> → Cobrada/Pagada» and the settlement warning, worded by direction), which posts the action itself | `markCollected` → `{ status: 'CT'\|'PT', settledOn }` |
 | `reactivate` | «Reactivar», `primary-danger` | PR or SB (same clause as `markCollected`): once collected, partial or voided it is refused (422 `ETGO_RemittanceReactivateNotAllowed`) | a confirmation, because it deletes the payments the process created: `customComponents.processConfirmModal` → `RemittanceProcessConfirmModal` | `reactivate` → `{ status: 'PE' }` |
 
 The gates name the data key (`remittanceStatus`), not the column. `evalDisplayLogicRaw`
@@ -354,8 +375,11 @@ the banner renders as the first child of the detail content, under the top bar. 
 | Status | Tone | Message key |
 |---|---|---|
 | `PE` | info | `remittanceBannerPending` |
-| `PR` | info | `remittanceBannerProcessed` (Pendiente de envío: file generated, payments in Remesado, invoices uncollected; download the file, send it to the bank and move the remittance to Enviada al banco; reactivable) |
-| `SB` | info | `remittanceBannerSent` (Enviada al banco: waiting for the bank; move it to Cobrada, reactivable) |
+| `PR` | info | `remittanceBannerProcessed` (Pendiente de envío: file generated, payments in Remesado, invoices uncollected; download the file, send it to the bank and move the remittance to Enviada al banco; reactivable). Payment remittance: `remittanceBannerProcessedPayment` (supplier invoices unpaid) |
+| `SB` | info | `remittanceBannerSent` (Enviada al banco: waiting for the bank; move it to Cobrada, reactivable). Payment remittance: `remittanceBannerSentPayment` (waiting for the transfers; move it to Pagada) |
+
+The `PR` / `SB` direction is read by `useRemittanceDirection` (see «Collection or payment» below); the banner
+only receives the record, so it reads the remittance spec on its own (`${getApiBase()}/sws/neo/remittance`).
 | `CT` / `PT` | success | `remittanceBannerCollected` / `remittanceBannerPaid`; on a remittance settled by GO's «Cobrada» (`eTARAutomaticprocess` Y, set by `markCollected`, ETP-6247), `remittanceBannerCollectedFile` / `remittanceBannerPaidFile`: the payments are settled and the SEPA file is generated, download it from «Fichero SEPA» |
 | `CP` / `PP` | warning | `remittanceBannerPartiallyCollected` / `remittanceBannerPartiallyPaid` |
 | `AN` | danger | `remittanceBannerVoided` |
@@ -377,8 +401,8 @@ action `confirm`):
    payments are created Remitted, the invoices stay unpaid and the remittance ends **PR** (shown
    «Pendiente de envío»). The remittance keeps `EM_Etar_Automaticprocess = N`; an earlier version
    created it `Y`, so `confirm` resets it. «Enviada al banco» (`markSent`, `PR -> SB`, informational)
-   and «Cobrada» (`markCollected`, from `PR`/`SB`: settles every payment on the fecha de
-   cargo/abono with the automated-remittance module's `settleOnDueDate`, ends `CT`/`PT` and flags
+   and «Cobrada» (`markCollected`, from `PR`/`SB`: settles every payment on the fecha
+   esperada with the automated-remittance module's `settleOnDueDate`, ends `CT`/`PT` and flags
    the remittance automated) are the later steps; see `neo-headless.md` §4.6c;
    While the remittance is confirmed but not collected/paid, its invoices keep their full
    outstanding (totals and KPIs unchanged), but the invoice UI shows the remitted part: «En remesa»
@@ -426,7 +450,7 @@ summary strip, choice cards, footer with Cancelar left and the primary button ri
 portal on `document.body`. Esc, the close icon, the backdrop and Cancelar close it (never while
 confirming).
 - **Shows:** a summary strip with the number of invoices (`summary.invoiceCount`; without a summary,
-  the lines count labelled «Recibos»), the total (`formatCurrency`) and the fecha de cargo/abono
+  the lines count labelled «Recibos»), the total (`formatCurrency`) and the fecha esperada
   (`formatCalendarDate`); «Agrupación» as three choice cards (radio group, arrow keys), in this
   order: «Sin agrupar» (`P`), «Agrupar por cliente» (`GGP`, ETP-6247: one payment per business
   partner with all its invoices whatever their due dates, icon `UserIcon`) and «Agrupar por cliente y
@@ -449,16 +473,19 @@ confirming).
   - a subtitle: «Descarga el fichero SEPA y súbelo a la banca online de tu banco. Después, pasa la
     remesa a Enviada al banco.» (one neutral text: the response status is `PR` for collections and
     payments alike);
-  - a summary card: remittance (number and name), status chip (`PR` «Pendiente de envío»), invoices (or receipts), total (`formatCurrency`), remittance type, fecha de cargo/abono
+  - a summary card: remittance (number and name), status chip (`PR` «Pendiente de envío»), invoices (or receipts), total (`formatCurrency`), remittance type, fecha esperada
     (`formatCalendarDate`), the account with its IBAN masked as `ES91 •••• •••• 1332` (from
     `sepaFileData`, best effort: without it the account's own identifier or nothing), with the bank mark
     next to it. The file name is not shown (the button is the way to the file);
   - **«Descargar fichero»** is the primary button and uses the same path as the detail's top-bar button
     (`downloadRemittanceFile` through `useApiFetch(getApiBase())`); a failure shows the translated
     `remittanceFileDownloadError` inside the modal and the button stays usable;
-  - **«Cerrar»**, the ×, Esc and the backdrop all go through one handler that calls `onRefresh` and
-    `onClose`, once. The page behind is refreshed only then, so nothing unmounts the modal under the
-    user (`RemittanceProcessConfirmModal` mounts the dialog from DetailView's `confirmProcess` state).
+  - **Refresh (CP-13).** The page behind is refreshed (`onRefresh`) as soon as `confirm` succeeds, so it
+    shows «Pendiente de envío» under the success step instead of «Pendiente». The host keeps the dialog
+    mounted: `ConfirmHost` (`RemittanceStatusSelector.jsx`) gates only the OPENING on a pending remittance;
+    once open, the dialog stays until it closes itself, even though the record turns processed under it.
+  - **«Cerrar»**, the ×, Esc and the backdrop all go through one handler that calls `onClose`, once
+    (no second refresh).
   - **Bank mark:** the shared `AccountLogoAvatar` (the one the financial-account rows and summary strip
     use). Its logo is the connected bank's `providerLogoUrl` (persisted from the PSD2 provider catalog),
     read from the financial account record (`fetchAccountLogo`, `useApiFetch(getApiBase())`); an account
@@ -552,6 +579,14 @@ Layout (Holded reference):
     reports it (after trying to save), with no extra banner or «Falta». A typed but invalid IBAN shows the inline
     format error. The server refuses an IBAN-less save with 422 `ETGO_RemittanceAccountIbanRequired` («La remesa
     necesita un IBAN válido»).
+  - **CP-19 — a saved remittance blocks too.** On a saved record the save gate only blocks on a key the user
+    changed (`useFormValidity`'s `skipUnchangedInvalid`), and no form ever writes the gate keys, so an invalid
+    typed IBAN or creditor identifier used to leave «Guardar» and «Confirmar» enabled (and the value went out
+    empty, keeping the old one). Now an invalid or cleared typed IBAN, and an invalid typed creditor
+    identifier, mark their gate key (`sepaFileIban` / `sepaFileCreditorId`) as changed through the hook's
+    `onLocalChange` (the `formFooter` prop), with no value: the key stays missing, so `saveGate.blocked`
+    disables both buttons, and an `undefined` value is never in the PATCH diff. A cleared IBAN also shows
+    «Obligatorio» under the field at once.
   - Changing the account drops an IBAN the user had typed (the form field is cleared), because the
     server resolves a blank value into the new account's IBAN and a new remittance would otherwise still send the typed one.
   - On a processed remittance the IBAN is read-only (the value only).
@@ -589,12 +624,25 @@ Layout (Holded reference):
 
 | Call | Body | Answer |
 |---|---|---|
-| `POST <spec>/remittance/{id or new}/action/sepaFileData` | `{ accountId, organizationId? }` (the header's organization when set; a saved remittance's record id counts as its id) | `{ accountId, accountName, iban, ibanValid, organizationId, country, collection (true/false with a remittance, null without), remittanceCreditorId (the copy; null when none, invalid or of another account), remittanceCreditorIdValid, accountCreditorId, accountCreditorIdValid, suggestedCreditorId, creditorIdSource ('remittance'\|'account'\|'suggested'\|'missing'), creditorId (effective), creditorIdAvailable, missing: ["iban"\|"orgTaxId"\|"country"\|"creditorBusinessCode"] }`. NEO actions need a record segment, so an unsaved remittance sends `new` (never loaded). `country` is the organization's country, the one inside the creditor id. `orgTaxId` is also missing when the tax ID cannot form an identifier. Refusals: 404 (account or organization not found), 422 `ETGO_RemittanceAccountNotBank` / `…NotAllowed`, 403 `feature_disabled` |
-| `POST <spec>/remittance/{id or new}/action/saveCreditorId` | `{ accountId, creditorId, saveToAccount?, organizationId? }` | On a saved remittance it saves the copy **only on that remittance**; `saveToAccount: true` also saves the account default. On `new` (no remittance) `saveToAccount: true` is required (else 422 `ETGO_RemittanceCreditorIdNeedsAccount`). 422 refusals (`error.messageKeys[0]`): `ETGO_SepaCreditorIdRequired`, `…InvalidFormat`, `…InvalidCheckDigits` (with `error.expectedCheckDigits`), `ETGO_RemittanceAccountNotBank`, `…AccountNotAllowed`, `ETGO_RemittanceProcessedNotEditable` (frozen after processing), `ETGO_RemittanceCreditorIdNotApplicable` (payment remittance or another account); 404 not found; 403 flag off. All map to `backendError.*` keys. The account editor uses `new` and explicitly sets this option; it reads only `accountCreditorId` (never the suggestion) and saves it with its own «Guardar cambios», only when changed and not empty (see [financial-account-management.md](financial-account-management.md)). |
+| `POST <spec>/remittance/{id or new}/action/sepaFileData` | `{ accountId, organizationId? }` (the header's organization when set; a saved remittance's record id counts as its id) | `{ accountId, accountName, iban, ibanValid, organizationId, country, collection (true/false with a remittance, null without), remittanceCreditorId (the copy; null when none, invalid or of another account), remittanceCreditorIdValid, accountCreditorId, accountCreditorIdValid, suggestedCreditorId, creditorIdSource ('remittance'\|'account'\|'suggested'\|'missing'), creditorId (effective), creditorIdAvailable, missing: ["iban"\|"orgTaxId"\|"country"\|"creditorBusinessCode"] }`. NEO actions need a record segment, so an unsaved remittance sends `new` (never loaded). `country` is the organization's country, the one inside the creditor id. `orgTaxId` is also missing when the tax ID cannot form an identifier. Refusals: 404 (account or organization not found), 422 `ETGO_RemittanceAccountNotBank` / `…NotEur` / `…NotAllowed`, 403 `feature_disabled` |
+| `POST <spec>/remittance/{id or new}/action/saveCreditorId` | `{ accountId, creditorId, saveToAccount?, organizationId? }` | On a saved remittance it saves the copy **only on that remittance**; `saveToAccount: true` also saves the account default. On `new` (no remittance) `saveToAccount: true` is required (else 422 `ETGO_RemittanceCreditorIdNeedsAccount`). 422 refusals (`error.messageKeys[0]`): `ETGO_SepaCreditorIdRequired`, `…InvalidFormat`, `…InvalidCheckDigits` (with `error.expectedCheckDigits`), `ETGO_RemittanceAccountNotBank`, `…AccountNotEur` (not in euros, ETP-6247), `…AccountNotAllowed`, `ETGO_RemittanceProcessedNotEditable` (frozen after processing), `ETGO_RemittanceCreditorIdNotApplicable` (payment remittance or another account); 404 not found; 403 flag off. All map to `backendError.*` keys. The account editor uses `new` and explicitly sets this option; it reads only `accountCreditorId` (never the suggestion) and saves it with its own «Guardar cambios», only when changed and not empty (see [financial-account-management.md](financial-account-management.md)). |
 | `GET /sws/neo/financial-account/account/{id}` then `PATCH` the same | `{ iBAN, updated }` | the existing account update. `updated` is mandatory on every NEO update, hence the read first. The body carries only the IBAN; the account must already have a country (set in Edit account). Without one the backend answers 400 `ETGO_FinAccIbanRequiresCountry`, shown as «La cuenta no tiene país. Indícalo primero en Editar cuenta para poder guardar el IBAN.» (`remittanceSepaIbanNeedsAccountCountry`, also when an older backend sends only the English literal). The other refusals (the IBAN/country pair texts) go through `translateBackendError` |
 | `financialAccount` selector items | — | `{ id, label, iban, ibanValid }`; accounts without a valid IBAN are offered too. DEFAULTS never prefills an IBAN-less account |
 
 ### «Seleccionar desde factura» (adding lines)
+
+**Part of an invoice already remitted (CP-16 of ETP-6247).** The picker only offers the free part
+of a due (its schedule details without a payment and not in another draft remittance). The
+backend also checks what REM actually wrote: if a line lands on a detail already linked to a payment
+or held by another draft remittance (REM up to 5.2.0 could do that when the amount asked equalled
+the due's pending amount), `selectDueItems` / `syncDueItems` roll everything back and answer 422
+`ETGO_RemittanceDueDetailAlreadyTaken`. Confirmation readiness compares the line amounts with that
+free part too, never with the due's outstanding amount. Example: an invoice of 100 with 60 in a
+confirmed remittance offers 40 to the next one, and forcing 100 through the MCP answers 422.
+GO requires REM 5.2.1 or later. In the SPA the refusal is translated through `backendErrors.js`
+(`backendError.remittanceDueDetailAlreadyTaken`, `{invoices}`): the backend sends the invoice numbers as
+`{0}` with no `messageParams`, so the key route yields and the backend's own sentence, already localized
+and carrying the numbers, is shown.
 
 **Removing a line** uses the generic lines delete, the same as other windows: a trash icon on the row,
 or row selection plus the delete bar. `entities.lines.methods` is `["GET","GETBYID","PATCH","DELETE"]`, so
@@ -736,7 +784,9 @@ Not covered, needs `schema_forge_core`:
 
 ### Flujo por pasos (ETP-6247, UI)
 
-`PE` → **Confirmar** → `PR` Pendiente de envío → **Enviada al banco** → `SB` → **Cobrada** → `CT`/`PT`.
+`PE` → **Confirmar** → `PR` Pendiente de envío → **Enviada al banco** → `SB` → **Cobrada/Pagada** → `CT`/`PT`.
+Also `PR` → **Cobrada/Pagada** directly, and `SB` → **Volver a pendiente de envío** → `PR` (the way back, then
+`PR` → `SB` again). There is no way back from `CT`/`PT`.
 The advance is not a header button: **the status chip itself is the selector** (the Linear / Jira / Holded
 pattern). The backend rules (what each step creates and settles) are in `neo-headless.md`; this is what
 the SPA shows:
@@ -755,23 +805,41 @@ the SPA shows:
 `DetailView.jsx` does not grow) and the selector takes its place: the same chip with a small chevron, a
 hover state and a pointer cursor. Clicking it opens a popover with the three flow statuses as chips
 (`RemittanceStatusChip`, the same one as the row menu's submenu): the current one dimmed and marked
-(`aria-current`), the one valid transition clickable (`PR` → «Enviada al banco», `SB` → «Cobrada») and the
-rest dimmed but listed, so there is no way back and no PR → Cobrada. Choosing one opens the same dialog as
-the grid. On `PE`, `CT`, `PT`, `CP`, `PP` and `AN` the selector renders nothing and the plain pill stays.
-`markSent` and `markCollected` stay declared in `processOverrides` (`exclude: true`) because the selector,
-the row menu and their drift test read their `displayLogicRaw`; the backend actions are untouched, so
-MCP/NEO access is unaffected.
+(`aria-current`), the valid transitions clickable — from `PR` «Enviada al banco» and «Cobrada/Pagada», from
+`SB` «Pendiente de envío» and «Cobrada/Pagada». The steps, their dialogs and their visibility (each
+process override's `displayLogicRaw`, evaluated on the record) live in ONE module,
+`artifacts/remittance/custom/remittanceStatusFlow.js`, shared with the row menu. `isStepAllowed` refuses
+every step on a record without a status (the `markCollected` gate is a negative list, which an empty
+status would pass). Choosing one opens the same
+dialog as the grid. On `PE`, `CT`, `PT`, `CP`, `PP` and `AN` the selector renders nothing and the plain pill stays.
+`markSent`, `markPendingSend` and `markCollected` stay declared in `processOverrides` (`exclude: true`)
+because the selector, the row menu and their drift test read their `displayLogicRaw`; the backend actions
+are reachable from MCP/NEO as before.
 
-Both step dialogs (`RemittanceSentDialog`, `RemittanceCollectDialog`, `ActionChoiceModal` with no
-options) open with `RemittanceStatusChange`: the shared `StatusTag` twice, labelled as the header chip,
-with an arrow («Pendiente de envío → Enviada al banco», «Enviada al banco → Cobrada»), then one sentence
-of what the step does. «Pasar a Enviada al banco» is informational (nothing is created or settled).
-«Pasar a Cobrada» shows the receipts, the total and the fecha de cargo/abono (the settlement date) and
-warns that the payments are settled at that date and the invoices become collected. Each posts its
-action itself, toasts, refreshes and closes; a refusal (422 `ETGO_RemittanceMarkSentNotAllowed`,
-`…MarkCollectedNotAllowed` / `…Failed`) is toasted translated and the dialog stays open.
-A payment remittance shows «Pagada» in the chip (`PT`); the selector option and the dialog keep the
-wording «Cobrada».
+The three step dialogs (`RemittanceSentDialog`, `RemittancePendingSendDialog`, `RemittanceCollectDialog`,
+`ActionChoiceModal` with no options) open with `RemittanceStatusChange`: the shared `StatusTag` twice,
+labelled as the header chip, with an arrow («Pendiente de envío → Enviada al banco», «Enviada al banco →
+Pendiente de envío», «<current status> → Cobrada/Pagada»: the collect dialog's «from» chip is the
+remittance's current status, `PR` or `SB`), then one sentence of what the step does. «Pasar a Enviada al
+banco» and «Volver a pendiente de envío» are informational (only the status changes; payments and invoices
+are untouched). «Pasar a Cobrada/Pagada» shows the receipts, the total and the fecha esperada (the
+settlement date) and warns that the payments are settled at that date and the invoices become collected
+(paid). Each posts its action itself, toasts, refreshes and closes; a refusal (422
+`ETGO_RemittanceMarkSentNotAllowed`, `…MarkPendingSendNotAllowed`, `…MarkCollectedNotAllowed` / `…Failed`)
+is toasted translated (`backendErrors.js`) and the dialog stays open.
+
+**Collection or payment (CP-14).** `artifacts/remittance/custom/remittanceDirection.js` is the one place
+that answers it: the settled status (`CT`/`CP` collection, `PT`/`PP` payment), else the type's `direction`
+from the type selector (asked once per account and type for the whole page), else
+`sepaFileData.collection`, else the readiness `scheme` (`CORE` / `SCT`). `directionalKey(key, direction)`
+picks the payment variant (`<key>Payment`) and `settledStatusFor` the `PT` chip. A payment remittance
+reads: «Pagada» in the selector, the row menu and the collect dialog's chip; the collect dialog's title,
+date label, warning, primary, success and error (`remittanceCollect*Payment`, `…Payment`); the sent
+dialog's effect (`remittanceSentEffectPayment`); the confirm dialog's info banner
+(`remittanceConfirmInfoPayment`) and its grouping cards («Agrupar por proveedor», «Una única transferencia
+por proveedor…», `remittanceGrouping*Payment`); and the PR/SB status banners. The lines' partner column
+reads «Cliente/Proveedor» (`decisions.json`, `lines.businessPartner.labels`). Unknown direction keeps the
+collection wording.
 
 ### Returns (ETP-6247)
 
@@ -843,7 +911,32 @@ Testids: `remittance-return-dialog`, `-count`, `-total`, `-date-label`, `-loadin
 `-not-collection`, `-search`, `-select-all`, `-lines`, `-line` (`data-state`, `data-code`), `-check` (the Checkbox label),
 `-note`, `-date` (the DateField input), `-date-error`, `-warning`, `-problems`, and the dialog's primary button `action-confirm-modal`.
 
-**Date columns, no overdue dot (ETP-6247).** The list's «Fecha» (`transactionDate`) and «Fecha de cargo/abono»
+**One label for the remittance date (ETP-6247).** `Duedate` is labelled «Fecha esperada» / "Expected date"
+(`window.labelOverrides`, Classic's own name for it) in the list, the header form and the dialogs, for
+collection and payment remittances alike: the date the remittance is expected to be executed. In GO it does
+two things: (a) it limits which due items are offered (expected date on or before it, Classic's rule,
+`RemittanceDueItems`); (b) it is the date «Marcar como cobrada/pagada» (`markCollected`) settles on, i.e. the
+date and accounting date of the financial account transaction (`RemittanceProcessHookImpl.settleOnDueDate`),
+and its warning says «a su fecha esperada». It is NOT the date written in the SEPA file: the file takes the
+date of each bank instruction (`REM_Instruction.DueDate`), which is the due item's expected date, or the
+remittance's transaction date when that is later (REM moves overdue ones); grouping by business partner uses
+the latest date of the group, and the payment carries that same date. The «Confirmar» dialog and its
+«¡Remesa confirmada!» card use the same label (`remittanceConfirmDueDate`), and the backend refusals
+(`ETGO_RemittanceDueDatePast`, `ETGO_RemittanceTypeOrAccountMissing`) say «fecha esperada». The «Marcar como
+cobrada/pagada» dialog's own date row keeps its CP-14 wording («Fecha de cobro» / «Fecha de pago»): it shows
+the settlement date.
+
+**Info icon on «Fecha esperada» (ETP-6247).** On the header form, `dueDate` declares
+`"customRenderer": "RemittanceDueDateInfo"` (`artifacts/remittance/custom/RemittanceDueDateInfo.jsx`, a
+`labelAdornment` component): an `InfoIcon` button beside the label, outside the `<label>` so the date input
+keeps the accessible name «Fecha esperada». One text for both directions (`remittanceDueDateInfo`: invoices
+due up to the date are offered; it is the date of the account transaction when the remittance is marked as
+collected or paid; the SEPA file normally carries each invoice's due date). It is the shared `InfoTooltipButton` (`openOnClick`, the same icon as «Esquema de adeudo» and «Identificador del acreedor»), a real `type="button"`
+with `aria-label` (`remittanceDueDateInfoLabel`): keyboard focus opens the tooltip, Escape closes it, a click
+or tap opens it, and it never submits the form. It is also shown on a confirmed (read-only) remittance. It
+is not in the list column header nor in the dialogs.
+
+**Date columns, no overdue dot (ETP-6247).** The list's «Fecha» (`transactionDate`) and «Fecha esperada»
 (`dueDate`), and the lines' «Fecha factura» (`invoiceDate`) and «Vencimiento» (`dueDate`), declare `"dot": false`
 in `decisions.json`: a remittance date is not a due date, so the generic red/green overdue dot is not shown.
 
@@ -893,7 +986,7 @@ These need a new column, which the scope rules out, or a later task. None was in
 | Header creditor identifier | stored on the collection header in REM |
 | Line due date | covered: «Vencimiento», property path `paymentScheduleDetail.invoicePaymentSchedule.expectedDate` |
 | Line invoice number | covered: «Factura», property path `….invoice.documentNo` |
-| Line business partner | covered: «Cliente», property path `paymentScheduleDetail.businessPartner` (declared in decisions; Classic has no field for it) |
+| Line business partner | covered: «Cliente/Proveedor», property path `paymentScheduleDetail.businessPartner` (declared in decisions; Classic has no field for it) |
 | Line status | **not covered**. The Classic `payment.status` property-path field could now be served, but it is not shown: the payment is empty until the remittance is processed |
 
 ## Selectors and callout
@@ -904,6 +997,53 @@ These need a new column, which the scope rules out, or a later task. None was in
 - `remittanceType`: `GET /sws/neo/remittance/remittance/selectors/remittanceType?FIN_Financial_Account_ID=<id>`
   (`dependsOn.filterKey`). The account also travels in the selector context
   (`source: field, field: financialAccount`).
+- **Older Bank accounts (CP-16 of ETP-6148).** A Bank account created before the
+  `sepa-remittances` flag was on (or with it off) never got the two remittance payment methods, so
+  it used to be missing from the account selector. Both selectors are pure reads:
+  - `financialAccount` lists it next to the linked accounts (a Bank account with no
+    remittance-method link at all);
+  - `remittanceType` offers it the client's remittance types, the ones it will be linked to. A
+    client that was never set up for remittances has none, so nothing is offered yet.
+
+  Picking an account calls the header action `prepareRemittanceAccount` (POST `{accountId}`,
+  record id `new` or the remittance). It sets the account up: the client's remittance setup when
+  it has none, then the account's two links. It answers `{status: NOT_NEEDED | PROVISIONED,
+  accountId}`, after which the type selector offers the types. It answers 422
+  `ETGO_RemittanceAccountNotBank` for a Cash or Card account, 422
+  `ETGO_RemittanceAccountNotEur` for an account not in euros (nothing is set up) and 422
+  `ETGO_RemittanceAccountNotAllowed` when the account cannot be set up; nothing is kept then.
+  The header save does the same as a fallback, with the same 422. EUR only (see the next bullet). An account whose
+  links were deactivated when it stopped being Bank is neither offered nor set up again. Backend:
+  `RemittanceSepaProvisioning.isNeverLinkedBankAccount` / `provisionIfNeverLinked`,
+  `RemittanceAccountPreparation`, `RemittanceHeaderWrites.provisionNamedAccount` (`com.etendoerp.go` `docs/neo-headless.md` §4.6c).
+
+  **In the SPA** (`RemittanceSepaFileData.jsx`, the header's `formFooter`, which already watches the
+  account): every account pick runs `prepareRemittanceAccount` (`sepaFileDataApi.js`), because nothing on
+  the selector item says whether the account was ever set up, and NOT_NEEDED is one cheap query. It does
+  not run on load, on a processed remittance or when the account is cleared, and only the latest pick's
+  answer counts.
+  - **PROVISIONED:** the type selector read its options as soon as the account changed, before the account
+    was set up. The block dispatches `requestDependentSelectorRefresh(<field>)`
+    (`tools/app-shell/src/lib/dependentSelectorRefresh.js`) for every header field whose
+    `dependsOn.field` is `financialAccount` in `decisions.json` (today `remittanceType`). The shared `DependentSelect` (EntityForm)
+    listens for its own field key and re-reads its options with the same parent value, then auto-selects
+    the first type as on any parent change. A generic, opt-in hook: a field nobody dispatches for is
+    unchanged. A request overtaken by the refresh no longer writes its stale options.
+  - **422 `ETGO_RemittanceAccountNotAllowed` / `ETGO_RemittanceAccountNotBank` /
+    `ETGO_RemittanceAccountNotEur`:** toasted through `backendErrors.js`
+    (`backendError.remittanceAccountNotAllowed`, reworded: «No se ha podido preparar esta cuenta bancaria
+    para remesas. Elige otra cuenta.»; `backendError.remittanceAccountNotEur`: «La cuenta de la remesa debe
+    estar en euros.») and the account is cleared (`financialAccount` and its `$_identifier`).
+  - **Any other failure** (403, 404, network) is not shown: the header save provisions too and reports it.
+- **EUR-only accounts (ETP-6247, product decision 2026-11-30).** Only a financial account in euros can be
+  used for a SEPA remittance. The `financialAccount` selector lists only EUR Bank accounts; the
+  `remittanceType` selector offers no type for an account in another currency; the header save,
+  `prepareRemittanceAccount` and `sepaFileData` answer 422 `ETGO_RemittanceAccountNotEur` (no remittance
+  methods are ever set up on such an account, neither lazily nor when the account is created with the flag
+  on); and «Confirmar» / `process` of a draft saved on a non-EUR account before the rule answer the same 422
+  before any payment is created. Invoices already follow the account currency (`availableDueItems` only
+  offers invoices in the account's currency); there is no currency conversion. Backend:
+  `RemittanceSepaProvisioning.isEurAccount` (one predicate), `com.etendoerp.go` `docs/neo-headless.md` §4.6c.
 - The Classic callout `REM_RemittanceType_FinAccount` runs when `REM_Remittance_Type_ID` changes.
   It re-lists the accounts that carry the type's payment method (a combo result with entries and no
   selected value), sets `isdiscount`, and then runs `RemittanceSepaDefaultsCallout` (see
@@ -931,6 +1071,10 @@ These need a new column, which the scope rules out, or a later task. None was in
   downloadFile, generated on the fly), `RemittanceFileCard.jsx` («Antes de confirmar» / the returned-receipts
   notice, rendered by `RemittanceSepaFileData.jsx`), `RemittanceConfirmDialog.jsx` (routed from
   `RemittanceProcessConfirmModal.jsx`), and the CT/PT file texts in `RemittanceStatusBanner.jsx`.
+- ETP-6247 status flow: `remittanceStatusFlow.js` (the steps, their dialogs and visibility, shared by
+  `RemittanceStatusSelector.jsx` and the route's row menu), `RemittancePendingSendDialog.jsx` (SB → PR,
+  `markRemittancePendingSend` in `remittanceFileApi.js`) and `remittanceDirection.js` (collection or
+  payment, CP-14; `RemittanceFlowChip` in `RemittanceStatusChange.jsx` for the row menu).
 - i18n: `genericLabels.remittanceStatusPe` … `remittanceStatusAn` in `locales/{en_US,es_ES,es_AR}.json`;
   ETP-6247 adds `remittanceFile*`, `remittanceConfirm*`, `remittanceBannerCollectedFile` /
   `remittanceBannerPaidFile` and `backendError.remittanceFileNotProcessed`.
@@ -949,6 +1093,8 @@ These need a new column, which the scope rules out, or a later task. None was in
 | Status banner | `remittance-status-banner` (`data-status` = the code) |
 | «Antes de confirmar» | `remittance-file-readiness`, `-loading`, `-ready`, `-problems`, `-error`, `-recheck`; problem list `remittance-file-problems` with groups `remittance-file-problems-org` / `-account` / `-partner-{bpId}` (their links add `-link`) and each sentence `remittance-file-problem` (`data-code`) |
 | «Confirmar» dialog | `remittance-confirm-dialog`, `remittance-confirm-count`, `-total`, `-due-date` (the summary values), `remittance-confirm-grouping-P` / `-GGP` / `-GGPD` (the cards), `remittance-confirm-info`, `remittance-confirm-problems-banner`, `remittance-confirmed-dialog` (the success step: `-subtitle`, `-summary`, `-name`, `-status`, `-count`, `-total`, `-type`, `-due-date`, `-account`), `remittance-confirm-irreversible`, `remittance-confirm-checking`, `-check-failed`, `-problems`; the buttons are ActionChoiceModal's: `action-confirm-modal` (primary) and Cancelar (by text) |
+| Status selector (header chip) | `remittance-status-selector`, menu `remittance-status-menu`, options `remittance-status-option-PR` / `-SB` / `-CT` (the CT option shows the `PT` chip on a payment) |
+| Step dialogs | `remittance-sent-dialog`, `remittance-pending-send-dialog` (`remittance-pending-send-effect`), `remittance-collect-dialog`; the chips `remittance-status-change` (`data-from`, `data-to`) |
 | File actions | `remittance-file-download` (the top-bar button) |
 | «Confirmar» / «Reactivar» | the generic process buttons; the reactivate confirmation is the shared `ConfirmDialog` (`components/OAuth2ClientDialog.jsx`), which takes no `data-testid` of its own: target its `DialogContent__4aea7f` / `Button__4aea7f`, or the dialog role and its title |
 | Due-item picker | `document-picker-modal`, `-search`, `-select-all`, `-list`, `-row-{id}` (`aria-selected`), `-check-{id}`, `-amount-{id}` (`-input`, `-reset`), `-amount-error-{id}`, `-status`, `-confirm`, `-cancel`; the document link `remittance-due-item-link-{id}`, the due status `remittance-due-status-{id}` |
@@ -1000,14 +1146,14 @@ valid IBAN created while the flag was on (so it has the remittance payment metho
    `GET /sws/neo/remittance/remittance` answers 403. With the flag on, «Remesas» appears in
    Tesorería right after Pago, and the breadcrumb reads «Tesorería / Remesas». A role without the Remittance window grant sees neither the entry
    nor the page.
-2. The list shows Fecha, Tipo de remesa, Nombre, Cuenta, Fecha de cargo/abono and Estado. Every
+2. The list shows Fecha, Tipo de remesa, Nombre, Cuenta, Fecha esperada and Estado. Every
    column sorts and appears in "Filtro por condicionales".
 3. In a new remittance, Cuenta only offers Bank accounts with a valid IBAN and the remittance
    payment methods. Tipo de remesa is empty
    until an account is chosen, and then only offers the types linked to that account.
 4. After saving, Fecha is today, Nº documento is filled in (first field, and first list column) and Estado is Pendiente (a neutral
    badge in the grid; «Pendiente» in the form and the detail pill).
-   In Fecha de cargo/abono, past days are disabled in the calendar. A typed past date reverts
+   In Fecha esperada, past days are disabled in the calendar. A typed past date reverts
    and shows the message «La fecha no puede ser anterior a hoy».
 5. There are no Classic process buttons in the detail view. A pending remittance with lines shows
    «Confirmar». A Pendiente de envío remittance (PR) shows «Reactivar» and its status chip is a selector that offers «Enviada al banco»; an Enviada al banco one (SB) shows «Reactivar» and a selector that offers «Cobrada»; a Cobrada (CT)
@@ -1015,7 +1161,7 @@ valid IBAN created while the flag was on (so it has the remittance payment metho
 5a. (ETP-6247) Under «Datos para el fichero SEPA», «Antes de confirmar» lists what the file needs:
    remove a customer's IBAN or mandate date and «Volver a comprobar» shows it under that customer,
    with a link to the contact. Confirmar opens a dialog with the invoices, the total and the fecha
-   de cargo/abono, the grouping and the warning; with a problem its Confirmar is disabled. With
+   esperada, the grouping and the warning; with a problem its Confirmar is disabled. With
    everything right, confirming attaches nothing, the remittance turns Pendiente de envío, a «¡Remesa confirmada!» step offers the file,
    the banner says what is pending, and the top bar offers «Descargar fichero» (the `.xml` is generated at every
    download; there is no «Regenerar fichero» and nothing appears in «Adjuntos»). After a return, the download

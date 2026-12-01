@@ -50,6 +50,7 @@ export function ResettableAmountInput({
   disabled = false,
   ariaLabel,
   className = '',
+  pasteMaxDecimals = null,
   'data-testid': dataTestId = 'resettable-amount',
 }) {
   const ui = useUI();
@@ -107,6 +108,7 @@ export function ResettableAmountInput({
         value={shown ?? ''}
         onChange={(clean) => handleChange(clean)}
         onCommit={(_parsed, clean) => { commit(clean); }}
+        pasteMaxDecimals={pasteMaxDecimals}
         disabled={disabled}
         aria-label={ariaLabel}
         aria-invalid={message ? 'true' : undefined}

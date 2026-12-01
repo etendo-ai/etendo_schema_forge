@@ -18570,7 +18570,7 @@
       ]
     },
     "71ffdfc8865e7daf652e4f855e18d8bb6126fff59ba2b01e651989778533de54": {
-      "checksum": "9191ab1fd7da4077e718b6491c0233143e9ae91681fd195613c525cc4e668cf3",
+      "checksum": "5c67883e87ebc49b81d5639bd720deafd248c5dcc4ea848fe6eea7d92fdc2696",
       "params": [
         "FF8080812E71F7C7012E71FD0499001B"
       ],
@@ -18952,6 +18952,18 @@
           "ad_table_id": "FF8080812E6C2859012E6D0271E1009D",
           "columnname": "EM_Etar_Automaticprocess",
           "position": "32"
+        },
+        {
+          "ad_column_id": "8999277B301C41F0BC1F724F18035C6C",
+          "ad_table_id": "FF8080812E6C2859012E6D0271E1009D",
+          "columnname": "EM_Etgo_Line_Count",
+          "position": "990"
+        },
+        {
+          "ad_column_id": "218A12CB281E46D4A285DB4CCEE40878",
+          "ad_table_id": "FF8080812E6C2859012E6D0271E1009D",
+          "columnname": "EM_Etgo_Total_Amt",
+          "position": "991"
         },
         {
           "ad_column_id": "B7251D9D87EC48069CAE689320D0BD57",
