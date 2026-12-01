@@ -68,4 +68,23 @@ describe('ETP-5116 — fiscal-config menu.json windowId (roles matrix override)'
     expect(entry.group).toBe('Purchases');
     expect(entry.label).toBe('Invoice Inbox');
   });
+
+  // ETP-6247 (CP-27) — Remittance is gated by `accessWindowId` and declares no `windowId`; its
+  // matrix row must still resolve to its sidebar group instead of the raw AD category.
+  it('indexes remittance by its accessWindowId, resolving to Treasury/"Remittance"', () => {
+    const entry = buildMenuWindowIndex().get('FF8080812E71F7C7012E71FD0499001B');
+    expect(entry, 'remittance accessWindowId must be indexed').toBeTruthy();
+    expect(entry.group).toBe('Treasury');
+    expect(entry.label).toBe('Remittance');
+    expect(entry.hidden).toBe(false);
+  });
+
+  it('does not index the report-viewer anchors or a sidebar-hidden accessWindowId item', () => {
+    const index = buildMenuWindowIndex();
+    // Shared "Informes" anchors of the report-viewer entries (`path` items).
+    expect(index.has('D647D118F5014D00AF47A636B2CD0DD3')).toBe(false);
+    expect(index.has('6346B88619F948F9A42224BDB0B239FA')).toBe(false);
+    // smart-scan is hidden: indexing it would drop its window from the matrix.
+    expect(index.has('33705E0F52874D91B0BB2FF8BB648B8E')).toBe(false);
+  });
 });

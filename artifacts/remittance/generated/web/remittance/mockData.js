@@ -14,7 +14,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "DR",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 90,
+    "etgoTotalAmt": 38907
   },
   {
     "id": "mock-remittance-002",
@@ -29,7 +31,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "CO",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 93,
+    "etgoTotalAmt": 9306
   },
   {
     "id": "mock-remittance-003",
@@ -44,7 +48,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "VO",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 8,
+    "etgoTotalAmt": 11544
   },
   {
     "id": "mock-remittance-004",
@@ -59,7 +65,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "IP",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 91,
+    "etgoTotalAmt": 11872
   },
   {
     "id": "mock-remittance-005",
@@ -74,7 +82,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "DR",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 72,
+    "etgoTotalAmt": 48460
   },
   {
     "id": "mock-remittance-006",
@@ -89,7 +99,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "CO",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 78,
+    "etgoTotalAmt": 45418
   },
   {
     "id": "mock-remittance-007",
@@ -104,7 +116,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "VO",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 31,
+    "etgoTotalAmt": 33840
   },
   {
     "id": "mock-remittance-008",
@@ -119,7 +133,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "IP",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 97,
+    "etgoTotalAmt": 25716
   },
   {
     "id": "mock-remittance-009",
@@ -134,7 +150,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "DR",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 70,
+    "etgoTotalAmt": 44780
   },
   {
     "id": "mock-remittance-010",
@@ -149,7 +167,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "CO",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 77,
+    "etgoTotalAmt": 12483
   },
   {
     "id": "mock-remittance-011",
@@ -164,7 +184,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "VO",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 32,
+    "etgoTotalAmt": 46022
   },
   {
     "id": "mock-remittance-012",
@@ -179,7 +201,9 @@ export const remittance = [
     "processed": "Sample processed",
     "remittanceStatus": "IP",
     "directDebitScheme": "Sample directDebitScheme",
-    "iBAN": "Sample iBAN"
+    "iBAN": "Sample iBAN",
+    "etgoLineCount": 26,
+    "etgoTotalAmt": 38634
   }
 ];
 

@@ -1592,6 +1592,8 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
   const KEYED = [
     ['ETGO_SepaRemittancesDisabled', 'backendError.sepaRemittancesDisabled'],
     ['ETGO_RemittanceAccountNotBank', 'backendError.remittanceAccountNotBank'],
+    // ETP-6247 — SEPA remittances are EUR only.
+    ['ETGO_RemittanceAccountNotEur', 'backendError.remittanceAccountNotEur'],
     ['ETGO_RemittanceAccountIbanRequired', 'backendError.remittanceAccountIbanRequired'],
     ['ETGO_RemittanceIbanInvalid', 'backendError.remittanceIbanInvalid'],
     ['ETGO_RemittanceSchemeInvalid', 'backendError.remittanceSchemeInvalid'],

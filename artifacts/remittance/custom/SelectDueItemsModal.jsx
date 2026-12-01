@@ -38,6 +38,8 @@ const AMOUNT = {
   getMax: (row) => row.outstandingAmount,
   getReset: (row) => row.outstandingAmount,
   getCurrency: (row) => row.currency,
+  // ETP-6247 CP-20 — «A remesar» is money: a pasted amount keeps 2 decimals.
+  pasteMaxDecimals: 2,
 };
 
 // The invoice number only, with its ↗ link (user decision: no document type line under it).

@@ -12,8 +12,10 @@ vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: v
 vi.mock('@generated/remittance/custom/RemittanceFileCard.jsx', () => ({ default: () => null }));
 
 const mockDictionary = {
+  'backendError.remittanceAccountNotAllowed': 'T:accountNotAllowed',
   'backendError.countryIban': 'T:countryIban',
   'backendError.remittanceAccountNotBank': 'T:accountNotBank',
+  'backendError.remittanceAccountNotEur': 'T:accountNotEur',
 };
 const mockUi = (key, params) => mockDictionary[key] ?? (params ? `${key}:${JSON.stringify(params)}` : key);
 vi.mock('@/i18n', () => ({ useUI: () => mockUi }));
@@ -21,6 +23,10 @@ vi.mock('@/i18n', () => ({ useUI: () => mockUi }));
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import RemittanceSepaFileData, { missingCreditorParts, typedIbanError } from '@generated/remittance/custom/RemittanceSepaFileData.jsx';
+import { getBlockingRequiredFields } from '@/hooks/useFormValidity.js';
+import { clearRemittanceDirectionCache } from '@generated/remittance/custom/remittanceDirection.js';
+import { DEPENDENT_SELECTOR_REFRESH_EVENT } from '@/lib/dependentSelectorRefresh.js';
+import { prepareRemittanceAccount } from '@generated/remittance/custom/sepaFileDataApi.js';
 
 const API = '/sws/neo/remittance';
 const VALID_IBAN = 'ES9121000418450200051332';
@@ -56,6 +62,8 @@ const lastRegistration = () => registerFields.mock.calls.filter(([, id]) => id =
 
 beforeEach(() => {
   vi.clearAllMocks();
+  // The type direction is cached per page (remittanceDirection.js): each test starts empty.
+  clearRemittanceDirectionCache();
   mockApiFetch.mockReset();
   onChange.mockReset();
   registerFields.mockReset();
@@ -451,5 +459,142 @@ describe('RemittanceSepaFileData — creditor identifier', () => {
       missing: 'remittanceSepaMissingIban, remittanceSepaMissingOrgTaxId listConjunctionAnd remittanceSepaMissingCountry',
     })}`);
     expect(screen.queryByTestId('remittance-sepa-creditor-value')).toBeNull();
+  });
+});
+
+// ETP-6247 CP-19 — on a SAVED remittance the header's save gate only blocks on a key the user changed
+// (`skipUnchangedInvalid`), and nothing ever wrote the gate keys, so an invalid typed IBAN or creditor
+// id left «Guardar» and «Confirmar» enabled. An invalid draft now marks its gate key as changed through
+// the hook's `onLocalChange`, with no value (never sent, still missing).
+describe('RemittanceSepaFileData — an invalid unsaved value blocks the saved remittance (CP-19)', () => {
+  const onLocalChange = vi.fn();
+  const renderSaved = () => render(<RemittanceSepaFileData data={HEADER} {...props} onLocalChange={onLocalChange} />);
+  const registered = (id) => registerFields.mock.calls.filter(([, fid]) => fid === id).at(-1)?.[0] ?? [];
+  // The gate the header buttons read: registered fields x the keys marked changed, skipUnchangedInvalid on.
+  const blocking = (fields) => getBlockingRequiredFields({
+    fields,
+    values: {},
+    changedKeys: new Set(onLocalChange.mock.calls.map(([key]) => key)),
+    skipUnchangedInvalid: true,
+  }).map((f) => f.key);
+
+  beforeEach(() => onLocalChange.mockReset());
+
+  it('an invalid typed IBAN marks its gate key as changed, with no value, so the gate blocks', async () => {
+    mockApiFetch.mockResolvedValue(answer(sepa()));
+    renderSaved();
+    fireEvent.change(await screen.findByTestId('remittance-sepa-iban-input'), { target: { value: BAD_CHECKSUM_IBAN } });
+    expect(onLocalChange).toHaveBeenLastCalledWith('sepaFileIban', undefined);
+    expect(blocking(registered('remittance-sepa-iban'))).toEqual(['sepaFileIban']);
+    expect(screen.getByTestId('remittance-sepa-iban-error')).toHaveTextContent('financeAccountsNewIbanInvalid');
+  });
+
+  it('a cleared IBAN blocks too and says the field is required', async () => {
+    mockApiFetch.mockResolvedValue(answer(sepa()));
+    renderSaved();
+    fireEvent.change(await screen.findByTestId('remittance-sepa-iban-input'), { target: { value: '' } });
+    expect(blocking(registered('remittance-sepa-iban'))).toEqual(['sepaFileIban']);
+    expect(screen.getByTestId('remittance-sepa-iban-required')).toHaveTextContent('fieldRequired');
+  });
+
+  it('a valid typed IBAN marks nothing and lifts the gate', async () => {
+    mockApiFetch.mockResolvedValue(answer(sepa()));
+    renderSaved();
+    const input = await screen.findByTestId('remittance-sepa-iban-input');
+    fireEvent.change(input, { target: { value: BAD_CHECKSUM_IBAN } });
+    fireEvent.change(input, { target: { value: VALID_IBAN } });
+    expect(onLocalChange).toHaveBeenCalledTimes(1);
+    expect(blocking(registered('remittance-sepa-iban'))).toEqual([]);
+  });
+
+  it('an invalid typed creditor identifier marks its gate key as changed, so the gate blocks', async () => {
+    mockApiFetch.mockResolvedValue(answer(sepa({ creditorIdSource: 'account', creditorId: 'ES82000B87654323' })));
+    renderSaved();
+    fireEvent.change(await screen.findByTestId('remittance-sepa-creditor-input'), { target: { value: 'ES83000B87654323' } });
+    expect(onLocalChange).toHaveBeenLastCalledWith('sepaFileCreditorId', undefined);
+    expect(blocking(registered('remittance-sepa-creditor'))).toEqual(['sepaFileCreditorId']);
+  });
+
+  it('the gate keys never go through the callout-running onChange', async () => {
+    mockApiFetch.mockResolvedValue(answer(sepa()));
+    renderSaved();
+    fireEvent.change(await screen.findByTestId('remittance-sepa-iban-input'), { target: { value: BAD_CHECKSUM_IBAN } });
+    expect(onChange.mock.calls.some(([key]) => key === 'sepaFileIban' || key === 'sepaFileCreditorId')).toBe(false);
+  });
+});
+
+// ETP-6148 CP-16 — every account pick runs prepareRemittanceAccount (older Bank accounts were never set
+// up and nothing on the selector item says so). PROVISIONED re-reads the type selector; a 422 NotAllowed /
+// NotBank is toasted and the account cleared.
+describe('RemittanceSepaFileData — prepareRemittanceAccount on an account pick', () => {
+  const prepareCalls = () => mockApiFetch.mock.calls.filter(([url]) => url.includes('/action/prepareRemittanceAccount'));
+  const route = (prepare) => mockApiFetch.mockImplementation((url) => (url.includes('/action/prepareRemittanceAccount')
+    ? Promise.resolve(prepare)
+    : Promise.resolve(answer(sepa()))));
+  const refreshes = [];
+  const onRefresh = (e) => refreshes.push(e.detail.field);
+  beforeEach(() => { refreshes.length = 0; window.addEventListener(DEPENDENT_SELECTOR_REFRESH_EVENT, onRefresh); });
+  afterEach(() => window.removeEventListener(DEPENDENT_SELECTOR_REFRESH_EVENT, onRefresh));
+
+  it('posts { accountId } at top level for the picked account (record id, or `new`)', async () => {
+    route(answer({ status: 'NOT_NEEDED', accountId: 'acc-2' }));
+    const { rerender } = renderBlock({ ...HEADER, id: undefined, financialAccount: null });
+    rerender(<RemittanceSepaFileData data={{ ...HEADER, id: undefined, financialAccount: 'acc-2' }} {...props} />);
+    await waitFor(() => expect(prepareCalls()).toHaveLength(1));
+    expect(prepareCalls()[0]).toEqual(['/remittance/new/action/prepareRemittanceAccount', { method: 'POST', body: JSON.stringify({ accountId: 'acc-2' }) }]);
+  });
+
+  it('NOT_NEEDED changes nothing; PROVISIONED asks the type selector to re-read its options', async () => {
+    route(answer({ status: 'NOT_NEEDED', accountId: 'acc-2' }));
+    const { rerender } = renderBlock();
+    rerender(<RemittanceSepaFileData data={{ ...HEADER, financialAccount: 'acc-2' }} {...props} />);
+    await waitFor(() => expect(prepareCalls()).toHaveLength(1));
+    await act(async () => {});
+    expect(refreshes).toEqual([]);
+    route(answer({ status: 'PROVISIONED', accountId: 'acc-3' }));
+    rerender(<RemittanceSepaFileData data={{ ...HEADER, financialAccount: 'acc-3' }} {...props} />);
+    await waitFor(() => expect(refreshes).toEqual(['remittanceType']));
+    expect(onChange).not.toHaveBeenCalledWith('financialAccount', '');
+  });
+
+  it('does not run on load, for a processed remittance, or when the account is cleared', async () => {
+    route(answer({ status: 'NOT_NEEDED' }));
+    const { rerender } = renderBlock();
+    await act(async () => {});
+    rerender(<RemittanceSepaFileData data={{ ...HEADER, financialAccount: null }} {...props} />);
+    rerender(<RemittanceSepaFileData data={{ ...HEADER, processed: true, financialAccount: 'acc-2' }} {...props} />);
+    await act(async () => {});
+    expect(prepareCalls()).toHaveLength(0);
+  });
+
+  // ETP-6247: an account not in euros (SEPA remittances are EUR only) takes the same path.
+  it.each([
+    ['ETGO_RemittanceAccountNotAllowed', 'T:accountNotAllowed'],
+    ['ETGO_RemittanceAccountNotBank', 'T:accountNotBank'],
+    ['ETGO_RemittanceAccountNotEur', 'T:accountNotEur'],
+  ])('a 422 %s toasts the translated message and clears the account', async (key, text) => {
+    route(jsonResponse({ error: { message: 'raw', messageKeys: [key] } }, { ok: false, status: 422 }));
+    const { rerender } = renderBlock();
+    rerender(<RemittanceSepaFileData data={{ ...HEADER, financialAccount: 'acc-2' }} {...props} />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('financialAccount', ''));
+    expect(onChange).toHaveBeenCalledWith('financialAccount$_identifier', '');
+    expect(toast.error).toHaveBeenCalledWith(text);
+    expect(refreshes).toEqual([]);
+  });
+
+  it('any other failure is left to the header save: no toast, the account stays', async () => {
+    route(jsonResponse({ error: { message: 'boom' } }, { ok: false, status: 500 }));
+    const { rerender } = renderBlock();
+    rerender(<RemittanceSepaFileData data={{ ...HEADER, financialAccount: 'acc-2' }} {...props} />);
+    await waitFor(() => expect(prepareCalls()).toHaveLength(1));
+    await act(async () => {});
+    expect(onChange).not.toHaveBeenCalledWith('financialAccount', '');
+    expect(toast.error).not.toHaveBeenCalledWith('T:accountNotAllowed');
+  });
+
+  it('the API helper keeps only the two known statuses', async () => {
+    const fetcher = vi.fn().mockResolvedValue(answer({ status: 'WHATEVER', accountId: 'a' }));
+    await expect(prepareRemittanceAccount(fetcher, 'rem 1', 'a')).resolves.toEqual({ status: null, accountId: 'a' });
+    expect(fetcher.mock.calls[0][0]).toBe('/remittance/rem%201/action/prepareRemittanceAccount');
   });
 });

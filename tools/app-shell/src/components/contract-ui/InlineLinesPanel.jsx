@@ -646,6 +646,7 @@ function computeLineCellStyle({ editable, isNumeric, col, idx }) {
 function renderInPlaceAmountCell({ col, row, locale, t, onCommit }) {
   const { resetToField, maxField } = col.editInPlace;
   const currency = col.currencyField ? resolveRowCurrency(row, col, undefined) : undefined;
+  // ETP-6247 CP-20 — an `amount` column is money with 2 decimals: a pasted value is rounded to them.
   return (
     <ResettableAmountInput
       value={row[col.key]}
@@ -655,6 +656,7 @@ function renderInPlaceAmountCell({ col, row, locale, t, onCommit }) {
       onCommit={(value) => onCommit(row, col, String(value))}
       onInvalid={(message) => toast.error(message)}
       ariaLabel={resolveColumnLabel(col, locale, t)}
+      pasteMaxDecimals={col.type === 'amount' ? 2 : null}
       data-testid={`line-in-place-${col.key}-${row.id}`} />
   );
 }

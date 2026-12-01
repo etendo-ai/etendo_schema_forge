@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/components/currency-summary/CurrencyBreakdown.jsx
 // @covers tools/app-shell/src/components/currency-summary/AmountText.jsx
 // @covers tools/app-shell/src/components/currency-summary/InfoTooltipButton.jsx
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, it, expect } from 'vitest';
 import { AmountText, CurrencyBreakdown, InfoTooltipButton, buildBalanceDisplay } from '../index.js';
@@ -62,6 +62,45 @@ describe('InfoTooltipButton', () => {
     expect((await screen.findAllByText('long body')).length).toBeGreaterThan(0);
     expect(screen.getAllByTestId('my-tip').length).toBeGreaterThan(0);
     expect(screen.getByTestId('balance-info-button')).toHaveAttribute('aria-label', 'aria');
+  });
+
+  describe('openOnClick (opt-in tap support, ETP-6247)', () => {
+    it('is off by default: a bare click (no hover, no focus) does not open the tooltip', () => {
+      render(<InfoTooltipButton label="the explanation" />);
+      fireEvent.click(screen.getByTestId('balance-info-button'));
+      expect(screen.queryByRole('tooltip')).toBeNull();
+    });
+
+    it('opens on a click / tap, and a second click keeps it open', async () => {
+      const user = userEvent.setup();
+      render(<InfoTooltipButton label="aria" content="long body" openOnClick />);
+      const button = screen.getByTestId('balance-info-button');
+      await user.click(button);
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('long body');
+      await user.click(button);
+      expect(screen.getByRole('tooltip')).toHaveTextContent('long body');
+    });
+
+    it('still opens on keyboard focus and closes on Escape', async () => {
+      const user = userEvent.setup();
+      render(<InfoTooltipButton label="aria" content="long body" openOnClick />);
+      await user.tab();
+      expect(screen.getByTestId('balance-info-button')).toHaveFocus();
+      expect(await screen.findByRole('tooltip')).toHaveTextContent('long body');
+      await user.keyboard('{Escape}');
+      await waitFor(() => expect(screen.queryByRole('tooltip')).toBeNull());
+    });
+
+    it('takes the content classes of the caller, default max-w-[260px]', async () => {
+      const user = userEvent.setup();
+      const { unmount } = render(<InfoTooltipButton label="a" contentTestId="tip" />);
+      await user.hover(screen.getByTestId('balance-info-button'));
+      expect((await screen.findAllByTestId('tip'))[0].className).toContain('max-w-[260px]');
+      unmount();
+      render(<InfoTooltipButton label="a" contentTestId="tip2" contentClassName="max-w-[400px]" />);
+      await user.hover(screen.getByTestId('balance-info-button'));
+      expect((await screen.findAllByTestId('tip2'))[0].className).toContain('max-w-[400px]');
+    });
   });
 });
 
