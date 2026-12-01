@@ -1033,9 +1033,9 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
     const errorBorder = hasError ? 'border-destructive ring-1 ring-destructive/30' : 'border-border';
     const ctx = { label, hasError, labelEl, errorBorder };
 
-    // `contents` keeps the layout of the param's own markup; the wrapper only scopes it for E2E (ETP-6490).
+    // A plain block wrapper: it takes the section's `space-y` margin and fills a date-grid cell; it only scopes the param for E2E (ETP-6490).
     return (
-      <div key={p.name} className="contents" data-testid={`ReportSidebar__param-${p.name}`}>
+      <div key={p.name} data-testid={`ReportSidebar__param-${p.name}`}>
         {renderParamControl(p, ctx)}
       </div>
     );

@@ -134,7 +134,7 @@ export default defineConfig({
       workers: 1,
     },
     {
-      // ETP-6490: timing benchmarks against a real backend, run by scripts/bench-report-adjust.sh only.
+      // ETP-6490: timing benchmarks against a real backend, run by scripts/bench/report-adjust.sh only.
       // Serial, no retries (a retry would hide a slow run) and always headless (the default is headed
       // outside CI, which adds rendering noise to the timings).
       name: 'benchmark',

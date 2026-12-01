@@ -21,7 +21,7 @@ const TARGET_ROWS = Number(arg('target-rows', 6000));
 const CONCURRENCY = Number(arg('concurrency', 4));
 const credentialsPath = arg('credentials');
 if (!credentialsPath) {
-  console.error('usage: seed-accounting.mjs --credentials <file> [--target-rows N] [--seed N]');
+  console.error('usage: seed-accounting.mjs --credentials <file> [--base-url URL] [--target-rows N] [--seed N] [--concurrency N] [--sales-invoices N] [--purchase-invoices N]');
   process.exit(2);
 }
 

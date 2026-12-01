@@ -162,13 +162,15 @@ const neu = {
     const queried = a.page.waitForResponse(QUERY, { timeout: 120_000 });
     await action();
     await queried;
+    // The previous rows stay on screen (faded) while a query runs: wait for the new answer to be parsed and rendered.
+    await expect(a.page.getByTestId('DynamicReportView__loading')).toBeHidden({ timeout: 120_000 });
     await neu.ready(a.page);
   },
   scenarios: {
     async opening(a, report) { await neu.open(a.page, report); },
     async period(a, report, cfg) {
       await neu.queried(a, async () => (cfg.yearSelector
-        ? a.select(a.page.getByTestId('DynamicReportPanel__year'), { label: await optionLabel(a.page.getByTestId('DynamicReportPanel__year'), PREVIOUS_YEAR) })
+        ? a.select(a.page.getByTestId('DynamicReportPanel__year'), { label: cfg.yearOption })
         : a.click(a.page.getByTestId('DynamicReportPanel__shortcut-quarter'))));
     },
     async bPartner(a) {
@@ -178,7 +180,7 @@ const neu = {
       await neu.queried(a, () => a.click(a.page.getByTestId('PopupMultiSelector__confirm')));
     },
     async accountLevel(a, report, cfg) {
-      const before = await a.page.getByTestId('DynamicReportTable').innerHTML();
+      const { before } = cfg;
       await a.select(a.page.getByTestId('DynamicReportPanel__level'), cfg.level);
       await expect.poll(() => a.page.getByTestId('DynamicReportTable').innerHTML(), { timeout: 60_000 }).not.toBe(before);
       await neu.ready(a.page);
@@ -188,6 +190,12 @@ const neu = {
       await expect(a.page.getByTestId('DynamicReportTable__variation').first()).toBeVisible({ timeout: 60_000 });
     },
   },
+};
+
+// Page reads a scenario needs, done before the clock starts so no round-trip is timed.
+neu.before = {
+  period: async (page, cfg) => (cfg.yearSelector ? { yearOption: await optionLabel(page.getByTestId('DynamicReportPanel__year'), PREVIOUS_YEAR) } : {}),
+  accountLevel: async (page) => ({ before: await page.getByTestId('DynamicReportTable').innerHTML() }),
 };
 
 const VIEWERS = { old, new: neu };
@@ -206,9 +214,10 @@ test.describe('Report adjust benchmark (ETP-6490)', () => {
         await login(page, { user: CREDENTIALS.email, password: CREDENTIALS.password });
         for (let rep = 0; rep <= REPS; rep += 1) {
           if (scenario !== 'opening') await viewer.open(page, report, cfg); // untimed: start from data on screen
+          const before = (await viewer.before?.[scenario]?.(page, cfg)) ?? {};
           const a = actions(page);
           const t0 = performance.now();
-          await viewer.scenarios[scenario](a, report, { ...cfg, page });
+          await viewer.scenarios[scenario](a, report, { ...cfg, ...before, page });
           const ms = Math.round(performance.now() - t0);
           appendFileSync(OUT, `${JSON.stringify({
             company: COMPANY, factAcctRows: FACT_ROWS, viewer: VIEWER, report, scenario, rep, warmup: rep === 0,

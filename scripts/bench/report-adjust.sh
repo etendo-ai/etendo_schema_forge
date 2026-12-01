@@ -35,9 +35,11 @@ fact_rows() {
   local email
   email=$(node -e "console.log(JSON.parse(require('fs').readFileSync(process.argv[1],'utf8')).email)" "$1")
   local host; host="$(prop bbdd.host || true)"
-  PGPASSWORD="$(prop bbdd.password)" psql -X -h "${host:-localhost}" -p "$(prop bbdd.port)" \
-    -U "$(prop bbdd.user)" "$(prop bbdd.sid)" -Atc \
-    "select count(*) from fact_acct where ad_client_id in (select ad_client_id from ad_user where lower(email) = lower('${email//\'/\'\'}'))"
+  # The email goes in as a psql variable (:'email' quotes it), never spliced into the SQL text.
+  PGPASSWORD="$(prop bbdd.password)" psql -X -q -At -h "${host:-localhost}" -p "$(prop bbdd.port)" \
+    -U "$(prop bbdd.user)" -d "$(prop bbdd.sid)" -v email="$email" <<'SQL'
+select count(*) from fact_acct where ad_client_id in (select ad_client_id from ad_user where lower(email) = lower(:'email'));
+SQL
 }
 
 VITE_PID=""
@@ -65,5 +67,8 @@ for viewer in old new; do
       npx playwright test tests/benchmarks/report-adjust.bench.spec.js --project=benchmark --reporter=line)
   done
   stop_vite
+  # A surviving server would answer the next phase with the wrong flags.
+  for _ in $(seq 1 10); do lsof -tiTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1 || break; sleep 1; done
+  if lsof -tiTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1; then echo "port $PORT still busy after stopping vite" >&2; exit 1; fi
 done
 echo ">> $(wc -l < "$OUT" | tr -d ' ') runs in $OUT"
