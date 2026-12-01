@@ -726,8 +726,8 @@
       "flag": {
         "key": "contact-category-type",
         "defaultValue": false,
-        "ttl": "2026-11-15",
-        "ttlNote": "About 15 days of testing with the flag on in the experimental environment; then the flag is turned on everywhere and its code removed (ship branch of the technical debt playbook: unwrap every toggle point, delete the flag object, keep this entry).",
+        "ttl": "2026-12-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set by product as a margin. Release flag, rolled out per account through a Datadog targeting rule (Production, 'Ring: beta (+alpha)'), not per environment. Next milestone is reaching beta; the rollout target to all customers is not defined yet. Removal: turn it on for everyone, then retire it on the ship branch of the technical debt playbook (unwrap every toggle point keeping the ON branch, delete the flag object, keep this entry). Revisit the date when the beta rollout is decided.",
         "symbols": [
           "contact-category-type",
           "CONTACT_CATEGORY_TYPE",
@@ -816,7 +816,7 @@
         {
           "id": "db-columns-and-datafixes-before-flag-on",
           "kind": "precondition",
-          "note": "Not gated: the C_BP_Group columns EM_Etgo_Iscustomer / EM_Etgo_Isvendor exist (default N) and data-fixes R55/R56 flag the categories regardless of the flag. Categories created while the flag is OFF are saved N/N (the type group is hidden and the backend does not refuse them), and with the flag ON an N/N category defines no type and cannot be saved again without choosing one. Therefore R55/R56 must be re-run (or a follow-up fix repeating R56's rule) right before the flag is turned on in each environment.",
+          "note": "Not gated: the C_BP_Group columns EM_Etgo_Iscustomer / EM_Etgo_Isvendor exist (default N) and data-fixes R55/R56 flag the categories regardless of the flag. Categories created while the flag is OFF are saved N/N (the type group is hidden and the backend does not refuse them), and with the flag ON an N/N category defines no type and cannot be saved again without choosing one. Therefore R55/R56 (or a follow-up fix repeating R56's rule) must be re-run right before adding accounts to the targeting ring and right before turning the flag on for everyone, because enablement is per account, not per environment: accounts outside the ring keep creating N/N categories.",
           "refs": [
             "cli/src/data-fixes/sql/20261026T120000Z__R55-bp-category-customer-vendor-flags.sql",
             "cli/src/data-fixes/sql/20261026T130000Z__R56-bp-category-custom-flags-from-contacts.sql",
