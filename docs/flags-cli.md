@@ -218,6 +218,22 @@ make flags ARGS="notify grid-column-views --yes"
 
 The rollout process and the email templates live in the `feature-flag-rollout` skill.
 
+### Functional prompts
+
+Functional prompts provide reusable instructions for AI actions. The Flags web editor and CLI
+share the same prompt configuration. The email draft action is `communications-email`. Flags
+adds the audience, feature context, and per-draft instructions when it generates a draft.
+
+```sh
+make flags ARGS="prompts list"
+make flags ARGS="prompts show communications-email" > email-prompt.txt
+make flags ARGS="prompts set communications-email --file email-prompt.txt"
+make flags ARGS="prompts reset communications-email --yes"
+```
+
+Use `--json` with `list` or `show` for structured output. Saving or resetting a prompt requires
+the write role. A change applies to subsequent drafts across flags.
+
 ### Documentation
 
 Same endpoints as the panel's Documentation tab. A help.etendo.ai page documents a flag when its
