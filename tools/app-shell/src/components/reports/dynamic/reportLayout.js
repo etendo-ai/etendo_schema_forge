@@ -14,7 +14,7 @@ export const REPORT_LAYOUT = Object.freeze({
 });
 
 const FILTER_MODES = Object.freeze(['collapsible', 'fixed', 'none']);
-export const EXPORT_FORMATS = Object.freeze(['pdf', 'xlsx', 'csv', 'html']);
+const EXPORT_FORMATS = Object.freeze(['pdf', 'xlsx', 'csv', 'html']);
 const AUTO_COLLAPSE_KEYS = Object.freeze(['columns', 'compare']);
 
 export const DEFAULT_REPORT_LAYOUT = Object.freeze({
