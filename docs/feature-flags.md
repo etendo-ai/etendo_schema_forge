@@ -102,60 +102,20 @@ backend rolls back independently, by removing `DD_FEATURE_FLAGS_ENABLED` from it
 
 The rollout panel (`https://flags.jc.proxy.vpn.etendo.cloud`, VPN + Google login) manages each
 flag's stage (`off`/`alpha`/`beta`/`ga`), its alpha/beta rings (emails and `@groups`) and pushes
-them to Datadog. `cli/src/flags-panel.js` calls the same JSON API from the terminal:
+them to Datadog. `cli/src/flags-panel.js` calls the same JSON API from the terminal. The bot monitor
+CLI (`make bots`) reuses its login. Full guide (login flow, session, every command, environment
+variables, exit codes, troubleshooting): [flags-cli.md](flags-cli.md).
 
 ```bash
 make flags ARGS=login                        # approve in the browser; the session renews itself
-make flags ARGS=whoami                       # who the panel sees, role (write | read-only), session expiry
-make flags ARGS=logout                       # revoke the session
-make flags ARGS="list --mine"                # flags I own (GitHub login) or whose audience includes me
-make flags ARGS="show grid-column-views"
-make flags ARGS="ring grid-column-views alpha add someone@etendo.ai"
+make flags ARGS="list --mine"                # flags I own or whose audience includes me
 make flags ARGS="stage grid-column-views beta"
 make flags ARGS="apply grid-column-views"    # dry run: prints the plan
 make flags ARGS="apply grid-column-views --yes"
 ```
 
-Login is an authorization code with PKCE served by the panel itself (no Playwright, no Tinyauth cookie):
-the CLI opens `/cli/authorize` in your browser (already signed in with Google), you press Approve, and
-the code returns to the CLI through a loopback callback, or you paste it in the terminal when the
-browser is on another machine. The access token lasts 8 hours and is renewed automatically with a
-30-day sliding refresh token, so you only log in again after a month of not using it, if the panel
-revokes the session, or after `logout`. The session lives in `~/.config/etendo-flags/session.json`
-(mode 0600) and survives panel restarts. Accounts listed in the panel's `FF_READ_ONLY_USERS` are
-read-only in the web and in the CLI: every reading command works and the others fail with
-"Read-only account". "Cannot reach ..." usually means you are not on the VPN (NetBird). The bot
-monitor CLI (`make bots`) reuses this session; the monitor app has to accept the panel's CLI tokens
-for it to work. Panel side (Caddyfile, files, roles): etendo-feature-flags README, "Access and CLI login".
-
 `stage`, `ring` and `env` only change the panel's desired state; nothing reaches Datadog until
-`apply --yes`. `apply` refuses, unless `--force` is passed, when the plan removes someone's access
-or deletes a targeting rule the panel does not manage. `make flags ARGS=help` lists every command.
-
-`apply --yes` then verifies the result outside the panel: `check <key>` asks Datadog's flag CDN
-(`precompute-assignments`, the call the SPA makes, with the SPA's public client token read from
-the GitHub Actions variables) what each ring member gets, and exits 2 when someone the panel puts
-in the current stage does not get the flag. `extra rule` rows are people who get it through a rule
-the panel does not manage; `not applied` rows belong to a flag still pending in the panel. Flags the
-panel marks backend only (Datadog channel `SERVER`) are never served by that CDN, so `check` skips
-them instead of reporting a false mismatch.
-
-Tester communication uses the panel's Communication tab through the same API. A flag has
-versioned messages (`email` to the testers of its stage, or `release-notes` for Novedades at GA);
-the panel sends one email per tester from its Gmail and remembers who was notified:
-
-```bash
-make flags ARGS="comms grid-column-views"                     # versions, sends, testers not notified yet
-make flags ARGS="comms grid-column-views save --subject 'Prueba …' --body-file /tmp/mail.md"
-make flags ARGS="comms grid-column-views preview"             # HTML file, as testers will see it
-make flags ARGS="notify grid-column-views --test"             # a copy to you, like the panel's test button
-make flags ARGS="notify grid-column-views"                    # dry run: lists the recipients
-make flags ARGS="notify grid-column-views --yes"
-```
-
-`notify` refuses while the flag is pending in the panel (`--force` overrides it): testers would get
-an email for something they cannot open yet. The rollout process and the email templates live in
-the `feature-flag-rollout` skill.
+`apply --yes`, and `apply` is a dry run by default. `make flags ARGS=help` lists every command.
 
 ### ConfigCat (fallback)
 

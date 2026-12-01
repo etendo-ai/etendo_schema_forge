@@ -35,7 +35,8 @@ const RINGS = ['alpha', 'beta'];
 const HELP = `flags-panel — read and edit the feature-flags panel
 
   login                         Sign in: approve the CLI in your browser (the code comes back by
-                                itself, or paste it here if the browser is on another machine).
+                                itself, or paste it here if the browser is on another machine;
+                                the paste prompt only shows in an interactive terminal).
                                 The session renews itself; you should not need this again
   logout                        Revoke the session in the panel and forget it locally
   whoami                        Signed-in user, role (write | read-only), session expiry and the
@@ -59,7 +60,10 @@ const HELP = `flags-panel — read and edit the feature-flags panel
                                 (--force is required when someone loses access)
   check <key> [--email a,b] [--env production]
                                 Ask Datadog's flag CDN what each ring member (and you, or
-                                --email) really gets; exit 2 when it differs from the panel
+                                --email) really gets; exit 2 when it differs from the panel.
+                                --env defaults to the flag's rollout environment, else production.
+                                check/apply read the SPA's Datadog client token with gh (GitHub
+                                Actions variables); see ETENDO_FLAGS_DD_* below
 
   comms <key> [--json]          Message versions, sends, and the testers not notified yet
   comms <key> save --subject <s> --body-file <file.md> [--channel email|release-notes]
@@ -73,7 +77,7 @@ const HELP = `flags-panel — read and edit the feature-flags panel
                                 a release-notes version is published. Without --yes it only
                                 lists the recipients. --force is needed while the stage is not
                                 applied in Datadog yet
-  notify <key> --test [email]   Send a test of the version to yourself (or to email) right
+  notify <key> --test [<email>] Send a test of the version to yourself (or to email) right
                                 away, like the panel's test button; testers are not counted
 
   raw <METHOD> <path> [json]    Call any panel endpoint, e.g. raw GET /api/kpis
@@ -84,7 +88,9 @@ the VPN (NetBird).
 
 Environment: ETENDO_FLAGS_URL (panel URL), ETENDO_FLAGS_OWNER (GitHub login for --mine;
 default: \`gh api user\`), ETENDO_FLAGS_NO_BROWSER=1 (login: only print the URL),
-ETENDO_FLAGS_CONFIG_DIR (where session.json lives; default ~/.config/etendo-flags).`;
+ETENDO_FLAGS_CONFIG_DIR (where session.json lives; default ~/.config/etendo-flags),
+ETENDO_FLAGS_DD_CLIENT_TOKEN / ETENDO_FLAGS_DD_APPLICATION_ID / ETENDO_FLAGS_DD_SITE (check/apply:
+override the Datadog client credentials otherwise read via gh; site default datadoghq.eu).`;
 
 // ---------- session & HTTP ----------
 // The session is an access token (8 h) plus a refresh token (30 days, rotated on every use) that the
@@ -826,7 +832,7 @@ async function main() {
       need(args[0], 'comms <key> [save|draft|preview]');
       return comms(args[0], args[1], opts);
     case 'notify':
-      need(args[0], 'notify <key> [--version N] [--emails a,b] [--test <email>] --yes [--force]');
+      need(args[0], 'notify <key> [--version N] [--emails a,b] [--test [<email>]] --yes [--force]');
       return notify(args[0], opts);
     case 'raw': {
       const [method, url, json] = args;

@@ -26,14 +26,14 @@ const HELP = `bot-monitor — read the bot monitor ("serruchín"). Read-only.
   dev [filters] [--json]        Step 4 "Desarrollo": one row per task, its latest bot run and its
                                 Jira status. Default: the bot finished (run succeeded or a person
                                 took it over) and the task is not closed
-      --mine                    Tasks assigned to me in Jira (the signed-in Tinyauth user)
+      --mine                    Tasks assigned to me in Jira (matched by the display name the panel
+                                returns for the session; fails if the gateway sends none)
       --assignee <text>         Jira assignee contains <text>
       --jira <status,...>       Jira status, e.g. TBD (pre-worked, not started), QA, "In Progress"
       --run <state>             done (default) | failed | needs-human | running | queued | any
       --all                     Include closed tasks (PRs merged or Jira done / won't fix)
   run <ISSUE>                   Every bot run of a task, its PRs, why it stopped, and the steps of
                                 the latest run
-  log <dagRunId> [--step <name>] Output of one step of a run (default step: dev_phase)
   tasks [--mine] [--jira <s>] [--json]
                                 Step 3: Jira tasks waiting for a bot, with the bot's decision
   pretickets [--json]           Steps 1-2: pre-tickets (GitHub issues opened by the router)
