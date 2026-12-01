@@ -80,6 +80,26 @@ const HELP = `flags-panel — read and edit the feature-flags panel
   notify <key> --test [<email>] Send a test of the version to yourself (or to email) right
                                 away, like the panel's test button; testers are not counted
 
+  docs <key> [--json]           Pages of help.etendo.ai that document the flag, suggested pages
+                                and documentation PRs
+  docs <key> search <text>      etendo-docs pages not linked yet, by title or path
+  docs <key> link <path> --yes  Open a PR in etendo-docs that declares the flag in that page
+                                (frontmatter features); without --yes it only says what it would do
+  docs <key> draft --area <area> [--instructions <text>] [--out <file.md>]
+                                Ask the panel's AI for a new page; writes the Markdown to a file
+                                and prints the suggested path. Publishes nothing
+  docs <key> preview --file <file.md>
+                                Render a page to an HTML file
+  docs <key> propose --path <path.md> --file <file.md> --yes
+                                Open a PR in etendo-docs with that new page; nothing is published
+                                until the PR is reviewed and merged
+
+  debt [--team <team>] [--owner <github>] [--mine] [--json]
+                                Technical debt of the flags as the panel scores it, worst first:
+                                grade A-E, points, estimated hours, weeks of interest, state, TTL
+                                and signals (ttl-overdue, no-docs, ...), plus the totals
+  debt <key> [--json]           One flag: what its points come from, hours, signals, docs
+
   raw <METHOD> <path> [json]    Call any panel endpoint, e.g. raw GET /api/kpis
 
 Read-only accounts (FF_READ_ONLY_USERS in the panel) can use every reading command; commands that
@@ -652,6 +672,162 @@ async function notify(key, opts) {
   return report(await api('POST', `/api/flags/${key}/comms/notify`, { version: v.version, emails: to }));
 }
 
+// ---------- documentation ----------
+// Same endpoints as the panel's "Documentation" tab. A help.etendo.ai page documents a flag when
+// its frontmatter lists it under `features`. Linking a page or proposing a new one opens a PR in
+// etendo-docs; nothing is published until that PR is reviewed and merged.
+
+const normalizeSearch = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** etendo-docs pages not linked to the flag yet whose title or path holds every word of `query` (accents ignored). */
+export function searchDocs(docs, query) {
+  const linked = new Set((docs.pages || []).map((p) => p.path));
+  const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  return (docs.all || [])
+    .filter((p) => !linked.has(p.path))
+    .filter((p) => {
+      const text = normalizeSearch(`${p.title || ''} ${p.path}`);
+      return words.every((w) => text.includes(w));
+    });
+}
+
+/** The page `rel` names among etendo-docs' pages, or why it cannot be linked. */
+export function linkablePage(docs, rel) {
+  if ((docs.pages || []).some((p) => p.path === rel)) return { error: `${rel} already documents this flag.` };
+  const page = (docs.all || []).find((p) => p.path === rel);
+  return page ? { page } : { error: `No etendo-docs page ${rel}. Find one with: docs <key> search <text>` };
+}
+
+function printDocs(key, d) {
+  console.log(`${key} · documentation (help.etendo.ai)`);
+  console.log('pages:');
+  if (!d.pages?.length) {
+    console.log('  - none: the flag counts as documentation debt and customer emails cannot link a guide');
+  }
+  for (const p of d.pages || []) {
+    console.log(`  - ${p.title || p.path}${p.updatedAt ? ` · updated ${String(p.updatedAt).slice(0, 10)}` : ''}`);
+    console.log(`      ${p.path}${p.url ? `  ${p.url}` : ''}`);
+  }
+  if (d.suggestions?.length) {
+    console.log('suggested:');
+    for (const s of d.suggestions) {
+      console.log(`  - ${s.title || s.path} [${s.source || '-'}]${s.reason ? ` — ${s.reason}` : ''}`);
+      console.log(`      ${s.path}`);
+    }
+  }
+  if (d.prs?.length) {
+    console.log('documentation PRs:');
+    for (const p of d.prs) console.log(`  - ${p.title}  ${p.url}  (${p.by || '-'}, ${String(p.at || '').slice(0, 10)})`);
+  }
+  console.log(`A page documents ${d.feature || key} when its frontmatter has features: [${d.feature || key}].`);
+  console.log(`Next: docs ${key} search <text> · docs ${key} link <path> --yes · docs ${key} draft --area <area>`);
+}
+
+async function docs(key, sub, rest, opts) {
+  const docsPath = `/api/flags/${key}/docs`;
+  const d = await api('GET', docsPath);
+  switch (sub) {
+    case undefined:
+      return opts.json ? print(d) : printDocs(key, d);
+    case 'search': {
+      need(rest.length, 'docs <key> search <text>');
+      const found = searchDocs(d, rest.join(' '));
+      if (!found.length) return console.log(`No unlinked page matches "${rest.join(' ')}".`);
+      for (const p of found.slice(0, 30)) console.log(`${p.path}\n    ${p.title || ''}`);
+      return found.length > 30 ? console.log(`… ${found.length - 30} more: narrow the search`) : undefined;
+    }
+    case 'link': {
+      need(rest[0], 'docs <key> link <path> --yes');
+      const { page, error } = linkablePage(d, rest[0]);
+      if (error) fail(error);
+      console.log(`Open a PR in etendo-docs that adds features: [${d.feature || key}] to ${page.path} (${page.title || '-'}).`);
+      if (!opts.yes) return console.log('\nDry run. Re-run with --yes to open the PR.');
+      const r = await api('POST', `${docsPath}/link`, { path: page.path });
+      return console.log(`PR opened: ${r.url}`);
+    }
+    case 'draft': {
+      need(opts.area, `docs <key> draft --area <area> [--instructions <text>] [--out <file.md>]\nareas: ${(d.areas || []).join(', ')}`);
+      if (!(d.areas || []).includes(opts.area)) fail(`Unknown area "${opts.area}". Areas: ${(d.areas || []).join(', ')}`);
+      const dr = await api('POST', `${docsPath}/draft`, { area: opts.area, instructions: opts.instructions || '' });
+      const file = opts.out || path.join(os.tmpdir(), `flags-${key}-doc.md`);
+      fs.writeFileSync(file, dr.markdown || '');
+      console.log(`Draft written to ${file}\nSuggested path: ${dr.path}`);
+      return console.log(`Review and edit it, then: docs ${key} preview --file ${file} · docs ${key} propose --path ${dr.path} --file ${file} --yes`);
+    }
+    case 'preview': {
+      need(opts.file, 'docs <key> preview --file <file.md>');
+      const { html } = await api('POST', '/api/docs/render', { markdown: fs.readFileSync(opts.file, 'utf8') });
+      const file = path.join(os.tmpdir(), `flags-${key}-doc.html`);
+      fs.writeFileSync(file, html);
+      return console.log(file);
+    }
+    case 'propose': {
+      need(opts.path && opts.file, 'docs <key> propose --path <path.md> --file <file.md> --yes');
+      need(opts.path.endsWith('.md'), '--path must name a Markdown page (…/page.md)');
+      if ((d.all || []).some((p) => p.path === opts.path)) fail(`${opts.path} already exists: link it with docs ${key} link ${opts.path}`);
+      const markdown = fs.readFileSync(opts.file, 'utf8');
+      console.log(`Open a PR in etendo-docs with the new page ${opts.path} (${markdown.length} characters from ${opts.file}).`);
+      if (!opts.yes) return console.log('\nDry run. Re-run with --yes to open the PR.');
+      const r = await api('POST', `${docsPath}/propose`, { path: opts.path, markdown });
+      return console.log(`PR opened: ${r.url}`);
+    }
+    default:
+      return fail(`Unknown docs action "${sub}" (search | link | draft | preview | propose).`);
+  }
+}
+
+// ---------- technical debt ----------
+// The panel's debt view (GET /api/debt): what each flag costs to keep, scored from how much code
+// it touches, its tests and coverage, its lifecycle (TTL, age), deferred decisions and docs.
+
+/** The flags' debt filtered like `list` (team; owner, or --mine as the GitHub owner), worst first. */
+export function debtRows(debt, opts = {}, who = {}) {
+  const owner = (opts.owner || (opts.mine ? who.owner : '') || '').toLowerCase();
+  return (debt.flags || [])
+    .filter((f) => !opts.team || (f.teams || []).includes(opts.team))
+    .filter((f) => !owner || (f.owner || '').toLowerCase() === owner)
+    .sort((a, b) => (b.score?.total ?? 0) - (a.score?.total ?? 0) || a.key.localeCompare(b.key));
+}
+
+/** One signal as text: its id, severity and whatever measure it carries (weeks, age, ...). */
+export function signalText(s) {
+  const extra = Object.entries(s).filter(([k]) => !['id', 'severity'].includes(k)).map(([k, v]) => `${k} ${v}`);
+  return `${s.id}${s.severity ? ` (${s.severity})` : ''}${extra.length ? `: ${extra.join(', ')}` : ''}`;
+}
+
+function printDebtFlag(f) {
+  const sc = f.score || {};
+  console.log(`${f.key} · grade ${f.grade || '-'} · ${sc.total ?? 0} points · ~${f.hours ?? '?'} h to retire${f.range ? ` (${f.range.join('-')})` : ''} · ${f.readiness || '-'}`);
+  console.log(`  owner ${f.owner || '-'} · team ${(f.teams || []).join(',') || '-'} · type ${f.type || '-'}${f.typeSource ? ` (${f.typeSource})` : ''} · jira ${f.jira || '-'}`);
+  console.log(`  born ${f.born || '-'} · ${f.age ?? '?'} days old (expected life ${f.expectedLife ?? '?'}) · ttl ${f.ttl || '-'}${f.permanent ? ' · permanent' : ''}`);
+  console.log(`  points: ${['touch', 'tests', 'coverage', 'lifecycle', 'deferred', 'docs'].map((k) => `${k} ${sc[k] ?? 0}`).join(' · ')}`);
+  if (f.interestWeeks) console.log(`  interest: ${f.interestHours ?? 0} h over ${f.interestWeeks} week(s)`);
+  console.log('  signals:');
+  if (!f.signals?.length) console.log('    - none');
+  for (const s of f.signals || []) console.log(`    - ${signalText(s)}`);
+  console.log(`  docs: ${f.docs?.length ? f.docs.length + ' page(s)' : 'none'}${f.docsRequired ? '' : ' (not required for its type)'}`);
+  if (f.transparencyMissing?.length) console.log(`  transparency ${f.transparency}% · missing: ${f.transparencyMissing.join(', ')}`);
+}
+
+async function debt(key, opts) {
+  const d = await api('GET', '/api/debt');
+  if (key) {
+    const f = (d.flags || []).find((x) => x.key === key);
+    if (!f) fail(`No debt data for ${key}: the panel scores only the flags it knows.`);
+    return opts.json ? print(f) : printDebtFlag(f);
+  }
+  const who = opts.mine ? await me() : {};
+  if (opts.mine && !who.owner) fail('GitHub login unknown: set ETENDO_FLAGS_OWNER to use --mine.');
+  const rows = debtRows(d, opts, who);
+  if (opts.json) return print({ summary: d.summary, flags: rows });
+  const s = d.summary || {};
+  console.log(`${s.flags ?? rows.length} flags · ${s.healthyPct ?? '?'}% healthy · ${s.points ?? '?'} points · ~${s.hours ?? '?'} h to retire · ${s.interestHours ?? 0} h of interest · grades ${Object.entries(s.grades || {}).map(([g, n]) => `${g}:${n}`).join(' ')}\n`);
+  return table(rows.map((f) => [
+    f.key, f.grade || '-', f.score?.total ?? '', f.hours ?? '', f.interestWeeks ? `${f.interestWeeks}w` : '',
+    f.readiness || '', f.ttl || '', f.owner || '', (f.signals || []).map((x) => x.id).join(','),
+  ]), ['KEY', 'GRADE', 'POINTS', 'HOURS', 'INTEREST', 'STATE', 'TTL', 'OWNER', 'SIGNALS']);
+}
+
 // ---------- Datadog verification ----------
 // Asks Datadog's flag CDN — the same precompute-assignments call the SPA makes —
 // what each person actually gets. Independent of the panel: it proves an apply
@@ -834,6 +1010,11 @@ async function main() {
     case 'notify':
       need(args[0], 'notify <key> [--version N] [--emails a,b] [--test [<email>]] --yes [--force]');
       return notify(args[0], opts);
+    case 'docs':
+      need(args[0], 'docs <key> [search|link|draft|preview|propose]');
+      return docs(args[0], args[1], args.slice(2), opts);
+    case 'debt':
+      return debt(args[0], opts);
     case 'raw': {
       const [method, url, json] = args;
       need(method && url?.startsWith('/'), 'raw <METHOD> </path> [json]');

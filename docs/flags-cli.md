@@ -218,6 +218,54 @@ make flags ARGS="notify grid-column-views --yes"
 
 The rollout process and the email templates live in the `feature-flag-rollout` skill.
 
+### Documentation
+
+Same endpoints as the panel's Documentation tab. A help.etendo.ai page documents a flag when its
+frontmatter lists it in `features`. A flag without one counts as documentation debt, and its
+emails cannot link a guide. Linking a page or proposing a new one opens a PR in `etendo-docs`;
+nothing is published until that PR is reviewed and merged.
+
+| Command | Description |
+|---------|-------------|
+| `docs <key> [--json]` | Pages that document the flag, suggested pages, documentation PRs |
+| `docs <key> search <text>` | etendo-docs pages not linked yet whose title or path holds every word (accents ignored) |
+| `docs <key> link <path>` | **Dry run**: what the PR would change. With `--yes`, opens a PR adding `features: [<key>]` to that page. Refuses a page already linked or unknown |
+| `docs <key> draft --area <area> [--instructions <text>] [--out <file.md>]` | Ask the panel's AI for a new page; writes the Markdown to a file (default under the OS temp dir) and prints the suggested path. Publishes nothing. Without `--area` it lists the areas |
+| `docs <key> preview --file <file.md>` | Render a page to an HTML file under the OS temp dir (`flags-<key>-doc.html`) |
+| `docs <key> propose --path <path.md> --file <file.md>` | **Dry run**. With `--yes`, opens a PR with that new page. Refuses a path that already exists (link it instead) |
+
+```bash
+make flags ARGS="docs grid-column-views"
+make flags ARGS="docs grid-column-views search columnas"
+make flags ARGS="docs grid-column-views link docs/es/…/page.md"          # dry run
+make flags ARGS="docs grid-column-views draft --area es/primeros-pasos --out /tmp/page.md"
+make flags ARGS="docs grid-column-views preview --file /tmp/page.md"
+make flags ARGS="docs grid-column-views propose --path docs/es/…/page.md --file /tmp/page.md --yes"
+```
+
+When the panel's AI fails (`claude -p` on its server), the `feature-flag-rollout` skill explains how
+to write the page with the same guidelines.
+
+### Technical debt
+
+The panel's Debt view (`GET /api/debt`): what each flag costs to keep, scored from how much code it
+touches, its tests and coverage, its lifecycle (TTL, age), deferred decisions and documentation.
+
+| Command | Description |
+|---------|-------------|
+| `debt [--team <team>] [--owner <github>] [--mine] [--json]` | Totals (flags, % healthy, points, hours to retire, interest, grades A-E), then one row per flag, worst first: grade, points, hours, weeks of interest, state (`healthy`, `stuck`, `permanent`), TTL, owner and signals (`ttl-overdue`, `no-docs`, `no-evaluations`, `over-lifetime`, ...) |
+| `debt <key> [--json]` | One flag: points per part (touch, tests, coverage, lifecycle, deferred, docs), hours and range, interest, each signal with its measure, docs, and what its registry entry is missing |
+
+```bash
+make flags ARGS="debt"
+make flags ARGS="debt --team plataforma"
+make flags ARGS="debt --mine"
+make flags ARGS="debt bp-portal-link"
+```
+
+`make flag-debt` scores the flags from the code (`flags-registry.json`) without the panel; `debt` shows
+the panel's score, which also counts Datadog evaluations, docs and time in a stage.
+
 ## `make bots` command reference
 
 Read-only view of the bot monitor. It reuses the flags panel session: the monitor accepts the panel's
