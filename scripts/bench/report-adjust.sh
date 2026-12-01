@@ -27,6 +27,7 @@ done
 [ ${#COMPANIES[@]} -gt 0 ] || { echo "usage: $0 --company <name>=<credentials.json> [...] [--reps N] [--out file]" >&2; exit 2; }
 if lsof -tiTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1; then echo "port $PORT is busy; stop that server first" >&2; exit 1; fi
 mkdir -p "$(dirname "$OUT")"
+OUT="$(cd "$(dirname "$OUT")" && pwd)/$(basename "$OUT")" # absolute: playwright runs from e2e/
 
 # fact_acct rows of the tenant a credentials file logs into (recorded with every run).
 PROPS="${ETENDO_GRADLE_PROPERTIES:-$ROOT/../gradle.properties}"
