@@ -128,37 +128,70 @@ describe('findCompensatoryTax', () => {
   });
 });
 
-describe('planCompensatoryLines', () => {
+describe('planCompensatoryLines — negative base AND quota (Classic "Caso 4", QA CP-18)', () => {
   const rateOf = row => row.serverRate;
+  const imp = (id, base, amount, extra = {}) => ({
+    id, tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: base, taxAmount: amount, serverRate: 21, ...extra,
+  });
+  const comp = (id, base, amount, extra = {}) => ({
+    id, tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: base, taxAmount: amount, serverRate: 0, ...extra,
+  });
 
-  it('plans one negative-base line per import tax, ignoring drafts, non-import and 0% rows', () => {
+  it('plans one line per import tax with base and quota = minus the sums, ignoring drafts, non-import and 0% rows', () => {
     const rows = [
-      { id: 'r1', tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 100, serverRate: 21 },
-      { id: 'r2', tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 50.25, serverRate: 21 },
-      { id: null, tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 999, serverRate: 21 },
-      { id: 'r3', tax: 'iva21', taxLabel: 'IVA 21%', taxableAmount: 70, serverRate: 21 },
-      { id: 'r4', tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: 10, serverRate: 0 },
+      imp('r1', 100, 21),
+      imp('r2', 50.25, 10.55),
+      imp(null, 999, 209.79),
+      { id: 'r3', tax: 'iva21', taxLabel: 'IVA 21%', taxableAmount: 70, taxAmount: 14.7, serverRate: 21 },
     ];
     const plan = planCompensatoryLines(rows, rateOf, CATALOG);
     expect(plan.groups).toBe(1);
     expect(plan.missing).toEqual([]);
+    expect(plan.toUpdate).toEqual([]);
+    expect(plan.outOfSync).toBe(false);
     expect(plan.toCreate).toEqual([
-      { tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -150.25, taxAmount: 0 },
+      { tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -150.25, taxAmount: -31.55 },
     ]);
   });
 
-  it('skips a group that already has its compensatory row with exactly that base', () => {
-    const rows = [
-      { id: 'r1', tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 100, serverRate: 21 },
-      { id: 'c1', tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -100, serverRate: 0 },
-    ];
-    expect(planCompensatoryLines(rows, rateOf, CATALOG).toCreate).toEqual([]);
+  it('QA CP-18: 3.700 / 777 is compensated by -3.700 / -777, so the tax amounts net to zero', () => {
+    const plan = planCompensatoryLines([imp('r1', 3700, 777)], rateOf, CATALOG);
+    expect(plan.toCreate).toEqual([
+      { tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -3700, taxAmount: -777 },
+    ]);
+  });
+
+  it('skips a group whose compensatory row already has exactly that base and quota', () => {
+    const plan = planCompensatoryLines([imp('r1', 100, 21), comp('c1', -100, -21)], rateOf, CATALOG);
+    expect(plan.toCreate).toEqual([]);
+    expect(plan.toUpdate).toEqual([]);
+    expect(plan.outOfSync).toBe(false);
+  });
+
+  it('updates (not duplicates) a compensatory row left behind by an edit of the import line', () => {
+    // The import line went from 100 to 200, or the row still carries the old quota 0.
+    for (const stale of [comp('c1', -100, -21), comp('c1', -200, 0)]) {
+      const plan = planCompensatoryLines([imp('r1', 200, 42), stale], rateOf, CATALOG);
+      expect(plan.toCreate).toEqual([]);
+      expect(plan.toUpdate).toEqual([
+        { id: 'c1', tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -200, taxAmount: -42 },
+      ]);
+      expect(plan.outOfSync).toBe(true);
+    }
+  });
+
+  it('flags a compensatory row whose import line was deleted, without planning anything for it', () => {
+    const plan = planCompensatoryLines([comp('c1', -100, -21)], rateOf, CATALOG);
+    expect(plan.groups).toBe(0);
+    expect(plan.toCreate).toEqual([]);
+    expect(plan.toUpdate).toEqual([]);
+    expect(plan.outOfSync).toBe(true);
   });
 
   it('reports each import tax without a compensatory tax once in missing', () => {
     const rows = [
-      { id: 'r1', tax: 'imp4', taxLabel: 'Importaciones 4%', taxableAmount: 10, serverRate: 4 },
-      { id: 'r2', tax: 'imp4', taxLabel: 'Importaciones 4%', taxableAmount: 20, serverRate: 4 },
+      { id: 'r1', tax: 'imp4', taxLabel: 'Importaciones 4%', taxableAmount: 10, taxAmount: 0.4, serverRate: 4 },
+      { id: 'r2', tax: 'imp4', taxLabel: 'Importaciones 4%', taxableAmount: 20, taxAmount: 0.8, serverRate: 4 },
     ];
     const plan = planCompensatoryLines(rows, rateOf, CATALOG);
     expect(plan.toCreate).toEqual([]);
@@ -167,28 +200,26 @@ describe('planCompensatoryLines', () => {
 
   it('with Multiple DUA groups per tax and DUA, each line carrying its DUA and date', () => {
     const rows = [
-      { id: 'r1', tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 100, serverRate: 21, aeatsiiDua: ' DUA-A ', aeatsiiFechaDua: '2026-11-01' },
-      { id: 'r2', tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 40, serverRate: 21, aeatsiiDua: 'DUA-B', aeatsiiFechaDua: '2026-11-02' },
-      { id: 'r3', tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 60, serverRate: 21, aeatsiiDua: 'DUA-B', aeatsiiFechaDua: '2026-11-02' },
-      // DUA-A already compensated: same tax, same base, same DUA.
-      { id: 'c1', tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -100, serverRate: 0, aeatsiiDua: 'DUA-A' },
+      imp('r1', 100, 21, { aeatsiiDua: ' DUA-A ', aeatsiiFechaDua: '2026-11-01' }),
+      imp('r2', 40, 8.4, { aeatsiiDua: 'DUA-B', aeatsiiFechaDua: '2026-11-02' }),
+      imp('r3', 60, 12.6, { aeatsiiDua: 'DUA-B', aeatsiiFechaDua: '2026-11-02' }),
+      // DUA-A already compensated: same tax, same base and quota, same DUA.
+      comp('c1', -100, -21, { aeatsiiDua: 'DUA-A' }),
     ];
     const plan = planCompensatoryLines(rows, rateOf, CATALOG, true);
     expect(plan.groups).toBe(2);
     expect(plan.toCreate).toEqual([{
-      tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -100, taxAmount: 0,
+      tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -100, taxAmount: -21,
       aeatsiiDua: 'DUA-B', aeatsiiFechaDua: '2026-11-02',
     }]);
+    expect(plan.outOfSync).toBe(false);
   });
 
   it('without Multiple DUA the DUA is ignored: rows of one tax form a single group', () => {
-    const rows = [
-      { id: 'r1', tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 100, serverRate: 21, aeatsiiDua: 'DUA-A' },
-      { id: 'r2', tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 40, serverRate: 21, aeatsiiDua: 'DUA-B' },
-    ];
+    const rows = [imp('r1', 100, 21, { aeatsiiDua: 'DUA-A' }), imp('r2', 40, 8.4, { aeatsiiDua: 'DUA-B' })];
     const plan = planCompensatoryLines(rows, rateOf, CATALOG, false);
     expect(plan.groups).toBe(1);
-    expect(plan.toCreate).toEqual([{ tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -140, taxAmount: 0 }]);
+    expect(plan.toCreate).toEqual([{ tax: 'comp21', taxLabel: 'Importaciones 21%=0%', taxableAmount: -140, taxAmount: -29.4 }]);
   });
 });
 
@@ -459,7 +490,7 @@ describe('SiiImportTaxesSection — the card', () => {
     await waitFor(() => expect(screen.queryByTestId('SiiImportTaxesSection__row_tl-1')).toBeNull());
   });
 
-  it('offers the compensatory line only on deferred VAT and POSTs it with a negative base', async () => {
+  it('offers the compensatory line only on deferred VAT and POSTs it with a negative base and quota', async () => {
     serverRows = [SERVER_ROW, AUTO_ROW];
     const { unmount } = renderCard({ deferredVat: false });
     await screen.findByTestId('SiiImportTaxesSection__row_tl-1');
@@ -473,9 +504,39 @@ describe('SiiImportTaxesSection — the card', () => {
     await waitFor(() => expect(onHeaderRefresh).toHaveBeenCalled());
     const posts = writes('POST').filter(([u]) => u === '/tax');
     expect(JSON.parse(posts[0][1].body)).toEqual({
-      tax: 'comp21', taxableAmount: -100, taxAmount: 0, parentId: 'inv-1', lineNo: 40, recalculate: false,
+      tax: 'comp21', taxableAmount: -100, taxAmount: -21, parentId: 'inv-1', lineNo: 40, recalculate: false,
     });
     expect(toast.success).toHaveBeenCalledWith('sifDataTabs.importTaxes.compensatoryAdded');
+  });
+
+  it('a compensatory row out of sync with its import line: warning, then the button PATCHes it', async () => {
+    const STALE = {
+      id: 'tl-comp', tax: 'comp21', 'tax$_identifier': 'Importaciones 21%=0%', 'tax$rate': 0,
+      taxableAmount: -100, taxAmount: 0, recalculate: false, lineNo: 40,
+    };
+    serverRows = [SERVER_ROW, STALE, AUTO_ROW];
+    const { onHeaderRefresh } = renderCard({ deferredVat: true });
+    expect(await screen.findByTestId('SiiImportTaxesSection__compensatoryOutOfSync'))
+      .toHaveTextContent('sifDataTabs.importTaxes.compensatoryOutOfSync');
+    const button = screen.getByTestId('Button__siiImportTaxCompensate');
+    await waitFor(() => expect(button).toBeEnabled());
+    expect(button).toHaveTextContent('sifDataTabs.importTaxes.updateCompensatory');
+    fireEvent.click(button);
+    await waitFor(() => expect(onHeaderRefresh).toHaveBeenCalled());
+    expect(writes('POST').filter(([u]) => u === '/tax')).toHaveLength(0);
+    expect(writes('PATCH').map(([u]) => u)).toEqual(['/tax/tl-comp']);
+    expect(JSON.parse(writes('PATCH')[0][1].body)).toEqual({ tax: 'comp21', taxableAmount: -100, taxAmount: -21 });
+    expect(toast.success).toHaveBeenCalledWith('sifDataTabs.importTaxes.compensatoryUpdated');
+  });
+
+  it('no out-of-sync warning while the compensatory row matches', async () => {
+    serverRows = [SERVER_ROW, {
+      id: 'tl-comp', tax: 'comp21', 'tax$_identifier': 'Importaciones 21%=0%', 'tax$rate': 0,
+      taxableAmount: -100, taxAmount: -21, recalculate: false, lineNo: 40,
+    }, AUTO_ROW];
+    renderCard({ deferredVat: true });
+    await screen.findByTestId('SiiImportTaxesSection__row_tl-comp');
+    expect(screen.queryByTestId('SiiImportTaxesSection__compensatoryOutOfSync')).toBeNull();
   });
 
   it('a failed compensatory POST shows the error and no success toast', async () => {

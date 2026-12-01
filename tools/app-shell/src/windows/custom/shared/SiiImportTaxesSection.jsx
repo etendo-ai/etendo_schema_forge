@@ -186,52 +186,82 @@ function groupImportTaxRows(rows, rateOf, duaOf, multiDua) {
     if (!row?.id || !row.tax || !isImportTaxName(row.taxLabel) || !hasPositiveRate(rate)) continue;
     const key = `${row.tax}|${duaOf(row)}`;
     const group = groups.get(key) ?? {
-      tax: row.tax, name: row.taxLabel, rate, base: 0,
+      tax: row.tax, name: row.taxLabel, rate, base: 0, amount: 0,
       aeatsiiDua: duaOf(row), aeatsiiFechaDua: multiDua ? (row.aeatsiiFechaDua ?? '') : '',
     };
     group.base += Number(row.taxableAmount) || 0;
+    group.amount += Number(row.taxAmount) || 0;
     groups.set(key, group);
   }
   return groups;
 }
 
 /**
- * ETP-6284 (alcance 5) — the compensatory lines a deferred-VAT import invoice still needs: one per
- * import tax (saved manual rows whose tax isImportTaxName with rate > 0), base = minus the sum of
- * that tax's bases, tax amount 0, with the matching compensatory tax. A group that already has a
- * compensatory row with exactly that base is skipped.
+ * ETP-6284 (alcance 5, QA CP-18) — the compensatory lines a deferred-VAT import invoice needs: one
+ * per import tax (saved manual rows whose tax isImportTaxName with rate > 0), with the matching
+ * compensatory tax, base = minus the sum of that tax's bases AND tax amount = minus the sum of its
+ * tax amounts. That is Classic's "Caso 4 – IVA de importación diferido": the "=0%" line carries "una
+ * base imponible y cuota negativa del mismo importe que la anterior", so the manual tax amounts net
+ * to zero and nothing is owed to the supplier for the import VAT (C_INVOICETAX_TRG2 adds each manual
+ * tax amount to the grand total). The SII send and the Total DUA ignore the "=0%" rows.
+ *
+ * Compensatory rows are not recomputed on their own. After an import line changes (or a
+ * compensatory row is edited by hand), the existing compensatory row of that group no longer
+ * matches: it goes to `toUpdate` (PATCHed by the same button) instead of a duplicate in
+ * `toCreate`. A compensatory row with no import line left (its import line was deleted) or several
+ * candidates for one group cannot be fixed by the button; `outOfSync` reports it, and every
+ * `toUpdate`, so the card can warn.
  *
  * With Multiple DUA the groups are per import tax AND DUA, and each compensatory line carries
  * that DUA and its date: the backend refuses a tax line without them on a multi-DUA invoice.
  *
- * @param {object[]} rows the card's rows ({ id, tax, taxLabel, taxableAmount, serverRate, aeatsiiDua, aeatsiiFechaDua })
+ * @param {object[]} rows the card's rows ({ id, tax, taxLabel, taxableAmount, taxAmount, serverRate, aeatsiiDua, aeatsiiFechaDua })
  * @param {(row: object) => number|null} rateOf the rate of a row
  * @param {Array<{id: string, name: string}>} catalog the purchase taxes on offer
  * @param {boolean} [multiDua=false] whether the invoice is multi-DUA
- * @returns {{ groups: number, toCreate: object[], missing: string[] }}
+ * @returns {{ groups: number, toCreate: object[], toUpdate: object[], missing: string[], outOfSync: boolean }}
  */
 export function planCompensatoryLines(rows, rateOf, catalog, multiDua = false) {
   const duaOf = row => (multiDua ? String(row?.aeatsiiDua ?? '').trim() : '');
   const groups = groupImportTaxRows(rows, rateOf, duaOf, multiDua);
+  const compensatoryRows = (rows ?? []).filter(r => r?.id && r.tax && isCompensatoryTaxName(r.taxLabel));
+  const claimed = new Set();
   const toCreate = [];
+  const toUpdate = [];
   const missing = [];
+  let ambiguous = false;
   for (const group of groups.values()) {
     const compensatory = findCompensatoryTax(group.name, group.rate, catalog);
     if (!compensatory) {
       if (!missing.includes(group.name)) missing.push(group.name);
       continue;
     }
-    const base = round2(-group.base);
-    const done = (rows ?? []).some(r => r?.id && r.tax === compensatory.id
-      && round2(r.taxableAmount) === base && duaOf(r) === group.aeatsiiDua);
-    if (!done) {
-      toCreate.push({
-        tax: compensatory.id, taxLabel: compensatory.name, taxableAmount: base, taxAmount: 0,
-        ...(multiDua ? { aeatsiiDua: group.aeatsiiDua, aeatsiiFechaDua: group.aeatsiiFechaDua } : {}),
-      });
+    const line = {
+      tax: compensatory.id, taxLabel: compensatory.name,
+      taxableAmount: round2(-group.base), taxAmount: round2(-group.amount),
+      ...(multiDua ? { aeatsiiDua: group.aeatsiiDua, aeatsiiFechaDua: group.aeatsiiFechaDua } : {}),
+    };
+    const candidates = compensatoryRows.filter(r => !claimed.has(r.id)
+      && r.tax === compensatory.id && duaOf(r) === group.aeatsiiDua);
+    const match = candidates.find(r => round2(r.taxableAmount) === line.taxableAmount
+      && round2(r.taxAmount) === line.taxAmount);
+    if (match) {
+      claimed.add(match.id);
+    } else if (candidates.length === 0) {
+      toCreate.push(line);
+    } else if (candidates.length === 1) {
+      claimed.add(candidates[0].id);
+      toUpdate.push({ id: candidates[0].id, ...line });
+    } else {
+      candidates.forEach(r => claimed.add(r.id));
+      ambiguous = true;
     }
   }
-  return { groups: groups.size, toCreate, missing };
+  const orphan = compensatoryRows.some(r => !claimed.has(r.id));
+  return {
+    groups: groups.size, toCreate, toUpdate, missing,
+    outOfSync: toUpdate.length > 0 || orphan || ambiguous,
+  };
 }
 
 /**
@@ -837,34 +867,44 @@ function ImportTaxesBlock({
     compensationHint = ui('sifDataTabs.importTaxes.noCompensatoryTax', { taxes: compensation.missing.join(', ') });
   } else if (compensation.groups === 0) {
     compensationHint = ui('sifDataTabs.importTaxes.noImportTaxToCompensate');
-  } else if (compensation.toCreate.length === 0) {
+  } else if (compensation.toCreate.length === 0 && compensation.toUpdate.length === 0) {
     compensationHint = ui('sifDataTabs.importTaxes.alreadyCompensated');
   }
+  const onlyUpdates = compensation.toCreate.length === 0 && compensation.toUpdate.length > 0;
+
+  const compensatoryWrite = (line, lineNo) => {
+    const body = {
+      tax: line.tax, taxableAmount: line.taxableAmount, taxAmount: line.taxAmount,
+      ...(multiDua ? { aeatsiiDua: line.aeatsiiDua, aeatsiiFechaDua: line.aeatsiiFechaDua } : {}),
+    };
+    if (line.id) {
+      return apiFetch(`/tax/${encodeURIComponent(line.id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+    }
+    return apiFetch('/tax', {
+      method: 'POST',
+      body: JSON.stringify({ ...body, parentId: recordId, lineNo, recalculate: false }),
+    });
+  };
 
   const addCompensatoryLines = async () => {
     if (compensationHint || compensating) return;
     setCompensating(true);
     let lineNo = nextTaxLineNo(allServerRows);
-    let allCreated = true;
+    let allWritten = true;
     try {
-      for (const line of compensation.toCreate) {
-        const res = await apiFetch('/tax', {
-          method: 'POST',
-          body: JSON.stringify({
-            tax: line.tax, taxableAmount: line.taxableAmount, taxAmount: 0,
-            ...(multiDua ? { aeatsiiDua: line.aeatsiiDua, aeatsiiFechaDua: line.aeatsiiFechaDua } : {}),
-            parentId: recordId, lineNo, recalculate: false,
-          }),
-        });
+      for (const line of [...compensation.toUpdate, ...compensation.toCreate]) {
+        const res = await compensatoryWrite(line, lineNo);
         if (!res.ok) {
           toast.error(await translateBackendErrorResponse(res, ui));
-          allCreated = false;
+          allWritten = false;
           break;
         }
-        lineNo += 10;
+        if (!line.id) lineNo += 10;
       }
-      // Success only when every compensatory line was created.
-      if (allCreated) toast.success(ui('sifDataTabs.importTaxes.compensatoryAdded'));
+      // Success only when every compensatory line was written.
+      if (allWritten) {
+        toast.success(ui(onlyUpdates ? 'sifDataTabs.importTaxes.compensatoryUpdated' : 'sifDataTabs.importTaxes.compensatoryAdded'));
+      }
     } catch (err) {
       toast.error(err?.message || ui('networkError'));
     } finally {
@@ -943,6 +983,15 @@ function ImportTaxesBlock({
               {ui(dateHintKey)}
             </InfoBanner>
           )}
+          {editable && deferredVat && compensation.outOfSync && (
+            <InfoBanner
+              tone="warning"
+              icon={WarningIcon}
+              dismissible={false}
+              data-testid="SiiImportTaxesSection__compensatoryOutOfSync">
+              {ui('sifDataTabs.importTaxes.compensatoryOutOfSync')}
+            </InfoBanner>
+          )}
           {rows.length === 0 && !editable && (
             <p className="text-xs text-muted-foreground" data-testid="SiiImportTaxesSection__empty">
               {ui('sifDataTabs.importTaxes.empty')}
@@ -967,7 +1016,7 @@ function ImportTaxesBlock({
                     onClick={addCompensatoryLines}
                     disabled={Boolean(compensationHint) || compensating}
                     data-testid="Button__siiImportTaxCompensate">
-                    {ui('sifDataTabs.importTaxes.addCompensatory')}
+                    {ui(onlyUpdates ? 'sifDataTabs.importTaxes.updateCompensatory' : 'sifDataTabs.importTaxes.addCompensatory')}
                   </Button>
                 </span>
               )}
