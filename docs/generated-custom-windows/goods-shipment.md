@@ -260,8 +260,11 @@ invoice with the sales order's same arithmetic (`OrderInvoicePendingAmount`: ord
 the order's global discount % per tax, summary taxes through their children). `GoodsShipmentActions`
 reads it with `readPendingInvoiceAmount` and passes it formatted (`formatCurrency`) as
 `cardAmountLabel`; a partly invoiced shipment shows only what is still pending. MCP reads the same key
-on `etendo_get` of the shipment. A shipment without an order keeps the existing client-side quote;
-when the key is absent (legacy backend, failure) the modal keeps its previous figure. The shared
+on `etendo_get` of the shipment. A shipment without an order keeps the existing client-side quote.
+When the shipment has a linked order but the key is absent (the computation failed, a legacy
+backend, or a shipment whose lines come from several orders and whose header has no order), the card
+shows the shipment's document number — the modal's own non-amount fallback — instead of an amount:
+never the linked order's total, which is the wrong figure this fix removed. The shared
 modal is unchanged, so goods receipt, the return windows and the bulk «Crear Factura» behave as before.
 
 ## "Crear Factura" modal closed with no loading feedback — ETP-5333

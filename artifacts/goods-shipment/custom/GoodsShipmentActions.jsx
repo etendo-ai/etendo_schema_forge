@@ -33,14 +33,13 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
   const resultNavigatedRef = useRef(false);
 
   // Quote inputs — mirrors BulkInvoiceFromShipment.jsx's own quote exactly (see that file for
-  // the full rationale). Only meaningful here when the shipment has NO linked sales order:
-  // createFromShipments' single-shipment-with-order short-circuit into createFromOrder bills
-  // the WHOLE order's pending lines when no line overrides are sent (which this button never
-  // sends), so a quote computed from just this shipment's own lines would UNDER-report the real
-  // invoice total in that case. `hasLinkedOrder` (from the same single-record enrichment this
-  // component already receives via `data`) is what gates that off. ETP-6323: when a linked order
-  // exists, the backend's `pendingInvoiceAmount` (see cardAmountLabel below) is shown instead of
-  // the modal's linkedOrder.grandTotalAmount fallback.
+  // the full rationale). Only used when the shipment has NO linked sales order: with one,
+  // createFromShipments routes through the order but scoped to THIS shipment's own lines
+  // (ETP-5709, buildShipmentScopedOrderSelection), priced at their order lines with the order's
+  // taxes and global discount — which this net-only quote does not reproduce. `hasLinkedOrder`
+  // (from the same single-record enrichment this component already receives via `data`) gates it
+  // off; ETP-6323: in that case the backend's `pendingInvoiceAmount` (see cardAmountLabel below)
+  // is shown instead.
   const [selectedPriceListId, setSelectedPriceListId] = useState('');
   const [lineDetails, setLineDetails] = useState(null);
   const [pendingByLine, setPendingByLine] = useState(null);
@@ -304,12 +303,13 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
   // children) comes from the backend: `pendingInvoiceAmount` on the single-record GET
   // (GoodsShipmentHeaderHandler, the sales order's same key and arithmetic). It replaces the
   // modal's linkedOrder.grandTotalAmount, which was the WHOLE order's total whatever the shipment
-  // carried. Absent (legacy backend, failure) → the modal keeps its own figure, as before.
+  // carried. Absent (the computation failed, a legacy backend, or a shipment whose lines come from
+  // several orders with no header order) → the shipment's documentNo, the modal's own non-amount
+  // fallback: never the order total again, which is the wrong figure this ticket removed.
   const backendPendingAmount = hasLinkedOrder ? readPendingInvoiceAmount(data) : undefined;
 
-  // Only overrides the modal's own default (linkedOrder.grandTotalAmount, or the documentNo
-  // fallback) once a real figure exists — while it doesn't, the modal keeps showing
-  // whatever it already showed before this feature existed.
+  // Without a linked order, the client-side quote overrides the modal's own default (the
+  // documentNo fallback) once it has resolved — while it hasn't, the modal keeps that default.
   let cardAmountLabel;
   if (quoteAmount != null) {
     cardAmountLabel = formatCurrency(data?.['etgoCurrency$_identifier'] || data?.['currency$_identifier'] || '', quoteAmount);
@@ -319,6 +319,8 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
         || data?.linkedOrders?.[0]?.['currency$_identifier'] || '',
       backendPendingAmount,
     );
+  } else if (hasLinkedOrder) {
+    cardAmountLabel = data?.documentNo || '';
   }
 
   // Whether any pending line still needs a Tarifa-sourced price we haven't fetched yet.
