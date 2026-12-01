@@ -2023,7 +2023,7 @@
         "scope": "backend",
         "defaultValue": false,
         "ttl": "2026-12-07",
-        "ttlNote": "Moved from 2026-12-01 (agreed with the owner on 2026-11-26, ETP-6461) on that same date: the alpha (9 people) made 1 etendo_routine call in production since 2026-11-13, too little to decide. Rollout is managed in the flags panel (alpha = @salva + 2 emails, beta = @comite, @smfconsulting, @etendo-ai, @etendo-software, @salva). Since ETP-6421, etendo_how_to tells flagged users when to run and offer routines. On this date decide whether it goes to beta, GA (retire the flag, keep the tool) or the TTL moves, based on its use and the KR2.1 child KPI (agent_kr21_routines_win_rate).",
+        "ttlNote": "Moved from 2026-12-01 (agreed with the owner on 2026-11-26, ETP-6461) on that same date: the alpha (9 people) made 1 etendo_routine call in production since 2026-11-13, too little to decide. The same day the flag went to beta in Production (@comite, @smfconsulting, @etendo-ai, @etendo-software, @salva: 72 accounts plus the alpha), managed in the flags panel. Since ETP-6421, etendo_how_to tells flagged users when to run and offer routines. On this date decide whether it goes GA (retire the flag, keep the tool), stays in beta with a new TTL or is rolled back, based on the beta's use and errors and the KR2.1 child KPI (agent_kr21_routines_win_rate).",
         "symbols": [
           "mcp-routines",
           "MCP_ROUTINES"
