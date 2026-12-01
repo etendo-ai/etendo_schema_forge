@@ -100,7 +100,7 @@ backend rolls back independently, by removing `DD_FEATURE_FLAGS_ENABLED` from it
 
 ### Flags panel CLI
 
-The rollout panel (`https://flags.jc.proxy.vpn.etendo.cloud`, VPN + Google login) manages each
+The rollout panel (`https://flags.jc.proxy.vpn.etendo.cloud`, Google login) manages each
 flag's stage (`off`/`alpha`/`beta`/`ga`), its alpha/beta rings (emails and `@groups`) and pushes
 them to Datadog. `cli/src/flags-panel.js` calls the same JSON API from the terminal. The bot monitor
 CLI (`make bots`) reuses its login. Full guide (login flow, session, every command, environment

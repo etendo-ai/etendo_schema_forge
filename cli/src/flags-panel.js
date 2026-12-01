@@ -84,7 +84,7 @@ const HELP = `flags-panel — read and edit the feature-flags panel
 
 Read-only accounts (FF_READ_ONLY_USERS in the panel) can use every reading command; commands that
 change something fail with "Read-only account". Not signed in: run login. "Cannot reach": check
-the VPN (NetBird).
+the URL (ETENDO_FLAGS_URL / ETENDO_MONITOR_URL) and that the service is up.
 
 Environment: ETENDO_FLAGS_URL (panel URL), ETENDO_FLAGS_OWNER (GitHub login for --mine;
 default: \`gh api user\`), ETENDO_FLAGS_NO_BROWSER=1 (login: only print the URL),
@@ -132,10 +132,10 @@ function sessionFromToken(t, base) {
   };
 }
 
-/** Why a request to `base` never got an answer: the VPN is the usual reason. */
+/** Why a request to `base` never got an answer: a wrong URL or a service that is down. */
 function unreachable(base, e) {
   const why = e?.cause?.code || e?.cause?.message || e?.message || 'unknown error';
-  fail(`Cannot reach ${base} (${why}). Are you connected to the VPN (NetBird)?`);
+  fail(`Cannot reach ${base} (${why}). Check the URL (ETENDO_FLAGS_URL for the panel, ETENDO_MONITOR_URL for the monitor) and that the service is up.`);
 }
 
 /** Runs `fn` while holding a lock file, so two CLI processes never rotate the same refresh token. */

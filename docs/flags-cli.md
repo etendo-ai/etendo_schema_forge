@@ -1,6 +1,6 @@
 # Flags panel CLI and bot monitor CLI
 
-Terminal access to two VPN-only internal tools, through one login:
+Terminal access to two internal tools, through one login:
 
 | Command | Script | What it is |
 |---------|--------|------------|
@@ -13,7 +13,6 @@ files, roles) is in the `etendo-feature-flags` README, section "Access and CLI l
 
 ## Prerequisites
 
-- VPN (NetBird) connected. Both services live under `*.vpn.etendo.cloud`.
 - An Etendo Google account the panel accepts (the web panel is behind Google SSO).
 - Node.js (the scripts are plain ES modules, no install step).
 - Optional: `gh` logged in. It supplies the GitHub login for `--mine` and the Datadog client token
@@ -49,7 +48,7 @@ The login waits 5 minutes. `Ctrl-C` cancels it (exit 1).
 
 **Headless or remote machine** (SSH, container, no browser): run `make flags ARGS=login`
 (or set `ETENDO_FLAGS_NO_BROWSER=1` to skip the browser launch and only print the URL), open the
-printed URL in a browser on any machine that is on the VPN, approve, copy the code with the button
+printed URL in a browser on any machine, approve, copy the code with the button
 and paste it into the terminal. The paste prompt needs an interactive terminal (stdin is a TTY).
 
 ### Session lifetime
@@ -282,7 +281,7 @@ forward `Remote-Name`; use `--assignee <name>` then.
 | Symptom | Cause | Fix |
 |---------|-------|-----|
 | `No session. Run: make flags ARGS=login` | Never logged in, `logout` ran, the file is in the old cookie format, or `ETENDO_FLAGS_CONFIG_DIR` points elsewhere | Run `login` |
-| `Cannot reach <url> (...). Are you connected to the VPN (NetBird)?` | Not on the VPN, or the service is down | Connect NetBird and retry |
+| `Cannot reach <url> (...). Check the URL (ETENDO_FLAGS_URL for the panel, ETENDO_MONITOR_URL for the monitor) and that the service is up.` | Wrong URL, or the service is down | Check the URL and the environment variable, then retry |
 | `The panel rejected the session (...): it was revoked or expired` or `... (401)` | Session revoked, 30 days unused, or a rotated refresh token was reused (e.g. the file was copied to two machines) | Run `login`. Do not share one session file between machines |
 | `The stored session is for <url>, but ETENDO_FLAGS_URL is <url2>` | Session belongs to another panel URL | Log in against the current URL, or use a separate `ETENDO_FLAGS_CONFIG_DIR` |
 | `Read-only account (...)` | Your email is in the panel's `FF_READ_ONLY_USERS` | Use a reading command, or ask an admin to change the list |
