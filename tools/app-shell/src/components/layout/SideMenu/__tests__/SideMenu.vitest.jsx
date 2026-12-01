@@ -58,7 +58,6 @@ vi.mock('@/components/layout/FavoritesContext', () => ({
 
 vi.mock('@/lib/flags', () => ({
   useFeatureFlag: (...args) => mockUseFeatureFlag(...args),
-  PROOF_OF_CONCEPT_MENU: 'proof-of-concept-menu',
   PUBLIC_API_KEYS: 'public-api-keys',
   DOC_TEMPLATE_SELECTION: 'doc-template-selection',
 }));
@@ -189,8 +188,7 @@ describe('SideMenu shipped navigation profiles (ETP-5240)', () => {
     // These profiles assert catalog MEMBERSHIP, so every flag a catalog entry declares is turned
     // on here — otherwise a flag-gated entry would read as missing from the catalog rather than
     // as switched off. Each flag's own on/off behaviour is asserted in its own test.
-    mockUseFeatureFlag.mockImplementation(
-      key => (key === 'proof-of-concept-menu' && profile.proof) || catalogFeatureFlags.includes(key));
+    mockUseFeatureFlag.mockImplementation(key => catalogFeatureFlags.includes(key));
     const { allowedIds, capabilities, windowAccess } = navigationPermissions();
     // 5th arg (ETP-5364): `false` = "the checklist is not dismissed". It is a user preference,
     // not a grant, so `navigationPermissions()` does not model it — and omitting it fails
@@ -408,15 +406,6 @@ const MENU_GROUPS = [
     items: [
       { name: 'sales-order', label: 'Sales Order' },
       { name: 'sales-invoice', label: 'Sales Invoice' },
-    ],
-  },
-  {
-    group: 'Proof of Concept',
-    icon: 'FlaskConical',
-    section: 'System',
-    items: [
-      { name: 'quick-sales-order', label: 'Quick Sales Order' },
-      { name: 'quick-purchase-order', label: 'Quick Purchase Order' },
     ],
   },
 ];
@@ -962,22 +951,21 @@ describe('SideMenu', () => {
       expect(screen.getByText('Artifacts')).toBeInTheDocument();
     });
 
-    it('hides the Proof of Concept section while its flag is off', () => {
+    it('keeps retired quick order links out of saved favorites', async () => {
+      const user = userEvent.setup();
+      mockUseFeatureFlag.mockReturnValue(true);
+      mockUseFavorites.mockReturnValue({
+        favorites: [
+          { name: 'quick-sales-order', label: 'Quick Sales Order' },
+          { name: 'quick-purchase-order', label: 'Quick Purchase Order' },
+          { name: 'sales-order', label: 'Sales Order' },
+        ],
+      });
       render(<SideMenu {...defaultProps} />);
-      expect(screen.queryByText('Proof of Concept')).not.toBeInTheDocument();
-    });
-
-    it('shows the Proof of Concept section when its flag is on', () => {
-      mockUseFeatureFlag.mockImplementation(key => key === 'proof-of-concept-menu');
-      render(<SideMenu {...defaultProps} />);
-      expect(screen.getByText('Proof of Concept')).toBeInTheDocument();
-    });
-
-    it('keeps the Proof of Concept section hidden when the provider falls back', () => {
-      // A failed provider resolves useFeatureFlag to the declared false default.
-      mockUseFeatureFlag.mockReturnValue(false);
-      render(<SideMenu {...defaultProps} />);
-      expect(screen.queryByText('Proof of Concept')).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('menu-group-favorites'));
+      expect(screen.getByTestId('menu-item-sales-order')).toBeVisible();
+      expect(screen.queryByTestId('menu-item-quick-sales-order')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('menu-item-quick-purchase-order')).not.toBeInTheDocument();
     });
 
     it('keeps a saved accounting-process favorite visible with every feature flag off', async () => {
@@ -1073,5 +1061,48 @@ describe('SideMenu in a support session', () => {
     applySupportSessionFromServer(null, { storage: localStorage });
     render(<SideMenu {...props} />);
     expect(screen.getByTestId('help-menu-open-chat')).toBeInTheDocument();
+  });
+});
+
+// The api-keys entry is gated by the public-api-keys flag. The admin restriction
+// (capability isAdminOrClientAdmin) is NOT applied here: it is applied upstream by
+// filterMenuGroupsByAccess, so a menuGroups prop that reaches SideMenu is already role-filtered.
+describe('SideMenu — api-keys entry feature flag', () => {
+  const settingsGroups = () => [{
+    group: 'Settings',
+    icon: 'Gear',
+    items: [
+      { name: 'dashboard', label: 'Home' },
+      { name: 'api-keys', label: 'Public API Keys', featureFlag: 'public-api-keys' },
+    ],
+  }];
+
+  beforeEach(() => {
+    mockUseFavorites.mockReturnValue({ favorites: [] });
+    mockUseLocation.mockReturnValue({ pathname: '/api-keys', search: '' });
+  });
+
+  afterEach(() => {
+    mockUseFeatureFlag.mockReset();
+    mockUseFeatureFlag.mockReturnValue(false);
+  });
+
+  it('hides the api-keys item and keeps its siblings when the flag is off', () => {
+    mockUseFeatureFlag.mockImplementation(() => false);
+    render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
+    expect(screen.getByTestId('menu-item-dashboard')).toBeInTheDocument();
+    expect(screen.queryByTestId('menu-item-api-keys')).not.toBeInTheDocument();
+  });
+
+  it('shows the api-keys item linking to /api-keys when the flag is on', () => {
+    mockUseFeatureFlag.mockImplementation(key => key === 'public-api-keys');
+    render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
+    expect(screen.getByTestId('menu-item-api-keys')).toHaveAttribute('href', '/api-keys');
+  });
+
+  it('turning on another flag does not reveal the api-keys item', () => {
+    mockUseFeatureFlag.mockImplementation(key => key === 'doc-template-selection');
+    render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
+    expect(screen.queryByTestId('menu-item-api-keys')).not.toBeInTheDocument();
   });
 });

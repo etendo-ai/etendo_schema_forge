@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/components/reports/dynamic/drillDown.js
 // @covers tools/app-shell/src/components/reports/reportDocumentUrl.js
-import { canDrill, drillRowOf, entryDocument, entryParams, filterLedgerRows, ledgerParams, ledgerSummary, sqlDateDay } from '../drillDown.js';
+import { canDrill, drillRowOf, entryDocument, entryParams, isManualEntry, filterLedgerRows, ledgerParams, ledgerSummary, sqlDateDay } from '../drillDown.js';
 import { reportDocumentUrl } from '../../reportDocumentUrl.js';
 
 const VIEW = {
@@ -66,6 +66,12 @@ describe('drillDown', () => {
     expect(entryDocument([{ doc_window: null }, { doc_window: 'financial-account', doc_record_id: 'FA1', doc_query_key: 'txn', doc_query_value: 'T1' }]))
       .toEqual({ docWindow: 'financial-account', recordId: 'FA1', docQueryKey: 'txn', docQueryValue: 'T1' });
     expect(entryDocument([{ doc_window: null, doc_record_id: 'X' }])).toBeNull();
+  });
+
+  it('a manual journal entry is the end of the path: only the Manual Journals window counts', () => {
+    expect(isManualEntry({ docWindow: 'manual-journals', recordId: 'GLJ1' })).toBe(true);
+    expect(isManualEntry({ docWindow: 'sales-invoice', recordId: 'INV1' })).toBe(false);
+    expect(isManualEntry(null)).toBe(false);
   });
 });
 

@@ -67,7 +67,7 @@ export function expansionForLevel(rows, level, { nested = false, maxIndent = nul
 
 /**
  * ETP-6083: a fold option that cuts by the indent of the LISTED rows (`maxIndent` on an `accountLevel` option: the Balance's
- * Grupo = 0, Epígrafe = 1) instead of by the E/C/D/S rank. A parent shows its children while its own indent is below the
+ * Masa = 0, Grupo = 1, Epígrafe = 2) instead of by the E/C/D/S rank. A parent shows its children while its own indent is below the
  * cutoff, so no row deeper than `maxIndent` shows. Report-agnostic: the indent is the row's place in the answer, so a
  * chart of another shape just cuts where its rows are. A parent whose children are dimension rows stays open.
  */

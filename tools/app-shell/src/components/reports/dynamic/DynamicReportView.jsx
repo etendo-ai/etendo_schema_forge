@@ -22,7 +22,7 @@ import { useReportDefaults } from './useReportDefaults.js';
 import { useAccountSplit } from './useAccountSplit.js';
 import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
-import { endShortcutDate, ledgerStartFor, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod, serializePeriods, shortcutPeriod } from './dynamicDates.js';
+import { endShortcutDate, ledgerStartFor, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod, serializePeriods, shortcutPeriod, yearContaining } from './dynamicDates.js';
 import { modeHiddenCount, periodLimit, exportTooLong as isExportTooLong, columnModel, modeOf, rowsForMode } from './reportColumns.js';
 import { readReportUrlState, reportOffers, urlStateSpec, writeReportUrlState } from './reportUrlState.js';
 import { useRestoredPickerNames } from './useRestoredPickerNames.js';
@@ -537,7 +537,8 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
           groupByOptions={groupByOptions}
           onReset={reset}
           shortcut={shortcut}
-          yearId={matchingYear(state, defaults.years, today)?.id}
+          // A balance at a date (ETP-6083) names the fiscal year holding Hasta; a period report, the year its range spans.
+          yearId={(endShortcuts ? yearContaining(defaults.years, state.dateTo) : matchingYear(state, defaults.years, today))?.id}
           years={defaults.years}
           orgs={orgs}
           splitDimensions={splitDimensions}
