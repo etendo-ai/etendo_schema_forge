@@ -112,7 +112,7 @@ function ConfirmedRow({ label, children, testId }) {
 
 /**
  * ETP-6247 — the success step of «Confirmar remesa» («¡Remesa confirmada!»), in the same modal:
- * a summary card (remittance, status chip, invoices, total, type, fecha de cargo/abono, account
+ * a summary card (remittance, status chip, invoices, total, type, fecha esperada, account
  * with a masked IBAN) and «Descargar fichero» (the on-the-fly `downloadFile`, as everywhere else: the file is
  * not stored on the remittance), «Cerrar». Nothing is downloaded by itself. Every way of leaving (Cerrar, ×, Esc, the backdrop) goes through
  * `onFinish`, which closes it (the page behind was already refreshed when `confirm` succeeded).
@@ -204,7 +204,7 @@ function ConfirmedStep({ record, summary, result, apiBaseUrl, onFinish }) {
  * ActionChoiceModal (the Figma «PopUps» confirm: summary strip, choice cards, footer), like the
  * follow-up document modal. The grouping is the selected card (`onContinue(optionId)`). It re-checks
  * `fileReadiness` and lists any problem (Confirmar stays disabled), summarizes what is being sent
- * (invoices, total, fecha de cargo/abono), asks the grouping and warns that confirming cannot be
+ * (invoices, total, fecha esperada), asks the grouping and warns that confirming cannot be
  * undone: the payments are created AND settled and the remittance ends Cobrada or Pagada. Confirming
  * posts the atomic `confirm` action itself (not DetailView's `handleProcess`, which would drop its
  * response) and moves to the success step, which offers «Descargar fichero» (generated on the fly by

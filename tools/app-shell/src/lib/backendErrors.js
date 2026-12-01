@@ -626,7 +626,7 @@ const BACKEND_ERROR_KEY_MAP = {
   // reactivated on, a non-Bank account (financial-account paymentMethod tab, MCP etendo_create /
   // etendo_update, or Classic). 422 business_rule.
   ETGO_RemittanceMethodAccountNotAllowed: 'backendError.remittanceMethodAccountNotAllowed',
-  // ETP-6148 — RemittanceHeaderHandler: a new or changed «Fecha de cargo/abono» earlier than
+  // ETP-6148 — RemittanceHeaderHandler: a new or changed «Fecha esperada» (Duedate) earlier than
   // today (422). The SPA blocks it first through the field's `minDate`; this is the safety net.
   ETGO_RemittanceDueDatePast: 'backendError.remittanceDueDatePast',
   // ETP-6148 — «Seleccionar desde factura» refusals (RemittanceHeaderHandler availableDueItems /

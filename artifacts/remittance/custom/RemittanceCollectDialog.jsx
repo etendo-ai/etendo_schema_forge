@@ -20,7 +20,7 @@ import { directionalKey, settledStatusFor, useRemittanceDirection } from './remi
  * that status; the wording and the «to» chip follow the remittance's direction (CP-14,
  * remittanceDirection.js): a payment remittance reads «Pagada», «pago», «proveedores». Built on
  * ActionChoiceModal with no options, like the return dialog. It shows what is settled (receipts,
- * total, the remittance's fecha de cargo/abono, which is the settlement date) and warns what it
+ * total, the remittance's fecha esperada, which is the settlement date) and warns what it
  * does: the payments are settled at that date and the invoices become collected. It posts the
  * action itself; success toasts, refreshes the record and closes, a refusal toasts (translated)
  * and keeps the dialog open.

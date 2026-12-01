@@ -1698,6 +1698,14 @@ instead of the default input when it detects this property.
   `en_US.json` and `es_ES.json` under `genericLabels`.
 - This is a form-only feature: the grid column always uses the standard cell renderer.
 
+**Label adornment (`labelAdornment`, ETP-6247).** A `customRenderer` component with the static
+`labelAdornment = true` does not replace the input: EntityForm renders it as a SIBLING of the field's
+`<Label>` (never inside it, so `htmlFor` and the input's accessible name are untouched) with
+`{ field, record, readOnly, apiBaseUrl, token, 'data-testid': 'field-label-adornment-<key>' }`, and the
+field keeps its standard input. Only for `date`, `text`, `number` and `textarea` fields without `options`;
+on any other field the component is ignored and the field renders as without it. Example: remittance
+`dueDate` → `RemittanceDueDateInfo` (a thin wrapper over the shared `InfoTooltipButton` with `openOnClick`). The grid column is not affected.
+
 **Extra props and a self-drawn label (ETP-5791).** Besides `{ value, onChange, record, readOnly }`
 the component also receives:
 

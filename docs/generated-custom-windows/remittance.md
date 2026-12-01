@@ -82,7 +82,7 @@ Wiring:
 | 3 | `remittanceType` | `REM_Remittance_Type_ID` | Tipo de remesa | its name ("Remesa de cobro" / "Remesa de pago") gives both the direction and the SEPA scheme; `columnWidth: 260` («Remesa de cobro (adeudo SEPA)» fits) |
 | 4 | `financialAccount` | `FIN_Financial_Account_ID` | Cuenta | `columnWidth: 290`, enough for a typical account name |
 | 5 | `transactionDate` | `Datetrx` | Fecha | default order `transactionDate desc` |
-| 6 | `dueDate` | `Duedate` | Fecha de cargo/abono | |
+| 6 | `dueDate` | `Duedate` | Fecha esperada | |
 | 7 | `etgoLineCount` | `EM_Etgo_Line_Count` | Documentos | ETP-6148 CP-8: stored computed column of com.etendoerp.go (`Computation_Mode` S, `Refresh_Mode` S), the number of lines; 0 when none |
 | 8 | `etgoTotalAmt` | `EM_Etgo_Total_Amt` | Total | ETP-6148 CP-8: stored computed column, the sum of the lines' `Amount`; 0 when none. `columnType: "amount"` (the grid's amount cell, `formatCurrency`), `summable: false` (a total of remittances that mix collections and payments means nothing). No currency column on `REM_Remittance`: the cell falls back to the session currency (`resolveRowCurrency`, step 4); the account currency is part of the currency decision on hold |
 | 9 | `remittanceStatus` | `Remittance_Status` | Estado | `columnType: "status"` |
@@ -401,8 +401,8 @@ action `confirm`):
    payments are created Remitted, the invoices stay unpaid and the remittance ends **PR** (shown
    «Pendiente de envío»). The remittance keeps `EM_Etar_Automaticprocess = N`; an earlier version
    created it `Y`, so `confirm` resets it. «Enviada al banco» (`markSent`, `PR -> SB`, informational)
-   and «Cobrada» (`markCollected`, from `PR`/`SB`: settles every payment on the fecha de
-   cargo/abono with the automated-remittance module's `settleOnDueDate`, ends `CT`/`PT` and flags
+   and «Cobrada» (`markCollected`, from `PR`/`SB`: settles every payment on the fecha
+   esperada with the automated-remittance module's `settleOnDueDate`, ends `CT`/`PT` and flags
    the remittance automated) are the later steps; see `neo-headless.md` §4.6c;
    While the remittance is confirmed but not collected/paid, its invoices keep their full
    outstanding (totals and KPIs unchanged), but the invoice UI shows the remitted part: «En remesa»
@@ -450,7 +450,7 @@ summary strip, choice cards, footer with Cancelar left and the primary button ri
 portal on `document.body`. Esc, the close icon, the backdrop and Cancelar close it (never while
 confirming).
 - **Shows:** a summary strip with the number of invoices (`summary.invoiceCount`; without a summary,
-  the lines count labelled «Recibos»), the total (`formatCurrency`) and the fecha de cargo/abono
+  the lines count labelled «Recibos»), the total (`formatCurrency`) and the fecha esperada
   (`formatCalendarDate`); «Agrupación» as three choice cards (radio group, arrow keys), in this
   order: «Sin agrupar» (`P`), «Agrupar por cliente» (`GGP`, ETP-6247: one payment per business
   partner with all its invoices whatever their due dates, icon `UserIcon`) and «Agrupar por cliente y
@@ -473,7 +473,7 @@ confirming).
   - a subtitle: «Descarga el fichero SEPA y súbelo a la banca online de tu banco. Después, pasa la
     remesa a Enviada al banco.» (one neutral text: the response status is `PR` for collections and
     payments alike);
-  - a summary card: remittance (number and name), status chip (`PR` «Pendiente de envío»), invoices (or receipts), total (`formatCurrency`), remittance type, fecha de cargo/abono
+  - a summary card: remittance (number and name), status chip (`PR` «Pendiente de envío»), invoices (or receipts), total (`formatCurrency`), remittance type, fecha esperada
     (`formatCalendarDate`), the account with its IBAN masked as `ES91 •••• •••• 1332` (from
     `sepaFileData`, best effort: without it the account's own identifier or nothing), with the bank mark
     next to it. The file name is not shown (the button is the way to the file);
@@ -822,7 +822,7 @@ labelled as the header chip, with an arrow («Pendiente de envío → Enviada al
 Pendiente de envío», «<current status> → Cobrada/Pagada»: the collect dialog's «from» chip is the
 remittance's current status, `PR` or `SB`), then one sentence of what the step does. «Pasar a Enviada al
 banco» and «Volver a pendiente de envío» are informational (only the status changes; payments and invoices
-are untouched). «Pasar a Cobrada/Pagada» shows the receipts, the total and the fecha de cargo/abono (the
+are untouched). «Pasar a Cobrada/Pagada» shows the receipts, the total and the fecha esperada (the
 settlement date) and warns that the payments are settled at that date and the invoices become collected
 (paid). Each posts its action itself, toasts, refreshes and closes; a refusal (422
 `ETGO_RemittanceMarkSentNotAllowed`, `…MarkPendingSendNotAllowed`, `…MarkCollectedNotAllowed` / `…Failed`)
@@ -911,7 +911,32 @@ Testids: `remittance-return-dialog`, `-count`, `-total`, `-date-label`, `-loadin
 `-not-collection`, `-search`, `-select-all`, `-lines`, `-line` (`data-state`, `data-code`), `-check` (the Checkbox label),
 `-note`, `-date` (the DateField input), `-date-error`, `-warning`, `-problems`, and the dialog's primary button `action-confirm-modal`.
 
-**Date columns, no overdue dot (ETP-6247).** The list's «Fecha» (`transactionDate`) and «Fecha de cargo/abono»
+**One label for the remittance date (ETP-6247).** `Duedate` is labelled «Fecha esperada» / "Expected date"
+(`window.labelOverrides`, Classic's own name for it) in the list, the header form and the dialogs, for
+collection and payment remittances alike: the date the remittance is expected to be executed. In GO it does
+two things: (a) it limits which due items are offered (expected date on or before it, Classic's rule,
+`RemittanceDueItems`); (b) it is the date «Marcar como cobrada/pagada» (`markCollected`) settles on, i.e. the
+date and accounting date of the financial account transaction (`RemittanceProcessHookImpl.settleOnDueDate`),
+and its warning says «a su fecha esperada». It is NOT the date written in the SEPA file: the file takes the
+date of each bank instruction (`REM_Instruction.DueDate`), which is the due item's expected date, or the
+remittance's transaction date when that is later (REM moves overdue ones); grouping by business partner uses
+the latest date of the group, and the payment carries that same date. The «Confirmar» dialog and its
+«¡Remesa confirmada!» card use the same label (`remittanceConfirmDueDate`), and the backend refusals
+(`ETGO_RemittanceDueDatePast`, `ETGO_RemittanceTypeOrAccountMissing`) say «fecha esperada». The «Marcar como
+cobrada/pagada» dialog's own date row keeps its CP-14 wording («Fecha de cobro» / «Fecha de pago»): it shows
+the settlement date.
+
+**Info icon on «Fecha esperada» (ETP-6247).** On the header form, `dueDate` declares
+`"customRenderer": "RemittanceDueDateInfo"` (`artifacts/remittance/custom/RemittanceDueDateInfo.jsx`, a
+`labelAdornment` component): an `InfoIcon` button beside the label, outside the `<label>` so the date input
+keeps the accessible name «Fecha esperada». One text for both directions (`remittanceDueDateInfo`: invoices
+due up to the date are offered; it is the date of the account transaction when the remittance is marked as
+collected or paid; the SEPA file normally carries each invoice's due date). It is the shared `InfoTooltipButton` (`openOnClick`, the same icon as «Esquema de adeudo» and «Identificador del acreedor»), a real `type="button"`
+with `aria-label` (`remittanceDueDateInfoLabel`): keyboard focus opens the tooltip, Escape closes it, a click
+or tap opens it, and it never submits the form. It is also shown on a confirmed (read-only) remittance. It
+is not in the list column header nor in the dialogs.
+
+**Date columns, no overdue dot (ETP-6247).** The list's «Fecha» (`transactionDate`) and «Fecha esperada»
 (`dueDate`), and the lines' «Fecha factura» (`invoiceDate`) and «Vencimiento» (`dueDate`), declare `"dot": false`
 in `decisions.json`: a remittance date is not a due date, so the generic red/green overdue dot is not shown.
 
@@ -1121,14 +1146,14 @@ valid IBAN created while the flag was on (so it has the remittance payment metho
    `GET /sws/neo/remittance/remittance` answers 403. With the flag on, «Remesas» appears in
    Tesorería right after Pago, and the breadcrumb reads «Tesorería / Remesas». A role without the Remittance window grant sees neither the entry
    nor the page.
-2. The list shows Fecha, Tipo de remesa, Nombre, Cuenta, Fecha de cargo/abono and Estado. Every
+2. The list shows Fecha, Tipo de remesa, Nombre, Cuenta, Fecha esperada and Estado. Every
    column sorts and appears in "Filtro por condicionales".
 3. In a new remittance, Cuenta only offers Bank accounts with a valid IBAN and the remittance
    payment methods. Tipo de remesa is empty
    until an account is chosen, and then only offers the types linked to that account.
 4. After saving, Fecha is today, Nº documento is filled in (first field, and first list column) and Estado is Pendiente (a neutral
    badge in the grid; «Pendiente» in the form and the detail pill).
-   In Fecha de cargo/abono, past days are disabled in the calendar. A typed past date reverts
+   In Fecha esperada, past days are disabled in the calendar. A typed past date reverts
    and shows the message «La fecha no puede ser anterior a hoy».
 5. There are no Classic process buttons in the detail view. A pending remittance with lines shows
    «Confirmar». A Pendiente de envío remittance (PR) shows «Reactivar» and its status chip is a selector that offers «Enviada al banco»; an Enviada al banco one (SB) shows «Reactivar» and a selector that offers «Cobrada»; a Cobrada (CT)
@@ -1136,7 +1161,7 @@ valid IBAN created while the flag was on (so it has the remittance payment metho
 5a. (ETP-6247) Under «Datos para el fichero SEPA», «Antes de confirmar» lists what the file needs:
    remove a customer's IBAN or mandate date and «Volver a comprobar» shows it under that customer,
    with a link to the contact. Confirmar opens a dialog with the invoices, the total and the fecha
-   de cargo/abono, the grouping and the warning; with a problem its Confirmar is disabled. With
+   esperada, the grouping and the warning; with a problem its Confirmar is disabled. With
    everything right, confirming attaches nothing, the remittance turns Pendiente de envío, a «¡Remesa confirmada!» step offers the file,
    the banner says what is pending, and the top bar offers «Descargar fichero» (the `.xml` is generated at every
    download; there is no «Regenerar fichero» and nothing appears in «Adjuntos»). After a return, the download

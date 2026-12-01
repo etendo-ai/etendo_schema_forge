@@ -1516,6 +1516,68 @@ describe('EntityForm — extended render coverage', () => {
     });
   });
 
+  // --- customRenderer that only adorns the label (labelAdornment, ETP-6247) ---
+
+  describe('customRenderer with labelAdornment', () => {
+    function Adornment({ record, readOnly, apiBaseUrl, field, 'data-testid': testId }) {
+      return <button type="button" data-testid={testId}>{`info|${record?.kind}|${String(readOnly)}|${apiBaseUrl}|${field.key}`}</button>;
+    }
+    Adornment.labelAdornment = true;
+    const dateField = { key: 'dueDate', label: 'Neutral date', column: 'Duedate', type: 'date', required: true, customRenderer: Adornment };
+
+    it('renders the adornment beside the label, not inside it, and keeps the standard input', () => {
+      render(<EntityForm fields={[dateField]} data={{ kind: 'x', dueDate: '2026-12-01' }} onChange={vi.fn()} apiBaseUrl="/api" />);
+      const adornment = screen.getByTestId('field-label-adornment-dueDate');
+      expect(adornment).toHaveTextContent('info|x|false|/api|dueDate');
+      expect(adornment.closest('label')).toBeNull();
+      expect(screen.getByTestId('field-dueDate')).toBeInTheDocument();
+      // the input is still named by its label alone
+      expect(screen.getByLabelText(/Duedate/)).toBe(screen.getByTestId('field-dueDate'));
+    });
+
+    it('still renders when the field is read-only, and says so', () => {
+      render(<EntityForm fields={[dateField]} data={{ dueDate: '2026-12-01' }} onChange={vi.fn()} readOnly />);
+      expect(screen.getByTestId('field-label-adornment-dueDate')).toHaveTextContent('|true|');
+    });
+
+    it('adorns text, number and textarea fields too', () => {
+      render(<EntityForm fields={[
+        { key: 'a', label: 'A', column: 'A', type: 'text', customRenderer: Adornment },
+        { key: 'b', label: 'B', column: 'B', type: 'textarea', customRenderer: Adornment },
+        { key: 'n', label: 'N', column: 'N', type: 'number', customRenderer: Adornment },
+      ]} data={{}} onChange={vi.fn()} />);
+      expect(screen.getByTestId('field-label-adornment-n')).toBeInTheDocument();
+      expect(screen.getByTestId('field-label-adornment-a')).toBeInTheDocument();
+      expect(screen.getByTestId('field-label-adornment-b')).toBeInTheDocument();
+    });
+
+    it('is ignored on selector, search and option-list fields (static label, no [object Object])', () => {
+      const { container } = render(
+        <EntityForm
+          fields={[
+            { key: 'bp', label: 'Partner', column: 'C_BPartner_ID', type: 'selector', customRenderer: Adornment },
+            { key: 'prod', label: 'Product', column: 'M_Product_ID', type: 'search', customRenderer: Adornment },
+            { key: 'kindSel', label: 'Kind', column: 'Kind', type: 'text', options: [{ value: 'a', label: 'A' }], customRenderer: Adornment },
+          ]}
+          data={{}}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.queryByTestId(/field-label-adornment-/)).toBeNull();
+      expect(container.textContent).not.toContain('[object Object]');
+      expect(container.textContent).toContain('C_BPartner_ID');
+    });
+
+    it('a field without the opt-in renders exactly as before (no wrapper, no adornment)', () => {
+      const plain = { key: 'dueDate', label: 'Neutral date', column: 'Duedate', type: 'date', required: true };
+      const { container } = render(<EntityForm fields={[plain]} data={{ dueDate: '2026-12-01' }} onChange={vi.fn()} />);
+      expect(screen.queryByTestId(/field-label-adornment-/)).toBeNull();
+      const label = container.querySelector('label');
+      expect(label.parentElement.querySelector('.gap-1\\.5')).toBeNull();
+      expect(label.nextElementSibling).not.toBeNull();
+    });
+  });
+
   // --- Boolean select with valueType handling ---
 
   describe('boolean select value resolution', () => {

@@ -460,6 +460,13 @@ contable tabs use instead of a look-alike: `SectionShell` (title + subtitle card
 `onCommit()` (the checkbox autosave hook), `label` and `required`; with the static
 `ownsLabel = true` it draws its own legend. See `docs/decisions-reference.md` → Custom Renderer.
 
+**An icon or hint beside a field label — `customRenderer` + `labelAdornment` (ETP-6247).** A
+`customRenderer` component with the static `labelAdornment = true` is rendered next to the `<Label>` (a
+sibling, so the input's accessible name is unchanged) and does not replace the input; supported on `date`,
+`text`, `number` and `textarea` fields. It receives `field`, `record`, `readOnly`, `apiBaseUrl` and `token`.
+For an info icon wrap the shared `InfoTooltipButton` (`components/currency-summary/InfoTooltipButton.jsx`) with its opt-in `openOnClick` so a tap works on touch (hover alone does not). Example:
+`artifacts/remittance/custom/RemittanceDueDateInfo.jsx`. See `docs/decisions-reference.md` → Custom Renderer.
+
 **Save-before-confirm contract for `topbarRight` and `CustomLines` (ETP-4940 follow-up).** If a `topbarRight` component or a `CustomLines` component (e.g. `payment-in`'s `ApplyToInvoices.jsx`, whose "apply + process" flow fires its own `documentAction` request) triggers its own documentAction request, it MUST call `maybeSaveBeforeConfirm({ isDirty, handleSave: onSave })` (`@/components/contract-ui/detailViewHelpers.jsx`) before that request fires — otherwise a header edit made without clicking Save first is silently discarded, and the action runs against the last-persisted value. This mirrors the guard `DetailView.jsx`'s own draftMode Confirm button and `DetailMoreActionsMenu.jsx`'s kebab documentAction already apply; `topbarRight` and `CustomLines` were the two choke points that bypassed it until this fix. A `topbarRight` component that only reacts to the generic Confirm's `draftMode.onConfirm` event (the return windows' `ConfirmWithCreditButtonBase` since ETP-5408, like `GoodsReceiptActions`) must NOT save again: `runDraftModeConfirm` in `saveActions.jsx` has already saved before calling `onConfirm`, and the listener's `isDirty` may still hold the pre-save value. `onSave` and `isDirty` are always passed to every `topbarRight` component, and both are also passed into `CustomLines` alongside its existing `onSave` — a component that never fires its own documentAction (e.g. a payment-status badge) can ignore both.
 
 ---

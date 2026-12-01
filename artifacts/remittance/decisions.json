@@ -155,7 +155,7 @@
         "REM_Remittance_Type_ID": "Tipo de remesa",
         "Name": "Nombre",
         "FIN_Financial_Account_ID": "Cuenta",
-        "Duedate": "Fecha de cargo/abono",
+        "Duedate": "Fecha esperada",
         "Remittance_Status": "Estado",
         "DocumentNo": "Nº documento",
         "Line": "Línea",
@@ -169,7 +169,7 @@
         "REM_Remittance_Type_ID": "Tipo de remesa",
         "Name": "Nombre",
         "FIN_Financial_Account_ID": "Cuenta",
-        "Duedate": "Fecha de cargo/abono",
+        "Duedate": "Fecha esperada",
         "Remittance_Status": "Estado",
         "DocumentNo": "Nº documento",
         "Line": "Línea",
@@ -183,7 +183,7 @@
         "REM_Remittance_Type_ID": "Remittance Type",
         "Name": "Name",
         "FIN_Financial_Account_ID": "Account",
-        "Duedate": "Charge / Credit Date",
+        "Duedate": "Expected date",
         "Remittance_Status": "Status",
         "DocumentNo": "Document No.",
         "Line": "Line",
@@ -265,7 +265,8 @@
           "seq": 30,
           "required": true,
           "minDate": "today",
-          "reason": "ETP-6148 — 'Fecha de cargo/abono' (Duedate): the date the bank charges (collection) or credits (payment) the remittance. minDate today: the picker disables past days and a typed past date blocks the save (only a NEW value is checked, so an existing remittance with a past date still opens and saves); RemittanceHeaderHandler refuses the same with 422 ETGO_RemittanceDueDatePast."
+          "customRenderer": "RemittanceDueDateInfo",
+          "reason": "ETP-6148 — 'Fecha esperada' / 'Expected date' (Duedate): Classic's own name for the field, one label for both directions (ETP-6247, user decision 2026-12-01); the date the remittance is expected to be executed. In GO it does two things: (a) it limits which due items are offered (expected date on or before it, Classic's rule, RemittanceDueItems); (b) it is the date markCollected settles on, i.e. the date and accounting date of the financial account transaction (RemittanceProcessHookImpl.settleOnDueDate). It is NOT the date written in the SEPA file: the file takes the date of each bank instruction (REM_Instruction.DueDate), which is the due item's expected date, or the remittance's transaction date when that is later (REM moves overdue ones); grouping by business partner uses the latest of the group, and the payment carries that same date. Header form: customRenderer RemittanceDueDateInfo (labelAdornment) adds an info icon beside the label with the tooltip remittanceDueDateInfo (the same text for both directions); it does not replace the date input. minDate today: the picker disables past days and a typed past date blocks the save (only a NEW value is checked, so an existing remittance with a past date still opens and saves); RemittanceHeaderHandler refuses the same with 422 ETGO_RemittanceDueDatePast."
         },
         "etgoLineCount": {
           "visibility": "readOnly",
