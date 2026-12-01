@@ -174,8 +174,8 @@ export default function PrintableSettingsSection({
                     data-testid={`${id}__color-${base.slice(1)}`}>
                     {ui(labelKey)}
                     <span aria-hidden="true" className="flex h-5 overflow-hidden rounded border">
-                      {[softTint(base), base, readableInk(base)].map((tone, index) => (
-                        <span key={index} className="flex-1" style={{ backgroundColor: tone }} />
+                      {Object.entries({ tint: softTint(base), base: base, ink: readableInk(base) }).map(([role, tone]) => (
+                        <span key={role} className="flex-1" style={{ backgroundColor: tone }} />
                       ))}
                     </span>
                   </button>
@@ -201,8 +201,8 @@ export default function PrintableSettingsSection({
                       aria-label={ui('documentTemplatesSelectedPalette')}
                       role="img"
                       data-testid={`${id}__custom-palette`}>
-                      {[softTint(color), color, readableInk(color)].map((tone, index) => (
-                        <span key={index} className="flex-1" style={{ backgroundColor: tone }} />
+                      {Object.entries({ tint: softTint(color), base: color, ink: readableInk(color) }).map(([role, tone]) => (
+                        <span key={role} className="flex-1" style={{ backgroundColor: tone }} />
                       ))}
                     </span>
                     <span className="font-mono text-xs text-muted-foreground">{color}</span>
