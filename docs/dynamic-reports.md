@@ -44,6 +44,18 @@ Two shapes exist. The period engine (P&L and, since ETP-6083, the balance sheet)
 
 **Descriptor forwarding.** The report descriptor (core `buildReportDescriptor`, dev engine `report-api.js` `listReports`, only when the loaded core has the chart path) forwards `tree` and `amountColumns`; if a descriptor drops them the report silently renders as a P&L.
 
+## A non-tree body: the entry list (ETP-6513)
+
+The Journal (`report-journal-entries`) is not an account tree. It declares **`body: 'entries'`** in the contract, and `ReportViewerPage` opens `DynamicJournalView` instead of `DynamicReportView` (both share `reportChrome.jsx` for the top bar, chips, error line and render download, and `useReportState.js` for the defaults, the state and the URL sync). The descriptor forwards `body` only when the contract declares it (`buildReportDescriptor`; `NEEDS_DESCRIPTOR` in `dynamicReports.js` keeps the report on the old viewer while the loaded descriptor lacks it).
+
+- **Rows.** `/query` returns the contract's plain rows (one per journal line). The client folds them into entries with core `toJournalEntries` (`cli/src/report-grouping.js`): key `fact_acct_group_id|day`, entry number, document type, document number, family, contact, description, lines, debit, credit and `balanced` (within `BALANCE_TOLERANCE`). Search (`searchJournalEntries`), sort (`sortJournalEntries`, stable, `date` or `entry`, asc/desc) and grouping (`groupJournalEntries`: none, `day`, `month`, `family`) run on the client; the list pages 100 entries at a time.
+- **New parameter types.** A visible **`list`** parameter with `multi: true` becomes a checkbox group (value: the checked option values in option order, comma-joined; `applyPlaceholders` turns `= 'a,b'` into `IN (...)`). A visible **`number`** parameter becomes a numeric input. Both are persisted in the URL (`spec.lists` keeps only known options; `spec.numbers` accepts 1 to 9 digits) and both count as filter types for the telemetry (`FILTER_TYPES`).
+- **Export.** `/render` builds `meta.journal` (`buildRenderJournal`) only when `body === 'entries'` and the hidden `expandedEntries` parameter is sent (`'all'`, `'none'` or the comma-joined open entry keys). `entryKeys` restricts the entries to the searched ones (`'none'` when the search matches nothing; absent means all), `entrySort` is `date|entry[:desc]` and `entryGroupBy` is a grouping. `meta.journal` is `{ by, groups: [{ key, label, entries, debit, credit }], totals: { debit, credit, entries, unbalanced } }`. Without `expandedEntries` the templates render exactly as before (the old viewer's path).
+- **Drill.** The drill panel opens at the entry (`startEntry = { id, display }`); a line's account opens that account's ledger in the same panel (`canOpenLedger`), with crumbs report › entry › account.
+- **Document type.** The screen labels the type with core `docTypeLabel` (`cli/src/report-i18n.js`), the same rule the templates' `translateDocType` applies, so the screen and the export say the same thing.
+
+Functional reference: `docs/generated-custom-windows/report-journal-entries.md`.
+
 ## A report that is a balance at a date (ETP-6083)
 
 The period engine has a second consumer, the Balance Sheet, which is read **at a date** instead of over a period. Nothing in the view or in core names the report: it opts in through contract keys, and a contract without them answers and renders exactly as before.

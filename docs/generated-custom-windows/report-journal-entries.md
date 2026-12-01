@@ -7,7 +7,7 @@ Let finance users print the full journal book for a date range — every account
 - Browse the report from the Finance / Reports menu listed as **Diario de Asientos** (es) / **Journal Entries** (en).
 - Filter by date range, organization, accounting schema, account range (from/to), business partner, product, and project.
 - Render the report inline as HTML preview and download it as PDF, XLSX, or CSV in landscape orientation.
-- Group rows by `fact_acct_group_id` (one group = one accounting entry) with a `DENSE_RANK`-derived sequential entry number per date.
+- Group rows by `fact_acct_group_id` (one group = one accounting entry). The entry number (ETP-6513) is one sequence per client + accounting schema + fiscal year, over every entry with a non-zero line, ordered by date then entry id, and computed before any filter (organization included): the same entry keeps its number whatever is filtered, and a drill with no dates still numbers within the entry's fiscal year. It lives in the `entry_numbers` CTE (`MATERIALIZED`, bounded by the fiscal years of the matched entries), delimited by `/* entry-number:begin */` … `/* entry-number:end */` so the General Ledger (ETP-6512) can reuse it unchanged. Without `MATERIALIZED`, the entry-range filter took 4–9 s.
 - For each group show the entry date, document type label, and the journal lines with account number, account name, debit, and credit amounts. When the posting carries no `c_doctype_id`, the document base type is derived from the source table (`M_Inventory` → `MMI`, `M_MatchInv` → `MXI`, `FIN_FinAcc_Transaction` → `FAT`, `A_Amortization` → `AMZ`, `M_Movement` → `MMM`, `M_Internal_Consumption` → `MIC`) so the label still resolves from `ad_ref_list`; only a table outside that list falls back to the literal `Journal`.
 - Link each entry number to its source document: the `doc_window` CASE maps the source table to the window slug (e.g. `M_Movement` → `/goods-movements`, `M_Internal_Consumption` → `/internal-consumption`, ETP-5273; `GL_Journal` → `/manual-journals`, which was `/simple-g-l-journal` until ETP-5720 — changed here and in `JournalEntriesReportHandler`). A table with no mapping renders the entry number as plain text.
 - Relabel document types whose Etendo wording does not fit a report row through `DOC_TYPE_LABEL_OVERRIDES` (`schema_forge_core/cli/src/report-i18n.js`, applied by the `translateDocType` helper) — e.g. `MMM` shows **Movimiento entre almacenes** / **Goods Movement** and `MIC` shows **Consumo interno** / **Internal Consumption** (ETP-5273). This relabel is SPA-only; the MCP tool returns the `ad_ref_list` name.
@@ -20,6 +20,16 @@ Let finance users print the full journal book for a date range — every account
 - Implementation type: contract-driven SQL report served by the `report-api` Vite plugin in dev and by the static manifest in production.
 - Layout: grouped listing (`type: grouped-listing`) in landscape orientation.
 
+## Interactive view (flag `dynamic-reports`, ETP-6513)
+
+With the flag on, the report opens `DynamicJournalView` (contract `body: "entries"`) instead of the classic viewer:
+
+- **Live filters.** Each change runs one query; no **Run Report** button. Two extra filters exist only in this view (`dynamicOnly`): **Tipo** (`entryFamily`, checkboxes: invoices, goods, receipts, payments, bank, amortizations, manual, stock, opening, closing, other) and **Desde / Hasta el asiento** (`fromEntryNo` / `toEntryNo`). The family is derived in SQL (`jf` CTE) from the document base type and, for postings without a document type, from the source table (`M_LANDEDCOST`, `M_LC_COST`, `M_PRODUCTION`, `M_COSTADJUSTMENT` → stock). They replace the five `show*Entries` toggles, which stay at their defaults (true) in this view. Every filter is kept in the URL.
+- **List.** One row per entry: number, date, document type and number, contact, description, debit and credit. A row expands in place to its lines; **Expandir todo / Contraer todo** fold all. Search (number, document, contact, description, amount), sort (date or entry number, ascending or descending) and grouping (**Agrupación**: none, day, month, type) with subtotals. 100 entries are shown, then **Mostrar más**. The footer totals debit and credit; an unbalanced entry is marked and a warning counts them.
+- **Drill.** The entry number opens the side panel at that entry; a line's account opens its ledger in the same panel (crumbs report › entry › account).
+- **Export.** PDF / Excel / CSV print what is on screen: the same grouping, sort, searched entries, and open entries with their lines (closed ones as one total row in Excel / CSV).
+- **Document type label.** The screen uses core `docTypeLabel`, so it reads exactly as the exports (e.g. **Factura de Venta**, not the raw `AR factura`).
+
 ## Reactive behavior and dependencies
 - The report does not auto-render — the user must press **Run Report** after picking parameters.
 - `acctSchemaId` (General Ledger) is required and lives in the primary section. `orgId` is required but hidden and defaulted from the session organization. A parent organization includes its child organizations (`ad_isorgincluded`, ETP-6080), as in Profit & Loss and Classic, so an entry list opened from a parent-org row adds up to the amount clicked. The General Ledger (`report-general-ledger`, main and opening-balance queries) applies the same rule. Both resolve the tree once over `ad_org` (`fa.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE … ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1)`), not once per `fact_acct` line: same rows, 3–5× faster with an org set.
@@ -30,7 +40,7 @@ Let finance users print the full journal book for a date range — every account
 ## Gap assessment
 - The report keeps `Journal Entries` as the English title — the IFRS/accounting standard equivalent is also "General Journal" but the contract uses the shorter form already used in the codebase.
 - Document type fallback to the literal string `Journal` (when `c_doctype` is null and the source table is not in the table-based fallback list) is not localized — Spanish users will still see the English word for these rows.
-- The Java handler (`JournalEntriesReportHandler`, used by the MCP tool) is a hand-kept copy of this contract's SQL; no test enforces parity, so a mapping change must be applied to both.
+- The Java handler (`JournalEntriesReportHandler`, used by the MCP tool) is a hand-kept copy of this contract's SQL; no test enforces parity, so a mapping change must be applied to both. Since ETP-6513 they diverge on purpose: the MCP tool keeps the old per-date entry number and has no family or entry-range filter.
 - Multi-currency display is not part of the current contract; debit and credit are shown in the accounting schema's base currency only.
 
 ## Manual verification
