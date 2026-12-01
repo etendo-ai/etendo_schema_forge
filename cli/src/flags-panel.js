@@ -425,11 +425,16 @@ async function notify(key, opts) {
 
 const VERIFY_ATTEMPTS = 6;
 const VERIFY_DELAY_MS = 10_000;
-const GH_REPO = 'etendosoftware/etendo_schema_forge';
+const GH_REPO = 'etendo-ai/etendo_schema_forge';
+
+/** gh args that read Actions variable `name`; `gh api` works on every gh version, unlike `gh variable get`. */
+export function ghVariableArgs(name) {
+  return ['api', `repos/${GH_REPO}/actions/variables/${name}`, '--jq', '.value'];
+}
 
 function ghVariable(name) {
   try {
-    return execFileSync('gh', ['variable', 'get', name, '-R', GH_REPO], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+    return execFileSync('gh', ghVariableArgs(name), { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
   } catch {
     return '';
   }
