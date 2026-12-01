@@ -179,6 +179,112 @@ function useEscapeToClose(open, maximized, setMaximized, closePanel) {
   }, [closePanel, open, maximized, setMaximized]);
 }
 
+// The support case behind the open chat, if the Copilot already consulted support in it, and the
+// case behind what is on screen (a linked chat or a legacy case): its ticket shows in the header.
+function resolveSupportCases(unified, supportCaseId, supportConversations, chatId) {
+  if (!unified) return { linkedCase: null, headerCase: null };
+  if (supportCaseId) {
+    return { linkedCase: null, headerCase: supportConversations.find((c) => c.id === supportCaseId) || null };
+  }
+  const linkedCase = supportConversations.find((c) => String(c.id).toUpperCase() === caseIdForChat(chatId)) || null;
+  return { linkedCase, headerCase: linkedCase };
+}
+
+async function attachPickedFiles(actions, selectedFiles) {
+  if (actions.attachFiles) {
+    // Agent chat with native support: all the picked files at once, so the limits see them together.
+    await actions.attachFiles(selectedFiles);
+    return;
+  }
+  for (const file of selectedFiles) {
+    await actions.uploadFile(file);
+  }
+}
+
+function CopilotFab({ open, toggle, dockShift, ui }) {
+  return (
+    <Button
+      onClick={toggle}
+      size="icon"
+      className={cn(
+        'fixed bottom-6 left-6 z-70 h-12 w-12 rounded-full shadow-lg translate-x-[var(--copilot-shift)] transition-transform duration-300 ease-out',
+        !open && 'animate-pulse shadow-primary/25 shadow-xl'
+      )}
+      style={{ '--copilot-shift': dockShift }}
+      aria-label={open ? ui('closeCopilot') : ui('openCopilot')}
+      data-testid="Button__bbc4ba">
+      {open ? (
+        <XIcon className="h-5 w-5" data-testid="X__bbc4ba" />
+      ) : (
+        <span className="relative">
+          <RobotIcon className="h-5 w-5" data-testid="Bot__bbc4ba" />
+          <SparkleIcon
+            className="absolute -top-1 -right-1 h-3 w-3 text-status-warning-foreground animate-spin [animation-duration:3s]"
+            data-testid="Sparkles__bbc4ba" />
+        </span>
+      )}
+    </Button>
+  );
+}
+
+function PageHelpLayer({ open, state, actions }) {
+  const hasContent = state.pageHelpSuggestion || state.pageHelpLoading || state.pageHelpError;
+  const showCallout = hasContent && !open && actions.showPageHelp;
+  return (
+    <>
+      {showCallout && (
+        <PageHelpCallout state={state} actions={actions} data-testid="PageHelpCallout__bbc4ba" />
+      )}
+      {actions.requestPageHelp && (
+        <PageHelpButton
+          isLoading={state.pageHelpLoading}
+          onClick={actions.requestPageHelp}
+          data-testid="PageHelpButton__bbc4ba" />
+      )}
+    </>
+  );
+}
+
+function HeaderActions({ showHistory, maximized, toggleSidebar, toggleMaximize, closePanel, ui }) {
+  return (
+    <div className="flex items-center gap-1">
+      {showHistory && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={toggleSidebar}
+          aria-label={ui('copilotConversations')}
+          data-testid="Button__bbc4ba">
+          <ClockCounterClockwiseIcon className="h-4 w-4" data-testid="History__bbc4ba" />
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7"
+        onClick={toggleMaximize}
+        aria-label={maximized ? ui('copilotMinimize') : ui('copilotMaximize')}
+        data-testid="Button__bbc4ba">
+        {maximized ? (
+          <ArrowsInIcon className="h-4 w-4" data-testid="Minimize2__bbc4ba" />
+        ) : (
+          <ArrowsOutIcon className="h-4 w-4" data-testid="Maximize2__bbc4ba" />
+        )}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7"
+        onClick={closePanel}
+        aria-label={ui('closeCopilot')}
+        data-testid="Button__bbc4ba">
+        <XIcon className="h-4 w-4" data-testid="X__bbc4ba" />
+      </Button>
+    </div>
+  );
+}
+
 export function CopilotWidget({ hideTrigger = false }) {
   const { isOpen: open, close: closePanel, toggle, state, actions, unifiedSupport, maximized, setMaximized, pendingUnread, clearPendingUnread } = useCopilot();
   // Unified Copilot + ValerIA (11-26): with the flag on, the Copilot is THE help & support chat,
@@ -277,15 +383,7 @@ export function CopilotWidget({ hideTrigger = false }) {
   }, [actions, state.input]);
 
   const handleFileChange = React.useCallback(async (event) => {
-    const selectedFiles = Array.from(event.target.files || []);
-    if (actions.attachFiles) {
-      // Agent chat with native support: all the picked files at once, so the limits see them together.
-      await actions.attachFiles(selectedFiles);
-    } else {
-      for (const file of selectedFiles) {
-        await actions.uploadFile(file);
-      }
-    }
+    await attachPickedFiles(actions, Array.from(event.target.files || []));
     event.target.value = '';
   }, [actions]);
 
@@ -383,13 +481,7 @@ export function CopilotWidget({ hideTrigger = false }) {
     if (result === 'busy') toast.error(ui('supportCaseHandledByPerson'));
     else if (result === 'ok' && supportCaseId === caseId) setSupportCaseId(null);
   };
-  // The support case behind the open chat, if the Copilot already consulted support in it.
-  const linkedCase = unified && !supportCaseId
-    ? supportConversations.find((c) => String(c.id).toUpperCase() === caseIdForChat(state.conversationId)) || null
-    : null;
-  // The case behind what is on screen (a linked chat or a legacy case): its ticket shows in the header.
-  let headerCase = null;
-  if (unified) headerCase = supportCaseId ? supportConversations.find((c) => c.id === supportCaseId) || null : linkedCase;
+  const { linkedCase, headerCase } = resolveSupportCases(unified, supportCaseId, supportConversations, state.conversationId);
   const hideBackButton = unified && (wide || showSidebar);
   const linkedCaseId = linkedCase?.id;
   const linkedCaseActivity = linkedCase?.lastActivity;
@@ -499,41 +591,13 @@ export function CopilotWidget({ hideTrigger = false }) {
                 )}
               </div>
             </div>
-            <div className="flex items-center gap-1">
-              {state.selectedAssistant && !wide && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  onClick={toggleSidebar}
-                  aria-label={ui('copilotConversations')}
-                  data-testid="Button__bbc4ba">
-                  <ClockCounterClockwiseIcon className="h-4 w-4" data-testid="History__bbc4ba" />
-                </Button>
-              )}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={toggleMaximize}
-                aria-label={maximized ? ui('copilotMinimize') : ui('copilotMaximize')}
-                data-testid="Button__bbc4ba">
-                {maximized ? (
-                  <ArrowsInIcon className="h-4 w-4" data-testid="Minimize2__bbc4ba" />
-                ) : (
-                  <ArrowsOutIcon className="h-4 w-4" data-testid="Maximize2__bbc4ba" />
-                )}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={closePanel}
-                aria-label={ui('closeCopilot')}
-                data-testid="Button__bbc4ba">
-                <XIcon className="h-4 w-4" data-testid="X__bbc4ba" />
-              </Button>
-            </div>
+            <HeaderActions
+              showHistory={Boolean(state.selectedAssistant) && !wide}
+              maximized={maximized}
+              toggleSidebar={toggleSidebar}
+              toggleMaximize={toggleMaximize}
+              closePanel={closePanel}
+              ui={ui} />
           </CardHeader>
 
           <Separator data-testid="Separator__bbc4ba" />
@@ -558,37 +622,9 @@ export function CopilotWidget({ hideTrigger = false }) {
           </CardContent>
         </Card>
       </div>
-      {pageHelpEnabled && (state.pageHelpSuggestion || state.pageHelpLoading || state.pageHelpError) && !open && actions.showPageHelp && (
-        <PageHelpCallout state={state} actions={actions} data-testid="PageHelpCallout__bbc4ba" />
-      )}
-      {pageHelpEnabled && actions.requestPageHelp && (
-        <PageHelpButton
-          isLoading={state.pageHelpLoading}
-          onClick={actions.requestPageHelp}
-          data-testid="PageHelpButton__bbc4ba" />
-      )}
+      {pageHelpEnabled && <PageHelpLayer open={open} state={state} actions={actions} />}
       {/* FAB button */}
-      {!hideTrigger && <Button
-        onClick={toggle}
-        size="icon"
-        className={cn(
-          'fixed bottom-6 left-6 z-70 h-12 w-12 rounded-full shadow-lg translate-x-[var(--copilot-shift)] transition-transform duration-300 ease-out',
-          !open && 'animate-pulse shadow-primary/25 shadow-xl'
-        )}
-        style={{ '--copilot-shift': dockShift }}
-        aria-label={open ? ui('closeCopilot') : ui('openCopilot')}
-        data-testid="Button__bbc4ba">
-        {open ? (
-          <XIcon className="h-5 w-5" data-testid="X__bbc4ba" />
-        ) : (
-          <span className="relative">
-            <RobotIcon className="h-5 w-5" data-testid="Bot__bbc4ba" />
-            <SparkleIcon
-              className="absolute -top-1 -right-1 h-3 w-3 text-status-warning-foreground animate-spin [animation-duration:3s]"
-              data-testid="Sparkles__bbc4ba" />
-          </span>
-        )}
-      </Button>}
+      {!hideTrigger && <CopilotFab open={open} toggle={toggle} dockShift={dockShift} ui={ui} />}
     </>
   );
 }
