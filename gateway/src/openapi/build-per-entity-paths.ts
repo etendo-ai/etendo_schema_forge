@@ -215,18 +215,26 @@ const ACCEPT_LANGUAGE_PARAMETER: OpenApiParameter = {
     + 'and Etendo\'s error detail and hint; errors raised by the gateway itself stay in English.',
   schema: { type: 'string' },
 };
-const CONTENT_LANGUAGE_HEADER = {
+const LANGUAGE_HEADERS = {
   'Content-Language': {
     description: 'Language Etendo answered in (BCP 47, for example `es-ES`). Present only when the answer came from Etendo.',
     schema: { type: 'string' as const },
   },
+  Vary: {
+    description: 'Includes `Accept-Language`: the answer depends on the language asked for. Present only when the answer came from Etendo.',
+    schema: { type: 'string' as const },
+  },
 };
+// Statuses only the gateway answers (content negotiation, missing If-Match,
+// rate limit): they never carry Etendo's language.
+const GATEWAY_ONLY_STATUSES = new Set(['406', '415', '428', '429']);
 
 function withResponseLanguage(operation: OpenApiOperation) {
   operation.parameters = [...(operation.parameters ?? []), ACCEPT_LANGUAGE_PARAMETER];
-  // 429 comes from the gateway's throttler, never from Etendo.
+  // Copy each response: some come from shared module-level constants.
   for (const [status, value] of Object.entries(operation.responses)) {
-    if (status !== '429') value.headers = { ...value.headers, ...CONTENT_LANGUAGE_HEADER };
+    if (GATEWAY_ONLY_STATUSES.has(status)) continue;
+    operation.responses[status] = { ...value, headers: { ...value.headers, ...LANGUAGE_HEADERS } };
   }
 }
 

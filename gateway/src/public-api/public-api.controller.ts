@@ -54,7 +54,7 @@ type PublicApiProcess = { action?: string; method?: string; path: string; body?:
 // contract expresses that with standard HTTP preconditions: reads return an
 // opaque `ETag` derived from `updated`, and PUT/PATCH must send it back in
 // `If-Match`. `updated` itself stays read-only in the body.
-type HeaderSink = { setHeader(name: string, value: string): unknown };
+type HeaderSink = { setHeader(name: string, value: string): unknown; getHeader?(name: string): unknown };
 
 const CONCURRENCY_FIELD = 'updated';
 const NEO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
@@ -161,10 +161,25 @@ function neoLanguageHeaders(req: PublicApiKeyRequest): Record<string, string> {
   return language ? { 'Accept-Language': language } : {};
 }
 
-/** Relays the language NEO answered in on the client response (success or NEO error). */
+/** Adds `Accept-Language` to the response's Vary header, keeping whatever it already lists. */
+function varyOnAcceptLanguage(res: HeaderSink): void {
+  const current = res.getHeader?.('Vary');
+  const listed = (Array.isArray(current) ? current.join(',') : typeof current === 'string' ? current : '')
+    .split(',').map((value) => value.trim()).filter(Boolean);
+  if (listed.some((value) => value === '*' || value.toLowerCase() === 'accept-language')) return;
+  res.setHeader('Vary', [...listed, 'Accept-Language'].join(', '));
+}
+
+/**
+ * Relays the language NEO answered in on the client response (success or NEO error), and marks
+ * the response as varying on Accept-Language so a shared cache never serves another language.
+ */
 function relayContentLanguage(req: PublicApiKeyRequest, response: Response): void {
+  const res = (req as LanguageAwareRequest).res;
+  if (!res) return;
+  varyOnAcceptLanguage(res);
   const language = toBcp47(response.headers?.get?.('content-language'));
-  if (language) (req as LanguageAwareRequest).res?.setHeader('Content-Language', language);
+  if (language) res.setHeader('Content-Language', language);
 }
 
 /** A lookup declared on a manifest field: the NEO selector, the JSON:API type of its values, the fixed context. */

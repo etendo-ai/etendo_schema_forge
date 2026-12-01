@@ -754,7 +754,9 @@ Without it, Etendo answers in the language of the user who owns the API key, as 
 
 **Normalization.** The gateway (`preferredNeoLanguage` in `public-api.controller.ts`) takes the tag
 with the highest `q` weight (ties: the first one listed; `q=0` means "not this one") and turns it
-into an Etendo language code before forwarding it to Etendo:
+into an Etendo language code before forwarding it to Etendo. One malformed `q` anywhere in the
+header (`es-ES, en;q=2`) discards the whole header: nothing is forwarded and the fallback below
+applies.
 
 | Client sends (top choice) | Forwarded to Etendo |
 |---------------------------|---------------------|
@@ -784,6 +786,10 @@ tag (`Content-Language: es-ES`; Etendo answers `es_ES` and the gateway converts 
 gateway raises before Etendo answers (validation, authentication, rate limit, no answer) carries no
 `Content-Language`. Compare it with what you asked for to detect a fallback.
 
+**`Vary`.** The same answers also carry `Vary: Accept-Language` (added to any `Vary` already
+present), so a shared cache never serves one language's answer, or its `ETag`, to a client that
+asked for another.
+
 ```http
 GET /api/v1/contacts/lookups/category HTTP/1.1
 Authorization: Bearer etgo-0123456789abcdef:<secret>
@@ -792,6 +798,7 @@ Accept-Language: es-ES, en;q=0.5
 HTTP/1.1 200 OK
 Content-Type: application/vnd.api+json
 Content-Language: es-ES
+Vary: Accept-Language
 ```
 
 ## 5. API key management contract (`/oauth2/api-keys`)
@@ -1087,8 +1094,8 @@ Testable statements derived from this document, each linked to its section.
 - [ ] A published string field holding an AD list carries `dataType.enum` and `enumLabels`, and the OpenAPI document lists the codes under `enum`, with their labels as `x-enumDescriptions` and in the description ([Field rules](#field-rules-applied-by-the-manifest-generator))
 - [ ] `contacts` publishes `is_person`, `first_name`, `last_name`, `tax_id_key` (enum) and `category` (lookup); no person-or-company field is `required`, and their descriptions state the rule ([4.3](#43-fields-and-fail-closed-filtering))
 - [ ] `Accept-Language: es-ES` (or `es_ES`, or `es`) reaches Etendo as `es_ES`; `en` as `en_US`; the highest-`q` tag wins and ties keep the first; `*`, a malformed header, another bare tag or no header forward nothing ([4.13](#413-response-language-accept-language-and-content-language))
-- [ ] A response built from Etendo's answer (CRUD, list, lookup, action, Etendo error) carries `Content-Language` in BCP 47 (`es-ES`); a gateway-originated error carries none ([4.13](#413-response-language-accept-language-and-content-language))
-- [ ] Every OpenAPI operation declares the optional `Accept-Language` header, and its responses (except `429`) the `Content-Language` header ([4.13](#413-response-language-accept-language-and-content-language))
+- [ ] A response built from Etendo's answer (CRUD, list, lookup, action, Etendo error) carries `Content-Language` in BCP 47 (`es-ES`) and `Vary: Accept-Language`; a gateway-originated error carries neither ([4.13](#413-response-language-accept-language-and-content-language))
+- [ ] Every OpenAPI operation declares the optional `Accept-Language` header, and its responses (except the gateway-only `406`, `415`, `428` and `429`) the `Content-Language` and `Vary` headers ([4.13](#413-response-language-accept-language-and-content-language))
 - [ ] `contacts` publishes `is_customer` and `is_vendor` as writable booleans, so a contact created through the API can be used on a purchase order ([4.3](#43-fields-and-fail-closed-filtering))
 
 ### Key management ([5](#5-api-key-management-contract-oauth2api-keys))
