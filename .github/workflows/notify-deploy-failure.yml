@@ -1,0 +1,60 @@
+name: Notify deploy failure
+
+# Raises an alert in the infra alerting channel (Google Chat + Jira EGS ticket)
+# whenever a PRODUCTION deploy workflow fails. ETP-5755 (Infra monitoring OKR, A15).
+#
+# HOW IT WORKS
+# This workflow does not touch the deploy workflows: it runs after they finish
+# (workflow_run) and only acts when a run on main ended in failure, timed_out or
+# startup_failure (PR runs are ignored). It assumes, via OIDC, the AWS role
+# github-deploy-failure-notifier and publishes one data point of the CloudWatch
+# metric Etendo/Deploys DeployFailure {Environment=production, Workflow=<id>}.
+# A CloudWatch alarm per workflow (github-deploy-<id>-...-failed) sends it to the
+# etendo-go-alerts SNS topic -> Lambda etendo-alerts-gchat -> Chat + Jira. This is
+# the same path Jenkins uses for its own deploy failures (deploy-production-failed).
+#
+# The role can ONLY call cloudwatch:PutMetricData in the Etendo/Deploys namespace,
+# and only from the main branch of this repo. No stored secrets are needed.
+# AWS side (role + alarms) is managed in Terraform:
+#   etendo-go-infraestructure/terraform/aws/etendo/producto/github-actions/
+#
+# workflow_run only fires when this file is on the default branch (main).
+# A PR targeting develop reaches main with the next mergeblock.
+on:
+  workflow_run:
+    workflows: ["Deploy SPA", "Deploy Public API gateway"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  id-token: write # OIDC: assume the AWS role without stored keys
+  contents: read
+
+jobs:
+  notify:
+    name: Publish deploy failure to infra alerts
+    if: >-
+      github.event.workflow_run.event != 'pull_request' &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: arn:aws:iam::278186107973:role/github-deploy-failure-notifier
+          aws-region: eu-west-3
+
+      - name: Publish DeployFailure metric
+        env:
+          WF_NAME: ${{ github.event.workflow_run.name }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          CONCLUSION: ${{ github.event.workflow_run.conclusion }}
+        run: |
+          case "$WF_NAME" in
+            "Deploy SPA") ID=spa ;;
+            "Deploy Public API gateway") ID=public-api ;;
+            *) echo "::error::Unmapped workflow: $WF_NAME"; exit 1 ;;
+          esac
+          aws cloudwatch put-metric-data --namespace Etendo/Deploys --metric-name DeployFailure \
+            --dimensions "Environment=production,Workflow=$ID" --value 1 --unit Count
+          echo "::notice::Deploy failure reported (Workflow=$ID, $CONCLUSION): $RUN_URL"
