@@ -264,6 +264,7 @@ on `etendo_get` of the shipment. A shipment without an order keeps the existing 
 when the key is absent (legacy backend, failure) the modal keeps its previous figure. The shared
 modal is unchanged, so goods receipt, the return windows and the bulk «Crear Factura» behave as before.
 
+## "Crear Factura" modal closed with no loading feedback — ETP-5333
 
 Same defect and same fix as `goods-receipt.md`'s equivalent note. On a **completed** shipment
 with no invoice yet, "Crear Factura" opens the shared `CreateInvoiceConfirmModal.jsx`
