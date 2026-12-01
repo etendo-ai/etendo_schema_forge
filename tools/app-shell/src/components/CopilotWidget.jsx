@@ -597,7 +597,8 @@ export function CopilotWidget({ hideTrigger = false }) {
               toggleSidebar={toggleSidebar}
               toggleMaximize={toggleMaximize}
               closePanel={closePanel}
-              ui={ui} />
+              ui={ui}
+              data-testid="HeaderActions__bbc4ba" />
           </CardHeader>
 
           <Separator data-testid="Separator__bbc4ba" />
@@ -622,9 +623,18 @@ export function CopilotWidget({ hideTrigger = false }) {
           </CardContent>
         </Card>
       </div>
-      {pageHelpEnabled && <PageHelpLayer open={open} state={state} actions={actions} />}
+      {pageHelpEnabled && <PageHelpLayer
+        open={open}
+        state={state}
+        actions={actions}
+        data-testid="PageHelpLayer__bbc4ba" />}
       {/* FAB button */}
-      {!hideTrigger && <CopilotFab open={open} toggle={toggle} dockShift={dockShift} ui={ui} />}
+      {!hideTrigger && <CopilotFab
+        open={open}
+        toggle={toggle}
+        dockShift={dockShift}
+        ui={ui}
+        data-testid="CopilotFab__bbc4ba" />}
     </>
   );
 }
