@@ -913,7 +913,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
     ],
   }),
   // ETP-6239 D8/D9: the "Personalizar informe" panel hidden or shown. `panelState`: 'collapsed' |
-  // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre).
+  // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre) |
+  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`).
   REPORT_PANEL_TOGGLED: defineEvent('report_panel_toggled', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
