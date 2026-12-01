@@ -24,6 +24,7 @@ while [ $# -gt 0 ]; do
     *) echo "unknown option: $1" >&2; exit 2 ;;
   esac
 done
+[[ "$REPS" =~ ^[1-9][0-9]*$ ]] || { echo "--reps must be a positive integer" >&2; exit 2; }
 [ ${#COMPANIES[@]} -gt 0 ] || { echo "usage: $0 --company <name>=<credentials.json> [...] [--reps N] [--out file]" >&2; exit 2; }
 if lsof -tiTCP:$PORT -sTCP:LISTEN >/dev/null 2>&1; then echo "port $PORT is busy; stop that server first" >&2; exit 1; fi
 mkdir -p "$(dirname "$OUT")"

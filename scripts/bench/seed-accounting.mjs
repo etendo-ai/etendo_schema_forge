@@ -102,6 +102,7 @@ async function resolveAccounts(neo) {
 async function ensureMasterData(neo) {
   const existing = new Map();
   // The contacts handler replaces searchKey with its own sequence, so partners are matched by name.
+  // shortcut: reads the first 500 partners/products and does not retry a partner whose location failed; fine for a fresh bench tenant, page through them if it ever seeds an established one.
   const byName = new Map((await neo.list('contacts/businessPartner', { _limit: 500 })).map((bp) => [bp.name, bp.id]));
   for (const p of await neo.list('product/product', { _limit: 500 })) existing.set(p.searchKey, p.id);
   const ops = [];
