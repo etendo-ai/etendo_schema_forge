@@ -120,6 +120,7 @@ export default function PrintableSettingsSection({
         {canEditOrganizationLogo && (
           <Link
             to="/organization#org-logo-upload"
+            data-testid={`${id}__organization-logo`}
             className="mt-1 inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline"
           >
             {ui('documentTemplatesChangeOrganizationLogo')}
