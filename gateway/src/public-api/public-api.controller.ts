@@ -103,6 +103,70 @@ export function versionFromIfMatch(ifMatch: string | undefined): string {
   return version;
 }
 
+// Response language. NEO resolves the language of reference names, lookup
+// labels, list values and its error messages from `Accept-Language` in
+// Etendo format (`es_ES`), ignoring codes that are unknown or inactive, and
+// answers the language it used in `Content-Language`. Without the header it
+// answers in the API key owner's language.
+const BARE_LANGUAGE_DEFAULTS: Record<string, string> = { es: 'es_ES', en: 'en_US' };
+const ETENDO_LANGUAGE = /^([A-Za-z]{2,3})[-_]([A-Za-z]{2})$/;
+const QUALITY = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
+
+/**
+ * The Etendo language code (`es_ES`) for a client's `Accept-Language` (RFC 9110),
+ * or undefined when nothing should be forwarded: the header is missing or
+ * malformed, its top choice is `*`, or a bare tag other than `es`/`en`.
+ *
+ * shortcut: only the highest-weighted tag is forwarded (ties: the first one).
+ * When that language is not active in Etendo, NEO falls back to the key
+ * owner's language, not to the client's second choice.
+ */
+export function preferredNeoLanguage(header: string | string[] | undefined): string | undefined {
+  const value = Array.isArray(header) ? header.join(',') : header;
+  if (!value?.trim()) return undefined;
+  let best: { tag: string; q: number } | undefined;
+  for (const entry of value.split(',')) {
+    const [rawTag, ...params] = entry.split(';').map((part) => part.trim());
+    if (!rawTag) continue;
+    let q = 1;
+    for (const param of params) {
+      const [name, raw] = param.split('=').map((part) => part.trim());
+      if (name?.toLowerCase() !== 'q') continue;
+      if (raw === undefined || !QUALITY.test(raw)) return undefined;
+      q = Number(raw);
+    }
+    if (q > 0 && (!best || q > best.q)) best = { tag: rawTag, q };
+  }
+  if (!best || best.tag === '*') return undefined;
+  const regional = ETENDO_LANGUAGE.exec(best.tag);
+  if (regional) return `${regional[1].toLowerCase()}_${regional[2].toUpperCase()}`;
+  return BARE_LANGUAGE_DEFAULTS[best.tag.toLowerCase()];
+}
+
+/** NEO's `Content-Language` (`es_ES`) as a BCP 47 tag (`es-ES`), or undefined when it is not a language code. */
+export function toBcp47(code: string | null | undefined): string | undefined {
+  const match = code ? ETENDO_LANGUAGE.exec(code.trim()) : null;
+  return match ? `${match[1].toLowerCase()}-${match[2].toUpperCase()}` : undefined;
+}
+
+/** What the controller reads from the underlying HTTP request beyond the key guard's fields. */
+type LanguageAwareRequest = PublicApiKeyRequest & {
+  headers?: Record<string, string | string[] | undefined>;
+  res?: HeaderSink;
+};
+
+/** The `Accept-Language` header to send NEO for this client request, if any. */
+function neoLanguageHeaders(req: PublicApiKeyRequest): Record<string, string> {
+  const language = preferredNeoLanguage((req as LanguageAwareRequest).headers?.['accept-language']);
+  return language ? { 'Accept-Language': language } : {};
+}
+
+/** Relays the language NEO answered in on the client response (success or NEO error). */
+function relayContentLanguage(req: PublicApiKeyRequest, response: Response): void {
+  const language = toBcp47(response.headers?.get?.('content-language'));
+  if (language) (req as LanguageAwareRequest).res?.setHeader('Content-Language', language);
+}
+
 /** A lookup declared on a manifest field: the NEO selector, the JSON:API type of its values, the fixed context. */
 type PublicApiLookup = { selector: string; type: string; context?: Record<string, string> };
 
@@ -172,7 +236,7 @@ export class PublicApiController {
     const url = `${this.neoBaseUrl}/sws/neo/${entity.specName}/${entity.entityName ?? entityName}/selectors/${encodeURIComponent(lookup.selector)}?${params.join('&')}`;
     let response: Response;
     try {
-      response = await this.fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${req.neoJwt}` } });
+      response = await this.fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${req.neoJwt}`, ...neoLanguageHeaders(req) } });
     } catch {
       throw badGateway('Etendo did not answer the lookup request. Retry later.');
     }
@@ -180,10 +244,12 @@ export class PublicApiController {
       if (response.status === 401) req.evictNeoJwt?.();
       // The manifest declares a lookup Etendo does not know: a configuration drift, not the caller's fault.
       if (response.status === 404) throw badGateway('Etendo does not serve this lookup.');
+      relayContentLanguage(req, response);
       throw upstreamException(response.status, await response.json().catch(() => null));
     }
     const answer = (await response.json().catch(() => null)) as { items?: unknown; totalCount?: unknown } | null;
     if (!Array.isArray(answer?.items)) throw badGateway('Etendo answered the lookup without items.');
+    relayContentLanguage(req, response);
     const items = (answer.items as Array<Record<string, unknown> | null>)
       .filter((item): item is Record<string, unknown> => item !== null && typeof item === 'object' && item.id !== undefined && item.id !== null)
       .slice(0, parsed.pageSize);
@@ -382,7 +448,7 @@ export class PublicApiController {
     try {
       response = await this.fetchImpl(url, {
         method: 'POST',
-        headers: { Authorization: `Bearer ${req.neoJwt}`, 'Content-Type': 'application/json' },
+        headers: { Authorization: `Bearer ${req.neoJwt}`, 'Content-Type': 'application/json', ...neoLanguageHeaders(req) },
         body: JSON.stringify(declared.body ?? {}),
       });
     } catch {
@@ -391,6 +457,7 @@ export class PublicApiController {
         hint: 'The action may have been applied. Read the record before retrying.',
       });
     }
+    relayContentLanguage(req, response);
     if (!response.ok) {
       if (response.status === 401) req.evictNeoJwt?.();
       throw upstreamException(response.status, await response.json().catch(() => null));
@@ -607,11 +674,13 @@ export class PublicApiController {
       method,
       headers: {
         Authorization: `Bearer ${req.neoJwt}`,
+        ...neoLanguageHeaders(req),
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.ok) {
+      relayContentLanguage(req, response);
       const upstream = await response.json().catch(() => null);
       // NeoServlet refuses a write whose `updated` is no longer current with
       // 409 `stale_record`: for a versioned resource that is a failed If-Match (412).
@@ -634,6 +703,8 @@ export class PublicApiController {
       if (response.status === 401) req.evictNeoJwt?.();
       throw (response.status === 400 ? missingFieldsException(entity, upstream) : undefined) ?? upstreamException(response.status, upstream);
     }
-    return this.toSuccessDocument(response, entityName, method, id, res, list, parentId);
+    const document = await this.toSuccessDocument(response, entityName, method, id, res, list, parentId);
+    relayContentLanguage(req, response);
+    return document;
   }
 }

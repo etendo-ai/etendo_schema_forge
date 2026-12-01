@@ -15,6 +15,7 @@ Source locations are given as file paths. Paths without a prefix belong to this 
 2. [Field selection: `publicApi` curation and window-form default](#2-field-selection-publicapi-curation-and-window-form-default)
 3. [Generation chain](#3-generation-chain)
 4. [Public resource contract (`/api/v1/*`)](#4-public-resource-contract-apiv1)
+   - [4.13 Response language: `Accept-Language` and `Content-Language`](#413-response-language-accept-language-and-content-language)
 5. [API key management contract (`/oauth2/api-keys`)](#5-api-key-management-contract-oauth2api-keys)
 6. [UI exposure](#6-ui-exposure)
 7. [OpenAPI sources and endpoint matrix](#7-openapi-sources-and-endpoint-matrix)
@@ -745,6 +746,54 @@ Changing the
 header's `currency` or `currency_rate` later does not re-price existing lines (neither does the
 application); delete and re-create a line to price it at the new rate.
 
+### 4.13 Response language: `Accept-Language` and `Content-Language`
+
+A client chooses the language of the answer with the standard `Accept-Language` request header
+(RFC 9110). It is optional on every operation and the OpenAPI document declares it on each one.
+Without it, Etendo answers in the language of the user who owns the API key, as before.
+
+**Normalization.** The gateway (`preferredNeoLanguage` in `public-api.controller.ts`) takes the tag
+with the highest `q` weight (ties: the first one listed; `q=0` means "not this one") and turns it
+into an Etendo language code before forwarding it to Etendo:
+
+| Client sends (top choice) | Forwarded to Etendo |
+|---------------------------|---------------------|
+| `es-ES`, `es_ES`, `ES-es` | `es_ES` (language lowercase, region uppercase) |
+| `es` | `es_ES` |
+| `en` | `en_US` |
+| another bare tag (`fr`, `de`) | nothing |
+| `*`, a malformed header or value (`es-419`, `zh-Hant-TW`, `q=2`), missing header | nothing |
+
+**Fallback.** Etendo uses the code only when it is an active language of the instance; an
+unknown or inactive one is ignored and the answer comes in the key owner's language. Only the top
+choice is forwarded: `Accept-Language: fr-FR, es-ES;q=0.8` on an instance without French answers in
+the key owner's language, **not** in Spanish. Send the language you want first.
+
+**What is translated.** Everything Etendo resolves from its translation tables: names of
+referenced records that have translations (countries, units of measure, document types, payment
+terms, ...), the `label` of lookup values ([4.2.2](#422-lookups)), list values and their labels,
+and the text of Etendo's errors (`detail`, `meta.detail`, `meta.hint`). Record data typed by users
+(a contact's name, a product's description) is never translated. Field names, `code` values, enum
+codes and the OpenAPI document are not translated either. **Errors raised by the gateway itself**
+(unknown resource, invalid query parameter, `401 Missing API key`, `406`, `415`, `428`, `429`,
+`502` for an Etendo that did not answer) are always in English.
+
+**`Content-Language`.** Every answer built from an Etendo response, success or Etendo error
+(including a `502` that relays Etendo's `meta.hint`), carries the language Etendo used, as a BCP 47
+tag (`Content-Language: es-ES`; Etendo answers `es_ES` and the gateway converts it). An error the
+gateway raises before Etendo answers (validation, authentication, rate limit, no answer) carries no
+`Content-Language`. Compare it with what you asked for to detect a fallback.
+
+```http
+GET /api/v1/contacts/lookups/category HTTP/1.1
+Authorization: Bearer etgo-0123456789abcdef:<secret>
+Accept-Language: es-ES, en;q=0.5
+
+HTTP/1.1 200 OK
+Content-Type: application/vnd.api+json
+Content-Language: es-ES
+```
+
 ## 5. API key management contract (`/oauth2/api-keys`)
 
 Implemented in `go: oauth2/OAuth2Servlet.java` (inner class `PublicApiKeyHandlers`) with the
@@ -1037,6 +1086,9 @@ Testable statements derived from this document, each linked to its section.
 - [ ] `publicApi.lookup` on a child resource, on an unpublished field or on a field without a reference makes the generator throw; a child path segment `lookups` is refused ([4.2.2](#422-lookups))
 - [ ] A published string field holding an AD list carries `dataType.enum` and `enumLabels`, and the OpenAPI document lists the codes under `enum`, with their labels as `x-enumDescriptions` and in the description ([Field rules](#field-rules-applied-by-the-manifest-generator))
 - [ ] `contacts` publishes `is_person`, `first_name`, `last_name`, `tax_id_key` (enum) and `category` (lookup); no person-or-company field is `required`, and their descriptions state the rule ([4.3](#43-fields-and-fail-closed-filtering))
+- [ ] `Accept-Language: es-ES` (or `es_ES`, or `es`) reaches Etendo as `es_ES`; `en` as `en_US`; the highest-`q` tag wins and ties keep the first; `*`, a malformed header, another bare tag or no header forward nothing ([4.13](#413-response-language-accept-language-and-content-language))
+- [ ] A response built from Etendo's answer (CRUD, list, lookup, action, Etendo error) carries `Content-Language` in BCP 47 (`es-ES`); a gateway-originated error carries none ([4.13](#413-response-language-accept-language-and-content-language))
+- [ ] Every OpenAPI operation declares the optional `Accept-Language` header, and its responses (except `429`) the `Content-Language` header ([4.13](#413-response-language-accept-language-and-content-language))
 - [ ] `contacts` publishes `is_customer` and `is_vendor` as writable booleans, so a contact created through the API can be used on a purchase order ([4.3](#43-fields-and-fail-closed-filtering))
 
 ### Key management ([5](#5-api-key-management-contract-oauth2api-keys))
