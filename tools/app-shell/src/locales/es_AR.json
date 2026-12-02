@@ -22030,6 +22030,18 @@
     "apiKeysUse": "Usá",
     "apiKeysDoNotAdd": "no agregues la palabra",
     "apiKeysCreateKey": "Crear clave",
+    "apiKeysRotateTitle": "¿Rotar \"{name}\"?",
+    "apiKeysRevokeTitle": "¿Revocar los tokens de \"{name}\"?",
+    "apiKeysDeleteTitle": "¿Eliminar \"{name}\"?",
+    "apiKeysCopied": "{label}: copiado al portapapeles",
+    "secretRevealTitle": "Credenciales generadas",
+    "secretRevealDescription": "Guardá estas credenciales ahora. El secreto no se va a volver a mostrar.",
+    "secretRevealWarning": "Este secreto no se va a volver a mostrar. Copialo ahora.",
+    "secretRevealBearerValue": "Valor bearer para Scalar",
+    "secretRevealBearerHelpStart": "Pegá este valor en Scalar, en",
+    "secretRevealBearerHelpMiddle": ". Scalar agrega",
+    "clientSecret": "Secreto del cliente",
+    "secretRevealDone": "Ya guardé el secreto",
     "capabilities": "Capacidades",
     "inactive": "Inactiva",
     "manageMcpCredentials": "Gestionar credenciales de agentes MCP",
@@ -23448,6 +23460,9 @@
     "myCompaniesEnterError": "No pudimos abrir {company}. Puede que todavía no tengas un rol asignado ahí."
   },
   "menus": {
+    "Public API Keys": {
+      "label": "Claves de API públicas"
+    },
     "Currency Conversion": {
       "label": "Conversión de divisas"
     },

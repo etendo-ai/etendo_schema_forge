@@ -5,6 +5,10 @@ import React from 'react';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
 
+vi.mock('@/i18n', () => ({
+  useUI: () => (key, params) => (params ? `${key}:${params.label}` : key),
+}));
+
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -221,6 +225,10 @@ describe('OAuth2ClientDialog', () => {
 // ── SecretRevealDialog ──────────────────────────────────────────────────────
 
 describe('SecretRevealDialog', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+  });
+
   it('renders client ID and secret', () => {
     render(
       <SecretRevealDialog open={true} onClose={vi.fn()} clientId="cid-123" clientSecret="secret-abc" />
@@ -233,19 +241,52 @@ describe('SecretRevealDialog', () => {
     render(
       <SecretRevealDialog open={true} onClose={vi.fn()} clientId="cid" clientSecret="sec" />
     );
-    expect(document.body.textContent).toContain('This secret will not be shown again');
+    expect(document.body.textContent).toContain('secretRevealWarning');
   });
 
-  it('renders "I have saved the secret" button', () => {
+  it('renders the done button and closes on click', () => {
     const onClose = vi.fn();
     render(
       <SecretRevealDialog open={true} onClose={onClose} clientId="cid" clientSecret="sec" />
     );
     const btn = Array.from(document.querySelectorAll('button'))
-      .find((b) => b.textContent.includes('I have saved the secret'));
+      .find((b) => b.textContent.includes('secretRevealDone'));
     expect(btn).toBeTruthy();
     fireEvent.click(btn);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it('renders every visible string from i18n keys, no English', () => {
+    render(
+      <SecretRevealDialog open={true} onClose={vi.fn()} clientId="cid" clientSecret="sec" />
+    );
+    expect(screen.getByTestId('dialog-title').textContent).toBe('secretRevealTitle');
+    const text = document.body.textContent;
+    ['secretRevealDescription', 'secretRevealWarning', 'clientId', 'clientSecret', 'secretRevealDone']
+      .forEach((k) => expect(text).toContain(k));
+    expect(text).not.toMatch(/will not be shown|I have saved/i);
+  });
+
+  it('toasts apiKeysCopied with the field label on copy', async () => {
+    const writeText = vi.fn().mockResolvedValue();
+    Object.assign(navigator, { clipboard: { writeText } });
+    render(
+      <SecretRevealDialog open={true} onClose={vi.fn()} clientId="cid" clientSecret="sec" />
+    );
+    const copyBtn = document.querySelectorAll('[data-testid="Button__4aea7f"]')[0];
+    fireEvent.click(copyBtn);
+    await waitFor(() => expect(toast.success).toHaveBeenCalledWith('apiKeysCopied:clientId'));
+    expect(writeText).toHaveBeenCalledWith('cid');
+  });
+
+  it('toasts apiKeysCopyFailed when the clipboard rejects', async () => {
+    Object.assign(navigator, { clipboard: { writeText: vi.fn().mockRejectedValue(new Error('no')) } });
+    render(
+      <SecretRevealDialog open={true} onClose={vi.fn()} clientId="cid" clientSecret="sec" />
+    );
+    fireEvent.click(document.querySelectorAll('[data-testid="Button__4aea7f"]')[0]);
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('apiKeysCopyFailed'));
+    expect(toast.success).not.toHaveBeenCalled();
   });
 });
 
@@ -282,6 +323,15 @@ describe('ConfirmDialog', () => {
     expect(document.body.textContent).toContain('No');
   });
 
+  it('falls back to translated cancel/confirm labels when none are given', () => {
+    render(
+      <ConfirmDialog open={true} onOpenChange={vi.fn()} title="T" description="D" onConfirm={vi.fn()} />
+    );
+    const labels = Array.from(screen.getByTestId('dialog-footer').querySelectorAll('button'))
+      .map((b) => b.textContent);
+    expect(labels).toEqual(['cancel', 'confirm']);
+  });
+
   it('calls onConfirm when confirm button is clicked', () => {
     const onConfirm = vi.fn();
     render(
@@ -294,7 +344,7 @@ describe('ConfirmDialog', () => {
       />
     );
     const btn = Array.from(document.querySelectorAll('button'))
-      .find((b) => b.textContent === 'Confirm');
+      .find((b) => b.textContent === 'confirm');
     fireEvent.click(btn);
     expect(onConfirm).toHaveBeenCalled();
   });

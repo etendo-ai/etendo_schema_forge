@@ -925,7 +925,8 @@ Create response (201). `clientSecret` is present only on create and rotate:
 | Value management | Provided by the feature-flag provider (OpenFeature with ConfigCat as the remote control plane; local override through `VITE_FEATURE_FLAGS`). The flag is managed in ConfigCat. |
 | Route | `/api-keys`, registered unconditionally (`tools/app-shell/src/runtime-routes.jsx`), so a deep link always loads the page component |
 | Page self-gate | `ApiKeysPage` renders nothing unless the flag is on, `capabilities.isAdminOrClientAdmin === true` and `capabilities.publicApiKeyManagement === true` |
-| Menu item | `api-keys`, label "Public API Keys", with `featureFlag: "public-api-keys"` and `capability: "isAdminOrClientAdmin"` (`tools/app-shell/src/menu.json`) |
+| Menu item | `api-keys`, label "Public API Keys", with `featureFlag: "public-api-keys"` and `capability: "isAdminOrClientAdmin"` (`tools/app-shell/src/menu.json`). The label is translated through `menus["Public API Keys"]` in the locale files ("Claves de API públicas" in Spanish) |
+| Create and edit form | Create asks for the name and the capabilities and always stores an active key (`POST` takes no `isActive`); the **Active** switch appears only when editing, where `PUT` sends it |
 | Command palette | The item is filtered by `featureFlag` and by `capabilities[capability] === true` (`tools/app-shell/src/components/CommandPalette.jsx`) |
 | Capability `publicApiKeyManagement` | Returned as `true` by the `SFWindowAccessMap` webhook whenever the request's role resolves, whatever that role is. When no role resolves, `capabilities` is an empty object (`go: schemaforge/webhooks/SFWindowAccessMap.java`) |
 | Capability `isAdminOrClientAdmin` | `true` only for admin and client-admin roles (same webhook) |
