@@ -45,6 +45,29 @@ export function Section({ title, children }) {
   );
 }
 
+/** ETP-6513: a contract `list` parameter as checkboxes; the value is the checked values comma-joined (none = no filter). */
+function ListFilter({ name, label, options, value, onChange }) {
+  const checked = new Set(String(value || '').split(',').filter(Boolean));
+  const flip = (v) => {
+    if (checked.has(v)) checked.delete(v); else checked.add(v);
+    // Kept in the options' order, so the same choice is always the same value (URL, request, cache).
+    onChange({ [name]: options.map((o) => o.value).filter((o) => checked.has(o)).join(',') });
+  };
+  return (
+    <fieldset className="text-xs" data-testid={`DynamicReportPanel__list-${name}`}>
+      <legend>{label}</legend>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-1 mt-1">
+        {options.map((o) => (
+          <label key={o.value} className="flex items-start gap-1.5">
+            <input type="checkbox" className="mt-0.5" checked={checked.has(o.value)} onChange={() => flip(o.value)} data-testid={`DynamicReportPanel__list-${name}-${o.value}`} />
+            <span>{o.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
+  );
+}
+
 /**
  * ETP-6080 — "Personalizar informe" for the dynamic view: every control applies on change (there is
  * no "Generar informe"). Labels come from the report contract (`label(name)`, `sectionLabel(id)`)
@@ -55,12 +78,16 @@ export function Section({ title, children }) {
  *
  * ETP-6417: `customSections` (a node) replaces the accounting sections between the header and "Limpiar filtros": the Stock
  * report's panel keeps the header, the collapse strip and the reset button of this one and brings its own sections.
+ *
+ * ETP-6513: `lists` (a contract `list` parameter: `{ name, options: [{ value, label }] }`, its value the checked
+ * values comma-joined, none = no filter) and `numbers` (a contract `number` parameter, digits only) add filters;
+ * the account level select shows only when the report has levels.
  */
 export default function DynamicReportPanel({
   state, onChange, onShortcut, onPickYear, onLevel, onExpandAll, onCollapseAll, onReset,
   shortcut, yearId, years, orgs, splitDimensions, levelOptions, label, sectionLabel, noFiscalYear, selectorOf, endShortcuts = null, ledgerStart = false, compareOptions = null, endShortcutDates = {},
   offers = { columns: true, compare: true, splitBy: true }, pickers = DEFAULT_PICKERS, toggles = [], groupByOptions = null, collapsed = false, onToggleCollapsed, activeFilterCount = 0, collapseRef, expandRef,
-  side = 'left',
+  side = 'left', lists = [], numbers = [],
   customSections = null,
 }) {
   const ui = useUI();
@@ -207,14 +234,33 @@ export default function DynamicReportPanel({
           </div>
           );
         })}
+        {numbers.length > 0 && (
+          <div className="grid grid-cols-2 gap-2">
+            {numbers.map((name) => (
+              <label key={name} className="text-xs">{label(name)}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className={selectClass}
+                  value={state[name] ?? ''}
+                  onChange={(e) => onChange({ [name]: e.target.value.replace(/\D/g, '').slice(0, 9) })}
+                  data-testid={`DynamicReportPanel__number-${name}`}
+                />
+              </label>
+            ))}
+          </div>
+        )}
+        {lists.map(({ name, options }) => (
+          <ListFilter key={name} name={name} label={label(name)} options={options} value={state[name]} onChange={onChange} data-testid="ListFilter__f52339" />
+        ))}
       </Section>
 
       <Section title={sectionLabel('agrupacion')} data-testid="Section__f52339">
-        <label className="text-xs">{label('accountLevel')}
+        {levelOptions.length > 0 && <label className="text-xs">{label('accountLevel')}
           <select className={selectClass} value={state.level} onChange={(e) => onLevel(e.target.value)} data-testid="DynamicReportPanel__level">
             {levelOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
-        </label>
+        </label>}
         <div className="flex gap-2">
           <Button variant="outline" className="h-8 px-2 text-xs" onClick={onExpandAll} data-testid="DynamicReportPanel__expandAll">{ui('expandAll')}</Button>
           <Button variant="outline" className="h-8 px-2 text-xs" onClick={onCollapseAll} data-testid="DynamicReportPanel__collapseAll">{ui('collapseAll')}</Button>

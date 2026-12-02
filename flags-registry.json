@@ -1456,7 +1456,7 @@
     },
     {
       "id": "dynamic-reports",
-      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag. ETP-6417 adds the Stock report (inventory-stock-report): stock at a date as a grouped listing (tree: 'groups') with a comparison date, KPIs, sold-out flags, a movements and a source-document drill, and exports that equal the screen.",
+      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. The Journal entries report (ETP-6513) has its own entry-list view (DynamicJournalView): one row per entry, expanded in place, grouped by day / month / type, searched and sorted, with the same drill panel started at the entry. Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag. ETP-6417 adds the Stock report (inventory-stock-report): stock at a date as a grouped listing (tree: 'groups') with a comparison date, KPIs, sold-out flags, a movements and a source-document drill, and exports that equal the screen.",
       "owner": "Gremiger",
       "jira": "ETP-6080",
       "created": "2026-11-03",
@@ -1470,6 +1470,7 @@
           "DYNAMIC_REPORTS",
           "reports/dynamic",
           "DynamicReportView",
+          "DynamicJournalView",
           "useReportQuery",
           "DYNAMIC_REPORT_IDS",
           "opensDynamicView",
@@ -1481,7 +1482,7 @@
       "paths": [
         "tools/app-shell/src/components/reports/dynamic/"
       ],
-      "$pathsComment": "Owned code only: the dynamic view and its query hook. ReportViewerPage.jsx (the one switch, plus the PopupMultiSelector and buildReportFilename exports the view reuses), flag-keys.js, the observability event catalog and the locale files are shared toggle points. The /query route (core report-query.js, dev engine report-api.js), the contract changes and the export templates serve every caller and are not gated.",
+      "$pathsComment": "Owned code only: the dynamic view and its query hook. ReportViewerPage.jsx (the one switch; PopupMultiSelector and buildReportFilename live in components/reports and the page only re-exports them), flag-keys.js, the observability event catalog and the locale files are shared toggle points. The /query route (core report-query.js, dev engine report-api.js), the contract changes and the export templates serve every caller and are not gated.",
       "deferredItems": [
         {
           "id": "stock-kpi-definition-pending",

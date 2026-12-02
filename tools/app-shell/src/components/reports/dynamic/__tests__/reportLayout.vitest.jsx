@@ -3,7 +3,7 @@
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
 vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
 vi.mock('@/components/ui/date-field', () => ({ DateField: () => null }));
-vi.mock('@/pages/ReportViewerPage.jsx', () => ({ PopupMultiSelector: () => null }));
+vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({ PopupMultiSelector: () => null }));
 
 import { render, screen } from '@testing-library/react';
 import { DEFAULT_REPORT_LAYOUT, REPORT_LAYOUT, resolveReportLayout } from '../reportLayout.js';

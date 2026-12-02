@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { CircleNotchIcon } from '@phosphor-icons/react';
-import { Button } from '@/components/ui/button';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUI, useMenuLabel, useLocaleSwitch } from '@/i18n';
-import { formatCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
-import { ExportButtons, ReportChips, ERROR_KEYS, downloadRender, pick, queryErrorText, syncReportUrl } from './dynamicReportParts.jsx';
+import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { reportCategoryMenuKey } from '@/components/reports/reportCategories.js';
 import DynamicReportPanel from './DynamicReportPanel.jsx';
 import DynamicReportTable from './DynamicReportTable.jsx';
@@ -19,14 +17,14 @@ import DynamicReportBalance from './DynamicReportBalance.jsx';
 import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
-import { useReportDefaults } from './useReportDefaults.js';
+import { useReportState } from './useReportState.js';
+import { ERROR_KEYS, ExportButtons, ReportChips, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
 import { useAccountSplit } from './useAccountSplit.js';
 import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
 import { endShortcutDate, ledgerStartFor, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod, serializePeriods, shortcutPeriod, yearContaining } from './dynamicDates.js';
 import { modeHiddenCount, periodLimit, exportTooLong as isExportTooLong, columnModel, modeOf, rowsForMode } from './reportColumns.js';
-import { readReportUrlState, reportOffers, urlStateSpec } from './reportUrlState.js';
-import { useRestoredPickerNames } from './useRestoredPickerNames.js';
+import { reportOffers, urlStateSpec } from './reportUrlState.js';
 import { expandedNodeIdsParam, foldExpansion, levelHiddenIds, visibleRows } from './reportTree.js';
 
 const SPLIT_DIMENSIONS = [['org', 'orgId'], ['bpartner', 'bPartnerId'], ['product', 'productId']];
@@ -36,18 +34,11 @@ function splitDimensionsFor(multiOrg, label) {
   return SPLIT_DIMENSIONS.filter(([value]) => value !== 'org' || multiOrg).map(([value, name]) => ({ value, label: label(name) }));
 }
 const COLUMN_LABELS = { total: 'dynamicReportColumnsTotal', month: 'dynamicReportColumnsMonth', quarter: 'dynamicReportColumnsQuarter' };
+
 /** The chips under the title: the active filters, each one with a `clear` removable. */
 function buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, splitDimensions, pickers, groupByOptions, asOf = false }) {
   return [
-    // A balance at a date (ETP-6083) has no period: the chip names the date.
-    asOf
-      ? { key: 'period', label: ui('dynamicReportAsOfChip'), value: fmt(state.dateTo) }
-      : { key: 'period', label: ui('dynamicReportPeriodChip'), value: `${fmt(state.dateFrom)} – ${fmt(state.dateTo)}` },
-    // The org has no `clear` on purpose: the query requires one, so it is changed in the panel, never removed.
-    // Shown only for a multi-org role (the export header keeps the name regardless).
-    multiOrg && orgName && { key: 'org', label: label('orgId'), value: orgName },
-    // One chip per filter the contract declares; the P&L's two keep their historical keys.
-    ...pickers.map(({ name }) => state[name] && { key: CHIP_KEYS[name] ?? name, label: label(name), value: state[`_display_${name}`] || state[name], clear: { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null } }),
+    ...baseChips({ state, ui, label, fmt, orgName, multiOrg, pickers, asOf }),
     state.groupBy && { key: 'groupBy', label: label('groupBy'), value: groupByOptions?.find((o) => o.value === state.groupBy)?.label ?? state.groupBy, clear: { groupBy: '' } },
     state.columns !== 'total' && { key: 'columns', label: ui('dynamicReportColumns'), value: ui(COLUMN_LABELS[state.columns]), clear: { columns: 'total' } },
     reference && { key: 'compare', label: ui('dynamicReportComparedWith'), value: reference.from === reference.to ? fmt(reference.to) : `${fmt(reference.from)} – ${fmt(reference.to)}`, clear: { compare: '' } },
@@ -55,7 +46,6 @@ function buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, split
   ].filter(Boolean);
 }
 
-const CHIP_KEYS = { bPartnerId: 'bp', productId: 'product' };
 const isOn = (value) => value === true || value === 'true';
 
 /**
@@ -204,30 +194,10 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
     breadcrumb: [{ label: tMenu(reportCategoryMenuKey(report.category, 'Finance')) }, { label: tMenu('Reports'), href: `/report-viewer?category=${report.category || 'finance'}` }, { label: title }],
   }, [title]);
 
-  const defaults = useReportDefaults(selectedOrgId);
-  const [today] = useState(() => todayCalendarISO());
-  const opening = useMemo(() => (defaults.loading ? null : openingPeriod(defaults.years, today)), [defaults.loading, defaults.years, today]);
-  // The selections come back from the URL before the first query (no request with the defaults, then a second one).
-  // `search` / `onSearchChange` are the router's (the page passes them); on its own the view uses the address bar.
-  const [state, setState] = useState(() => ({
-    ...initialState(selectedOrgId, null, defaultLevel, config),
-    ...readReportUrlState(search ?? window.location.search, report, { orgIds: orgs.map((o) => o.id) }),
-  }));
-  useRestoredPickerNames(pickers, state, setState);
-  // Every change goes back to the URL, minus the defaults (replace: filter tweaks do not fill the back history).
-  // Not while the defaults reload (the opening period is unknown then, and the defaults would be written).
-  const searchRef = useRef(search);
-  searchRef.current = search;
-  useEffect(() => {
-    if (defaults.loading) return;
-    syncReportUrl({ state, report, selectedOrgId, opening, current: searchRef.current ?? window.location.search, onSearchChange });
-  }, [state, report, selectedOrgId, opening, defaults.loading, onSearchChange]);
-  // The opening period lands once the years have loaded; a user edit before that is kept.
-  useEffect(() => {
-    if (opening) setState((s) => (s.dateFrom ? s : { ...s, dateFrom: opening.dateFrom, dateTo: opening.dateTo }));
-  }, [opening]);
-
-  const change = useCallback((patch) => setState((s) => ({ ...s, ...patch })), []);
+  const { defaults, today, opening, state, setState, change } = useReportState(report, {
+    selectedOrgId, orgs, pickers, search, onSearchChange,
+    initial: (period) => initialState(selectedOrgId, period, defaultLevel, config),
+  });
   const mode = modeOf(state.compare);
   // ETP-6239: every request carries both compared ranges and the most periods any mode shows, so the comparison is a display choice, not a request.
   // ETP-6083: a report whose Desde is the ledger start asks for the balance at Hasta from the start of its fiscal year, whatever
@@ -406,10 +376,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
 
   const drillRows = drillHandlers(layout.drill, canOpen(LEDGER_REPORT_ID), openLedger, openResult);
   const toolbar = (
-    <div className="flex items-center justify-between px-2 py-2 bg-card border-b border-border/30 shrink-0" data-testid="DynamicReportView__toolbar">
-      <Button variant="outline" className="h-9 px-3 rounded-lg" data-testid="action-cancel" onClick={onBack}>
-        {ui('cancel')}
-      </Button>
+    <ReportToolbar ui={ui} onBack={onBack} data-testid="ReportToolbar__c51cea">
       <ExportButtons
         formats={layout.exports}
         exporting={exporting}
@@ -417,7 +384,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         exportTooLong={exportTooLong}
         onExport={exportAs}
         data-testid="ExportButtons__c51cea" />
-    </div>
+    </ReportToolbar>
   );
   const filters = (
     <DynamicReportPanel

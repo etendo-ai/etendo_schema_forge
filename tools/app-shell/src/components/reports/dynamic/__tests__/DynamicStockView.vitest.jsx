@@ -1,5 +1,5 @@
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockView.jsx
-// @covers tools/app-shell/src/components/reports/dynamic/dynamicReportParts.jsx
+// @covers tools/app-shell/src/components/reports/dynamic/reportChrome.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockPanel.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockTable.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockKpis.jsx

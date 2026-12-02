@@ -1,4 +1,4 @@
-// @covers tools/app-shell/src/components/reports/dynamic/dynamicReportParts.jsx
+// @covers tools/app-shell/src/components/reports/dynamic/reportChrome.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/useReportPanelCollapsed.js
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
@@ -43,6 +43,7 @@ import DynamicReportView from '../DynamicReportView.jsx';
 import DynamicReportBalance from '../DynamicReportBalance.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { LEDGER_LINE_CAP } from '../drillDown.js';
+import { filterTypeOf } from '../reportTelemetry.js';
 
 const REPORT = {
   id: 'profit-loss',
@@ -2306,5 +2307,14 @@ describe('DynamicReportBalance — both balance shapes (ETP-6083, ETP-6084)', ()
     expect(screen.getByTestId('DynamicReportBalance__partial')).toHaveTextContent('dynamicReportSheetProductNote');
     rerender(<DynamicReportBalance balance={{ balanced: true, activo: 5, pnPasivo: 5, diff: 0 }} />);
     expect(screen.getByTestId('DynamicReportBalance__ok')).toHaveTextContent('dynamicReportSheetBalanced');
+  });
+});
+
+describe('filterTypeOf — the Journal filters (ETP-6513)', () => {
+  it('maps the type family to document_type and both entry-range bounds to entry_number', () => {
+    expect(filterTypeOf({ entryFamily: 'invoice' })).toBe('document_type');
+    expect(filterTypeOf({ fromEntryNo: '1' })).toBe('entry_number');
+    expect(filterTypeOf({ toEntryNo: '9' })).toBe('entry_number');
+    expect(filterTypeOf({ somethingElse: 1 })).toBeNull();
   });
 });

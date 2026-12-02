@@ -4,16 +4,18 @@ import { buildReportFilename } from '@/components/reports/reportFilename.js';
 import { writeReportUrlState } from './reportUrlState.js';
 
 /**
- * The pieces every interactive report view shares: the export buttons, the render download, the active-filter chips
- * and the error line of a failed query (moved out of DynamicReportView by ETP-6417 so the Stock view uses the very same ones).
+ * ETP-6513: the pieces every dynamic report view shares (the account tree of `DynamicReportView` and the entry list of
+ * `DynamicJournalView`): the top bar with its exports, the filter chips, the error line and the render download.
+ * Moved here unchanged from `DynamicReportView.jsx`; test ids keep their `DynamicReportView__` prefix. The Stock view
+ * (`DynamicStockView`, ETP-6417) uses the very same ones.
  */
 
 const EXPORTS = [
   { format: 'pdf', label: 'PDF', icon: DownloadSimpleIcon },
   { format: 'xlsx', label: 'Excel', icon: FileXlsIcon },
   { format: 'csv', label: 'CSV', icon: FileTextIcon },
-  // ETP-6511: offered only when a report's `layout.exports` asks for it. Today `html` renders the interactive
-  // preview; a report that offers it owns making the download self-contained.
+  // ETP-6511: offered only when a report's `layout.exports` asks for it (Stock). Today `html` renders the
+  // interactive preview; a report that offers it owns making the download self-contained.
   { format: 'html', label: 'HTML', icon: FileHtmlIcon },
 ];
 const DEFAULT_FORMATS = ['pdf', 'xlsx', 'csv'];
@@ -23,6 +25,9 @@ export const ERROR_KEYS = { org_access_denied: 'reportErrorOrgAccess', report_ac
   // ETP-6417: core refuses a date it cannot read, or one after today where the report forbids it.
   invalid_date: 'reportErrorInvalidDate', future_date: 'reportErrorFutureDate',
 };
+
+/** The label in the viewer's locale, falling back to English then Spanish. */
+export const pick = (labelObj, locale) => labelObj?.[locale] || labelObj?.en_US || labelObj?.es_ES || '';
 
 /** The error line of a failed query: a network failure carries its own translated message. */
 export function queryErrorText(error, errorCode, ui) {
@@ -50,6 +55,33 @@ export async function downloadRender(apiFetch, reportId, format, body) {
   URL.revokeObjectURL(url);
 }
 
+const CHIP_KEYS = { bPartnerId: 'bp', productId: 'product' };
+
+/**
+ * The chips every view starts with: the period (or the date, for a balance at a date), the org and one per picker.
+ * Each picker chip has a `clear`; the org has none on purpose: the query requires one, so it is changed in the panel.
+ */
+export function baseChips({ state, ui, label, fmt, orgName, multiOrg, pickers, asOf = false }) {
+  return [
+    // A balance at a date (ETP-6083) has no period: the chip names the date.
+    asOf
+      ? { key: 'period', label: ui('dynamicReportAsOfChip'), value: fmt(state.dateTo) }
+      : { key: 'period', label: ui('dynamicReportPeriodChip'), value: `${fmt(state.dateFrom)} – ${fmt(state.dateTo)}` },
+    // Shown only for a multi-org role (the export header keeps the name regardless).
+    multiOrg && orgName && { key: 'org', label: label('orgId'), value: orgName },
+    // One chip per filter the contract declares; the P&L's two keep their historical keys.
+    ...pickers.map(({ name }) => state[name] && { key: CHIP_KEYS[name] ?? name, label: label(name), value: state[`_display_${name}`] || state[name], clear: { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null } }),
+  ];
+}
+
+/** Writes the view state back to the URL (minus the defaults); a no-op when the address already says it. */
+export function syncReportUrl({ state, report, selectedOrgId, opening, current, onSearchChange }) {
+  const next = writeReportUrlState(current, state, report, { orgId: selectedOrgId, dateFrom: opening?.dateFrom, dateTo: opening?.dateTo });
+  if (next.replace(/^\?/, '') === current.replace(/^\?/, '')) return;
+  if (onSearchChange) onSearchChange(next);
+  else window.history.replaceState(window.history.state, '', `${window.location.pathname}${next}${window.location.hash}`);
+}
+
 /** The export buttons of the top bar. */
 export function ExportButtons({ formats = DEFAULT_FORMATS, exporting, disabled, exportTooLong, onExport }) {
   if (!formats.length) return null;
@@ -68,6 +100,18 @@ export function ExportButtons({ formats = DEFAULT_FORMATS, exporting, disabled, 
           {text}
         </Button>
       ))}
+    </div>
+  );
+}
+
+/** The top bar: back on the left, the exports on the right. */
+export function ReportToolbar({ ui, onBack, children }) {
+  return (
+    <div className="flex items-center justify-between px-2 py-2 bg-card border-b border-border/30 shrink-0" data-testid="DynamicReportView__toolbar">
+      <Button variant="outline" className="h-9 px-3 rounded-lg" data-testid="action-cancel" onClick={onBack}>
+        {ui('cancel')}
+      </Button>
+      {children}
     </div>
   );
 }
@@ -95,15 +139,4 @@ export function ReportChips({ chips, ui, onClear, enabled = true }) {
       ))}
     </div>
   );
-}
-
-/** A label object (`{ en_US, es_ES }`) in `locale`, else the first one there is. */
-export const pick = (labelObj, locale) => labelObj?.[locale] || labelObj?.en_US || labelObj?.es_ES || '';
-
-/** Writes the view state back to the URL (minus the defaults); a no-op when the address already says it. */
-export function syncReportUrl({ state, report, selectedOrgId, opening, current, onSearchChange }) {
-  const next = writeReportUrlState(current, state, report, { orgId: selectedOrgId, dateFrom: opening?.dateFrom, dateTo: opening?.dateTo });
-  if (next.replace(/^\?/, '') === current.replace(/^\?/, '')) return;
-  if (onSearchChange) onSearchChange(next);
-  else window.history.replaceState(window.history.state, '', `${window.location.pathname}${next}${window.location.hash}`);
 }

@@ -11,7 +11,7 @@ import DynamicStockPanel, { measureOptionsOf } from './DynamicStockPanel.jsx';
 import DynamicStockTable from './DynamicStockTable.jsx';
 import DynamicStockKpis from './DynamicStockKpis.jsx';
 import DynamicStockDrillPanel from './DynamicStockDrillPanel.jsx';
-import { ExportButtons, ReportChips, downloadRender, ERROR_KEYS, pick, queryErrorText, syncReportUrl } from './dynamicReportParts.jsx';
+import { ExportButtons, ReportChips, downloadRender, ERROR_KEYS, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
 import { useReportQuery } from './useReportQuery.js';
 import { useReportPanelCollapsed } from './useReportPanelCollapsed.js';
 import { useReportDefaults } from './useReportDefaults.js';

@@ -41,6 +41,8 @@ const FILTER_TYPES = [
   // ETP-6084: the Trial Balance's filters and options.
   ['projectId', 'project'], ['costCenterId', 'cost_center'], ['fromAccountId', 'account_range'], ['toAccountId', 'account_range'],
   ['groupBy', 'grouping'], ['openingEntryAmount', 'opening_entry'], ['showOnlyAccountsWithValue', 'only_with_value'],
+  // ETP-6513: the Journal's type families and entry-number range.
+  ['entryFamily', 'document_type'], ['fromEntryNo', 'entry_number'], ['toEntryNo', 'entry_number'],
 ];
 // ETP-6417: the Stock report's own filters, in the same KPI vocabulary (its single date is `date`, not `period`).
 export const STOCK_FILTER_TYPES = [
