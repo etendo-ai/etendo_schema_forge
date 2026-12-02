@@ -323,17 +323,17 @@ describe('RemittancePage — Lines tab', () => {
     return linesColumns().map((col) => resolveColumnLabel(col, locale, translate));
   }
 
-  const ES_HEADERS = ['Factura', 'Fecha factura', 'Vencimiento', 'Cliente/Proveedor', 'Estado del recibo', 'Pendiente', 'A remesar', 'Total factura'];
+  const ES_HEADERS = ['Factura', 'Fecha factura', 'Vencimiento', 'Cliente/Proveedor', 'Estado del recibo', 'Total factura', 'Pendiente', 'A remesar'];
 
-  it('shows the due item columns in order, «Estado del recibo» after the partner and the total last', () => {
+  it('shows the due item columns in order, «Estado del recibo» after the partner and «A remesar» last (the footer sums it)', () => {
     expect(linesColumns().map((c) => c.key)).toEqual([
-      'invoiceDocumentNo', 'invoiceDate', 'dueDate', 'businessPartner', 'status', 'invoiceOutstanding', 'amount', 'invoiceGrandTotal',
+      'invoiceDocumentNo', 'invoiceDate', 'dueDate', 'businessPartner', 'status', 'invoiceGrandTotal', 'invoiceOutstanding', 'amount',
     ]);
     expect(headerLabels('es_ES', esES)).toEqual(ES_HEADERS);
   });
 
   it.each([
-    ['en_US', enUS, ['Invoice', 'Invoice date', 'Due date', 'Customer/Supplier', 'Receipt status', 'Outstanding', 'To remit', 'Invoice total']],
+    ['en_US', enUS, ['Invoice', 'Invoice date', 'Due date', 'Customer/Supplier', 'Receipt status', 'Invoice total', 'Outstanding', 'To remit']],
     ['es_AR', esAR, ES_HEADERS],
   ])('translates every column header in %s', (locale, json, expected) => {
     expect(headerLabels(locale, json)).toEqual(expected);

@@ -468,7 +468,7 @@
           "currencyField": "currency",
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 8,
+          "gridOrder": 6,
           "form": false,
           "labels": {
             "es_ES": "Total factura",
@@ -485,7 +485,7 @@
           "currencyField": "currency",
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 6,
+          "gridOrder": 7,
           "form": false,
           "labels": {
             "es_ES": "Pendiente",
@@ -577,7 +577,8 @@
         "amount": {
           "visibility": "editable",
           "grid": true,
-          "gridOrder": 7,
+          "gridOrder": 8,
+          "_gridOrderNote": "ETP-6516 — product-owner decision (2026-12-02), a deliberate deviation from Figma (which keeps «Total factura» last): the money columns read Total factura, Pendiente, A remesar (A remesar LAST), because the lines footer «Total» row sums «A remesar», not the invoice total, so its amount must sit under «A remesar».",
           "currencyField": "currency",
           "editInPlace": {
             "resetToField": "dueOutstanding",

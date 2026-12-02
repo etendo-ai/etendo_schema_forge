@@ -1,8 +1,8 @@
 {
-  "version": "0.52.0",
+  "version": "0.53.0",
   "generatedAt": "2026-11-05T18:53:39.346Z",
-  "updatedAt": "2026-12-01T23:42:42.166Z",
-  "checksum": "d2a9ccc26da6d776",
+  "updatedAt": "2026-12-02T14:30:38.378Z",
+  "checksum": "3a30153494a84799",
   "frontendContract": {
     "window": {
       "id": "FF8080812E71F7C7012E71FD0499001B",
@@ -838,7 +838,7 @@
               "es_AR": "A remesar",
               "en_US": "To remit"
             },
-            "gridOrder": 7,
+            "gridOrder": 8,
             "currencyField": "currency",
             "editInPlace": {
               "resetToField": "dueOutstanding",
@@ -1045,7 +1045,7 @@
               "es_AR": "Total factura",
               "en_US": "Invoice total"
             },
-            "gridOrder": 8,
+            "gridOrder": 6,
             "currencyField": "currency"
           },
           {
@@ -1065,7 +1065,7 @@
               "es_AR": "Pendiente",
               "en_US": "Outstanding"
             },
-            "gridOrder": 6,
+            "gridOrder": 7,
             "currencyField": "currency"
           },
           {

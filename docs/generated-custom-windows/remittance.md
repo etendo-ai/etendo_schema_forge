@@ -182,11 +182,11 @@ its action. `processOverrides` also excludes those buttons from the detail view,
 | 3 | `dueDate` | path `paymentScheduleDetail.invoicePaymentSchedule.expectedDate` (`yyyy-MM-dd`) | Vencimiento |
 | 4 | `businessPartner` | path `paymentScheduleDetail.businessPartner` (FK, shown as its identifier) | Cliente |
 | 5 | `status` | Classic path `payment.status` | Estado del recibo (status badge) |
-| 6 | `invoiceOutstanding` | path `….invoice.outstandingAmount` | Pendiente (line currency) |
-| 7 | `amount` | `Amount` | A remesar (line currency) |
-| 8 | `invoiceGrandTotal` | path `….invoice.grandTotalAmount` | Total factura (line currency) |
+| 6 | `invoiceGrandTotal` | path `….invoice.grandTotalAmount` | Total factura (line currency) |
+| 7 | `invoiceOutstanding` | path `….invoice.outstandingAmount` | Pendiente (line currency) |
+| 8 | `amount` | `Amount` | A remesar (line currency) |
 
-ETP-6516 (Figma): the order above is the current one (`gridOrder` in `decisions.json`): «Estado del recibo» now sits before «Pendiente», and «Total factura» moved to the end.
+ETP-6516: the order above is the current one (`gridOrder` in `decisions.json`): «Estado del recibo» sits before the money columns. **Deviation from Figma, product-owner decision (2026-12-02):** Figma keeps «Total factura» last, but the lines footer «Total» row sums «A remesar» (not the invoice total), so «A remesar» is the LAST column and the footer amount sits under it. `RemittanceBottomPanel` insets that amount to the «A remesar» number: 12px cell padding + 48px grid spacer when read-only (the trailing amount takes the action slot's place), and 36px input chrome (3px cell padding + 1px border + `pr-8` clearing the reset icon) + 158px action slot + 48px spacer while editable.
 
 The column set is a user decision (2026-11-06).
 - **Factura, Fecha factura, Vencimiento, Cliente, Total factura and Pendiente are property-path fields** (`propertyPath` in `decisions.json`,

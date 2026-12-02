@@ -39,7 +39,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { ACTION_SLOT_WIDTH_PX } from '@/lib/linesActionSlot.js';
-import RemittanceBottomPanel, { canSelectDueItems, totalRowRightInset, LINES_GRID_CELL_PADDING_PX, LINES_GRID_RIGHT_SPACER_PX } from '@generated/remittance/custom/RemittanceBottomPanel.jsx';
+import RemittanceBottomPanel, { canSelectDueItems, totalRowRightInset, LINES_GRID_CELL_PADDING_PX, LINES_GRID_RIGHT_SPACER_PX, LINES_GRID_IN_PLACE_INPUT_INSET_PX } from '@generated/remittance/custom/RemittanceBottomPanel.jsx';
 import enUS from '@/locales/en_US.json';
 import esES from '@/locales/es_ES.json';
 import esAR from '@/locales/es_AR.json';
@@ -142,13 +142,14 @@ describe('RemittanceBottomPanel — with lines', () => {
     expect(screen.getByTestId('remittance-lines-total')).toHaveAttribute('aria-label', 'remittanceLinesTotalOne:{"count":1}');
   });
 
-  // The total sits under the grid's last column: the grid ends every line with a 48px spacer after the
-  // 12px cell padding, and an editable table reserves a 158px action slot past its last column.
-  it('insets the total to line up with the grid last column: spacer + padding, plus the action slot when editable', async () => {
+  // The total sits under «A remesar», the grid's LAST column (the footer sums it; product-owner decision,
+  // ETP-6516): every line ends with a 48px spacer. Read-only: after the cell's 12px padding. Editable: after
+  // the 158px action slot and the in-place input's 36px (3px cell padding + 1px border + 32px `pr-8`).
+  it('insets the total under the A remesar amount: spacer + padding read-only; spacer + action slot + input inset when editable', async () => {
     const { unmount } = renderPanel();
     let total = await screen.findByTestId('remittance-lines-total');
     expect(total.style.paddingLeft).toBe('8px');
-    expect(total.style.paddingRight).toBe(`${12 + 48 + 158}px`);
+    expect(total.style.paddingRight).toBe(`${36 + 48 + 158}px`);
     unmount();
     renderPanel({ isDocumentReadOnly: true });
     total = await screen.findByTestId('remittance-lines-total');
@@ -162,7 +163,12 @@ describe('RemittanceBottomPanel — with lines', () => {
     expect(LINES_GRID_RIGHT_SPACER_PX).toBe(48);
     expect(LINES_GRID_CELL_PADDING_PX).toBe(12);
     expect(totalRowRightInset(false)).toBe(60);
-    expect(totalRowRightInset(true)).toBe(60 + ACTION_SLOT_WIDTH_PX);
+    expect(LINES_GRID_IN_PLACE_INPUT_INSET_PX).toBe(36);
+    // The in-place input's own chrome (ResettableAmountInput): `pr-8` clears the reset icon; the cell is `0 3px`.
+    const inputSource = readFileSync(join(__dirname, '../../../../components/contract-ui/ResettableAmountInput.jsx'), 'utf8');
+    expect(inputSource).toMatch(/h-8 w-full pr-8 /);
+    expect(panelSource).toMatch(/padding: editable \? '0 3px'/);
+    expect(totalRowRightInset(true)).toBe(36 + 48 + ACTION_SLOT_WIDTH_PX);
   });
 
   it('offers the add action as a blue text link (no outline button) under the total', async () => {

@@ -52,9 +52,13 @@ function SelectFromInvoicesButton({ onClick, testId, primary = false }) {
  * muted band with a top border, «Total» (14/20, 600) + a neutral badge with the line count on the
  * left, and the amount (14/20, 600) right-aligned under the last column. It lives in `bottomSection`,
  * outside the grid, so its insets mirror the grid's own chrome: the checkbox column's `px-2` on the
- * left and, on the right, the last cell's 12px padding + the 48px right spacer of every grid line
- * (`LINE_RIGHT_SPACER_PX` in InlineLinesPanel; a test pins the value) + the 158px action slot an
- * editable table reserves past its last column (`resolveTrailingColumn`; a read-only table has none).
+ * left and, on the right, whatever sits between the «A remesar» amount (the LAST column, product-owner
+ * decision: this row sums it) and the row end. Read-only: the cell's 12px padding + the 48px right
+ * spacer of every grid line (`LINE_RIGHT_SPACER_PX` in InlineLinesPanel; a test pins the value), the
+ * trailing amount takes the action slot's place (`resolveTrailingColumn`). Editable: the amount is the
+ * always-visible input of `ResettableAmountInput` (3px cell padding + 1px border + the `pr-8` that
+ * keeps the number clear of the reset icon = 36px from the cell edge), then the 158px action slot and
+ * the 48px spacer.
  *
  * Every line of the remittance, from the lines list's grid summary (falls back to the loaded lines).
  * Re-read whenever DetailView hands over a new lines array (after a selection, a delete, a process or
@@ -64,10 +68,14 @@ const LINE_CURRENCY_COLUMN = { currencyField: 'currency' };
 export const LINES_GRID_CELL_PADDING_PX = 12;
 export const LINES_GRID_RIGHT_SPACER_PX = 48;
 export const LINES_GRID_LEFT_INSET_PX = 8;
+/** Editable «A remesar» input: 3px cell padding + 1px border + 32px `pr-8` (reset icon room). */
+export const LINES_GRID_IN_PLACE_INPUT_INSET_PX = 36;
 
-/** Right inset, in px, that puts the total under the grid's last column (see the block above). */
+/** Right inset, in px, that puts the total under the «A remesar» number, the last column (see above). */
 export function totalRowRightInset(editable) {
-  return LINES_GRID_CELL_PADDING_PX + LINES_GRID_RIGHT_SPACER_PX + (editable ? ACTION_SLOT_WIDTH_PX : 0);
+  return editable
+    ? LINES_GRID_IN_PLACE_INPUT_INSET_PX + ACTION_SLOT_WIDTH_PX + LINES_GRID_RIGHT_SPACER_PX
+    : LINES_GRID_CELL_PADDING_PX + LINES_GRID_RIGHT_SPACER_PX;
 }
 
 const TOTAL_TEXT_STYLE = { fontSize: 14, lineHeight: '20px', fontWeight: 600, color: 'hsl(var(--foreground))' };
