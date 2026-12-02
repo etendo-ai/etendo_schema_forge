@@ -167,6 +167,48 @@ describe('product costing (child of product)', () => {
     await expectDeleted(costing);
   });
 
+  it('a PATCH that breaks the range or the cost is 400 and leaves the row unchanged', async () => {
+    const row = await createRecord(`product/${productId}/costing`, body({ cost: 5, starting_date: '2026-04-01' }));
+    const path = `product/${productId}/costing/${row.id}`;
+    const { res: before, etag } = await readWithEtag(path);
+    const refuse = async (attributes: Record<string, unknown>) => {
+      expectErrorDocument(await api('PATCH', path, { body: resource('product-costing', attributes, undefined, row.id), headers: { 'If-Match': etag } }), 400);
+      const { res: after, etag: afterEtag } = await readWithEtag(path);
+      assert.deepEqual(after.json.data.attributes, before.json.data.attributes, 'a refused PATCH leaves the row unchanged');
+      assert.equal(afterEtag, etag, 'the version did not change');
+    };
+    await scoped(async () => {
+      await refuse({ ending_date: '2026-03-01' }); // earlier than starting_date
+      await refuse({ cost: -1 });
+    });
+  });
+
+  it('PATCH ending_date: null is 200 and reads back as the far-future default', async () => {
+    const row = await createRecord(`product/${productId}/costing`, body({ cost: 6, starting_date: '2026-05-01', ending_date: '2026-12-31' }));
+    const path = `product/${productId}/costing/${row.id}`;
+    const { etag } = await readWithEtag(path);
+    expectStatus(await api('PATCH', path, { body: resource('product-costing', { ending_date: null }, undefined, row.id), headers: { 'If-Match': etag } }), 200);
+    const { res } = await readWithEtag(path);
+    assert.ok(String(res.json.data.attributes.ending_date).slice(0, 4) >= '9999', 'a null end date is the far-future default');
+  });
+
+  it('moving a row start only ever shortens the previous range, never extends it', async () => {
+    const fresh = (await createProduct('costing-ranges')).id;
+    const base = `product/${fresh}/costing`;
+    const a = await createRecord(base, body({ cost: 1, starting_date: '2026-01-01' }));
+    const b = await createRecord(base, body({ cost: 2, starting_date: '2026-06-01' }));
+    const endOfA = async () => String((await readWithEtag(`${base}/${a.id}`)).res.json.data.attributes.ending_date).slice(0, 10);
+    const moveB = async (starting_date: string) => {
+      const { etag } = await readWithEtag(`${base}/${b.id}`);
+      expectStatus(await api('PATCH', `${base}/${b.id}`, { body: resource('product-costing', { starting_date }, undefined, b.id), headers: { 'If-Match': etag } }), 200);
+    };
+    assert.equal(await endOfA(), '2026-06-01', 'creating B closes A at the start of B');
+    await moveB('2026-03-01');
+    assert.equal(await endOfA(), '2026-03-01', 'moving B earlier shortens A');
+    await moveB('2026-09-01');
+    assert.equal(await endOfA(), '2026-03-01', 'moving B later does not extend A');
+  });
+
   it('GET of an unknown costing id is 404 and product-costing is not a top-level resource', async () => {
     expectErrorDocument(await api('GET', `product/${productId}/costing/${MISSING_ID}`), 404);
     expectErrorDocument(await api('GET', 'product-costing'), 404);

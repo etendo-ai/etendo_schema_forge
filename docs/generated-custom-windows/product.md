@@ -69,6 +69,7 @@ The image preview uses `position: absolute; inset: 0` inside a `relative flex-1 
 - **Cost tab states (ETP-5245):**
   - The tab declares `requireSavedRecord: true`, so on `/product/new` it blocks opening/adding until the header itself has been saved — the cost lines have no parent to hang from yet.
   - Rows the costing engine generated (`M_Costing.ISMANUAL = 'N'`) render read-only: every editable field carries `readOnlyLogic: (record) => record.manual === false || record.manual === 'N'` (`artifacts/product/generated/web/product/CostingForm.jsx:4-6`). The same rows are refused a `PATCH`/`PUT`/`DELETE` server-side with a `403`.
+  - Editing a manual row is validated like creating one (ETP-6504): a negative or empty cost, or an expiry date not after the start date, answers `400`; after the save the neighbouring ranges are closed around the row, as on create. Ranges are only shortened, never extended: moving a start later leaves a gap after the previous range, and moving it before an earlier row's start ends the row where that row starts, which can leave no cost in force after it.
   - There is **no save gate**. `useEntity.js`'s `performSave` used to call `isProductMissingRequiredCost(specName, clampedEditing)` right after the phone-format check and abort with `productCostRequired` under the stable toast id `product-cost-required`. That block was removed by product decision: it refused edits with nothing to do with costing (renaming a product, ticking `Active`), and a product created from a document line is born in exactly that state, so the block made the create-from-line flow unusable the moment the record existed.
   - `ProductCostBanner` still reads the predicate and is now the only consumer of it. It clears on its own as soon as a cost line exists, because the backend re-emits `etgoHasCost` on the next read.
 - **Sidebar reactions:**
@@ -818,7 +819,8 @@ product. This ticket moves both failures forward to the moment the product is cr
 ### 1. The Costing tab becomes writable
 
 `decisions.json → entities.costing` lost its `readOnly: true` and gained
-`javaQualifier: "productCostingHandler"`. A new `window.secondaryTabs.costing` entry renders it:
+`javaQualifier: "productCostingHandler"` (removed again in ETP-6504: the handler is now bound by
+`@NeoExtension(spec = "product", entity = "costing")` in com.etendoerp.go). A new `window.secondaryTabs.costing` entry renders it:
 
 ```json
 "secondaryTabs": {

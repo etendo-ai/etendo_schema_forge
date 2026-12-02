@@ -1,8 +1,8 @@
 {
   "version": "0.22.0",
   "generatedAt": "2026-09-11T00:36:11.322Z",
-  "updatedAt": "2026-12-02T13:37:19.712Z",
-  "checksum": "af720318d7f0544a",
+  "updatedAt": "2026-12-02T16:20:48.785Z",
+  "checksum": "86992dd6a94a301b",
   "frontendContract": {
     "window": {
       "id": "140",
@@ -1493,8 +1493,7 @@
               "type": "fromConfig"
             }
           }
-        ],
-        "javaQualifier": "productCostingHandler"
+        ]
       },
       "transactionAdjustments": {
         "tableName": "M_Transaction_Cost",
@@ -4724,8 +4723,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "productCostingHandler"
+        ]
       },
       "transactionAdjustments": {
         "tableName": "M_Transaction_Cost",
