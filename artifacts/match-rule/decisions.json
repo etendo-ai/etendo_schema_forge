@@ -26,6 +26,7 @@
         { "key": "dimensions", "label": "matchRuleSectionDimensions" }
       ],
       "backLabelKey": "cancel",
+      "backTo": "/financial-account",
       "toolbarFilters": [
         {
           "key": "active",

@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
 import { fingerprintUiMessages, fingerprintResponse } from '../src/historyCache.js';
-import { browserTools, buildModelMessages, createServer, handleChat, hasConfiguredSecret, mcpClientOptions, opencodeProviderOptions, opencodeSessionId, sessionCredentials } from '../src/server.js';
+import { browserTools, buildModelMessages, createServer, handleChat, hasConfiguredSecret, mcpClientOptions, opencodeProviderOptions, opencodeSessionId, sessionCredentials, supportMode } from '../src/server.js';
 
 function request(headers = {}) {
   const req = new EventEmitter();
@@ -274,6 +274,15 @@ test('handleChat resolves the usage credential from the session instead of a fre
   assert.doesNotMatch(res.body, /authorization is not defined/);
 });
 
+test('support mode: native needs unified; page help and failures read both off', () => {
+  assert.deepEqual(supportMode({ unified: true, native: true }), { unified: true, native: true });
+  assert.deepEqual(supportMode({ unified: true, native: false }), { unified: true, native: false });
+  assert.deepEqual(supportMode({ unified: false, native: true }), { unified: false, native: false });
+  assert.deepEqual(supportMode({ unified: false, native: false }), { unified: false, native: false });
+  assert.deepEqual(supportMode(null), { unified: false, native: false });
+  assert.deepEqual(supportMode(undefined), { unified: false, native: false });
+});
+
 const csvUrl = `data:text/csv;base64,${Buffer.from('name,email\nAna,ana@example.com').toString('base64')}`;
 const fileTurn = text => ({ id: 'u1', role: 'user', parts: [{ type: 'file', mediaType: 'text/csv', filename: 'c.csv', url: csvUrl }, { type: 'text', text }] });
 const modelText = message => JSON.stringify(message.content);
@@ -330,6 +339,29 @@ test('buildModelMessages keeps the cached history on the turn after an attachmen
   assert.equal(dump.includes('"type":"file"'), false);
   assert.equal(modelMessages.length, 3);
   assert.ok(modelText(modelMessages[2]).includes('d.csv'));
+});
+
+test('buildModelMessages in native mode: a table is read, any other file becomes a note, content parts go on the last message only', async () => {
+  const image = { type: 'file', mediaType: 'image/png', filename: 's.png', url: 'data:image/png;base64,AAAA' };
+  const turn = { ...fileTurn('mira'), parts: [image, ...fileTurn('mira').parts] };
+  const contentParts = [{ type: 'text', text: '[Content of attached file "s.png"]' }];
+  const { modelMessages, keyMessages } = await buildModelMessages([turn], { entry: undefined, tools: {}, native: true, contentParts });
+  const dump = JSON.stringify(modelMessages);
+  assert.match(dump, /\[Attached file: s\.png \(image\/png\)\]/);
+  assert.match(dump, /ana@example\.com/);
+  assert.match(dump, /Content of attached file/);
+  assert.equal(dump.includes('no soportado'), false);
+  assert.equal(dump.includes('"type":"file"'), false);
+  // The history key keeps the shared notes form, the one the client sends back on later turns.
+  assert.match(JSON.stringify(keyMessages), /\[Archivo adjunto \\"s\.png\\"\]/);
+});
+
+test('buildModelMessages without native mode does not touch other file types nor add content', async () => {
+  const image = { type: 'file', mediaType: 'image/png', filename: 's.png', url: 'data:image/png;base64,AAAA' };
+  const { modelMessages } = await buildModelMessages([{ id: 'u1', role: 'user', parts: [image, { type: 'text', text: 'x' }] }], { entry: undefined, tools: {} });
+  const dump = JSON.stringify(modelMessages);
+  assert.match(dump, /no soportado en este chat/);
+  assert.equal(dump.includes('[Attached file:'), false);
 });
 
 /**

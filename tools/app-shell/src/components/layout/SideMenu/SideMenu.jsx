@@ -50,6 +50,8 @@ import {
   ArrowSquareOutIcon,
   CircleNotchIcon,
   CheckIcon,
+  SparkleIcon,
+  BookOpenIcon,
   ClipboardText as ClipboardCheck,
   House,
   Star,
@@ -84,6 +86,7 @@ import {
   environmentRelationshipLabel,
   isProductiveEnvironment,
 } from '@/lib/environmentPresentation.js';
+import { DOCS_BASE_URL } from '@/components/support/helpDocs.js';
 import menuConfig from '@/menu.json';
 import { isHiddenByCapability } from '@/lib/capabilityVisibility.js';
 import { useFirstStepsProgressOptional } from '@/pages/first-steps/FirstStepsContext.jsx';
@@ -515,14 +518,16 @@ function FirstStepsCountBadge({ groupName, collapsed = false }) {
   );
 }
 
+// Unread support messages. Brand lime + ink (the skin's highlight pair), not the action blue:
+// blue with dark text read as a loud, low-contrast blob next to the muted menu items.
 function UnreadBadge({ unreadCount, expanded }) {
   if (unreadCount <= 0) return null;
   const label = unreadCount > 9 ? '9+' : unreadCount;
   if (expanded) {
     return (
       <span
-        className="flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-bold leading-none"
-        style={{ background: 'hsl(var(--primary))', color: 'hsl(var(--foreground))' }}
+        className="flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold leading-none tabular-nums"
+        style={{ background: 'hsl(var(--accent-highlight))', color: 'hsl(var(--accent-highlight-foreground))' }}
       >
         {label}
       </span>
@@ -530,8 +535,8 @@ function UnreadBadge({ unreadCount, expanded }) {
   }
   return (
     <span
-      className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold leading-none ring-2 ring-background"
-      style={{ background: 'hsl(var(--primary))', color: 'hsl(var(--foreground))' }}
+      className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none tabular-nums ring-2 ring-background"
+      style={{ background: 'hsl(var(--accent-highlight))', color: 'hsl(var(--accent-highlight-foreground))' }}
     >
       {label}
     </span>
@@ -542,7 +547,10 @@ function UnreadBadge({ unreadCount, expanded }) {
 // a separate, more formal channel from the conversational support flow.
 const REPORT_BUG_URL = 'https://etendoproject.atlassian.net/servicedesk/customer/portals';
 
-function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui }) {
+// Epic ETP-3504 (11-30): with the unified help & support flag ON (`direct`), "Ayuda y soporte" opens
+// a menu with three options: ValerIA (opens the Copilot), the Support panel and the Documentation.
+// With the flag OFF the legacy menu (report bug + open chat) is kept.
+function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui, direct = false }) {
   const trigger = !expanded ? (
     <button
       type="button"
@@ -573,6 +581,45 @@ function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui }) {
       )}
     </button>
   );
+
+  if (direct) {
+    return (
+      <DropdownMenu data-testid="HelpMenu__247c75">
+        <DropdownMenuTrigger asChild data-testid="HelpMenuTrigger__247c75">
+          {expanded ? <div className="w-full">{trigger}</div> : trigger}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          side="right"
+          align="end"
+          sideOffset={12}
+          className="w-80"
+          data-testid="HelpMenuContent__247c75"
+        >
+          <DropdownMenuItem onClick={onOpenChat} className="py-2.5 px-3 text-[15px] whitespace-nowrap" data-testid="help-open-copilot">
+            <SparkleIcon className="h-[18px] w-[18px] mr-2" data-testid="Sparkles__247c75" />
+            {ui('helpValeria')}
+            <span className="ml-auto flex items-center">
+              <UnreadBadge unreadCount={unreadCount} expanded data-testid="UnreadBadge__247c75" />
+            </span>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="py-2.5 px-3 text-[15px] whitespace-nowrap" data-testid="help-menu-report-bug">
+            <a href={REPORT_BUG_URL} target="_blank" rel="noopener noreferrer">
+              <QuestionIcon className="h-[18px] w-[18px] mr-2" data-testid="HelpCircle__247c75" />
+              {ui('helpSupportPanel')}
+              <ArrowSquareOutIcon className="h-3.5 w-3.5 ml-auto text-muted-foreground" data-testid="ExternalLink__247c75" />
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="py-2.5 px-3 text-[15px] whitespace-nowrap" data-testid="help-menu-docs">
+            <a href={DOCS_BASE_URL} target="_blank" rel="noopener noreferrer">
+              <BookOpenIcon className="h-[18px] w-[18px] mr-2" data-testid="BookOpen__247c75" />
+              {ui('helpDocs')}
+              <ArrowSquareOutIcon className="h-3.5 w-3.5 ml-auto text-muted-foreground" data-testid="ExternalLink__247c75" />
+            </a>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
 
   return (
     <DropdownMenu data-testid="HelpMenu__247c75">
@@ -635,7 +682,7 @@ function ArtifactsLink({ expanded, isActive, tMenu }) {
   );
 }
 
-function SideMenuFooter({ expanded, onHelpClick, unreadCount, ui, isArtifactsActive, tMenu, showHelp = true }) {
+function SideMenuFooter({ expanded, onHelpClick, unreadCount, ui, isArtifactsActive, tMenu, showHelp = true, helpOpensDirectly = false }) {
   return (
     <div className={cn(
       'flex flex-col shrink-0 pb-2',
@@ -648,6 +695,7 @@ function SideMenuFooter({ expanded, onHelpClick, unreadCount, ui, isArtifactsAct
           onOpenChat={onHelpClick}
           unreadCount={unreadCount}
           ui={ui}
+          direct={helpOpensDirectly}
           data-testid="HelpEntryPoint__247c75" />
       )}
       <div className={cn('flex items-center', expanded ? '' : 'justify-center')}>
@@ -671,6 +719,7 @@ export default function SideMenu({
   onHelpClick,
   unreadCount = 0,
   logoSrc = '/logo-etendo-ai.png',
+  helpOpensDirectly = false,
 }) {
   const { selectedOrg, capabilities } = useAuth();
   const location = useLocation();
@@ -1068,6 +1117,7 @@ export default function SideMenu({
           onHelpClick={handleHelpClick}
           unreadCount={unreadCount}
           ui={ui}
+          helpOpensDirectly={helpOpensDirectly}
           isArtifactsActive={location.pathname.startsWith('/artifacts')}
           tMenu={tMenu}
           // ETP-5351 — the operator in a support session IS support: no help chat, no

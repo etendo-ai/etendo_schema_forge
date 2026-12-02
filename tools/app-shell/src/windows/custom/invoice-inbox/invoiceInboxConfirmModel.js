@@ -48,7 +48,7 @@ function microUnits(value) {
  *   newProducts: number}}
  */
 export function summarizeConfirm(rows, fallbackCurrency = '') {
-  const confirmable = (rows ?? []).filter(isConfirmableRow);
+  const confirmable = (rows ?? []).filter((row) => !row.confirmationBlocked && isConfirmableRow(row));
   const sums = new Map();
   let newProducts = 0;
   let mismatches = 0;
@@ -66,6 +66,30 @@ export function summarizeConfirm(rows, fallbackCurrency = '') {
     newProducts,
     mismatches,
   };
+}
+
+/**
+ * The proposals of `rows` that confirmation creates (`reactivate` false) or reactivates (true), one
+ * per client and days: the payment-term rules allow a single simple term per days value in a
+ * client, so two documents of sibling organizations proposing the same days create (or reactivate)
+ * ONE term. The scope key is `clientId:organizationId`; only the client counts.
+ */
+function distinctProposals(rows, reactivate) {
+  return new Set(rows.flatMap(({ proposedPaymentTerms: term }) => (
+    Number.isInteger(term?.days) && (term.reactivate === true) === reactivate
+      ? [JSON.stringify([String(term.scopeKey ?? '').split(':')[0], term.days])]
+      : []
+  ))).size;
+}
+
+/** Terms that confirmation will CREATE. An inactive term that is reactivated is not a creation. */
+export function countNewPaymentTerms(rows) {
+  return distinctProposals(rows, false);
+}
+
+/** Inactive terms that confirmation will REACTIVATE instead of creating a duplicate (D24). */
+export function countReactivatedPaymentTerms(rows) {
+  return distinctProposals(rows, true);
 }
 
 /** `FC1000143` -> `{prefix: 'FC', digits: '1000143'}`; null when the number does not end in digits. */

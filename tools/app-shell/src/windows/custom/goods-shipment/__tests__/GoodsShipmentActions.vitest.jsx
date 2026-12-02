@@ -82,9 +82,14 @@ vi.mock('@/components/contract-ui', () => ({
 // handleCreateInvoice and assert the modal shows the processing label / a
 // disabled confirm button while the request is in flight, and stays mounted
 // until it resolves — matching the real CreateInvoiceConfirmModal's contract.
+// ETP-6323 — it also echoes `cardAmountLabel` / `cardAmountLoading`, the amount the card shows.
 vi.mock('@/components/contract-ui/CreateInvoiceConfirmModal', () => ({
-  default: ({ onClose, onConfirm, loading }) => (
-    <div data-testid="create-invoice-confirm-modal">
+  default: ({ onClose, onConfirm, loading, cardAmountLabel, cardAmountLoading }) => (
+    <div
+      data-testid="create-invoice-confirm-modal"
+      data-card-amount-label={cardAmountLabel ?? ''}
+      data-card-amount-loading={String(!!cardAmountLoading)}
+    >
       <button data-testid="invoice-confirm-close" onClick={onClose} disabled={loading}>Close</button>
       <button data-testid="invoice-confirm-confirm" onClick={() => onConfirm?.('pl-1')} disabled={loading}>
         {loading ? 'soProcessing' : 'soCreateDocsBtn'}
@@ -97,6 +102,7 @@ import { render, screen, fireEvent, act, waitFor } from '@testing-library/react'
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { toast } from 'sonner';
 import GoodsShipmentActions from '@generated/goods-shipment/custom/GoodsShipmentActions';
+import { formatCurrency } from '@/lib/formatCurrency.js';
 
 const defaultProps = {
   data: {
@@ -353,6 +359,53 @@ describe('GoodsShipmentActions', () => {
       await act(async () => {
         resolveFetch({ ok: true, json: () => Promise.resolve({ response: { data: {} } }) });
       });
+    });
+  });
+
+  // ETP-6323 — the card amount of «Crear Factura». With a linked order it used to be that order's
+  // grandTotalAmount, the WHOLE order whatever this shipment carried. It is now the shipment's own
+  // backend pendingInvoiceAmount, or the documentNo when that is absent — never the order total.
+  describe('Create Invoice card amount', () => {
+    const linkedOrders = [{ id: 'so-1', documentNo: 'PV-1', grandTotalAmount: 9999, 'currency$_identifier': 'EUR' }];
+
+    it.each([
+      ['the shipment pendingInvoiceAmount, formatted', { pendingInvoiceAmount: 123.45 }, () => formatCurrency('EUR', 123.45)],
+      ['the documentNo when pendingInvoiceAmount is absent', {}, () => 'ALB-001'],
+    ])('with a linked order shows %s, never the order grandTotal', (_label, extra, expected) => {
+      globalThis.fetch = vi.fn();
+      renderActions({ data: { ...defaultProps.data, linkedOrders, ...extra } });
+      fireEvent.click(screen.getByText('createInvoiceBtn'));
+
+      const modal = screen.getByTestId('create-invoice-confirm-modal');
+      const label = modal.getAttribute('data-card-amount-label');
+      expect(label).toBe(expected());
+      expect(label).not.toBe(formatCurrency('EUR', 9999));
+      expect(label).not.toMatch(/9999|9\.999/);
+      expect(modal).toHaveAttribute('data-card-amount-loading', 'false');
+      // The client-side quote is gated off: no pending-lines request with a linked order.
+      const urls = globalThis.fetch.mock.calls.map(([url]) => String(url));
+      expect(urls.some((u) => u.includes('pendingInvoiceLines'))).toBe(false);
+    });
+
+    it('without a linked order shows the client-side quote priced at the order lines', async () => {
+      globalThis.fetch = vi.fn((url) => {
+        const u = String(url);
+        if (u.includes('/action/pendingInvoiceLines')) {
+          return Promise.resolve({ ok: true, json: async () => ({ response: { data: [
+            { lineId: 'l1', product: 'p1', salesOrderLine: 'ol-1', pendingQty: 3 },
+          ] } }) });
+        }
+        if (u.includes('/sales-order/lines/ol-1')) {
+          return Promise.resolve({ ok: true, json: async () => ({ response: { data: [{ unitPrice: 7.5 }] } }) });
+        }
+        return Promise.resolve({ ok: true, json: async () => ({ response: { data: [] } }) });
+      });
+      renderActions({ data: { ...defaultProps.data, pendingInvoiceAmount: 555 } });
+      fireEvent.click(screen.getByText('createInvoiceBtn'));
+
+      await waitFor(() => expect(screen.getByTestId('create-invoice-confirm-modal'))
+        .toHaveAttribute('data-card-amount-label', formatCurrency('EUR', 22.5)));
+      expect(screen.getByTestId('create-invoice-confirm-modal')).toHaveAttribute('data-card-amount-loading', 'false');
     });
   });
 });
