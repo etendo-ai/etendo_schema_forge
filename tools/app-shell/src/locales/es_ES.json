@@ -23207,6 +23207,18 @@
     "apiKeysUse": "Usa",
     "apiKeysDoNotAdd": "no añadas la palabra",
     "apiKeysCreateKey": "Crear clave",
+    "apiKeysRotateTitle": "¿Rotar \"{name}\"?",
+    "apiKeysRevokeTitle": "¿Revocar los tokens de \"{name}\"?",
+    "apiKeysDeleteTitle": "¿Eliminar \"{name}\"?",
+    "apiKeysCopied": "{label}: copiado al portapapeles",
+    "secretRevealTitle": "Credenciales generadas",
+    "secretRevealDescription": "Guarda estas credenciales ahora. El secreto no se volverá a mostrar.",
+    "secretRevealWarning": "Este secreto no se volverá a mostrar. Cópialo ahora.",
+    "secretRevealBearerValue": "Valor bearer para Scalar",
+    "secretRevealBearerHelpStart": "Pega este valor en Scalar, en",
+    "secretRevealBearerHelpMiddle": ". Scalar añade",
+    "clientSecret": "Secreto del cliente",
+    "secretRevealDone": "He guardado el secreto",
     "capabilities": "Capacidades",
     "inactive": "Inactiva",
     "manageMcpCredentials": "Gestionar credenciales de agentes MCP",
@@ -27608,9 +27620,23 @@
     "journalCollapseEntry": "Plegar el asiento {entry}",
     "journalOpenEntry": "Abrir el asiento {entry}",
     "journalEntryRange": "Asientos",
-    "journalEntryCount": "{count} asientos"
+    "journalEntryCount": "{count} asientos",
+    "ledgerSearch": "Buscar por nº de asiento, documento, contacto, descripción o importe",
+    "ledgerSortDate": "Fecha",
+    "ledgerSortAmount": "Importe, mayor primero",
+    "ledgerBalanceHidden": "El saldo acumulado solo se muestra ordenando por fecha",
+    "ledgerBalance": "Saldo",
+    "ledgerExpandAccount": "Desplegar la cuenta {account}",
+    "ledgerCollapseAccount": "Plegar la cuenta {account}",
+    "ledgerAccountCount": "{count} cuentas",
+    "ledgerChipOn": "Sí",
+    "ledgerChipOff": "No",
+    "dynamicReportOpenFullLedger": "Abrir mayor completo"
   },
   "menus": {
+    "Public API Keys": {
+      "label": "Claves de API públicas"
+    },
     "Currency Conversion": {
       "label": "Conversión de divisas"
     },

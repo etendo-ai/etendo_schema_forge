@@ -80,7 +80,7 @@ describe('OAuth2ClientDialog source', () => {
   it('SecretRevealDialog warns that secret is shown only once', () => {
     const src = readFileSync(SOURCE, 'utf8');
     assert.ok(
-      src.includes('The secret will not be shown again') || src.includes('not be shown again'),
+      src.includes("ui('secretRevealWarning')"),
       'SecretRevealDialog should warn about one-time visibility'
     );
   });
@@ -118,4 +118,22 @@ describe('OAuth2ClientDialog scope logic', () => {
       'toggleScope should bail early if wildcard is active'
     );
   });
+});
+
+describe('OAuth2ClientDialog i18n keys', () => {
+  const KEYS = [
+    'secretRevealTitle', 'secretRevealDescription', 'secretRevealWarning',
+    'secretRevealBearerValue', 'secretRevealBearerHelpStart', 'secretRevealBearerHelpMiddle',
+    'clientSecret', 'secretRevealDone', 'apiKeysCopied', 'clientId', 'apiKeysCopyFailed',
+    'apiKeysOpenScalarDocs', 'apiKeysScalarAutomatically', 'confirm', 'cancel',
+  ];
+  for (const locale of ['en_US', 'es_ES', 'es_AR']) {
+    it(`${locale} defines the dialog keys and the Public API Keys menu`, () => {
+      const data = JSON.parse(readFileSync(resolve(APP_SHELL, `src/locales/${locale}.json`), 'utf8'));
+      for (const k of KEYS) {
+        assert.ok(data.genericLabels[k], `${locale} genericLabels.${k} missing`);
+      }
+      assert.ok(data.menus['Public API Keys'], `${locale} menus["Public API Keys"] missing`);
+    });
+  }
 });

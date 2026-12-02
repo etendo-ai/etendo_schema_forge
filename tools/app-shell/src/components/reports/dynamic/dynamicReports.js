@@ -13,6 +13,7 @@ const REPORT_FLAG = Object.freeze({
   'report-trial-balance': DYNAMIC_BALANCE_REPORTS,
   'balance-sheet': DYNAMIC_BALANCE_REPORTS,
   'report-journal-entries': DYNAMIC_REPORTS,
+  'report-general-ledger': DYNAMIC_REPORTS,
 });
 
 export const DYNAMIC_REPORT_IDS = Object.freeze(new Set(Object.keys(REPORT_FLAG)));
@@ -21,7 +22,7 @@ export const DYNAMIC_REPORT_IDS = Object.freeze(new Set(Object.keys(REPORT_FLAG)
  * Reports that need a descriptor key (core that forwards it): against an older core the descriptor lacks it and the
  * view would open broken, so they keep the old viewer. The Trial Balance needs `tree: 'chart'`, the Journal `body: 'entries'`.
  */
-const NEEDS_DESCRIPTOR = Object.freeze({ 'report-trial-balance': ['tree', 'chart'], 'report-journal-entries': ['body', 'entries'] });
+const NEEDS_DESCRIPTOR = Object.freeze({ 'report-trial-balance': ['tree', 'chart'], 'report-journal-entries': ['body', 'entries'], 'report-general-ledger': ['body', 'ledger'] });
 
 /** True when `reportId` has an interactive view and its flag is on. `flags`: flag key → on; `report` is its descriptor. */
 export function opensDynamicView(reportId, flags, report = null) {

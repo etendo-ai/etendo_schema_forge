@@ -21,9 +21,8 @@ import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import { useReportState } from './useReportState.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
-import { matchingShortcut, matchingYear, openingPeriod, pickedYearPeriod, shortcutPeriod } from './dynamicDates.js';
 import { urlStateSpec } from './reportUrlState.js';
-import { ERROR_KEYS, ExportButtons, ReportChips, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ListTableHead, ReportChips, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
 
 /** Entries rendered at first and per "Mostrar más": a year of the biggest client is ~500 entries (ETP-6513 §3). */
 const PAGE = 100;
@@ -34,6 +33,7 @@ const SORTS = [
 const GROUPINGS = [['day', 'journalGroupDay'], ['month', 'journalGroupMonth'], ['family', 'journalGroupFamily']];
 const amount = (v) => formatCurrency(null, v);
 const cell = 'px-2 py-1.5';
+const JOURNAL_COLUMNS = [['journalEntryNo'], ['dynamicReportDate'], ['journalDocument'], ['journalContact'], ['dynamicReportDescription'], ['dynamicReportDebit', true], ['dynamicReportCredit', true]];
 const num = `${cell} text-right tabular-nums`;
 
 /** Filters the view starts on, and goes back to with "Limpiar filtros". */
@@ -128,18 +128,7 @@ function JournalTable({ groups, by, groupLabelOf, limit, fold, onToggle, onOpenE
   let left = limit;
   return (
     <table className="w-full text-sm" data-testid="DynamicJournalView__table">
-      <thead>
-        <tr className="text-xs text-muted-foreground border-b border-border/40">
-          <th className={cell} aria-hidden="true" />
-          <th className={`${cell} text-left`}>{ui('journalEntryNo')}</th>
-          <th className={`${cell} text-left`}>{ui('dynamicReportDate')}</th>
-          <th className={`${cell} text-left`}>{ui('journalDocument')}</th>
-          <th className={`${cell} text-left`}>{ui('journalContact')}</th>
-          <th className={`${cell} text-left`}>{ui('dynamicReportDescription')}</th>
-          <th className={`${cell} text-right`}>{ui('dynamicReportDebit')}</th>
-          <th className={`${cell} text-right`}>{ui('dynamicReportCredit')}</th>
-        </tr>
-      </thead>
+      <ListTableHead columns={JOURNAL_COLUMNS} ui={ui} cell={cell} data-testid="ListTableHead__journal" />
       <tbody>
         {groups.map((g) => {
           if (left <= 0) return null;
@@ -284,7 +273,6 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
     else telemetry.markFilter(filterTypeOf(patch));
     change(patch);
   };
-  const onShortcut = (kind) => userChange(kind === 'year' ? openingPeriod(defaults.years, today) : shortcutPeriod(kind, today));
   const reset = () => { setState(initialState(selectedOrgId, opening, pickers, lists, numbers)); refold(JOURNAL_EXPAND_NONE); setText(''); };
 
   const [drillEntry, setDrillEntry] = useState(null);
@@ -332,34 +320,16 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
   );
   const filters = (
     <DynamicReportPanel
-      side={tpl.side}
-      collapsed={tpl.collapsed}
-      onToggleCollapsed={tpl.onToggleCollapsed}
-      activeFilterCount={chips.filter((c) => c.clear).length}
-      collapseRef={tpl.collapseRef}
-      expandRef={tpl.expandRef}
-      state={state}
-      onChange={userChange}
-      onShortcut={onShortcut}
-      onPickYear={(y) => y && userChange(pickedYearPeriod(y, today))}
-      onLevel={() => {}}
-      onExpandAll={() => { groupToggled('expand_all'); refold(JOURNAL_EXPAND_ALL); }}
-      onCollapseAll={() => { groupToggled('collapse_all'); refold(JOURNAL_EXPAND_NONE); }}
-      offers={{ columns: false, compare: false, splitBy: false }}
+      {...listPanelProps({
+        tpl, chips, state, onChange: userChange, onReset: reset, defaults, today, orgs, sectionLabel, opening,
+        onExpandAll: () => { groupToggled('expand_all'); refold(JOURNAL_EXPAND_ALL); },
+        onCollapseAll: () => { groupToggled('collapse_all'); refold(JOURNAL_EXPAND_NONE); },
+      })}
       pickers={pickers}
       lists={lists}
       numbers={numbers}
       groupByOptions={groupByOptions}
-      onReset={reset}
-      shortcut={matchingShortcut(state, defaults.years, today)}
-      yearId={matchingYear(state, defaults.years, today)?.id}
-      years={defaults.years}
-      orgs={orgs}
-      splitDimensions={[]}
-      levelOptions={[]}
       label={(name) => (name === 'groupBy' ? ui('journalGroupBy') : label(name))}
-      sectionLabel={sectionLabel}
-      noFiscalYear={Boolean(opening?.noFiscalYear)}
       data-testid="DynamicReportPanel__journal" />
   );
   const sheet = (
@@ -426,6 +396,7 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
       queryParams={queryParams}
       session={telemetry.session}
       canOpenLedger={Boolean(reportAccess?.[LEDGER_REPORT_ID])}
+      canOpenFullLedger={Boolean(reportAccess?.[LEDGER_REPORT_ID])}
       onClose={() => setDrillEntry(null)}
       data-testid="DynamicDrillPanel__journal" />
   );
