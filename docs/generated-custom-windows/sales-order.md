@@ -972,6 +972,8 @@ could not keep a sales order's cost center as data. They are now exposed exactly
 - **Inherited by the invoice**: "Generar factura" (`createDraftInvoice`) copies the order header's
   project and cost center onto the invoice header (`NeoCommercialDocumentFactory.createInvoiceFromOrderHeader`);
   each invoice line gets the order line's, falling back to the order header's (core
-  `UpdateInvoiceLineInformation`).
+  `UpdateInvoiceLineInformation`). The header copy also applies to a goods shipment invoiced alone
+  with a linked order (same factory), but not to several shipments invoiced together:
+  `CreateDraftInvoiceHandler.createInvoiceHeaderFromShipment` builds that header without them.
 
 Backend reference: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29 ("Processed sales orders").
