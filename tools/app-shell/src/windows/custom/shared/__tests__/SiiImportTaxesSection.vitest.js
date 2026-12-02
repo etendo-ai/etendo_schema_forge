@@ -446,6 +446,17 @@ describe('SiiImportTaxesSection — the card', () => {
     routeApi();
   });
 
+  // QA (ETP-6284): "-1.000,00" showed as "-1.000,0" — the base column left ~60 px of text next to
+  // the currency symbol. jsdom has no layout, so the column contract is what is guarded here.
+  it('gives the editable base column room for a negative amount with its currency symbol', async () => {
+    serverRows = [{ ...SERVER_ROW, taxableAmount: -1000 }];
+    renderCard({ data: { id: RECORD, 'currency$_identifier': 'EUR' } });
+    await screen.findByTestId('SiiImportTaxesSection__row_tl-1');
+    expect(screen.getByTestId('SiiImportTaxesSection__colBase').className).toBe('w-40');
+    expect(screen.getByTestId('SiiImportTaxesSection__colAmount').className).toBe('w-32');
+    // The text itself is MaskedAmountInput's (formatCurrency, "-1.000,00"), mocked in this file.
+  });
+
   it('renders nothing with the flag off', () => {
     flag.enabled = false;
     expect(renderCard().container).toBeEmptyDOMElement();

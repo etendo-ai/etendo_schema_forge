@@ -418,13 +418,17 @@ const COLUMN_ALIGN = { left: 'text-left', right: 'text-right' };
 /**
  * Fixed column widths (table-layout: fixed) so header and body cells share their geometry:
  * Impuesto takes the remaining width, Tipo / Base / Cuota are right-aligned fixed columns.
+ * Base is wider than Cuota: it holds an input whose currency symbol reserves 32 px (`pr-8`) on
+ * top of the cell and input padding, so at w-32 only ~60 px of text were left and a negative
+ * compensatory base "-1.000,00" scrolled to "-1.000,0" (QA, ETP-6284). The value itself is
+ * formatted by MaskedAmountInput (formatCurrency); only the room changed.
  */
 function ImportTaxColGroup({ editable }) {
   return (
     <colgroup data-testid="SiiImportTaxesSection__colgroup">
       <col data-testid="SiiImportTaxesSection__colTax" />
       <col className="w-16" data-testid="SiiImportTaxesSection__colRate" />
-      <col className="w-32" data-testid="SiiImportTaxesSection__colBase" />
+      <col className="w-40" data-testid="SiiImportTaxesSection__colBase" />
       <col className="w-32" data-testid="SiiImportTaxesSection__colAmount" />
       {editable && <col className="w-12" data-testid="SiiImportTaxesSection__colActions" />}
     </colgroup>
