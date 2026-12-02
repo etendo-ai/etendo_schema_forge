@@ -23207,6 +23207,18 @@
     "apiKeysUse": "Usa",
     "apiKeysDoNotAdd": "no añadas la palabra",
     "apiKeysCreateKey": "Crear clave",
+    "apiKeysRotateTitle": "¿Rotar \"{name}\"?",
+    "apiKeysRevokeTitle": "¿Revocar los tokens de \"{name}\"?",
+    "apiKeysDeleteTitle": "¿Eliminar \"{name}\"?",
+    "apiKeysCopied": "{label}: copiado al portapapeles",
+    "secretRevealTitle": "Credenciales generadas",
+    "secretRevealDescription": "Guarda estas credenciales ahora. El secreto no se volverá a mostrar.",
+    "secretRevealWarning": "Este secreto no se volverá a mostrar. Cópialo ahora.",
+    "secretRevealBearerValue": "Valor bearer para Scalar",
+    "secretRevealBearerHelpStart": "Pega este valor en Scalar, en",
+    "secretRevealBearerHelpMiddle": ". Scalar añade",
+    "clientSecret": "Secreto del cliente",
+    "secretRevealDone": "He guardado el secreto",
     "capabilities": "Capacidades",
     "inactive": "Inactiva",
     "manageMcpCredentials": "Gestionar credenciales de agentes MCP",
@@ -27611,6 +27623,9 @@
     "journalEntryCount": "{count} asientos"
   },
   "menus": {
+    "Public API Keys": {
+      "label": "Claves de API públicas"
+    },
     "Currency Conversion": {
       "label": "Conversión de divisas"
     },

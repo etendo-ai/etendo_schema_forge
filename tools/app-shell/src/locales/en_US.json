@@ -22971,6 +22971,18 @@
     "apiKeysUse": "Use",
     "apiKeysDoNotAdd": "do not add the word",
     "apiKeysCreateKey": "Create key",
+    "apiKeysRotateTitle": "Rotate \"{name}\"?",
+    "apiKeysRevokeTitle": "Revoke tokens for \"{name}\"?",
+    "apiKeysDeleteTitle": "Delete \"{name}\"?",
+    "apiKeysCopied": "{label} copied to clipboard",
+    "secretRevealTitle": "Credentials generated",
+    "secretRevealDescription": "Save these credentials now. The secret will not be shown again.",
+    "secretRevealWarning": "This secret will not be shown again. Copy it now.",
+    "secretRevealBearerValue": "Scalar bearer value",
+    "secretRevealBearerHelpStart": "Paste this value in Scalar under",
+    "secretRevealBearerHelpMiddle": ". Scalar adds",
+    "clientSecret": "Client Secret",
+    "secretRevealDone": "I have saved the secret",
     "capabilities": "Capabilities",
     "inactive": "Inactive",
     "manageMcpCredentials": "Manage MCP agent credentials",
@@ -27373,6 +27385,9 @@
     "journalEntryCount": "{count} entries"
   },
   "menus": {
+    "Public API Keys": {
+      "label": "Public API Keys"
+    },
     "Currency Conversion": {
       "label": "Currency Conversion"
     },
