@@ -890,6 +890,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   // "Limpiar filtros" or an aborted request. `type`: 'period' | 'organization' | 'account_level' |
   // 'business_partner' | 'product' | 'comparison' | 'columns' (and the ones `reportTelemetry.js`
   // FILTER_TYPES adds per report, e.g. ETP-6512's 'account', 'include_zero', 'closing_entries' and 'show_dimensions').
+  // The Stock report (ETP-6417, `specName: 'stock_report'`):
+  // 'date' | 'warehouse' | 'category' | 'product' | 'include_zero' | 'grouping' | 'measure' | 'comparison'.
   REPORT_FILTER_APPLIED: defineEvent('report_filter_applied', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
     properties: [
@@ -916,7 +918,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   }),
   // ETP-6239 D8/D9: the "Personalizar informe" panel hidden or shown. `panelState`: 'collapsed' |
   // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre) |
-  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`).
+  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`), or 'auto_comparison' (the Stock report's own
+  // fold: a comparison with both measures on a narrow screen, ETP-6417).
   REPORT_PANEL_TOGGLED: defineEvent('report_panel_toggled', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
@@ -928,6 +931,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
     ],
   }),
+  // Stock report (ETP-6417): 'movements' (a product's movements open, with `durationMs`) | 'document' (a movement's document view: with `durationMs` from the click to the answer of its query, `success`/`error`; at once without one when its source has no document query).
   // `type`: 'ledger' | 'entry' (with `durationMs`, click to detail visible) | 'result' (ETP-6083: the income-summary
   // row's explanation opens, no duration) | 'document' (when the tab opens, no duration). `outcome`: 'success' | 'error' | 'no_document'.
   REPORT_DRILLDOWN: defineEvent('report_drilldown', {

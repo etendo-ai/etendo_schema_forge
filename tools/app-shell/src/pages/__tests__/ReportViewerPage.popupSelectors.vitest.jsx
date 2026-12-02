@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/reports/PopupMultiSelector.jsx
 // @covers tools/app-shell/src/pages/ReportViewerPage.jsx
 // Coverage-recovery suite (ETP-4346 batch 2): targets the uncovered popup-style
 // selectors in ReportViewerPage.jsx — SelectorPopup (popup-single inputStyle),

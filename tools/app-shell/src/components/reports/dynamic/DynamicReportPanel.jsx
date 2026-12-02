@@ -1,7 +1,7 @@
 import { CaretLeftIcon, CaretRightIcon, SlidersHorizontalIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/date-field';
-import { PopupMultiSelector } from '@/pages/ReportViewerPage.jsx';
+import { PopupMultiSelector } from '@/components/reports/PopupMultiSelector.jsx';
 import { MAX_PICKER_IDS } from './reportUrlState.js';
 import { useUI } from '@/i18n';
 import { cn } from '@/lib/utils';
@@ -34,9 +34,9 @@ const PANEL_ID = 'dynamic-report-panel';
 const DEFAULT_PICKERS = Object.freeze([{ name: 'bPartnerId', selector: 'bpartner' }, { name: 'productId', selector: 'product' }]);
 // An account range bound is one account; every other filter (the ledger's account list too) takes a list.
 const maxItemsOf = ({ selector, multi }) => (selector === 'account' && !multi ? 1 : MAX_PICKER_IDS);
-const selectClass = 'w-full h-9 rounded-lg border border-[hsl(var(--border-control))] bg-card px-2 text-sm';
+export const selectClass = 'w-full h-9 rounded-lg border border-[hsl(var(--border-control))] bg-card px-2 text-sm';
 
-function Section({ title, children }) {
+export function Section({ title, children }) {
   return (
     <section className="flex flex-col gap-2 border-t border-border/40 px-3 py-3 first:border-t-0">
       <h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
@@ -76,6 +76,9 @@ function ListFilter({ name, label, options, value, onChange }) {
  * ETP-6084: the filters (`pickers`), the option toggles (`toggles`) and the grouping options (`groupByOptions`)
  * come from the report's contract; the defaults are the P&L's own (contact and product, nothing else).
  *
+ * ETP-6417: `customSections` (a node) replaces the accounting sections between the header and "Limpiar filtros": the Stock
+ * report's panel keeps the header, the collapse strip and the reset button of this one and brings its own sections.
+ *
  * ETP-6513: `lists` (a contract `list` parameter: `{ name, options: [{ value, label }] }`, its value the checked
  * values comma-joined, none = no filter) and `numbers` (a contract `number` parameter, digits only) add filters;
  * the account level select shows only when the report has levels.
@@ -85,6 +88,7 @@ export default function DynamicReportPanel({
   shortcut, yearId, years, orgs, splitDimensions, levelOptions, label, sectionLabel, noFiscalYear, selectorOf, endShortcuts = null, ledgerStart = false, compareOptions = null, endShortcutDates = {},
   offers = { columns: true, compare: true, splitBy: true }, pickers = DEFAULT_PICKERS, toggles = [], groupByOptions = null, collapsed = false, onToggleCollapsed, activeFilterCount = 0, collapseRef, expandRef,
   side = 'left', lists = [], numbers = [],
+  customSections = null,
 }) {
   const ui = useUI();
   // ETP-6511: the panel sits on `side` (REPORT_LAYOUT.filtersSide); its border faces the report and collapsing points to its edge.
@@ -143,6 +147,7 @@ export default function DynamicReportPanel({
         )}
       </div>
 
+      {customSections ?? (<>
       <Section title={sectionLabel('periodo')} data-testid="Section__f52339">
         <div className="grid grid-cols-2 gap-2">
           <label className="text-xs">{ledgerStart ? ui('dynamicReportLedgerStart') : label('dateFrom')}
@@ -300,6 +305,8 @@ export default function DynamicReportPanel({
           </label>
         )}
       </Section>}
+
+      </>)}
 
       <div className="px-3 py-3 border-t border-border/40">
         <Button variant="outline" className="w-full h-9 text-sm" onClick={onReset} data-testid="DynamicReportPanel__reset">{ui('resetFilters')}</Button>

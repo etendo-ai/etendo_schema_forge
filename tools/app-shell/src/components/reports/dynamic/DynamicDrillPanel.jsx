@@ -29,7 +29,7 @@ function useErrorText(error, errorCode) {
 }
 
 /** report_drilldown for one step, timed from the click (this mount) to its first answer. */
-function useDrillTiming(session, type, settled, errorCode) {
+export function useDrillTiming(session, type, settled, errorCode) {
   const [stop] = useState(() => startReportTiming(REPORT_EVENTS.DRILLDOWN, { ...session, type }));
   const sent = useRef(false);
   useEffect(() => {
@@ -39,7 +39,7 @@ function useDrillTiming(session, type, settled, errorCode) {
   }, [settled, errorCode, stop]);
 }
 
-function Status({ loading, error, errorCode, empty }) {
+export function Status({ loading, error, errorCode, empty }) {
   const ui = useUI();
   const errorText = useErrorText(error, errorCode);
   if (errorText) return <p role="alert" className="text-sm text-destructive" data-testid="DynamicDrillPanel__error">{errorText}</p>;

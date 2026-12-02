@@ -1,4 +1,5 @@
 import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
+import { stockCompareModes } from './stockReport.js';
 
 /**
  * ETP-6239 — the interactive reports' selections in the URL, so F5, a bookmark or a shared link
@@ -14,6 +15,8 @@ import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
  *   - `splitBy`                  when it declares `splitBy`.
  *
  * ETP-6084: a chart-tree report also persists `groupBy`, its option toggles and `compareMovements` (see `chartSpec`).
+ * ETP-6417: a grouped-listing report (`tree: 'groups'`, the Stock report) persists the same `groupBy` and toggles, plus its
+ *   single date (`dateTo`), the comparison (`compare` + `compareDate`), `thenBy`, `measure` and the sort (see `groupsSpec`).
  * ETP-6513: every visible `list` parameter (its values comma-joined, each one of its `options`) and `number`
  * parameter (digits only).
  *
@@ -23,9 +26,13 @@ import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
  * shown as a label and printed in the export header): the view resolves them by id.
  */
 
-export const PICKER_SELECTORS = Object.freeze(['bpartner', 'product', 'product-all', 'project', 'costcenter', 'account']);
+export const PICKER_SELECTORS = Object.freeze(['bpartner', 'product', 'product-all', 'project', 'costcenter', 'account', 'warehouse', 'product-category']);
 const ENUMS = {
   compare: ['same-last-year', 'previous'],
+  // ETP-6417: the Stock report's display options (its comparisons are the contract's `compareDate.compareModes`).
+  measure: ['units', 'value'], // 'both' is the default, never written
+  sortBy: ['name', 'qty', 'value'],
+  sortDir: ['asc', 'desc'],
   columns: ['month', 'quarter'], // 'total' is the default, never written
   splitBy: ['org', 'bpartner', 'product'],
 };
@@ -52,14 +59,35 @@ export function reportOffers(report) {
  */
 function chartSpec(report) {
   const params = report?.parameters || [];
-  // ETP-6512: the General Ledger view persists its toggles and its grouping the same way.
-  if (report?.tree !== 'chart' && report?.body !== 'ledger') return { toggles: [], groupBy: null, movements: false };
+  // ETP-6512: the General Ledger view persists its toggles and its grouping the same way; ETP-6417: so does a grouped listing.
+  if (report?.tree !== 'chart' && report?.tree !== 'groups' && report?.body !== 'ledger') return { toggles: [], groupBy: null, movements: false };
   const declared = params.find((p) => p.name === 'groupBy');
-  const values = declared && (declared.options ?? params.filter((p) => p.groupByValue).map((p) => ({ value: p.groupByValue }))).map((o) => o.value).filter(Boolean);
+  const declaredValues = declared && (declared.options ?? params.filter((p) => p.groupByValue).map((p) => ({ value: p.groupByValue }))).map((o) => o.value).filter(Boolean);
+  // A grouped listing can also be shown flat ('none', "Sin agrupar"): the value its `groupBy` takes for no grouping.
+  const values = report.tree === 'groups' && declaredValues ? [...declaredValues, 'none'] : declaredValues;
   return {
     toggles: params.filter((p) => p.type === 'toggle' && !p.hidden && p.name !== 'compareTo').map((p) => ({ name: p.name, default: p.default === true || p.default === 'true' })),
     groupBy: values ?? null,
     movements: (report.amountColumns || []).some((a) => a.compare === 'optional'),
+  };
+}
+
+/**
+ * ETP-6417: what a grouped-listing report (`tree: 'groups'`) adds: the single date (a report with `dateTo` and no `dateFrom`),
+ * the comparison (declared by `compareDate`), the second grouping level (`thenBy`'s options), the display measure (`measure`'s
+ * options) and the sort. Empty for any other report, so the accounting reports' URLs are unchanged.
+ */
+function groupsSpec(report) {
+  const none = { date: false, compare: false, thenBy: null, measure: false, sort: false };
+  if (report?.tree !== 'groups') return none;
+  const params = report.parameters || [];
+  return {
+    date: params.some((p) => p.name === 'dateTo' && p.type === 'date') && !params.some((p) => p.name === 'dateFrom'),
+    // The comparisons the contract offers (`compareDate.compareModes`, in its order): false for a report with no comparison.
+    compare: params.some((p) => p.name === 'compareDate') ? stockCompareModes(params) : false,
+    thenBy: params.find((p) => p.name === 'thenBy' && !p.hidden)?.options?.map((o) => o.value).filter(Boolean) ?? null,
+    measure: params.some((p) => p.name === 'measure'),
+    sort: true,
   };
 }
 
@@ -74,6 +102,7 @@ export function urlStateSpec(report) {
     pickers: params.filter((p) => p.type === 'search' && !p.hidden && PICKER_SELECTORS.includes(p.selector)).map((p) => ({ name: p.name, selector: p.selector, ...(p.multi ? { multi: true } : {}) })),
     controls: Object.entries(reportOffers(report)).filter(([, on]) => on).map(([key]) => key),
     chart: chartSpec(report),
+    groups: groupsSpec(report),
     lists: params.filter((p) => p.type === 'list' && !p.hidden && Array.isArray(p.options)).map((p) => ({ name: p.name, values: p.options.map((o) => o.value) })),
     numbers: params.filter((p) => p.type === 'number' && !p.hidden).map((p) => p.name),
   };
@@ -83,8 +112,10 @@ export function urlStateSpec(report) {
 export function reportUrlKeys(report) {
   const spec = urlStateSpec(report);
   const { toggles, groupBy, movements } = spec.chart;
+  const { date, compare, thenBy, measure, sort } = spec.groups;
   return [...(spec.org ? ['orgId'] : []), ...(spec.period ? ['dateFrom', 'dateTo'] : []), ...spec.controls, ...spec.pickers.map((p) => p.name),
     ...(groupBy ? ['groupBy'] : []), ...toggles.map((t) => t.name), ...(movements ? ['compareMovements'] : []),
+    ...(date ? ['dateTo'] : []), ...(compare ? ['compare', 'compareDate'] : []), ...(thenBy ? ['thenBy'] : []), ...(measure ? ['measure'] : []), ...(sort ? ['sortBy', 'sortDir'] : []),
     ...spec.lists.map((l) => l.name), ...spec.numbers,
     // `_display_*` names are neither written nor read (see above); listing them only lets a write drop one an old link carried.
     ...spec.pickers.map((p) => `_display_${p.name}`)];
@@ -111,6 +142,7 @@ export function readReportUrlState(search, report, { orgIds = [] } = {}) {
     ...readControls(q, spec, orgIds),
     ...readPickers(q, spec),
     ...readChartOptions(q, spec),
+    ...readGroupsOptions(q, spec),
     ...readListsAndNumbers(q, spec),
   };
 }
@@ -170,6 +202,32 @@ function readChartOptions(q, spec) {
   return patch;
 }
 
+/** The comparison a grouped listing offers: one of its modes; a custom one only with a valid `compareDate` (without it, no comparison at all). */
+function readGroupsCompare(q, modes) {
+  const mode = q.get('compare');
+  if (!modes || !modes.includes(mode)) return {};
+  if (mode !== 'custom') return { compare: mode };
+  const custom = validDay(q.get('compareDate'));
+  return custom ? { compare: mode, compareDate: custom } : {};
+}
+
+/** ETP-6417: the single date, the comparison, `thenBy`, `measure` and the sort of a grouped-listing report; only valid values. */
+function readGroupsOptions(q, spec) {
+  const patch = {};
+  const { date, compare, thenBy, measure, sort } = spec.groups;
+  const day = date ? validDay(q.get('dateTo')) : null;
+  if (day) patch.dateTo = day;
+  Object.assign(patch, readGroupsCompare(q, compare));
+  const then = q.get('thenBy');
+  if (thenBy && then && thenBy.includes(then)) patch.thenBy = then;
+  if (measure && ENUMS.measure.includes(q.get('measure'))) patch.measure = q.get('measure');
+  if (sort && ENUMS.sortBy.includes(q.get('sortBy'))) {
+    patch.sortBy = q.get('sortBy');
+    patch.sortDir = ENUMS.sortDir.includes(q.get('sortDir')) ? q.get('sortDir') : 'asc';
+  }
+  return patch;
+}
+
 /**
  * The query string for `state`: the current `search` with this report's keys replaced by those that
  * differ from `defaults` (`{ orgId, dateFrom, dateTo }`; an empty state date is simply not written).
@@ -190,9 +248,25 @@ export function writeReportUrlState(search, state, report, defaults = {}) {
   for (const key of spec.controls) put(key, state[key], key === 'columns' ? 'total' : '');
   for (const { name } of spec.pickers) put(name, state[name]);
   writeChartState(q, spec.chart, state, put);
+  writeGroupsOptions(q, spec, state, defaults);
   for (const name of [...spec.lists.map((l) => l.name), ...spec.numbers]) put(name, state[name]);
   const out = q.toString();
   return out ? `?${out}` : '';
+}
+
+function writeGroupsOptions(q, spec, state, defaults) {
+  const { date, compare, thenBy, measure, sort } = spec.groups;
+  if (date && state.dateTo && state.dateTo !== defaults.dateTo) q.set('dateTo', state.dateTo);
+  if (compare && state.compare) {
+    q.set('compare', state.compare);
+    if (state.compare === 'custom' && state.compareDate) q.set('compareDate', state.compareDate);
+  }
+  if (thenBy && state.thenBy && state.thenBy !== 'none') q.set('thenBy', state.thenBy);
+  if (measure && state.measure && state.measure !== 'both') q.set('measure', state.measure);
+  if (sort && state.sortBy) {
+    q.set('sortBy', state.sortBy);
+    q.set('sortDir', state.sortDir === 'desc' ? 'desc' : 'asc');
+  }
 }
 
 /** The chart-tree keys: the grouping, each option toggle that differs from its default, and `compareMovements`. */

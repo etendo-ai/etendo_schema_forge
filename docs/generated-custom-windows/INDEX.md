@@ -125,6 +125,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | [report-general-ledger.md](report-general-ledger.md) | Contract-driven General Ledger — per-account movements with opening balance, dimension filters (Product lists every active product) and optional grouping; closing entries follow the Trial Balance toggle; behind `dynamic-reports`, interactive account blocks (live filters, account list, running balance, search, date/amount sort, grouping within the account, entry drill, "Abrir mayor completo" from other drills, exports as shown) (ETP-6512) |
 | [profit-loss.md](profit-loss.md) | Contract-driven financial report — the period result as Classic's account-report tree, with contact/product filters and comparison; behind `dynamic-reports`, an interactive view with live filters, columns by month/quarter, a collapsible panel, splits and a ledger/entry/document drill-down; landscape PDF |
 | [report-trial-balance.md](report-trial-balance.md) | Contract-driven trial balance — opening/period/closing balances per account with General Ledger drill-down; dynamic view with level fold, dimensions, comparison and exports (ETP-6084) |
+| [report-inventory-stock.md](report-inventory-stock.md) | Contract-driven Stock report — units and value per warehouse x product; dynamic view with stock at a date, grouping, comparison, KPIs, movements/document drill and exports (ETP-6417) |
 
 ## Settings
 

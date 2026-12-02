@@ -1,0 +1,59 @@
+{{!-- Excel-only template of the interactive view's export (ETP-6417) — the shape of the Profit & Loss export
+      (profit-loss/template-excel.hbs): one row per node the screen shows (`rows`: an open group's children print under it,
+      a collapsed group contributes only its subtotal row) with Group / Depth / Type / Code / Name, then the units and value
+      columns `meta.groupsMeasure` picks and, with `meta.groupsCompare`, the compared date's (the average cost is dropped then,
+      as on screen; the headers carry the dates). Group rows carry their subtotals, a last Total row the whole answer. Amount
+      cells are data-cell-type="number" with round2 (never formatCurrency: html-to-xlsx does parseFloat on them); a null value
+      (no % when the reference is nil) is an empty cell typed "string" via numCellType, as in P&L. --}}
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8">
+<style>
+  table { border-collapse: collapse; font-family: sans-serif; font-size: 10pt; }
+  th { font-weight: bold; text-align: left; background: #f1f5f9; }
+  th, td { padding: 1px 4px; white-space: nowrap; }
+</style>
+</head>
+<body>
+  <table>
+    <thead><tr>
+      <th>{{meta.labels.hdrGroup}}</th>
+      <th>{{meta.labels.hdrDepth}}</th>
+      <th>{{meta.labels.hdrType}}</th>
+      <th>{{meta.labels.hdrCode}}</th>
+      <th>{{meta.labels.hdrName}}</th>
+      {{#unless (eq meta.groupsMeasure 'value')}}
+      <th>{{#if meta.groupsCompare}}{{meta.groupsHeaders.unitsCur}}{{else}}{{meta.labels.groupsUnits}}{{/if}}</th>
+      {{#if meta.groupsCompare}}<th>{{meta.groupsHeaders.unitsRef}}</th><th>{{meta.labels.groupsUnitsVar}}</th>{{#if (eq meta.groupsMeasure 'units')}}<th>{{meta.labels.groupsUnitsVarPct}}</th>{{/if}}{{/if}}
+      {{/unless}}
+      {{#if (eq meta.groupsMeasure 'both')}}{{#unless meta.groupsCompare}}
+      <th>{{meta.labels.groupsAvgCost}}</th>
+      {{/unless}}{{/if}}
+      {{#unless (eq meta.groupsMeasure 'units')}}
+      <th>{{#if meta.groupsCompare}}{{meta.groupsHeaders.valueCur}}{{else}}{{meta.labels.groupsValue}}{{/if}}</th>
+      {{#if meta.groupsCompare}}<th>{{meta.groupsHeaders.valueRef}}</th><th>{{meta.labels.groupsValueVar}}</th><th>{{meta.labels.groupsValueVarPct}}</th>{{/if}}
+      {{/unless}}
+    </tr></thead>
+    <tbody>
+      {{#each rows}}
+      <tr>
+        <td>{{this.group}}</td>
+        <td data-cell-type="number">{{this.indent}}</td>
+        <td>{{#if (eq this.type 'group')}}{{@root.meta.labels.groupsTypeGroup}}{{else}}{{@root.meta.labels.groupsTypeProduct}}{{/if}}</td>
+        <td>{{this.printCode}}</td>
+        <td>{{this.printName}}</td>
+        {{#unless (eq @root.meta.groupsMeasure 'value')}}<td data-cell-type="{{numCellType this.qty}}">{{round2 this.qty}}</td>{{#if @root.meta.groupsCompare}}<td data-cell-type="{{numCellType this.qty_ref}}">{{round2 this.qty_ref}}</td><td data-cell-type="{{numCellType this.qtyVariation}}">{{round2 this.qtyVariation}}</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td data-cell-type="{{numCellType this.qtyVariationPct}}">{{round2 this.qtyVariationPct}}</td>{{/if}}{{/if}}{{/unless}}{{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}{{#if (eq this.type 'item')}}{{#unless (eq this.qty 0)}}<td data-cell-type="{{numCellType this.unit_cost}}">{{round2 this.unit_cost}}</td>{{else}}<td></td>{{/unless}}{{else}}<td></td>{{/if}}{{/unless}}{{/if}}{{#unless (eq @root.meta.groupsMeasure 'units')}}<td data-cell-type="{{numCellType this.value}}">{{round2 this.value}}</td>{{#if @root.meta.groupsCompare}}<td data-cell-type="{{numCellType this.value_ref}}">{{round2 this.value_ref}}</td><td data-cell-type="{{numCellType this.valueVariation}}">{{round2 this.valueVariation}}</td><td data-cell-type="{{numCellType this.valueVariationPct}}">{{round2 this.valueVariationPct}}</td>{{/if}}{{/unless}}
+      </tr>
+      {{/each}}
+      {{#with meta.groupsTotals as |t|}}
+      <tr>
+        <td></td>
+        <td data-cell-type="number">0</td>
+        <td>{{@root.meta.labels.groupsTotal}}</td>
+        <td></td>
+        <td>{{@root.meta.labels.groupsTotal}}</td>
+        {{#unless (eq @root.meta.groupsMeasure 'value')}}<td data-cell-type="{{numCellType t.qty}}">{{round2 t.qty}}</td>{{#if @root.meta.groupsCompare}}<td data-cell-type="{{numCellType t.qty_ref}}">{{round2 t.qty_ref}}</td><td data-cell-type="{{numCellType t.qtyVariation}}">{{round2 t.qtyVariation}}</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td data-cell-type="{{numCellType t.qtyVariationPct}}">{{round2 t.qtyVariationPct}}</td>{{/if}}{{/if}}{{/unless}}{{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td></td>{{/unless}}{{/if}}{{#unless (eq @root.meta.groupsMeasure 'units')}}<td data-cell-type="{{numCellType t.value}}">{{round2 t.value}}</td>{{#if @root.meta.groupsCompare}}<td data-cell-type="{{numCellType t.value_ref}}">{{round2 t.value_ref}}</td><td data-cell-type="{{numCellType t.valueVariation}}">{{round2 t.valueVariation}}</td><td data-cell-type="{{numCellType t.valueVariationPct}}">{{round2 t.valueVariationPct}}</td>{{/if}}{{/unless}}
+      </tr>
+      {{/with}}
+    </tbody>
+  </table>
+</body></html>

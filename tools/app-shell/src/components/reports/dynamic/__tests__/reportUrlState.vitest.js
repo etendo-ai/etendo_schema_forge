@@ -20,7 +20,7 @@ const SYNTHETIC = {
     { name: 'acctSchemaId', type: 'search', selector: 'acctschema', hidden: true },
     { name: 'dateFrom', type: 'date' }, { name: 'dateTo', type: 'date' },
     { name: 'productId', type: 'search', selector: 'product' },
-    { name: 'warehouseId', type: 'search', selector: 'warehouse' }, // no picker for it in the panel
+    { name: 'currencyId', type: 'search', selector: 'currency' }, // no picker for it in the panel (ETP-6417: the warehouse has one now)
     { name: 'hiddenProduct', type: 'search', selector: 'product', hidden: true },
   ],
 };
@@ -189,6 +189,51 @@ describe('chart-tree options in the URL (ETP-6084)', () => {
   it('a non-chart report keeps its URL: none of these keys are owned or read', () => {
     expect(writeReportUrlState('', state, PL, DEFAULTS)).toBe('');
     expect(readReportUrlState('?groupBy=bpartner&openingEntryAmount=false&compareMovements=true', PL, { orgIds: ORGS })).toEqual({});
+  });
+});
+
+// ETP-6417: a grouped-listing report (tree: 'groups', the Stock report) persists its date, comparison, grouping and sort.
+describe('grouped listing (tree: groups)', () => {
+  const STOCK = {
+    tree: 'groups',
+    parameters: [
+      { name: 'orgId', type: 'search', selector: 'org', hidden: true },
+      { name: 'M_Warehouse_ID', type: 'search', selector: 'warehouse' },
+      { name: 'M_Product_Category_ID', type: 'search', selector: 'product-category' },
+      { name: 'M_Product_ID', type: 'search', selector: 'product' },
+      { name: 'includeZeroStock', type: 'toggle', default: false },
+      { name: 'groupBy', type: 'select', default: 'warehouse' },
+      { name: 'dateTo', type: 'date' },
+      { name: 'compareDate', type: 'date', hidden: true, compareModes: ['previous-month', 'same-last-year', 'custom'] },
+      { name: 'thenBy', type: 'select', options: [{ value: 'none' }, { value: 'category' }] },
+      { name: 'measure', type: 'select', options: [{ value: 'both' }, { value: 'units' }] },
+    ],
+  };
+  const state = { orgId: 'ORG1', dateTo: '2026-10-31', compare: 'same-last-year', compareDate: '', M_Warehouse_ID: 'W1,W2', includeZeroStock: true, groupBy: 'none', thenBy: 'none', measure: 'units', sortBy: 'qty', sortDir: 'desc' };
+
+  it('writes only what differs from the default and reads it back (the warehouse and category are pickers now)', () => {
+    const q = writeReportUrlState('', state, STOCK, { orgId: 'ORG1', dateTo: '2026-11-15' });
+    expect(Object.fromEntries(new URLSearchParams(q))).toEqual({
+      dateTo: '2026-10-31', compare: 'same-last-year', M_Warehouse_ID: 'W1,W2', includeZeroStock: 'true', groupBy: 'none', measure: 'units', sortBy: 'qty', sortDir: 'desc',
+    });
+    expect(readReportUrlState(q, STOCK, { orgIds: ORGS })).toMatchObject({ dateTo: '2026-10-31', compare: 'same-last-year', M_Warehouse_ID: 'W1,W2', includeZeroStock: true, groupBy: 'none', measure: 'units', sortBy: 'qty', sortDir: 'desc' });
+  });
+
+  it('ignores invalid values: a custom comparison with no date, an unknown sort or measure, a made-up date', () => {
+    const patch = readReportUrlState('compare=custom&sortBy=drop&measure=all&dateTo=2026-02-30&thenBy=bogus', STOCK, { orgIds: ORGS });
+    expect(patch).toEqual({});
+    expect(readReportUrlState('compare=custom&compareDate=2026-01-31', STOCK, { orgIds: ORGS })).toMatchObject({ compare: 'custom', compareDate: '2026-01-31' });
+  });
+
+  it('reads only the comparisons the contract declares', () => {
+    const only = { ...STOCK, parameters: STOCK.parameters.map((p) => (p.name === 'compareDate' ? { ...p, compareModes: ['same-last-year'] } : p)) };
+    expect(urlStateSpec(only).groups.compare).toEqual(['same-last-year']);
+    expect(readReportUrlState('compare=same-last-year', only, { orgIds: ORGS })).toMatchObject({ compare: 'same-last-year' });
+    expect(readReportUrlState('compare=previous-month', only, { orgIds: ORGS })).toEqual({});
+  });
+
+  it('adds nothing to a report that is not a grouped listing', () => {
+    expect(urlStateSpec(PL).groups).toEqual({ date: false, compare: false, thenBy: null, measure: false, sort: false });
   });
 });
 
