@@ -8,7 +8,7 @@ Show the accounting movements of `fact_acct` grouped by account, with an opening
 - Pick a date range (`From Date`, `To Date`, both required), optionally an account range (`From Account` / `To Account`) and dimension filters, then run.
 - Render the report inline as HTML preview and download it as PDF, XLSX, or CSV in landscape orientation.
 - Show one group per account (heading: account name, with its code) and one row per movement: Date, Description, Debit, Credit, Balance. Description is the business partner name, or the line description when there is none.
-- Compute the opening balance (`openingQuery`) from activity strictly before `From Date`; the movements (`sql.query`) from the `[From Date, To Date]` window. Since ETP-6065 every entry type is listed, regularization (`R`), closing (`C`) and opening (`O`) included, as in Classic (SPA and MCP `generate_report_general_ledger`).
+- Compute the opening balance (`openingQuery`) from activity strictly before `From Date`; the movements (`sql.query`) from the `[From Date, To Date]` window. Since ETP-6512 the movements follow the Trial Balance's **Incluir asientos de apertura, regularización y cierre del rango** toggle (`includeClosingEntries`, default **off**): off, the period lists no regularization (`R`) or closing (`C`) entry and no opening (`O`) entry except one dated `From Date`; on, it lists them all except the R/C entries dated `To Date`. The opening balance has no such filter, as in the Trial Balance, so both reports give the same balances for the same filters. Before ETP-6512 (ETP-6065) every entry type was always listed, as in Classic; turn the toggle on for that. The MCP `generate_report_general_ledger` (`GeneralLedgerReportHandler.java`) is not changed.
 - Scope by organization through `ad_isorgincluded` so child organizations inherit the parent's postings.
 - Filter by Contact, Product, Project and Cost Center (multi-select popups). The **Product** picker uses the `product-all` selector: every active product of the client in the role's organizations, services and products without stock included, instead of `product`, which only lists products with stock (ETP-6080).
 - Optionally show the accounting dimensions (`showDimensions` toggle) and group results by a dimension (`groupBy`).
@@ -20,6 +20,28 @@ Show the accounting movements of `fact_acct` grouped by account, with an opening
 - Implementation type: contract-driven SQL report served by the `report-api` Vite plugin in dev and by the static manifest in production.
 - Layout: grouped listing (`type: grouped-listing`) in landscape orientation, default sort by date ascending.
 - Drill-down target: the Trial Balance opens this report scoped to one account through the hidden `accountId` parameter (it filters `fact_acct.account_id` directly so the account index is used). Access is checked on this report on its own (ETP-6080).
+
+## Interactive view (flag `dynamic-reports`, ETP-6512)
+
+With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"`) instead of the classic viewer:
+
+- **Live filters.** Each change runs one query; there is no **Run Report** button. Every filter is kept in the URL. Two filters exist only in this view (`dynamicOnly`):
+  - **Cuentas** (`accountIds`): pick one or more accounts. The chip shows the codes. The **Desde / A la cuenta** range stays.
+  - **Incluir cuentas sin movimientos** (`includeZero`): adds the accounts that have an opening balance and no line in the period.
+- **Blocks.** One block per account, open by default:
+  - the header shows the code, the name, the period debit and credit, and the closing balance;
+  - inside: the opening balance, then one row per line (date, entry number, document type and number, contact and description, debit, credit, running balance);
+  - **Expandir todo / Contraer todo** fold all.
+- **Search, sort and grouping.**
+  - **Search** covers the entry number, document, contact, description, date and amount. It hides lines but never changes a balance; an account whose code or name matches keeps all its lines. It runs on screen only, sends no request and is not kept in the URL.
+  - **Sort** is by date or by amount (largest first). Under the amount order the running balance is hidden.
+  - **Agrupar por** (contact, product, project, cost centre) groups the lines within each account, each group with its own opening, running balance and subtotal.
+  - 300 lines are shown, then **Mostrar más**.
+- **Drill.**
+  - A line's entry number opens the side panel at that entry, with the account's lines highlighted.
+  - The ledger step of the Profit & Loss, Balance Sheet, Trial Balance and Journal drill panels offers **Abrir mayor completo**. It opens this report in a new tab with the same account, period, org, dimensions and closing-entries toggle (`src=drilldown`, telemetry `source: 'drilldown'`).
+- **Export.** PDF / Excel / CSV print what is on screen: the same accounts, order, grouping, searched lines and open accounts. A closed account prints its opening and totals in the PDF, and one row with its period sums in Excel / CSV.
+- **Document type and entry number** come from the same SQL fragments as the Journal entries report, so an entry has the same number and label in both.
 
 ## Reactive behavior and dependencies
 - The report does not auto-render; the user must press **Run Report** after picking parameters.
@@ -41,6 +63,12 @@ Show the accounting movements of `fact_acct` grouped by account, with an opening
 5. Apply a from-account / to-account range and confirm the groups narrow to it.
 6. From the Trial Balance, click an account and confirm this report opens scoped to it.
 7. Download the report as PDF, XLSX, and CSV and confirm the landscape layout and the same groups in all three.
+8. With `dynamic-reports` on, open the report: confirm one open block per account with its opening, lines and running balance, and that the last line's running balance equals the closing.
+9. Over a year with a year-end close, compare the account balances with the Trial Balance with the closing-entries toggle off, then on: they match both ways.
+10. Pick two accounts in **Cuentas**: only those blocks remain, and the chip shows their codes.
+11. Search for an amount and a document number; sort by amount (the running balance hides); group by contact; export PDF / Excel / CSV and confirm they print the same.
+12. Click an entry number: the side panel opens at the entry with the account's lines highlighted.
+13. From the Trial Balance drill panel, click **Abrir mayor completo**: this report opens in a new tab on the same account and period.
 
 ## Automated evidence
 - `artifacts/report-general-ledger/report-contract.json` declares the report id, SQL (`query` and `openingQuery`), parameters, sections, columns, groups, and outputs (PDF / XLSX / CSV / HTML). The localized title is `{ en_US: "General Ledger", es_ES: "Libro Mayor" }`.
@@ -48,3 +76,4 @@ Show the accounting movements of `fact_acct` grouped by account, with an opening
 - `artifacts/report-general-ledger/mock-data.json` provides offline preview data for dev mode (`VITE_MOCK=true`).
 - `tools/app-shell/src/pages/ReportViewerPage.jsx` renders the localized title and handles the `trial-balance-drilldown` postMessage that opens this report.
 - `tools/app-shell/vite-plugins/report-api.js` mirrors the `product-all` selector for the dev report API (ETP-6080).
+- Interactive view (ETP-6512): `tools/app-shell/src/components/reports/dynamic/DynamicLedgerView.jsx`; core `toLedgerAccounts` / `shapeLedger` / `buildRenderLedger` (`cli/src/report-grouping.js`) shared by the screen and `/render` (`meta.ledger`); the `meta.ledger` branch of the three templates. Engine notes: `docs/dynamic-reports.md` → *A non-tree body: the account blocks*.
