@@ -46,7 +46,7 @@ const draftMode = null;
 // @sf-generated-end draftMode:remittance
 
 // @sf-generated-start requiredHeaderFields:remittance
-const requiredHeaderFields = ['remittanceType', 'dueDate', 'name', 'financialAccount'];
+const requiredHeaderFields = ['remittanceType', 'dueDate', 'financialAccount'];
 // @sf-generated-end requiredHeaderFields:remittance
 
 // @sf-generated-start addLineFields:lines

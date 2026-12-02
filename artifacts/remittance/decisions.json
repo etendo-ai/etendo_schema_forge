@@ -240,9 +240,9 @@
           "form": true,
           "section": "principal",
           "seq": 40,
-          "required": true,
+          "required": false,
           "readOnlyLogic": "@Processed@='Y'",
-          "reason": "ETP-6148 — 'Nombre' (Name). Mandatory, max 60 characters (validated by the remittance handler). The AD field has no read-only logic, so readOnlyLogic @Processed@='Y' locks it on a processed remittance like the other header fields; the remittance handler already refuses that edit (422 ETGO_RemittanceProcessedNotEditable)."
+          "reason": "ETP-6516 — the form does not mark 'Nombre' required: it starts empty and shows the suggestion («Cobros diciembre 2026») as a grey placeholder (the server's `name$_placeholder`, EntityForm). Left empty, the server stores the suggestion on create (RemittanceHeaderWrites / RemittanceNameCallout.fillSuggestedName), so a remittance never has no name; the AD column stays mandatory. ETP-6148 — 'Nombre' (Name). Mandatory, max 60 characters (validated by the remittance handler). The AD field has no read-only logic, so readOnlyLogic @Processed@='Y' locks it on a processed remittance like the other header fields; the remittance handler already refuses that edit (422 ETGO_RemittanceProcessedNotEditable)."
         },
         "financialAccount": {
           "visibility": "editable",

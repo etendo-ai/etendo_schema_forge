@@ -19368,6 +19368,8 @@
     "fieldMinDateError": "La fecha no puede ser anterior a hoy.",
     "fieldMinDateBeforeError": "La fecha no puede ser anterior al {min}.",
     "backendError.remittanceDueDatePast": "La fecha esperada no puede ser anterior a hoy.",
+    "backendError.remittanceAccountRequired": "Elige la cuenta de la remesa.",
+    "backendError.remittanceTypeRequired": "Elige el tipo de remesa.",
     "statusRemSent": "Remesado",
     "statusRemCancel": "Liquidado en remesa",
     "remittanceInvoiceChip": "En remesa",

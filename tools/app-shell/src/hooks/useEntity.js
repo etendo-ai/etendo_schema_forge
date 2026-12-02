@@ -42,6 +42,7 @@ import { rememberRecordVersion, forgetRecordVersion } from '@etendo-ai/app-shell
 // ETP-5073 / DOC-04: the conflict prompt is a dialog, not a toast — it is a blocking decision
 // with a destructive option. See lib/saveConflict.js for why the toast was abandoned.
 import { openSaveConflict, dismissSaveConflict } from '@/lib/saveConflict.js';
+import { isPlaceholderCompanionKey } from '@/lib/fieldPlaceholder.js';
 // Re-exported for back-compat: isEmailField lives in recipientEdits.js (the
 // dependency-light email util) so the grid components can reuse it without
 // importing this heavy hook module.
@@ -578,7 +579,9 @@ export function isSequencePlaceholder(value) {
 export function shouldSkipPayloadField(key, value, backendDefaultKeysRef, userChangedKeysRef, requiredFormKeys, isFieldExcluded, editing) {
     // Always skip ID fields, identifier companions, and legacy FK keys (e.g. ad_org_id)
     // managed by the backend — these should never be sent by the client on create/update.
-    if (key === 'id' || key.includes('$_identifier') || /^[a-zA-Z]+_[A-Z]{2,4}$/.test(key)) {
+    // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
+    if (key === 'id' || key.includes('$_identifier') || isPlaceholderCompanionKey(key)
+        || /^[a-zA-Z]+_[A-Z]{2,4}$/.test(key)) {
         return true;
     }
     if (value === '' || value == null) {
@@ -895,6 +898,8 @@ export function buildPatchPayload(editing, selected, formFieldsRef, userChangedK
         // them: `PATCH /contacts/businessPartner` answered 422 read_only_field for
         // `purchasePricelist$_identifier`. Generic — any window with an FK field hits it.
         if (key.includes('$_identifier')) continue;
+        // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
+        if (isPlaceholderCompanionKey(key)) continue;
         // A sequence placeholder is a display hint, never a user-authored value: the backend
         // strips it as read-only anyway, and sending it makes the server read the field as
         // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).

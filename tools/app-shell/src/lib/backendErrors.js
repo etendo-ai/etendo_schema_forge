@@ -629,6 +629,10 @@ const BACKEND_ERROR_KEY_MAP = {
   // ETP-6148 — RemittanceHeaderHandler: a new or changed «Fecha esperada» (Duedate) earlier than
   // today (422). The SPA blocks it first through the field's `minDate`; this is the safety net.
   ETGO_RemittanceDueDatePast: 'backendError.remittanceDueDatePast',
+  // ETP-6516 — RemittanceHeaderWrites: a create without the account / the type (422). The form
+  // requires both, so this is the safety net for API clients.
+  ETGO_RemittanceAccountRequired: 'backendError.remittanceAccountRequired',
+  ETGO_RemittanceTypeRequired: 'backendError.remittanceTypeRequired',
   // ETP-6148 — «Seleccionar desde factura» refusals (RemittanceHeaderHandler availableDueItems /
   // selectDueItems / syncDueItems, 422). ETGO_RemittanceDueItemsSelectionFailed embeds the cause as `{0}` and the
   // backend sends no `messageParams`, so its sentence takes a `{detail}` param: while the param is

@@ -1614,6 +1614,9 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
     // RemittanceHeaderHandler: a new or changed due date earlier than today (422), the safety
     // net behind the dueDate field's `minDate`.
     ['ETGO_RemittanceDueDatePast', 'backendError.remittanceDueDatePast'],
+    // ETP-6516: a create without the account / the type (422).
+    ['ETGO_RemittanceAccountRequired', 'backendError.remittanceAccountRequired'],
+    ['ETGO_RemittanceTypeRequired', 'backendError.remittanceTypeRequired'],
     // RemittanceHeaderHandler: a write on a processed remittance, and the «Seleccionar desde
     // factura» refusals (availableDueItems / selectDueItems, 422).
     ['ETGO_RemittanceProcessedNotEditable', 'backendError.remittanceProcessedNotEditable'],

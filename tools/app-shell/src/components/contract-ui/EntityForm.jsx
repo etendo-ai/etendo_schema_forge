@@ -35,6 +35,7 @@ import { InlineCreateSelector } from './InlineCreateSelector.jsx';
 import LocationModalField from './LocationModalField.jsx';
 import { FormShowMoreToggle } from './FormShowMoreToggle.jsx';
 import { DEPENDENT_SELECTOR_REFRESH_EVENT } from '@/lib/dependentSelectorRefresh.js';
+import { companionPlaceholder } from '@/lib/fieldPlaceholder.js';
 import { effectiveSpan, useInitialRowsCollapse, useMeasuredFormColumns } from './formResponsiveLayout.js';
 
 // Minimum visible height of a textarea, in text rows (ETP-5513).
@@ -264,7 +265,11 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
           // the new options list, auto-select the first available option (FIC parity —
           // the user explicitly chose the parent, so filling the dependent is helpful).
           // If no options exist and the field had a stale value, clear it.
-          const noAutoSelect = field.dependsOn?.noAutoSelect;
+          // ETP-6516: a selector may answer `autoSelect: 'single'` — the first option is then
+          // picked only when it is the ONLY one (the user chooses among several). Opt-in by the
+          // server's response; selectors that do not send it keep the first-option behaviour.
+          const noAutoSelect = field.dependsOn?.noAutoSelect
+            || (data.autoSelect === 'single' && items.length !== 1);
           const currentValid = value && items.some(i => i.id === value);
           if (!currentValid) {
             if (!noAutoSelect && items.length > 0) {
@@ -1515,7 +1520,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
         onCommit={onChange}
         onFieldBlur={onFieldBlur}
         onValidateBlur={validateNumericOnBlur}
-        placeholder={resolveUiKey(ui, f.placeholderKey)}
+        placeholder={companionPlaceholder(data, f.key) ?? resolveUiKey(ui, f.placeholderKey)}
         className={inputClassName}
         required={f.required}
         disabled={savingField === f.key}
@@ -1559,7 +1564,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
           }
           onFieldBlur?.(f.key);
         }}
-        placeholder={!isReadOnly ? resolveUiKey(ui, f.placeholderKey) : undefined}
+        placeholder={isReadOnly ? undefined : (companionPlaceholder(data, f.key) ?? resolveUiKey(ui, f.placeholderKey))}
         className={inputClassName}
         required={f.required && !isReadOnly}
         disabled={isReadOnly || savingField === f.key}

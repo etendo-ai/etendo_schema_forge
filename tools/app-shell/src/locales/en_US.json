@@ -19196,6 +19196,8 @@
     "fieldMinDateError": "The date cannot be earlier than today.",
     "fieldMinDateBeforeError": "The date cannot be earlier than {min}.",
     "backendError.remittanceDueDatePast": "The expected date cannot be earlier than today.",
+    "backendError.remittanceAccountRequired": "Choose the account of the remittance.",
+    "backendError.remittanceTypeRequired": "Choose the remittance type.",
     "statusRemSent": "Remitted",
     "statusRemCancel": "Settled in remittance",
     "remittanceInvoiceChip": "In remittance",
