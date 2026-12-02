@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/LinesEmptyState.jsx
 // Render tests for the shared LinesEmptyState — focuses on the import-only
 // lines pattern (ETP-4462, canAddLine=false): the manual "+ add lines" primary
 // button must disappear while the secondaryAction (e.g. an import trigger) and

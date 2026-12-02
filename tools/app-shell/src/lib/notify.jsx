@@ -36,7 +36,7 @@ export function setNotificationStyle(style) {
 function show(tone, message, opts = {}) {
   const { id, duration, content } = opts ?? {};
   return sonnerToast.custom(
-    (toastId) => <AppToast tone={tone} message={message} content={content} onDismiss={() => sonnerToast.dismiss(toastId)} />,
+    (toastId) => <AppToast tone={tone} message={message} content={content} onDismiss={() => sonnerToast.dismiss(toastId)} data-testid="AppToast__notify" />,
     { position: CENTERED_POSITION, ...(id !== undefined ? { id } : {}), ...(duration !== undefined ? { duration } : {}) },
   );
 }

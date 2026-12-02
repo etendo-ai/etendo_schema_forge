@@ -85,7 +85,7 @@ export function AppToast({ tone = 'success', message, content, onDismiss, testId
         data-testid="app-toast-dismiss"
         className={`shrink-0 rounded-full p-1 transition-colors ${t.dismiss}`}
       >
-        <XIcon className="h-4 w-4" aria-hidden="true" />
+        <XIcon className="h-4 w-4" aria-hidden="true" data-testid="AppToast__dismissIcon" />
       </button>
     </div>
   );

@@ -213,7 +213,7 @@ export default function RemittanceRoute(props) {
         </InPlaceAmountOverrideContext.Provider>
       </RecordPreviewContext.Provider>
       {invoicePreview && (
-        <Suspense fallback={null}>
+        <Suspense fallback={null} data-testid="Suspense__412719">
           <InvoicePreviewDrawer
             spec={invoicePreview.spec}
             recordId={invoicePreview.id}

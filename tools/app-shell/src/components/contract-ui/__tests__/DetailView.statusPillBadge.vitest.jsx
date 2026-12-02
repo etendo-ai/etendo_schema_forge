@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/DetailView.jsx
 /**
  * ETP-4404 — extraBadges `type: 'statusPill'` branch, one-sided pill semantics.
  *

@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/lib/linesColumnWidth.js
 import { describe, it, expect } from 'vitest';
 import { columnFlex, columnMinWidthPx, isLineGridColumn } from '../linesColumnWidth.js';
 
