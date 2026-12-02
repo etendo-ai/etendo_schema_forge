@@ -1,5 +1,4 @@
 // @covers tools/app-shell/src/pages/ApiKeysPage.jsx
-// @covers tools/app-shell/src/lib/apiKeysApi.js
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, waitFor, within, cleanup } from '@testing-library/react';
@@ -122,9 +121,14 @@ describe('ApiKeysPage', () => {
   });
 
   describe('list', () => {
-    it('lists the keys with their capabilities and active badge', async () => {
+    it('lists the keys with their capabilities and active/inactive badges', async () => {
+      listApiKeys.mockResolvedValue([KEY, { ...KEY, id: 'k2', name: 'Old bot', isActive: false }]);
       await renderLoaded();
-      expect(screen.getByText('public-api:read', { selector: '[data-testid="Badge__5d273f"]' })).toBeInTheDocument();
+      expect(screen.getAllByText('public-api:read', { selector: '[data-testid="Badge__5d273f"]' })).toHaveLength(2);
+      const activeRow = screen.getByText(KEY.name).closest('tr');
+      const inactiveRow = screen.getByText('Old bot').closest('tr');
+      expect(within(activeRow).getByText(en.active)).toBeInTheDocument();
+      expect(within(inactiveRow).getByText(en.inactive)).toBeInTheDocument();
       expect(listApiKeys).toHaveBeenCalledTimes(1);
     });
 
