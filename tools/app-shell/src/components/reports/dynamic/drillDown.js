@@ -21,7 +21,7 @@ export const ENTRY_REQUIRED_PARAMS = Object.freeze(['orgId', 'acctSchemaId', 'fa
  * `range` (`{from, to}`, ETP-6239) replaces the view's period: the bucket of the cell clicked, or the range it was compared with.
  */
 export function ledgerParams(queryParams, row, range = null, { atDate = false } = {}) {
-  const { acctSchemaId, orgId, bPartnerId, productId, projectId, costCenterId, groupBy, openingEntryAmount } = queryParams;
+  const { acctSchemaId, orgId, bPartnerId, productId, projectId, costCenterId, groupBy, openingEntryAmount, includeClosingEntries } = queryParams;
   const dateFrom = range?.from ?? queryParams.dateFrom;
   const dateTo = range?.to ?? queryParams.dateTo;
   const params = { acctSchemaId, orgId, dateFrom, dateTo, bPartnerId, productId, projectId, costCenterId, accountId: row.node_id, fromAccountId: row.value, toAccountId: row.value };
@@ -29,6 +29,10 @@ export function ledgerParams(queryParams, row, range = null, { atDate = false } 
   if (openingEntryAmount !== undefined) params.openingEntryAmount = openingEntryAmount;
   // ETP-6083: the ledger of a balance AT A DATE counts the opening entry too, so its closing is the amount clicked.
   if (atDate) params.openingEntryAmount = 'true';
+  // ETP-6512: the ledger leaves closing entries out by default, as the Trial Balance does; the TB's toggle travels,
+  // and a balance at a date (Balance Sheet) counts every entry before its date, as that report does.
+  if (includeClosingEntries !== undefined) params.includeClosingEntries = includeClosingEntries;
+  if (atDate) params.includeClosingEntries = 'true';
   // A dimension row narrows the ledger to its own contact / product / project / cost centre.
   const dimensionParam = DIMENSION_PARAMS[groupBy];
   if (row.isDimension && row.dimension_id && dimensionParam) params[dimensionParam] = row.dimension_id;
@@ -124,5 +128,23 @@ export const RESULT_REPORT_ID = 'profit-loss';
 export function resultReportUrl({ basePath, from, to, orgId, bPartnerId, productId }) {
   const q = new URLSearchParams({ report: RESULT_REPORT_ID, category: 'finance', dateFrom: from, dateTo: to });
   for (const [key, value] of Object.entries({ orgId, bPartnerId, productId })) if (value) q.set(key, value);
+  return `${basePath}/report-viewer?${q.toString()}`;
+}
+
+/**
+ * ETP-6512: the full General Ledger behind a drill's ledger step, for a new tab: the same account (one code as
+ * `accountIds`, a folded row's code range as `fromAccountId`/`toAccountId`), period, org, dimension filters and
+ * closing-entries toggle, and `openingEntryAmount` when on (the Trial Balance's default), so the opening is the one
+ * of the row clicked. `src=drilldown` tells the opened report how it was reached (telemetry `source`).
+ */
+export function ledgerReportUrl({ basePath, params }) {
+  const q = new URLSearchParams({ report: LEDGER_REPORT_ID, category: 'finance', src: 'drilldown' });
+  const single = params.fromAccountId && params.fromAccountId === params.toAccountId;
+  const accounts = single ? { accountIds: params.fromAccountId } : { fromAccountId: params.fromAccountId, toAccountId: params.toAccountId };
+  const { dateFrom, dateTo, orgId, bPartnerId, productId, projectId, costCenterId } = params;
+  const on = (name) => (params[name] === 'true' ? { [name]: 'true' } : {});
+  for (const [key, value] of Object.entries({ dateFrom, dateTo, orgId, ...accounts, bPartnerId, productId, projectId, costCenterId, ...on('includeClosingEntries'), ...on('openingEntryAmount') })) {
+    if (value) q.set(key, value);
+  }
   return `${basePath}/report-viewer?${q.toString()}`;
 }

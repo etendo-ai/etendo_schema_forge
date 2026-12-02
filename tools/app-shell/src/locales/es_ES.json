@@ -27620,7 +27620,18 @@
     "journalCollapseEntry": "Plegar el asiento {entry}",
     "journalOpenEntry": "Abrir el asiento {entry}",
     "journalEntryRange": "Asientos",
-    "journalEntryCount": "{count} asientos"
+    "journalEntryCount": "{count} asientos",
+    "ledgerSearch": "Buscar por nº de asiento, documento, contacto, descripción o importe",
+    "ledgerSortDate": "Fecha",
+    "ledgerSortAmount": "Importe, mayor primero",
+    "ledgerBalanceHidden": "El saldo acumulado solo se muestra ordenando por fecha",
+    "ledgerBalance": "Saldo",
+    "ledgerExpandAccount": "Desplegar la cuenta {account}",
+    "ledgerCollapseAccount": "Plegar la cuenta {account}",
+    "ledgerAccountCount": "{count} cuentas",
+    "ledgerChipOn": "Sí",
+    "ledgerChipOff": "No",
+    "dynamicReportOpenFullLedger": "Abrir mayor completo"
   },
   "menus": {
     "Public API Keys": {
