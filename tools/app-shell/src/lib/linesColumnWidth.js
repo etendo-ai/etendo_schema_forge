@@ -216,12 +216,13 @@ export function columnMinWidthPx(col) {
   return Math.max(listTypeBasisPx(col), col.headerMinWidthPx ?? 0);
 }
 
-// ETP-6516 — a `multiField` with no subtitle, no media and a single part only draws a bold title (the
-// remittance «Nº documento»): it sizes like a plain string column instead of the 240px identity-cell basis,
-// which stays for the cells that really compose several things (Product: subtitle + media; accounts: Tipo & IBAN).
-// An explicit `col.minWidth` is honoured first by `listTypeBasisPx`.
+// ETP-6516 — a `multiField` with no subtitle, no media and EXACTLY one declared part only draws a bold title
+// (the remittance «Nº documento», whose generated column carries `parts: [{ ... }]`): it sizes like a plain
+// string column instead of the 240px identity-cell basis, which stays for the cells that really compose several
+// things (Product: subtitle + media; accounts: Tipo & IBAN) and for a bare `{ type: 'multiField' }` that
+// declares no parts at all. An explicit `col.minWidth` is honoured first by `listTypeBasisPx`.
 function isTitleOnlyMultiField(col) {
-  return col.type === 'multiField' && !col.subtitle && !col.media && (col.parts?.length ?? 0) <= 1;
+  return col.type === 'multiField' && !col.subtitle && !col.media && col.parts?.length === 1;
 }
 
 function listTypeBasisPx(col) {

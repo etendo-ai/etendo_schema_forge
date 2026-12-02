@@ -66,6 +66,10 @@ describe('columnMinWidthPx — multiField basis', () => {
   it('title-only multiField uses the string basis', () => {
     expect(columnMinWidthPx({ type: 'multiField', title: 'documentNo', parts: [{ key: 'documentNo' }] })).toBe(plain);
   });
+  it('a bare multiField (no parts declared) keeps 240', () => {
+    expect(columnMinWidthPx({ type: 'multiField' })).toBe(240);
+    expect(columnMinWidthPx({ type: 'multiField', parts: [] })).toBe(240);
+  });
   it('honours an explicit minWidth', () => {
     expect(columnMinWidthPx({ type: 'multiField', title: 'documentNo', minWidth: 120 })).toBe(120);
   });
