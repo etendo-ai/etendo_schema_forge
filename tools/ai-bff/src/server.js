@@ -1,13 +1,20 @@
 import http from 'node:http';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { pathToFileURL } from 'node:url';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createMCPClient } from '@ai-sdk/mcp';
-import { convertToModelMessages, pipeUIMessageStreamToResponse, stepCountIs, streamText, tool } from 'ai';
+import { convertToModelMessages, createUIMessageStream, pipeUIMessageStreamToResponse, stepCountIs, streamText, tool } from 'ai';
 import { z } from 'zod';
+import { TURN_ABORTED_MESSAGE, createTurnWatchdog } from './turnWatchdog.js';
 import { createTurnRecorder, usageEndpoint } from './usage.js';
 import { buildSystemPrompt } from './systemPrompt.js';
-import { attachmentNotes, tabularAttachmentsToText } from './attachments.js';
+import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
+import { manualTools } from './manualTools.js';
+import { fetchDiagnostics } from './diagnostics.js';
+import { sanitizeTextStream } from './answerSanitizer.js';
+import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
+import { MAX_TURN_BYTES, createAttachmentStore, turnFiles, withAttachmentNotes } from './supportAttachments.js';
+import { attachmentContentParts, withAttachmentContent } from './attachmentContent.js';
 import {
   createHistoryStore, elideOldToolResults, fingerprintResponse, fingerprintUiMessages,
   historyConfigFromEnv, resolveHistory,
@@ -17,7 +24,11 @@ const port = Number(process.env.BFF_PORT || 3400);
 const mcpUrl = process.env.ETENDO_MCP_URL || 'http://localhost:8080/etendo/sws/mcp';
 const modelId = process.env.OPENCODE_MODEL || 'kimi-k2.6';
 const maxBodyBytes = Number(process.env.BFF_MAX_BODY_BYTES || 1_000_000);
+// With native support the chat request may carry the user's attached files (base64 data URLs: a third more
+// than their size). Only accounts with that flag get this limit; everyone else keeps `maxBodyBytes`.
+const maxChatBodyBytes = Number(process.env.BFF_MAX_CHAT_BODY_BYTES || Math.max(maxBodyBytes, Math.ceil(MAX_TURN_BYTES * 4 / 3) + 1_000_000));
 const modelTimeoutMs = Number(process.env.OPENCODE_TIMEOUT_MS || 60_000);
+const turnTimeoutMs = Number(process.env.AI_BFF_TURN_TIMEOUT_MS || 170_000);
 
 export function hasConfiguredSecret(value) {
   return Boolean(value && !['null', 'undefined'].includes(value.trim().toLowerCase()));
@@ -137,7 +148,7 @@ function json(res, status, body) {
   res.end(JSON.stringify(body));
 }
 
-function readBody(req) {
+function readBody(req, limit = maxBodyBytes) {
   return new Promise((resolve, reject) => {
     let body = '';
     let bodyBytes = 0;
@@ -146,7 +157,7 @@ function readBody(req) {
     req.on('data', chunk => {
       if (settled) return;
       bodyBytes += Buffer.byteLength(chunk);
-      if (bodyBytes > maxBodyBytes) {
+      if (bodyBytes > limit) {
         settled = true;
         reject(new Error('Request body is too large'));
         req.destroy();
@@ -269,21 +280,69 @@ function trace(stage, payload) {
   console.log(`[ai-bff:${stage}]`, JSON.stringify(payload, null, 2).slice(0, Number(process.env.AI_BFF_TRACE_MAX || 1500)));
 }
 
+/**
+ * What the core says this account has on (`supportCapabilities`, or null when not asked) as the
+ * modes of this turn. Native support (the Copilot answers from the manual, `copilot-native-support`)
+ * needs unified support too: either failure or flag off reads as before.
+ */
+export function supportMode(capabilities) {
+  const unified = capabilities?.unified === true;
+  return { unified, native: unified && capabilities?.native === true };
+}
+
+/**
+ * Who a request belongs to, from the credential the browser sent (the BFF holds no user id of its own: the
+ * core resolves the user from that same credential). A hash, so the secret itself is never kept as a key.
+ * Everything this process keeps per chat (history cache, attached files) is keyed by this AND the chat id,
+ * so another user who knows or guesses a chat id can neither read nor overwrite it. A renewed credential
+ * is a new owner: the cache is just rebuilt (history) or the files are lost to the escalation (fail-soft).
+ */
+export function ownerKey(credentials) {
+  const material = credentials?.authorization || credentials?.cookie || '';
+  return material ? createHash('sha256').update(material).digest('hex').slice(0, 32) : '';
+}
+
+/** Key of one chat of one user in the per-process stores; `undefined` without a chat id or a credential. */
+export function chatStoreKey(credentials, chatId) {
+  const owner = ownerKey(credentials);
+  return owner && chatId ? `${owner}:${chatId}` : undefined;
+}
+
+/** What the core says this account has on, cached per user for a minute (fail closed on error). */
+const capabilitiesCache = createCapabilitiesCache();
+function accountCapabilities(credentials) {
+  const baseUrl = supportBaseUrl(mcpUrl);
+  return capabilitiesCache.get(`${baseUrl}|${ownerKey(credentials)}`, { credentialHeaders: credentialHeaders(credentials), baseUrl });
+}
+
 const historyConfig = historyConfigFromEnv();
 export const historyStore = createHistoryStore(historyConfig);
+
+/** The chat's attached files until they are escalated (native support, plan 11-30 F4); see supportAttachments.js. */
+export const attachmentStore = createAttachmentStore();
 
 /**
  * Attachments become text first (so the model never gets a file part), on both
  * the cached and uncached history paths. History is matched on the notes form
  * of the messages, which is what the client sends on later turns.
  *
+ * Native support (plan 11-30) adds two things on top, both off otherwise: every file part that is not a
+ * table in the LAST message (and every file part of earlier messages) becomes a short name-and-type note
+ * instead of the "not supported" line, and `contentParts` (the content of this turn's images, PDFs and
+ * text files, see attachmentContent.js) is appended to the last message in what the model receives only.
+ *
  * @param {Array} clientMessages UI messages as the client sent them.
- * @param {{entry?: object, tools: object}} context Cached history entry (if any) and the tool set.
+ * @param {{entry?: object, tools: object, native?: boolean, contentParts?: Array}} context Cached history
+ *   entry (if any), the tool set, native support on/off and the content parts of this turn's files.
  * @returns {Promise<{plan: object, keyMessages: Array, modelMessages: Array}>} The history plan,
  *   the notes-form messages used as history key, and the messages for the model.
  */
-export async function buildModelMessages(clientMessages, { entry, tools }) {
-  const converted = await tabularAttachmentsToText(clientMessages);
+export async function buildModelMessages(clientMessages, { entry, tools, native = false, contentParts = [] }) {
+  const lastIndex = clientMessages.length - 1;
+  const source = native
+    ? withAttachmentNotes(clientMessages, (part, index) => index === lastIndex && isTabularAttachment(part))
+    : clientMessages;
+  const converted = await tabularAttachmentsToText(source);
   const keyMessages = attachmentNotes(clientMessages);
   const plan = entry ? resolveHistory(entry, keyMessages) : { hit: false, reason: 'miss' };
   if (plan.hit) {
@@ -292,12 +351,12 @@ export async function buildModelMessages(clientMessages, { entry, tools }) {
       plan,
       keyMessages,
       modelMessages: elideOldToolResults(
-        [...entry.messages, ...await convertToModelMessages(trailing, { tools })],
+        [...entry.messages, ...await convertToModelMessages(withAttachmentContent(trailing, contentParts), { tools })],
         historyConfig.toolResultBudget,
       ),
     };
   }
-  return { plan, keyMessages, modelMessages: await convertToModelMessages(converted, { tools }) };
+  return { plan, keyMessages, modelMessages: await convertToModelMessages(withAttachmentContent(converted, contentParts), { tools }) };
 }
 
 export async function handleChat(req, res) {
@@ -310,12 +369,19 @@ export async function handleChat(req, res) {
     return json(res, 401, { error: 'A user session is required' });
   }
 
-  const body = await readBody(req);
+  // Only an account with native support may send a body over the usual limit (it carries attached files):
+  // the core is asked (cached) before reading more than `maxBodyBytes`, so the others never get past it.
+  const declaredBytes = Number(req.headers['content-length']);
+  const mayBeLarge = declaredBytes > maxBodyBytes && supportMode(await accountCapabilities(credentials)).native;
+  const body = await readBody(req, mayBeLarge ? maxChatBodyBytes : maxBodyBytes);
   let mcpClient;
   const isPageHelpRequest = body.mode === 'page-help';
   const opencodeSession = opencodeSessionId(req.headers['x-opencode-session']);
   // Without a client-provided session id there is nothing stable to key on.
   const cacheKey = !isPageHelpRequest && req.headers['x-opencode-session'] === opencodeSession ? opencodeSession : undefined;
+  // What this process keeps for the chat is bound to the user too (see ownerKey); `cacheKey` stays the bare
+  // chat id, which is also the support case's id in the core (the core checks that case belongs to the user).
+  const storeKey = chatStoreKey(credentials, cacheKey);
   const usage = createTurnRecorder({
     url: usageEndpoint(mcpUrl),
     headers: credentialHeaders(credentials),
@@ -323,6 +389,55 @@ export async function handleChat(req, res) {
     target: isPageHelpRequest ? 'page-help' : 'agent-chat',
     modelId,
   });
+
+  // Unified help and support (Epic ETP-3504) and native support (plan 11-30): only where the core
+  // says the account has the backend flags. Both off: everything below behaves exactly as before.
+  const { unified: unifiedSupport, native: nativeSupport } = supportMode(
+    isPageHelpRequest ? null : await accountCapabilities(credentials),
+  );
+  if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
+
+  // Native support (F4): the files the user attached on this turn. The model never receives their bytes
+  // (each file part becomes a text note); they go to the support person, with the escalation or, while a
+  // person handles the case, with the message. Without native support they are not forwarded anywhere.
+  const attached = nativeSupport && !isPageHelpRequest ? turnFiles(body.messages) : { files: [], skipped: [] };
+  if (attached.files.length || attached.skipped.length) {
+    trace('attachments', { files: attached.files.length, skipped: attached.skipped.map(s => s.reason) });
+  }
+
+  // A person from support handles this chat's case: the message is theirs, not the model's.
+  if (unifiedSupport && cacheKey) {
+    try {
+      const handoff = await handOffToPerson({
+        credentialHeaders: credentialHeaders(credentials),
+        sessionKey: cacheKey,
+        baseUrl: supportBaseUrl(mcpUrl),
+        text: lastUserText(body.messages),
+        files: attached.files,
+      });
+      if (handoff) {
+        trace('handoff', { session: cacheKey, person: handoff.personName || '(support)' });
+        return pipeUIMessageStreamToResponse({ response: res, stream: silentStream() });
+      }
+    } catch (error) {
+      // Support unreachable: let the Copilot answer (it can still call consult_support).
+      console.error('[ai-bff] hand-off check failed:', error instanceof Error ? error.message : error);
+    }
+  }
+
+  // Not handed to a person: keep the files until this chat is escalated (escalate_to_person sends them).
+  if (storeKey && attached.files.length) attachmentStore.add(storeKey, attached.files);
+
+  // Native support: what the core knows for this turn (known errors, server log, roadmap and open issues)
+  // is asked for right now, so it runs while the MCP client connects. Never rejects, never needed (fail-soft).
+  const diagnosticsPending = nativeSupport && !isPageHelpRequest
+    ? fetchDiagnostics({
+      credentialHeaders: credentialHeaders(credentials),
+      baseUrl: supportBaseUrl(mcpUrl),
+      question: lastUserText(body.messages),
+      appContext: body.supportContext,
+    })
+    : null;
 
   try {
     // Page help already includes the sanitized DOM in the user message. It
@@ -334,21 +449,70 @@ export async function handleChat(req, res) {
     const tools = isPageHelpRequest ? {} : {
       ...(await mcpClient.tools()),
       ...browserTools(),
+      // Native support: the Copilot answers doubts itself from the manual.
+      ...(nativeSupport ? manualTools() : {}),
+      // Unified: support goes to ValerIA (consult_support, 11-26). Native: the Copilot escalates itself
+      // (escalate_to_person) and ValerIA is not called. The app context comes from the front with the
+      // turn; the chat's own id is also its support case's id.
+      ...supportToolSet({
+        unified: unifiedSupport,
+        native: nativeSupport,
+        credentialHeaders: credentialHeaders(credentials),
+        sessionKey: cacheKey,
+        appContext: body.supportContext,
+        userText: lastUserText(body.messages),
+        locale: typeof body.locale === 'string' ? body.locale : undefined,
+        baseUrl: supportBaseUrl(mcpUrl),
+        attachments: () => (storeKey ? attachmentStore.list(storeKey) : []),
+        onEscalated: () => { if (storeKey) attachmentStore.clear(storeKey); },
+      }),
     };
     trace('tools', { mode: isPageHelpRequest ? 'page-help' : 'chat', available: Object.keys(tools) });
+    // Native support: the content of this turn's images, PDFs and text files (see attachmentContent.js) goes to
+    // the last message only in what the model receives, so the next turn's request still matches the history
+    // key (notes form). The tables (csv, tsv, txt, xlsx) are read by attachments.js for every account instead.
+    const contentParts = attached.files.length
+      ? await attachmentContentParts(attached.files.filter(f => !isTabularAttachment({ filename: f.name, mediaType: f.mimeType })))
+      : [];
+    if (contentParts.length) trace('attachment-content', { parts: contentParts.map(p => (p.type === 'file' ? p.mediaType : 'text')) });
     const { modelMessages, keyMessages, plan } = await buildModelMessages(body.messages || [], {
-      entry: cacheKey ? historyStore.get(cacheKey) : undefined,
+      entry: storeKey ? historyStore.get(storeKey) : undefined,
       tools,
+      native: nativeSupport,
+      contentParts,
     });
-    if (cacheKey) {
+    if (storeKey) {
       trace('history', { session: cacheKey, cache: plan.hit ? 'hit' : plan.reason === 'miss' ? 'miss' : 'ignored', reason: plan.reason });
     }
+    const diagnostics = diagnosticsPending ? await diagnosticsPending : null;
+    if (diagnosticsPending) {
+      trace('diagnostics', diagnostics
+        ? { roadmap: diagnostics.roadmap.length, issues: diagnostics.issues.length, knownErrors: diagnostics.knownErrors.length, serverLog: Boolean(diagnostics.serverLog) }
+        : null);
+    }
+    // The turn watchdog (idle timer + longer turn cap) exists for the support flows, whose turns chain many
+    // steps. Without unified/native support the old single 60 s timeout stays, with nothing wrapped.
+    const watchdog = unifiedSupport || nativeSupport
+      ? createTurnWatchdog({
+        idleMs: modelTimeoutMs,
+        turnMs: turnTimeoutMs,
+        onAbort: () => { mcpClient?.close().catch(() => {}); },
+      })
+      : null;
     const result = streamText({
       model: provider.chatModel(modelId),
       // Server-side only. A client-supplied system field is never read: the client must not be able to override it.
-      system: buildSystemPrompt({ mode: isPageHelpRequest ? 'page-help' : 'chat' }),
+      system: buildSystemPrompt({
+        mode: isPageHelpRequest ? 'page-help' : 'chat',
+        unifiedSupport,
+        nativeSupport,
+        locale: typeof body.locale === 'string' ? body.locale : undefined,
+        // Native only: the Copilot answers, so it must see what the app knows of this turn.
+        appContext: body.supportContext,
+        diagnostics,
+      }),
       messages: modelMessages,
-      tools,
+      tools: watchdog ? watchdog.wrapTools(tools) : tools,
       ...(isPageHelpRequest ? {
         // Page help is a lightweight observation, not an agentic task.
         providerOptions: { openaiCompatible: { reasoningEffort: 'none' } },
@@ -371,9 +535,10 @@ export async function handleChat(req, res) {
       // likeliest cause given the uncapped payloads above, but the provider
       // never said so, so treat it as unproven.
       stopWhen: stepCountIs(20),
-      abortSignal: AbortSignal.timeout(modelTimeoutMs),
+      abortSignal: watchdog ? watchdog.signal : AbortSignal.timeout(modelTimeoutMs),
       onStepFinish: step => {
         usage.track(step);
+        watchdog?.touch();
         const { text, toolCalls, toolResults, finishReason } = step;
         trace('step', {
           finishReason,
@@ -406,16 +571,62 @@ export async function handleChat(req, res) {
       onAbort: event => usage.abort(event),
       // Recording is fire-and-forget: usage.finish() never awaits the POST.
       onFinish: async event => {
+        watchdog?.clear();
         usage.finish(event);
-        rememberTurn(cacheKey, keyMessages, modelMessages, event);
+        rememberTurn(storeKey, keyMessages, modelMessages, event);
         await mcpClient?.close();
       },
     });
-    await pipeUIMessageStreamToResponse({ response: res, stream: result.toUIMessageStream() });
+    const uiStream = watchdog ? withAbortMessage(result.toUIMessageStream(), watchdog) : result.toUIMessageStream();
+    // Native support only: the answer is cleaned (links, credentials, "no date" talk) before the user sees it.
+    await pipeUIMessageStreamToResponse({
+      response: res,
+      stream: nativeSupport ? sanitizeTextStream(uiStream, { query: lastUserText(keyMessages) }) : uiStream,
+    });
   } catch (error) {
     if (mcpClient) await mcpClient.close().catch(() => {});
     json(res, 502, { error: error instanceof Error ? error.message : 'AI request failed' });
   }
+}
+
+/**
+ * Relay the model stream; if the watchdog aborted the turn, the SDK just ends the stream
+ * silently, so append a visible assistant message instead.
+ */
+export function withAbortMessage(source, watchdog) {
+  return createUIMessageStream({
+    execute: async ({ writer }) => {
+      const reader = source.getReader();
+      try {
+        for (;;) {
+          const { done, value } = await reader.read();
+          if (done) break;
+          writer.write(value);
+        }
+      } catch (error) {
+        if (!watchdog.reason) throw error;
+      } finally {
+        watchdog.clear();
+      }
+      if (watchdog.reason) {
+        const id = randomUUID();
+        writer.write({ type: 'text-start', id });
+        writer.write({ type: 'text-delta', id, delta: TURN_ABORTED_MESSAGE });
+        writer.write({ type: 'text-end', id });
+      }
+    },
+  });
+}
+
+/** Text of the last user message of the UI conversation. */
+export function lastUserText(uiMessages = []) {
+  const last = [...uiMessages].reverse().find(m => m?.role === 'user');
+  return (last?.parts || []).filter(p => p?.type === 'text').map(p => p.text).join('\n').trim();
+}
+
+/** A valid UI message stream with no parts: the front's request completes and nothing is drawn. */
+export function silentStream() {
+  return createUIMessageStream({ execute: () => {} });
 }
 
 /** Store the completed turn's full history. Aborted and failed turns never reach here with a usable result. */

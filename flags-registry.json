@@ -2227,6 +2227,280 @@
           ]
         }
       ]
+    },
+    {
+      "id": "unified-support-copilot",
+      "description": "Unified help and support: the Copilot (AI agent chat, AI BFF) becomes the one help & support window. Support questions (how-to doubts, errors, 'it doesn't let me', asking for a person) go to ValerIA through the BFF's consult_support tool, one support case per Copilot chat (same id); once a person takes the case, what the user writes goes straight to that case/ticket; replies of the person, the 'conversation ended' line and the satisfaction survey show inside the chat; one conversation list in the usual Copilot chat (small, expandable); 'Ayuda y soporte' opens the Copilot (portal link kept as an icon) and the floating support and page-help bubbles go away. It also gates the app context sent with support messages (screen, last actions, failed calls with X-Request-Id) and ValerIA's own diagnostics (server log, GitHub, known errors), passed to ValerIA in the ADK session state. Off: everything as before (legacy support chat without app context, Copilot without support).",
+      "owner": "lucas-palacios",
+      "jira": "ETP-6521",
+      "created": "2026-11-26",
+      "flag": {
+        "key": "unified-support-copilot",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 11-26; task ETP-6521). Revisit once the first account (Futit) is targeted; retire when the rollout to every account is done.",
+        "symbols": [
+          "unified-support-copilot",
+          "FLAG_UNIFIED_SUPPORT_COPILOT",
+          "ETGO_FLAG_UNIFIED_SUPPORT_COPILOT",
+          "etendo.go.flags.unified-support-copilot",
+          "SupportFeatureFlags",
+          "unifiedSupportCopilot",
+          "UNIFIED_SUPPORT_CAPABILITY",
+          "unifiedSupport",
+          "unifiedSupportEnabled",
+          "consult_support",
+          "handOffToPerson",
+          "UNIFIED_CHAT_PROMPT"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The frontend trail is the capability: the browser reads capabilities.unifiedSupportCopilot off SFWindowAccessMap (UNIFIED_SUPPORT_CAPABILITY and isUnifiedSupportEnabled in lib/capabilityVisibility.js) and never evaluates the flag; the AI BFF asks GET /sws/support/capabilities with the user's own credential and never trusts the browser. The constant is GoFeatureFlags.FLAG_UNIFIED_SUPPORT_COPILOT and its one evaluator SupportFeatureFlags (com.etendoerp.go). The property and env-var spellings are listed because a grep for the bare key misses Openbravo.properties and the ECS task definition. Per-account enablement leaves no grep trail: it is a targeting rule on the hosted control plane (lowercase email attribute).",
+        "capability": {
+          "field": "unifiedSupportCopilot",
+          "sources": [
+            "com.etendoerp.go SFWindowAccessMap webhook response (capabilities.unifiedSupportCopilot, ETP-3504) -- SupportFeatureFlags evaluated per account (lowercase email) with the tenant as clientId"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SFWindowAccessMap (capability), SupportConversationsServlet (GET /capabilities; the Copilot chat id is honoured as support case id only when on), AI BFF server.js (consult_support tool, hand-off to the person, UNIFIED_CHAT_PROMPT; off = original CHAT_PROMPT and tools), app-shell CopilotContext (unifiedSupport) -> CopilotWidget, AppLayout, SideMenu (helpOpensDirectly), useAiCopilotChat (support context in the BFF request body only when on), SupportChatContext (app-context capture and context only when on); ValerIA callbacks.py FLAG_UNIFIED_SUPPORT (GitHub/log lookups and known errors only when on). Local: etendo.go.flags.unified-support-copilot / ETGO_FLAG_UNIFIED_SUPPORT_COPILOT (Tomcat restart). Hosted rollout: create the boolean setting unified-support-copilot (default false) BEFORE targeting anyone.",
+      "paths": [
+        "tools/ai-bff/src/supportTool.js",
+        "tools/app-shell/src/components/copilot/SupportCases.jsx",
+        "tools/app-shell/src/components/copilot/SupportTicketChips.jsx",
+        "tools/app-shell/src/components/copilot/unifiedConversations.js",
+        "tools/app-shell/src/lib/supportContext.js"
+      ],
+      "$pathsComment": "Owned files only (this repo); shared files touched at the toggle points are listed in $gatingComment. The backend paths (SupportFeatureFlags.java) are in com.etendoerp.go's contribution.",
+      "testSpecs": {
+        "$testSpecsComment": "Frontend (app-shell) and AI BFF specs only. The JUnit specs of com.etendoerp.go (SupportFeatureFlagsTest, SupportIntegrationClientTest, SupportConversationsServletTest) live in that repo's contribution to this feature, in its own flags-registry.json; ValerIA's own tests are in support-agent-go-adk.",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/supportTool.test.js",
+            "expected": true,
+            "note": "consult_support, hand-off, capability read from the core (failures read off)."
+          },
+          {
+            "path": "tools/ai-bff/test/systemPrompt.test.js",
+            "expected": true,
+            "note": "UNIFIED_CHAT_PROMPT, its coexistence with etendo_routine and the shared attachment rule."
+          },
+          {
+            "path": "tools/app-shell/src/components/__tests__/CopilotContext.vitest.jsx",
+            "expected": true,
+            "note": "unifiedSupport follows the backend capability; the assistant is named ValerIA when on."
+          },
+          {
+            "path": "tools/app-shell/src/layout/__tests__/AppLayout.vitest.jsx",
+            "expected": true,
+            "note": "on = no support bubble and help opens the Copilot; off = legacy chat."
+          },
+          {
+            "path": "tools/app-shell/src/components/support/__tests__/SupportChatContext.vitest.jsx",
+            "expected": true,
+            "note": "app-context capture and context only with the capability."
+          },
+          {
+            "path": "tools/app-shell/src/components/copilot/__tests__/unifiedConversations.vitest.js",
+            "expected": true,
+            "note": "one conversation list: chats and support cases merged."
+          },
+          {
+            "path": "tools/app-shell/src/lib/__tests__/supportContext.test.js",
+            "expected": true,
+            "note": "the app context sent with support messages."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "copilot-native-support",
+      "description": "Native support in the Copilot: the Copilot (AI BFF) answers support itself, without ValerIA: the manual (help.etendo.ai), the escalation to a person (the support case and its Jira ticket live in the core) and the diagnostics. Only meaningful when unified-support-copilot is on (the core evaluates it as unified AND native, so it reads off whenever the unified flag is off). Off: the Copilot keeps consulting ValerIA through consult_support, as before.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-6521",
+      "created": "2026-11-30",
+      "flag": {
+        "key": "copilot-native-support",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 11-30; task ETP-6521). Retire together with unified-support-copilot once the fusion is live for every account and ValerIA is switched off.",
+        "symbols": [
+          "copilot-native-support",
+          "FLAG_COPILOT_NATIVE_SUPPORT",
+          "ETGO_FLAG_COPILOT_NATIVE_SUPPORT",
+          "etendo.go.flags.copilot-native-support",
+          "copilotNativeSupport",
+          "CAPABILITY_COPILOT_NATIVE_SUPPORT",
+          "supportCapabilities",
+          "NATIVE_SUPPORT_PROMPT",
+          "PRODUCT_FEEDBACK_REPORT",
+          "COPILOT_NATIVE_SUPPORT_CAPABILITY",
+          "attachFiles"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The browser reads capabilities.copilotNativeSupport off SFWindowAccessMap (COPILOT_NATIVE_SUPPORT_CAPABILITY in lib/capabilityVisibility.js) only to offer attaching files to the agent chat and never evaluates the flag; the AI BFF asks GET /sws/support/capabilities (copilotNativeSupport) with the user's own credential and never trusts the browser. The constant is GoFeatureFlags.FLAG_COPILOT_NATIVE_SUPPORT and its one evaluator SupportFeatureFlags (com.etendoerp.go), which publishes unified AND native. The property and env-var spellings are listed because a grep for the bare key misses Openbravo.properties and the ECS task definition.",
+        "capability": {
+          "field": "copilotNativeSupport",
+          "sources": [
+            "com.etendoerp.go SFWindowAccessMap webhook response (capabilities.copilotNativeSupport, ETP-3504) -- SupportFeatureFlags evaluated per account (lowercase email) with the tenant as clientId"
+          ]
+        }
+      },
+      "$gatingComment": "Toggle points: SupportFeatureFlags.copilotNativeSupport (unified AND native), SupportConversationsServlet (GET /capabilities), SFWindowAccessMap (capability), AI BFF supportTool.js supportCapabilities, server.js (manualTools, diagnostics, NATIVE_SUPPORT_PROMPT, support attachments and their content, the turn watchdog, the answer sanitizer; off = the unified or original prompt and tools), systemPrompt.js (NATIVE_SUPPORT_PROMPT and its etendo_feedback product-suggestion rule), app-shell CopilotContext (attachFiles and the file input accept, only with the capability) and useAiCopilotChat (attachFiles).",
+      "paths": [
+        "tools/ai-bff/src/manualTools.js",
+        "tools/ai-bff/src/diagnostics.js",
+        "tools/ai-bff/src/appContext.js",
+        "tools/ai-bff/src/answerSanitizer.js",
+        "tools/ai-bff/src/turnWatchdog.js",
+        "tools/ai-bff/src/supportAttachments.js",
+        "tools/ai-bff/src/attachmentContent.js",
+        "tools/ai-bff/src/pdfWorker.js",
+        "tools/app-shell/src/components/copilot/chatAttachments.js"
+      ],
+      "$pathsComment": "Owned files only (this repo); shared files touched at the toggle points are listed in $gatingComment. The backend paths are in com.etendoerp.go's contribution.",
+      "testSpecs": {
+        "$testSpecsComment": "Frontend (app-shell) and AI BFF specs only. The JUnit specs of com.etendoerp.go (SupportFeatureFlagsTest, SupportIntegrationClientTest, SupportConversationsServletTest) live in that repo's contribution to this feature, in its own flags-registry.json; ValerIA's own tests are in support-agent-go-adk.",
+        "unit": [
+          {
+            "path": "tools/ai-bff/test/supportTool.test.js",
+            "expected": true,
+            "note": "supportCapabilities reads unified and native from the core (failures read off)."
+          },
+          {
+            "path": "tools/ai-bff/test/manualTools.test.js",
+            "expected": true,
+            "note": "manual_index and manual_page."
+          },
+          {
+            "path": "tools/ai-bff/test/diagnostics.test.js",
+            "expected": true,
+            "note": "known errors, server log, roadmap and issues blocks."
+          },
+          {
+            "path": "tools/ai-bff/test/appContext.test.js",
+            "expected": true,
+            "note": "the sanitized app context of the turn."
+          },
+          {
+            "path": "tools/ai-bff/test/answerSanitizer.test.js",
+            "expected": true,
+            "note": "links, credentials and date talk cleaned before the user sees the answer."
+          },
+          {
+            "path": "tools/ai-bff/test/turnWatchdog.test.js",
+            "expected": true,
+            "note": "idle timer and turn cap."
+          },
+          {
+            "path": "tools/ai-bff/test/supportAttachments.test.js",
+            "expected": true,
+            "note": "files kept for the support person, notes for the model."
+          },
+          {
+            "path": "tools/ai-bff/test/attachmentContent.test.js",
+            "expected": true,
+            "note": "images, PDF and text read for the model."
+          },
+          {
+            "path": "tools/ai-bff/test/attachments.server.test.js",
+            "expected": true,
+            "note": "attachments through the chat endpoint."
+          },
+          {
+            "path": "tools/ai-bff/test/isolation.server.test.js",
+            "expected": true,
+            "note": "flags off: nothing of native support leaks; native: limits and notes."
+          },
+          {
+            "path": "tools/ai-bff/test/systemPrompt.test.js",
+            "expected": true,
+            "note": "NATIVE_SUPPORT_PROMPT and the etendo_feedback product-suggestion rule."
+          },
+          {
+            "path": "tools/app-shell/src/components/copilot/__tests__/chatAttachments.vitest.js",
+            "expected": true,
+            "note": "what can be attached and the limits."
+          },
+          {
+            "path": "tools/app-shell/src/components/copilot/__tests__/useAiCopilotChatAttachments.vitest.jsx",
+            "expected": true,
+            "note": "attachFiles, sending files, restoring them on failure."
+          },
+          {
+            "path": "tools/app-shell/src/components/__tests__/CopilotContext.vitest.jsx",
+            "expected": true,
+            "note": "the chat takes support files only with the native capability."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-ticket-on-escalation-only",
+      "description": "ValerIA opens the EGS Jira ticket only when a person is needed (the user asks for one, accepts her offer, or a system failure escalates directly), posting the conversation so far to it; what she answers on her own stays a support conversation without ticket. Off: a ticket on the first answered turn of every conversation, as before.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-6521",
+      "created": "2026-11-26",
+      "flag": {
+        "key": "support-ticket-on-escalation-only",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 11-26; task ETP-6521). Revisit once the first account (Futit) is targeted; retire when the rollout to every account is done.",
+        "symbols": [
+          "support-ticket-on-escalation-only",
+          "FLAG_SUPPORT_TICKET_ON_ESCALATION_ONLY",
+          "ETGO_FLAG_SUPPORT_TICKET_ON_ESCALATION_ONLY",
+          "etendo.go.flags.support-ticket-on-escalation-only",
+          "FLAG_TICKET_ON_ESCALATION_ONLY",
+          "valeriaFlags"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). Nothing in the browser or the AI BFF evaluates it. Evaluated only in com.etendoerp.go (SupportFeatureFlags, per ETGO_ACCOUNT email + clientId). ValerIA (support-agent-go-adk, a separate repo outside these roots) has no flag client: the core hands her the result in the ADK session state `flags` when the conversation is created (SupportIntegrationClient.buildSessionState); she reads it with agent/callbacks.py feature_enabled. Per-account enablement is a targeting rule on the hosted control plane (lowercase email attribute)."
+      },
+      "$gatingComment": "Toggle point in ValerIA: agent/callbacks.py jira_before_agent (no ticket on the first turn when on); _do_escalate creates it on escalation either way.",
+      "paths": [],
+      "testSpecs": {
+        "$testSpecsComment": "Frontend (app-shell) and AI BFF specs only. The JUnit specs of com.etendoerp.go (SupportFeatureFlagsTest, SupportIntegrationClientTest, SupportConversationsServletTest) live in that repo's contribution to this feature, in its own flags-registry.json; ValerIA's own tests are in support-agent-go-adk.",
+        "unit": [],
+        "e2e": []
+      },
+      "deferredItems": []
+    },
+    {
+      "id": "support-direct-escalation",
+      "description": "On a system failure (an error the user cannot fix: not one of Etendo's own @Code@ validations nor a known error) ValerIA escalates directly without asking and answers discreetly (no technical detail, cause, severity or deadlines); the discretion rule applies to all her answers. Off: she offers to escalate, as before.",
+      "owner": "lucas-palacios",
+      "jira": "ETP-6521",
+      "created": "2026-11-26",
+      "flag": {
+        "key": "support-direct-escalation",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: set on day one (Epic ETP-3504, 11-26; task ETP-6521). Revisit once the first account (Futit) is targeted; retire when the rollout to every account is done.",
+        "symbols": [
+          "support-direct-escalation",
+          "FLAG_SUPPORT_DIRECT_ESCALATION",
+          "ETGO_FLAG_SUPPORT_DIRECT_ESCALATION",
+          "etendo.go.flags.support-direct-escalation",
+          "FLAG_DIRECT_ESCALATION",
+          "SYSTEM_FAILURE_PROMPT",
+          "DISCRETION_PROMPT",
+          "system_failure_allowed"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). Nothing in the browser or the AI BFF evaluates it. Evaluated only in com.etendoerp.go (SupportFeatureFlags, per ETGO_ACCOUNT email + clientId). ValerIA (support-agent-go-adk, a separate repo outside these roots) has no flag client: the core hands her the result in the ADK session state `flags` when the conversation is created (SupportIntegrationClient.buildSessionState); she reads it with agent/callbacks.py feature_enabled. Per-account enablement is a targeting rule on the hosted control plane (lowercase email attribute)."
+      },
+      "$gatingComment": "Toggle points in ValerIA: agent/callbacks.py leaf_before_model (SYSTEM_FAILURE_PROMPT and DISCRETION_PROMPT only when on) and system_failure_allowed (the ##SYSTEM_FAILURE## marker escalates only when on).",
+      "paths": [],
+      "testSpecs": {
+        "$testSpecsComment": "Frontend (app-shell) and AI BFF specs only. The JUnit specs of com.etendoerp.go (SupportFeatureFlagsTest, SupportIntegrationClientTest, SupportConversationsServletTest) live in that repo's contribution to this feature, in its own flags-registry.json; ValerIA's own tests are in support-agent-go-adk.",
+        "unit": [],
+        "e2e": []
+      },
+      "deferredItems": []
     }
   ]
 }
