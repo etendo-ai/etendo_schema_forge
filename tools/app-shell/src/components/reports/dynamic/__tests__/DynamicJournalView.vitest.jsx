@@ -59,8 +59,8 @@ const ROWS = [
 ];
 let rows;
 const ENTRY_ROWS = [
-  { document_type: 'Factura', account_id: 'A430', account_no: '430', account_name: 'Clientes', amtacctdr: 100, amtacctcr: 0, doc_window: 'sales-invoice', doc_record_id: 'INV1', doc_query_key: '', doc_query_value: '' },
-  { document_type: 'Factura', account_id: 'A700', account_no: '700', account_name: 'Ventas', amtacctdr: 0, amtacctcr: 100, doc_window: 'sales-invoice', doc_record_id: 'INV1', doc_query_key: '', doc_query_value: '' },
+  { document_type: 'AP factura', docbasetype: 'API', isreturn: 'N', account_id: 'A430', account_no: '430', account_name: 'Clientes', amtacctdr: 100, amtacctcr: 0, doc_window: 'sales-invoice', doc_record_id: 'INV1', doc_query_key: '', doc_query_value: '' },
+  { document_type: 'AP factura', docbasetype: 'API', isreturn: 'N', account_id: 'A700', account_no: '700', account_name: 'Ventas', amtacctdr: 0, amtacctcr: 100, doc_window: 'sales-invoice', doc_record_id: 'INV1', doc_query_key: '', doc_query_value: '' },
 ];
 const LEDGER = { kind: 'rows', rows: [{ value: '430', dateacct: '2026-02-10', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 100, amtacctcr: 0 }], openingRows: [] };
 
@@ -277,6 +277,12 @@ describe('DynamicJournalView — drill to an entry (ETP-6513)', () => {
     await screen.findAllByTestId('DynamicDrillPanel__entryRow');
   };
 
+  it('the entry heading is the Journal list label (docTypeLabel), never the raw document_type', async () => {
+    await openFirstEntry();
+    expect(screen.getByText('Factura de Compra')).toBeInTheDocument();
+    expect(screen.queryByText('AP factura')).toBeNull();
+  });
+
   it('an entry number opens the drill panel at that entry: crumbs report > entry, lines and the document', async () => {
     await openFirstEntry();
     expect(screen.getByTestId('DynamicDrillPanel__crumb-report')).toHaveTextContent('Diario de Asientos');
@@ -312,3 +318,36 @@ describe('DynamicJournalView — drill to an entry (ETP-6513)', () => {
     expect(within(screen.getByTestId('DynamicJournalView__table')).getAllByTestId('DynamicJournalView__entry')).toHaveLength(2);
   });
 });
+
+describe('DynamicJournalView — "Abrir mayor completo" in the ledger step (ETP-6512)', () => {
+  const openLedger = async (props) => {
+    renderView(props);
+    await loaded();
+    fireEvent.click(screen.getAllByTestId('DynamicJournalView__openEntry')[0]);
+    await screen.findAllByTestId('DynamicDrillPanel__entryRow');
+    fireEvent.click(screen.getAllByTestId('DynamicDrillPanel__openAccount')[0]);
+    await screen.findByTestId('DynamicDrillPanel__ledger');
+  };
+
+  it('shows a new-tab link to the General Ledger for the account, with its period and src=drilldown', async () => {
+    await openLedger();
+    const link = screen.getByTestId('DynamicDrillPanel__openFullLedger');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveTextContent('dynamicReportOpenFullLedger');
+    const q = new URL(link.getAttribute('href'), 'http://x').searchParams;
+    expect(q.get('report')).toBe('report-general-ledger');
+    expect(q.get('accountIds')).toBe('430');
+    expect(q.get('src')).toBe('drilldown');
+    expect(q.get('dateFrom')).toBeTruthy();
+  });
+
+  it('has no link when the role cannot open the General Ledger', async () => {
+    // The ledger step itself needs that access, so the panel is opened at an entry and its line account stays plain text.
+    renderView({ reportAccess: { 'report-journal-entries': 'full' } });
+    await loaded();
+    fireEvent.click(screen.getAllByTestId('DynamicJournalView__openEntry')[0]);
+    await screen.findAllByTestId('DynamicDrillPanel__entryRow');
+    expect(screen.queryByTestId('DynamicDrillPanel__openFullLedger')).toBeNull();
+  });
+});
+

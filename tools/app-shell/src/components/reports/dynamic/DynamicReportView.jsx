@@ -481,6 +481,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         queryParams={queryParams}
         session={telemetry.session}
         canOpenEntry={canOpen(ENTRY_REPORT_ID)}
+        canOpenFullLedger={canOpen(LEDGER_REPORT_ID)}
         onClose={() => setDrill(null)}
         data-testid="DynamicDrillPanel__c51cea" />
       <DynamicResultPanel

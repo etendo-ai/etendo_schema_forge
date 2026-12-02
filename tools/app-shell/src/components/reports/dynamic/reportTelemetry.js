@@ -43,6 +43,10 @@ const FILTER_TYPES = [
   ['groupBy', 'grouping'], ['openingEntryAmount', 'opening_entry'], ['showOnlyAccountsWithValue', 'only_with_value'],
   // ETP-6513: the Journal's type families and entry-number range.
   ['entryFamily', 'document_type'], ['fromEntryNo', 'entry_number'], ['toEntryNo', 'entry_number'],
+  // ETP-6512: the General Ledger's account list and "include accounts with no movements".
+  ['accountIds', 'account'], ['includeZero', 'include_zero'],
+  // The closing-entries toggle (Trial Balance and General Ledger) and the ledger's "show dimensions".
+  ['includeClosingEntries', 'closing_entries'], ['showDimensions', 'show_dimensions'],
 ];
 // ETP-6417: the Stock report's own filters, in the same KPI vocabulary (its single date is `date`, not `period`).
 export const STOCK_FILTER_TYPES = [

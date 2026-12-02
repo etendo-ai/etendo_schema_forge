@@ -54,11 +54,13 @@ export function reportOffers(report) {
 
 /**
  * ETP-6084: what a chart-tree report adds to the URL: its option toggles (with their defaults), the grouping (the
- * values it accepts) and "Comparar también movimientos". Empty for any other report, so the P&L's URL is unchanged.
+ * values it accepts) and "Comparar también movimientos". Also the General Ledger's (`body: 'ledger'`, ETP-6512).
+ * Empty for any other report, so the P&L's URL is unchanged.
  */
 function chartSpec(report) {
   const params = report?.parameters || [];
-  if (report?.tree !== 'chart' && report?.tree !== 'groups') return { toggles: [], groupBy: null, movements: false };
+  // ETP-6512: the General Ledger view persists its toggles and its grouping the same way; ETP-6417: so does a grouped listing.
+  if (report?.tree !== 'chart' && report?.tree !== 'groups' && report?.body !== 'ledger') return { toggles: [], groupBy: null, movements: false };
   const declared = params.find((p) => p.name === 'groupBy');
   const declaredValues = declared && (declared.options ?? params.filter((p) => p.groupByValue).map((p) => ({ value: p.groupByValue }))).map((o) => o.value).filter(Boolean);
   // A grouped listing can also be shown flat ('none', "Sin agrupar"): the value its `groupBy` takes for no grouping.
@@ -97,7 +99,7 @@ export function urlStateSpec(report) {
   return {
     org: has('orgId'),
     period: isDate('dateFrom') && isDate('dateTo'),
-    pickers: params.filter((p) => p.type === 'search' && !p.hidden && PICKER_SELECTORS.includes(p.selector)).map((p) => ({ name: p.name, selector: p.selector })),
+    pickers: params.filter((p) => p.type === 'search' && !p.hidden && PICKER_SELECTORS.includes(p.selector)).map((p) => ({ name: p.name, selector: p.selector, ...(p.multi ? { multi: true } : {}) })),
     controls: Object.entries(reportOffers(report)).filter(([, on]) => on).map(([key]) => key),
     chart: chartSpec(report),
     groups: groupsSpec(report),
@@ -233,6 +235,8 @@ export function writeReportUrlState(search, state, report, defaults = {}) {
   const spec = urlStateSpec(report);
   const q = new URLSearchParams(search || '');
   for (const key of reportUrlKeys(report)) q.delete(key);
+  // ETP-6512: `src` says how the report was reached (read once, when it opens); dropped here so a reload is not a drill-down.
+  q.delete('src');
   const put = (key, value, def = '') => { if (value && value !== def) q.set(key, value); };
   if (spec.org) put('orgId', state.orgId, defaults.orgId);
   if (periodDiffersFromDefault(spec, state, defaults)) {

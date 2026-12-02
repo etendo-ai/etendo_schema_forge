@@ -32,8 +32,8 @@ const COLUMN_OPTIONS = [
 
 const PANEL_ID = 'dynamic-report-panel';
 const DEFAULT_PICKERS = Object.freeze([{ name: 'bPartnerId', selector: 'bpartner' }, { name: 'productId', selector: 'product' }]);
-// An account range bound is one account; every other filter takes a list.
-const maxItemsOf = (selector) => (selector === 'account' ? 1 : MAX_PICKER_IDS);
+// An account range bound is one account; every other filter (the ledger's account list too) takes a list.
+const maxItemsOf = ({ selector, multi }) => (selector === 'account' && !multi ? 1 : MAX_PICKER_IDS);
 export const selectClass = 'w-full h-9 rounded-lg border border-[hsl(var(--border-control))] bg-card px-2 text-sm';
 
 export function Section({ title, children }) {
@@ -214,7 +214,8 @@ export default function DynamicReportPanel({
             </select>
           </label>
         )}
-        {pickers.map(({ name, selector }) => {
+        {pickers.map((picker) => {
+          const { name, selector } = picker;
           const named = state[`_display_${name}`] ? '-named' : '';
           return (
           <div key={name} className="text-xs" data-testid={`DynamicReportPanel__picker-${name}`}>
@@ -227,7 +228,7 @@ export default function DynamicReportPanel({
               value={state[name]}
               displayValue={state[`_display_${name}`]}
               displayNames={state[`_names_${name}`]}
-              maxItems={maxItemsOf(selector)}
+              maxItems={maxItemsOf(picker)}
               onChange={(ids, names, list) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list })}
               data-testid={`DynamicReportPanel__${name}`}
             />

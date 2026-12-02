@@ -15,6 +15,7 @@ const REPORT_FLAG = Object.freeze({
   'balance-sheet': DYNAMIC_BALANCE_REPORTS,
   'inventory-stock-report': DYNAMIC_REPORTS,
   'report-journal-entries': DYNAMIC_REPORTS,
+  'report-general-ledger': DYNAMIC_REPORTS,
 });
 
 export const DYNAMIC_REPORT_IDS = Object.freeze(new Set(Object.keys(REPORT_FLAG)));
@@ -28,6 +29,7 @@ const NEEDS_DESCRIPTOR = Object.freeze({
   'report-trial-balance': ['tree', 'chart'],
   'inventory-stock-report': ['tree', 'groups'],
   'report-journal-entries': ['body', 'entries'],
+  'report-general-ledger': ['body', 'ledger'],
 });
 
 /** True when `reportId` has an interactive view and its flag is on. `flags`: flag key → on; `report` is its descriptor. */

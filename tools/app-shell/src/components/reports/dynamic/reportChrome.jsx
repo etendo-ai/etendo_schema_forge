@@ -2,6 +2,7 @@ import { CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXl
 import { Button } from '@/components/ui/button';
 import { buildReportFilename } from '@/components/reports/reportFilename.js';
 import { writeReportUrlState } from './reportUrlState.js';
+import { matchingShortcut, matchingYear, openingPeriod, pickedYearPeriod, shortcutPeriod } from './dynamicDates.js';
 
 /**
  * ETP-6513: the pieces every dynamic report view shares (the account tree of `DynamicReportView` and the entry list of
@@ -101,6 +102,38 @@ export function ExportButtons({ formats = DEFAULT_FORMATS, exporting, disabled, 
         </Button>
       ))}
     </div>
+  );
+}
+
+/**
+ * The panel props a list body (the Journal's entries, the General Ledger's accounts) passes the same way: layout,
+ * period shortcuts and years, fold all, no level / split / comparison. The view adds its own filters and labels.
+ */
+export function listPanelProps({ tpl, chips, state, onChange, onExpandAll, onCollapseAll, onReset, defaults, today, orgs, sectionLabel, opening }) {
+  return {
+    side: tpl.side, collapsed: tpl.collapsed, onToggleCollapsed: tpl.onToggleCollapsed, collapseRef: tpl.collapseRef, expandRef: tpl.expandRef,
+    activeFilterCount: chips.filter((c) => c.clear).length,
+    state, onChange, onReset, onExpandAll, onCollapseAll,
+    onShortcut: (kind) => onChange(kind === 'year' ? openingPeriod(defaults.years, today) : shortcutPeriod(kind, today)),
+    onPickYear: (y) => y && onChange(pickedYearPeriod(y, today)),
+    onLevel: () => {},
+    offers: { columns: false, compare: false, splitBy: false },
+    shortcut: matchingShortcut(state, defaults.years, today),
+    yearId: matchingYear(state, defaults.years, today)?.id,
+    years: defaults.years, orgs, splitDimensions: [], levelOptions: [], sectionLabel,
+    noFiscalYear: Boolean(opening?.noFiscalYear),
+  };
+}
+
+/** A list body's column heads after the caret column: `[labelKey, numeric]` per column (numeric ones right-aligned). */
+export function ListTableHead({ columns, ui, cell }) {
+  return (
+    <thead>
+      <tr className="text-xs text-muted-foreground border-b border-border/40">
+        <th className={cell} aria-hidden="true" />
+        {columns.map(([key, numeric]) => <th key={key} className={`${cell} ${numeric ? 'text-right' : 'text-left'}`}>{ui(key)}</th>)}
+      </tr>
+    </thead>
   );
 }
 

@@ -44,6 +44,11 @@ describe('writeReportUrlState', () => {
     expect(writeReportUrlState('?report=profit-loss&category=finance', BASE, PL, DEFAULTS)).toBe('?report=profit-loss&category=finance');
   });
 
+  it('drops src (how the report was reached) and keeps the other foreign keys, including openingEntryAmount', () => {
+    expect(writeReportUrlState('?report=x&category=finance&src=drilldown&openingEntryAmount=true', BASE, PL, DEFAULTS))
+      .toBe('?report=x&category=finance&openingEntryAmount=true');
+  });
+
   it('an untouched (or not yet known) period is absent; a changed one is written as a pair', () => {
     expect(writeReportUrlState('', { ...BASE, dateFrom: '', dateTo: '' }, PL, { orgId: 'ORG1' })).toBe('');
     expect(writeReportUrlState('', { ...BASE, dateFrom: '2026-10-01' }, PL, DEFAULTS)).toBe('?dateFrom=2026-10-01&dateTo=2026-11-17');
@@ -281,5 +286,50 @@ describe('lists and numbers in the URL (ETP-6513)', () => {
 
   it('a report without lists ignores those keys', () => {
     expect(readReportUrlState('?entryFamily=invoice&fromEntryNo=3', PL, { orgIds: ORGS })).toEqual({});
+  });
+});
+
+describe('the General Ledger in the URL (ETP-6512)', () => {
+  const GL = {
+    body: 'ledger',
+    parameters: [
+      { name: 'dateFrom', type: 'date' }, { name: 'dateTo', type: 'date' },
+      { name: 'accountIds', type: 'search', selector: 'account', multi: true },
+      { name: 'fromAccountId', type: 'search', selector: 'account' },
+      { name: 'includeClosingEntries', type: 'toggle', default: false },
+      { name: 'includeZero', type: 'toggle', default: false },
+      { name: 'openingEntryAmount', type: 'toggle', default: false, hidden: true },
+      { name: 'groupBy', type: 'select' },
+      { name: 'bPartnerId', type: 'search', selector: 'bpartner', groupByValue: 'bpartner' },
+      { name: 'productId', type: 'search', selector: 'product', groupByValue: 'product' },
+    ],
+  };
+
+  it('a picker spec carries multi: true only for multi params', () => {
+    const { pickers } = urlStateSpec(GL);
+    expect(pickers.find((p) => p.name === 'accountIds')).toEqual({ name: 'accountIds', selector: 'account', multi: true });
+    expect(pickers.find((p) => p.name === 'fromAccountId')).toEqual({ name: 'fromAccountId', selector: 'account' });
+  });
+
+  it('a body "ledger" report persists its visible toggles and its grouping values; hidden toggles stay out', () => {
+    const { chart } = urlStateSpec(GL);
+    expect(chart.toggles.map((t) => t.name)).toEqual(['includeClosingEntries', 'includeZero']);
+    expect(chart.groupBy).toEqual(['bpartner', 'product']);
+  });
+
+  it('a toggle is written only when it differs from its default, the grouping only when set, and both read back', () => {
+    const base = { dateFrom: '2026-01-01', dateTo: '2026-02-01', includeClosingEntries: false, includeZero: false, groupBy: '' };
+    const defaults = { dateFrom: '2026-01-01', dateTo: '2026-02-01' };
+    expect(writeReportUrlState('', base, GL, defaults)).toBe('');
+    const on = writeReportUrlState('', { ...base, includeClosingEntries: true, groupBy: 'bpartner' }, GL, defaults);
+    expect(new URLSearchParams(on).get('includeClosingEntries')).toBe('true');
+    expect(new URLSearchParams(on).get('groupBy')).toBe('bpartner');
+    expect(new URLSearchParams(on).has('includeZero')).toBe(false);
+    expect(readReportUrlState(on, GL)).toMatchObject({ includeClosingEntries: true, groupBy: 'bpartner' });
+    expect(readReportUrlState('?groupBy=bogus', GL)).not.toHaveProperty('groupBy');
+  });
+
+  it('a report with neither tree "chart" nor body "ledger" adds nothing to the URL', () => {
+    expect(urlStateSpec({ ...GL, body: 'entries' }).chart).toMatchObject({ toggles: [], groupBy: null });
   });
 });

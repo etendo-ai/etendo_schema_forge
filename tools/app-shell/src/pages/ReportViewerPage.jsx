@@ -279,6 +279,7 @@ const DynamicReportView = lazy(() => import('@/components/reports/dynamic/Dynami
 const DynamicStockView = lazy(() => import('@/components/reports/dynamic/DynamicStockView.jsx'));
 // ETP-6513: a report whose body is a list of entries (Journal) instead of an account tree.
 const DynamicJournalView = lazy(() => import('@/components/reports/dynamic/DynamicJournalView.jsx'));
+const DynamicLedgerView = lazy(() => import('@/components/reports/dynamic/DynamicLedgerView.jsx'));
 
 // Dropdown / search-as-you-type selector.
 // minLength=0 → shows all options on focus (used for small catalogs like org, accounting schema).
@@ -1936,15 +1937,26 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   );
 }
 
-/** The view a report opens: the entry list for a `body: 'entries'` report (Journal), the grouped listing for `tree: 'groups'` (Stock), else the account tree. */
+/** The dynamic view per contract `body`: the entry list (Journal), the account blocks (General Ledger). */
+const DYNAMIC_BODY_VIEWS = { entries: DynamicJournalView, ledger: DynamicLedgerView };
+
+/** The view a report opens: its `body` view, the grouped listing for `tree: 'groups'` (Stock), else the account tree. */
 function dynamicViewFor(report) {
-  if (report.body === 'entries') return DynamicJournalView;
-  return report.tree === 'groups' ? DynamicStockView : DynamicReportView;
+  return DYNAMIC_BODY_VIEWS[report.body] ?? (report.tree === 'groups' ? DynamicStockView : DynamicReportView);
 }
 
-/** The dynamic view of a report, lazy-loaded. */
+/** How the report was reached: picked from the list, a link a drill-down opened (`src=drilldown`, ETP-6512), or any other link. */
+function reportSource(report, pickedReportId, search) {
+  if (pickedReportId === report.id) return 'menu';
+  return new URLSearchParams(search || '').get('src') === 'drilldown' ? 'drilldown' : 'deep_link';
+}
+
+/** The dynamic view of a report, lazy-loaded (see dynamicViewFor). */
 function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedReportId, reportAccess, search, onSearchChange }) {
   const DynamicView = dynamicViewFor(report);
+  // Read when the report opens: the view's first URL write drops `src`, which must not turn a drill-down into a deep link.
+  const [opened, setOpened] = useState(() => ({ id: report.id, source: reportSource(report, pickedReportId, search) }));
+  if (opened.id !== report.id) setOpened({ id: report.id, source: reportSource(report, pickedReportId, search) });
   return (
     <Suspense
       fallback={<CircleNotchIcon
@@ -1956,7 +1968,7 @@ function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedR
         onBack={onBack}
         selectedOrgId={selectedOrg?.id || null}
         roleOrgs={selectedRole?.orgList || []}
-        source={pickedReportId === report.id ? 'menu' : 'deep_link'}
+        source={opened.source}
         reportAccess={reportAccess}
         search={search}
         onSearchChange={onSearchChange}
