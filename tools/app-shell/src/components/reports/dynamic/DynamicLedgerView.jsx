@@ -163,8 +163,11 @@ function GroupRows({ group, by, label, ui, children }) {
   );
 }
 
-/** The account blocks up to `limit` lines (a closed account costs none) and the totals of the accounts shown. */
-function LedgerTable({ accounts, fold, limit, totals, onToggle, rowProps, by, groupLabelOf, ui }) {
+/**
+ * The account blocks up to `limit` lines (a closed account costs none) and the totals of the accounts shown. Past
+ * the limit the rest waits for "Mostrar más" (`more`); with no line left to show, the remaining accounts still render.
+ */
+function LedgerTable({ accounts, fold, limit, more, totals, onToggle, rowProps, by, groupLabelOf, ui }) {
   let left = limit;
   return (
     <table className="w-full text-sm" data-testid="DynamicLedgerView__table">
@@ -182,7 +185,7 @@ function LedgerTable({ accounts, fold, limit, totals, onToggle, rowProps, by, gr
       </thead>
       <tbody>
         {accounts.map((a) => {
-          if (left <= 0) return null;
+          if (left <= 0 && more) return null;
           const open = isOpen(fold, a.key);
           const budget = left;
           if (open) left -= a.groups.reduce((n, g) => n + g.lines.length, 0);
@@ -410,6 +413,7 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
             accounts={ledger.accounts}
             fold={fold}
             limit={limit}
+            more={limit < lineCount}
             totals={ledger.totals}
             onToggle={toggleAccount}
             rowProps={rowProps}
