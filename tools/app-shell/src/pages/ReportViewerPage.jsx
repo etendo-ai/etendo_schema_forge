@@ -295,6 +295,8 @@ function useDynamicReportFlags() {
 
 // ETP-6080: loaded only when its flag opens it.
 const DynamicReportView = lazy(() => import('@/components/reports/dynamic/DynamicReportView.jsx'));
+// ETP-6513: a report whose body is a list of entries (Journal) instead of an account tree.
+const DynamicJournalView = lazy(() => import('@/components/reports/dynamic/DynamicJournalView.jsx'));
 
 // Dropdown / search-as-you-type selector.
 // minLength=0 → shows all options on focus (used for small catalogs like org, accounting schema).
@@ -2133,6 +2135,29 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   );
 }
 
+/** The dynamic view of a report, lazy-loaded: the entry list for a `body: 'entries'` report (Journal), else the account tree. */
+function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedReportId, reportAccess, search, onSearchChange }) {
+  const DynamicView = report.body === 'entries' ? DynamicJournalView : DynamicReportView;
+  return (
+    <Suspense
+      fallback={<CircleNotchIcon
+        className="w-5 h-5 m-auto animate-spin text-muted-foreground"
+        data-testid="Loader2__3c998a" />}
+      data-testid="Suspense__3c998a">
+      <DynamicView
+        report={report}
+        onBack={onBack}
+        selectedOrgId={selectedOrg?.id || null}
+        roleOrgs={selectedRole?.orgList || []}
+        source={pickedReportId === report.id ? 'menu' : 'deep_link'}
+        reportAccess={reportAccess}
+        search={search}
+        onSearchChange={onSearchChange}
+        data-testid="DynamicReportView__3c998a" />
+    </Suspense>
+  );
+}
+
 export default function ReportViewerPage() {
   const { token, selectedRole, selectedOrg } = useAuth();
   const [reports, setReports] = useState([]);
@@ -2280,22 +2305,16 @@ export default function ReportViewerPage() {
 
   if (selectedReport && opensDynamicView(selectedReport.id, dynamicFlags, selectedReport)) {
     return (
-      <Suspense
-        fallback={<CircleNotchIcon
-          className="w-5 h-5 m-auto animate-spin text-muted-foreground"
-          data-testid="Loader2__3c998a" />}
-        data-testid="Suspense__3c998a">
-        <DynamicReportView
-          report={selectedReport}
-          onBack={clearReport}
-          selectedOrgId={selectedOrg?.id || null}
-          roleOrgs={selectedRole?.orgList || []}
-          source={pickedReportId === selectedReport.id ? 'menu' : 'deep_link'}
-          reportAccess={reportAccess}
-          search={searchParams.toString()}
-          onSearchChange={writeViewSearch}
-          data-testid="DynamicReportView__3c998a" />
-      </Suspense>
+      <DynamicReportRoute
+        report={selectedReport}
+        onBack={clearReport}
+        selectedOrg={selectedOrg}
+        selectedRole={selectedRole}
+        pickedReportId={pickedReportId}
+        reportAccess={reportAccess}
+        search={searchParams.toString()}
+        onSearchChange={writeViewSearch}
+        data-testid="DynamicReportRoute__3c998a" />
     );
   }
 

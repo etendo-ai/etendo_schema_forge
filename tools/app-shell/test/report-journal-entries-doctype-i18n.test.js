@@ -116,19 +116,19 @@ describe('report-journal-entries — docbasetype/isreturn SQL projection (ETP-50
   });
 
   it('projects docbasetype in the outer SELECT so the template can read it', () => {
-    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM je'));
+    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM jf'));
     const lastSelect = outerSelect.slice(outerSelect.lastIndexOf('SELECT'));
     assert.match(lastSelect, /\bdocbasetype\b/);
   });
 
   it('projects isreturn in the outer SELECT so the template can read it', () => {
-    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM je'));
+    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM jf'));
     const lastSelect = outerSelect.slice(outerSelect.lastIndexOf('SELECT'));
     assert.match(lastSelect, /\bisreturn\b/);
   });
 
   it('still projects document_type as the fallback text for docbasetypes not in the dictionary', () => {
-    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM je'));
+    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM jf'));
     const lastSelect = outerSelect.slice(outerSelect.lastIndexOf('SELECT'));
     assert.match(lastSelect, /\bdocument_type\b/);
   });

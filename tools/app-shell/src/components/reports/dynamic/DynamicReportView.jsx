@@ -1,11 +1,9 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXlsIcon, XIcon } from '@phosphor-icons/react';
-import { Button } from '@/components/ui/button';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { CircleNotchIcon } from '@phosphor-icons/react';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUI, useMenuLabel, useLocaleSwitch } from '@/i18n';
-import { formatCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
-import { buildReportFilename } from '@/pages/ReportViewerPage.jsx';
+import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { reportCategoryMenuKey } from '@/components/reports/reportCategories.js';
 import DynamicReportPanel from './DynamicReportPanel.jsx';
 import DynamicReportTable from './DynamicReportTable.jsx';
@@ -19,24 +17,16 @@ import DynamicReportBalance from './DynamicReportBalance.jsx';
 import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
-import { useReportDefaults } from './useReportDefaults.js';
+import { useReportState } from './useReportState.js';
+import { ERROR_KEYS, ExportButtons, ReportChips, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
 import { useAccountSplit } from './useAccountSplit.js';
 import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
 import { endShortcutDate, ledgerStartFor, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod, serializePeriods, shortcutPeriod, yearContaining } from './dynamicDates.js';
 import { modeHiddenCount, periodLimit, exportTooLong as isExportTooLong, columnModel, modeOf, rowsForMode } from './reportColumns.js';
-import { readReportUrlState, reportOffers, urlStateSpec, writeReportUrlState } from './reportUrlState.js';
-import { useRestoredPickerNames } from './useRestoredPickerNames.js';
+import { reportOffers, urlStateSpec } from './reportUrlState.js';
 import { expandedNodeIdsParam, foldExpansion, levelHiddenIds, visibleRows } from './reportTree.js';
 
-const EXPORTS = [
-  { format: 'pdf', label: 'PDF', icon: DownloadSimpleIcon },
-  { format: 'xlsx', label: 'Excel', icon: FileXlsIcon },
-  { format: 'csv', label: 'CSV', icon: FileTextIcon },
-  // ETP-6511: offered only when a report's `layout.exports` asks for it (Stock). Today `html` renders the
-  // interactive preview; a report that offers it owns making the download self-contained.
-  { format: 'html', label: 'HTML', icon: FileHtmlIcon },
-];
 const SPLIT_DIMENSIONS = [['org', 'orgId'], ['bpartner', 'bPartnerId'], ['product', 'productId']];
 
 /** Same rule as the org picker: the Organización split only exists for a role with several orgs. */
@@ -44,48 +34,11 @@ function splitDimensionsFor(multiOrg, label) {
   return SPLIT_DIMENSIONS.filter(([value]) => value !== 'org' || multiOrg).map(([value, name]) => ({ value, label: label(name) }));
 }
 const COLUMN_LABELS = { total: 'dynamicReportColumnsTotal', month: 'dynamicReportColumnsMonth', quarter: 'dynamicReportColumnsQuarter' };
-const ERROR_KEYS = { org_access_denied: 'reportErrorOrgAccess', report_access_denied: 'reportErrorReportAccess', report_timeout: 'reportErrorTimeout',
-  period_range_too_long: 'reportErrorPeriodRangeTooLong', invalid_periods: 'reportErrorInvalidPeriods',
-};
-
-/** The error line of a failed query: a network failure carries its own translated message. */
-function queryErrorText(error, errorCode, ui) {
-  if (!error) return error;
-  return errorCode === 'network' ? error : ui(ERROR_KEYS[errorCode] || 'dynamicReportErrorGeneric');
-}
-
-/** POSTs the render request and saves the file; a refusal throws an Error carrying the server's lowercased `code`. */
-async function downloadRender(apiFetch, reportId, format, body) {
-  const res = await apiFetch(`/api/reports/${reportId}/render`, {
-    method: 'POST',
-    baseUrl: '',
-    timeout: 0, // a render can take longer than the read default
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const code = String((await res.json().catch(() => null))?.code ?? '').toLowerCase();
-    throw Object.assign(new Error(`HTTP ${res.status}`), { code });
-  }
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = buildReportFilename(reportId, format);
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 /** The chips under the title: the active filters, each one with a `clear` removable. */
 function buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, splitDimensions, pickers, groupByOptions, asOf = false }) {
   return [
-    // A balance at a date (ETP-6083) has no period: the chip names the date.
-    asOf
-      ? { key: 'period', label: ui('dynamicReportAsOfChip'), value: fmt(state.dateTo) }
-      : { key: 'period', label: ui('dynamicReportPeriodChip'), value: `${fmt(state.dateFrom)} – ${fmt(state.dateTo)}` },
-    // The org has no `clear` on purpose: the query requires one, so it is changed in the panel, never removed.
-    // Shown only for a multi-org role (the export header keeps the name regardless).
-    multiOrg && orgName && { key: 'org', label: label('orgId'), value: orgName },
-    // One chip per filter the contract declares; the P&L's two keep their historical keys.
-    ...pickers.map(({ name }) => state[name] && { key: CHIP_KEYS[name] ?? name, label: label(name), value: state[`_display_${name}`] || state[name], clear: { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null } }),
+    ...baseChips({ state, ui, label, fmt, orgName, multiOrg, pickers, asOf }),
     state.groupBy && { key: 'groupBy', label: label('groupBy'), value: groupByOptions?.find((o) => o.value === state.groupBy)?.label ?? state.groupBy, clear: { groupBy: '' } },
     state.columns !== 'total' && { key: 'columns', label: ui('dynamicReportColumns'), value: ui(COLUMN_LABELS[state.columns]), clear: { columns: 'total' } },
     reference && { key: 'compare', label: ui('dynamicReportComparedWith'), value: reference.from === reference.to ? fmt(reference.to) : `${fmt(reference.from)} – ${fmt(reference.to)}`, clear: { compare: '' } },
@@ -93,10 +46,7 @@ function buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, split
   ].filter(Boolean);
 }
 
-const CHIP_KEYS = { bPartnerId: 'bp', productId: 'product' };
 const isOn = (value) => value === true || value === 'true';
-
-const pick = (labelObj, locale) => labelObj?.[locale] || labelObj?.en_US || labelObj?.es_ES || '';
 
 /**
  * Filters the view starts on, and goes back to with "Limpiar filtros". `config` (from the contract): the pickers it
@@ -152,14 +102,6 @@ function useContractReportConfig(report, locale) {
   return { chartTree, amountColumns, pickers, toggleParams, config, groupByOptions, defaultLevel, levelOptions, ledgerStart, endShortcuts, compareModes };
 }
 
-/** Writes the view state back to the URL (minus the defaults); a no-op when the address already says it. */
-function syncReportUrl({ state, report, selectedOrgId, opening, current, onSearchChange }) {
-  const next = writeReportUrlState(current, state, report, { orgId: selectedOrgId, dateFrom: opening?.dateFrom, dateTo: opening?.dateTo });
-  if (next.replace(/^\?/, '') === current.replace(/^\?/, '')) return;
-  if (onSearchChange) onSearchChange(next);
-  else window.history.replaceState(window.history.state, '', `${window.location.pathname}${next}${window.location.hash}`);
-}
-
 /**
  * ETP-6511: the row handlers of the shared drill-down. `layout.drill: false` turns both off (the layout does not
  * mount the sheets, but only the view can stop a click inside the table); the ledger also needs the role's access.
@@ -167,53 +109,6 @@ function syncReportUrl({ state, report, selectedOrgId, opening, current, onSearc
 function drillHandlers(drillOn, canOpenLedger, openLedger, openResult) {
   if (!drillOn) return { onOpenLedger: null, onOpenResult: null };
   return { onOpenLedger: canOpenLedger ? openLedger : null, onOpenResult: openResult };
-}
-
-/** The export buttons of the top bar. */
-function ExportButtons({ formats, exporting, disabled, exportTooLong, onExport }) {
-  if (!formats.length) return null;
-  return (
-    <div className="flex items-center gap-1">
-      {EXPORTS.filter(({ format }) => formats.includes(format)).map(({ format, label: text, icon: Icon }) => (
-        <Button
-          key={format}
-          variant="ghost"
-          className="h-9 px-3 gap-1.5 text-sm"
-          disabled={disabled || exporting !== null || (exportTooLong && format !== 'pdf')}
-          onClick={() => onExport(format)}
-          data-testid={`DynamicReportView__export-${format}`}
-        >
-          {exporting === format ? <CircleNotchIcon className="w-4 h-4 animate-spin" data-testid="Loader2__c51cea" /> : <Icon className="w-4 h-4" data-testid="Icon__c51cea" />}
-          {text}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-/** The active-filter chips under the title; each one with a `clear` can be removed. `enabled: false` (ETP-6511 `layout.chips`) hides them. */
-function ReportChips({ chips, ui, onClear, enabled = true }) {
-  if (!enabled) return null;
-  return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 my-3 text-xs text-muted-foreground" data-testid="DynamicReportView__chips">
-      {chips.map((c) => (
-        <span key={c.key} className="inline-flex items-center gap-1" data-testid={`DynamicReportView__chip-${c.key}`}>
-          {c.label}: <b className="text-foreground font-semibold">{c.value}</b>
-          {c.clear && (
-            <button
-              type="button"
-              className="w-4 h-4 rounded-full flex items-center justify-center hover:bg-muted"
-              aria-label={ui('dynamicReportRemoveFilter', { label: c.label })}
-              onClick={() => onClear(c.clear)}
-              data-testid={`DynamicReportView__chipRemove-${c.key}`}
-            >
-              <XIcon className="w-3 h-3" data-testid="X__c51cea" />
-            </button>
-          )}
-        </span>
-      ))}
-    </div>
-  );
 }
 
 /** The notes under the table: periods hidden by the cap and partial periods. */
@@ -299,30 +194,10 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
     breadcrumb: [{ label: tMenu(reportCategoryMenuKey(report.category, 'Finance')) }, { label: tMenu('Reports'), href: `/report-viewer?category=${report.category || 'finance'}` }, { label: title }],
   }, [title]);
 
-  const defaults = useReportDefaults(selectedOrgId);
-  const [today] = useState(() => todayCalendarISO());
-  const opening = useMemo(() => (defaults.loading ? null : openingPeriod(defaults.years, today)), [defaults.loading, defaults.years, today]);
-  // The selections come back from the URL before the first query (no request with the defaults, then a second one).
-  // `search` / `onSearchChange` are the router's (the page passes them); on its own the view uses the address bar.
-  const [state, setState] = useState(() => ({
-    ...initialState(selectedOrgId, null, defaultLevel, config),
-    ...readReportUrlState(search ?? window.location.search, report, { orgIds: orgs.map((o) => o.id) }),
-  }));
-  useRestoredPickerNames(pickers, state, setState);
-  // Every change goes back to the URL, minus the defaults (replace: filter tweaks do not fill the back history).
-  // Not while the defaults reload (the opening period is unknown then, and the defaults would be written).
-  const searchRef = useRef(search);
-  searchRef.current = search;
-  useEffect(() => {
-    if (defaults.loading) return;
-    syncReportUrl({ state, report, selectedOrgId, opening, current: searchRef.current ?? window.location.search, onSearchChange });
-  }, [state, report, selectedOrgId, opening, defaults.loading, onSearchChange]);
-  // The opening period lands once the years have loaded; a user edit before that is kept.
-  useEffect(() => {
-    if (opening) setState((s) => (s.dateFrom ? s : { ...s, dateFrom: opening.dateFrom, dateTo: opening.dateTo }));
-  }, [opening]);
-
-  const change = useCallback((patch) => setState((s) => ({ ...s, ...patch })), []);
+  const { defaults, today, opening, state, setState, change } = useReportState(report, {
+    selectedOrgId, orgs, pickers, search, onSearchChange,
+    initial: (period) => initialState(selectedOrgId, period, defaultLevel, config),
+  });
   const mode = modeOf(state.compare);
   // ETP-6239: every request carries both compared ranges and the most periods any mode shows, so the comparison is a display choice, not a request.
   // ETP-6083: a report whose Desde is the ledger start asks for the balance at Hasta from the start of its fiscal year, whatever
@@ -501,10 +376,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
 
   const drillRows = drillHandlers(layout.drill, canOpen(LEDGER_REPORT_ID), openLedger, openResult);
   const toolbar = (
-    <div className="flex items-center justify-between px-2 py-2 bg-card border-b border-border/30 shrink-0" data-testid="DynamicReportView__toolbar">
-      <Button variant="outline" className="h-9 px-3 rounded-lg" data-testid="action-cancel" onClick={onBack}>
-        {ui('cancel')}
-      </Button>
+    <ReportToolbar ui={ui} onBack={onBack} data-testid="ReportToolbar__c51cea">
       <ExportButtons
         formats={layout.exports}
         exporting={exporting}
@@ -512,7 +384,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         exportTooLong={exportTooLong}
         onExport={exportAs}
         data-testid="ExportButtons__c51cea" />
-    </div>
+    </ReportToolbar>
   );
   const filters = (
     <DynamicReportPanel

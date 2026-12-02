@@ -1456,7 +1456,7 @@
     },
     {
       "id": "dynamic-reports",
-      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag.",
+      "description": "Interactive accounting reports (Profit & Loss; the Balance Sheet and the Trial Balance moved to their own flag, dynamic-balance-reports, ETP-6083): the report applies each filter change on its own, folds and expands the account tree, compares periods with variation columns, splits an account by organization / contact / product and drills down to the ledger, the entry and the document in a side panel. The Journal entries report (ETP-6513) has its own entry-list view (DynamicJournalView): one row per entry, expanded in place, grouped by day / month / type, searched and sorted, with the same drill panel started at the entry. Data comes from POST /api/reports/:id/query, which runs the report contract's SQL and checks the role's organization access on its own. Visual gating only: off, ReportViewerPage renders today's viewer unchanged; the /query route and the /render org check are not gated by this flag.",
       "owner": "Gremiger",
       "jira": "ETP-6080",
       "created": "2026-11-03",
@@ -1470,6 +1470,7 @@
           "DYNAMIC_REPORTS",
           "reports/dynamic",
           "DynamicReportView",
+          "DynamicJournalView",
           "useReportQuery",
           "DYNAMIC_REPORT_IDS",
           "opensDynamicView",
@@ -1489,7 +1490,8 @@
           "note": "DynamicReportPanel and DynamicReportView import PopupMultiSelector and buildReportFilename from ReportViewerPage.jsx: a circular import (the page lazy-loads the view, the view imports the page), and a page file that exports non-components loses Vite fast refresh. Works at runtime because the page module is already loaded when the lazy chunk runs. And therefore: retiring the flag by deletion would leave those two exports behind for nothing, and shipping it would keep a view that depends on the old viewer's file. Fix: move both to components/reports/ and import them from there in both viewers. Deferred by the user in the F6–F12 self-review (2026-11-03): keep ETP-6080 focused.",
           "refs": [
             "tools/app-shell/src/pages/ReportViewerPage.jsx — export function PopupMultiSelector, export function buildReportFilename",
-            "tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx — import from '@/pages/ReportViewerPage.jsx'"
+            "tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx — import from '@/pages/ReportViewerPage.jsx'",
+            "tools/app-shell/src/components/reports/dynamic/reportChrome.jsx — import { buildReportFilename } from '@/pages/ReportViewerPage.jsx' (moved there from DynamicReportView, ETP-6513)"
           ]
         }
       ],

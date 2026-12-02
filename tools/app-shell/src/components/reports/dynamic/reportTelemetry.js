@@ -41,6 +41,8 @@ const FILTER_TYPES = [
   // ETP-6084: the Trial Balance's filters and options.
   ['projectId', 'project'], ['costCenterId', 'cost_center'], ['fromAccountId', 'account_range'], ['toAccountId', 'account_range'],
   ['groupBy', 'grouping'], ['openingEntryAmount', 'opening_entry'], ['showOnlyAccountsWithValue', 'only_with_value'],
+  // ETP-6513: the Journal's type families and entry-number range.
+  ['entryFamily', 'document_type'], ['fromEntryNo', 'entry_number'], ['toEntryNo', 'entry_number'],
 ];
 export function filterTypeOf(patch) {
   return FILTER_TYPES.find(([key]) => key in patch)?.[1] ?? null;
