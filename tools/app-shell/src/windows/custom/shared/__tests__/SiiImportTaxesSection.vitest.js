@@ -55,7 +55,7 @@ import {
   selectImportTaxOptions, isImportTaxName, isCompensatoryTaxName, compensatoryBaseName,
   compensatoryNameRate, findCompensatoryTax, planCompensatoryLines, parseRate, rateLabel,
   useSiiDeferredVat, missingImportTaxFields, buildImportTaxBody, importDuaTotal, manualTaxAmount,
-  useManualTaxTotal,
+  useManualTaxTotal, useImportTaxSummary, importDuaTotalOfServerRows,
 } from '../SiiImportTaxesSection.jsx';
 
 describe('selectImportTaxOptions — the import-tax picker offers import taxes only', () => {
@@ -336,6 +336,32 @@ describe('manualTaxAmount / useManualTaxTotal — import taxes apart in the tota
     expect(result.current).toBe(0);
     expect(mockApiFetch).toHaveBeenCalledWith('/tax?parentId=inv%201');
     await waitFor(() => expect(result.current).toBe(1050));
+  });
+
+  // ETP-6284 — the totals panel's "Total DUA" row is the block's own figure, over the saved rows.
+  it('computes the Total DUA of the saved rows exactly as the block does', () => {
+    const server = [
+      { recalculate: true, tax: 'iva21', 'tax$_identifier': 'Importaciones 21%', taxableAmount: 100, taxAmount: 21 },
+      { recalculate: false, tax: 'imp21', 'tax$_identifier': 'Importaciones 21%', taxableAmount: 5000, taxAmount: 1050 },
+      { recalculate: false, tax: 'imp21c', 'tax$_identifier': 'Importaciones 21%=0%', taxableAmount: -5000, taxAmount: -1050 },
+      { recalculate: false, tax: 'other', 'tax$_identifier': 'Adquisiciones IVA 21%', taxableAmount: 10, taxAmount: 2.1 },
+    ];
+    expect(importDuaTotalOfServerRows(server)).toBe(6050);
+    expect(importDuaTotalOfServerRows(server)).toBe(importDuaTotal([
+      { tax: 'imp21', taxLabel: 'Importaciones 21%', taxableAmount: 5000, taxAmount: 1050 },
+    ]));
+    expect(importDuaTotalOfServerRows([])).toBeNull();
+    expect(importDuaTotalOfServerRows(null)).toBeNull();
+  });
+
+  it('returns the tax amount and the Total DUA from one read', async () => {
+    mockApiFetch.mockResolvedValue(jsonResponse({ response: { data: [
+      { recalculate: false, tax: 'imp21', 'tax$_identifier': 'Importaciones 21%', taxableAmount: 5000, taxAmount: 1050 },
+    ] } }));
+    const { result } = renderHook(() => useImportTaxSummary(props));
+    expect(result.current).toEqual({ taxAmount: 0, duaTotal: null });
+    await waitFor(() => expect(result.current).toEqual({ taxAmount: 1050, duaTotal: 6050 }));
+    expect(mockApiFetch).toHaveBeenCalledTimes(1);
   });
 
   it('is 0 when disabled, unsaved, or on a failure', async () => {

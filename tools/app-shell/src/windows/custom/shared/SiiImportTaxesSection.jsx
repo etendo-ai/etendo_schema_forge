@@ -30,7 +30,8 @@ import { isDuaDateAfterAccountingDate, useSiiImportDuaEnabled } from '@/windows/
  * the same figure the SII module sends as the DUA total, `SIISOAPUtils.createDeferredVATInvoicesRegistry`).
  * The invoice totals panel below the Lines tab already includes the manual rows
  * (C_INVOICETAX_TRG2 adds their tax amount to the grand total) and shows their tax amount on a row
- * of its own (`useManualTaxTotal`, PurchaseInvoiceBottomPanel).
+ * of its own, plus the same "Total DUA" as an informative row (`useImportTaxSummary`,
+ * PurchaseInvoiceBottomPanel).
  *
  * Classic parity (module SII, purchase invoice "Tax" tab): an import is declared by adding manual
  * tax lines (`C_InvoiceTax` with `Recalculate = 'N'`) next to the ones the invoice lines generate.
@@ -278,6 +279,15 @@ export function importDuaTotal(rows) {
     total = round2((total ?? 0) + (base ?? 0) + (amount ?? 0));
   }
   return total;
+}
+
+/**
+ * "Total DUA" of the invoice's saved tax lines (as `GET <neo>/purchase-invoice/tax` serves them):
+ * `importDuaTotal` over the manual rows, mapped exactly as the block maps them — so the block's
+ * line and the totals panel's row (PurchaseInvoiceBottomPanel) read one figure. Null when none.
+ */
+export function importDuaTotalOfServerRows(serverRows) {
+  return importDuaTotal(selectImportTaxRows(serverRows).map(serverRowToRow));
 }
 
 /** Sum of the tax amount of the manual (Recalculate = N) tax lines of an invoice, 2 decimals. */
@@ -666,19 +676,23 @@ export function useSiiDeferredVat({ apiBaseUrl, recordId, enabled, refreshKey })
   return deferredVat;
 }
 
+const EMPTY_IMPORT_TAX_SUMMARY = Object.freeze({ taxAmount: 0, duaTotal: null });
+
 /**
- * ETP-6284 — the tax amount of the invoice's manual tax lines (the import taxes of an import with
- * DUA), read from `GET <neo>/purchase-invoice/tax?parentId=<id>`, for the invoice totals panel to
- * show them apart from the line taxes. Fetched while `enabled`, refetched whenever `refreshKey`
- * changes (the header totals move on every tax-line write); 0 while loading or on any failure, so
- * the totals panel falls back to its single tax row.
+ * ETP-6284 — what the invoice totals panel shows of the invoice's manual tax lines (the import
+ * taxes of an import with DUA), read from `GET <neo>/purchase-invoice/tax?parentId=<id>`:
+ * `taxAmount` (their tax amount, shown apart from the line taxes) and `duaTotal` (the block's
+ * "Total DUA", `importDuaTotalOfServerRows`, shown as an informative breakdown row). Fetched while
+ * `enabled`, refetched whenever `refreshKey` changes (the header totals move on every tax-line
+ * write); `{ taxAmount: 0, duaTotal: null }` while loading or on any failure, so the totals panel
+ * falls back to its single tax row and no DUA row.
  */
-export function useManualTaxTotal({ apiBaseUrl, recordId, enabled, refreshKey }) {
+export function useImportTaxSummary({ apiBaseUrl, recordId, enabled, refreshKey }) {
   const apiFetch = useApiFetch(apiBaseUrl);
-  const [amount, setAmount] = useState(0);
+  const [summary, setSummary] = useState(EMPTY_IMPORT_TAX_SUMMARY);
   useEffect(() => {
     if (!enabled || !recordId || !apiBaseUrl) {
-      setAmount(0);
+      setSummary(EMPTY_IMPORT_TAX_SUMMARY);
       return undefined;
     }
     let cancelled = false;
@@ -687,12 +701,20 @@ export function useManualTaxTotal({ apiBaseUrl, recordId, enabled, refreshKey })
         if (!res.ok) throw new Error(String(res.status));
         const body = await res.json();
         const list = body?.response?.data ?? (Array.isArray(body) ? body : []);
-        if (!cancelled) setAmount(manualTaxAmount(Array.isArray(list) ? list : []));
+        const rows = Array.isArray(list) ? list : [];
+        if (!cancelled) {
+          setSummary({ taxAmount: manualTaxAmount(rows), duaTotal: importDuaTotalOfServerRows(rows) });
+        }
       })
-      .catch(() => { if (!cancelled) setAmount(0); });
+      .catch(() => { if (!cancelled) setSummary(EMPTY_IMPORT_TAX_SUMMARY); });
     return () => { cancelled = true; };
   }, [apiFetch, apiBaseUrl, recordId, enabled, refreshKey]);
-  return amount;
+  return summary;
+}
+
+/** The tax amount alone of {@link useImportTaxSummary} (0 while loading or on any failure). */
+export function useManualTaxTotal(props) {
+  return useImportTaxSummary(props).taxAmount;
 }
 
 function ImportTaxesBlock({

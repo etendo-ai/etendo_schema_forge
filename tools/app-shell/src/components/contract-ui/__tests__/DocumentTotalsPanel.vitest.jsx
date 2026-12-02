@@ -23,7 +23,7 @@ vi.mock('@/components/ui/checkbox', () => ({
   ),
 }));
 
-import DocumentTotalsPanel, { TOTALS_RIGHT_PADDING } from '../DocumentTotalsPanel.jsx';
+import DocumentTotalsPanel, { TOTALS_RIGHT_PADDING, splitTaxAmount, visibleBreakdownRows } from '../DocumentTotalsPanel.jsx';
 
 const LINE_CONFIG = { qtyField: 'qty', priceField: 'unitPrice', discountField: 'discount', grossField: 'lineGrossAmount' };
 const LINES = [
@@ -444,12 +444,65 @@ describe('DocumentTotalsPanel — split tax rows (splitTaxRows)', () => {
     expect(screen.queryByTestId('totals-row-tax-importDua')).toBeNull();
   });
 
-  it('does not split the live recompute (a line being edited), which carries no import taxes', () => {
+  // ETP-6284 (QA): while a line was edited the import taxes vanished from the panel and from its
+  // total. The live recompute never contains them, so they are added to it instead.
+  it('keeps the import taxes, and a total that includes them, while a line is edited', () => {
     renderPanel({
       splitTaxRows: SPLIT,
       taxLabelWhenSplit: 'lineTaxesTotalsRow',
       pendingLine: { lineGrossAmount: 0, lineNetAmount: 0 },
     });
-    expect(screen.queryByTestId('totals-row-tax-importDua')).toBeNull();
+    expect(screen.getByTestId('totals-row-tax')).toHaveTextContent('lineTaxesTotalsRow');
+    expect(screen.getByTestId('totals-row-tax-value')).toHaveTextContent('21');
+    expect(screen.getByTestId('totals-row-tax-importDua-value')).toHaveTextContent('1050');
+    expect(screen.getByTestId('totals-row-total-value')).toHaveTextContent('1171');
+  });
+});
+
+describe('splitTaxAmount', () => {
+  const SPLIT = [{ key: 'importDua', amount: 1050 }, { key: 'zero', amount: 0 }];
+
+  it('subtracts the split amounts on the baseline and adds them to the live total', () => {
+    expect(splitTaxAmount(1071, SPLIT, true)).toEqual({ mainTax: 21, rows: [SPLIT[0]], addToTotal: 0 });
+    expect(splitTaxAmount(21, SPLIT, false)).toEqual({ mainTax: 21, rows: [SPLIT[0]], addToTotal: 1050 });
+    expect(splitTaxAmount(null, SPLIT, false)).toEqual({ mainTax: null, rows: [], addToTotal: 0 });
+  });
+});
+
+// ETP-6284 — an informative breakdown under the grand total (the purchase invoice's "Total DUA").
+describe('DocumentTotalsPanel — informative breakdown rows (breakdownRows)', () => {
+  const PERSISTED = { grandTotal: 1171, netSubtotal: 100 };
+  const BREAKDOWN = [{ key: 'duaTotal', label: 'sifDataTabs.importTaxes.duaTotal', amount: 6050 }];
+  const renderPanel = props => render(
+    <DocumentTotalsPanel
+      lines={LINES}
+      lineConfig={LINE_CONFIG}
+      formatAmount={(v) => `€${v}`}
+      currency="EUR"
+      persistedTotals={PERSISTED}
+      {...props} />,
+  );
+
+  it('shows the row, formatted, after the total and without changing it', () => {
+    renderPanel({ breakdownRows: BREAKDOWN });
+    const row = screen.getByTestId('totals-row-breakdown-duaTotal');
+    expect(row).toHaveTextContent('sifDataTabs.importTaxes.duaTotal');
+    expect(row.className).toContain('pl-6');
+    expect(screen.getByTestId('totals-row-breakdown-duaTotal-value')).toHaveTextContent('€6050');
+    expect(screen.getByTestId('totals-row-total-value')).toHaveTextContent('€1171');
+    expect(screen.getByTestId('totals-row-total')
+      .compareDocumentPosition(row) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('keeps the row while a line is edited', () => {
+    renderPanel({ breakdownRows: BREAKDOWN, pendingLine: { lineGrossAmount: 0, lineNetAmount: 0 } });
+    expect(screen.getByTestId('totals-row-breakdown-duaTotal-value')).toHaveTextContent('€6050');
+  });
+
+  it('hides a row without a numeric amount, and shows none by default', () => {
+    expect(visibleBreakdownRows([{ key: 'a', amount: null }, { key: 'b', amount: 'x' }, { key: 'c', amount: 0 }]))
+      .toEqual([{ key: 'c', amount: 0 }]);
+    renderPanel({});
+    expect(screen.queryByTestId('totals-row-breakdown-duaTotal')).toBeNull();
   });
 });
