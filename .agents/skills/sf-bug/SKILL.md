@@ -48,7 +48,7 @@ Only proceed if the code confirms the behavior is truly absent or broken. If it 
 **Then pick the route** with the `etendo-roadmap` skill's public/internal criterion:
 
 - **Public**: a customer could see it (wrong UI, broken flow, wrong data in the SPA) → a bug
-  issue in `etendosoftware/etendo-ai` on the Etendo Roadmap.
+  issue in `etendo-ai/etendo-ai` on the Etendo Roadmap.
 - **Internal-only**: no customer would ever see it (pipeline internals, dev tooling, agent
   config) → a Jira task only, no GitHub issue. This route ends the skill at Step 5 with that Jira
   task, created via Clerk.
@@ -82,7 +82,7 @@ Show a summary:
 Title:     [title]
 Component: [affected files/layer]
 Assignee:  valenvivaldi
-Route:     public → etendosoftware/etendo-ai + Etendo Roadmap (Product = Etendo)
+Route:     public → etendo-ai/etendo-ai + Etendo Roadmap (Product = Etendo)
            | internal-only → Jira task only
 ```
 
@@ -109,7 +109,7 @@ sf-bug writes the content; Clerk (`subagent_type: "workflow"`) files it. Write t
 file and dispatch Clerk with the route, the title, the body file, the labels and the assignee.
 
 - **Public route.** Clerk follows the `etendo-roadmap` skill end to end: duplicate search, create
-  in `etendosoftware/etendo-ai` with label `bug` and assignee `valenvivaldi`, add to the Etendo
+  in `etendo-ai/etendo-ai` with label `bug` and assignee `valenvivaldi`, add to the Etendo
   Roadmap with **Product = Etendo** (plus Team/Status when known), read title, labels and the
   fields back.
 - **Internal-only route.** Clerk creates a Jira task inside the current epic with the same title
@@ -156,7 +156,7 @@ Body template:
 
 Relay Clerk's report to the user:
 ```
-GitHub:  etendosoftware/etendo-ai#N — [title]
+GitHub:  etendo-ai/etendo-ai#N — [title]
 Roadmap: added, Product = Etendo (read back)   ← or what is still pending
 Jira:    ETP-XXXX                               ← internal-only route
 ```
@@ -256,6 +256,6 @@ The pipeline ignores this field and always generates an **Add** button for every
 
 - Always verify the bug is not already in the Known Bug Patterns section before creating a new issue.
 - Bug titles must be in English, imperative form, max 80 chars (Git Police limit for commit messages).
-- Public bugs for this tool are filed by Clerk in `etendosoftware/etendo-ai` and added to the
+- Public bugs for this tool are filed by Clerk in `etendo-ai/etendo-ai` and added to the
   Etendo Roadmap (`etendo-roadmap` skill); internal-only ones get a Jira task only.
 - Do NOT create issues for: wrong field classification in a specific window, user preference decisions, Etendo AD data gaps.
