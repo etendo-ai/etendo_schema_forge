@@ -330,11 +330,18 @@ export function isOwnEscape(event, dialog) {
 export function useDialogFocusTrap(dialogRef) {
   useEffect(() => {
     const handler = (event) => {
-      if (event.key === 'Tab') trapTab(event, dialogRef.current);
+      if (event.key === 'Tab' && !focusIsInOtherModal(dialogRef.current)) trapTab(event, dialogRef.current);
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
   }, [dialogRef]);
+}
+
+// ETP-6516 — a modal stacked on top of this one (a preview drawer over a picker) owns the Tab key
+// while focus is inside it: this trap must not pull focus back into the modal underneath.
+function focusIsInOtherModal(dialog) {
+  const other = document.activeElement?.closest?.('[aria-modal="true"]');
+  return Boolean(other) && other !== dialog && !other.contains(dialog);
 }
 
 // Elements reachable with Tab. `[tabindex="-1"]` is excluded explicitly everywhere, so the

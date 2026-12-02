@@ -22,7 +22,7 @@ import {
 } from './remittanceFileApi.js';
 import { AccountLogoAvatar } from '@/components/financial-accounts/AccountLogoAvatar';
 import { fetchAccountLogo, fetchSepaFileData } from './sepaFileDataApi.js';
-import { ReadinessProblemsBlock, RefreshLineAction } from './RemittanceFileCard.jsx';
+import { ReadinessProblemsBlock } from './RemittanceFileCard.jsx';
 import { RemittanceBannerText } from './RemittanceStatusChange.jsx';
 import { directionalKey, useRemittanceDirection } from './remittanceDirection.js';
 
@@ -358,7 +358,6 @@ export default function RemittanceConfirmDialog({ process, record, apiBaseUrl, o
               <ReadinessProblemsBlock
                 problems={problems}
                 onNavigate={onClose}
-                renderProblemActions={(problem) => <RefreshLineAction problem={problem} remittanceId={remittanceId} apiBaseUrl={apiBaseUrl} />}
                 hideIcon
                 testId="remittance-confirm-problems"
                 data-testid="ReadinessProblemsBlock__confirm" />

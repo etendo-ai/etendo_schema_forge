@@ -132,6 +132,15 @@ describe('RemittanceConfirmDialog — check', () => {
     expect(submit()).toBeDisabled();
   });
 
+  // ETP-6516: a due-settled line is refreshed with the ↺ of «A remesar» in the grid, not from the dialog.
+  it('names a due-settled problem without any refresh button', async () => {
+    routes({ readiness: data({ ready: false, problems: [{ scope: 'line', lineId: 'line-1', code: 'ETGO_RemittanceFileLineDueSettled', message: 'La factura FV1 recibió un cobro.' }] }) });
+    await renderDialog();
+    expect(screen.getByTestId('remittance-confirm-problems')).toHaveTextContent('La factura FV1 recibió un cobro.');
+    expect(screen.queryByTestId('remittance-file-refresh-line')).toBeNull();
+    expect(submit()).toBeDisabled();
+  });
+
   it('keeps Confirmar disabled and lists the problems while there are any', async () => {
     routes({ readiness: data({ ready: false, problems: [{ scope: 'line', businessPartnerId: 'bp-1', businessPartnerName: 'Acme', message: 'Sin IBAN' }] }) });
     await renderDialog();

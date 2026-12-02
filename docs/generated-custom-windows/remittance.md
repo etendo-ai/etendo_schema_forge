@@ -269,6 +269,9 @@ The column set is a user decision (2026-11-06).
     `/sales-invoice/<id>`, `false` opens `/purchase-invoice/<id>`.
   - A line with no invoice keeps a plain cell. See `docs/ui-customization.md` → *Per-column
     link*.
+  - **It previews, it does not leave (ETP-6516).** The click opens the invoice as a side drawer over
+    the remittance (see «Invoice preview drawer»); «Abrir factura» in the drawer is the way to the
+    full invoice window (the old behaviour of the link).
 - **Importe carries the currency** («53,24 €»). `amount.currencyField: "currency"` names REM's
   virtual SQL-logic column `REM_GETREMLINECURRENCY(REM_RemittanceLine_ID)`. NEO serves it as a
   plain text code, and `resolveRowCurrency` (`lib/rowCurrency.js`, opt-in through
@@ -430,7 +433,7 @@ are out of scope. The SPA pieces live in `artifacts/remittance/custom/`. The con
 | `POST …/action/confirm` | `{ fieldValues: { grouping } }` | `{ status, fileName }` (nothing attached). A refusal is a 422 with `error.message` (localized) and `messageKeys`; `ETGO_RemittanceFileNotReady` also carries `error.problems` |
 | `POST …/action/downloadFile` (or GET) | `{}` | read-only, processed remittances: `{ fileName, contentType: "application/xml", content, returnedCount }`, the XML (UTF-8 text) generated on the fly, saved as `Blob(content, { type: contentType })` with `downloadBlobAsFile` under `fileName` (e.g. `1000016_Cobros_nandu_enero.xml`). Never refused because of returns. 422 refusals: `ETGO_RemittanceFileNotProcessed` («…todavía no se puede descargar su fichero SEPA.»), `ETGO_RemittanceFileNotReady` (with `error.problems`), and the generator / XSD / EPC ones (`ETGO_RemittanceFileGenerationFailed`, `…Invalid`, `…SchemaMissing`), shown as the backend's localized sentence |
 
-**«Actualizar línea»** (ETP-6516). If a payment is registered on an invoice in Classic after its line was added to a pending remittance, Etendo splits the invoice's payment schedule: the line keeps pointing to the paid part, and the rest is free. The file check then says «La factura … recibió un cobro después de añadirla a la remesa. Usa «Actualizar línea» para tomar su nuevo pendiente (…)» (`ETGO_RemittanceFileLineDueSettled`) and an inline edit of «A remesar» is refused (`ETGO_RemittanceLineDueSettled`). Next to that sentence, in «Antes de confirmar» and in the confirm dialog, `RefreshLineAction` (exported by `RemittanceFileCard.jsx`, test id `remittance-file-refresh-line`) calls `refreshLine` with the problem's `lineId`; on success the success toast «Línea actualizada.» is parked (`notifyAfterReload`) and the page reloads, because the due's lines are replaced (new ids, at the end of the list) with the amount they had capped at the free part; an error is a toast with the translated backend message. With nothing free left the old «el importe … como máximo su pendiente (0)» message stays and the line can only be removed. Only for a due-settled problem; no other problem shows the button.
+**Refresh a line paid after it was added** (ETP-6516). If a payment is registered on an invoice in Classic after its line was added to a pending remittance, Etendo splits the invoice's payment schedule: the line keeps pointing to the paid part, and the rest is free. The file check then says «La factura … recibió un cobro después de añadirla a la remesa. Usa la flecha ↺ de «A remesar» en su línea para tomar su nuevo pendiente (…)» (`ETGO_RemittanceFileLineDueSettled`) and an inline edit of «A remesar» is refused (`ETGO_RemittanceLineDueSettled`, same pointer to the ↺ arrow). The panel and the confirm dialog only name the problem: there is no button next to the sentence. The refresh is done only with the ↺ inside the line's «A remesar» input: «Antes de confirmar» writes the flagged line ids into `dueSettledLinesStore.js`, the remittance route reads them, and for a flagged line the ↺ (tooltip «Actualizar con el pendiente actual (…)») calls `refreshLineAndUpdate` (exported by `RemittanceFileCard.jsx`): `refreshLine` with the line id (the due's lines are replaced, new ids at the end of the list, with the amount they had capped at the free part); on success the page does NOT reload: `refreshRemittanceInPlace` (also in `dueSettledLinesStore.js`) runs the record + lines refetch that `RemittanceStatusSelector` registered from the `onRefresh` DetailView hands to `topbarExtra` (grid rows, «Total · N Líneas» and the «Líneas» tab count) and the readiness re-check that `RemittanceFileCard` registered (as «Volver a comprobar»), and the success toast «Línea actualizada.» shows at once, so scroll and form state survive. Only when no refresh is registered (no detail view mounted) does it fall back to parking the toast (`notifyAfterReload`) and reloading the page; an error is a toast with the translated backend message and nothing is refreshed. With nothing free left the old «el importe … como máximo su pendiente (0)» message stays and the line can only be removed.
 
 **«Antes de confirmar»** (`RemittanceFileCard`, rendered by `RemittanceSepaFileData` right under
 «Datos para el fichero SEPA»). It is deliberately light: no card or title strip. A warning strip (the app's notice tokens: left accent, warning colors) with the problems and «Volver a comprobar», only when there are
@@ -680,7 +683,7 @@ exported `ImportNotice` is reused. The columns follow Holded's «Añade los docu
 
 | Column | Content |
 |---|---|
-| Factura (the generic `invoice` key; «Documento» before) | the invoice number only, as a link (`RecordLink` + `resolveColumnLink`, `/sales-invoice/<invoiceId>` or `/purchase-invoice/<invoiceId>` by `salesTransaction`; the click closes the modal). No document type line under it (user decision) |
+| Factura (the generic `invoice` key; «Documento» before) | the invoice number only, as a link (`RecordLink` + `resolveColumnLink`, `/sales-invoice/<invoiceId>` or `/purchase-invoice/<invoiceId>` by `salesTransaction`). The click opens the invoice preview drawer above the modal (ETP-6516, see «Invoice preview drawer»); the modal stays open with its selection. No document type line under it (user decision) |
 | Fecha factura | `invoiceDate` (`formatCalendarDate`) |
 | Vencimiento | `dueDate` and, under it, the due status (`dueStatus`: Vencido / Vence hoy / Sin vencer) |
 | Cliente/Proveedor | `businessPartner` |
@@ -705,7 +708,7 @@ and RemittanceHeaderHandler serves them:
 |---|---|---|
 | `POST /remittance/{id}/action/availableDueItems` | `{ search, page, pageSize }`, with `page` 1-based (`FIRST_PAGE`; the action defaults to 1) and `pageSize` 20 (the action defaults to 50, max 200) | `{ items: [{ id, documentNo, invoiceId, salesTransaction, invoiceDate, dueDate, dueStatus, businessPartner, businessPartnerId, grandTotalAmount, outstandingAmount, currency, alreadyInRemittance, lineAmount, lineIds }], total }`. Included dues always come back |
 | `POST /remittance/{id}/action/syncDueItems` | `{ items: [{ id, amount }], remove: [id] }` | `{ created, updated, removed, message }`, in one transaction. 422s: `ETGO_RemittanceLineAmountInvalid`, `ETGO_RemittanceDueItemNotAvailable`, `ETGO_RemittanceDueItemNotIncluded` (each with `invalidIds`), `ETGO_RemittanceDueItemsSelectionFailed`, `ETGO_RemittanceProcessedNotEditable` |
-| `POST /remittance/{id}/action/refreshLine` | `{ lineId }` | `{ refreshed, amount, message }` (ETP-6516, «Actualizar línea»): re-links a line whose detail received a payment after it was added to the free part of its due, in one transaction; the due's lines are replaced (new ids). 422s: `ETGO_RemittanceLineRefreshNotFound`, `ETGO_RemittanceLineRefreshNoDue`, `ETGO_RemittanceLineRefreshNothingFree`, `ETGO_RemittanceProcessedNotEditable`, `ETGO_RemittanceDueItemsSelectionFailed` |
+| `POST /remittance/{id}/action/refreshLine` | `{ lineId }` | `{ refreshed, amount, message }` (ETP-6516, the ↺ of «A remesar»): re-links a line whose detail received a payment after it was added to the free part of its due, in one transaction; the due's lines are replaced (new ids). 422s: `ETGO_RemittanceLineRefreshNotFound`, `ETGO_RemittanceLineRefreshNoDue`, `ETGO_RemittanceLineRefreshNothingFree`, `ETGO_RemittanceProcessedNotEditable`, `ETGO_RemittanceDueItemsSelectionFailed` |
 | `POST /remittance/{id}/action/selectDueItems` | `{ ids }` | `{ created, message }`. Kept, no longer used by the SPA |
 
 Which due items are offered (direction, account, organization, outstanding amount, not already in an
@@ -725,6 +728,31 @@ inline. Other keys of the window: `remittanceSelectFromInvoices`, `remittanceSel
 `remittanceLinesEmptyDescription`. The old picker's `remittanceDueItemsSelectedCount`,
 `remittanceAddDueItems`, `remittanceDueItemsAdded` and `remittanceDueItemsAddError` were removed
 in round 3.
+
+### Invoice preview drawer (ETP-6516)
+
+An invoice link in the window (the lines' Factura column, the picker's Factura column) no longer
+navigates to the invoice window: it opens the same preview Facturas de venta shows when a row is
+clicked, as a right-hand drawer over the remittance (title «Factura de Venta FV…» and contact, header
+actions, summary card with Total / Contacto / Fecha / Estado / Entregado, Cobros, Emails, Documentos
+relacionados, and the PDF on the left).
+
+- **Mechanism.** The route `windows/custom/remittance/index.jsx` provides `RecordPreviewContext`
+  around the generated page. The shared `RecordLink` asks it before navigating; the route previews
+  only `/sales-invoice/<id>` and `/purchase-invoice/<id>` and declines every other route, so the
+  contact and account links of «Antes de confirmar» (RemittanceFileCard) still navigate. No
+  `decisions.json`, generator or `InlineLinesPanel`/`DetailView` change: no other window is affected.
+- **Collections remittances** list sales invoices (PDF preview, `useInvoicePdf`); **payments
+  remittances** list purchase invoices, which have no generated report: the left panel is the
+  supplier's own document (attachment slot), with the same summary and sections.
+- **Picker.** The drawer opens above «Seleccionar desde factura» (z-60 over z-50). The picker keeps
+  its state and selection, Escape closes only the drawer, and focus returns to the link.
+- **«Abrir factura»** closes the drawer and navigates to the invoice window.
+- A failed PDF shows «No se pudo generar el PDF de la factura» in the left panel and the rest of
+  the drawer keeps working. A record that cannot be read shows «No se pudo cargar la factura» with
+  the same «Abrir factura» button.
+- The drawer is lazy-loaded (it carries the PDF viewer). It follows the access tier of the invoice
+  windows (read-only hides Send / Add collection).
 
 ### Status (`Remittance_Status`, reference `REM_RemittanceStatus`)
 
@@ -1106,6 +1134,9 @@ A name the user typed is never overwritten (the callout never writes the value o
 ## Files
 
 - `artifacts/remittance/decisions.json`, generated output under `artifacts/remittance/generated/web/remittance/`.
+- ETP-6516 invoice preview drawer: `components/contract-ui/InvoicePreviewDrawer.jsx`,
+  `invoicePreviewTarget.js`, `RecordPreviewContext.js` and the `RecordLink.jsx` opt-in (see «Invoice
+  preview drawer»); provided by the route `windows/custom/remittance/index.jsx`.
 - `agent-prompts/remittance/spec.md`.
 - `cli/config/regen-windows.json` (entry `remittance`).
 - `tools/app-shell/src/windows/custom/remittance/index.jsx` (route guard), `windows/registry.js`
@@ -1140,7 +1171,7 @@ A name the user typed is never overwritten (the callout never writes the value o
 | Lines footer (trigger + total) | `remittance-lines-footer` |
 | Lines total | `remittance-lines-total`, `-label`, `-amount` |
 | Status banner | `remittance-status-banner` (`data-status` = the code) |
-| «Antes de confirmar» | `remittance-file-readiness`, `-loading`, `-ready`, `-problems`, `-error`, `-recheck`; problem list `remittance-file-problems` with groups `remittance-file-problems-org` / `-account` / `-partner-{bpId}` (their links add `-link`) and each sentence `remittance-file-problem` (`data-code`); `remittance-file-refresh-line` («Actualizar línea», only next to a `ETGO_RemittanceFileLineDueSettled` problem) |
+| «Antes de confirmar» | `remittance-file-readiness`, `-loading`, `-ready`, `-problems`, `-error`, `-recheck`; problem list `remittance-file-problems` with groups `remittance-file-problems-org` / `-account` / `-partner-{bpId}` (their links add `-link`) and each sentence `remittance-file-problem` (`data-code`) (a `ETGO_RemittanceFileLineDueSettled` sentence has no button: the refresh is the ↺ of «A remesar») |
 | «Confirmar» dialog | `remittance-confirm-dialog`, `remittance-confirm-count`, `-total`, `-due-date` (the summary values), `remittance-confirm-grouping-P` / `-GGP` / `-GGPD` (the cards), `remittance-confirm-info`, `remittance-confirm-problems-banner`, `remittance-confirmed-dialog` (the success step: `-subtitle`, `-summary`, `-name`, `-status`, `-count`, `-total`, `-type`, `-due-date`, `-account`), `remittance-confirm-irreversible`, `remittance-confirm-checking`, `-check-failed`, `-problems`; the buttons are ActionChoiceModal's: `action-confirm-modal` (primary) and Cancelar (by text) |
 | Status selector (header chip) | `remittance-status-selector`, menu `remittance-status-menu`, options `remittance-status-option-PR` / `-SB` / `-CT` (the CT option shows the `PT` chip on a payment) |
 | Step dialogs | `remittance-sent-dialog`, `remittance-pending-send-dialog` (`remittance-pending-send-effect`), `remittance-collect-dialog`; the chips `remittance-status-change` (`data-from`, `data-to`) |
@@ -1220,6 +1251,11 @@ valid IBAN created while the flag was on (so it has the remittance payment metho
    the trash icon or by selecting it; once processed, delete is gone. «Seleccionar desde factura» opens
    the due-item picker. Rows already in the remittance are checked and disabled. Confirming adds
    the lines, shows a toast with the count, and refreshes the lines.
+7a. (ETP-6516) Clicking an invoice link (a line's Factura, or one in the picker) opens the invoice
+   preview drawer over the remittance without leaving it: in a collections remittance a sales
+   invoice with its PDF, in a payments remittance a purchase invoice (supplier document panel).
+   Esc, ✕ and the backdrop close it (the picker underneath stays open with its selection); «Abrir
+   factura» opens the full invoice window.
 8. English and Spanish: no untranslated text.
 
 **List toolbar and columns (ETP-6516).** `listViewOptions.filterButtonVariant: "icon"` renders the advanced-filter button as a 40x40 funnel-only square (accessible name «Filtros»). Column widths (minWidth): Fecha 120, Fecha esperada 120, Documentos 110, Total 120, Nombre 200, Tipo de remesa 240, Estado 170; Nº documento has none (224px string basis); Cuenta is the `grow` column. Nombre, Tipo and Cuenta are single-line (`display: "singleLine"`: ellipsis, tooltip only when clipped); Nº documento is bold through its `multiField` (see the columns table).

@@ -302,6 +302,24 @@ describe('ActionChoiceModal — single option', () => {
     await user.tab({ shift: true });
     expect(primary()).toHaveFocus();
   });
+
+  // ETP-6516 — a preview drawer stacked on a picker: while focus is inside another aria-modal layer
+  // the trap of the modal underneath must neither move focus nor swallow Tab.
+  it('does not pull focus back while it is inside another aria-modal layer stacked on top', () => {
+    renderSingle();
+    const layer = document.createElement('div');
+    layer.setAttribute('role', 'dialog');
+    layer.setAttribute('aria-modal', 'true');
+    const inner = document.createElement('button');
+    layer.appendChild(inner);
+    document.body.appendChild(layer);
+    inner.focus();
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(inner).toHaveFocus();
+    layer.remove();
+  });
 });
 
 // ── Multi-option mode: keyboard model of the radio group ───────────────────────────────

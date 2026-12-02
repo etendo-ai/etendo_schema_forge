@@ -43,6 +43,9 @@ const AMOUNT = {
 };
 
 // The invoice number only, with its ↗ link (user decision: no document type line under it).
+// ETP-6516 — under the remittance route (RecordPreviewContext) the link opens the invoice preview
+// drawer above this modal, which stays open with its selection; `onNavigate={close}` only runs when
+// the link really navigates (no provider, e.g. the modal mounted on its own).
 function DocumentCell({ row, close }) {
   const to = resolveColumnLink(INVOICE_LINK, row);
   return to

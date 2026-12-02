@@ -4069,6 +4069,41 @@ no matching window means the plain cell. The panel renders the shared `RecordLin
 only part that calls `useNavigate()`), mounted for a resolvable link only, so panels rendered
 without a Router are unaffected. A picker can render `RecordLink` with `resolveColumnLink` too. First consumer: the remittance lines' Factura column.
 
+#### `RecordLink` preview opt-in and `InvoicePreviewDrawer` (ETP-6516)
+
+A host window that must not lose the user's place (the remittance: a line or the picker links an
+invoice) can make `RecordLink` open a **preview** instead of navigating. Two opt-ins, both inert by
+default (no provider and no prop: the link is byte-for-byte what it was, so no other window changes):
+
+- `RecordPreviewContext` (`components/contract-ui/RecordPreviewContext.js`): the host provides
+  `{ open(to) }`; `to` is the route the link would navigate to. `open` returns `true` when it
+  handled the click (opened a preview) and `false` to decline, in which case the link navigates
+  as usual (and runs `onNavigate`). React context crosses portals, so links inside a modal the
+  host mounts (a picker) are covered, and `InlineLinesPanel` needed no change.
+- `onPreview(to)` prop on `RecordLink`: the same contract for one link; it wins over the context.
+
+A preview click does not run `onNavigate` either (a modal around the link stays open with its state).
+
+`components/contract-ui/InvoicePreviewDrawer.jsx` is the generic drawer for it: given `spec`
+(`sales-invoice` | `purchase-invoice`), `recordId` and the host's `apiBaseUrl`, it reads
+`<spec>/header/<id>` through `useApiFetch` and renders the same `InvoicePreview` the invoice windows use
+(title and contact, header actions, summary card with `formatCurrency` / `formatCalendarDate` /
+status, collections or payments, emails, related documents, and the PDF on the left; a failed PDF keeps
+`InvoicePreview`'s own graceful error state). Its last action is «Abrir factura» (`InvoicePreview`'s
+optional `editAction` prop renames «Editar»): it closes the drawer and navigates to the invoice window.
+It closes with ✕, the backdrop and Escape, is a portal at `z-[60]` (above the `z-50` modals; the
+modal underneath keeps its state), `role="dialog"` + `aria-modal`, takes focus on open and gives it
+back to the opener. Escape closes only the top layer: it is ignored while a modal the preview itself
+opened is up. `useDialogFocusTrap` stands down while focus is inside another `aria-modal` layer, so a
+modal under the drawer never pulls focus back. Sales invoices show the generated PDF; purchase
+invoices have no generated report, so their left panel is the supplier's own document (the
+attachment slot), with the same summary and «Abrir factura».
+
+`invoicePreviewTarget.js` holds the pure half (`parseInvoicePreviewTarget(to)`, `specApiBase`) so a host
+can decide preview-or-navigate and lazy-load the drawer, which brings the PDF viewer. The remittance
+route (`windows/custom/remittance/index.jsx`) is the first host: it provides the context, previews only
+invoice routes and lets every other link (a contact, the account) navigate.
+
 ### Lines grid without row edit, one amount editable in place — ETP-6148
 
 Two opt-ins in `decisions.json`, usable apart or together (the remittance lines use both):

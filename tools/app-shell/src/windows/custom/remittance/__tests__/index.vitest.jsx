@@ -23,6 +23,9 @@ vi.mock('@/components/access/ProcessAccessGuard.jsx', () => ({
   AccessDeniedMessage: () => <div data-testid="window-access-denied" />,
 }));
 let mockAppProps = {};
+let mockRenderLinks = false;
+let mockOverrideRow = null;
+const mockCommit = vi.fn();
 const mockApiFetch = vi.fn();
 const mockRootFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({
@@ -55,17 +58,54 @@ vi.mock('@generated/remittance/generated/web/remittance/index.jsx', () => ({
   default: (props) => {
     mockAppProps = props;
     return (
-      <div data-testid="remittance-app" data-api={props.apiBaseUrl} data-save-actions-first={String(props.saveActionsFirst)} data-status-variants={JSON.stringify(props.statusEnumVariants)} data-refresh-trigger={String(props.refreshTrigger)} />
+      <div data-testid="remittance-app" data-api={props.apiBaseUrl} data-save-actions-first={String(props.saveActionsFirst)} data-status-variants={JSON.stringify(props.statusEnumVariants)} data-refresh-trigger={String(props.refreshTrigger)}>
+        {mockOverrideRow && <OverrideProbe row={mockOverrideRow} />}
+        {mockRenderLinks && (
+          <>
+            <RecordLink to="/sales-invoice/INV-1" data-testid="link-sales">FV1</RecordLink>
+            <RecordLink to="/purchase-invoice/PINV-1" data-testid="link-purchase">FC1</RecordLink>
+            <RecordLink to="/contacts/C1" data-testid="link-contact">Acme</RecordLink>
+          </>
+        )}
+      </div>
     );
   },
 }));
+// The drawer is lazy-loaded by the route; the stub shows what the route hands it.
+vi.mock('@/components/contract-ui/InvoicePreviewDrawer.jsx', () => ({
+  default: (props) => (
+    <div data-testid="invoice-drawer" data-spec={props.spec} data-id={props.recordId} data-api={props.apiBaseUrl}>
+      <button type="button" data-testid="invoice-drawer-close" onClick={props.onClose}>x</button>
+    </div>
+  ),
+}));
 
 import RemittanceRoute, { REMITTANCE_WINDOW_ID } from '../index.jsx';
+import { useContext } from 'react';
+import { InPlaceAmountOverrideContext } from '@/components/contract-ui/InPlaceAmountOverrideContext.js';
+import { ResettableAmountInput } from '@/components/contract-ui/ResettableAmountInput.jsx';
+import { setDueSettledLines, clearDueSettledLines, registerRecordRefresh, registerReadinessRecheck } from '@generated/remittance/custom/dueSettledLinesStore.js';
+import { RecordLink } from '@/components/contract-ui/RecordLink.jsx';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { evalDisplayLogicRaw } from '@/components/contract-ui/detailViewHelpers.jsx';
 import { act, fireEvent, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
 import { notifyAfterReload, PENDING_NOTIFICATIONS_KEY } from '@/lib/notify.jsx';
 import { resolveStatusTone } from '@/lib/statusToneOverride.js';
+
+// What InlineLinesPanel does for an `editInPlace` amount cell: ask the context for the row's override.
+function OverrideProbe({ row }) {
+  const overrideFor = useContext(InPlaceAmountOverrideContext);
+  const override = overrideFor?.(row, { currency: 'EUR' }) ?? null;
+  return (
+    <ResettableAmountInput
+      value="50" resetValue="100" max="100" currency="EUR"
+      onCommit={mockCommit}
+      onResetOverride={override?.onReset}
+      resetLabel={override?.label}
+      data-testid={`probe-${row.id}`} />
+  );
+}
 
 beforeEach(() => {
   mockCapabilities = { sepaRemittances: true };
@@ -98,6 +138,57 @@ describe('Remittance route — notifications parked across a reload', () => {
     renderRoute();
     await new Promise((resolve) => { setTimeout(resolve, 450); });
     expect(toast.custom).not.toHaveBeenCalled();
+  });
+});
+
+// ETP-6516 — an invoice link inside the window opens the invoice as a preview drawer over the remittance
+// instead of navigating away; any other link keeps navigating. «Abrir factura» (in the drawer) is the way out.
+describe('Remittance route — invoice preview drawer', () => {
+  function CurrentPath() { return <span data-testid="path">{useLocation().pathname}</span>; }
+  const renderWithLinks = () => {
+    mockRenderLinks = true;
+    return render(
+      <MemoryRouter initialEntries={['/remittance/rem-1']}>
+        <Routes>
+          <Route path="*" element={<><CurrentPath /><RemittanceRoute apiBaseUrl="/sws/neo/remittance" /></>} />
+        </Routes>
+      </MemoryRouter>,
+    );
+  };
+  afterEach(() => { mockRenderLinks = false; });
+
+  it('opens no drawer until an invoice link is clicked', () => {
+    renderWithLinks();
+    expect(screen.queryByTestId('invoice-drawer')).toBeNull();
+  });
+
+  it.each([
+    ['link-sales', 'sales-invoice', 'INV-1'],
+    ['link-purchase', 'purchase-invoice', 'PINV-1'],
+  ])('%s opens the %s preview and does not navigate', async (testId, spec, id) => {
+    renderWithLinks();
+    fireEvent.click(screen.getByTestId(testId));
+    const drawer = await screen.findByTestId('invoice-drawer');
+    expect(drawer).toHaveAttribute('data-spec', spec);
+    expect(drawer).toHaveAttribute('data-id', id);
+    expect(drawer).toHaveAttribute('data-api', '/sws/neo/remittance');
+    expect(screen.getByTestId('path')).toHaveTextContent('/remittance/rem-1');
+  });
+
+  it('a link that is not an invoice (a contact) navigates as before and opens no drawer', () => {
+    renderWithLinks();
+    fireEvent.click(screen.getByTestId('link-contact'));
+    expect(screen.queryByTestId('invoice-drawer')).toBeNull();
+    expect(screen.getByTestId('path')).toHaveTextContent('/contacts/C1');
+  });
+
+  it('closes the drawer through its onClose, and a second link opens another invoice', async () => {
+    renderWithLinks();
+    fireEvent.click(screen.getByTestId('link-sales'));
+    fireEvent.click(await screen.findByTestId('invoice-drawer-close'));
+    expect(screen.queryByTestId('invoice-drawer')).toBeNull();
+    fireEvent.click(screen.getByTestId('link-purchase'));
+    expect(await screen.findByTestId('invoice-drawer')).toHaveAttribute('data-id', 'PINV-1');
   });
 });
 
@@ -318,6 +409,8 @@ describe('Remittance i18n keys', () => {
       expect(json.genericLabels.remittanceReturnSuccess).not.toContain('{count}');
       expect(json.genericLabels.remittanceReturnSuccessOne).not.toContain('{count}');
       expect(json.genericLabels.remittanceReturnReturnedOn).toContain('{date}');
+      // ETP-6516 — the ↺ of a line flagged «due settled» names the free amount it will take.
+      expect(json.genericLabels.remittanceLineRefreshFromPending).toContain('{amount}');
       // No count on purpose: returnedCount counts payments, not the invoices the lines show.
       expect(json.genericLabels.remittanceFileIncludesReturnedLines).not.toContain('{count}');
     }
@@ -487,5 +580,91 @@ describe('Detail file actions', () => {
     render(<RemittanceRoute apiBaseUrl="/sws/neo/remittance" menuActions={own} topbarSecondary={null} />);
     expect(mockAppProps.menuActions).toBe(own);
     expect(mockAppProps.topbarSecondary).toBeNull();
+  });
+});
+
+// ETP-6516 — the ↺ inside «A remesar» of a line flagged «due settled» is the only way to refresh it (the panel has no button).
+describe('Remittance route — ↺ of a line flagged «due settled»', () => {
+  const originalLocation = window.location;
+  let reloadSpy;
+
+  beforeEach(() => {
+    reloadSpy = vi.fn();
+    mockApiFetch.mockReset();
+    mockCommit.mockReset();
+    vi.mocked(toast.custom).mockClear();
+    window.sessionStorage.clear();
+    Object.defineProperty(window, 'location', { configurable: true, writable: true, value: { ...originalLocation, reload: reloadSpy } });
+    mockOverrideRow = { id: 'line-1' };
+    setDueSettledLines('rem-1', [{ scope: 'line', lineId: 'line-1', code: 'ETGO_RemittanceFileLineDueSettled', params: ['Acme', 'FV1', '9.52'] }]);
+  });
+  afterEach(() => {
+    mockOverrideRow = null;
+    clearDueSettledLines('rem-1');
+    window.sessionStorage.clear();
+    Object.defineProperty(window, 'location', { configurable: true, writable: true, value: originalLocation });
+  });
+
+  const refreshCalls = () => mockApiFetch.mock.calls.filter(([url]) => url.endsWith('/action/refreshLine'));
+
+  it('labels the ↺ with the current free amount and refreshes the line, with no page reload (in-place callbacks registered)', async () => {
+    mockApiFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ response: { data: { refreshed: true, amount: 9.52 } } }) });
+    const refreshRecord = vi.fn();
+    const recheck = vi.fn();
+    const unregister = [registerRecordRefresh('rem-1', refreshRecord), registerReadinessRecheck('rem-1', recheck)];
+    renderRoute();
+    const reset = screen.getByTestId('probe-line-1-reset');
+    // The route's ui() has no dictionary here, so the label is the key it asked for (its {amount} is asserted below).
+    expect(reset).toHaveAttribute('aria-label', 'remittanceLineRefreshFromPending');
+    expect(reset).toBeEnabled();
+    await act(async () => { fireEvent.click(reset); });
+    await waitFor(() => expect(refreshRecord).toHaveBeenCalledTimes(1));
+    expect(recheck).toHaveBeenCalledTimes(1);
+    const [url, init] = refreshCalls()[0];
+    expect(url).toBe('/remittance/rem-1/action/refreshLine');
+    expect(JSON.parse(init.body)).toEqual({ lineId: 'line-1' });
+    // The success toast is shown right away (not parked), and the page is not reloaded.
+    expect(vi.mocked(toast.custom).mock.calls.map(([r]) => r('t').props.tone)).toContain('success');
+    expect(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY)).toBeNull();
+    expect(reloadSpy).not.toHaveBeenCalled();
+    expect(mockCommit).not.toHaveBeenCalled();
+    unregister.forEach((fn) => fn());
+  });
+
+  it('falls back to parking the toast and reloading the page when no refresh callback is registered', async () => {
+    mockApiFetch.mockResolvedValue({ ok: true, status: 200, json: async () => ({ response: { data: { refreshed: true, amount: 9.52 } } }) });
+    renderRoute();
+    await act(async () => { fireEvent.click(screen.getByTestId('probe-line-1-reset')); });
+    await waitFor(() => expect(reloadSpy).toHaveBeenCalledTimes(1));
+    const [entry] = JSON.parse(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY));
+    expect(entry).toMatchObject({ tone: 'success' });
+  });
+
+  it('toasts a refusal, does not reload and lets the user try again', async () => {
+    mockApiFetch.mockResolvedValue({ ok: false, status: 422, json: async () => ({ error: { message: 'raw', messageKeys: ['ETGO_RemittanceLineRefreshNoDue'] } }) });
+    renderRoute();
+    await act(async () => { fireEvent.click(screen.getByTestId('probe-line-1-reset')); });
+    await waitFor(() => expect(vi.mocked(toast.custom).mock.calls.map(([r]) => r('t').props.tone)).toContain('error'));
+    expect(reloadSpy).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY)).toBeNull();
+    await waitFor(() => expect(screen.getByTestId('probe-line-1-reset')).toBeEnabled());
+  });
+
+  it('a line that is not flagged keeps the normal reset: restores the committed amount, no refresh', async () => {
+    mockOverrideRow = { id: 'line-2' };
+    renderRoute();
+    const reset = screen.getByTestId('probe-line-2-reset');
+    await act(async () => { fireEvent.click(reset); });
+    await waitFor(() => expect(mockCommit).toHaveBeenCalledWith(100));
+    expect(refreshCalls()).toHaveLength(0);
+    expect(reloadSpy).not.toHaveBeenCalled();
+  });
+
+  it('after the flags are cleared the ↺ is the normal reset again', async () => {
+    clearDueSettledLines('rem-1');
+    renderRoute();
+    await act(async () => { fireEvent.click(screen.getByTestId('probe-line-1-reset')); });
+    await waitFor(() => expect(mockCommit).toHaveBeenCalledWith(100));
+    expect(refreshCalls()).toHaveLength(0);
   });
 });

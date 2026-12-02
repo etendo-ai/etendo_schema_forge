@@ -27,6 +27,7 @@ vi.mock('@/i18n', () => ({ useUI: () => mockUi, useLocaleSwitch: () => ({ locale
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { toast } from 'sonner';
 import SelectDueItemsModal from '@generated/remittance/custom/SelectDueItemsModal.jsx';
+import { RecordPreviewContext } from '@/components/contract-ui/RecordPreviewContext.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { setNotificationStyle, PENDING_NOTIFICATIONS_KEY } from '@/lib/notify.jsx';
 
@@ -71,11 +72,12 @@ function installRoutes() {
 
 const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-async function renderModal(props = {}) {
+async function renderModal(props = {}, wrapper = undefined) {
   const onClose = vi.fn();
   const onSuccess = vi.fn();
   const utils = render(
     <SelectDueItemsModal remittanceId="rem-1" apiBaseUrl={API} onClose={onClose} onSuccess={onSuccess} {...props} />,
+    { wrapper },
   );
   await flush();
   return { ...utils, onClose, onSuccess };
@@ -360,6 +362,28 @@ describe('SelectDueItemsModal — Documento link', () => {
     expect(mockNavigate).toHaveBeenCalledWith(route);
     // The link click does not toggle the row.
     expect(row('psd-1')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  // ETP-6516 — under the remittance route (RecordPreviewContext) the link opens the invoice preview drawer
+  // above the modal: the modal stays open, keeps its selection and nothing navigates.
+  it.each([
+    [true, '/sales-invoice/INV-1'],
+    [false, '/purchase-invoice/INV-1'],
+  ])('under a preview host (salesTransaction %s) opens the preview for %s and keeps the modal and its selection', async (salesTransaction, route) => {
+    availableAnswers.push(page([due(1, { salesTransaction })], 1));
+    const open = vi.fn(() => true);
+    const { onClose } = await renderModal({}, ({ children }) => (
+      <RecordPreviewContext.Provider value={{ open }}>{children}</RecordPreviewContext.Provider>
+    ));
+    fireEvent.click(row('psd-1'));
+    expect(row('psd-1')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByTestId('remittance-due-item-link-psd-1'));
+    expect(open).toHaveBeenCalledWith(route);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('document-picker-modal')).toBeInTheDocument();
+    // the link click did not toggle the row: it is still selected
+    expect(row('psd-1')).toHaveAttribute('aria-selected', 'true');
   });
 
   // User decision (round 3 live test): the Documento cell is the invoice number with its link
