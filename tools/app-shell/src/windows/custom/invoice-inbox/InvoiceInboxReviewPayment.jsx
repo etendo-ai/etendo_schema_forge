@@ -119,24 +119,23 @@ function dueDateError(ui, { unreachable, outOfOrg, params }) {
   return ui(unreachable ? 'invoiceInboxReviewDueDateUnreachable' : 'invoiceInboxReviewDueDateTooEarly');
 }
 
-function DueDateField({ header, editable, locked, locale }) {
-  const ui = useUI();
-  const editor = useReviewEditor();
-  const [tooEarly, setTooEarly] = useState(false);
-  const dueDate = header?.dueDate;
-  const printedDueDate = header?.printedDueDate;
-  const invoiceDate = header?.invoiceDate;
-  // The server refused the date because the supplier's fixed pay days cannot produce it (D7).
+// The server refused the date because the supplier's fixed pay days cannot produce it (D7), or a
+// simple term of those days exists in an organization the document cannot use (D13). Also when the
+// read itself found it: a proposal that another confirmation made impossible (D13).
+function dueDateServerErrors(header, editor, locked) {
   const unreachable = !locked && editor?.save?.code === 'due_date_unreachable';
-  // A simple term of those days exists in an organization the document cannot use (D13).
-  // Also when the read itself found it: a proposal that another confirmation made impossible (D13).
   const storedError = header?.paymentError?.code === 'payment_term_out_of_org' ? header.paymentError : null;
   const outOfOrg = !locked && (editor?.save?.code === 'payment_term_out_of_org' || Boolean(storedError));
   const outOfOrgParams = editor?.save?.code === 'payment_term_out_of_org'
     ? editor.save.params
     : { name: storedError?.termName ?? '', org: storedError?.orgName ?? '' };
-  // Why the shown date may differ from the one asked for: the date the user typed, else the printed
-  // one. Only the term's next-business-day shift is explained; any other cause keeps the printed hint.
+  return { unreachable, outOfOrg, outOfOrgParams };
+}
+
+// Which printed-data hints explain why the shown due date differs from the document (D22/D23/D25).
+function printedDueDateHints(header, dueDate, invoiceDate, printedDueDate) {
+  // The date the user typed, else the printed one. Only the term's next-business-day shift is
+  // explained; any other cause keeps the printed hint.
   const requestedDueDate = header?.requestedDueDate || printedDueDate;
   const termName = header?.paymentTerms?.name ?? header?.proposedPaymentTerms?.name;
   const shifted = header?.dueDateShifted === true && Boolean(requestedDueDate && termName && requestedDueDate !== dueDate);
@@ -148,6 +147,18 @@ function DueDateField({ header, editable, locked, locale }) {
   const printedTermsText = header?.printedPaymentTerms;
   const printedTermsOnly = !printedDueDate && typeof printedTermsText === 'string' && printedTermsText.trim() !== ''
     && !header?.paymentTerms && !header?.proposedPaymentTerms;
+  return { requestedDueDate, termName, shifted, printedUnreachable, printedBeforeInvoice, printedTermsText, printedTermsOnly };
+}
+
+function DueDateField({ header, editable, locked, locale }) {
+  const ui = useUI();
+  const editor = useReviewEditor();
+  const [tooEarly, setTooEarly] = useState(false);
+  const dueDate = header?.dueDate;
+  const printedDueDate = header?.printedDueDate;
+  const invoiceDate = header?.invoiceDate;
+  const { unreachable, outOfOrg, outOfOrgParams } = dueDateServerErrors(header, editor, locked);
+  const { requestedDueDate, termName, shifted, printedUnreachable, printedBeforeInvoice, printedTermsText, printedTermsOnly } = printedDueDateHints(header, dueDate, invoiceDate, printedDueDate);
   const invalid = !locked && (tooEarly || unreachable || outOfOrg || Boolean(dueDate && invoiceDate && dueDate < invoiceDate));
   return (
     <div className="min-w-0">

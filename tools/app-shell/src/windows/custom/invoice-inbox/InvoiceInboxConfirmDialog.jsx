@@ -89,6 +89,15 @@ function bodyText(ui, count, progress) {
  * @param {{ open: boolean, rows: object[], running?: boolean,
  *   progress?: {done: number, total: number}|null, onConfirm: () => void, onClose: () => void }} props
  */
+function previewPendingKey(previewLoading) {
+  return previewLoading ? 'invoiceInboxConfirmPreviewLoading' : 'invoiceInboxConfirmPreviewFailed';
+}
+
+function confirmButtonKey({ previewFailed, running }) {
+  if (previewFailed) return 'retry';
+  return running ? 'invoiceInboxConfirming' : 'invoiceInboxBulkConfirm';
+}
+
 export default function InvoiceInboxConfirmDialog({
   open, rows, running = false, progress = null, preview = null, onRetryPreview, onConfirm, onClose,
 }) {
@@ -105,6 +114,8 @@ export default function InvoiceInboxConfirmDialog({
     event.preventDefault();
     cancelRef.current?.focus();
   };
+
+  const bodyProgress = running ? progress : null;
 
   return (
     <Dialog
@@ -123,8 +134,8 @@ export default function InvoiceInboxConfirmDialog({
           <DialogTitle data-testid="invoice-inbox-confirm-dialog-title">{previewReady ? dialogTitle(ui, count) : ui('invoiceInboxConfirmPreviewTitle')}</DialogTitle>
           <DialogDescription aria-live="polite" data-testid="invoice-inbox-confirm-dialog-body">
             {previewReady
-              ? bodyText(ui, count, running ? progress : null)
-              : ui(previewLoading ? 'invoiceInboxConfirmPreviewLoading' : 'invoiceInboxConfirmPreviewFailed')}
+              ? bodyText(ui, count, bodyProgress)
+              : ui(previewPendingKey(previewLoading))}
           </DialogDescription>
         </DialogHeader>
         {previewReady && <TotalLines totals={summary.totals} label={ui('invoiceInboxConfirmTotal')} labelWithCurrency={(currency) => ui('invoiceInboxConfirmTotalCurrency', { currency })} data-testid="TotalLines__invoice-inbox-confirm" />}
@@ -152,7 +163,7 @@ export default function InvoiceInboxConfirmDialog({
                   className="!size-3.5 animate-spin [animation-duration:0.8s]"
                   data-testid="invoice-inbox-confirm-spinner" />
               : <CheckIcon aria-hidden="true" data-testid="Check__invoice-inbox-confirm" />}
-            {ui(previewFailed ? 'retry' : running ? 'invoiceInboxConfirming' : 'invoiceInboxBulkConfirm')}
+            {ui(confirmButtonKey({ previewFailed, running }))}
           </Button>
         </DialogFooter>
       </DialogContent>
