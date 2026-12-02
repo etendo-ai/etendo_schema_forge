@@ -8,6 +8,7 @@ import { formatCurrency } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { cn } from '@/lib/utils';
 import { reportDocumentUrl } from '@/components/reports/reportDocumentUrl.js';
+import { docTypeLabel } from '@etendo-ai/schema-forge-cli/src/report-i18n.js';
 import { useReportQuery } from './useReportQuery.js';
 import { REPORT_EVENTS, resultOf, startReportTiming, trackReportEvent } from './reportTelemetry.js';
 import {
@@ -194,7 +195,8 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
         data-testid="Status__7ed12e" />
       {rows.length > 0 && (
         <>
-          <p className="text-xs text-muted-foreground">{rows[0].document_type}</p>
+          {/* As the Journal list and the General Ledger print it (`docTypeLabel`), not the dictionary name. */}
+          <p className="text-xs text-muted-foreground">{docTypeLabel(rows[0].docbasetype, rows[0].isreturn, rows[0].document_type, locale)}</p>
           <table className="w-full text-sm">
             <thead>
               <tr className="text-xs text-muted-foreground border-b border-border/40">

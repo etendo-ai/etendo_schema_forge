@@ -35,13 +35,13 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 - **Search, sort and grouping.**
   - **Search** covers the entry number, document, contact, description, date and amount. It hides lines but never changes a balance; an account whose code or name matches keeps all its lines. It runs on screen only, sends no request and is not kept in the URL.
   - **Sort** is by date or by amount (largest first). Under the amount order the running balance is hidden.
-  - **Agrupar por** (contact, product, project, cost centre) groups the lines within each account, each group with its own opening, running balance and subtotal.
+  - **Agrupar por** (contact, product, project, cost centre) groups the lines within each account, each group with its own opening, running balance and subtotal. A contact (or product, …) with an opening balance and no line in the period still gets its group, so the groups add up to the account.
   - 300 lines are shown, then **Mostrar más**.
 - **Drill.**
   - A line's entry number opens the side panel at that entry, with the account's lines highlighted.
-  - The ledger step of the Profit & Loss, Balance Sheet, Trial Balance and Journal drill panels offers **Abrir mayor completo**. It opens this report in a new tab with the same account, period, org, dimensions and closing-entries toggle (`src=drilldown`, telemetry `source: 'drilldown'`).
+  - The ledger step of the Profit & Loss, Balance Sheet, Trial Balance and Journal drill panels offers **Abrir mayor completo**. It opens this report in a new tab with the same account, period, org, dimensions and closing-entries toggle. From the Trial Balance it also carries **Importe del asiento de apertura al saldo inicial** when on, so the opening is the one of the row clicked. `src=drilldown` gives telemetry `source: 'drilldown'` and is dropped from the URL once read, so a reload counts as a direct link.
 - **Export.** PDF / Excel / CSV print what is on screen: the same accounts, order, grouping, searched lines and open accounts. A closed account prints its opening and totals in the PDF, and one row with its period sums in Excel / CSV.
-- **Document type and entry number** come from the same SQL fragments as the Journal entries report, so an entry has the same number and label in both.
+- **Document type and entry number** come from the same SQL fragments as the Journal entries report, so an entry has the same number and label in both. Opening, regularization and closing entries read as their translated entry type, and postings from a table without a document type (production, landed costs) as the source window's name, not as `Journal`.
 
 ## Reactive behavior and dependencies
 - The report does not auto-render; the user must press **Run Report** after picking parameters.
@@ -68,7 +68,7 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 10. Pick two accounts in **Cuentas**: only those blocks remain, and the chip shows their codes.
 11. Search for an amount and a document number; sort by amount (the running balance hides); group by contact; export PDF / Excel / CSV and confirm they print the same.
 12. Click an entry number: the side panel opens at the entry with the account's lines highlighted.
-13. From the Trial Balance drill panel, click **Abrir mayor completo**: this report opens in a new tab on the same account and period.
+13. From the Trial Balance drill panel, click **Abrir mayor completo**: this report opens in a new tab on the same account and period, and its opening, debit, credit and closing equal the row clicked.
 
 ## Automated evidence
 - `artifacts/report-general-ledger/report-contract.json` declares the report id, SQL (`query` and `openingQuery`), parameters, sections, columns, groups, and outputs (PDF / XLSX / CSV / HTML). The localized title is `{ en_US: "General Ledger", es_ES: "Libro Mayor" }`.
