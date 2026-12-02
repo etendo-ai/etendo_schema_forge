@@ -43,6 +43,8 @@ const FILTER_TYPES = [
   ['groupBy', 'grouping'], ['openingEntryAmount', 'opening_entry'], ['showOnlyAccountsWithValue', 'only_with_value'],
   // ETP-6513: the Journal's type families and entry-number range.
   ['entryFamily', 'document_type'], ['fromEntryNo', 'entry_number'], ['toEntryNo', 'entry_number'],
+  // ETP-6512: the General Ledger's account list and "include accounts with no movements".
+  ['accountIds', 'account'], ['includeZero', 'include_zero'],
 ];
 export function filterTypeOf(patch) {
   return FILTER_TYPES.find(([key]) => key in patch)?.[1] ?? null;

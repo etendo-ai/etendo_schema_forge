@@ -872,7 +872,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   // --- interactive reports (ETP-6080, flag `dynamic-reports`; KPI analysis PR #25) -----------
   // Every event carries `specName` (the report id) and `reportSessionId`. `errorCode` is a class
   // (`network`, `http_500`, `org_access_denied`), never a message.
-  // Once per report session, when the first result is visible. `source`: 'menu' | 'deep_link'.
+  // Once per report session, when the first result is visible. `source`: 'menu' | 'deep_link' |
+  // 'drilldown' (ETP-6512: the full General Ledger opened from another report's drill-down).
   REPORT_OPENED: defineEvent('report_opened', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
     properties: [
@@ -887,7 +888,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   }),
   // One per user change, once its result is visible or its request failed; never for the defaults,
   // "Limpiar filtros" or an aborted request. `type`: 'period' | 'organization' | 'account_level' |
-  // 'business_partner' | 'product' | 'comparison' | 'columns'.
+  // 'business_partner' | 'product' | 'comparison' | 'columns' (and the ones `reportTelemetry.js`
+  // FILTER_TYPES adds per report, e.g. ETP-6512's 'account' and 'include_zero').
   REPORT_FILTER_APPLIED: defineEvent('report_filter_applied', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
     properties: [

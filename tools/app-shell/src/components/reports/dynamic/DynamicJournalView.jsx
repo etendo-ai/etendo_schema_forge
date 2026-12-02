@@ -426,6 +426,7 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
       queryParams={queryParams}
       session={telemetry.session}
       canOpenLedger={Boolean(reportAccess?.[LEDGER_REPORT_ID])}
+      canOpenFullLedger={Boolean(reportAccess?.[LEDGER_REPORT_ID])}
       onClose={() => setDrillEntry(null)}
       data-testid="DynamicDrillPanel__journal" />
   );

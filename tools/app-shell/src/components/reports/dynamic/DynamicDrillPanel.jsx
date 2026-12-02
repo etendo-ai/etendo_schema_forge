@@ -12,7 +12,7 @@ import { useReportQuery } from './useReportQuery.js';
 import { REPORT_EVENTS, resultOf, startReportTiming, trackReportEvent } from './reportTelemetry.js';
 import {
   ENTRY_REPORT_ID, ENTRY_REQUIRED_PARAMS, LEDGER_LINE_CAP, LEDGER_REPORT_ID, entryDocument, entryParams, filterLedgerRows,
-  isManualEntry, ledgerParams, ledgerSummary, sameAmount, sqlDateDay,
+  isManualEntry, ledgerParams, ledgerReportUrl, ledgerSummary, sameAmount, sqlDateDay,
 } from './drillDown.js';
 
 const amount = (v) => formatCurrency(null, v);
@@ -47,7 +47,25 @@ function Status({ loading, error, errorCode, empty }) {
   return null;
 }
 
-function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines, onLoadAll, atDate = false, clicked = null, calculated = 0 }) {
+/** ETP-6512: "Abrir mayor completo": the same ledger in the General Ledger report, in a new tab. */
+function FullLedgerLink({ params }) {
+  const ui = useUI();
+  const basePath = window.location.pathname.replace(/\/[^/]*$/, ''); // same pattern as the report viewer's new-tab link
+  return (
+    <a
+      href={ledgerReportUrl({ basePath, params })}
+      target="_blank"
+      rel="noopener noreferrer"
+      className="self-start inline-flex items-center gap-1 text-xs text-primary hover:underline"
+      data-testid="DynamicDrillPanel__openFullLedger"
+    >
+      {ui('dynamicReportOpenFullLedger')}
+      <ArrowSquareOutIcon className="w-3.5 h-3.5" data-testid="ArrowSquareOut__fullLedger" />
+    </a>
+  );
+}
+
+function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines, onLoadAll, atDate = false, clicked = null, calculated = 0, canOpenFullLedger = false }) {
   const ui = useUI();
   const [search, setSearch] = useState('');
   // One line past the cap tells a capped ledger from one that has exactly the cap.
@@ -69,6 +87,7 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
   ].filter(([key]) => !capped || key === 'opening'); // the sums of a capped ledger would be wrong
   return (
     <div className="flex flex-col gap-3 min-h-0" data-testid="DynamicDrillPanel__ledger">
+      {canOpenFullLedger && <FullLedgerLink params={params} data-testid="FullLedgerLink__7ed12e" />}
       {data && (
         <dl className="grid grid-cols-5 gap-2 text-xs">
           {totals.map(([key, labelKey, value]) => (
@@ -267,8 +286,11 @@ function DrillCrumbs({ crumbs, label }) {
  * ETP-6513: `startEntry` (`{ id, display }`) opens the panel at an entry instead (the Journal: report › entry ›
  * document); each line's account then opens that account's ledger with the view's period and filters (report › entry
  * › account), and the entry crumb goes back.
+ *
+ * ETP-6512: `startEntry.accountValue` highlights that account's lines (the General Ledger's line opens its entry), and
+ * `canOpenFullLedger` adds "Abrir mayor completo" to the ledger step (the General Ledger report itself, in a new tab).
  */
-export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, atDate = false, clicked = null, calculated = 0, onClose }) {
+export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, canOpenFullLedger = false, atDate = false, clicked = null, calculated = 0, onClose }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [openedEntry, setEntry] = useState(null);
@@ -310,12 +332,13 @@ export default function DynamicDrillPanel({ reportTitle, account: startAccount =
           session={session}
           allLines={allLines}
           onLoadAll={() => setAllLines(true)}
+          canOpenFullLedger={canOpenFullLedger}
           data-testid="Ledger__7ed12e" />}
         {entry && !showLedger && <Entry
           key={entry.id}
           params={entryQuery}
           locale={locale}
-          accountValue={account?.value}
+          accountValue={account?.value ?? startEntry?.accountValue}
           session={session}
           onOpenAccount={startEntry && canOpenLedger ? setLineAccount : null}
           data-testid="Entry__7ed12e" />}

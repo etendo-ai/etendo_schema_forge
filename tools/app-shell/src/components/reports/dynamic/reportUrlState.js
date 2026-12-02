@@ -47,11 +47,13 @@ export function reportOffers(report) {
 
 /**
  * ETP-6084: what a chart-tree report adds to the URL: its option toggles (with their defaults), the grouping (the
- * values it accepts) and "Comparar también movimientos". Empty for any other report, so the P&L's URL is unchanged.
+ * values it accepts) and "Comparar también movimientos". Also the General Ledger's (`body: 'ledger'`, ETP-6512).
+ * Empty for any other report, so the P&L's URL is unchanged.
  */
 function chartSpec(report) {
   const params = report?.parameters || [];
-  if (report?.tree !== 'chart') return { toggles: [], groupBy: null, movements: false };
+  // ETP-6512: the General Ledger view persists its toggles and its grouping the same way.
+  if (report?.tree !== 'chart' && report?.body !== 'ledger') return { toggles: [], groupBy: null, movements: false };
   const declared = params.find((p) => p.name === 'groupBy');
   const values = declared && (declared.options ?? params.filter((p) => p.groupByValue).map((p) => ({ value: p.groupByValue }))).map((o) => o.value).filter(Boolean);
   return {
@@ -69,7 +71,7 @@ export function urlStateSpec(report) {
   return {
     org: has('orgId'),
     period: isDate('dateFrom') && isDate('dateTo'),
-    pickers: params.filter((p) => p.type === 'search' && !p.hidden && PICKER_SELECTORS.includes(p.selector)).map((p) => ({ name: p.name, selector: p.selector })),
+    pickers: params.filter((p) => p.type === 'search' && !p.hidden && PICKER_SELECTORS.includes(p.selector)).map((p) => ({ name: p.name, selector: p.selector, ...(p.multi ? { multi: true } : {}) })),
     controls: Object.entries(reportOffers(report)).filter(([, on]) => on).map(([key]) => key),
     chart: chartSpec(report),
     lists: params.filter((p) => p.type === 'list' && !p.hidden && Array.isArray(p.options)).map((p) => ({ name: p.name, values: p.options.map((o) => o.value) })),

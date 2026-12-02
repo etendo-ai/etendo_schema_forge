@@ -27370,7 +27370,18 @@
     "journalCollapseEntry": "Collapse entry {entry}",
     "journalOpenEntry": "Open entry {entry}",
     "journalEntryRange": "Entries",
-    "journalEntryCount": "{count} entries"
+    "journalEntryCount": "{count} entries",
+    "ledgerSearch": "Search by entry no., document, contact, description or amount",
+    "ledgerSortDate": "Date",
+    "ledgerSortAmount": "Amount, largest first",
+    "ledgerBalanceHidden": "The running balance only shows in date order",
+    "ledgerBalance": "Balance",
+    "ledgerExpandAccount": "Expand account {account}",
+    "ledgerCollapseAccount": "Collapse account {account}",
+    "ledgerAccountCount": "{count} accounts",
+    "ledgerChipOn": "Yes",
+    "ledgerChipOff": "No",
+    "dynamicReportOpenFullLedger": "Open the full ledger"
   },
   "menus": {
     "Currency Conversion": {

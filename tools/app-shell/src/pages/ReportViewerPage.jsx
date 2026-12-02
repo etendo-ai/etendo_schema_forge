@@ -297,6 +297,7 @@ function useDynamicReportFlags() {
 const DynamicReportView = lazy(() => import('@/components/reports/dynamic/DynamicReportView.jsx'));
 // ETP-6513: a report whose body is a list of entries (Journal) instead of an account tree.
 const DynamicJournalView = lazy(() => import('@/components/reports/dynamic/DynamicJournalView.jsx'));
+const DynamicLedgerView = lazy(() => import('@/components/reports/dynamic/DynamicLedgerView.jsx'));
 
 // Dropdown / search-as-you-type selector.
 // minLength=0 → shows all options on focus (used for small catalogs like org, accounting schema).
@@ -2135,9 +2136,18 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   );
 }
 
-/** The dynamic view of a report, lazy-loaded: the entry list for a `body: 'entries'` report (Journal), else the account tree. */
+/** The dynamic view per contract `body`: the entry list (Journal), the account blocks (General Ledger), else the account tree. */
+const DYNAMIC_BODY_VIEWS = { entries: DynamicJournalView, ledger: DynamicLedgerView };
+
+/** How the report was reached: picked from the list, a link a drill-down opened (`src=drilldown`, ETP-6512), or any other link. */
+function reportSource(report, pickedReportId, search) {
+  if (pickedReportId === report.id) return 'menu';
+  return new URLSearchParams(search || '').get('src') === 'drilldown' ? 'drilldown' : 'deep_link';
+}
+
+/** The dynamic view of a report, lazy-loaded (see DYNAMIC_BODY_VIEWS). */
 function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedReportId, reportAccess, search, onSearchChange }) {
-  const DynamicView = report.body === 'entries' ? DynamicJournalView : DynamicReportView;
+  const DynamicView = DYNAMIC_BODY_VIEWS[report.body] ?? DynamicReportView;
   return (
     <Suspense
       fallback={<CircleNotchIcon
@@ -2149,7 +2159,7 @@ function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedR
         onBack={onBack}
         selectedOrgId={selectedOrg?.id || null}
         roleOrgs={selectedRole?.orgList || []}
-        source={pickedReportId === report.id ? 'menu' : 'deep_link'}
+        source={reportSource(report, pickedReportId, search)}
         reportAccess={reportAccess}
         search={search}
         onSearchChange={onSearchChange}
