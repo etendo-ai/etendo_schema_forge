@@ -391,7 +391,7 @@ Before writing or asking `tester-functional` to write a Playwright spec, the age
 **Three integration points:**
 - **Manual:** `make validate-pipeline` (whole repo, published bin) or `npx sf-validate-pipeline --scope=<window>` (single window). Core developers running from local source (`LOCAL_CORE=1`, see `docs/repo-topology.md`) use `./cli/sf-local sf-validate-pipeline --scope=<window>` instead.
 - **Pre-commit:** `make install` activates `.githooks/pre-commit` — runs only on staged artifact/generator/registry files
-- **CI:** `.github/workflows/pipeline-validate.yml` runs `npx sf-validate-pipeline` in shadow mode (annotates, doesn't block) until P3 backfill lands
+- **CI:** The `validate` job of `.github/workflows/pr-guards.yml` runs `npx sf-validate-pipeline` in shadow mode (annotates, doesn't block) until P3 backfill lands
 
 **Bypass:** none for agents. `git commit --no-verify` (and its short form `-n`) is
 **forbidden** — it does not skip the validation, it relocates it to a more expensive

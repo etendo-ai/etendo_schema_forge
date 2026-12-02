@@ -67,7 +67,7 @@ develop  (protected — staging and integration point; PRs need NOT be up to dat
 - **Features branch FROM `develop`** (always `git fetch`/`pull` first for freshness) and PRs **target `develop`**.
 - **Each author resolves their own conflicts with `develop`.** A PR does not have to be up to date with `develop` to merge, only free of conflicts; `main` does require it, and the cut provides it by merging `origin/main` in.
 - **Agents NEVER merge to `develop` or `main`.** Every merge into them is a manual, supervised operation.
-- **Only the cut and hotfixes target `main`.** Feature PRs and `develop` itself never do (`.github/workflows/branch-merge-policy.yml` enforces it).
+- **Only the cut and hotfixes target `main`.** Feature PRs and `develop` itself never do (Branch Merge Policy, in `.github/workflows/pr-guards.yml`, enforces it).
 - **Branch protection applies to admins too** (`enforce_admins` on `develop` and `main`): nobody merges with a required check red or pending, and nobody pushes directly. See § Emergency bypass of branch protection.
 - **NEVER use squash merge.** Always use regular merge (`--merge`) to preserve full commit history. Squash discards individual commits and breaks traceability.
 - **Always assign the PR to the current user.**
@@ -331,6 +331,6 @@ Core-file merge blocking is handled by GitHub code-owner review rules, not by a 
 - `.github/CODEOWNERS` assigns `@sebastianbarrozo` and `@valenvivaldi` as owners for repository files outside `artifacts/`.
 - `.github/CODEOWNERS` leaves `/artifacts/` ownerless so artifact-only PRs do not trigger the core owner gate by themselves.
 - Protected branches or rulesets that accept Schema Forge PRs must enable **Require review from Code Owners**.
-- Keep `.github/workflows/core-approval.yml` informational only. It may summarize core changes, but it must not fail just because required approvals are still pending.
+- Keep the `core-approval` job of `.github/workflows/pr-guards.yml` informational only. It may summarize core changes, but it must not fail just because required approvals are still pending.
 
 With this setup, a PR that changes core files stays unmergeable until the branch rule has the required approval state. The PR should show a pending review requirement instead of a red `core-approval` check.
