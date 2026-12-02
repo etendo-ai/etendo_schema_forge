@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { WarningIcon, MagnifyingGlassIcon, CheckIcon, MinusIcon } from '@phosphor-icons/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { useLocaleSwitch, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';

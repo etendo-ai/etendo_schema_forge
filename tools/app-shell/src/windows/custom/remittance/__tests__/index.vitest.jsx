@@ -34,7 +34,9 @@ vi.mock('@/windows/custom/shared/pdfUtils.js', async (importOriginal) => ({
   ...(await importOriginal()),
   downloadBlobAsFile: (...args) => mockDownloadBlobAsFile(...args),
 }));
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn() } }));
+// The remittance route opts in to the centred notification style (ETP-6516), so toned calls reach sonner as
+// `toast.custom(render, opts)`; the tests read the tone / message off the element that `render` returns.
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), info: vi.fn(), custom: vi.fn(), dismiss: vi.fn() } }));
 vi.mock('@generated/remittance/custom/RemittanceSentDialog.jsx', () => ({
   default: (props) => (
     <div data-testid="row-sent-dialog" data-record={props.record?.id} data-api={props.apiBaseUrl}>
@@ -60,8 +62,9 @@ vi.mock('@generated/remittance/generated/web/remittance/index.jsx', () => ({
 
 import RemittanceRoute, { REMITTANCE_WINDOW_ID } from '../index.jsx';
 import { evalDisplayLogicRaw } from '@/components/contract-ui/detailViewHelpers.jsx';
-import { act, fireEvent } from '@testing-library/react';
+import { act, fireEvent, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
+import { notifyAfterReload, PENDING_NOTIFICATIONS_KEY } from '@/lib/notify.jsx';
 import { resolveStatusTone } from '@/lib/statusToneOverride.js';
 
 beforeEach(() => {
@@ -72,6 +75,31 @@ beforeEach(() => {
 });
 
 const renderRoute = () => render(<RemittanceRoute apiBaseUrl="/sws/neo/remittance" />);
+
+// ETP-6516 — «Añadir facturas → Importar» reloads the page, which would destroy the success toast: it is parked in
+// sessionStorage and the freshly mounted route shows it (centred AppToast) once the notification style is on.
+describe('Remittance route — notifications parked across a reload', () => {
+  beforeEach(() => { window.sessionStorage.clear(); vi.mocked(toast.custom).mockClear(); });
+  afterEach(() => { window.sessionStorage.clear(); });
+
+  it('shows a parked notification once on mount, with its title and content, then clears it', async () => {
+    notifyAfterReload('success', 'Remesa actualizada.', { content: '1 añadidos, 0 modificados, 0 quitados.' });
+    const { unmount } = renderRoute();
+    await waitFor(() => expect(toast.custom).toHaveBeenCalledTimes(1));
+    const { tone, message, content } = vi.mocked(toast.custom).mock.calls[0][0]('toast-id').props;
+    expect({ tone, message, content }).toEqual({ tone: 'success', message: 'Remesa actualizada.', content: '1 añadidos, 0 modificados, 0 quitados.' });
+    expect(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY)).toBeNull();
+    unmount();
+    renderRoute().unmount();
+    expect(toast.custom).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows nothing when nothing is parked', async () => {
+    renderRoute();
+    await new Promise((resolve) => { setTimeout(resolve, 450); });
+    expect(toast.custom).not.toHaveBeenCalled();
+  });
+});
 
 describe('Remittance route guard', () => {
   it('renders the generated window, forwarding props, when the capability is on and the window access is granted', () => {
@@ -88,6 +116,30 @@ describe('Remittance route guard', () => {
   it('opts the generated window into saveActionsFirst', () => {
     renderRoute();
     expect(screen.getByTestId('remittance-app')).toHaveAttribute('data-save-actions-first', 'true');
+  });
+
+  // ETP-6516 — the Figma type scale of the lines grid is remittance-owned and opt-in: the route wraps the
+  // window in the scope class (display: contents, so no layout box) and every rule of the stylesheet
+  // lives under it, so the generic InlineLinesPanel of other windows is untouched.
+  it('scopes the Figma lines typography to this window with a layout-neutral wrapper', () => {
+    renderRoute();
+    const wrapper = screen.getByTestId('remittance-window');
+    expect(wrapper).toHaveClass('remittance-lines-figma', 'contents');
+    expect(wrapper).toContainElement(screen.getByTestId('remittance-app'));
+  });
+
+  it('keeps every rule of remittance-lines.css under the .remittance-lines-figma scope', () => {
+    const css = readFileSync(join(__dirname, '..', 'remittance-lines.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    const selectors = css.split('{').slice(0, -1).map((chunk) => chunk.split('}').pop().trim()).filter(Boolean);
+    expect(selectors.length).toBeGreaterThanOrEqual(4);
+    for (const selector of selectors) expect(selector.startsWith('.remittance-lines-figma ')).toBe(true);
+  });
+
+  it('sets the Figma header (12/16, -0.5%) and body (14/20) metrics, and the strong link underline', () => {
+    const css = readFileSync(join(__dirname, '..', 'remittance-lines.css'), 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(css).toMatch(/column-header-"\]\s*\{[^}]*line-height:\s*16px;[^}]*letter-spacing:\s*-0\.005em/);
+    expect(css).toMatch(/line-row-"\]\s*\{[^}]*line-height:\s*20px/);
+    expect(css).toMatch(/line-link-"\]\s*\{[^}]*text-decoration-color:\s*currentColor/);
   });
 
   it('a caller cannot drop saveActionsFirst by passing it as false', () => {
@@ -262,10 +314,9 @@ describe('Remittance i18n keys', () => {
 
   it('the parameterized messages keep their placeholders in the three locales', () => {
     for (const json of [enUS, esES, esAR]) {
-      expect(json.genericLabels.remittanceReturnSuccess).toContain('{count}');
-      // The singular is written out (1 cobro / 1 collection), as remittanceLinesTotalOne.
+      // Figma wording: «Devoluciones registradas correctamente.» carries no count in any locale or number form.
+      expect(json.genericLabels.remittanceReturnSuccess).not.toContain('{count}');
       expect(json.genericLabels.remittanceReturnSuccessOne).not.toContain('{count}');
-      expect(json.genericLabels.remittanceReturnSuccessOne).toMatch(/\b1\b/);
       expect(json.genericLabels.remittanceReturnReturnedOn).toContain('{date}');
       // No count on purpose: returnedCount counts payments, not the invoices the lines show.
       expect(json.genericLabels.remittanceFileIncludesReturnedLines).not.toContain('{count}');
@@ -373,7 +424,12 @@ describe('Row menu (grid ⋮) «Descargar fichero»', () => {
     mockApiFetch.mockReset();
     mockRootFetch.mockReset();
     mockDownloadBlobAsFile.mockReset();
-    vi.mocked(toast.error).mockClear();
+    vi.mocked(toast.custom).mockClear();
+  });
+  // The notifications the route raised, as { tone, message } (the AppToast element props).
+  const notified = () => vi.mocked(toast.custom).mock.calls.map(([render_]) => {
+    const { tone, message } = render_('toast-id').props;
+    return { tone, message };
   });
 
   it.each([['PR'], ['SB'], ['CT'], ['PT'], ['CP'], ['PP']])('a %s row offers it, after «Cambiar estado»', (status) => {
@@ -395,19 +451,19 @@ describe('Row menu (grid ⋮) «Descargar fichero»', () => {
     expect(mockRootFetch).not.toHaveBeenCalled();
     expect(mockDownloadBlobAsFile).toHaveBeenCalledWith(expect.any(Blob), 'remesa.xml');
     expect(screen.queryByTestId('row-sent-dialog')).toBeNull();
-    expect(toast.error).not.toHaveBeenCalled();
+    expect(notified()).toEqual([]);
   });
 
   it('adds an informative toast when the file carries returned receipts', async () => {
     mockApiFetch.mockResolvedValue(fileAnswer({ returnedCount: 1 }));
     await act(async () => { await downloadEntry('CP').onClick({ row: { id: 'rem-7' } }); });
-    expect(toast.info).toHaveBeenCalledWith('remittanceFileIncludesReturnedLines');
+    expect(notified()).toEqual([{ tone: 'info', message: 'remittanceFileIncludesReturnedLines' }]);
   });
 
   it('toasts a failed download with the translated fallback', async () => {
     mockApiFetch.mockResolvedValue({ ok: false, status: 500, json: async () => ({}) });
     await act(async () => { await downloadEntry('PR').onClick({ row: { id: 'rem-7' } }); });
-    expect(toast.error).toHaveBeenCalledWith('remittanceFileDownloadError');
+    expect(notified()).toEqual([{ tone: 'error', message: 'remittanceFileDownloadError' }]);
     expect(mockDownloadBlobAsFile).not.toHaveBeenCalled();
   });
 });

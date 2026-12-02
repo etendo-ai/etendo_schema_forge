@@ -4,7 +4,7 @@
 import React, {useEffect, useRef, useState} from 'react';
 import {Button} from '@/components/ui/button.jsx';
 import { TrashIcon, XIcon } from '@phosphor-icons/react';
-import {toast} from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import PaymentLifecycleConfirmModal from '@/windows/custom/shared/PaymentLifecycleConfirmModal';
 import DocumentTotalsPanel from './DocumentTotalsPanel.jsx';
 import BalanceFooterPanel from './BalanceFooterPanel.jsx';

@@ -10,7 +10,7 @@ import React, {
 } from 'react';
 import { StackIcon, MagnifyingGlassIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { QUICK_ACTIONS_PILL_CLASS } from './quickActionsStyle.js';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
 import { Checkbox } from '@/components/ui/checkbox';

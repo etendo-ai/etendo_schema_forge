@@ -4125,7 +4125,7 @@ sub-selection: one row is one pick. `ImportLinesModal` is not changed.
 **Optional presentation props (ETP-6516, Figma; defaults are the original look).** `selectAllPlacement: 'header'` puts
 the select-all checkbox (checked / mixed / unchecked) in the table header row and drops the toolbar «Seleccionar todo»
 button, so the search takes the full width. `footerCountKey` (an i18n key taking `{count}` only) switches the footer
-to a check-circle icon + bold count + « - <total>» (the total through `formatCurrency`) instead of `footerKey`. Used by
+to an outline check-circle icon in the neutral grey (Figma, not a green fill) + bold count + « · <total>» (a middle dot in a regular-weight run, because «- 243,21 €» reads as a negative amount; the total through `formatCurrency`) instead of `footerKey`. `footerCountOneKey` (optional) is the singular of that key, used when exactly one row is selected. Used by
 the remittance's `SelectDueItemsModal`.
 
 **Other opt-in props added for the remittance window (ETP-6516; every other window renders as before).**
@@ -4135,6 +4135,12 @@ the remittance's `SelectDueItemsModal`.
   choice cards; `children` stay below them).
 - `DetailView` `statusShowIcon={false}`: the header status pill is drawn without the tone icon (the generated page
   spreads extra props onto `DetailView`; the remittance route passes it).
+- Lines grid type scale (window-scoped CSS, no shared change): the generic `InlineLinesPanel` sets font size and
+  weight inline but no `line-height` / `letter-spacing`, so a window that must match a tighter Figma scale ships a
+  stylesheet whose every rule starts with its own scope class and wraps its route in `<div className="contents <scope>">`
+  (`display: contents`: no layout box). Remittance: `windows/custom/remittance/remittance-lines.css`, scope
+  `.remittance-lines-figma` (header 12/16, -0.5%, body 14/20, strong link underline). The selectors hang on the
+  panel's stable test ids (`column-header-*`, `line-row-*`, `line-link-*`).
 
 - The caller owns the data: `rows`, `loading`, `loadingMore`, `search` / `onSearchChange`,
   `onReachBottom`.
@@ -4150,3 +4156,45 @@ the remittance's `SelectDueItemsModal`.
 - The primary button is disabled while nothing changed, while any selected amount is invalid, and
   while the confirm runs.
 - First consumer: remittance «Seleccionar desde factura» (`artifacts/remittance/custom/SelectDueItemsModal.jsx`).
+
+### AppToast and `notify` (centred notifications) — ETP-6516
+
+Notifications have two looks, chosen **per window**. The default is the plain sonner toast at the bottom right (what
+every window has always had). A window can opt in to the design-system **Alert** (Figma «Alert · Type: Inline»,
+Dismissible), centred at the bottom.
+
+- `components/AppToast.jsx` — the strip: **hugs its content** (`width: fit-content`, 417px minimum, `100vw - 32px`
+  maximum; the Figma «Línea Añadida» one-liner is ~559px), height hug, 2px left border in the tone accent, padding
+  12px × 8px, a leading tone icon (success ✓, warning ⚠, error ✕, info ⓘ), ONE line of text (14px / 24px, never wraps;
+  past the maximum it is cut with an ellipsis and the full text stays in the `title` attribute) and a dismiss ✕ named
+  with the `dismiss` i18n key. The text is a title plus an optional `content` on the same line (title 600, content 400,
+  one `<p>`, so it is announced as a single message). The colours are the shared status tokens of `InfoBanner` / `StatusTag`
+  (`bg-status-success` / `text-status-success-foreground`, …); no hard-coded colours. `role="status"` for success / info,
+  `role="alert"` for error / warning. Props: `tone`, `message`, `onDismiss`, `testId`.
+- `lib/notify.jsx` — `notify.success|error|warning|info(message, { id?, duration?, content? })` (`content` = the regular-weight part after the bold `message`; through the `toast` facade in the default style it is joined to the message as one sonner text) draws the AppToast through sonner's
+  `toast.custom(..., { position: 'bottom-center' })` (so sonner still owns the timer, `id` dedupe and stacking; the
+  Toaster's own duration applies unless `duration` is passed). It also exports a **sonner-compatible `toast` facade**:
+  toned calls go to `notify` while the style is `'centered'` and to plain sonner otherwise; `message`, `dismiss`,
+  `custom`, `promise`, … are always sonner's own.
+- **How a window opts in:** call `useNotificationStyle('centered')` in the route component (the previous style is restored
+  on unmount) and import `toast` from `@/lib/notify.jsx` in the window's custom files. The shared pieces that fire the
+  common toasts (`DetailView`, `detailViewHelpers`, `InlineLinesPanel`, `useEntity`) already import the facade, so their
+  save / delete / error toasts follow the style of the window that is mounted. A window that does nothing is unchanged.
+- **Per-spec wording of the save toast** (no window code): `useEntity`'s `getSaveSuccessMessage(isNew, ui, specName)`
+  prefers a `recordCreated.<spec>` / `recordSaved.<spec>` entry of the locale files over «Registro creado» /
+  «Registro guardado».
+- **Notifications across a page reload:** a caller that ends with `window.location.reload()` (the remittance bottom panel,
+  because `DetailView`'s `bottomSection` has no refresh callback) kills any toast raised just before. Use
+  `notifyAfterReload(tone, message, { content?, duration? })`: it parks the notification in `sessionStorage` (key
+  `sf.pendingNotifications`, every storage access in try/catch; with storage unavailable it shows the toast at once), and
+  `flushPendingNotifications()` — run ~300ms after mount by `useNotificationStyle('centered')`, once the style is on, so
+  the Toaster is already listening — shows each parked entry once through `notify`, discarding entries older than 30s. It
+  never throws. Only a caller that really reloads should use it; otherwise the toast would wait for the next page load
+  (`SelectDueItemsModal` takes a `reloadsAfterSuccess` prop for that reason).
+- **Sonner sizing override** (`src/index.css`, «ETP-6516»): sonner sizes its toaster at 356px and anchors a custom toast to
+  the toaster's left edge, which would clip / off-centre a wider Alert. For `[data-x-position='center']` toasters (which
+  exist only while a `bottom-center` toast does; the app's Toaster is bottom-right) the toaster spans `100vw - 32px`, each
+  toast is a flex row centring the Alert, and only the Alert takes pointer events.
+- **Position:** sonner's `bottom-center` centres on the viewport; the app's sidebar rail (56px) makes the strip sit about
+  28px left of the centre of the content area.
+- First (and so far only) user: the Remittance window (`docs/generated-custom-windows/remittance.md`).

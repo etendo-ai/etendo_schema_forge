@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { WarningIcon } from '@phosphor-icons/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { FIELD_HEIGHT, ROW_GAP_Y } from '@/components/ui/formDensity';
+import { FIELD_HEIGHT } from '@/components/ui/formDensity';
 import { chunkIban, normalizeIban } from '@/lib/validateIban.js';
 import { validateIbanForCountry } from '@/lib/countryIban.js';
 import { extractBackendMessageKeys, joinWithConjunction } from '@/lib/backendErrors.js';
@@ -17,6 +17,7 @@ import { requestDependentSelectorRefresh } from '@/lib/dependentSelectorRefresh.
 import decisions from '../decisions.json';
 import { useRemittanceDirection } from './remittanceDirection.js';
 import RemittanceFileCard from './RemittanceFileCard.jsx';
+import { GRAY_FRAME, WHITE_CARD } from './RemittanceStatusChange.jsx';
 import RemittanceAdvancedOptions, { SCHEME_B2B, SCHEME_CORE } from './RemittanceAdvancedOptions.jsx';
 
 // Same keys as the Edit-account form's IBAN check (validateIbanForCountry codes).
@@ -39,12 +40,18 @@ const MISSING_KEYS = {
 // the block reads as part of the header. Compact: each label sits INLINE, left of its value (it
 // wraps above it on a narrow screen). The card frame reuses the app's subtle card classes
 // (rounded-xl + border-subtle, as FundsTransferModal / NewAccountWizard).
-const FIELD_LABEL = 'shrink-0 text-sm leading-5 font-medium text-[hsl(var(--muted-foreground))]';
+// ETP-6516 (Figma): the label is as tall as its input and centres its text on it, so it stays on the input's
+// line whether or not a helper sits under the input (the row aligns its cells to the top, see INLINE_ROW).
+const FIELD_LABEL = `${FIELD_HEIGHT} inline-flex shrink-0 items-center text-sm leading-5 font-medium text-foreground`;
 const INPUT_CLASS = `${FIELD_HEIGHT} bg-card focus:ring-2 focus:ring-focus-ring focus:outline-none`;
 // Both cells share one row and one alignment: centred (read-only rows are one text line; with the
 // IBAN input, the creditor cell is as tall as the input row so it centres on it).
-const GRID = `grid grid-cols-2 items-center gap-x-5 ${ROW_GAP_Y} md:grid-cols-4`;
-const INLINE_ROW = 'col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
+// ETP-6516 (Figma): the inner white card is two equal columns split by a vertical divider (one column, no
+// divider, on a payment remittance, which has no creditor identifier); each cell pads itself.
+const GRID = 'grid grid-cols-1 items-start md:grid-cols-2 md:[&>*+*]:border-l md:[&>*+*]:border-[hsl(var(--border-subtle))]';
+const CELL = 'px-4 py-3';
+const INLINE_ROW = `${CELL} flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1`;
+const MESSAGE = `${CELL} m-0 text-sm text-[hsl(var(--muted-foreground))]`;
 // ETP-6516 (Figma): a read-only value reads as the disabled input of the header form (grey box), not as bare text.
 const VALUE_BOX = `${FIELD_HEIGHT} flex min-w-0 flex-1 items-center rounded-lg border border-[hsl(var(--border-control))] bg-[hsl(var(--muted))] px-3 text-sm leading-5 text-muted-foreground`;
 const HELPER = 'pt-1 text-xs text-[hsl(var(--muted-foreground))]';
@@ -78,7 +85,7 @@ function CreditorIdRow({ info, ui, editable, processed, draft, onDraft, alignToI
   const errorKey = draft === null ? null : creditorIdErrorKey(draft);
   const proposed = draft === null && info.creditorIdSource === 'suggested' && shown !== '';
   return (
-    <div className={`${INLINE_ROW}${alignToInput ? ' md:min-h-9 md:self-start' : ''}`} data-testid="remittance-sepa-creditor">
+    <div className={INLINE_ROW} data-testid="remittance-sepa-creditor">
       <CreditorIdLabel ui={ui} htmlFor="remittance-sepa-creditor-input" className={FIELD_LABEL} testId="remittance-sepa-creditor" data-testid="CreditorIdLabel__sepa" />
       {editable ? (
         <div className="min-w-0 flex-1">
@@ -134,7 +141,7 @@ function IbanEditor({ info, ui, draft, onDraft, requiredError }) {
   const hasValue = shown !== '';
   const accountHasNoIban = info.accountIbanValid !== true && info.ibanSource !== 'account';
   return (
-    <div className="col-span-2 min-w-0" data-testid="remittance-sepa-iban-editor">
+    <div className={`${CELL} min-w-0`} data-testid="remittance-sepa-iban-editor">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <Label htmlFor="remittance-sepa-iban-input" className={FIELD_LABEL} data-testid="Label__sepa-iban">
           {ui('remittanceSepaIban')}
@@ -408,10 +415,10 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, onLocalChange, register
   const editable = Boolean(info) && !processed;
   let body;
   if (!accountId) {
-    body = <p className="text-sm text-[hsl(var(--muted-foreground))]" data-testid="remittance-sepa-no-account">{ui('remittanceSepaSelectAccount')}</p>;
+    body = <p className={MESSAGE} data-testid="remittance-sepa-no-account">{ui('remittanceSepaSelectAccount')}</p>;
   } else if (!info) {
     body = loading
-      ? <p className="text-sm text-[hsl(var(--muted-foreground))]" data-testid="remittance-sepa-loading">{ui('loading')}</p>
+      ? <p className={MESSAGE} data-testid="remittance-sepa-loading">{ui('loading')}</p>
       : null;
   } else {
     body = (
@@ -433,14 +440,14 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, onLocalChange, register
       <RemittanceAdvancedOptions info={info} processed={processed} onChange={onChange} onTouched={markCollectionOnly} data-testid="RemittanceAdvancedOptions__header" />
     )}
     <section
-      className="col-span-full overflow-hidden rounded-xl border border-[hsl(var(--border-subtle))] bg-card"
+      className={`col-span-full ${GRAY_FRAME}`}
       aria-labelledby="remittance-sepa-title"
       data-testid="remittance-sepa-file-data"
     >
-      <header className="flex items-center justify-between gap-3 border-b border-[hsl(var(--border-subtle))] bg-[hsl(var(--muted))] px-4 py-1.5">
-        <h3 id="remittance-sepa-title" className="text-sm font-semibold text-foreground">{ui('remittanceSepaTitle')}</h3>
+      <header className="flex items-center justify-between gap-3 px-3 pt-2">
+        <h3 id="remittance-sepa-title" className="m-0 text-sm font-medium text-foreground">{ui('remittanceSepaTitle')}</h3>
       </header>
-      <div className="px-4 py-2.5">{body}</div>
+      <div className={WHITE_CARD} data-testid="remittance-sepa-card">{body}</div>
     </section>
     {/* ETP-6247 — «Antes de confirmar» / «Fichero SEPA», the next card of the same block. */}
     <RemittanceFileCard data={data} apiBaseUrl={apiBaseUrl} creditorValid={creditorValid} data-testid="RemittanceFileCard__sepa" />

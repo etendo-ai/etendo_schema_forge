@@ -28,15 +28,18 @@ vi.mock('@/components/contract-ui', () => ({
 
 vi.mock('@generated/remittance/custom/SelectDueItemsModal', () => ({
   default: (props) => (
-    <div data-testid="due-items-modal" data-remittance-id={props.remittanceId} data-api={props.apiBaseUrl}>
+    <div data-testid="due-items-modal" data-remittance-id={props.remittanceId} data-api={props.apiBaseUrl} data-reloads={String(Boolean(props.reloadsAfterSuccess))}>
       <button type="button" data-testid="due-items-modal-success" onClick={() => props.onSuccess(2)}>ok</button>
       <button type="button" data-testid="due-items-modal-close" onClick={() => props.onClose()}>close</button>
     </div>
   ),
 }));
 
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import RemittanceBottomPanel, { canSelectDueItems } from '@generated/remittance/custom/RemittanceBottomPanel.jsx';
+import { ACTION_SLOT_WIDTH_PX } from '@/lib/linesActionSlot.js';
+import RemittanceBottomPanel, { canSelectDueItems, totalRowRightInset, LINES_GRID_CELL_PADDING_PX, LINES_GRID_RIGHT_SPACER_PX } from '@generated/remittance/custom/RemittanceBottomPanel.jsx';
 import enUS from '@/locales/en_US.json';
 import esES from '@/locales/es_ES.json';
 import esAR from '@/locales/es_AR.json';
@@ -103,20 +106,83 @@ describe('RemittanceBottomPanel — with lines', () => {
     expect(footer).toContainElement(screen.getByTestId('remittance-lines-total'));
   });
 
-  it('right-aligns the total in a one-row footer, trigger on the left', async () => {
+  // ETP-6516 (Figma «Fila Total») — the total is the last row of the table, the add link sits under it.
+  it('draws the total as a full-width, 36px row with the muted band and a top border, the link below it', async () => {
     renderPanel();
     const total = await screen.findByTestId('remittance-lines-total');
     const footer = screen.getByTestId('remittance-lines-footer');
-    expect(footer.style.flexDirection).toBe('row');
-    expect(total.style.justifyContent).toBe('flex-end');
-    expect(footer.children[0]).toBe(screen.getByTestId('action-select-due-items'));
-    expect(footer.children[1]).toContainElement(total);
+    expect(footer.style.flexDirection).toBe('column');
+    expect(footer.children[0]).toBe(total);
+    expect(footer.children[1]).toContainElement(screen.getByTestId('action-select-due-items'));
+    expect(total.style.height).toBe('36px');
+    expect(total.style.background).toBe('hsl(var(--muted))');
+    expect(total.style.borderTop).toBe('1px solid hsl(var(--sf-border-input))');
+    expect(total.style.justifyContent).toBe('space-between');
+  });
+
+  it('shows «Total» 14/20 semibold, a neutral badge with the count and the amount 14/20 semibold', async () => {
+    mockApiFetch.mockResolvedValue(summaryAnswer(257.73, 1));
+    renderPanel({ lines: [{ id: 'l1', amount: 257.73, currency: 'EUR' }] });
+    const title = await screen.findByTestId('remittance-lines-total-title');
+    expect(title).toHaveTextContent('total');
+    expect(title.style.fontSize).toBe('14px');
+    expect(title.style.lineHeight).toBe('20px');
+    expect(title.style.fontWeight).toBe('600');
+    const count = screen.getByTestId('remittance-lines-total-count');
+    expect(count).toHaveTextContent('remittanceLinesCountOne:{"count":1}');
+    expect(count.querySelector('.tag--neutral')).not.toBeNull();
+    const amount = screen.getByTestId('remittance-lines-total-amount');
+    expect(amount).toHaveTextContent('257,73 €');
+    expect(amount.style.fontSize).toBe('14px');
+    expect(amount.style.lineHeight).toBe('20px');
+    expect(amount.style.fontWeight).toBe('600');
+    // The label wraps the word and the badge; the group keeps the full «Total · 1 Línea» wording for assistive tech.
+    expect(screen.getByTestId('remittance-lines-total-label')).toContainElement(title);
+    expect(screen.getByTestId('remittance-lines-total-label')).toContainElement(count);
+    expect(screen.getByTestId('remittance-lines-total')).toHaveAttribute('aria-label', 'remittanceLinesTotalOne:{"count":1}');
+  });
+
+  // The total sits under the grid's last column: the grid ends every line with a 48px spacer after the
+  // 12px cell padding, and an editable table reserves a 158px action slot past its last column.
+  it('insets the total to line up with the grid last column: spacer + padding, plus the action slot when editable', async () => {
+    const { unmount } = renderPanel();
+    let total = await screen.findByTestId('remittance-lines-total');
+    expect(total.style.paddingLeft).toBe('8px');
+    expect(total.style.paddingRight).toBe(`${12 + 48 + 158}px`);
+    unmount();
+    renderPanel({ isDocumentReadOnly: true });
+    total = await screen.findByTestId('remittance-lines-total');
+    expect(total.style.paddingRight).toBe(`${12 + 48}px`);
+  });
+
+  it('keeps the insets in step with the generic lines grid (48px spacer, 8px checkbox padding)', () => {
+    const panelSource = readFileSync(join(__dirname, '../../../../components/contract-ui/InlineLinesPanel.jsx'), 'utf8');
+    expect(panelSource).toMatch(/const LINE_RIGHT_SPACER_PX = 48;/);
+    expect(panelSource).toMatch(/cellPaddingX: 12,/);
+    expect(LINES_GRID_RIGHT_SPACER_PX).toBe(48);
+    expect(LINES_GRID_CELL_PADDING_PX).toBe(12);
+    expect(totalRowRightInset(false)).toBe(60);
+    expect(totalRowRightInset(true)).toBe(60 + ACTION_SLOT_WIDTH_PX);
+  });
+
+  it('offers the add action as a blue text link (no outline button) under the total', async () => {
+    renderPanel();
+    await screen.findByTestId('remittance-lines-total');
+    const link = screen.getByTestId('action-select-due-items');
+    expect(link.className).toContain('text-primary');
+    expect(link.className).not.toMatch(/\bborder\b|bg-primary/);
+  });
+
+  it('keeps the primary (filled) button in the empty state', () => {
+    render(<EmptyState data={PENDING} apiBaseUrl={API} />);
+    expect(screen.getByTestId('action-select-due-items-empty-state').className).toContain('bg-primary');
   });
 
   it('renders the total over every line from the grid summary, in the lines’ currency', async () => {
     mockApiFetch.mockResolvedValue(summaryAnswer(1202.3, 4));
     renderPanel();
-    expect(await screen.findByTestId('remittance-lines-total-label')).toHaveTextContent('remittanceLinesTotal:{"count":4}');
+    expect(await screen.findByTestId('remittance-lines-total-count')).toHaveTextContent('remittanceLinesCount:{"count":4}');
+    expect(screen.getByTestId('remittance-lines-total')).toHaveAttribute('aria-label', 'remittanceLinesTotal:{"count":4}');
     expect(screen.getByTestId('remittance-lines-total-amount')).toHaveTextContent('1.202,30 €');
     const [url] = mockApiFetch.mock.calls[0];
     expect(url).toMatch(/^\/lines\?parentId=rem-1&_summary=/);
@@ -134,7 +200,7 @@ describe('RemittanceBottomPanel — with lines', () => {
   it('falls back to the loaded lines when the summary request fails', async () => {
     mockApiFetch.mockResolvedValue(jsonResponse({}, { ok: false, status: 500 }));
     renderPanel();
-    expect(await screen.findByTestId('remittance-lines-total-label')).toHaveTextContent('remittanceLinesTotal:{"count":2}');
+    expect(await screen.findByTestId('remittance-lines-total-count')).toHaveTextContent('remittanceLinesCount:{"count":2}');
     expect(screen.getByTestId('remittance-lines-total-amount')).toHaveTextContent('1.202,30 €');
   });
 
@@ -145,18 +211,24 @@ describe('RemittanceBottomPanel — with lines', () => {
 
     mockApiFetch.mockResolvedValue(summaryAnswer(1000, 1));
     rerender(<RemittanceBottomPanel data={PENDING} apiBaseUrl={API} lines={[LINES[0]]} />);
-    await waitFor(() => expect(screen.getByTestId('remittance-lines-total-label').textContent).toBe('remittanceLinesTotalOne:{"count":1}'));
+    await waitFor(() => expect(screen.getByTestId('remittance-lines-total-count').textContent).toBe('remittanceLinesCountOne:{"count":1}'));
     expect(mockApiFetch).toHaveBeenCalledTimes(2);
   });
 
   it.each([
-    [1, 'remittanceLinesTotalOne'],
-    [2, 'remittanceLinesTotal'],
-    [7, 'remittanceLinesTotal'],
-  ])('labels a total of %i line(s) with %s', async (count, key) => {
+    [1, 'remittanceLinesTotalOne', 'remittanceLinesCountOne'],
+    [2, 'remittanceLinesTotal', 'remittanceLinesCount'],
+    [7, 'remittanceLinesTotal', 'remittanceLinesCount'],
+  ])('labels a total of %i line(s) with %s (group) and %s (badge)', async (count, groupKey, badgeKey) => {
     mockApiFetch.mockResolvedValue(summaryAnswer(10, count));
     renderPanel();
-    await waitFor(() => expect(screen.getByTestId('remittance-lines-total-label').textContent).toBe(`${key}:{"count":${count}}`));
+    await waitFor(() => expect(screen.getByTestId('remittance-lines-total-count').textContent).toBe(`${badgeKey}:{"count":${count}}`));
+    expect(screen.getByTestId('remittance-lines-total')).toHaveAttribute('aria-label', `${groupKey}:{"count":${count}}`);
+  });
+
+  it.each([['en_US', enUS], ['es_ES', esES], ['es_AR', esAR]])('ships the badge count labels in %s', (_loc, json) => {
+    expect(json.genericLabels.remittanceLinesCountOne).toEqual(expect.stringMatching(/^1 /));
+    expect(json.genericLabels.remittanceLinesCount).toEqual(expect.stringMatching(/^\{count\} /));
   });
 
   it.each([['en_US', enUS], ['es_ES', esES], ['es_AR', esAR]])('ships the singular and plural total labels in %s', (_loc, json) => {
@@ -209,6 +281,8 @@ describe('RemittanceBottomPanel — with lines', () => {
     const modal = screen.getByTestId('due-items-modal');
     expect(modal).toHaveAttribute('data-remittance-id', 'rem-1');
     expect(modal).toHaveAttribute('data-api', API);
+    // The panel reloads: the modal is told so its toast can survive the reload.
+    expect(modal).toHaveAttribute('data-reloads', 'true');
 
     fireEvent.click(screen.getByTestId('due-items-modal-success'));
     expect(reloadSpy).toHaveBeenCalledTimes(1);
@@ -313,6 +387,7 @@ describe('RemittanceBottomPanel.linesEmptyState', () => {
     const onRefresh = vi.fn();
     render(<EmptyState {...baseProps} onRefresh={onRefresh} />);
     fireEvent.click(screen.getByTestId('action-select-due-items-empty-state'));
+    expect(screen.getByTestId('due-items-modal')).toHaveAttribute('data-reloads', 'false');
     fireEvent.click(screen.getByTestId('due-items-modal-success'));
     expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(reloadSpy).not.toHaveBeenCalled();

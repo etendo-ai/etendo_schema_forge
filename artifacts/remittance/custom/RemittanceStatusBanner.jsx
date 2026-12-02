@@ -85,7 +85,7 @@ export default function RemittanceStatusBanner({ data }) {
       tone={banner.tone}
       icon={banner.icon}
       dismissible={false}
-      className="mb-4"
+      className="mb-4 !rounded-none"
       data-status={data.remittanceStatus}
       data-testid="remittance-status-banner"
     >

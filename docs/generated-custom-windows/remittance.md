@@ -283,10 +283,9 @@ The column set is a user decision (2026-11-06).
   `HQL_OrderBy_Clause`, so without it NEO would order by id.
 - The Lines tab offers no column sort or filter for any column: DetailView passes no `onSort` to
   the lines table. The MCP list path does handle computed columns (ETP-5705).
-- **Footer.** The lines total reads «Total (1 línea)» (`remittanceLinesTotalOne`) or «Total (N
-  líneas)» (`remittanceLinesTotal`). The footer's top border is `hsl(var(--border-subtle))`. The
-  old `var(--color-border-tertiary, hsl(var(--foreground)))` fell back to a near-black line,
-  because that token is not defined.
+- **Footer.** A «Fila Total» row at the end of the table (ETP-6516, Figma): see «Lines total» below.
+  It no longer uses `--border-subtle` (the old `var(--color-border-tertiary, …)` fell back to a
+  near-black line, because that token is not defined).
 
 Discarded:
 - the Classic AD_Field property-path fields (see below). They now arrive with their path, but the
@@ -375,13 +374,24 @@ only receives the record, so it reads the remittance spec on its own (`${getApiB
 | `CP` / `PP` | warning (banner; the status chip/badge uses `caution`, see ETP-6516) | `remittanceBannerPartiallyCollected` / `remittanceBannerPartiallyPaid` |
 | `AN` | danger | `remittanceBannerVoided` |
 
-**Lines total.** The panel renders «Total ({count} líneas) 1.202,30 €» (`remittanceLinesTotal`, with
-`formatCurrency` in the lines' `currency`).
+**Lines total (ETP-6516, Figma «Fila Total»).** The total is the last row of the lines table: full
+width, 36px, `hsl(var(--muted))` band with a 1px `hsl(var(--sf-border-input))` top border. On the left
+«Total» (`total`, 14/20, 600) and a neutral `Tag` badge with the count (`remittanceLinesCountOne` «1
+Línea» / `remittanceLinesCount` «{count} Líneas», 12/16, letter-spacing -0.5%); on the right the amount
+(14/20, 600, `formatCurrency` in the lines' `currency`, the session currency as fallback). The
+group's `aria-label` keeps the old full wording (`remittanceLinesTotalOne` «Total · 1 Línea» /
+`remittanceLinesTotal`). Test ids: `remittance-lines-total` (the row), `-label` (word + badge),
+`-title`, `-count`, `-amount`. The row lives in `bottomSection`, outside the grid, so its insets mirror
+the grid: 8px on the left (the checkbox column's `px-2`) and, on the right, 12px (last cell padding) +
+48px (the grid's right spacer, `LINE_RIGHT_SPACER_PX`) + the 158px action slot (`ACTION_SLOT_WIDTH_PX`)
+that an editable table reserves past its last column (a read-only one has none), so the amount sits
+under «Total factura» (`totalRowRightInset`; a test pins the 48 against InlineLinesPanel). When the
+grid scrolls horizontally the two no longer line up (accepted).
 - `fetchLinesTotal` reads every line, not just the loaded page: `GET /lines?parentId={id}&_summary={"amount":"sum","id":"count"}`.
 - That is core's grid summary, answering one `response.data[0]` row `{ amount, id, isGridSummary }`.
 - If that row is missing or unreadable, it sums the loaded lines.
 - It is re-read whenever the lines change.
-- It sits at the right edge of the footer, aligned right (the footer is always one row, with «Seleccionar desde factura» on the left). A column footer used to centre it once the trigger was hidden.
+- The footer is a column: the total row, then (editable remittances with type and account) the blue «+ Añadir facturas» text link under it, left aligned (14/20, no outline; the empty-state button stays the filled primary one). The total row is full width whether or not the link shows.
 
 ### «Confirmar» y fichero SEPA (ETP-6247)
 
@@ -698,7 +708,7 @@ and RemittanceHeaderHandler serves them:
 Which due items are offered (direction, account, organization, outstanding amount, not already in an
 open remittance) is decided by the backend, following Classic's `REMSelectInvoicesAndOrders`.
 
-**Messages.** On success a toast shows `remittanceDueItemsSynced` (`{created}`, `{updated}`,
+**Messages.** On success a toast shows `remittanceDueItemsSyncedTitle` + `remittanceDueItemsSyncedContent` (`{created}`, `{updated}`,
 `{removed}`); a refusal falls back to `remittanceDueItemsSyncError`. Round 3 keys: the column
 labels `invoice` and `remittanceCol*`, `remittanceDueStatus*`, `remittanceDueItemsNoticeTitle/Body`,
 `remittanceDueItemsFooter`, `remittanceDueItemsConfirm`, and the generic `boundedAmount*` /
@@ -937,13 +947,15 @@ Visual restyle of the list, header and popups to the Figma design (file «Etendo
 - **Status banners** (`RemittanceStatusBanner.jsx`): each status has TWO keys, `remittanceBanner*Title` (the title) and `remittanceBanner*` (the description), both read by `RemittanceStatusBanner.jsx` (`titleKey` + `key`) and rendered by `RemittanceBannerText` (title on its own line, description under it in normal weight). The Payment and File variants (`…ProcessedPayment`, `…SentPayment`, `…CollectedFile`, `…PaidFile`) swap only the description and reuse the base title. The draft (`PE`) banner is `inline`: title and description on one line.
 - **Download button** (`RemittanceDownloadButton.jsx`): labelled «Descargar fichero SEPA» on CT / PT / CP / PP (`data-labelled="true"`), icon-only 40x40 square on PR / SB.
 - **«Datos para el fichero SEPA»** (`RemittanceSepaFileData.jsx`): the read-only IBAN and creditor identifier are drawn as disabled inputs (grey box, `VALUE_BOX`).
-- **Empty lines state** (`RemittanceBottomPanel.jsx`): a primary «+ Añadir facturas» button (`remittanceSelectFromInvoices`; es_AR «Agregar facturas»; previously «Seleccionar desde factura»); the picker popup (`SelectDueItemsModal`, on `DocumentPickerModal` with `selectAllPlacement: 'header'` and `footerCountKey: 'remittanceDueItemsFooterCount'`) is titled «Seleccionar facturas» (`remittanceSelectDueItemsTitle`), and what is picked is worded «facturas» everywhere. The footer trigger next to the total stays an outline button with the same label.
+- **Empty lines state** (`RemittanceBottomPanel.jsx`): a primary «+ Añadir facturas» button (`remittanceSelectFromInvoices`; es_AR «Agregar facturas»; previously «Seleccionar desde factura»); the picker popup (`SelectDueItemsModal`, on `DocumentPickerModal` with `selectAllPlacement: 'header'`, `footerCountKey: 'remittanceDueItemsFooterCount'` and `footerCountOneKey: 'remittanceDueItemsFooterCountOne'`: «1 seleccionada» / «N seleccionadas», then « · 243,21 €» with a middle dot so the amount cannot be read as negative; the confirm button is «Importar seleccionadas (N)», feminine after the rename vencimientos → facturas, on purpose different from Figma) is titled «Seleccionar facturas» (`remittanceSelectDueItemsTitle`), and what is picked is worded «facturas» everywhere. The footer trigger next to the total stays an outline button with the same label.
 - **Lines empty state** (`RemittanceBottomPanel.jsx`): passes `title={ui('remittanceLinesEmptyTitle')}` to `LinesEmptyState` (new optional `title` prop, replaces the generic «Sin líneas todavía»).
 - **Status chips without the tone icon** (as Figma): the remittance route passes `statusShowIcon={false}` to `DetailView` (header pill) and `RemittanceStatusChip` renders `DocumentStatusPill` with `showIcon={false}`; tones are kept. In the step dialogs `RemittanceStatusChange` draws its chips larger (`text-sm`, `LARGE_CHIP`).
 - **`RemittanceStatusChange`** is the shared «Estado actual → Nuevo estado» panel of the step dialogs (Sent, Collect, PendingSend). The Reactivate dialog does not use it. `RemittanceBannerText` (title + description) also lives in that file and is shared by the banners and the dialogs' info/warning banners.
 - **Confirm dialog** (`RemittanceConfirmDialog.jsx`): `width={828}` (the confirmed step 700); the info banner goes through `ActionChoiceModal`'s `aboveOptions` slot, before «Agrupación»; `optionTone="primary"` paints the selected grouping card blue. The success step is a «Resumen de remesa» summary grid (`ConfirmedCell`). It keeps the 3 grouping cards (`P`, `GGP`, `GGPD`) although Figma shows only `P` and `GGPD`.
 - **Collect dialog:** the warning banner is blue info. **Return dialog** (`RemittanceReturnDialog.jsx`): a table (checkbox, Recibo, Cliente, Importe) with a select-all; its «Facturas» KPI counts the selected invoice lines (display only, the payload is unchanged).
 - **Shared `ActionChoiceModal`** gained three optional props, defaults unchanged: `primaryTone` (`'danger'` = destructive token), `primaryIcon` (`'check'` or a node, shown instead of the arrow) and `width` (px, replaces the 720px width, still capped at `100vw - 32px`). Reactivate uses `primaryTone` and `width` (600); Return uses `primaryTone` and `width` (632).
+- **Lines tab type scale (Figma, remittance-only).** `windows/custom/remittance/remittance-lines.css`, imported by `index.jsx` and scoped under `.remittance-lines-figma` (a `display: contents` wrapper the route puts around the window), sets the generic grid's missing metrics: header cells `line-height: 16px` + `letter-spacing: -0.005em` (12px / 600 come from the panel), body rows `line-height: 20px` (14px / 400 from the panel), and the invoice link underline in the text colour with a gray ↗ (`--sf-icon-outline-secondary`). Before, the page's 24px line-height leaked into both. Row and header heights (41px) are fixed by the panel, so only the text changes. Opt-in by scope: no shared component changed, every other window renders as before. A generic `decisions.json` option would need the core generator and a new DetailView prop (DetailView may not grow), so the window owns it.
+- **Notifications as the design-system Alert** (Figma «Alert · Inline», centred at the bottom): `RemittanceRoute` calls `useNotificationStyle('centered')` and the window's files import `toast` from `@/lib/notify.jsx` (a sonner-compatible facade) instead of `sonner`, so its toasts are `AppToast` strips (hugs its content, 417px minimum, 2px accent on the left, icon + one line + ✕, `position: 'bottom-center'`) while every other window keeps the plain bottom-right toast (`docs/ui-customization.md`, «AppToast and `notify`»). Texts (Figma wording): create `recordCreated.remittance` «Remesa creada correctamente.» (a spec-specific entry that `useEntity`'s `getSaveSuccessMessage` prefers over the generic «Registro creado»; a plain save keeps «Registro guardado»); status change (`remittanceSentSuccess`, `remittancePendingSendSuccess`, `remittanceCollectedSuccess` / `…Payment`) «Estado actualizado correctamente.»; adding / removing invoices a title `remittanceDueItemsSyncedTitle` «Remesa actualizada.» plus, on the same line, `remittanceDueItemsSyncedContent` «N añadidos, N modificados, N quitados.» (`{created}` / `{updated}` / `{removed}`; `toast.success(title, { content })`, title in 600 and content in 400). The bottom panel's «Añadir facturas → Importar» ends in `window.location.reload()` (no refresh callback in `DetailView`'s `bottomSection`), so there the modal gets `reloadsAfterSuccess` and parks the toast with `notifyAfterReload`; the reloaded `RemittanceRoute` shows it (`useNotificationStyle('centered')` flushes it). The empty-state trigger refreshes without a reload and toasts at once; returns (`remittanceReturnSuccess` / `…One`) «Devoluciones registradas correctamente.» (no count).
 - **Deviations from Figma, kept on purpose (decided with the product owner):**
   - the return button still reads «Devolver» (Figma «Devolver recibos», decision 2026-12-01); the return dialog keeps «recibos» for the table and «Facturas» in the KPI;
   - the field keeps the name «Fecha esperada» (Figma: «Fecha de cargo/abono»);

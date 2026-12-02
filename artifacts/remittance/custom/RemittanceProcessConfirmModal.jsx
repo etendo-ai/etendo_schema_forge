@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { ConfirmDialog } from '@/components/OAuth2ClientDialog';
 import { useUI } from '@/i18n';
 import { translateBackendError } from '@/lib/backendErrors.js';

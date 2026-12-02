@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { resolveBackendSort, buildBackendFilter } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode } from '@/lib/backendErrors.js';
 import { extractQuotaExceeded, isQuotaCheckFailed } from '@/lib/planQuotas.js';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
 import { trackDocumentCreated, trackTransactionPosted } from '@/lib/observability/health-events.js';
 import { OBSERVABILITY_EVENTS } from '@/lib/observability/events.js';
@@ -1224,8 +1224,15 @@ export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveEr
     else toast.error(msg);
 }
 
-export function getSaveSuccessMessage(isNew, ui) {
-    return isNew ? ui('recordCreated') : ui('recordSaved');
+// A spec can word its own save confirmation without window code: a `recordCreated.<spec>` / `recordSaved.<spec>`
+// entry in the locale files (ETP-6516, the remittance «Remesa creada correctamente.») wins over the generic text.
+export function getSaveSuccessMessage(isNew, ui, specName) {
+    const base = isNew ? 'recordCreated' : 'recordSaved';
+    if (specName) {
+        const override = ui(`${base}.${specName}`);
+        if (override && override !== `${base}.${specName}`) return override;
+    }
+    return ui(base);
 }
 
 export function buildCreatePayload(editing, backendDefaultKeysRef, userChangedKeysRef, requiredFormKeys, isFieldExcluded, payload) {
@@ -1285,7 +1292,7 @@ export async function resolveSavedRecordAfterSave(saved, {
 // atomic update — no race window at all.
 export const RECORD_SAVE_TOAST_ID = 'record-save-toast';
 
-export function showSaveSuccessToast(silent, isNew, ui) {
+export function showSaveSuccessToast(silent, isNew, ui, specName) {
     if (silent) return;
     // ETP-5002: retire the save-blocking error toasts this success supersedes BEFORE
     // showing the confirmation. RECORD_SAVE_TOAST_ID's in-place update (ETP-4830) does
@@ -1314,7 +1321,7 @@ export function showSaveSuccessToast(silent, isNew, ui) {
     // undefined` here IS a key present in `data`, so the merge above does overwrite it.
     // This stays a single atomic id-based `toast.success()` call — it does not
     // reintroduce the dismiss()-then-create() race documented above RECORD_SAVE_TOAST_ID.
-    toast.success(getSaveSuccessMessage(isNew, ui), { id: RECORD_SAVE_TOAST_ID, action: undefined });
+    toast.success(getSaveSuccessMessage(isNew, ui, specName), { id: RECORD_SAVE_TOAST_ID, action: undefined });
 }
 
 function afterSaveNotifications(data, { silent, isNew, entity, specName, ui }) {
@@ -1330,7 +1337,7 @@ function afterSaveNotifications(data, { silent, isNew, entity, specName, ui }) {
             else if (title) toast.info(title, { description });
         }
     } else {
-        showSaveSuccessToast(silent, isNew, ui);
+        showSaveSuccessToast(silent, isNew, ui, specName);
     }
     if (isNew) {
         trackDocumentCreated();

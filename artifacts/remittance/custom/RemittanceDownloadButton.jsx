@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { DownloadSimpleIcon, CircleNotchIcon } from '@phosphor-icons/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';

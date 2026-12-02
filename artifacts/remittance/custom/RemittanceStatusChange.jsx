@@ -22,6 +22,11 @@ export const STEP_STATUS = {
 // component's defaults are untouched.
 const LARGE_CHIP = '!text-sm !leading-5 !px-3 !py-1';
 
+// ETP-6516 (Figma): the gray frame (4px of gray around) and the white bordered card inset in it, shared by the
+// status-change panel and the SEPA data panel.
+export const GRAY_FRAME = 'flex flex-col gap-2 rounded-lg bg-[hsl(var(--muted))]/60 p-1';
+export const WHITE_CARD = 'overflow-hidden rounded-lg border border-[hsl(var(--border-subtle))] bg-card';
+
 const STATUS_VARIANTS =decisions.entities.remittance.fields.remittanceStatus.enumVariants;
 
 /**
@@ -82,9 +87,9 @@ export default function RemittanceStatusChange({ from, to, children }) {
   const source = STEP_STATUS[from];
   const target = STEP_STATUS[to];
   return (
-    <div className="flex flex-col gap-2 rounded-lg bg-[hsl(var(--muted))]/60 p-1" data-testid="remittance-status-change" data-from={from} data-to={to}>
+    <div className={GRAY_FRAME} data-testid="remittance-status-change" data-from={from} data-to={to}>
       <p className="m-0 px-3 pt-2 text-sm font-medium text-foreground" data-testid="remittance-status-change-heading">{ui('remittanceStatusChangeHeading')}</p>
-      <div className="relative grid grid-cols-2 overflow-hidden rounded-lg border border-[hsl(var(--border-subtle))] bg-card">
+      <div className={`relative grid grid-cols-2 ${WHITE_CARD}`}>
         <div className="flex flex-col items-start gap-1 px-4 py-3">
           <span className="text-sm text-[hsl(var(--muted-foreground))]">{ui('remittanceStatusCurrent')}</span>
           <StatusTag status={from} label={ui(source.key)} tone={source.tone} className={LARGE_CHIP} data-testid="StatusTag__from" />

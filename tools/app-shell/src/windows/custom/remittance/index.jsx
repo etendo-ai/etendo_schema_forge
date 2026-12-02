@@ -1,6 +1,7 @@
 import { useCallback, useMemo, useState } from 'react';
+import './remittance-lines.css';
 import { ClockIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
-import { toast } from 'sonner';
+import { toast, useNotificationStyle } from '@/lib/notify.jsx';
 import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUI } from '@/i18n';
@@ -118,6 +119,8 @@ export function buildRowMenuActions(row, openStep, downloadFile, apiBaseUrl) {
  * with an older core that does not publish `accessLoaded`, the maps are taken as loaded.
  */
 export default function RemittanceRoute(props) {
+  // ETP-6516 (Figma): this window's notifications are the centred design-system Alert, not the bottom-right toast.
+  useNotificationStyle('centered');
   const [rowStep, setRowStep] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   // decisions.json's own rowQuickActions config is re-stated here because the props the route passes
@@ -153,8 +156,10 @@ export default function RemittanceRoute(props) {
   // already follows Guardar). Procesar is a declared process, which DetailView renders before
   // the save actions unless the window opts in. Order only: no saveBeforeProcesses.
   const StepDialog = rowStep ? REMITTANCE_STEP_DIALOGS[rowStep.name] : null;
+  // ETP-6516 — `remittance-lines-figma` scopes remittance-lines.css (the Figma type scale of the lines
+  // grid) to this window; `contents` keeps the wrapper out of the layout.
   return (
-    <>
+    <div className="contents remittance-lines-figma" data-testid="remittance-window">
       <RemittanceApp
         statusEnumVariants={REMITTANCE_STATUS_VARIANTS}
         statusShowIcon={false}
@@ -173,6 +178,6 @@ export default function RemittanceRoute(props) {
           onClose={() => setRowStep(null)}
           data-testid="StepDialog__remittance-row" />
       )}
-    </>
+    </div>
   );
 }

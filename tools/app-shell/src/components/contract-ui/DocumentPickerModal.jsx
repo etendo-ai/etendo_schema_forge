@@ -73,7 +73,8 @@ function isScrolledToEnd(el) {
  * Optional presentation props (defaults keep the original look): `selectAllPlacement: 'header'` puts the
  * select-all checkbox (checked / mixed / unchecked) in the table header row and drops the toolbar «Select all»
  * button, so the search takes the full width; `footerCountKey` (`{count}` only) switches the footer to a
- * check-circle icon + bold count + « - <total>» (the total through formatCurrency), instead of `footerKey`.
+ * outline check-circle icon in the neutral grey (Figma; not the green fill) + bold count + « · <total>» (a middle dot, regular weight; the total through formatCurrency),
+ * instead of `footerKey`; `footerCountOneKey` is the same key's singular, used when exactly one row is selected.
  *
  * The primary button is disabled while nothing changed, while any selected amount is invalid, and
  * while the confirm runs. The footer counts the selected rows and totals their amounts.
@@ -93,6 +94,7 @@ export function DocumentPickerModal({
   confirmKey,
   footerKey,
   footerCountKey,
+  footerCountOneKey,
   selectAllPlacement = 'toolbar',
   rows = [],
   loading = false,
@@ -393,9 +395,10 @@ export function DocumentPickerModal({
           <span className="min-w-0 truncate text-sm leading-5 text-status-neutral-foreground" data-testid="document-picker-status">
             {footerCountKey ? (
               <span className="inline-flex items-center gap-1.5">
-                <CheckCircleIcon size={20} weight="fill" aria-hidden="true" className="shrink-0 text-status-success-foreground" data-testid="CheckCircle__document-picker" />
-                <strong className="font-semibold text-foreground" data-testid="document-picker-status-count">{ui(footerCountKey, { count: selected.size })}</strong>
-                <span>{`- ${formatCurrency(currency, total)}`}</span>
+                <CheckCircleIcon size={20} weight="regular" aria-hidden="true" className="shrink-0 text-status-neutral-foreground" data-testid="CheckCircle__document-picker" />
+                <strong className="font-semibold text-foreground" data-testid="document-picker-status-count">{ui(footerCountOneKey && selected.size === 1 ? footerCountOneKey : footerCountKey, { count: selected.size })}</strong>
+                {/* A middle dot, not a hyphen: «- 243,21 €» reads as a negative amount. Regular weight. */}
+                <span className="font-normal" data-testid="document-picker-status-total">{`· ${formatCurrency(currency, total)}`}</span>
               </span>
             ) : ui(footerKey, { count: selected.size, total: formatCurrency(currency, total) })}
           </span>

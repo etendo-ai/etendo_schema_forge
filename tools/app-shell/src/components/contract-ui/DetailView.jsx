@@ -62,7 +62,7 @@ import DocumentStatusPill from './DocumentStatusPill.jsx';
 const LazyOcrInlineUploader = lazy(() => import('@/components/copilot/ocr/OcrInlineUploader.jsx'));
 
 import DocumentPrintDrawer from './DocumentPrintDrawer.jsx';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { buildChildRowDeleteFn } from '@/lib/batchDelete.js';
 import { useBatchDeleteDialog } from '@/hooks/useBatchDeleteDialog.jsx';
 import { useApiFetch } from '@/auth/useApiFetch.js';

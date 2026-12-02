@@ -8,7 +8,7 @@
 const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), custom: vi.fn(), dismiss: vi.fn() } }));
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async (importOriginal) => ({ ...(await importOriginal()), useNavigate: () => mockNavigate }));
@@ -28,6 +28,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { toast } from 'sonner';
 import SelectDueItemsModal from '@generated/remittance/custom/SelectDueItemsModal.jsx';
 import { formatCurrency } from '@/lib/formatCurrency.js';
+import { setNotificationStyle, PENDING_NOTIFICATIONS_KEY } from '@/lib/notify.jsx';
 
 const API = '/sws/neo/remittance';
 
@@ -241,10 +242,14 @@ describe('SelectDueItemsModal — dues already in the remittance', () => {
     expect(row('psd-1')).toHaveAttribute('aria-selected', 'true');
     expect(amountInput('psd-1').value).toMatch(/^30(,00)?$/);
     expect(row('psd-2')).toHaveAttribute('aria-selected', 'false');
-    // ETP-6516 (Figma): check-circle + bold count, then « - <total>» (the total through formatCurrency).
-    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('remittanceDueItemsFooterCount:{"count":1}');
-    expect(screen.getByTestId('document-picker-status').textContent).toContain(`- ${formatCurrency('EUR', 30)}`);
+    // ETP-6516 (Figma): check-circle + bold count (the singular key for exactly one: «1 seleccionada»), then
+    // « · <total>» in regular weight (a middle dot, not a hyphen that reads as a minus sign).
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('remittanceDueItemsFooterCountOne:{"count":1}');
+    expect(screen.getByTestId('document-picker-status-total').textContent).toBe(`· ${formatCurrency('EUR', 30)}`);
+    expect(screen.getByTestId('document-picker-status').textContent).not.toContain('- ');
     expect(confirm()).toBeDisabled();
+    fireEvent.click(row('psd-2'));
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('remittanceDueItemsFooterCount:{"count":2}');
   });
 });
 
@@ -255,9 +260,9 @@ describe('SelectDueItemsModal — confirm (syncDueItems)', () => {
     due(3, { alreadyInRemittance: true, lineAmount: 300 }),
   ];
 
-  async function pickChanges() {
+  async function pickChanges(props = {}) {
     availableAnswers.push(page(LOADED, 3));
-    const utils = await renderModal();
+    const utils = await renderModal(props);
     fireEvent.click(row('psd-2'));
     setAmount('psd-1', '45');
     fireEvent.click(row('psd-3'));
@@ -278,11 +283,43 @@ describe('SelectDueItemsModal — confirm (syncDueItems)', () => {
   it('toasts what changed and hands the result to onSuccess', async () => {
     syncAnswers.push(jsonResponse({ response: { data: { created: 1, updated: 1, removed: 1, message: 'ok' } } }));
     const { onSuccess, onClose } = await pickChanges();
-    await act(async () => { fireEvent.click(confirm()); });
+    // The remittance route opts in to the centred style; here it is set by hand.
+    setNotificationStyle('centered');
+    try {
+      await act(async () => { fireEvent.click(confirm()); });
+    } finally {
+      setNotificationStyle('default');
+    }
     const result = { created: 1, updated: 1, removed: 1, message: 'ok' };
-    expect(toast.success).toHaveBeenCalledWith(`remittanceDueItemsSynced:${JSON.stringify(result)}`);
+    // Title + content: the AppToast draws them on one line (the title is the bold part, the counts the regular one).
+    const [render_] = vi.mocked(toast.custom).mock.calls.at(-1);
+    const { tone, message, content } = render_('toast-id').props;
+    expect({ tone, message, content }).toEqual({
+      tone: 'success',
+      message: 'remittanceDueItemsSyncedTitle',
+      content: `remittanceDueItemsSyncedContent:${JSON.stringify(result)}`,
+    });
     expect(onSuccess).toHaveBeenCalledWith(result);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // The detail's bottom panel reloads the page right after onSuccess: the toast would die with the document, so it
+  // is parked in sessionStorage (same title / content / params) and shown by the reloaded page.
+  it('with reloadsAfterSuccess the success toast is parked for the reloaded page, not shown now', async () => {
+    syncAnswers.push(jsonResponse({ response: { data: { created: 1, updated: 1, removed: 1, message: 'ok' } } }));
+    const { onSuccess } = await pickChanges({ reloadsAfterSuccess: true });
+    window.sessionStorage.removeItem(PENDING_NOTIFICATIONS_KEY);
+    await act(async () => { fireEvent.click(confirm()); });
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.custom).not.toHaveBeenCalled();
+    const [entry] = JSON.parse(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY));
+    expect(entry).toMatchObject({
+      tone: 'success',
+      message: 'remittanceDueItemsSyncedTitle',
+      content: `remittanceDueItemsSyncedContent:${JSON.stringify({ created: 1, updated: 1, removed: 1, message: 'ok' })}`,
+    });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    window.sessionStorage.removeItem(PENDING_NOTIFICATIONS_KEY);
   });
 
   it.each([

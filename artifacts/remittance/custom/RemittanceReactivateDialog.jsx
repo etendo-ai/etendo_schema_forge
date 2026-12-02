@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { createPortal } from 'react-dom';
 import { WarningIcon } from '@phosphor-icons/react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
 import { translateBackendError } from '@/lib/backendErrors.js';
 import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';
