@@ -83,11 +83,19 @@ test('fail-soft: a core that never answers is cut at the timeout and nothing is 
     init.signal.addEventListener('abort', () => reject(init.signal.reason));
   });
   const started = Date.now();
+  // AbortSignal.timeout() is unref'd: with a fetch that never settles, Node 22 empties the event loop
+  // before the abort fires and node:test cancels the file. A ref'd timer keeps the loop alive (the
+  // server does this in production).
+  const keepAlive = setInterval(() => {}, 100);
 
-  const result = await fetchDiagnostics({ credentialHeaders: HEADERS, baseUrl: 'http://core/s', question: 'hola', fetchImpl, timeoutMs: 50 });
+  try {
+    const result = await fetchDiagnostics({ credentialHeaders: HEADERS, baseUrl: 'http://core/s', question: 'hola', fetchImpl, timeoutMs: 50 });
 
-  assert.equal(result, null);
-  assert.ok(Date.now() - started < 2_000);
+    assert.equal(result, null);
+    assert.ok(Date.now() - started < 2_000);
+  } finally {
+    clearInterval(keepAlive);
+  }
 });
 
 // --- the answer ----------------------------------------------------------------------------------
