@@ -42,8 +42,15 @@ const FILTER_TYPES = [
   ['projectId', 'project'], ['costCenterId', 'cost_center'], ['fromAccountId', 'account_range'], ['toAccountId', 'account_range'],
   ['groupBy', 'grouping'], ['openingEntryAmount', 'opening_entry'], ['showOnlyAccountsWithValue', 'only_with_value'],
 ];
-export function filterTypeOf(patch) {
-  return FILTER_TYPES.find(([key]) => key in patch)?.[1] ?? null;
+// ETP-6417: the Stock report's own filters, in the same KPI vocabulary (its single date is `date`, not `period`).
+export const STOCK_FILTER_TYPES = [
+  ['dateTo', 'date'], ['orgId', 'organization'], ['M_Warehouse_ID', 'warehouse'], ['M_Product_Category_ID', 'category'],
+  ['M_Product_ID', 'product'], ['includeZeroStock', 'include_zero'], ['groupBy', 'grouping'], ['thenBy', 'grouping'],
+  ['measure', 'measure'], ['compare', 'comparison'], ['compareDate', 'comparison'],
+];
+/** The KPI filter type of a state patch (`table` = FILTER_TYPES, or the Stock report's STOCK_FILTER_TYPES). */
+export function filterTypeOf(patch, table = FILTER_TYPES) {
+  return table.find(([key]) => key in patch)?.[1] ?? null;
 }
 
 /**
@@ -61,8 +68,9 @@ export function filterTypeOf(patch) {
 const newSessionId = () => globalThis.crypto.randomUUID?.()
   ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
-export function useReportTelemetry(reportId, { source, paramsKey, settled, errorCode }) {
-  const session = useMemo(() => ({ specName: reportId, reportSessionId: newSessionId() }), [reportId]);
+export function useReportTelemetry(reportId, { source, paramsKey, settled, errorCode, specName = reportId }) {
+  // `specName` defaults to the report id; the Stock report names itself `stock_report` (ETP-6417).
+  const session = useMemo(() => ({ specName, reportSessionId: newSessionId() }), [specName]);
   const opened = useRef(null);
   const marked = useRef(null);
   const pending = useRef(null);

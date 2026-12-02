@@ -205,13 +205,17 @@ describe('ReportViewerPage — URL selections do not leak between reports (ETP-6
 
 describe('opensDynamicView', () => {
   it('needs both the flag and a listed report', () => {
-    expect([...DYNAMIC_REPORT_IDS]).toEqual(['profit-loss', 'report-trial-balance', 'balance-sheet']);
+    expect([...DYNAMIC_REPORT_IDS]).toEqual(['profit-loss', 'report-trial-balance', 'balance-sheet', 'inventory-stock-report']);
     const ALL = { 'dynamic-reports': true, 'dynamic-balance-reports': true };
     expect(opensDynamicView('report-trial-balance', ALL)).toBe(false); // needs tree: 'chart'
     expect(opensDynamicView('report-trial-balance', ALL, { tree: 'chart' })).toBe(true);
     expect(opensDynamicView('report-trial-balance', {}, { tree: 'chart' })).toBe(false);
     expect(opensDynamicView('profit-loss', ALL)).toBe(true);
     expect(opensDynamicView('profit-loss', {})).toBe(false);
+    // ETP-6417: the Stock report needs a descriptor that carries tree: 'groups' (a core that forwards it) and `dynamic-reports`.
+    expect(opensDynamicView('inventory-stock-report', ALL)).toBe(false);
+    expect(opensDynamicView('inventory-stock-report', ALL, { tree: 'groups' })).toBe(true);
+    expect(opensDynamicView('inventory-stock-report', { 'dynamic-balance-reports': true }, { tree: 'groups' })).toBe(false);
     expect(opensDynamicView('sales-report', ALL)).toBe(false);
     expect(opensDynamicView(null, ALL)).toBe(false);
   });

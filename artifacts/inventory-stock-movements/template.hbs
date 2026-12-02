@@ -1,0 +1,43 @@
+{{!-- Inventory Stock Movements (ETP-6417) — the drill-down of the Stock report. Served by /query as JSON for the
+      interactive view's side panel; the contract declares no `outputs`, so nothing renders this template today.
+      It exists so the artifact is a complete report (pipeline rule F8) and prints the same rows if an export is
+      ever declared. --}}
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8">
+<style>
+{{{css}}}
+</style>
+</head>
+<body><div class="report-container">
+  <div class="report-header">
+    <div><div class="report-title">{{meta.title}}</div></div>
+  </div>
+  <table class="report-table">
+    <thead><tr>
+      <th>{{meta.labels.movement_date}}</th>
+      <th>{{meta.labels.doc_type_name}}</th>
+      <th>{{meta.labels.document_no}}</th>
+      <th>{{meta.labels.bpartner_name}}</th>
+      <th>{{meta.labels.warehouse_name}}</th>
+      <th class="cell-amount">{{meta.labels.qty_in}}</th>
+      <th class="cell-amount">{{meta.labels.qty_out}}</th>
+      <th class="cell-amount">{{meta.labels.running_qty}}</th>
+      <th class="cell-amount">{{meta.labels.unit_cost}}</th>
+    </tr></thead>
+    <tbody>
+      {{#each rows}}
+      <tr>
+        <td>{{this.movement_date}}</td>
+        <td>{{this.doc_type_name}}</td>
+        <td>{{this.document_no}}</td>
+        <td>{{this.bpartner_name}}</td>
+        <td>{{this.warehouse_name}}</td>
+        <td class="cell-amount">{{formatNumber this.qty_in}}</td>
+        <td class="cell-amount">{{formatNumber this.qty_out}}</td>
+        <td class="cell-amount">{{formatNumber this.running_qty}}</td>
+        <td class="cell-amount">{{formatCurrency this.unit_cost}}</td>
+      </tr>
+      {{/each}}
+    </tbody>
+  </table>
+</div></body></html>

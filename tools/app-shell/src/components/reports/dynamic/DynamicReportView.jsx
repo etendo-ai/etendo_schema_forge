@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXlsIcon, XIcon } from '@phosphor-icons/react';
+import { CircleNotchIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUI, useMenuLabel, useLocaleSwitch } from '@/i18n';
 import { formatCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
-import { buildReportFilename } from '@/pages/ReportViewerPage.jsx';
+import { ExportButtons, ReportChips, ERROR_KEYS, downloadRender, pick, queryErrorText, syncReportUrl } from './dynamicReportParts.jsx';
 import { reportCategoryMenuKey } from '@/components/reports/reportCategories.js';
 import DynamicReportPanel from './DynamicReportPanel.jsx';
 import DynamicReportTable from './DynamicReportTable.jsx';
@@ -25,18 +25,10 @@ import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
 import { endShortcutDate, ledgerStartFor, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod, serializePeriods, shortcutPeriod, yearContaining } from './dynamicDates.js';
 import { modeHiddenCount, periodLimit, exportTooLong as isExportTooLong, columnModel, modeOf, rowsForMode } from './reportColumns.js';
-import { readReportUrlState, reportOffers, urlStateSpec, writeReportUrlState } from './reportUrlState.js';
+import { readReportUrlState, reportOffers, urlStateSpec } from './reportUrlState.js';
 import { useRestoredPickerNames } from './useRestoredPickerNames.js';
 import { expandedNodeIdsParam, foldExpansion, levelHiddenIds, visibleRows } from './reportTree.js';
 
-const EXPORTS = [
-  { format: 'pdf', label: 'PDF', icon: DownloadSimpleIcon },
-  { format: 'xlsx', label: 'Excel', icon: FileXlsIcon },
-  { format: 'csv', label: 'CSV', icon: FileTextIcon },
-  // ETP-6511: offered only when a report's `layout.exports` asks for it (Stock). Today `html` renders the
-  // interactive preview; a report that offers it owns making the download self-contained.
-  { format: 'html', label: 'HTML', icon: FileHtmlIcon },
-];
 const SPLIT_DIMENSIONS = [['org', 'orgId'], ['bpartner', 'bPartnerId'], ['product', 'productId']];
 
 /** Same rule as the org picker: the Organización split only exists for a role with several orgs. */
@@ -44,36 +36,6 @@ function splitDimensionsFor(multiOrg, label) {
   return SPLIT_DIMENSIONS.filter(([value]) => value !== 'org' || multiOrg).map(([value, name]) => ({ value, label: label(name) }));
 }
 const COLUMN_LABELS = { total: 'dynamicReportColumnsTotal', month: 'dynamicReportColumnsMonth', quarter: 'dynamicReportColumnsQuarter' };
-const ERROR_KEYS = { org_access_denied: 'reportErrorOrgAccess', report_access_denied: 'reportErrorReportAccess', report_timeout: 'reportErrorTimeout',
-  period_range_too_long: 'reportErrorPeriodRangeTooLong', invalid_periods: 'reportErrorInvalidPeriods',
-};
-
-/** The error line of a failed query: a network failure carries its own translated message. */
-function queryErrorText(error, errorCode, ui) {
-  if (!error) return error;
-  return errorCode === 'network' ? error : ui(ERROR_KEYS[errorCode] || 'dynamicReportErrorGeneric');
-}
-
-/** POSTs the render request and saves the file; a refusal throws an Error carrying the server's lowercased `code`. */
-async function downloadRender(apiFetch, reportId, format, body) {
-  const res = await apiFetch(`/api/reports/${reportId}/render`, {
-    method: 'POST',
-    baseUrl: '',
-    timeout: 0, // a render can take longer than the read default
-    body: JSON.stringify(body),
-  });
-  if (!res.ok) {
-    const code = String((await res.json().catch(() => null))?.code ?? '').toLowerCase();
-    throw Object.assign(new Error(`HTTP ${res.status}`), { code });
-  }
-  const url = URL.createObjectURL(await res.blob());
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = buildReportFilename(reportId, format);
-  a.click();
-  URL.revokeObjectURL(url);
-}
-
 /** The chips under the title: the active filters, each one with a `clear` removable. */
 function buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, splitDimensions, pickers, groupByOptions, asOf = false }) {
   return [
@@ -95,8 +57,6 @@ function buildChips({ state, ui, label, fmt, orgName, multiOrg, reference, split
 
 const CHIP_KEYS = { bPartnerId: 'bp', productId: 'product' };
 const isOn = (value) => value === true || value === 'true';
-
-const pick = (labelObj, locale) => labelObj?.[locale] || labelObj?.en_US || labelObj?.es_ES || '';
 
 /**
  * Filters the view starts on, and goes back to with "Limpiar filtros". `config` (from the contract): the pickers it
@@ -152,14 +112,6 @@ function useContractReportConfig(report, locale) {
   return { chartTree, amountColumns, pickers, toggleParams, config, groupByOptions, defaultLevel, levelOptions, ledgerStart, endShortcuts, compareModes };
 }
 
-/** Writes the view state back to the URL (minus the defaults); a no-op when the address already says it. */
-function syncReportUrl({ state, report, selectedOrgId, opening, current, onSearchChange }) {
-  const next = writeReportUrlState(current, state, report, { orgId: selectedOrgId, dateFrom: opening?.dateFrom, dateTo: opening?.dateTo });
-  if (next.replace(/^\?/, '') === current.replace(/^\?/, '')) return;
-  if (onSearchChange) onSearchChange(next);
-  else window.history.replaceState(window.history.state, '', `${window.location.pathname}${next}${window.location.hash}`);
-}
-
 /**
  * ETP-6511: the row handlers of the shared drill-down. `layout.drill: false` turns both off (the layout does not
  * mount the sheets, but only the view can stop a click inside the table); the ledger also needs the role's access.
@@ -167,53 +119,6 @@ function syncReportUrl({ state, report, selectedOrgId, opening, current, onSearc
 function drillHandlers(drillOn, canOpenLedger, openLedger, openResult) {
   if (!drillOn) return { onOpenLedger: null, onOpenResult: null };
   return { onOpenLedger: canOpenLedger ? openLedger : null, onOpenResult: openResult };
-}
-
-/** The export buttons of the top bar. */
-function ExportButtons({ formats, exporting, disabled, exportTooLong, onExport }) {
-  if (!formats.length) return null;
-  return (
-    <div className="flex items-center gap-1">
-      {EXPORTS.filter(({ format }) => formats.includes(format)).map(({ format, label: text, icon: Icon }) => (
-        <Button
-          key={format}
-          variant="ghost"
-          className="h-9 px-3 gap-1.5 text-sm"
-          disabled={disabled || exporting !== null || (exportTooLong && format !== 'pdf')}
-          onClick={() => onExport(format)}
-          data-testid={`DynamicReportView__export-${format}`}
-        >
-          {exporting === format ? <CircleNotchIcon className="w-4 h-4 animate-spin" data-testid="Loader2__c51cea" /> : <Icon className="w-4 h-4" data-testid="Icon__c51cea" />}
-          {text}
-        </Button>
-      ))}
-    </div>
-  );
-}
-
-/** The active-filter chips under the title; each one with a `clear` can be removed. `enabled: false` (ETP-6511 `layout.chips`) hides them. */
-function ReportChips({ chips, ui, onClear, enabled = true }) {
-  if (!enabled) return null;
-  return (
-    <div className="flex flex-wrap gap-x-4 gap-y-1 my-3 text-xs text-muted-foreground" data-testid="DynamicReportView__chips">
-      {chips.map((c) => (
-        <span key={c.key} className="inline-flex items-center gap-1" data-testid={`DynamicReportView__chip-${c.key}`}>
-          {c.label}: <b className="text-foreground font-semibold">{c.value}</b>
-          {c.clear && (
-            <button
-              type="button"
-              className="w-4 h-4 rounded-full flex items-center justify-center hover:bg-muted"
-              aria-label={ui('dynamicReportRemoveFilter', { label: c.label })}
-              onClick={() => onClear(c.clear)}
-              data-testid={`DynamicReportView__chipRemove-${c.key}`}
-            >
-              <XIcon className="w-3 h-3" data-testid="X__c51cea" />
-            </button>
-          )}
-        </span>
-      ))}
-    </div>
-  );
 }
 
 /** The notes under the table: periods hidden by the cap and partial periods. */
