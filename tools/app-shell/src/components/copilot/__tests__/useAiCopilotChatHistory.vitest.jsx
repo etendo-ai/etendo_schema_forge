@@ -204,9 +204,10 @@ describe('agent chat history', () => {
     await act(async () => { await result.current.actions.selectConversation({ conversation_id: 'OLD-1' }); });
     expect(result.current.conversationId).toBe('OLD-1');
     expect(api.getAgentConversationMessages).toHaveBeenCalledWith('OLD-1');
+    // `at` (11-26): when each message happened, to order the replies of a person from support.
     expect(result.current.messages).toEqual([
-      { id: 'm1', role: 'user', text: 'pregunta' },
-      { id: 'm2', role: 'copilot', text: 'respuesta' },
+      { id: 'm1', role: 'user', text: 'pregunta', at: expect.any(Number) },
+      { id: 'm2', role: 'copilot', text: 'respuesta', at: expect.any(Number) },
     ]);
     expect(globalThis.__transportOptions.headers()['x-opencode-session']).toBe('OLD-1');
     const hydrated = [user('m1', 'pregunta'), assistant('m2', 'respuesta')];
@@ -402,7 +403,7 @@ describe('agent chat file attachments', () => {
     expect(sent.parts.some(part => part.type === 'file')).toBe(false);
     expect(sent.parts[0]).toEqual({ type: 'text', text: '[Archivo adjunto "c.csv"]' });
     expect(JSON.stringify(globalThis.__chat.messages)).not.toContain('data:');
-    expect(result.current.messages[0]).toEqual({ id: 'u1', role: 'user', text: 'importa', files: [{ name: 'c.csv' }] });
+    expect(result.current.messages[0]).toEqual({ id: 'u1', role: 'user', text: 'importa', files: [{ name: 'c.csv' }], at: expect.any(Number) });
   });
 
   it('keeps the file part while the turn is pending and turns it into a note once it settles', async () => {

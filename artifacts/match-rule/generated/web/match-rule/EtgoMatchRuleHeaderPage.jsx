@@ -59,7 +59,7 @@ const listModalConfig = {
   },
   "allowClone": true,
   "backLabelKey": "cancel",
-  "backTo": null,
+  "backTo": "/financial-account",
   "toolbarFilters": [
     {
       "key": "active",

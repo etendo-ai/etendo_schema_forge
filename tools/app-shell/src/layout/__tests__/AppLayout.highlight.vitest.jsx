@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/layout/AppLayout.jsx
+ */
 import { describe, expect, it, vi } from 'vitest';
 import { act, render, screen } from '@testing-library/react';
 
@@ -65,6 +68,7 @@ vi.mock('@/components/CopilotContext', async () => {
       seen.highlight = useHighlight();
       return <div data-testid="copilot-provider">{children}</div>;
     },
+    useCopilotOptional: () => null,
   };
 });
 

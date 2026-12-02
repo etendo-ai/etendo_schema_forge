@@ -53,7 +53,9 @@ export function unsavedMessages(uiMessages, savedIds) {
     if (savedIds.has(message.id)) continue;
     if (message.role !== 'user' && message.role !== 'assistant') continue;
     const text = uiMessageText(message).trim();
-    if (!text) continue;
+    // A user message with only files has no text but is still part of the history.
+    const hasFiles = message.role === 'user' && (message.parts || []).some(part => part.type === 'file');
+    if (!text && !hasFiles) continue;
     out.push({ id: message.id, role: message.role, text, external_id: message.id });
   }
   return out;
@@ -69,6 +71,17 @@ function toUiRole(role) {
 }
 
 /** Backend message -> UIMessage for `chat.setMessages`. Unknown roles (error/system) are dropped. */
+/**
+ * Server timestamps ("2026-11-26 15:18:07.123" from Copilot, ISO without zone from support), as
+ * epoch millis in the browser's local time; null when missing or unreadable. Used to place the
+ * replies of a person from support in time order among the chat's own messages (11-26).
+ */
+export function parseServerTime(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  const t = Date.parse(value.trim().replace(' ', 'T'));
+  return Number.isFinite(t) ? t : null;
+}
+
 export function toUiMessages(backendMessages) {
   const out = [];
   for (const msg of backendMessages || []) {
@@ -76,7 +89,8 @@ export function toUiMessages(backendMessages) {
     const uiRole = toUiRole(role);
     const text = msg.text || msg.content || msg.message || '';
     if (!uiRole || !text) continue;
-    out.push({ id: msg.id, role: uiRole, parts: [{ type: 'text', text }] });
+    const at = parseServerTime(msg.timestamp);
+    out.push({ id: msg.id, role: uiRole, parts: [{ type: 'text', text }], ...(at ? { metadata: { at } } : {}) });
   }
   return out;
 }

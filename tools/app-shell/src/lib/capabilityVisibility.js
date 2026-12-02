@@ -49,6 +49,23 @@ export const PRODUCT_MOVEMENTS_CAPABILITY = 'productMovements';
 export const INVOICE_INBOX_CAPABILITY = 'invoiceInbox';
 
 /**
+ * Epic ETP-3504 (11-26) — unified help and support: the Copilot is the one help & support window
+ * (support answered by ValerIA, "Ayuda y soporte" opens it, no floating bubbles, survey in the chat).
+ * Served by `SFWindowAccessMap` as `capabilities.unifiedSupportCopilot`: the backend evaluates the
+ * per-account feature flag `unified-support-copilot` and the browser never does. Fails closed (off =
+ * everything as before). The AI agent chat is always on (GA, ETP-6424), so this is the only gate.
+ */
+export const UNIFIED_SUPPORT_CAPABILITY = 'unifiedSupportCopilot';
+
+/**
+ * Epic ETP-3504 (11-30, F4) — native support: the Copilot answers support itself and sends the user's
+ * files to the support ticket. Served by `SFWindowAccessMap` as `capabilities.copilotNativeSupport`
+ * (`SupportFeatureFlags.copilotNativeSupport`: unified AND native); the browser only uses it to offer
+ * attaching files to the agent chat. Fails closed.
+ */
+export const COPILOT_NATIVE_SUPPORT_CAPABILITY = 'copilotNativeSupport';
+
+/**
  * ETP-6148 — the capability that switches on SEPA remittances: the Remittance menu entry and page,
  * and the SEPA mandate section of a contact. (There is no per-account switch: Bank accounts get the
  * remittance payment methods when they are created, server-side.) Served by
@@ -128,4 +145,13 @@ export function isPostingAction(action) {
 export function filterPostingActions(actions, capabilities) {
   if (!Array.isArray(actions) || isCapabilityVisible(capabilities, ACCOUNTING_CAPABILITY)) return actions;
   return actions.filter(a => !isPostingAction(a));
+}
+
+/**
+ * The one gate for unified help and support: the backend's per-account capability. Used by the Copilot
+ * context and by the support widget's request/action capture, so the old widget never captures for a
+ * chat that is not the unified one.
+ */
+export function isUnifiedSupportEnabled(capabilities) {
+  return isCapabilityVisible(capabilities, UNIFIED_SUPPORT_CAPABILITY);
 }
