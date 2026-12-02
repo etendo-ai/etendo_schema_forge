@@ -22838,6 +22838,7 @@
     "sifDataTabs.importTaxes.add": "Añadir impuesto",
     "sifDataTabs.importTaxes.empty": "Todavía no hay impuestos de importación.",
     "sifDataTabs.importTaxes.saveFirst": "Guarda la factura para añadir impuestos de importación.",
+    "sifDataTabs.importTaxes.saveHeaderFirst": "Guarda la factura para cargar los impuestos de importación.",
     "sifDataTabs.importTaxes.deleted": "Impuesto de importación eliminado",
     "sifDataTabs.field.siiYear": "Ejercicio SII",
     "sifDataTabs.field.siiPeriod": "Periodo SII",

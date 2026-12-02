@@ -33,9 +33,10 @@ vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', async () => {
 vi.mock('@/windows/custom/shared/SiiImportTaxesSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step, accountingRegisterDate, dateHintKey }) => createElement('div', {
+    default: ({ duaRequired, step, accountingRegisterDate, dateHintKey, saveHeaderFirst }) => createElement('div', {
       'data-testid': 'stub-import-taxes', 'data-required': String(duaRequired), 'data-step': String(step),
       'data-reference-date': accountingRegisterDate, 'data-hint-key': dateHintKey,
+      'data-save-header-first': String(saveHeaderFirst),
     }),
     useSiiDeferredVat: () => false,
   };
@@ -232,5 +233,33 @@ describe('ImportDuaLinesSection — Fecha DUA reference date (QA obs a)', () => 
     expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-reference-date', '2026-11-10');
     expect(screen.getByTestId('stub-import-taxes'))
       .toHaveAttribute('data-hint-key', 'sifDataTabs.dua.dateAfterAccountingDateNoSii');
+  });
+});
+
+// FC1000070: the import tax rows save on their own, so they must wait for the check to be saved.
+describe('ImportDuaLinesSection — import taxes wait for the saved check', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; });
+
+  const edited = { ...draft, etgoImportDua: true, aeatsiiClaveTipoFc: 'F1' };
+
+  it('keeps the tax block waiting while the check is on only in the unsaved form', () => {
+    renderSection(edited, vi.fn(), { savedData: { ...draft, etgoImportDua: false, aeatsiiClaveTipoFc: 'F1' } });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'true');
+  });
+
+  it('lets the tax block edit once the saved record has the check on', () => {
+    renderSection(edited, vi.fn(), { savedData: { ...draft, etgoImportDua: true, aeatsiiClaveTipoFc: 'F1' } });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
+  });
+
+  it('a saved legacy F5 counts as saved import', () => {
+    renderSection({ ...draft, etgoImportDua: true, aeatsiiClaveTipoFc: 'F5' }, vi.fn(),
+      { savedData: { ...draft, etgoImportDua: false, aeatsiiClaveTipoFc: 'F5' } });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
+  });
+
+  it('does not wait when the caller does not pass the saved record', () => {
+    renderSection(edited);
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
   });
 });

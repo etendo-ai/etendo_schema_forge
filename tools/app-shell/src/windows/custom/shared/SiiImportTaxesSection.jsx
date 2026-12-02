@@ -724,6 +724,7 @@ export function useManualTaxTotal(props) {
 function ImportTaxesBlock({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
   deferredVat = false, accountingRegisterDate = null, dateHintKey = 'sifDataTabs.dua.dateAfterAccountingDate',
+  saveHeaderFirst = false,
 }) {
   const apiFetch = useApiFetch(apiBaseUrl);
   const { locale } = useLocaleSwitch();
@@ -736,7 +737,9 @@ function ImportTaxesBlock({
   const persistedRef = useRef({});
 
   const currency = data?.['currency$_identifier'] || '';
-  const editable = !readOnly && Boolean(recordId);
+  // saveHeaderFirst: the import check is on in the form but not saved yet. The server refuses a
+  // tax row on an invoice that is not an import (422), so the block stays read-only until then.
+  const editable = !readOnly && !saveHeaderFirst && Boolean(recordId);
   const selectorUrl = apiBaseUrl ? `${apiBaseUrl}/lines/selectors/tax` : null;
   const selectorContext = buildLineSelectorContext({ windowCategory: WINDOW_CATEGORY, parentId: recordId, headerRecord: data });
   const { rateMap, catalog } = useTaxRateCatalog(apiFetch, editable ? selectorUrl : null, selectorContext);
@@ -1018,7 +1021,12 @@ function ImportTaxesBlock({
               {ui('sifDataTabs.importTaxes.compensatoryOutOfSync')}
             </InfoBanner>
           )}
-          {rows.length === 0 && !editable && (
+          {saveHeaderFirst && (
+            <p className="text-xs text-muted-foreground" data-testid="SiiImportTaxesSection__saveHeaderFirst">
+              {ui('sifDataTabs.importTaxes.saveHeaderFirst')}
+            </p>
+          )}
+          {rows.length === 0 && !editable && !saveHeaderFirst && (
             <p className="text-xs text-muted-foreground" data-testid="SiiImportTaxesSection__empty">
               {ui('sifDataTabs.importTaxes.empty')}
             </p>
@@ -1064,7 +1072,7 @@ function ImportTaxesBlock({
 
 export default function SiiImportTaxesSection({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
-  deferredVat = false, accountingRegisterDate = null, dateHintKey,
+  deferredVat = false, accountingRegisterDate = null, dateHintKey, saveHeaderFirst = false,
 }) {
   const enabled = useSiiImportDuaEnabled();
   if (!enabled) return null;
@@ -1082,6 +1090,7 @@ export default function SiiImportTaxesSection({
       deferredVat={deferredVat}
       accountingRegisterDate={accountingRegisterDate}
       dateHintKey={dateHintKey}
+      saveHeaderFirst={saveHeaderFirst}
       data-testid="ImportTaxesBlock__siiImportTax" />
   );
 }

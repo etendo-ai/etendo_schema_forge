@@ -22602,6 +22602,7 @@
     "sifDataTabs.importTaxes.add": "Add tax",
     "sifDataTabs.importTaxes.empty": "No import taxes yet.",
     "sifDataTabs.importTaxes.saveFirst": "Save the invoice to add import taxes.",
+    "sifDataTabs.importTaxes.saveHeaderFirst": "Save the invoice to add the import taxes.",
     "sifDataTabs.importTaxes.deleted": "Import tax deleted",
     "sifDataTabs.field.siiYear": "SII year",
     "sifDataTabs.field.siiPeriod": "SII period",

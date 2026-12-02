@@ -15,8 +15,8 @@ import SiiImportTaxesSection, { useSiiDeferredVat } from '@/windows/custom/share
 import { getInvoiceFiscalTargets, isSifEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
 import { resolveInvoiceOrgId } from '@/windows/custom/shared/resolveInvoiceOrgId.js';
 import {
-  importDuaUncheckPatch, isImportDuaChecked, isImportDuaLockedOn, isImportDuaTypeKey, isYes,
-  needsUncheckConfirmation, shouldShowImportDuaCards,
+  importDuaUncheckPatch, importTaxesAwaitHeaderSave, isImportDuaChecked, isImportDuaLockedOn,
+  isImportDuaTypeKey, isYes, needsUncheckConfirmation, shouldShowImportDuaCards,
 } from '@/windows/custom/shared/importDua.js';
 
 /* eslint-disable react/prop-types */
@@ -62,7 +62,12 @@ function useOrgSii(data, apiBaseUrl, active) {
  * The switch and the DUA fields write into DetailView's shared editing state (`onFieldChange`); the
  * header save persists them, and com.etendoerp.go refuses the save without DUA and DUA date unless
  * Multiple DUA is on. The import tax rows save themselves (`SiiImportTaxesSection`) and re-read the
- * header totals through `onHeaderRefresh`.
+ * header totals through `onHeaderRefresh`. Because they save on their own, they wait for the check
+ * to be SAVED: while it is on in the form but the saved record (`savedData`, DetailView's last
+ * saved header) is not an import, the tax block is read-only with a "save the invoice" hint
+ * (`importTaxesAwaitHeaderSave`) — com.etendoerp.go refuses such a row anyway (422). Before, the
+ * block appeared as soon as the switch moved, a row saved itself and the header check never did
+ * (FC1000070: an F1 invoice with an import tax row).
  *
  * Read-only on a document the user cannot edit (completed, read-only role) or already sent to SII.
  *
@@ -103,7 +108,7 @@ function UncheckConfirmDialog({ ui, open, onConfirm, onCancel }) {
 }
 
 export default function ImportDuaLinesSection({
-  data, recordId, apiBaseUrl, token, isDocumentReadOnly = false, windowReadOnly = false,
+  data, savedData, recordId, apiBaseUrl, token, isDocumentReadOnly = false, windowReadOnly = false,
   onFieldChange, onHeaderRefresh,
 }) {
   const ui = useUI();
@@ -112,6 +117,9 @@ export default function ImportDuaLinesSection({
   const checked = isImportDuaChecked(data);
   const savedId = data?.id || recordId || null;
   const showCards = shouldShowImportDuaCards({ enabled, record: data });
+  // The import tax rows save on their own, so they wait for the check to be saved: the server
+  // refuses a row on an invoice that is not an import yet (FC1000070).
+  const saveHeaderFirst = importTaxesAwaitHeaderSave({ record: data, savedRecord: savedData, recordId: savedId });
   const { showSii: orgFilesSii, adopted: siiAdopted } = useOrgSii(
     data, apiBaseUrl, showCards || (enabled && isImportDuaTypeKey(data)));
   const deferredVat = useSiiDeferredVat({
@@ -186,6 +194,7 @@ export default function ImportDuaLinesSection({
             apiBaseUrl={apiBaseUrl}
             token={token}
             readOnly={readOnly || !isDraftStatus(data?.documentStatus)}
+            saveHeaderFirst={saveHeaderFirst}
             onHeaderRefresh={onHeaderRefresh}
             deferredVat={deferredVat}
             accountingRegisterDate={getDateVal(dateReference.field)}

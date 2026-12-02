@@ -93,6 +93,25 @@ export function shouldShowImportDuaCards({ enabled, record }) {
 }
 
 /**
+ * Whether the import tax rows must wait for a header save: the check is on in the form (effective
+ * value, `isImportDuaChecked`) but the saved record is not an import yet. The rows save on their
+ * own requests and com.etendoerp.go refuses a row on an invoice that is not an import (422), so
+ * the block stays read-only until the header is saved. A new record (no id) has its own
+ * "save first" message, and a caller that does not know the saved record (`savedRecord`
+ * undefined) keeps the previous behaviour (never waits).
+ *
+ * @param {object} args
+ * @param {object} args.record the live (edited) header record
+ * @param {object|null|undefined} args.savedRecord the last saved header record
+ * @param {string|null} args.recordId the saved invoice id, null while new
+ * @returns {boolean}
+ */
+export function importTaxesAwaitHeaderSave({ record, savedRecord, recordId }) {
+  if (!recordId || savedRecord === undefined) return false;
+  return isImportDuaChecked(record) && !isImportDuaChecked(savedRecord);
+}
+
+/**
  * The SII invoice type the SIF tab must write on load, or `null` for none: a draft purchase
  * invoice of an organization in SII, with the import check on and a type other than F5 / LC gets
  * F5 (written as a pending edit, saved like a user change). Never touches a locked invoice

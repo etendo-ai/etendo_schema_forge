@@ -481,6 +481,33 @@ describe('SiiImportTaxesSection — the card', () => {
     expect(screen.queryByTestId('Button__siiImportTaxDelete')).toBeNull();
   });
 
+  // FC1000070: the check is on in the form but not saved yet — the rows wait for the header save.
+  it('while the header check is unsaved: rows read-only, a save hint, no add and no write', async () => {
+    serverRows = [SERVER_ROW, AUTO_ROW];
+    renderCard({ saveHeaderFirst: true });
+    expect(await screen.findByTestId('SiiImportTaxesSection__row_tl-1')).toHaveTextContent('Importaciones 21%');
+    expect(screen.getByTestId('SiiImportTaxesSection__saveHeaderFirst'))
+      .toHaveTextContent('sifDataTabs.importTaxes.saveHeaderFirst');
+    expect(screen.queryByTestId('Button__siiImportTaxAdd')).toBeNull();
+    expect(screen.queryByTestId('Button__siiImportTaxDelete')).toBeNull();
+    expect(screen.queryByTestId('SiiImportTaxesSection__empty')).toBeNull();
+    expect(writes('POST')).toHaveLength(0);
+  });
+
+  it('shows the backend message when the server refuses a row with 422', async () => {
+    writeResponses.POST = () => Promise.resolve({
+      ok: false, status: 422,
+      json: async () => ({ status: 422, error: 'validation_error', field: 'tax', detail: 'not an import' }),
+    });
+    renderCard();
+    await waitFor(() => expect(mockApiFetch).toHaveBeenCalledWith(expect.stringMatching(/^\/tax\?parentId=inv-1/)));
+    fireEvent.click(screen.getByTestId('Button__siiImportTaxAdd'));
+    fireEvent.click(screen.getByTestId('stub-selector-pick'));
+    fireEvent.change(screen.getByTestId('MaskedAmountInput__siiImportTaxBase'), { target: { value: '100' } });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('backend-error'));
+    expect(screen.queryByTestId('SiiImportTaxesSection__saveHeaderFirst')).toBeNull();
+  });
+
   it('a draft row stays local and marked until complete, then is POSTed once', async () => {
     const { onHeaderRefresh } = renderCard();
     await waitFor(() => expect(mockApiFetch).toHaveBeenCalledWith(expect.stringMatching(/^\/tax\?parentId=inv-1/)));

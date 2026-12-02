@@ -6,7 +6,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   isImportDuaChecked, shouldShowImportDuaCards, importDuaInvoiceTypeToSet, needsUncheckConfirmation,
-  isImportDuaLockedOn, importDuaUncheckPatch, isYes,
+  isImportDuaLockedOn, importDuaUncheckPatch, isYes, importTaxesAwaitHeaderSave,
 } from '../importDua.js';
 
 describe('isYes — a Y/N header value', () => {
@@ -131,5 +131,26 @@ describe('importDuaInvoiceTypeToSet — F5 auto-switch of the SIF tab', () => {
     ]) {
       assert.equal(importDuaInvoiceTypeToSet({ ...base, ...patch }), null, JSON.stringify(patch));
     }
+  });
+});
+
+describe('importTaxesAwaitHeaderSave — tax rows wait for the saved check (FC1000070)', () => {
+  const on = { etgoImportDua: true, aeatsiiClaveTipoFc: 'F1' };
+  const off = { etgoImportDua: false, aeatsiiClaveTipoFc: 'F1' };
+
+  it('waits while the check is on in the form and the saved record is not an import', () => {
+    assert.equal(importTaxesAwaitHeaderSave({ record: on, savedRecord: off, recordId: 'i' }), true);
+    assert.equal(importTaxesAwaitHeaderSave({ record: on, savedRecord: null, recordId: 'i' }), true);
+  });
+
+  it('does not wait once the saved record is an import (stored check or F5 / LC)', () => {
+    assert.equal(importTaxesAwaitHeaderSave({ record: on, savedRecord: { etgoImportDua: 'Y' }, recordId: 'i' }), false);
+    assert.equal(importTaxesAwaitHeaderSave({ record: on, savedRecord: { aeatsiiClaveTipoFc: 'LC' }, recordId: 'i' }), false);
+  });
+
+  it('does not wait for a new record, an unchecked form, or an unknown saved record', () => {
+    assert.equal(importTaxesAwaitHeaderSave({ record: on, savedRecord: off, recordId: null }), false);
+    assert.equal(importTaxesAwaitHeaderSave({ record: off, savedRecord: off, recordId: 'i' }), false);
+    assert.equal(importTaxesAwaitHeaderSave({ record: on, savedRecord: undefined, recordId: 'i' }), false);
   });
 });
