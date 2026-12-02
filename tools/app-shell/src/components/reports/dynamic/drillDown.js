@@ -134,15 +134,16 @@ export function resultReportUrl({ basePath, from, to, orgId, bPartnerId, product
 /**
  * ETP-6512: the full General Ledger behind a drill's ledger step, for a new tab: the same account (one code as
  * `accountIds`, a folded row's code range as `fromAccountId`/`toAccountId`), period, org, dimension filters and
- * closing-entries toggle. `src=drilldown` tells the opened report how it was reached (telemetry `source`).
+ * closing-entries toggle, and `openingEntryAmount` when on (the Trial Balance's default), so the opening is the one
+ * of the row clicked. `src=drilldown` tells the opened report how it was reached (telemetry `source`).
  */
 export function ledgerReportUrl({ basePath, params }) {
   const q = new URLSearchParams({ report: LEDGER_REPORT_ID, category: 'finance', src: 'drilldown' });
   const single = params.fromAccountId && params.fromAccountId === params.toAccountId;
   const accounts = single ? { accountIds: params.fromAccountId } : { fromAccountId: params.fromAccountId, toAccountId: params.toAccountId };
   const { dateFrom, dateTo, orgId, bPartnerId, productId, projectId, costCenterId } = params;
-  const closing = params.includeClosingEntries === 'true' ? { includeClosingEntries: 'true' } : {};
-  for (const [key, value] of Object.entries({ dateFrom, dateTo, orgId, ...accounts, bPartnerId, productId, projectId, costCenterId, ...closing })) {
+  const on = (name) => (params[name] === 'true' ? { [name]: 'true' } : {});
+  for (const [key, value] of Object.entries({ dateFrom, dateTo, orgId, ...accounts, bPartnerId, productId, projectId, costCenterId, ...on('includeClosingEntries'), ...on('openingEntryAmount') })) {
     if (value) q.set(key, value);
   }
   return `${basePath}/report-viewer?${q.toString()}`;

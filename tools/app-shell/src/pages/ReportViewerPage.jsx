@@ -2148,6 +2148,9 @@ function reportSource(report, pickedReportId, search) {
 /** The dynamic view of a report, lazy-loaded (see DYNAMIC_BODY_VIEWS). */
 function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedReportId, reportAccess, search, onSearchChange }) {
   const DynamicView = DYNAMIC_BODY_VIEWS[report.body] ?? DynamicReportView;
+  // Read when the report opens: the view's first URL write drops `src`, which must not turn a drill-down into a deep link.
+  const [opened, setOpened] = useState(() => ({ id: report.id, source: reportSource(report, pickedReportId, search) }));
+  if (opened.id !== report.id) setOpened({ id: report.id, source: reportSource(report, pickedReportId, search) });
   return (
     <Suspense
       fallback={<CircleNotchIcon
@@ -2159,7 +2162,7 @@ function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedR
         onBack={onBack}
         selectedOrgId={selectedOrg?.id || null}
         roleOrgs={selectedRole?.orgList || []}
-        source={reportSource(report, pickedReportId, search)}
+        source={opened.source}
         reportAccess={reportAccess}
         search={search}
         onSearchChange={onSearchChange}

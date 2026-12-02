@@ -889,7 +889,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   // One per user change, once its result is visible or its request failed; never for the defaults,
   // "Limpiar filtros" or an aborted request. `type`: 'period' | 'organization' | 'account_level' |
   // 'business_partner' | 'product' | 'comparison' | 'columns' (and the ones `reportTelemetry.js`
-  // FILTER_TYPES adds per report, e.g. ETP-6512's 'account' and 'include_zero').
+  // FILTER_TYPES adds per report, e.g. ETP-6512's 'account', 'include_zero', 'closing_entries' and 'show_dimensions').
   REPORT_FILTER_APPLIED: defineEvent('report_filter_applied', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
     properties: [

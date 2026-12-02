@@ -240,6 +240,9 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
     selectedOrgId, orgs, pickers, search, onSearchChange,
     initial: (period) => initialState(selectedOrgId, period, pickers, toggles),
   });
+  // A drill-down's link ("Abrir mayor completo") may carry the Trial Balance's `openingEntryAmount`, a hidden param the
+  // view has no control for: kept as the link set it, so the opening matches the row clicked (and stays on reload).
+  const [openingEntryAmount] = useState(() => (new URLSearchParams(search ?? window.location.search).get('openingEntryAmount') === 'true' ? 'true' : ''));
   const fmt = useCallback((d) => (d ? formatCalendarDate(d, locale.replace('_', '-')) : ''), [locale]);
   const hasRange = Boolean(state.dateFrom && state.dateTo && state.dateFrom <= state.dateTo);
   const queryToggles = toggles.filter((t) => !SCREEN_TOGGLES.has(t.name)).map((t) => t.name);
@@ -252,8 +255,9 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
     dateTo: hasRange ? state.dateTo : '',
     ...Object.fromEntries(pickers.map(({ name }) => [name, state[name]])),
     ...Object.fromEntries(queryToggles.map((name) => [name, String(Boolean(state[name]))])),
+    ...(openingEntryAmount ? { openingEntryAmount } : {}),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the filter values are listed as `filterValues`
-  }), [defaults.acctSchemaId, state.orgId, state.dateFrom, state.dateTo, hasRange, filterValues]);
+  }), [defaults.acctSchemaId, state.orgId, state.dateFrom, state.dateTo, hasRange, filterValues, openingEntryAmount]);
 
   const { data: queried, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale });
   const reversed = Boolean(state.dateFrom && state.dateTo && state.dateFrom > state.dateTo);

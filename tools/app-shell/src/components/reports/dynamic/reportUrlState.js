@@ -179,6 +179,8 @@ export function writeReportUrlState(search, state, report, defaults = {}) {
   const spec = urlStateSpec(report);
   const q = new URLSearchParams(search || '');
   for (const key of reportUrlKeys(report)) q.delete(key);
+  // ETP-6512: `src` says how the report was reached (read once, when it opens); dropped here so a reload is not a drill-down.
+  q.delete('src');
   const put = (key, value, def = '') => { if (value && value !== def) q.set(key, value); };
   if (spec.org) put('orgId', state.orgId, defaults.orgId);
   if (periodDiffersFromDefault(spec, state, defaults)) {

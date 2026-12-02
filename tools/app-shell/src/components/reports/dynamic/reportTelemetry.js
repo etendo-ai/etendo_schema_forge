@@ -45,6 +45,8 @@ const FILTER_TYPES = [
   ['entryFamily', 'document_type'], ['fromEntryNo', 'entry_number'], ['toEntryNo', 'entry_number'],
   // ETP-6512: the General Ledger's account list and "include accounts with no movements".
   ['accountIds', 'account'], ['includeZero', 'include_zero'],
+  // The closing-entries toggle (Trial Balance and General Ledger) and the ledger's "show dimensions".
+  ['includeClosingEntries', 'closing_entries'], ['showDimensions', 'show_dimensions'],
 ];
 export function filterTypeOf(patch) {
   return FILTER_TYPES.find(([key]) => key in patch)?.[1] ?? null;
