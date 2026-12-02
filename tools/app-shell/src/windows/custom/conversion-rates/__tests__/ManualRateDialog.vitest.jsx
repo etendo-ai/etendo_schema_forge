@@ -271,7 +271,12 @@ describe('ManualRateDialog — Modificar tasa confirmation', () => {
 
 describe('ManualRateDialog — times in the viewer zone', () => {
   // Server in UTC, browser in Buenos Aires (GMT-3): the server's 10:00 is the viewer's 07:00.
-  const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires');
+  // Spanish names, so the lowercase sentence label and the capitalised field hint differ.
+  const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires', new Date('2026-11-20T10:00:00Z'), 'es_ES');
+  const sentenceUi = (key, params) => {
+    if (key === 'convRateWithZone') return `${params.text} (${params.zone})`;
+    return params ? `${key}${JSON.stringify(params)}` : key;
+  };
 
   it('starts at the server minute shown in the viewer zone and sends it back as server wall clock', async () => {
     const user = userEvent.setup();
@@ -294,8 +299,9 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     expect(api.createManualRate.mock.calls[0][1]).toMatchObject({ validFromDate: '2026-11-20T10:00:00' });
   });
 
-  // QA pass 3: only the forward rate is listed (the server still writes the inverse), and the
-  // zone is named once per line, as the date field's helper text names it.
+  // QA pass 3: only the forward rate is listed (the server still writes the inverse). QA pass 4:
+  // inside a sentence the zone is lowercase (`label`, never the capitalised `fieldHint`); the
+  // create line names it once at its end, the closing line after each of its two datetimes.
   it('the preview shows only the forward rate, its time in the viewer zone and that zone named', async () => {
     const user = userEvent.setup();
     api.previewManualRate.mockResolvedValue({
@@ -305,7 +311,7 @@ describe('ManualRateDialog — times in the viewer zone', () => {
       ],
       closes: [{ id: 'old', fromIso: 'EUR', toIso: 'USD', validFrom: '2026-11-01T10:00:00', newValidTo: '2026-11-20T09:59:00' }],
     });
-    renderDialog(DIALOG_MODES.NEW_RATE, { zone, ui: (key, params) => (params ? `${key}${JSON.stringify(params)}` : key) });
+    renderDialog(DIALOG_MODES.NEW_RATE, { zone, ui: sentenceUi });
     await waitFor(() => expect(screen.getByTestId('convrate-dialog-valid-from-input')).toHaveValue('2026-11-20T07:00:00'));
     await typeRate(user, '1,3');
 
@@ -314,19 +320,30 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     expect(summary).toHaveTextContent('EUR → USD');
     expect(summary).not.toHaveTextContent('USD → EUR');
     expect(screen.getByTestId('convrate-dialog-summary-create')).toHaveTextContent('20/11/2026 07:00');
-    expect(screen.getByTestId('convrate-dialog-summary-create')).toHaveTextContent(zone.fieldHint);
-    expect(screen.getByTestId('convrate-dialog-summary-close')).toHaveTextContent(zone.fieldHint);
+    expect(zone.label).not.toBe(zone.fieldHint);
+    const create = screen.getByTestId('convrate-dialog-summary-create');
+    expect(create).toHaveTextContent('20/11/2026 07:00');
+    expect(create).toHaveTextContent(new RegExp(`\\(${zone.label}\\)$`));
+    expect(create).not.toHaveTextContent(zone.fieldHint);
+    const close = screen.getByTestId('convrate-dialog-summary-close');
+    expect(close).toHaveTextContent(JSON.stringify({
+      currency: 'USD',
+      from: `01/11/2026 07:00 (${zone.label})`,
+      to: `20/11/2026 06:59 (${zone.label})`,
+    }));
+    expect(close).not.toHaveTextContent(zone.fieldHint);
     expect(summary).not.toHaveTextContent('GMT');
   });
 
   it('the confirmation of Modificar names the zone of its period', async () => {
     const user = userEvent.setup();
-    renderDialog(DIALOG_MODES.EDIT, { zone, ui: (key, params) => (params ? `${key}${JSON.stringify(params)}` : key) });
+    renderDialog(DIALOG_MODES.EDIT, { zone, ui: sentenceUi });
     await fillValid(user, DIALOG_MODES.EDIT);
     await user.click(screen.getByTestId('convrate-dialog-submit'));
 
     const period = await screen.findByTestId('convrate-confirm-period');
-    expect(period).toHaveTextContent(zone.fieldHint);
+    expect(period).toHaveTextContent(`(${zone.label})`);
+    expect(period).not.toHaveTextContent(zone.fieldHint);
     expect(period).not.toHaveTextContent('GMT');
   });
 
