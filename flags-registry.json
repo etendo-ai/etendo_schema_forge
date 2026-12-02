@@ -1002,6 +1002,10 @@
             "path": "tools/app-shell/src/lib/__tests__/apiKeysApi.test.js"
           },
           {
+            "path": "tools/app-shell/src/pages/__tests__/ApiKeysPage.vitest.jsx",
+            "note": "Covers the page behind the flag: it renders nothing with the flag off or without isAdminOrClientAdmin / publicApiKeyManagement === true; with all three it lists keys, creates with the chosen capabilities (the create call carries no isActive), edits (PUT sends isActive, Active switch only when editing), rotates, revokes and deletes through a confirmation titled with the key name (checked against the en_US and es_ES strings), and surfaces load, save and action errors as toasts. The Radix dropdown is stubbed inline and the API client is mocked at the apiKeysApi boundary."
+          },
+          {
             "path": "tools/app-shell/src/components/layout/SideMenu/__tests__/SideMenu.vitest.jsx",
             "note": "Covers the api-keys menu item on/off: with useFeatureFlag(public-api-keys) off the item is absent while its siblings stay, with it on the item renders linking to /api-keys, and another flag on does not reveal it. The admin restriction (capability isAdminOrClientAdmin) is not applied in SideMenu: it is applied upstream by filterMenuGroupsByAccess, so the non-admin case is out of this spec; CommandPalette.vitest.jsx covers admin and non-admin."
           },
