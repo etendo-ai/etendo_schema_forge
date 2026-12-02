@@ -37,6 +37,21 @@ const PICKER_ORDER = Object.freeze(['warehouse', 'product-category', 'product', 
 
 const isOn = (value) => value === true || value === 'true';
 
+/** What a change of the panel really sets: the date held to today, a grouping that frees the second level, the "Otra fecha…" start and the sort a measure keeps. */
+function normalizeUserPatch(rawPatch, state, today) {
+  const patch = { ...rawPatch };
+  if ('dateTo' in patch) patch.dateTo = clampStockDate(patch.dateTo, today);
+  if ('groupBy' in patch && (patch.groupBy === 'none' || patch.groupBy === state.thenBy)) patch.thenBy = 'none';
+  // "Otra fecha…" starts on the end of the month before the stock date.
+  if (patch.compare === 'custom' && !state.compareDate && !('compareDate' in patch)) patch.compareDate = defaultCustomCompareDate(patch.dateTo ?? state.dateTo);
+  // Hiding the measure the table is sorted by moves the sort to the one that stays.
+  if ('measure' in patch) {
+    const sortBy = sortForMeasure(state.sortBy, patch.measure);
+    if (sortBy !== state.sortBy) patch.sortBy = sortBy;
+  }
+  return patch;
+}
+
 /** The filters the view starts on, and goes back to on "Limpiar filtros". */
 function initialState(orgId, today, report, pickers) {
   const params = report.parameters || [];
@@ -192,16 +207,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
   // A user's change: marked for report_filter_applied when it changes the request (the measure sends none: emitted here).
   // The defaults and "Limpiar filtros" are not user changes and emit nothing.
   const userChange = (rawPatch) => {
-    const patch = { ...rawPatch };
-    if ('dateTo' in patch) patch.dateTo = clampStockDate(patch.dateTo, today);
-    if ('groupBy' in patch && (patch.groupBy === 'none' || patch.groupBy === state.thenBy)) patch.thenBy = 'none';
-    // "Otra fecha…" starts on the end of the month before the stock date.
-    if (patch.compare === 'custom' && !state.compareDate && !('compareDate' in patch)) patch.compareDate = defaultCustomCompareDate(patch.dateTo ?? state.dateTo);
-    // Hiding the measure the table is sorted by moves the sort to the one that stays.
-    if ('measure' in patch) {
-      const sortBy = sortForMeasure(state.sortBy, patch.measure);
-      if (sortBy !== state.sortBy) patch.sortBy = sortBy;
-    }
+    const patch = normalizeUserPatch(rawPatch, state, today);
     // A compared date is never after the stock date: brought back to it, with a hint that says so.
     const comparedFix = clampCompareDate(state, patch);
     if (comparedFix.clamped) patch.compareDate = comparedFix.clamped;
@@ -236,7 +242,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
     ?? shortcuts.find((k) => shortcutDates[k] && shortcutDates[k] === state.dateTo) ?? null;
 
   // The drill-down: a figure of a single product opens its movements, from the compared date (or 1 January) to the stock date.
-  const [drill, setDrill] = useState(null); // { target, clickedUnits }
+  const [drill, setDrill] = useState(null); // the product target and the units that were clicked
   const period = useMemo(() => drillPeriod({ dateTo: state.dateTo, compareDate }), [state.dateTo, compareDate]);
   const openDrill = useCallback((row) => {
     const target = drillTarget(row, rows, state.M_Warehouse_ID);

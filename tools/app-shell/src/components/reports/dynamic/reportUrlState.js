@@ -202,20 +202,22 @@ function readChartOptions(q, spec) {
   return patch;
 }
 
+/** The comparison a grouped listing offers: one of its modes; a custom one only with a valid `compareDate` (without it, no comparison at all). */
+function readGroupsCompare(q, modes) {
+  const mode = q.get('compare');
+  if (!modes || !modes.includes(mode)) return {};
+  if (mode !== 'custom') return { compare: mode };
+  const custom = validDay(q.get('compareDate'));
+  return custom ? { compare: mode, compareDate: custom } : {};
+}
+
 /** ETP-6417: the single date, the comparison, `thenBy`, `measure` and the sort of a grouped-listing report; only valid values. */
 function readGroupsOptions(q, spec) {
   const patch = {};
   const { date, compare, thenBy, measure, sort } = spec.groups;
   const day = date ? validDay(q.get('dateTo')) : null;
   if (day) patch.dateTo = day;
-  const mode = q.get('compare');
-  if (compare && compare.includes(mode)) {
-    patch.compare = mode;
-    const custom = mode === 'custom' ? validDay(q.get('compareDate')) : null;
-    // A custom comparison with no valid date is no comparison at all.
-    if (mode === 'custom' && !custom) delete patch.compare;
-    if (custom) patch.compareDate = custom;
-  }
+  Object.assign(patch, readGroupsCompare(q, compare));
   const then = q.get('thenBy');
   if (thenBy && then && thenBy.includes(then)) patch.thenBy = then;
   if (measure && ENUMS.measure.includes(q.get('measure'))) patch.measure = q.get('measure');

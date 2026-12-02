@@ -112,6 +112,11 @@ describe('stock rows and levels', () => {
     expect(defaultCustomCompareDate('')).toBe('');
   });
 
+  it('movementKind: a movement with a quantity out and no (or a missing) quantity in is an issue', () => {
+    const base = { source_table: 'M_InOut', qty: 0, qty_out: 3 };
+    expect([movementKind(base), movementKind({ ...base, qty_in: 0 }), movementKind({ ...base, qty_in: 2 })]).toEqual(['out', 'out', 'in']);
+  });
+
   it('movementKind: a transfer or inventory by source, a receipt or an issue by direction; documentParams only for readable sources', () => {
     expect([movementKind({ source_table: 'M_Movement' }), movementKind({ source_table: 'M_Inventory', qty: -1 }), movementKind({ source_table: 'M_InOut', qty: 5 }), movementKind({ source_table: 'M_InOut', qty: -5 })]).toEqual(['transfer', 'inventory', 'in', 'out']);
     expect(documentParams({ orgId: 'O', movement: { source_table: 'M_InOut', source_doc_id: 'D' } })).toEqual({ orgId: 'O', sourceTable: 'M_InOut', docId: 'D' });

@@ -223,7 +223,11 @@ function DocumentLines({ lines, source, target, currency }) {
   const isInventory = source === 'M_Inventory';
   const manyWarehouses = new Set(lines.map((l) => l.warehouse_name)).size > 1 && source !== 'M_Movement';
   const total = lines.reduce((sum, l) => sum + Math.abs(Number(l.qty) || 0) * (Number(l.unit_cost) || 0), 0);
-  const qtyText = (l) => (isInventory ? `${Number(l.qty) > 0 ? '+' : ''}${unitsOrZero(l.qty)}` : unitsOrZero(Math.abs(Number(l.qty) || 0)));
+  const qtyText = (l) => {
+    if (!isInventory) return unitsOrZero(Math.abs(Number(l.qty) || 0));
+    const sign = Number(l.qty) > 0 ? '+' : '';
+    return `${sign}${unitsOrZero(l.qty)}`;
+  };
   return (
     <div className="overflow-x-auto rounded-lg border border-border/40">
       <table className="w-full text-sm">

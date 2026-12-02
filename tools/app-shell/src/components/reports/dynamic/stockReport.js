@@ -144,7 +144,10 @@ export function stockExpansion(rows, { level, flipped }) {
 }
 
 /** The telemetry type of a change to `level` of `levels`. */
-export const levelToggleType = (level, levels) => (level === 1 ? 'collapse_all' : level === levels ? 'expand_all' : 'expand');
+export function levelToggleType(level, levels) {
+  if (level === 1) return 'collapse_all';
+  return level === levels ? 'expand_all' : 'expand';
+}
 
 /** The sort a measure keeps: hiding the column the table is sorted by moves the sort to the one that stays (`sortBy` '' = the name). */
 export function sortForMeasure(sortBy, measure) {
@@ -160,7 +163,18 @@ export const defaultCustomCompareDate = (dateTo) => (dateTo ? previousMonthEnd(d
 export function movementKind(movement) {
   if (movement?.source_table === 'M_Movement') return 'transfer';
   if (movement?.source_table === 'M_Inventory') return 'inventory';
-  return Number(movement?.qty) < 0 || (Number(movement?.qty_out) > 0 && !(Number(movement?.qty_in) > 0)) ? 'out' : 'in';
+  // `|| 0` keeps the old `!(qty_in > 0)` for a missing value (NaN counts as "no quantity in").
+  const noQtyIn = (Number(movement?.qty_in) || 0) <= 0;
+  return Number(movement?.qty) < 0 || (Number(movement?.qty_out) > 0 && noQtyIn) ? 'out' : 'in';
+}
+
+/** The name of the nearest category group above `row` (walking up the parents), or undefined. */
+function categoryAbove(row, byId) {
+  let p = row.parentId ? byId.get(row.parentId) : null;
+  while (p && p.groupType !== 'category') {
+    p = p.parentId ? byId.get(p.parentId) : null;
+  }
+  return p?.name;
 }
 
 /**
@@ -185,7 +199,7 @@ export function drillTarget(row, rows, scopeWarehouses = '') {
   const unitCost = row.qty && row.value != null ? row.value / row.qty : null;
   // The category: the first item under the product, else the category group above it.
   const category = (rows || []).find((r) => r.parentId === row.node_id && r.type === 'item')?.category_name
-    ?? (() => { let p = row.parentId ? byId.get(row.parentId) : null; while (p && p.groupType !== 'category') p = p.parentId ? byId.get(p.parentId) : null; return p?.name; })() ?? '';
+    ?? categoryAbove(row, byId) ?? '';
   return {
     productId: row.id, productName: productLabel(row), productValue: row.product_value ?? '', productTitle: row.name, categoryName: category, unitCost,
     warehouseId: warehouse ? String(warehouse.id) : scopeWarehouses, warehouseName: warehouse?.name ?? '',

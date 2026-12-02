@@ -24,7 +24,10 @@ const STICKY = 'sm:sticky sm:left-0 sm:z-10';
 const REF = 'bg-muted/30 text-muted-foreground';
 const TH = 'px-3 py-2 font-medium uppercase tracking-wide';
 // A decrease is red, an increase is plain ink (it is not "good news": more stock is not better), no change is muted.
-const variationClass = (v) => (isZero(v) ? 'text-muted-foreground' : Number(v) < 0 ? 'text-destructive' : 'text-foreground');
+function variationClass(v) {
+  if (isZero(v)) return 'text-muted-foreground';
+  return Number(v) < 0 ? 'text-destructive' : 'text-foreground';
+}
 
 /** The change as a figure: signed, "—" when there is none (no cost, no change). */
 const variationText = (variation, signed) => (isZero(variation) ? '—' : signed(variation));
@@ -111,13 +114,16 @@ function GroupToggle({ row, name, open, onToggle }) {
 /** A header the table sorts by: a button inside the th, `aria-sort` on the th. */
 function SortableTh({ field, sort, onSort, children, className, colSpan, rowSpan }) {
   const active = sort.sortBy === field;
-  const Arrow = sort.sortDir === 'desc' ? ArrowDownIcon : ArrowUpIcon;
+  const descending = sort.sortDir === 'desc';
+  const Arrow = descending ? ArrowDownIcon : ArrowUpIcon;
+  let ariaSort = 'none';
+  if (active) ariaSort = descending ? 'descending' : 'ascending';
   return (
     <th
       scope="col"
       colSpan={colSpan}
       rowSpan={rowSpan}
-      aria-sort={active ? (sort.sortDir === 'desc' ? 'descending' : 'ascending') : 'none'}
+      aria-sort={ariaSort}
       className={className}
     >
       <button type="button" className="inline-flex items-center gap-1 uppercase tracking-wide font-medium hover:text-foreground" onClick={() => onSort(field)} data-testid={`DynamicStockTable__sort-${field}`}>
@@ -130,7 +136,8 @@ function SortableTh({ field, sort, onSort, children, className, colSpan, rowSpan
 
 function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, sort, onSort, symbol, ui }) {
   // Units: the figure, the compared one and the change (and its % when units is the only measure); value always has its %.
-  const unitsSpan = compare ? (unitsPct ? 4 : 3) : 1;
+  let unitsSpan = 1;
+  if (compare) unitsSpan = unitsPct ? 4 : 3;
   const valueSpan = compare ? 4 : 1;
   const group = 'text-center border-l border-border/60 whitespace-nowrap';
   const right = 'text-right whitespace-nowrap';
