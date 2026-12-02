@@ -10,6 +10,7 @@ export default function LinesEmptyState({
   secondaryAction,
   margin = '24px 16px',
   padding = '32px 24px',
+  appearance = 'default',
 }) {
   const ui = useUI();
   const isDraft = !data?.documentStatus || isEditableStatus(data.documentStatus);
@@ -37,6 +38,32 @@ export default function LinesEmptyState({
       + {ui('addLines')}
     </button>
   ) : null;
+
+  // Opt-in `appearance="figma"` (remittance, ETP-6516): no card, no file icon, a Plus Jakarta 600 20/28
+  // title, a 12/20 description in a 340px column (two lines) and the action centred on the plain tab background. The
+  // default markup below is untouched, so every other window renders exactly as before.
+  if (appearance === 'figma') {
+    return (
+      <div
+        className="flex flex-col items-center justify-center px-6 py-16 text-center"
+        style={{ margin }}
+        data-testid="lines-empty-state"
+        data-appearance="figma">
+        <span data-testid="lines-empty-state-title" className="font-['Plus_Jakarta_Sans',Inter,sans-serif] text-xl font-semibold leading-7 tracking-[-0.005em] text-foreground">
+          {title ?? ui('noLinesYet')}
+        </span>
+        <span data-testid="lines-empty-state-description" className="mb-4 w-[340px] max-w-full text-xs leading-5 tracking-[-0.005em] text-[#282833]">
+          {description ?? ui('addLinesManually')}
+        </span>
+        {secondaryAction ? (
+          <div className="flex gap-2">
+            {primaryButton}
+            {secondaryAction}
+          </div>
+        ) : primaryButton}
+      </div>
+    );
+  }
 
   return (
     <div style={{

@@ -34,7 +34,7 @@ function isProcessed(data) {
 // ETP-6516 (Figma): «+ Añadir facturas» is the primary (blue) button of the empty state; once there
 // are lines it is a plain blue text link under the total row (14/20, no outline, left aligned).
 const BUTTON_BASE = 'inline-flex items-center gap-1.5 self-start transition-colors cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-focus-ring';
-const BUTTON_PRIMARY = `${BUTTON_BASE} rounded-lg px-4 py-2 text-sm font-medium bg-primary text-primary-foreground hover:bg-primary/90`;
+const BUTTON_PRIMARY = `${BUTTON_BASE} h-8 rounded-lg px-3 text-sm leading-6 font-medium bg-primary text-primary-foreground hover:bg-primary/90`;
 const BUTTON_LINK = `${BUTTON_BASE} rounded-md px-1 text-sm leading-5 font-medium text-primary hover:underline`;
 
 function SelectFromInvoicesButton({ onClick, testId, primary = false }) {
@@ -216,6 +216,7 @@ function RemittanceLinesEmptyState({ data, recordId, apiBaseUrl, onRefresh, onSa
         title={ui('remittanceLinesEmptyTitle')}
         description={ui('remittanceLinesEmptyDescription')}
         secondaryAction={button}
+        appearance="figma"
         data-testid="LinesEmptyState__remittance" />
       {open && id && (
         <SelectDueItemsModal

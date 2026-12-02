@@ -352,6 +352,34 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     expect(onClose).not.toHaveBeenCalled();
   });
 
+  it('«Descargar fichero» is the blue primary pill with the download icon (Figma), and a spinner replaces the icon while it runs', async () => {
+    await confirmNow();
+    const button = screen.getByTestId('action-confirm-modal');
+    expect(button.style.background).toBe('hsl(var(--primary))');
+    expect(button.style.color).toBe('hsl(var(--primary-foreground))');
+    // Icon on the left: the default icon-left padding, not the symmetric label-only one.
+    expect(button.style.padding).toBe('8px 20px 8px 12px');
+    expect(screen.getByTestId('Download__confirmed')).toBeInTheDocument();
+    expect(button).toHaveTextContent('remittanceFileDownload');
+  });
+
+  it('the account name and its IBAN sub-line reveal their full text in a tooltip, only when clipped', async () => {
+    await confirmNow();
+    const clip = (el, scroll, client) => {
+      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: scroll });
+      Object.defineProperty(el, 'clientWidth', { configurable: true, value: client });
+    };
+    const name = screen.getByTestId('TruncatedText__confirmed-account');
+    clip(name, 100, 100);
+    fireEvent.focus(name);
+    expect(screen.queryByTestId('TruncatedText__confirmed-account-tooltip')).toBeNull();
+    fireEvent.blur(name);
+    clip(name, 300, 100);
+    fireEvent.focus(name);
+    expect(screen.getByTestId('TruncatedText__confirmed-account-tooltip')).toHaveTextContent('Banco');
+    expect(screen.getByTestId('TruncatedText__confirmed-subline')).toHaveTextContent('ES91 •••• •••• 1332');
+  });
+
   it('a failed download shows the translated error and leaves the button usable', async () => {
     await confirmNow({}, { download: { ok: false, status: 500, json: async () => ({}) } });
     await act(async () => { fireEvent.click(screen.getByTestId('action-confirm-modal')); });

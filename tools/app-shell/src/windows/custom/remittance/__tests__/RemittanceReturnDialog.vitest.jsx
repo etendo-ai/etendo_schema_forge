@@ -460,7 +460,11 @@ describe('RemittanceReturnDialog — one row per bank instruction', () => {
     expect(within(rows[0]).getByTestId('remittance-return-group')).toHaveTextContent('remittanceReturnInvoiceCount:{"count":3}');
     const invoices = within(rows[0]).getByTestId('remittance-return-group-invoices');
     expect(invoices).toHaveTextContent('FV1, FV2, FV3');
-    expect(invoices).toHaveAttribute('title', 'FV1, FV2, FV3');
+    // A list cut by the ellipsis reveals every invoice in a tooltip (TruncatedText, only when clipped).
+    Object.defineProperty(invoices, 'scrollWidth', { configurable: true, value: 300 });
+    Object.defineProperty(invoices, 'clientWidth', { configurable: true, value: 100 });
+    fireEvent.focus(invoices);
+    expect(screen.getByTestId('remittance-return-group-invoices-tooltip')).toHaveTextContent('FV1, FV2, FV3');
     expect(rows[0].textContent).toMatch(/34,50/);
     // A payment with one line reads as before.
     expect(within(rows[1]).queryByTestId('remittance-return-group')).toBeNull();

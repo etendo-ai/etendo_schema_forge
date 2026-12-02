@@ -1,7 +1,7 @@
 // @covers artifacts/remittance/custom/RemittanceDownloadButton.jsx
 // @covers artifacts/remittance/custom/remittanceFileApi.js
 //
-// ETP-6247 — «Descargar fichero» in the detail's top bar. The file is generated on the fly by the read-only
+// ETP-6247 — «Descargar fichero SEPA» in the detail's top bar. The file is generated on the fly by the read-only
 // `downloadFile` action (nothing is attached). Real remittanceFileApi and backendErrors; only `useApiFetch`, the
 // browser download and the toasts are mocked.
 const mockApiFetch = vi.fn();
@@ -27,22 +27,15 @@ const click = async () => { await act(async () => { fireEvent.click(screen.getBy
 beforeEach(() => { vi.clearAllMocks(); mockApiFetch.mockReset(); });
 
 describe('RemittanceDownloadButton', () => {
-  it.each([['PR'], ['SB']])('is offered icon-only on a %s remittance', (status) => {
+  it.each([['PR'], ['SB'], ['CT'], ['PT'], ['CP'], ['PP']])('is always the labelled «Descargar fichero SEPA» button on a %s remittance', (status) => {
     renderButton(status);
-    // Icon-only (the standard topbar action chrome): the label is the accessible name, with a tooltip.
-    expect(screen.getByTestId('remittance-file-download')).toHaveAttribute('aria-label', 'remittanceFileDownload');
-    expect(screen.getByTestId('remittance-file-download')).toHaveTextContent('');
-    expect(screen.getByTestId('remittance-file-download')).toHaveClass('h-10', 'w-10');
-  });
-
-  it.each([['CT'], ['PT'], ['CP'], ['PP']])('is offered as a labelled «Descargar fichero SEPA» button on a %s remittance', (status) => {
-    renderButton(status);
-    // No aria-label: the accessible name is the visible text.
+    // Never icon-only: no aria-label, the accessible name is the visible text.
     const button = screen.getByRole('button', { name: 'remittanceFileDownloadSepa' });
     expect(button).toBe(screen.getByTestId('remittance-file-download'));
     expect(button).not.toHaveAttribute('aria-label');
     expect(button).toHaveAttribute('data-labelled', 'true');
     expect(button).toHaveTextContent('remittanceFileDownloadSepa');
+    expect(button).not.toHaveClass('w-10');
   });
 
   it.each([['PE'], ['AN'], [undefined]])('is not offered on %s', (status) => {

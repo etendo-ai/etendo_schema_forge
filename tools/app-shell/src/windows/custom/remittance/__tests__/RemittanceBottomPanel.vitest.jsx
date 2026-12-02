@@ -20,6 +20,7 @@ vi.mock('@/components/contract-ui', () => ({
       data-can-add-line={String(props.canAddLine)}
       data-description={props.description}
       data-title={props.title}
+      data-appearance={props.appearance}
     >
       {props.secondaryAction}
     </div>
@@ -181,7 +182,10 @@ describe('RemittanceBottomPanel — with lines', () => {
 
   it('keeps the primary (filled) button in the empty state', () => {
     render(<EmptyState data={PENDING} apiBaseUrl={API} />);
-    expect(screen.getByTestId('action-select-due-items-empty-state').className).toContain('bg-primary');
+    const button = screen.getByTestId('action-select-due-items-empty-state');
+    expect(button.className).toContain('bg-primary');
+    expect(button.className).toContain('text-primary-foreground');
+    expect(button.className).toContain('h-8');
   });
 
   it('renders the total over every line from the grid summary, in the lines’ currency', async () => {
@@ -325,6 +329,8 @@ describe('RemittanceBottomPanel.linesEmptyState', () => {
     expect(empty).toHaveAttribute('data-can-add-line', 'false');
     expect(empty).toHaveAttribute('data-description', 'remittanceLinesEmptyDescription');
     expect(empty).toHaveAttribute('data-title', 'remittanceLinesEmptyTitle');
+    // ETP-6516 (Figma): bare layout, no card or file icon.
+    expect(empty).toHaveAttribute('data-appearance', 'figma');
   });
 
   it('shows the button on a pending remittance with type and account', () => {

@@ -293,7 +293,7 @@ export default function ActionChoiceModal({
                 onClick={() => onContinue(currentId)}
                 disabled={loading || primaryBlocked}
                 className={FOCUS_RING_CLS}
-                style={getPrimaryBtnStyle(loading, Boolean(singleOption) || noOptions, primaryBlocked, primaryTone)}
+                style={getPrimaryBtnStyle(loading, Boolean(singleOption) || noOptions, primaryBlocked, primaryTone, Boolean(primaryIcon))}
               >
                 <PrimaryIcon loading={loading} showArrow={!singleOption && !noOptions} icon={primaryIcon} data-testid="PrimaryIcon__6f7a22" />
                 {loading
@@ -500,13 +500,14 @@ function PrimaryIcon({ loading, showArrow, icon }) {
 
 // Single-option mode: label-only pill (no arrow), so the padding is symmetric — except
 // while loading, when the spinner takes the arrow's place on the left.
-function getPrimaryBtnStyle(loading, labelOnly, disabled = false, tone = 'default') {
+function getPrimaryBtnStyle(loading, labelOnly, disabled = false, tone = 'default', hasIcon = false) {
   const tonal = tone === 'danger'
     ? { ...primaryBtnStyle, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' }
     : tone === 'primary'
       ? { ...primaryBtnStyle, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' }
       : primaryBtnStyle;
-  const base = labelOnly && !loading ? { ...tonal, padding: '8px 20px' } : tonal;
+  // A label-only pill is symmetric, unless an explicit `primaryIcon` sits on its left (ETP-6516).
+  const base = labelOnly && !loading && !hasIcon ? { ...tonal, padding: '8px 20px' } : tonal;
   if (loading || disabled) {
     return { ...base, opacity: 0.6, cursor: 'not-allowed' };
   }

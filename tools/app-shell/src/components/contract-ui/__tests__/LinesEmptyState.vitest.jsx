@@ -91,6 +91,32 @@ describe('LinesEmptyState (render)', () => {
     });
   });
 
+  describe('appearance="figma" (opt-in, ETP-6516)', () => {
+    it('drops the card and the file icon and sizes the title and description', () => {
+      render(<LinesEmptyState data={DRAFT} canAddLine={false} appearance="figma" title="T" description="D" />);
+      const root = screen.getByTestId('lines-empty-state');
+      expect(root).toHaveAttribute('data-appearance', 'figma');
+      expect(root.querySelector('svg')).toBeNull();
+      expect(root.style.background).toBe('');
+      expect(screen.getByTestId('lines-empty-state-title').className).toContain('text-xl');
+      expect(screen.getByTestId('lines-empty-state-title').className).toContain('font-semibold');
+      expect(screen.getByTestId('lines-empty-state-description').className).toContain('w-[340px]');
+      expect(screen.getByTestId('lines-empty-state-description').className).toContain('text-xs');
+    });
+
+    it('keeps the secondary action, and the default markup keeps its icon and card', () => {
+      const { unmount } = render(
+        <LinesEmptyState data={DRAFT} canAddLine={false} appearance="figma" secondaryAction={<button type="button">go</button>} />
+      );
+      expect(screen.getByRole('button', { name: 'go' })).toBeInTheDocument();
+      unmount();
+      render(<LinesEmptyState data={DRAFT} onAddLine={vi.fn()} />);
+      const root = screen.getByTestId('lines-empty-state');
+      expect(root).not.toHaveAttribute('data-appearance');
+      expect(root.querySelector('svg')).not.toBeNull();
+    });
+  });
+
   describe('draft gating', () => {
     it('renders nothing when the document is not in draft', () => {
       const { container } = render(

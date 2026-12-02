@@ -4164,7 +4164,7 @@ to an outline check-circle icon in the neutral grey (Figma, not a green fill) + 
 the remittance's `SelectDueItemsModal`.
 
 **Other opt-in props added for the remittance window (ETP-6516; every other window renders as before).**
-- `LinesEmptyState` `title`: replaces the generic «Sin líneas todavía» (remittance: `remittanceLinesEmptyTitle`).
+- `LinesEmptyState` `title`: replaces the generic «Sin líneas todavía» (remittance: `remittanceLinesEmptyTitle`). `appearance="figma"` (default `'default'`, markup unchanged): no card, no file icon, Plus Jakarta 600 20/28 title, 12/20 description in a 340px column, the action centred on the plain tab background.
 - `ActionChoiceModal` `primaryTone: 'primary'` (blue primary button), `optionTone: 'primary'` (the selected choice
   card's border and radio in the blue primary token) and `aboveOptions` (a node between the summary strip and the
   choice cards; `children` stay below them).

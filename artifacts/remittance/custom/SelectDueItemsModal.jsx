@@ -4,6 +4,7 @@ import { useLocaleSwitch, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { DocumentPickerModal } from '@/components/contract-ui/DocumentPickerModal.jsx';
 import { RecordLink } from '@/components/contract-ui/RecordLink.jsx';
+import { TruncatedText } from '@/components/ui/truncated-text';
 import { resolveColumnLink } from '@/components/contract-ui/fkNavigation.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
@@ -50,7 +51,7 @@ function DocumentCell({ row, close }) {
   const to = resolveColumnLink(INVOICE_LINK, row);
   return to
     ? <RecordLink to={to} onNavigate={close} data-testid={`remittance-due-item-link-${row.id}`}>{row.documentNo}</RecordLink>
-    : <span className="block truncate">{row.documentNo}</span>;
+    : <TruncatedText text={row.documentNo} data-testid="TruncatedText__due-document" />;
 }
 
 function DueDateCell({ row, locale, ui }) {
@@ -68,7 +69,7 @@ function buildColumns(ui, locale) {
     { key: 'document', labelKey: 'invoice', render: (row, { close }) => <DocumentCell row={row} close={close} data-testid="DocumentCell__remittance" /> },
     { key: 'invoiceDate', labelKey: 'remittanceColInvoiceDate', width: 104, render: (row) => formatCalendarDate(row.invoiceDate, locale) },
     { key: 'dueDate', labelKey: 'remittanceColDueDate', width: 112, render: (row) => <DueDateCell row={row} locale={locale} ui={ui} data-testid="DueDateCell__remittance" /> },
-    { key: 'businessPartner', labelKey: 'remittanceColPartner', render: (row) => <span className="block truncate">{row.businessPartner}</span> },
+    { key: 'businessPartner', labelKey: 'remittanceColPartner', render: (row) => <TruncatedText text={row.businessPartner} data-testid="TruncatedText__due-partner" /> },
     { key: 'grandTotalAmount', labelKey: 'remittanceColTotal', width: 112, align: 'right', render: (row) => formatCurrency(row.currency, row.grandTotalAmount) },
     { key: 'outstandingAmount', labelKey: 'remittanceColOutstanding', width: 112, align: 'right', render: (row) => formatCurrency(row.currency, row.outstandingAmount) },
   ];

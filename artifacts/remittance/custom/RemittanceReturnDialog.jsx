@@ -6,6 +6,7 @@ import { useLocaleSwitch, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';
 import { InfoBanner } from '@/components/InfoBanner';
+import { TruncatedText } from '@/components/ui/truncated-text';
 import { RemittanceBannerText } from './RemittanceStatusChange.jsx';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DateField } from '@/components/ui/date-field';
@@ -155,24 +156,20 @@ function InstructionRow({ group, checked, onToggle, ui, locale, fallbackCurrency
         data-testid="remittance-return-check" />
       {item.single ? (
         <>
-          <span className="min-w-0 truncate font-medium">{item.documentNos[0]}</span>
+          <TruncatedText text={item.documentNos[0]} className="min-w-0 font-medium" data-testid="TruncatedText__return-document" />
           <span className="flex min-w-0 flex-col">
-            <span className="truncate">{item.partner}</span>
-            {note && <span className="truncate text-xs text-muted-foreground" data-testid="remittance-return-note">{note}</span>}
+            <TruncatedText text={item.partner} data-testid="TruncatedText__return-partner" />
+            {note && <TruncatedText text={note} className="text-xs text-muted-foreground" data-testid="remittance-return-note" />}
           </span>
         </>
       ) : (
         <>
-          <span className="min-w-0 truncate font-medium" title={item.documentNos.join(', ')} data-testid="remittance-return-group-invoices">
-            {item.documentNos.join(', ')}
-          </span>
+          <TruncatedText text={item.documentNos.join(', ')} className="min-w-0 font-medium" data-testid="remittance-return-group-invoices" />
           <span className="flex min-w-0 flex-col" data-testid="remittance-return-group">
-            <span className="truncate">
-              {item.partner ?? ui('remittanceReturnSeveralPartners')}
-              {' · '}
-              {ui('remittanceReturnInvoiceCount', { count: item.documentNos.length })}
-            </span>
-            {note && <span className="truncate text-xs text-muted-foreground" data-testid="remittance-return-note">{note}</span>}
+            <TruncatedText
+              text={`${item.partner ?? ui('remittanceReturnSeveralPartners')} · ${ui('remittanceReturnInvoiceCount', { count: item.documentNos.length })}`}
+              data-testid="TruncatedText__return-group-partner" />
+            {note && <TruncatedText text={note} className="text-xs text-muted-foreground" data-testid="remittance-return-note" />}
           </span>
         </>
       )}

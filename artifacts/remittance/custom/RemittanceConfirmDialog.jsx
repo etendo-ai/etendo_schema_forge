@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { WarningIcon, ReceiptIcon, UserIcon, StackIcon, CheckCircleIcon, CalendarBlankIcon } from '@phosphor-icons/react';
+import { DownloadSimpleIcon, WarningIcon, ReceiptIcon, UserIcon, StackIcon, CheckCircleIcon, CalendarBlankIcon } from '@phosphor-icons/react';
 import { toast } from '@/lib/notify.jsx';
 import { useLocaleSwitch, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { getApiBase } from '@/hooks/useNeoResource.js';
 import { StatusTag } from '@/components/ui/status-tag';
+import { TruncatedText } from '@/components/ui/truncated-text';
 import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';
 import { InfoBanner } from '@/components/InfoBanner';
 import { formatCurrency } from '@/lib/formatCurrency.js';
@@ -109,7 +110,7 @@ function ConfirmedCell({ label, subline, wide = false, children, testId }) {
     <div className={`flex flex-col gap-1 px-6 py-4 ${wide ? 'col-span-2' : ''}`} data-testid={testId}>
       <span className="text-xs text-[hsl(var(--muted-foreground))]">{label}</span>
       <span className="flex min-w-0 items-center gap-2 text-base font-semibold text-foreground">{children}</span>
-      {subline && <span className="min-w-0 truncate text-xs text-[hsl(var(--muted-foreground))]">{subline}</span>}
+      {subline && <TruncatedText text={subline} className="min-w-0 text-xs text-[hsl(var(--muted-foreground))]" data-testid="TruncatedText__confirmed-subline" />}
     </div>
   );
 }
@@ -182,6 +183,8 @@ function ConfirmedStep({ record, summary, result, scheme, apiBaseUrl, onFinish }
       error={downloadError}
       primaryLabel={ui('remittanceFileDownload')}
       loadingLabel={ui('remittanceFileDownload')}
+      primaryTone="primary"
+      primaryIcon={<DownloadSimpleIcon size={20} aria-hidden="true" data-testid="Download__confirmed" />}
       cancelLabel={ui('close')}
       width={700}
       testId="remittance-confirmed-dialog"
@@ -213,7 +216,7 @@ function ConfirmedStep({ record, summary, result, scheme, apiBaseUrl, onFinish }
             {accountName && (
               <ConfirmedCell label={ui('remittanceConfirmedAccount')} subline={accountIban} testId="remittance-confirmed-account">
                 <AccountLogoAvatar account={{ type: 'B', ...logo }} data-testid="AccountLogoAvatar__confirmed" />
-                <span className="min-w-0 truncate">{accountName}</span>
+                <TruncatedText text={accountName} className="w-auto min-w-0 flex-1" data-testid="TruncatedText__confirmed-account" />
               </ConfirmedCell>
             )}
           </div>
