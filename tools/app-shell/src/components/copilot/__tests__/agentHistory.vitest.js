@@ -6,6 +6,8 @@ import {
   CONVERSATION_TITLE_MAX,
   conversationTitle,
   hasPendingTool,
+  storedMessageId,
+  storedRatings,
   toUiMessages,
   unsavedMessages,
   uiMessageText,
@@ -76,6 +78,44 @@ describe('toUiMessages', () => {
       { id: 'm2', role: 'assistant', parts: [text('a')] },
       { id: 'm3', role: 'assistant', parts: [text('b')] },
     ]);
+  });
+
+  it('uses the external_id as the message id when the row has one (ETP-6557)', () => {
+    expect(toUiMessages([
+      { id: 'ROW1', external_id: 'u1', role: 'USER', text: 'q' },
+      { id: 'ROW2', external_id: 'a1', role: 'assistant', text: 'a' },
+      { id: 'ROW3', role: 'assistant', text: 'old' },
+    ]).map(m => m.id)).toEqual(['u1', 'a1', 'ROW3']);
+    expect(storedMessageId({ id: 'ROW', external_id: 'x' })).toBe('x');
+    expect(storedMessageId({ id: 'ROW' })).toBe('ROW');
+  });
+});
+
+describe('storedRatings (ETP-6557)', () => {
+  it('makes only assistant replies with an external_id rateable, with their stored rating', () => {
+    const { rateableIds, ratings } = storedRatings([
+      { id: 'R1', external_id: 'u1', role: 'user', text: 'q' },
+      { id: 'R2', external_id: 'a1', role: 'copilot', text: 'a', rating: { value: 'down', comment: 'wrong' } },
+      { id: 'R3', external_id: 'a2', role: 'ASSISTANT', text: 'b', rating: { value: 'up' } },
+      { id: 'R4', external_id: 'a3', role: 'assistant', text: 'c', rating: { value: 'meh' } },
+      { id: 'R5', role: 'assistant', text: 'no external id', rating: { value: 'up' } },
+    ]);
+    expect([...rateableIds]).toEqual(['a1', 'a2', 'a3']);
+    expect(ratings).toEqual({
+      a1: { value: 'down', comment: 'wrong' },
+      a2: { value: 'up', comment: null },
+    });
+  });
+
+  it('treats a JSON null external_id or rating as absent, as the backend sends them', () => {
+    const stored = [
+      { id: 'R1', external_id: null, role: 'assistant', text: 'old', rating: null },
+      { id: 'R2', external_id: 'a1', role: 'assistant', text: 'new', rating: null },
+    ];
+    const { rateableIds, ratings } = storedRatings(stored);
+    expect([...rateableIds]).toEqual(['a1']);
+    expect(ratings).toEqual({});
+    expect(toUiMessages(stored).map(m => m.id)).toEqual(['R1', 'a1']);
   });
 });
 

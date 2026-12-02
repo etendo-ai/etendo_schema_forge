@@ -281,6 +281,29 @@ Its value (36 characters) stays under the gateway's opaque-value scrub. `errorCo
 | `report_drilldown` | A drill-down step | `type` (`ledger`, `entry` timed from the click to the answer; `result` when the balance sheet's income-summary (129) explanation panel opens, no duration, ETP-6083; `document` when the tab opens), `outcome` (`success`, `error` incl. a blocked pop-up, `no_document` for an entry with no window), `account_id` |
 | `report_panel_toggled` | The "Personalizar informe" panel was hidden or shown (ETP-6239) | `panelState` (`collapsed`, `expanded`), `trigger` (`user` for the button, `auto_columns` when choosing Mes/Trimestre hid it, `auto_compare` when turning a comparison on hid it in a report whose contract sets `layout.autoCollapseOn: ["compare"]`, ETP-6511; always `auto_<key>`), `outcome: success`, `account_id`. The property is `panelState` and not `state`: the payload policy denylists `state` (OAuth) and would drop it |
 
+### Copilot funnel events (ETP-6557)
+
+Emitted by the agent chat through `components/copilot/copilotTelemetry.js` (`trackCopilotEvent`),
+for the open → send → rate funnel of etendo-kpis `agentic-usage` (`docs/agentic-usage-plan.md` §1.5).
+Every event carries only `target` and `conversationId`; never message text, comment text or a record
+id. `target` is a closed list in `payload.js` (`ENUM_EVENT_PROPERTY_VALUES`: `agent-chat`,
+`page-help`; any other value is dropped). `conversationId` is the conversation's external id
+(`ETCOP_CONVERSATION.EXTERNAL_ID`, a random UUID, 36 characters, under the gateway's opaque-value
+scrub); it is the same value as the BFF's `ai.agent.message` `session_key`, so Mixpanel and
+`ETGO_USAGE_EVENT` join on it. Both keys are in `SAFE_EVENT_PROPERTY_KEYS`.
+
+| Event | When | Properties |
+|-------|------|-----------|
+| `copilot_panel_opened` | Once per closed → open transition of the panel (`CopilotProvider`); opening it while already open is not a new one | `target` (`page-help` when opened from the floating page-help suggestion, else `agent-chat`), `conversationId` (the conversation open at that moment, possibly a new empty one) |
+| `copilot_session_started` | The first user message of a conversation, once per conversation; continuing a reopened conversation that already has user messages sends none | `target` (`page-help` when the message is the page-help suggestion, else `agent-chat`), `conversationId` |
+| `copilot_task_resolved` | A thumbs up was saved on a reply | `target` (`agent-chat`), `conversationId` |
+| `copilot_correction_needed` | A thumbs down was saved on a reply | `target` (`agent-chat`), `conversationId` |
+
+The rating events fire only after the rating endpoint answered 200, and only when the saved value
+changes: rating the same thumb again, or adding the optional comment to a thumbs down, sends nothing
+new; switching from up to down (or back) sends the new outcome. The server-side record of every rating
+is the `ai.agent.feedback` usage event (com.etendoerp.go), not these events.
+
 ### `account_id` and `internal_user` on report and walkthrough events (ETP-6230)
 
 The six events `report_opened`, `report_filter_applied`, `report_group_toggled`, `report_drilldown`,
