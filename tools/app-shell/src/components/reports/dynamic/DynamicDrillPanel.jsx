@@ -230,6 +230,35 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
 }
 
 /**
+ * The panel's path. From an account: report › account › entry (the account goes back to its ledger). From an entry
+ * (`startEntry`, ETP-6513): report › entry › account (the entry goes back to itself). The last crumb has no `go`.
+ */
+function drillCrumbs({ reportTitle, close, account, entry, startEntry, entryLabel, backToEntry, backToLedger }) {
+  const accountCrumb = account && { key: 'account', label: `${account.value} - ${account.name}` };
+  const entryCrumb = entry && { key: 'entry', label: `${entryLabel} ${entry.display}` };
+  const steps = startEntry
+    ? [{ ...entryCrumb, go: account ? backToEntry : null }, accountCrumb]
+    : [accountCrumb && { ...accountCrumb, go: entry ? backToLedger : null }, entryCrumb && { ...entryCrumb, go: null }];
+  return [{ key: 'report', label: reportTitle, go: close }, ...steps].filter(Boolean);
+}
+
+/** The breadcrumb of the panel: each crumb with a `go` is a button back to its step. */
+function DrillCrumbs({ crumbs, label }) {
+  return (
+    <nav aria-label={label} className="flex flex-wrap items-center gap-1 text-xs">
+      {crumbs.map((c, i) => (
+        <span key={c.key} className="inline-flex items-center gap-1">
+          {i > 0 && <CaretRightIcon className="w-3 h-3" data-testid="ChevronRight__7ed12e" />}
+          {c.go
+            ? <button type="button" className="hover:underline" onClick={c.go} data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</button>
+            : <span aria-current="page" data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</span>}
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+/**
  * ETP-6080 F9 — the drill-down side panel: report › account (its ledger, with the view's period and
  * filters) › entry (the whole entry, source account highlighted) › document (new tab). Each crumb
  * goes back to its step. An entry whose table has no window mapped ends the drill-down there (Q5).
@@ -251,15 +280,11 @@ export default function DynamicDrillPanel({ reportTitle, account: startAccount =
   const ledger = useMemo(() => account && ledgerParams(queryParams, account, range, { atDate }), [account, range, queryParams, atDate]);
   const entryQuery = useMemo(() => entry && entryParams(queryParams, entry.id), [entry, queryParams]);
   const close = () => { setEntry(null); setLineAccount(null); setAllLines(false); onClose(); };
-  const accountCrumb = account && { key: 'account', label: `${account.value} - ${account.name}` };
-  const entryCrumb = entry && { key: 'entry', label: `${ui('dynamicReportEntry')} ${entry.display}` };
-
-  const crumbs = [
-    { key: 'report', label: reportTitle, go: close },
-    ...(startEntry
-      ? [{ ...entryCrumb, go: account ? () => { setLineAccount(null); setAllLines(false); } : null }, accountCrumb]
-      : [accountCrumb && { ...accountCrumb, go: entry ? () => setEntry(null) : null }, entryCrumb && { ...entryCrumb, go: null }]),
-  ].filter(Boolean);
+  const crumbs = drillCrumbs({
+    reportTitle, close, account, entry, startEntry, entryLabel: ui('dynamicReportEntry'),
+    backToEntry: () => { setLineAccount(null); setAllLines(false); },
+    backToLedger: () => setEntry(null),
+  });
   // The step shown: the entry opened from the ledger, or (from an entry) the ledger of a line's account.
   const showLedger = startEntry ? Boolean(account) : Boolean(account) && !entry;
 
@@ -271,16 +296,7 @@ export default function DynamicDrillPanel({ reportTitle, account: startAccount =
       <SheetContent side="right" className="w-[90vw] sm:max-w-2xl flex flex-col overflow-y-auto" data-testid="DynamicDrillPanel">
         <SheetTitle className="text-base" data-testid="SheetTitle__7ed12e">{crumbs[crumbs.length - 1].label}</SheetTitle>
         <SheetDescription asChild data-testid="SheetDescription__7ed12e">
-          <nav aria-label={ui('dynamicReportDrillPath')} className="flex flex-wrap items-center gap-1 text-xs">
-            {crumbs.map((c, i) => (
-              <span key={c.key} className="inline-flex items-center gap-1">
-                {i > 0 && <CaretRightIcon className="w-3 h-3" data-testid="ChevronRight__7ed12e" />}
-                {c.go
-                  ? <button type="button" className="hover:underline" onClick={c.go} data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</button>
-                  : <span aria-current="page" data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</span>}
-              </span>
-            ))}
-          </nav>
+          <DrillCrumbs crumbs={crumbs} label={ui('dynamicReportDrillPath')} data-testid="DrillCrumbs__7ed12e" />
         </SheetDescription>
         {showLedger && <Ledger
           params={ledger}

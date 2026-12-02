@@ -185,12 +185,17 @@ export function writeReportUrlState(search, state, report, defaults = {}) {
   }
   for (const key of spec.controls) put(key, state[key], key === 'columns' ? 'total' : '');
   for (const { name } of spec.pickers) put(name, state[name]);
-  if (spec.chart.groupBy) put('groupBy', state.groupBy);
-  for (const t of spec.chart.toggles) if (t.name in state && Boolean(state[t.name]) !== t.default) q.set(t.name, String(Boolean(state[t.name])));
-  if (spec.chart.movements && state.compareMovements) q.set('compareMovements', 'true');
+  writeChartState(q, spec.chart, state, put);
   for (const name of [...spec.lists.map((l) => l.name), ...spec.numbers]) put(name, state[name]);
   const out = q.toString();
   return out ? `?${out}` : '';
+}
+
+/** The chart-tree keys: the grouping, each option toggle that differs from its default, and `compareMovements`. */
+function writeChartState(q, chart, state, put) {
+  if (chart.groupBy) put('groupBy', state.groupBy);
+  for (const t of chart.toggles) if (t.name in state && Boolean(state[t.name]) !== t.default) q.set(t.name, String(Boolean(state[t.name])));
+  if (chart.movements && state.compareMovements) q.set('compareMovements', 'true');
 }
 
 /** Both bounds set and not the defaults: the only case in which the period is written. */
