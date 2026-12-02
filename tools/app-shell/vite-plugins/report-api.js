@@ -22,7 +22,8 @@ import { loadReportCli } from './report-cli.js';
 // every static import here always has. See report-cli.js / design id 455
 // ("Local verification of the plugin") and tasks id 458 (WU3.1/WU3.2).
 const { REPORT_UI_STRINGS, pickLabel, buildContractLabels } = await loadReportCli('report-i18n');
-const { resolveGrouping, buildNestedGroups, buildAccountReportTree, buildRenderAccountTree, buildRenderChartTree, foldOpeningBalance, foldAggregateRows } =
+// buildRenderJournal defaults to null (old Journal export) until the published core carries ETP-6513.
+const { resolveGrouping, buildNestedGroups, buildAccountReportTree, buildRenderAccountTree, buildRenderChartTree, foldOpeningBalance, foldAggregateRows, buildRenderJournal = () => null } =
   await loadReportCli('report-grouping');
 const { applyPlaceholders } = await loadReportCli('report-sql');
 const { filterAndTransformParams } = await loadReportCli('report-filters');
@@ -148,6 +149,8 @@ function listReports() {
             ...(CHART_TREE_SUPPORTED && contract.amountColumns !== undefined ? { amountColumns: contract.amountColumns } : {}),
             // ETP-6511: the template opt-outs (mirrors core). A plain key, safe with any core: not gated.
             ...(contract.layout !== undefined ? { layout: contract.layout } : {}),
+            // ETP-6513: the non-tree body (mirrors core). Not gated: the view it opens needs the core bump anyway.
+            ...(contract.body !== undefined ? { body: contract.body } : {}),
           });
         }
       } catch { /* skip malformed */ }
@@ -858,6 +861,9 @@ export default function reportApiPlugin(options = {}) {
             let groupLabel; let descriptionLabel; let dimensionLabel; let dimensionField; let tbGroups;
             ({ groupLabel, descriptionLabel, dimensionLabel, dimensionField, tbGroups, rows } =
               chartGrouping ? { ...chartGrouping, rows } : resolveGrouping(contract, params, rows, locale));
+            // ETP-6513: the Journal list as the view shows it -> `meta.journal` (same as the report-server).
+            const journal = contract.body === 'entries' && Array.isArray(rows) ? buildRenderJournal(rows, params, contract, locale) : null;
+            if (journal) chartMeta = { ...chartMeta, journal };
             const activeFilters = filterAndTransformParams(params, contract, locale);
             const artifactDir = join(ARTIFACTS_DIR, reportId);
             // Excel/CSV get their own flat, calculation-friendly template when the report

@@ -1,3 +1,5 @@
+import { sqlDateDay } from '@etendo-ai/schema-forge-cli/src/report-grouping.js';
+
 /**
  * ETP-6080 F9 — the drill-down from a Profit & Loss account: account → its ledger (General Ledger
  * `/query`) → one journal entry (Journal Entries `/query`) → the entry's document.
@@ -64,20 +66,8 @@ export function entryParams(queryParams, factAcctGroupId) {
   return { acctSchemaId, orgId, factAcctGroupId };
 }
 
-/**
- * The calendar day of a SQL `date` read through `/query`. `pg` turns it into a Date at the server's
- * local midnight and JSON sends that in UTC, so east of UTC it reads as the day before
- * ("2026-01-04T23:00:00.000Z" for 5 January in Madrid). Rounding to the nearest UTC day gives the
- * right day for any server offset under 12 hours. A plain `yyyy-MM-dd` passes through.
- */
-export function sqlDateDay(raw) {
-  if (!raw) return '';
-  const text = String(raw);
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
-  const time = Date.parse(text);
-  if (Number.isNaN(time)) return text.slice(0, 10);
-  return new Date(time + 12 * 3600 * 1000).toISOString().slice(0, 10);
-}
+/** The calendar day of a SQL `date` read through `/query` (ETP-6513: one definition, shared with the export). */
+export { sqlDateDay };
 
 const num = (v) => Number(v) || 0;
 

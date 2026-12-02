@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewPayment.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxCurrency.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxReviewModel.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewDrawer.jsx
@@ -40,6 +41,7 @@ import { AUTOSAVE_DEBOUNCE_MS } from '../InvoiceInboxReviewInputs.jsx';
 import { STACKED_BELOW_PX } from '../InvoiceInboxReviewLines.jsx';
 import { applyOperationLocally, MAX_LINES } from '../invoiceInboxReviewModel.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
+import { formatCalendarDate } from '@/lib/dateOnly.js';
 
 const M = (value) => formatCurrency('EUR', value).replace(/\s+/g, ' ');
 const tid = (id) => screen.getByTestId(id);
@@ -1650,6 +1652,251 @@ describe('editing — a new product whose names are not resolved (ETP-6050 S2)',
   });
 });
 
+describe('editing — payment terms and due date', () => {
+  const dueDate = 'invoice-inbox-review-due-date';
+  const term = 'invoice-inbox-review-payment-terms';
+
+  it('rejects a due date before the invoice date, then sends an allowed date as an ISO date', async () => {
+    await mountLoaded(makeReview({}, { header: { invoiceDate: '2026-08-01', dueDate: '2026-08-31' } }));
+    typeAndBlur(dueDate, '31/07/2026');
+    expect(tid(`${dueDate}-error`)).toHaveTextContent(L('invoiceInboxReviewDueDateTooEarly'));
+    expect(editOps()).toEqual([]);
+    typeAndBlur(dueDate, '15/08/2026');
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'setHeader', dueDate: '2026-08-15' }]));
+  });
+
+  it('loads existing payment terms from the purchase invoice selector and saves the selected ID', async () => {
+    pickerItems([{ id: 'NET30', name: 'Net 30', label: 'Net 30' }]);
+    await mountLoaded(makeReview());
+    const input = tid(`field-${term}`);
+    fireEvent.focus(input);
+    fireEvent.click(input);
+    const option = await screen.findByTestId(`option-${term}-NET30`);
+    expect(option).toHaveTextContent('Net 30');
+    fireEvent.mouseDown(option);
+    await waitFor(() => expect(editOps()).toEqual([{ op: 'setHeader', paymentTermId: 'NET30' }]));
+    expect(mockPickerFetch.mock.calls.map(([url]) => String(url))).toContainEqual(
+      expect.stringContaining('/purchase-invoice/header/selectors/C_PaymentTerm_ID'),
+    );
+  });
+
+  it('asks the selector for terms without installments only (the inbox confirms one due date)', async () => {
+    pickerItems([{ id: 'NET30', name: 'Net 30', label: 'Net 30' }]);
+    await mountLoaded(makeReview());
+    const input = tid(`field-${term}`);
+    fireEvent.focus(input);
+    fireEvent.click(input);
+    await screen.findByTestId(`option-${term}-NET30`);
+    expect(mockPickerFetch.mock.calls.map(([url]) => String(url))).toContainEqual(
+      expect.stringContaining('excludeInstallments=Y'),
+    );
+  });
+
+  it('offers the terms of the document\'s organization, not the session\'s', async () => {
+    pickerItems([{ id: 'NET30', name: 'Net 30', label: 'Net 30' }]);
+    await mountLoaded(makeReview({ organizationId: 'ORG-DOC' }));
+    const input = tid(`field-${term}`);
+    fireEvent.focus(input);
+    fireEvent.click(input);
+    await screen.findByTestId(`option-${term}-NET30`);
+    expect(mockPickerFetch.mock.calls.map(([url]) => String(url))).toContainEqual(
+      expect.stringContaining('organization=ORG-DOC'),
+    );
+  });
+
+  describe('creating a payment term from the selector (DeferredTermDialog)', () => {
+    async function openCreateDialog() {
+      await mountLoaded(makeReview());
+      const input = tid(`field-${term}`);
+      fireEvent.focus(input);
+      fireEvent.click(input);
+      fireEvent.mouseDown(await screen.findByTestId(`action-create-${term}`));
+      return screen.findByTestId('inline-create-name');
+    }
+    const typeDays = (input, value) => fireEvent.change(input, { target: { value } });
+
+    it('opens the dialog when the create option is chosen, with the create label on the option', async () => {
+      await openCreateDialog();
+      expect(tid(`action-create-${term}`)).toHaveTextContent(L('paymentTermCreate'));
+      expect(tid('inline-create-modal')).toHaveTextContent(L('paymentTermCreateTitle'));
+    });
+
+    it('commits setHeader with newPaymentTermDays when valid days are submitted', async () => {
+      const input = await openCreateDialog();
+      typeDays(input, '45');
+      fireEvent.click(tid('inline-create-submit'));
+      await waitFor(() => expect(editOps()).toEqual([{ op: 'setHeader', newPaymentTermDays: 45 }]));
+      expect(maybe('inline-create-modal')).toBeNull();
+    });
+
+    it.each([['366', 'paymentTermDaysOutOfRange'], ['', 'paymentTermDaysRequired'], ['0', 'paymentTermDaysOutOfRange']])(
+      'shows the validation message and sends nothing for "%s"', async (value, key) => {
+        const input = await openCreateDialog();
+        typeDays(input, value);
+        fireEvent.click(tid('inline-create-submit'));
+        expect(tid('inline-create-error')).toHaveTextContent(L(key, { min: 1, max: 365 }));
+        expect(editOps()).toEqual([]);
+      });
+
+    it('refuses a non-integer typed value and sends nothing', async () => {
+      const input = await openCreateDialog();
+      typeDays(input, '7.5');
+      expect(tid('inline-create-error')).toHaveTextContent(L('paymentTermDaysNotInteger'));
+      fireEvent.click(tid('inline-create-submit'));
+      expect(editOps()).toEqual([]);
+    });
+
+    it('sends nothing when the dialog is cancelled', async () => {
+      const input = await openCreateDialog();
+      typeDays(input, '30');
+      fireEvent.click(within(tid('inline-create-modal')).getByRole('button', { name: L('cancel') }));
+      await waitFor(() => expect(maybe('inline-create-modal')).toBeNull());
+      expect(editOps()).toEqual([]);
+    });
+  });
+
+  it('says a new payment term will be created on confirmation, without naming it', async () => {
+    await mountLoaded(makeReview({}, { header: { paymentTerms: null, proposedPaymentTerms: { name: '10 Días', days: 10, scopeKey: 'C:O' } } }));
+    expect(tid('invoice-inbox-review-payment-proposal')).toHaveTextContent(L('invoiceInboxReviewProposedPaymentTerm'));
+  });
+
+  it('says an inactive payment term will be reactivated, naming it, instead of "created" (D24)', async () => {
+    await mountLoaded(makeReview({}, { header: { paymentTerms: null, proposedPaymentTerms: { name: '45 Días', days: 45, scopeKey: 'C:O', reactivate: true } } }));
+    expect(tid('invoice-inbox-review-payment-proposal')).toHaveTextContent(L('invoiceInboxReviewReactivatedPaymentTerm', { name: '45 Días' }));
+    expect(tid('invoice-inbox-review-payment-proposal')).toHaveTextContent('Se reactivará la condición «45 Días» al confirmar');
+    expect(tid('invoice-inbox-review-payment-proposal')).not.toHaveTextContent(L('invoiceInboxReviewProposedPaymentTerm'));
+  });
+
+  describe('what the document printed that the fields do not show', () => {
+    const printed = 'invoice-inbox-review-printed-due-date';
+    const unreachable = 'invoice-inbox-review-printed-due-date-unreachable';
+    const termsText = 'invoice-inbox-review-printed-payment-terms';
+    const base = { invoiceDate: '2026-11-03', paymentTerms: null, proposedPaymentTerms: null, dueDate: null };
+
+    it('explains a printed date the supplier\'s fixed pay days cannot produce, instead of the plain hint (D22)', async () => {
+      await mountLoaded(makeReview({}, { header: {
+        ...base, printedDueDate: '2026-11-20', dueDate: '2026-12-15', printedDueUnreachable: true,
+        paymentTerms: { id: 'PT1', name: '30 Días', days: 30 },
+      } }));
+      expect(tid(unreachable)).toHaveTextContent('El documento indica 20/11/2026, pero el proveedor tiene días de pago fijos: el vencimiento queda el 15/12/2026.');
+      expect(maybe(printed)).toBeNull();
+    });
+
+    it('shows the plain hint, not the fixed-pay-days one, without the flag', async () => {
+      await mountLoaded(makeReview({}, { header: {
+        ...base, printedDueDate: '2026-11-20', dueDate: '2026-12-15', paymentTerms: { id: 'PT1', name: '30 Días', days: 30 },
+      } }));
+      expect(maybe(unreachable)).toBeNull();
+      expect(tid(printed)).toHaveTextContent(L('invoiceInboxReviewPrintedDueDate', { date: formatCalendarDate('2026-11-20', 'es_ES') }));
+    });
+
+    it('says the printed date is before the invoice date (D25)', async () => {
+      await mountLoaded(makeReview({}, { header: { ...base, printedDueDate: '2026-10-01' } }));
+      expect(tid(printed)).toHaveTextContent('El documento indica 01/10/2026, anterior a la fecha de factura.');
+    });
+
+    it('shows the printed payment terms text when they resolved to no date, term or proposal (D23)', async () => {
+      await mountLoaded(makeReview({}, { header: { ...base, printedPaymentTerms: 'Pago a convenir' } }));
+      expect(tid(termsText)).toHaveTextContent('El documento indica: Pago a convenir');
+      expect(maybe(printed)).toBeNull();
+    });
+
+    it('does not show the printed terms text when a term, a proposal or a printed date already says it (D23)', async () => {
+      await mountLoaded(makeReview({}, { header: { ...base, printedPaymentTerms: 'Net 30', paymentTerms: { id: 'PT1', name: '30 Días', days: 30 } } }));
+      expect(maybe(termsText)).toBeNull();
+    });
+
+    it('does not show the printed terms text beside a printed due date, or when it is blank', async () => {
+      await mountLoaded(makeReview({}, { header: { ...base, printedPaymentTerms: 'Vence el 20', printedDueDate: '2026-11-20' } }));
+      expect(maybe(termsText)).toBeNull();
+    });
+
+    it('does not show the printed terms text when it is blank', async () => {
+      await mountLoaded(makeReview({}, { header: { ...base, printedPaymentTerms: '   ' } }));
+      expect(maybe(termsText)).toBeNull();
+    });
+  });
+
+  it('explains why the supplier\'s own term was not used when it has installments', async () => {
+    await mountLoaded(makeReview({}, { header: { paymentNotice: 'supplierTermInstallments' } }));
+    expect(tid('invoice-inbox-review-payment-notice')).toHaveTextContent(L('invoiceInboxReviewPaymentSupplierInstallments'));
+  });
+
+  it('shows no notice when the header carries none', async () => {
+    await mountLoaded(makeReview({}, { header: { paymentNotice: null } }));
+    expect(maybe('invoice-inbox-review-payment-notice')).toBeNull();
+  });
+
+  describe('why the due date moved', () => {
+    const shifted = 'invoice-inbox-review-due-date-shifted';
+    const printed = 'invoice-inbox-review-printed-due-date';
+    const moved = {
+      invoiceDate: '2026-10-16', requestedDueDate: '2026-10-31', dueDate: '2026-11-02', dueDateShifted: true,
+      paymentTerms: { id: 'PT15', name: '15 Días', days: 15 },
+    };
+
+    it('says the typed date is not a business day and the term moves it, with the date and the term only', async () => {
+      await mountLoaded(makeReview({}, { header: moved }));
+      expect(tid(shifted)).toHaveTextContent(L('invoiceInboxReviewDueDateShifted', { date: formatCalendarDate('2026-10-31', 'es_ES'), term: '15 Días' }));
+      expect(tid(shifted)).toHaveTextContent('31/10/2026');
+      expect(tid(shifted)).toHaveTextContent('15 Días');
+      expect(maybe(printed)).toBeNull();
+    });
+
+    it('explains a printed date moved by the shift when nothing was typed, instead of the generic printed hint', async () => {
+      await mountLoaded(makeReview({}, { header: { ...moved, requestedDueDate: null, printedDueDate: '2026-10-31' } }));
+      expect(tid(shifted)).toHaveTextContent('31/10/2026');
+      expect(maybe(printed)).toBeNull();
+    });
+
+    it('keeps the printed hint when the difference has another cause', async () => {
+      await mountLoaded(makeReview({}, { header: { ...moved, requestedDueDate: null, dueDateShifted: false, printedDueDate: '2026-10-31' } }));
+      expect(maybe(shifted)).toBeNull();
+      expect(tid(printed)).toHaveTextContent(L('invoiceInboxReviewPrintedDueDate', { date: formatCalendarDate('2026-10-31', 'es_ES') }));
+    });
+
+    it('shows no explanation when the shown date is the requested one', async () => {
+      await mountLoaded(makeReview({}, { header: { ...moved, dueDate: '2026-10-31' } }));
+      expect(maybe(shifted)).toBeNull();
+    });
+
+    it('shows no explanation without the flag, even when a date was typed', async () => {
+      await mountLoaded(makeReview({}, { header: { ...moved, dueDateShifted: false } }));
+      expect(maybe(shifted)).toBeNull();
+    });
+
+    it('names a term that does not exist yet', async () => {
+      await mountLoaded(makeReview({}, { header: { ...moved, paymentTerms: null, proposedPaymentTerms: { name: '15 Días', days: 15, scopeKey: 'C:O' } } }));
+      expect(tid(shifted)).toHaveTextContent('15 Días');
+    });
+  });
+
+  it('shows the out-of-organization refusal on the due date when the read itself found the term outside the tree', async () => {
+    await mountLoaded(makeReview({}, { header: {
+      invoiceDate: '2026-08-01', dueDate: '2026-08-31', paymentTerms: null, proposedPaymentTerms: null,
+      paymentError: { code: 'payment_term_out_of_org', termName: '30 Días', orgName: 'Org B' },
+    } }));
+    expect(tid(`${dueDate}-error`)).toHaveTextContent(L('invoiceInboxSaveErrorPaymentTermOutOfOrg', { name: '30 Días', org: 'Org B' }));
+    expect(maybe('invoice-inbox-review-payment-proposal')).toBeNull();
+  });
+
+  it('names the term and its organization when the days belong to a term the document cannot use', async () => {
+    respond = (url) => (url.endsWith('/action/apply')
+      ? refusal(422, { code: 'payment_term_out_of_org', field: 'dueDate', termName: '5 Días', orgName: 'Org B' })
+      : undefined);
+    await mountLoaded(makeReview({}, { header: { invoiceDate: '2026-08-01', dueDate: '2026-08-31' } }));
+    typeAndBlur(dueDate, '15/08/2026');
+    await waitFor(() => expect(tid(`${dueDate}-error`)).toHaveTextContent(L('invoiceInboxSaveErrorPaymentTermOutOfOrg', { name: '5 Días', org: 'Org B' })));
+  });
+
+  it('shows the refusal of an unreachable due date on the due date field itself', async () => {
+    respond = (url) => (url.endsWith('/action/apply') ? refusal(422, { code: 'due_date_unreachable', field: 'dueDate' }) : undefined);
+    await mountLoaded(makeReview({}, { header: { invoiceDate: '2026-08-01', dueDate: '2026-08-31' } }));
+    typeAndBlur(dueDate, '15/08/2026');
+    await waitFor(() => expect(tid(`${dueDate}-error`)).toHaveTextContent(L('invoiceInboxReviewDueDateUnreachable')));
+  });
+});
+
 describe('editing — confirm flushes the autosave first (ETP-6051)', () => {
   it('a pending edit is saved BEFORE the confirm, and the confirm carries the token that save returned', async () => {
     const onConfirmed = vi.fn();
@@ -1658,6 +1905,7 @@ describe('editing — confirm flushes the autosave first (ETP-6051)', () => {
     fireEvent.focus(quantity);
     fireEvent.change(quantity, { target: { value: '7' } });
     fireEvent.click(tid('invoice-inbox-review-confirm'));
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
     const urls = posts.map((p) => p.url.split('/').pop());
     expect(urls).toEqual(['apply', 'confirm']);
@@ -1677,6 +1925,7 @@ describe('editing — confirm flushes the autosave first (ETP-6051)', () => {
     fireEvent.click(tid('invoice-inbox-review-confirm'));
     fireEvent.click(tid('invoice-inbox-review-confirm'));
     await act(async () => { release(); });
+    fireEvent.click(await screen.findByTestId('invoice-inbox-confirm-confirm'));
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
     expect(posts.map((p) => p.url.split('/').pop())).toEqual(['apply', 'confirm']);
     expect(posts[1].body).toEqual({ updated: 'T1' });

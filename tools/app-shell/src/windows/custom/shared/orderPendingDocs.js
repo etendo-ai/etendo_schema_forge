@@ -60,12 +60,14 @@ export function readOrderPendingDocs(record) {
  * ETP-5828 — the amount "Generar factura" would invoice now, annotated by the backend on the
  * SALES order's single-record GET only (`SalesOrderHeaderHandler#pendingInvoiceAmount`: the
  * action's own quantities — net of draft invoices, shipment-scoped — priced like the invoice).
- * Not on list rows, not on purchase orders.
+ * ETP-6323: the SALES goods shipment's single-record GET carries the same key
+ * (`GoodsShipmentHeaderHandler`, its own pending lines, same arithmetic) when it has an order.
+ * Not on list rows, not on purchase orders, goods receipts or the return windows.
  */
 export const PENDING_INVOICE_AMOUNT = 'pendingInvoiceAmount';
 
 /**
- * Read the pending-invoice amount annotation off an order record.
+ * Read the pending-invoice amount annotation off an order (or sales goods shipment) record.
  *
  * @param {object} [record]
  * @returns {number|undefined} the amount, or `undefined` when the record does not carry it (a

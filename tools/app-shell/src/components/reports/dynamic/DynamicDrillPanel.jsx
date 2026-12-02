@@ -129,7 +129,7 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
                     <button
                       type="button"
                       className="text-primary hover:underline"
-                      onClick={() => onOpenEntry({ id: r.fact_acct_group_id, dateDisplay: dateText(r.dateacct) })}
+                      onClick={() => onOpenEntry({ id: r.fact_acct_group_id, display: dateText(r.dateacct) })}
                       data-testid="DynamicDrillPanel__openEntry"
                     >
                       {dateText(r.dateacct)}
@@ -148,7 +148,7 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
   );
 }
 
-function Entry({ params, locale, accountValue, session }) {
+function Entry({ params, locale, accountValue, session, onOpenAccount = null }) {
   const ui = useUI();
   const { data, loading, error, errorCode, settled } = useReportQuery(ENTRY_REPORT_ID, params, { locale, required: ENTRY_REQUIRED_PARAMS, debounceMs: 0 });
   useDrillTiming(session, 'entry', settled, errorCode);
@@ -192,7 +192,18 @@ function Entry({ params, locale, accountValue, session }) {
                   data-source={r.account_no === accountValue || undefined}
                   data-testid="DynamicDrillPanel__entryRow"
                 >
-                  <td className={cell}>{r.account_no} - {r.account_name}</td>
+                  <td className={cell}>
+                    {onOpenAccount ? (
+                      <button
+                        type="button"
+                        className="text-primary hover:underline text-left"
+                        onClick={() => onOpenAccount({ node_id: r.account_id, value: r.account_no, name: r.account_name, sign: 'D' })}
+                        data-testid="DynamicDrillPanel__openAccount"
+                      >
+                        {r.account_no} - {r.account_name}
+                      </button>
+                    ) : `${r.account_no} - ${r.account_name}`}
+                  </td>
                   <td className={num}>{amount(r.amtacctdr)}</td>
                   <td className={num}>{amount(r.amtacctcr)}</td>
                 </tr>
@@ -219,47 +230,75 @@ function Entry({ params, locale, accountValue, session }) {
 }
 
 /**
+ * The panel's path. From an account: report › account › entry (the account goes back to its ledger). From an entry
+ * (`startEntry`, ETP-6513): report › entry › account (the entry goes back to itself). The last crumb has no `go`.
+ */
+function drillCrumbs({ reportTitle, close, account, entry, startEntry, entryLabel, backToEntry, backToLedger }) {
+  const accountCrumb = account && { key: 'account', label: `${account.value} - ${account.name}` };
+  const entryCrumb = entry && { key: 'entry', label: `${entryLabel} ${entry.display}` };
+  const steps = startEntry
+    ? [{ ...entryCrumb, go: account ? backToEntry : null }, accountCrumb]
+    : [accountCrumb && { ...accountCrumb, go: entry ? backToLedger : null }, entryCrumb && { ...entryCrumb, go: null }];
+  return [{ key: 'report', label: reportTitle, go: close }, ...steps].filter(Boolean);
+}
+
+/** The breadcrumb of the panel: each crumb with a `go` is a button back to its step. */
+function DrillCrumbs({ crumbs, label }) {
+  return (
+    <nav aria-label={label} className="flex flex-wrap items-center gap-1 text-xs">
+      {crumbs.map((c, i) => (
+        <span key={c.key} className="inline-flex items-center gap-1">
+          {i > 0 && <CaretRightIcon className="w-3 h-3" data-testid="ChevronRight__7ed12e" />}
+          {c.go
+            ? <button type="button" className="hover:underline" onClick={c.go} data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</button>
+            : <span aria-current="page" data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</span>}
+        </span>
+      ))}
+    </nav>
+  );
+}
+
+/**
  * ETP-6080 F9 — the drill-down side panel: report › account (its ledger, with the view's period and
  * filters) › entry (the whole entry, source account highlighted) › document (new tab). Each crumb
  * goes back to its step. An entry whose table has no window mapped ends the drill-down there (Q5).
  * Each step emits `report_drilldown` (ledger / entry timed, document when the tab opens).
+ *
+ * ETP-6513: `startEntry` (`{ id, display }`) opens the panel at an entry instead (the Journal: report › entry ›
+ * document); each line's account then opens that account's ledger with the view's period and filters (report › entry
+ * › account), and the entry crumb goes back.
  */
-export default function DynamicDrillPanel({ reportTitle, account, range = null, queryParams, session, canOpenEntry = true, atDate = false, clicked = null, calculated = 0, onClose }) {
+export default function DynamicDrillPanel({ reportTitle, account: startAccount = null, startEntry = null, range = null, queryParams, session, canOpenEntry = true, canOpenLedger = true, atDate = false, clicked = null, calculated = 0, onClose }) {
   const ui = useUI();
   const { locale } = useLocaleSwitch();
-  const [entry, setEntry] = useState(null);
+  const [openedEntry, setEntry] = useState(null);
+  const [lineAccount, setLineAccount] = useState(null);
   const [allLines, setAllLines] = useState(false);
+  const entry = startEntry ?? openedEntry;
+  const account = startEntry ? lineAccount : startAccount;
   const dateText = (raw) => (raw ? formatCalendarDate(sqlDateDay(raw), locale.replace('_', '-')) : '');
   const ledger = useMemo(() => account && ledgerParams(queryParams, account, range, { atDate }), [account, range, queryParams, atDate]);
   const entryQuery = useMemo(() => entry && entryParams(queryParams, entry.id), [entry, queryParams]);
-  const close = () => { setEntry(null); setAllLines(false); onClose(); };
-
-  const crumbs = [
-    { key: 'report', label: reportTitle, go: close },
-    account && { key: 'account', label: `${account.value} - ${account.name}`, go: entry ? () => setEntry(null) : null },
-    entry && { key: 'entry', label: `${ui('dynamicReportEntry')} ${entry.dateDisplay}`, go: null },
-  ].filter(Boolean);
+  const close = () => { setEntry(null); setLineAccount(null); setAllLines(false); onClose(); };
+  const crumbs = drillCrumbs({
+    reportTitle, close, account, entry, startEntry, entryLabel: ui('dynamicReportEntry'),
+    backToEntry: () => { setLineAccount(null); setAllLines(false); },
+    backToLedger: () => setEntry(null),
+  });
+  // The step shown: the entry opened from the ledger, or (from an entry) the ledger of a line's account.
+  const showLedger = startEntry ? Boolean(account) : Boolean(account) && !entry;
 
   return (
     <Sheet
-      open={Boolean(account)}
+      open={Boolean(startAccount || startEntry)}
       onOpenChange={(open) => !open && close()}
       data-testid="Sheet__7ed12e">
       <SheetContent side="right" className="w-[90vw] sm:max-w-2xl flex flex-col overflow-y-auto" data-testid="DynamicDrillPanel">
         <SheetTitle className="text-base" data-testid="SheetTitle__7ed12e">{crumbs[crumbs.length - 1].label}</SheetTitle>
         <SheetDescription asChild data-testid="SheetDescription__7ed12e">
-          <nav aria-label={ui('dynamicReportDrillPath')} className="flex flex-wrap items-center gap-1 text-xs">
-            {crumbs.map((c, i) => (
-              <span key={c.key} className="inline-flex items-center gap-1">
-                {i > 0 && <CaretRightIcon className="w-3 h-3" data-testid="ChevronRight__7ed12e" />}
-                {c.go
-                  ? <button type="button" className="hover:underline" onClick={c.go} data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</button>
-                  : <span aria-current="page" data-testid={`DynamicDrillPanel__crumb-${c.key}`}>{c.label}</span>}
-              </span>
-            ))}
-          </nav>
+          <DrillCrumbs crumbs={crumbs} label={ui('dynamicReportDrillPath')} data-testid="DrillCrumbs__7ed12e" />
         </SheetDescription>
-        {account && !entry && <Ledger
+        {showLedger && <Ledger
           params={ledger}
           sign={account?.sign}
           atDate={atDate}
@@ -267,17 +306,18 @@ export default function DynamicDrillPanel({ reportTitle, account, range = null, 
           calculated={calculated}
           locale={locale}
           dateText={dateText}
-          onOpenEntry={canOpenEntry ? setEntry : null}
+          onOpenEntry={canOpenEntry && !startEntry ? setEntry : null}
           session={session}
           allLines={allLines}
           onLoadAll={() => setAllLines(true)}
           data-testid="Ledger__7ed12e" />}
-        {entry && <Entry
+        {entry && !showLedger && <Entry
           key={entry.id}
           params={entryQuery}
           locale={locale}
-          accountValue={account.value}
+          accountValue={account?.value}
           session={session}
+          onOpenAccount={startEntry && canOpenLedger ? setLineAccount : null}
           data-testid="Entry__7ed12e" />}
       </SheetContent>
     </Sheet>
