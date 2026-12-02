@@ -3,12 +3,16 @@ import { WarningIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { Button } from '@/components/ui/button';
+import { toast, notifyAfterReload } from '@/lib/notify.jsx';
 import { RecordLink } from '@/components/contract-ui/RecordLink.jsx';
 import {
   fetchFileReadiness,
+  fileActionErrorMessage,
   groupReadinessProblems,
   isCreditorIdProblem,
+  isDueSettledProblem,
   readinessProblemText,
+  refreshRemittanceLine,
 } from './remittanceFileApi.js';
 
 // ETP-6247 — light and consistent with the app's notices (InfoBanner tokens): a left-accented strip, not a
@@ -26,6 +30,43 @@ export function problemFixRoute(scope, ids) {
   if (scope === 'account') return ids.accountId ? `/financial-account/${encodeURIComponent(ids.accountId)}?edit=true` : null;
   if (scope === 'org') return ids.organizationId ? `/organization/${encodeURIComponent(ids.organizationId)}` : null;
   return null;
+}
+
+/**
+ * ETP-6516 — «Actualizar línea», next to the sentence of a line whose detail received a payment after it was added
+ * (`ETGO_RemittanceFileLineDueSettled`): re-links the line to the free part of its invoice due. The lines of the due are
+ * replaced (new ids), so the page is reloaded and the toast is parked across the reload. Renders nothing for any other
+ * problem. Shared by «Antes de confirmar» and the confirm dialog.
+ */
+export function RefreshLineAction({ problem, remittanceId, apiBaseUrl }) {
+  const ui = useUI();
+  const apiFetch = useApiFetch(apiBaseUrl);
+  const [busy, setBusy] = useState(false);
+  if (!isDueSettledProblem(problem)) return null;
+  const refresh = async () => {
+    setBusy(true);
+    try {
+      await refreshRemittanceLine(apiFetch, remittanceId, problem.lineId);
+      notifyAfterReload('success', ui('remittanceLineRefreshed'));
+      window.location.reload();
+    } catch (err) {
+      toast.error(fileActionErrorMessage(err, ui, 'remittanceLineRefreshError'));
+      setBusy(false);
+    }
+  };
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      size="sm"
+      onClick={refresh}
+      disabled={busy}
+      className="ml-2 h-6 px-2 text-xs"
+      data-testid="remittance-file-refresh-line"
+    >
+      {ui('remittanceLineRefresh')}
+    </Button>
+  );
 }
 
 // The sentence as the backend wrote it: it already names the contact or the invoice, and a contact
@@ -156,7 +197,7 @@ function ReadinessCard({ data, apiBaseUrl, creditorValid = false }) {
   // creditor-id problem (none valid or computable, or an invalid own one) is a plain sentence that points to it.
   const renderProblemActions = useCallback((problem) => (isCreditorIdProblem(problem)
     ? <span className="ml-1 text-[hsl(var(--muted-foreground))]" data-testid="remittance-file-creditor-hint">{ui('remittanceFileCreditorIdHint')}</span>
-    : null), [ui]);
+    : <RefreshLineAction problem={problem} remittanceId={remittanceId} apiBaseUrl={apiBaseUrl} />), [ui, remittanceId, apiBaseUrl]);
 
   // A creditor-id problem is dropped while the field of «Datos para el fichero SEPA» holds a valid value
   // (typed, the account's or the one computed from the organization): confirm copies it to the remittance.

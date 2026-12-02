@@ -22,12 +22,16 @@ vi.mock('@/windows/custom/shared/pdfUtils.js', async (importOriginal) => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
-const mockDictionary = { 'backendError.remittanceFileNotProcessed': 'T:fileNotProcessed' };
+const mockDictionary = {
+  'backendError.remittanceFileNotProcessed': 'T:fileNotProcessed',
+  'backendError.remittanceLineRefreshNoDue': 'T:refreshNoDue',
+};
 const mockUi = (key, params) => mockDictionary[key] ?? (params ? `${key}:${JSON.stringify(params)}` : key);
 vi.mock('@/i18n', () => ({ useUI: () => mockUi }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
+import { PENDING_NOTIFICATIONS_KEY } from '@/lib/notify.jsx';
 import RemittanceFileCard, { isProcessedRemittance, problemFixRoute } from '@generated/remittance/custom/RemittanceFileCard.jsx';
 
 const API = '/sws/neo/remittance';
@@ -209,5 +213,73 @@ describe('RemittanceFileCard — processed', () => {
     expect(container).toBeEmptyDOMElement();
     expect(mockApiFetch).not.toHaveBeenCalled();
     expect(mockRootFetch).not.toHaveBeenCalled();
+  });
+});
+
+// ETP-6516 — a payment registered on the invoice after its line was added: «Actualizar línea» re-links the line.
+describe('RemittanceFileCard — «Actualizar línea» (due settled)', () => {
+  const SETTLED = {
+    scope: 'line', lineId: 'line-1', businessPartnerId: 'bp-1', businessPartnerName: 'Acme', documentNo: 'FV1000103',
+    code: 'ETGO_RemittanceFileLineDueSettled', message: 'La factura FV1000103 recibió un cobro después de añadirla.',
+  };
+  const AMOUNT = { scope: 'line', lineId: 'line-2', businessPartnerId: 'bp-2', code: 'ETGO_RemittanceFileLineAmountInvalid', message: 'El importe es mayor que el pendiente.' };
+  const originalLocation = window.location;
+  let reloadSpy;
+
+  beforeEach(() => {
+    reloadSpy = vi.fn();
+    window.sessionStorage.removeItem(PENDING_NOTIFICATIONS_KEY);
+    Object.defineProperty(window, 'location', { configurable: true, writable: true, value: { ...originalLocation, reload: reloadSpy } });
+  });
+
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { configurable: true, writable: true, value: originalLocation });
+  });
+
+  it('offers the button only next to a due-settled problem', async () => {
+    mockApiFetch.mockResolvedValue(readiness({ ready: false, problems: [SETTLED, AMOUNT] }));
+    renderCard(PENDING);
+    await screen.findByTestId('remittance-file-readiness-problems');
+    const buttons = screen.getAllByTestId('remittance-file-refresh-line');
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toHaveTextContent('remittanceLineRefresh');
+    expect(buttons[0].closest('[data-code]')).toHaveAttribute('data-code', 'ETGO_RemittanceFileLineDueSettled');
+  });
+
+  it('calls refreshLine with the line id, parks «Línea actualizada.» and reloads the page', async () => {
+    mockApiFetch.mockResolvedValueOnce(readiness({ ready: false, problems: [SETTLED] }))
+      .mockResolvedValueOnce(jsonResponse({ response: { data: { refreshed: true, amount: 9.52 } } }));
+    renderCard(PENDING);
+    const refreshButton = await screen.findByTestId('remittance-file-refresh-line');
+    await act(async () => { fireEvent.click(refreshButton); });
+    await waitFor(() => expect(reloadSpy).toHaveBeenCalledTimes(1));
+    const [url, init] = actionCalls('refreshLine')[0];
+    expect(url).toBe('/remittance/rem-1/action/refreshLine');
+    expect(JSON.parse(init.body)).toEqual({ lineId: 'line-1' });
+    const [entry] = JSON.parse(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY));
+    expect(entry).toMatchObject({ tone: 'success', message: 'remittanceLineRefreshed' });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('toasts the translated refusal, keeps the page and re-enables the button', async () => {
+    mockApiFetch.mockResolvedValueOnce(readiness({ ready: false, problems: [SETTLED] }))
+      .mockResolvedValueOnce(jsonResponse({ error: { message: 'raw', messageKeys: ['ETGO_RemittanceLineRefreshNoDue'] } }, { ok: false, status: 422 }));
+    renderCard(PENDING);
+    const button = await screen.findByTestId('remittance-file-refresh-line');
+    await act(async () => { fireEvent.click(button); });
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('T:refreshNoDue'));
+    expect(reloadSpy).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY)).toBeNull();
+    expect(button).toBeEnabled();
+  });
+
+  it('falls back to the generic error when the refusal has no text', async () => {
+    mockApiFetch.mockResolvedValueOnce(readiness({ ready: false, problems: [SETTLED] }))
+      .mockResolvedValueOnce(jsonResponse({}, { ok: false, status: 500 }));
+    renderCard(PENDING);
+    const refreshButton = await screen.findByTestId('remittance-file-refresh-line');
+    await act(async () => { fireEvent.click(refreshButton); });
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.error).toHaveBeenCalledWith('remittanceLineRefreshError');
   });
 });

@@ -22,7 +22,7 @@ import {
 } from './remittanceFileApi.js';
 import { AccountLogoAvatar } from '@/components/financial-accounts/AccountLogoAvatar';
 import { fetchAccountLogo, fetchSepaFileData } from './sepaFileDataApi.js';
-import { ReadinessProblemsBlock } from './RemittanceFileCard.jsx';
+import { ReadinessProblemsBlock, RefreshLineAction } from './RemittanceFileCard.jsx';
 import { RemittanceBannerText } from './RemittanceStatusChange.jsx';
 import { directionalKey, useRemittanceDirection } from './remittanceDirection.js';
 
@@ -355,7 +355,13 @@ export default function RemittanceConfirmDialog({ process, record, apiBaseUrl, o
           <div className="flex items-start gap-3 rounded-[0_8px_8px_0] border-l-2 border-status-warning-border bg-status-warning px-4 py-2" data-testid="remittance-confirm-problems-banner">
             <WarningIcon className="mt-0.5 h-4 w-4 shrink-0 text-status-warning-foreground" aria-hidden="true" data-testid="AlertTriangle__confirm" />
             <div className="min-w-0 flex-1">
-              <ReadinessProblemsBlock problems={problems} onNavigate={onClose} hideIcon testId="remittance-confirm-problems" data-testid="ReadinessProblemsBlock__confirm" />
+              <ReadinessProblemsBlock
+                problems={problems}
+                onNavigate={onClose}
+                renderProblemActions={(problem) => <RefreshLineAction problem={problem} remittanceId={remittanceId} apiBaseUrl={apiBaseUrl} />}
+                hideIcon
+                testId="remittance-confirm-problems"
+                data-testid="ReadinessProblemsBlock__confirm" />
             </div>
           </div>
         )}

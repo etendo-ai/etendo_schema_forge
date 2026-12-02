@@ -1635,6 +1635,10 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
     ['ETGO_RemittanceLineAmountInvalid', 'backendError.remittanceLineAmountInvalid'],
     ['ETGO_RemittanceLineAmountNotEditable', 'backendError.remittanceLineAmountNotEditable'],
     ['ETGO_RemittanceDueItemNotIncluded', 'backendError.remittanceDueItemNotIncluded'],
+    // ETP-6516: a line whose detail received a payment, and «Actualizar línea» (refreshLine) refusals.
+    ['ETGO_RemittanceLineDueSettled', 'backendError.remittanceLineDueSettled'],
+    ['ETGO_RemittanceLineRefreshNotFound', 'backendError.remittanceLineRefreshNotFound'],
+    ['ETGO_RemittanceLineRefreshNoDue', 'backendError.remittanceLineRefreshNoDue'],
   ];
   // The *Failed refusals embed the cause (REM's own text) as `{0}` and the backend sends no
   // messageParams, so their sentences take `{detail}`: without it the key route yields and the
