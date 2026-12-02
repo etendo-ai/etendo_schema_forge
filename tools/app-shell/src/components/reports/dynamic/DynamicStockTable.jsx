@@ -65,7 +65,11 @@ function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   const showVariation = isUnits ? signedUnits : signedMoney;
   return (
     <>
-      <FigureCell text={show(current)} onOpen={onOpen} testId={`DynamicStockTable__${measure}Drill`} />
+      <FigureCell
+        text={show(current)}
+        onOpen={onOpen}
+        testId={`DynamicStockTable__${measure}Drill`}
+        data-testid="FigureCell__479680" />
       {compare && (
         <>
           <td className={cn(NUM, REF)} data-testid={`DynamicStockTable__${measure}Ref`}>{show(ref)}</td>
@@ -138,20 +142,23 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
           sort={sort}
           onSort={onSort}
           rowSpan={compare ? 2 : 1}
-          className={cn(TH, STICKY, 'bg-muted text-left align-bottom rounded-tl-lg min-w-[10rem] sm:min-w-[16rem]')}>{ui('dynamicReportConcept')}</SortableTh>
+          className={cn(TH, STICKY, 'bg-muted text-left align-bottom rounded-tl-lg min-w-[10rem] sm:min-w-[16rem]')}
+          data-testid="SortableTh__479680">{ui('dynamicReportConcept')}</SortableTh>
         {showUnits && <SortableTh
           field="qty"
           sort={sort}
           onSort={onSort}
           colSpan={unitsSpan}
-          className={cn(TH, compare ? group : right)}>{ui('stockReportUnits')}</SortableTh>}
+          className={cn(TH, compare ? group : right)}
+          data-testid="SortableTh__479680">{ui('stockReportUnits')}</SortableTh>}
         {showCost && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, right, 'align-bottom')} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportAvgCost')}</th>}
         {showValue && <SortableTh
           field="value"
           sort={sort}
           onSort={onSort}
           colSpan={valueSpan}
-          className={cn(TH, compare ? group : right)}>{symbol ? ui('stockReportValueCurrency', { symbol }) : ui('stockReportValue')}</SortableTh>}
+          className={cn(TH, compare ? group : right)}
+          data-testid="SortableTh__479680">{symbol ? ui('stockReportValueCurrency', { symbol }) : ui('stockReportValue')}</SortableTh>}
       </tr>
       {compare && (
         <tr className="text-xs text-muted-foreground bg-muted/40 border-b border-border">

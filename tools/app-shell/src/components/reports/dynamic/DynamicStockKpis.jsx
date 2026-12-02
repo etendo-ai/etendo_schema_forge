@@ -37,7 +37,7 @@ function Compared({ id, current, previous, text, comparedLabel }) {
   const diff = current != null && previous != null ? Math.round((current - previous) * 1e6) / 1e6 : null;
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 text-xs text-muted-foreground">
-      <Delta amount={diff} text={text} id={id} />
+      <Delta amount={diff} text={text} id={id} data-testid="Delta__cf5f57" />
       <span className="tabular-nums whitespace-nowrap" data-testid={`DynamicStockKpis__${id}Ref`}>{ui('dynamicReportKpiVs', { value: text(previous) })} · {comparedLabel}</span>
     </span>
   );
@@ -54,7 +54,11 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
   const money = moneyOf(kpis.currency);
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-5" data-testid="DynamicStockKpis">
-      <Card id="stockValue" label={ui('stockReportKpiValue')} value={money(kpis.stockValue)}>
+      <Card
+        id="stockValue"
+        label={ui('stockReportKpiValue')}
+        value={money(kpis.stockValue)}
+        data-testid="Card__cf5f57">
         {compare && <Compared
           id="stockValue"
           current={kpis.stockValue}
@@ -63,7 +67,11 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
           comparedLabel={comparedLabel}
           data-testid="Compared__stockValue" />}
       </Card>
-      <Card id="units" label={ui('stockReportKpiUnits')} value={units(kpis.units)}>
+      <Card
+        id="units"
+        label={ui('stockReportKpiUnits')}
+        value={units(kpis.units)}
+        data-testid="Card__cf5f57">
         {compare && <Compared
           id="units"
           current={kpis.units}
@@ -72,7 +80,11 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
           comparedLabel={comparedLabel}
           data-testid="Compared__units" />}
       </Card>
-      <Card id="withStock" label={ui('stockReportKpiWithStock')} value={units(kpis.productsWithStock)}>
+      <Card
+        id="withStock"
+        label={ui('stockReportKpiWithStock')}
+        value={units(kpis.productsWithStock)}
+        data-testid="Card__cf5f57">
         {/* N = every product of the scope with movements, the ones the table leaves out included. */}
         <span className="text-xs text-muted-foreground tabular-nums" data-testid="DynamicStockKpis__withStockOf">{ui('stockReportKpiOf', { count: kpis.productCount })}</span>
         {compare && <Compared
@@ -83,7 +95,11 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
           comparedLabel={comparedLabel}
           data-testid="Compared__withStock" />}
       </Card>
-      <Card id="withoutStock" label={ui('stockReportKpiWithoutStock')} value={units(kpis.productsWithoutStock)}>
+      <Card
+        id="withoutStock"
+        label={ui('stockReportKpiWithoutStock')}
+        value={units(kpis.productsWithoutStock)}
+        data-testid="Card__cf5f57">
         {!includeZero && Number(kpis.productsWithoutStock) > 0 && (
           <button type="button" className="self-start text-xs text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary" onClick={onShowZero} data-testid="DynamicStockKpis__showZero">
             {ui('stockReportKpiShowWithoutStock')}
