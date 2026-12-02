@@ -87,7 +87,10 @@ test('publishes exactly the sixteen resources in the agreed V1 scope', () => {
     'sales-order', 'sales-order-lines', 'sales-quotation', 'sales-quotation-quotationLine',
     'tax', 'tax-category',
   ]);
-  assert.deepEqual(manifest.entities['product-costing'].operations, ['GET', 'LIST']);
+  assert.deepEqual(manifest.entities['product-costing'].operations, ['GET', 'POST', 'PUT', 'DELETE', 'LIST', 'PATCH']);
+  for (const name of ['is_manual', 'cost_type', 'currency']) {
+    assert.equal(manifest.entities['product-costing'].fields[name]?.direction, 'out', `product-costing.${name} is read-only`);
+  }
   assert.deepEqual(Object.keys(manifest.entities).filter((name) => name.startsWith('contacts-')).sort(),
     ['contacts-contact', 'contacts-locationAddress']);
 });

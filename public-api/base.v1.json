@@ -236,26 +236,6 @@
           "reference": null,
           "description": "Name of the contact. Required for a company (is_person false or omitted). For a person Etendo derives it from first_name and last_name: send none; a value other than first name + last name is refused."
         },
-        "category": {
-          "sourceVisibility": "editable",
-          "direction": "inout",
-          "internalPath": "businessPartnerCategory",
-          "dataType": {
-            "type": "string"
-          },
-          "reference": "BusinessPartnerCategory",
-          "description": "Category of the contact. When omitted on create, Etendo assigns the default category.",
-          "lookup": {
-            "selector": "businessPartnerCategory",
-            "type": "contact-category",
-            "context": {}
-          },
-          "relationship": {
-            "resource": "contact-category",
-            "cardinality": "one",
-            "foreignKey": "category"
-          }
-        },
         "first_name": {
           "sourceVisibility": "editable",
           "direction": "inout",
@@ -275,6 +255,26 @@
           },
           "reference": null,
           "description": "Last name of a person. Required when is_person is true. Refused for a company, and on a create without is_person true."
+        },
+        "category": {
+          "sourceVisibility": "editable",
+          "direction": "inout",
+          "internalPath": "businessPartnerCategory",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": "BusinessPartnerCategory",
+          "description": "Category of the contact. When omitted on create, Etendo assigns the default category.",
+          "lookup": {
+            "selector": "businessPartnerCategory",
+            "type": "contact-category",
+            "context": {}
+          },
+          "relationship": {
+            "resource": "contact-category",
+            "cardinality": "one",
+            "foreignKey": "category"
+          }
         },
         "tax_id_key": {
           "sourceVisibility": "editable",
@@ -441,7 +441,7 @@
       },
       "source": {
         "artifact": "contacts",
-        "contractVersion": "0.14.0",
+        "contractVersion": "0.16.0",
         "backendEntity": true
       }
     },
@@ -684,7 +684,7 @@
       },
       "source": {
         "artifact": "contacts",
-        "contractVersion": "0.14.0",
+        "contractVersion": "0.16.0",
         "backendEntity": true
       }
     },
@@ -809,7 +809,7 @@
       },
       "source": {
         "artifact": "contacts",
-        "contractVersion": "0.14.0",
+        "contractVersion": "0.16.0",
         "backendEntity": true
       }
     },
@@ -1032,7 +1032,7 @@
       },
       "source": {
         "artifact": "product",
-        "contractVersion": "0.19.0",
+        "contractVersion": "0.22.0",
         "backendEntity": true
       }
     },
@@ -1043,38 +1043,74 @@
       "publicApi": true,
       "operations": [
         "GET",
-        "LIST"
+        "POST",
+        "PUT",
+        "DELETE",
+        "LIST",
+        "PATCH"
       ],
       "fields": {
         "cost": {
           "sourceVisibility": "editable",
-          "direction": "out",
+          "direction": "inout",
           "internalPath": "cost",
           "dataType": {
             "type": "number",
             "format": "double"
           },
-          "reference": null
+          "reference": null,
+          "required": true
         },
         "starting_date": {
           "sourceVisibility": "editable",
-          "direction": "out",
+          "direction": "inout",
           "internalPath": "startingDate",
           "dataType": {
             "type": "string",
             "format": "date"
           },
-          "reference": null
+          "reference": null,
+          "required": true
         },
         "ending_date": {
           "sourceVisibility": "editable",
-          "direction": "out",
+          "direction": "inout",
           "internalPath": "endingDate",
           "dataType": {
             "type": "string",
             "format": "date"
           },
           "reference": null
+        },
+        "is_manual": {
+          "sourceVisibility": "readOnly",
+          "direction": "out",
+          "internalPath": "manual",
+          "dataType": {
+            "type": "boolean"
+          },
+          "reference": null,
+          "description": "True for a cost entered by hand, which can be updated and deleted. False for a cost the costing engine generated: it is read-only, and an update or delete answers 403."
+        },
+        "cost_type": {
+          "sourceVisibility": "readOnly",
+          "direction": "out",
+          "internalPath": "costType",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": null,
+          "description": "Cost type: STA (standard) or AVA (average). A cost created through the API is always STA; AVA rows come from the costing engine."
+        },
+        "currency": {
+          "sourceVisibility": "readOnly",
+          "direction": "out",
+          "internalPath": "cCurrencyID",
+          "dataType": {
+            "type": "string"
+          },
+          "reference": null,
+          "description": "Id of the cost currency: the organization's currency, set by Etendo on create."
         },
         "id": {
           "sourceVisibility": "system",
@@ -1120,7 +1156,7 @@
       },
       "source": {
         "artifact": "product",
-        "contractVersion": "0.19.0",
+        "contractVersion": "0.22.0",
         "backendEntity": true
       }
     },

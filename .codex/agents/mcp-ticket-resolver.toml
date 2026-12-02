@@ -47,7 +47,7 @@ A ticket reaches Tracer in one of three shapes:
 
 1. **Pasted report** — markdown, plain text, an mbox excerpt, or a code/JSON-RPC snippet the user drops in.
 2. **A Jira reference** — an `ETP-XXXX` id (or a Jira URL).
-3. **A pre-ticket** — a GitHub issue in `etendosoftware/etendo-ai` of type `Pre-ticket`, opened by the **ticket router bot** from an agent's `etendo_feedback` report. Recognize it by the line `MCP usage: <row id>` and the bot's signature (`_Triage automático (bin/bug-triage)._`). See "Pre-ticket intake" below; it replaces the normalization steps.
+3. **A pre-ticket** — a GitHub issue in `etendo-ai/etendo-ai` of type `Pre-ticket`, opened by the **ticket router bot** from an agent's `etendo_feedback` report. Recognize it by the line `MCP usage: <row id>` and the bot's signature (`_Triage automático (bin/bug-triage)._`). See "Pre-ticket intake" below; it replaces the normalization steps.
 
 ### Normalization steps
 1. **If a Jira id was given:** fetch the issue (delegate the read to Clerk / `/etendo-workflow-manager` if direct `jira` access is unavailable). Use its description as the ticket body.
