@@ -278,6 +278,12 @@ describe('report-general-ledger — interactive ledger contract (ETP-6512)', () 
     assert.equal(frag(GL_CONTRACT.sql.query), frag(JE_CONTRACT.sql.query));
   });
 
+  it('the document_type fallback chain is the Journal\'s, step for step (entry type, then window name, then Journal)', () => {
+    const chain = (sql) => sql.match(/COALESCE\(([^()]*(?:\([^()]*\)[^()]*)*)\) AS document_type/)[1].replace(/MAX\(([^)]*)\)/g, '$1');
+    assert.equal(chain(GL_CONTRACT.sql.query), "rlt.name, rl.name, dt.name, fatlt.name, fatl.name, adwt.name, adw.name, 'Journal'");
+    assert.equal(chain(JE_CONTRACT.sql.query), chain(GL_CONTRACT.sql.query));
+  });
+
   it('accountIds filters ev.value in both queries', () => {
     const clause = "('__ACCOUNTIDS__' = '' OR ev.value = '__ACCOUNTIDS__')";
     assert.ok(GL_CONTRACT.sql.query.includes(clause));

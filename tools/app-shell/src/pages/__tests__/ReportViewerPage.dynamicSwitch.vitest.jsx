@@ -6,6 +6,7 @@ import { DYNAMIC_REPORT_IDS, opensDynamicView } from '@/components/reports/dynam
 
 let mockSearchParams = new URLSearchParams();
 let lastView = null;
+let lastLedgerView = null;
 const setSearchParamsSpy = vi.fn();
 // Stateful, so picking a report from the list re-renders the page like the router would.
 vi.mock('react-router-dom', async () => {
@@ -23,7 +24,15 @@ vi.mock('@/components/reports/dynamic/DynamicJournalView.jsx', () => ({
 }));
 // The General Ledger's view (ETP-6512) is covered in its own suite too.
 vi.mock('@/components/reports/dynamic/DynamicLedgerView.jsx', () => ({
-  default: ({ report, source }) => <div data-testid="DynamicLedgerView" data-source={source}>{report.title.en_US}</div>,
+  default: (props) => {
+    lastLedgerView = props;
+    return (
+      <div data-testid="DynamicLedgerView" data-source={props.source}>
+        {props.report.title.en_US}
+        <button type="button" data-testid="DynamicLedgerView__back" onClick={props.onBack}>back</button>
+      </div>
+    );
+  },
 }));
 // The view itself is covered in its own suite; here only what the page hands it.
 vi.mock('@/components/reports/dynamic/DynamicReportView.jsx', () => ({
@@ -185,6 +194,23 @@ describe('ReportViewerPage — how the dynamic view was opened (F10 source)', ()
     mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=other');
     render(<ReportViewerPage />);
     expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'deep_link');
+  });
+
+  it('the source is read once when the report opens: it stays drilldown after the view rewrites the URL without src (ETP-6512)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
+    render(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+    await act(async () => { lastLedgerView.onSearchChange('report=report-general-ledger&category=finance'); });
+    expect(screen.getByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+  });
+
+  it('a different report opened later gets its own source (ETP-6512)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
+    render(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+    fireEvent.click(screen.getByTestId('DynamicLedgerView__back'));
+    fireEvent.click(await screen.findByText('Profit & Loss'));
+    expect(await screen.findByTestId('DynamicReportView')).toHaveAttribute('data-source', 'menu');
   });
 
   it('a report picked from the list was opened from the menu', async () => {

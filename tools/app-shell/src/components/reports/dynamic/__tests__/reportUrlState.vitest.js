@@ -44,6 +44,11 @@ describe('writeReportUrlState', () => {
     expect(writeReportUrlState('?report=profit-loss&category=finance', BASE, PL, DEFAULTS)).toBe('?report=profit-loss&category=finance');
   });
 
+  it('drops src (how the report was reached) and keeps the other foreign keys, including openingEntryAmount', () => {
+    expect(writeReportUrlState('?report=x&category=finance&src=drilldown&openingEntryAmount=true', BASE, PL, DEFAULTS))
+      .toBe('?report=x&category=finance&openingEntryAmount=true');
+  });
+
   it('an untouched (or not yet known) period is absent; a changed one is written as a pair', () => {
     expect(writeReportUrlState('', { ...BASE, dateFrom: '', dateTo: '' }, PL, { orgId: 'ORG1' })).toBe('');
     expect(writeReportUrlState('', { ...BASE, dateFrom: '2026-10-01' }, PL, DEFAULTS)).toBe('?dateFrom=2026-10-01&dateTo=2026-11-17');

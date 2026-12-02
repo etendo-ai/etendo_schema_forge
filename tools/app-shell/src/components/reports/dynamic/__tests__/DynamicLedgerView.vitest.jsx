@@ -201,6 +201,31 @@ describe('DynamicLedgerView — query params (ETP-6512)', () => {
   });
 });
 
+describe('DynamicLedgerView — openingEntryAmount from a drill-down link (ETP-6512)', () => {
+  const renderBody = () => JSON.parse(apiFetchMock.mock.calls.find(([u]) => u.endsWith('/render'))[1].body).params;
+  const exportPdf = async () => {
+    fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));
+    await waitFor(() => expect(apiFetchMock.mock.calls.some(([u]) => u.endsWith('/render'))).toBe(true));
+  };
+
+  it('carries openingEntryAmount "true" in the query and the export when the URL has it', async () => {
+    window.history.replaceState(null, '', '/?openingEntryAmount=true');
+    renderView();
+    await loaded();
+    expect(ledgerQueries().at(-1).openingEntryAmount).toBe('true');
+    await exportPdf();
+    expect(renderBody().openingEntryAmount).toBe('true');
+  });
+
+  it('carries no openingEntryAmount without it', async () => {
+    renderView();
+    await loaded();
+    expect(ledgerQueries().at(-1)).not.toHaveProperty('openingEntryAmount');
+    await exportPdf();
+    expect(renderBody()).not.toHaveProperty('openingEntryAmount');
+  });
+});
+
 describe('DynamicLedgerView — export (ETP-6512)', () => {
   const renderParams = async () => {
     fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));

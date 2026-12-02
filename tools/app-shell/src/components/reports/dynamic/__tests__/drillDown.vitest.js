@@ -187,4 +187,11 @@ describe('ledgerReportUrl (ETP-6512)', () => {
     expect(query(url('false')).has('includeClosingEntries')).toBe(false);
     expect(query(url(undefined)).has('includeClosingEntries')).toBe(false);
   });
+
+  it('sets openingEntryAmount only when it is "true"', () => {
+    const url = (v) => ledgerReportUrl({ basePath: '', params: { ...BASE, fromAccountId: '7', toAccountId: '7', openingEntryAmount: v } });
+    expect(query(url('true')).get('openingEntryAmount')).toBe('true');
+    expect(query(url('false')).has('openingEntryAmount')).toBe(false);
+    expect(query(url(undefined)).has('openingEntryAmount')).toBe(false);
+  });
 });
