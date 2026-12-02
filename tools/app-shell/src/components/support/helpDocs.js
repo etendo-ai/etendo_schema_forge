@@ -2,7 +2,7 @@ import { NetworkError } from '@etendo-ai/app-shell-core/auth';
 
 // Real Etendo Go documentation, fetched from the published MkDocs Material search
 // index. No mocked/hardcoded articles — always reflects the current published site.
-const DOCS_BASE_URL = 'https://help.etendo.ai';
+export const DOCS_BASE_URL = 'https://help.etendo.ai';
 const SEARCH_INDEX_URL = `${DOCS_BASE_URL}/search/search_index.json`;
 const MKDOCS_YML_URL = 'https://raw.githubusercontent.com/etendosoftware/etendo-docs/main/mkdocs.yml';
 

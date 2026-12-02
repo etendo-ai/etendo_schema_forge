@@ -617,8 +617,12 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
     `Inventar… / Tar… / Tarifa de venta princ…`. The full trail is always in the tooltip. A
     plain ≤3-level string breadcrumb with no navigable level stays one line that elides at the end.
   - Producers: `DetailView` publishes an array via `getBreadcrumbItems` (menu path + record
-    title, with the window level linking back to `/<window>`). Every other producer still
-    publishes a string and gets the same overflow behavior with non-navigable levels.
+    title, with the window level linking back to `/<window>`). Two more producers publish arrays:
+    `ListModalWindow` (`buildListModalBreadcrumb`: when `templateConfig.backTo` is declared, the
+    level before the last links to it; without `backTo` it stays a string) and the financial
+    account detail (`Tesorería / Cuentas / <account>`, Cuentas links to `/financial-account`).
+    Every other producer still publishes a string and gets the same overflow behavior with
+    non-navigable levels.
   - The report viewer (`ReportViewerPage` → `ReportViewer`) publishes an array too:
     `<category> / Informes / <report>`, where **Informes links back to the report catalog of the
     same category** (`/report-viewer?category=<category>`, or `/report-viewer` without one). The

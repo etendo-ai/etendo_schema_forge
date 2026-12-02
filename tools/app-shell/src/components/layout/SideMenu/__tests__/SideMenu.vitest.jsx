@@ -1064,6 +1064,38 @@ describe('SideMenu in a support session', () => {
   });
 });
 
+describe('SideMenu — "Ayuda y soporte" with unified help (ETP-3504, 11-30): menu with 3 options', () => {
+  const props = { menuGroups: MENU_GROUPS, onToggle: vi.fn(), helpOpensDirectly: true };
+
+  it.each([true, false])('expanded=%s: shows ValerIA, support panel and docs, in that order', (expanded) => {
+    render(<SideMenu {...props} expanded={expanded} onHelpClick={vi.fn()} />);
+    const ids = ['help-open-copilot', 'help-menu-report-bug', 'help-menu-docs'];
+    const nodes = ids.map((id) => screen.getByTestId(id));
+    expect(nodes[0].compareDocumentPosition(nodes[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nodes[1].compareDocumentPosition(nodes[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId('help-menu-open-chat')).toBeNull();
+  });
+
+  it('the ValerIA item opens the Copilot', () => {
+    const onHelpClick = vi.fn();
+    render(<SideMenu {...props} expanded onHelpClick={onHelpClick} />);
+    fireEvent.click(screen.getByTestId('help-open-copilot'));
+    expect(onHelpClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('the support panel and docs items are external links opening in a new tab', () => {
+    render(<SideMenu {...props} expanded onHelpClick={vi.fn()} />);
+    const portal = screen.getByTestId('help-menu-report-bug');
+    expect(portal.getAttribute('href')).toContain('servicedesk/customer/portals');
+    expect(portal.getAttribute('target')).toBe('_blank');
+    expect(portal.getAttribute('rel')).toBe('noopener noreferrer');
+    const docs = screen.getByTestId('help-menu-docs');
+    expect(docs.getAttribute('href')).toBe('https://help.etendo.ai');
+    expect(docs.getAttribute('target')).toBe('_blank');
+    expect(docs.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+});
+
 // The api-keys entry is gated by the public-api-keys flag. The admin restriction
 // (capability isAdminOrClientAdmin) is NOT applied here: it is applied upstream by
 // filterMenuGroupsByAccess, so a menuGroups prop that reaches SideMenu is already role-filtered.

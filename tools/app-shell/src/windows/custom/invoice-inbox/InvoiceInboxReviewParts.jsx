@@ -68,11 +68,11 @@ export function ReviewField({
   error = null, placeholder, onChange, testId, className = '', icon: Icon = null, control = null,
 }) {
   return (
-    <div className={className} data-testid={`${testId}-field`}>
-      <div className="mb-1.5 flex items-center justify-between gap-2">
+    <div className={`min-w-0 ${className}`} data-testid={`${testId}-field`}>
+      <div className="mb-1.5 flex min-w-0 flex-wrap items-center justify-between gap-x-2 gap-y-1">
         <Label
           htmlFor={testId}
-          className="text-sm font-medium text-foreground"
+          className="min-w-0 text-sm font-medium text-foreground [overflow-wrap:anywhere]"
           data-testid="Label__a14703">
           {label}
           {required && <span className="ml-0.5 text-destructive" aria-hidden="true">*</span>}

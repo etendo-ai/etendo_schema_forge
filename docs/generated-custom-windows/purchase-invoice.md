@@ -1749,7 +1749,7 @@ window now owns a distinct key for this string.
 - Still open: no dedicated test exists for the new subtype-aware import-button branching in
   `PurchaseInvoiceBottomPanel.jsx` (FAC vs. RECTIFICATIVA empty-state/menu wiring itself, as
   opposed to the modals it renders). No Playwright spec covers the **renamed** subset-filter tab
-  either — the only E2E spec for these tabs, `e2e/tests/flows/purchase-invoice-type-filter.mocked.spec.js`
+  either — the only E2E spec for these tabs, the subset-filter describe of `e2e/tests/flows/purchases/purchase-invoice-batuz-column.mocked.spec.js`
   (ETP-4036), predates ETP-4737 and still asserts the old `filter-creditnotestab` test id and
   "Notas de crédito" tab; the real component (`tools/app-shell/src/windows/custom/purchase-invoice/index.jsx`)
   now renders `filter-rectificativeinvoicestab` instead, so that spec's selectors no longer match

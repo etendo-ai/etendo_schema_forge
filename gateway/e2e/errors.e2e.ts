@@ -97,6 +97,47 @@ describe('write validation', () => {
   });
 });
 
+// Etendo's own error text follows Accept-Language (docs/public-api.md 4.13); the gateway's stays in English.
+describe('error language (Accept-Language)', () => {
+  const asLanguage = (language: string) => ({ headers: { 'Accept-Language': language } });
+
+  it('an Etendo error detail differs between en-US and es-ES, each with its Content-Language', async (t) => {
+    const contact = await createContact('error-language');
+    const attempts: Array<() => Promise<[ApiResponse, ApiResponse]>> = [
+      async () => {
+        const call = (language: string) => api('POST', `contacts/${contact.id}/location-address`, {
+          ...asLanguage(language),
+          body: resource('contacts-locationAddress', { address_line1: 'x', city_name: 'x', postal_code: '1', country: 'ZZ' }),
+        });
+        return [await call('en-US'), await call('es-ES')];
+      },
+      async () => {
+        const call = (language: string) => api('POST', 'product', { ...asLanguage(language), body: resource('product', { search_key: `${RUN_PREFIX}-lang-noname` }) });
+        return [await call('en-US'), await call('es-ES')];
+      },
+    ];
+    let differed = false;
+    for (const attempt of attempts) {
+      const [english, spanish] = await attempt();
+      assert.equal(english.status, spanish.status);
+      expectErrorDocument(english, english.status);
+      expectErrorDocument(spanish, spanish.status);
+      assert.equal(english.headers.get('content-language'), 'en-US');
+      assert.equal(spanish.headers.get('content-language'), 'es-ES');
+      assert.match(spanish.headers.get('vary') ?? '', /Accept-Language/i);
+      if (english.json.errors[0].detail !== spanish.json.errors[0].detail) differed = true;
+    }
+    if (!differed) t.skip('this instance has no es_ES translation for these Etendo messages: the details cannot differ');
+  });
+
+  it('a gateway error carries no Content-Language and stays in English', async () => {
+    const res = await api('GET', `no-such-resource-${RUN_PREFIX}`, asLanguage('es-ES'));
+    const error = expectErrorDocument(res, 404);
+    assert.match(error.detail, /Unknown public entity/);
+    assert.equal(res.headers.get('content-language'), null);
+  });
+});
+
 // A key without write and process capabilities (PUBLIC_API_KEY_READONLY). Etendo refuses every write
 // with 403 (docs/public-api.md 4.4, 4.8): the gateway does not evaluate capabilities. docs 4.8 promises
 // a snake_case `code` on every refusal (Etendo's own or `forbidden`), the standard title `Forbidden`

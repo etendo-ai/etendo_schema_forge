@@ -489,6 +489,7 @@ export function useCopilotChat({ token }) {
               conversation_id: newConversationId,
               title: '',
               app_id: state.selectedAssistant?.app_id,
+              last_msg: new Date().toISOString(),
             },
           });
         }

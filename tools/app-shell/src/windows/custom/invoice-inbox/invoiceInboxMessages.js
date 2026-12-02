@@ -155,6 +155,7 @@ export const CONFIRM_FAILED_DETAIL_KEYS = Object.freeze({
   total_mismatch: 'invoiceInboxConfirmDetailTotalMismatch',
   step_failed: 'invoiceInboxConfirmDetailStepFailed',
   search_key_exists: 'invoiceInboxConfirmDetailSearchKeyExists',
+  payment_term_mismatch: 'invoiceInboxConfirmDetailPaymentTermMismatch',
   refused: 'invoiceInboxConfirmDetailRefused',
   step_refused_status: 'invoiceInboxConfirmDetailStepRefusedStatus',
 });
@@ -166,6 +167,7 @@ export const CONFIRM_STEP_KEYS = Object.freeze({
   header: 'invoiceInboxConfirmStepHeader',
   line: 'invoiceInboxConfirmStepLine',
   product: 'invoiceInboxConfirmStepProduct',
+  paymentTerm: 'invoiceInboxConfirmStepPaymentTerm',
   creation: 'invoiceInboxConfirmStepCreation',
 });
 

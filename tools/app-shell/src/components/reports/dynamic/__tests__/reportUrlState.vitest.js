@@ -44,6 +44,11 @@ describe('writeReportUrlState', () => {
     expect(writeReportUrlState('?report=profit-loss&category=finance', BASE, PL, DEFAULTS)).toBe('?report=profit-loss&category=finance');
   });
 
+  it('drops src (how the report was reached) and keeps the other foreign keys, including openingEntryAmount', () => {
+    expect(writeReportUrlState('?report=x&category=finance&src=drilldown&openingEntryAmount=true', BASE, PL, DEFAULTS))
+      .toBe('?report=x&category=finance&openingEntryAmount=true');
+  });
+
   it('an untouched (or not yet known) period is absent; a changed one is written as a pair', () => {
     expect(writeReportUrlState('', { ...BASE, dateFrom: '', dateTo: '' }, PL, { orgId: 'ORG1' })).toBe('');
     expect(writeReportUrlState('', { ...BASE, dateFrom: '2026-10-01' }, PL, DEFAULTS)).toBe('?dateFrom=2026-10-01&dateTo=2026-11-17');
@@ -184,5 +189,102 @@ describe('chart-tree options in the URL (ETP-6084)', () => {
   it('a non-chart report keeps its URL: none of these keys are owned or read', () => {
     expect(writeReportUrlState('', state, PL, DEFAULTS)).toBe('');
     expect(readReportUrlState('?groupBy=bpartner&openingEntryAmount=false&compareMovements=true', PL, { orgIds: ORGS })).toEqual({});
+  });
+});
+
+// ETP-6513 — the Journal's `list` (type families) and `number` (entry range) parameters.
+describe('lists and numbers in the URL (ETP-6513)', () => {
+  const OPTIONS = ['invoice', 'goods', 'payment'].map((value) => ({ value }));
+  const JOURNAL = {
+    parameters: [
+      { name: 'dateFrom', type: 'date' }, { name: 'dateTo', type: 'date' },
+      { name: 'entryFamily', type: 'list', multi: true, options: OPTIONS },
+      { name: 'hiddenList', type: 'list', hidden: true, options: OPTIONS },
+      { name: 'noOptions', type: 'list' },
+      { name: 'fromEntryNo', type: 'number' }, { name: 'toEntryNo', type: 'number' },
+      { name: 'hiddenNo', type: 'number', hidden: true },
+    ],
+  };
+
+  it('owns the visible lists and numbers only', () => {
+    const spec = urlStateSpec(JOURNAL);
+    expect(spec.lists).toEqual([{ name: 'entryFamily', values: ['invoice', 'goods', 'payment'] }]);
+    expect(spec.numbers).toEqual(['fromEntryNo', 'toEntryNo']);
+    expect(reportUrlKeys(JOURNAL)).toEqual(expect.arrayContaining(['entryFamily', 'fromEntryNo', 'toEntryNo']));
+    expect(reportUrlKeys(JOURNAL)).not.toContain('hiddenList');
+    expect(urlStateSpec(PL).lists).toEqual([]);
+  });
+
+  it('writes a set list or number and omits an empty one, keeping other keys', () => {
+    const state = { entryFamily: 'invoice,payment', fromEntryNo: '10', toEntryNo: '' };
+    const search = writeReportUrlState('?report=report-journal-entries', state, JOURNAL, {});
+    expect(Object.fromEntries(new URLSearchParams(search))).toEqual({ report: 'report-journal-entries', entryFamily: 'invoice,payment', fromEntryNo: '10' });
+    expect(writeReportUrlState(search, { entryFamily: '', fromEntryNo: '', toEntryNo: '' }, JOURNAL, {})).toBe('?report=report-journal-entries');
+  });
+
+  it('reads them back (round trip)', () => {
+    const search = '?entryFamily=invoice,payment&fromEntryNo=10&toEntryNo=999999999';
+    expect(readReportUrlState(search, JOURNAL)).toEqual({ entryFamily: 'invoice,payment', fromEntryNo: '10', toEntryNo: '999999999' });
+  });
+
+  it('drops a list holding an unknown option, deduplicates a repeated one', () => {
+    expect(readReportUrlState('?entryFamily=invoice,drop', JOURNAL)).toEqual({});
+    expect(readReportUrlState('?entryFamily=goods,goods', JOURNAL)).toEqual({ entryFamily: 'goods' });
+  });
+
+  it('a number is 1 to 9 digits: anything else is dropped', () => {
+    for (const bad of ['abc', '-1', '1.5', '1234567890', '']) {
+      expect(readReportUrlState(`?fromEntryNo=${encodeURIComponent(bad)}`, JOURNAL)).toEqual({});
+    }
+    expect(readReportUrlState('?fromEntryNo=1', JOURNAL)).toEqual({ fromEntryNo: '1' });
+  });
+
+  it('a report without lists ignores those keys', () => {
+    expect(readReportUrlState('?entryFamily=invoice&fromEntryNo=3', PL, { orgIds: ORGS })).toEqual({});
+  });
+});
+
+describe('the General Ledger in the URL (ETP-6512)', () => {
+  const GL = {
+    body: 'ledger',
+    parameters: [
+      { name: 'dateFrom', type: 'date' }, { name: 'dateTo', type: 'date' },
+      { name: 'accountIds', type: 'search', selector: 'account', multi: true },
+      { name: 'fromAccountId', type: 'search', selector: 'account' },
+      { name: 'includeClosingEntries', type: 'toggle', default: false },
+      { name: 'includeZero', type: 'toggle', default: false },
+      { name: 'openingEntryAmount', type: 'toggle', default: false, hidden: true },
+      { name: 'groupBy', type: 'select' },
+      { name: 'bPartnerId', type: 'search', selector: 'bpartner', groupByValue: 'bpartner' },
+      { name: 'productId', type: 'search', selector: 'product', groupByValue: 'product' },
+    ],
+  };
+
+  it('a picker spec carries multi: true only for multi params', () => {
+    const { pickers } = urlStateSpec(GL);
+    expect(pickers.find((p) => p.name === 'accountIds')).toEqual({ name: 'accountIds', selector: 'account', multi: true });
+    expect(pickers.find((p) => p.name === 'fromAccountId')).toEqual({ name: 'fromAccountId', selector: 'account' });
+  });
+
+  it('a body "ledger" report persists its visible toggles and its grouping values; hidden toggles stay out', () => {
+    const { chart } = urlStateSpec(GL);
+    expect(chart.toggles.map((t) => t.name)).toEqual(['includeClosingEntries', 'includeZero']);
+    expect(chart.groupBy).toEqual(['bpartner', 'product']);
+  });
+
+  it('a toggle is written only when it differs from its default, the grouping only when set, and both read back', () => {
+    const base = { dateFrom: '2026-01-01', dateTo: '2026-02-01', includeClosingEntries: false, includeZero: false, groupBy: '' };
+    const defaults = { dateFrom: '2026-01-01', dateTo: '2026-02-01' };
+    expect(writeReportUrlState('', base, GL, defaults)).toBe('');
+    const on = writeReportUrlState('', { ...base, includeClosingEntries: true, groupBy: 'bpartner' }, GL, defaults);
+    expect(new URLSearchParams(on).get('includeClosingEntries')).toBe('true');
+    expect(new URLSearchParams(on).get('groupBy')).toBe('bpartner');
+    expect(new URLSearchParams(on).has('includeZero')).toBe(false);
+    expect(readReportUrlState(on, GL)).toMatchObject({ includeClosingEntries: true, groupBy: 'bpartner' });
+    expect(readReportUrlState('?groupBy=bogus', GL)).not.toHaveProperty('groupBy');
+  });
+
+  it('a report with neither tree "chart" nor body "ledger" adds nothing to the URL', () => {
+    expect(urlStateSpec({ ...GL, body: 'entries' }).chart).toMatchObject({ toggles: [], groupBy: null });
   });
 });

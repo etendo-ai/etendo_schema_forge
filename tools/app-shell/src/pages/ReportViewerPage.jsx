@@ -295,6 +295,9 @@ function useDynamicReportFlags() {
 
 // ETP-6080: loaded only when its flag opens it.
 const DynamicReportView = lazy(() => import('@/components/reports/dynamic/DynamicReportView.jsx'));
+// ETP-6513: a report whose body is a list of entries (Journal) instead of an account tree.
+const DynamicJournalView = lazy(() => import('@/components/reports/dynamic/DynamicJournalView.jsx'));
+const DynamicLedgerView = lazy(() => import('@/components/reports/dynamic/DynamicLedgerView.jsx'));
 
 // Dropdown / search-as-you-type selector.
 // minLength=0 → shows all options on focus (used for small catalogs like org, accounting schema).
@@ -2133,6 +2136,41 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   );
 }
 
+/** The dynamic view per contract `body`: the entry list (Journal), the account blocks (General Ledger), else the account tree. */
+const DYNAMIC_BODY_VIEWS = { entries: DynamicJournalView, ledger: DynamicLedgerView };
+
+/** How the report was reached: picked from the list, a link a drill-down opened (`src=drilldown`, ETP-6512), or any other link. */
+function reportSource(report, pickedReportId, search) {
+  if (pickedReportId === report.id) return 'menu';
+  return new URLSearchParams(search || '').get('src') === 'drilldown' ? 'drilldown' : 'deep_link';
+}
+
+/** The dynamic view of a report, lazy-loaded (see DYNAMIC_BODY_VIEWS). */
+function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedReportId, reportAccess, search, onSearchChange }) {
+  const DynamicView = DYNAMIC_BODY_VIEWS[report.body] ?? DynamicReportView;
+  // Read when the report opens: the view's first URL write drops `src`, which must not turn a drill-down into a deep link.
+  const [opened, setOpened] = useState(() => ({ id: report.id, source: reportSource(report, pickedReportId, search) }));
+  if (opened.id !== report.id) setOpened({ id: report.id, source: reportSource(report, pickedReportId, search) });
+  return (
+    <Suspense
+      fallback={<CircleNotchIcon
+        className="w-5 h-5 m-auto animate-spin text-muted-foreground"
+        data-testid="Loader2__3c998a" />}
+      data-testid="Suspense__3c998a">
+      <DynamicView
+        report={report}
+        onBack={onBack}
+        selectedOrgId={selectedOrg?.id || null}
+        roleOrgs={selectedRole?.orgList || []}
+        source={opened.source}
+        reportAccess={reportAccess}
+        search={search}
+        onSearchChange={onSearchChange}
+        data-testid="DynamicReportView__3c998a" />
+    </Suspense>
+  );
+}
+
 export default function ReportViewerPage() {
   const { token, selectedRole, selectedOrg } = useAuth();
   const [reports, setReports] = useState([]);
@@ -2280,22 +2318,16 @@ export default function ReportViewerPage() {
 
   if (selectedReport && opensDynamicView(selectedReport.id, dynamicFlags, selectedReport)) {
     return (
-      <Suspense
-        fallback={<CircleNotchIcon
-          className="w-5 h-5 m-auto animate-spin text-muted-foreground"
-          data-testid="Loader2__3c998a" />}
-        data-testid="Suspense__3c998a">
-        <DynamicReportView
-          report={selectedReport}
-          onBack={clearReport}
-          selectedOrgId={selectedOrg?.id || null}
-          roleOrgs={selectedRole?.orgList || []}
-          source={pickedReportId === selectedReport.id ? 'menu' : 'deep_link'}
-          reportAccess={reportAccess}
-          search={searchParams.toString()}
-          onSearchChange={writeViewSearch}
-          data-testid="DynamicReportView__3c998a" />
-      </Suspense>
+      <DynamicReportRoute
+        report={selectedReport}
+        onBack={clearReport}
+        selectedOrg={selectedOrg}
+        selectedRole={selectedRole}
+        pickedReportId={pickedReportId}
+        reportAccess={reportAccess}
+        search={searchParams.toString()}
+        onSearchChange={writeViewSearch}
+        data-testid="DynamicReportRoute__3c998a" />
     );
   }
 

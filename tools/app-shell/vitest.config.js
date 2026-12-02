@@ -39,6 +39,8 @@ export default defineConfig({
       // kebab-case subpath rules and the single-React pin) so tests resolve exactly
       // like the dev server does under the local-core profile.
       ...(LOCAL_CORE ? [
+        // ETP-6513: the report modules the views import (report-grouping.js, report-periods.js) from local core source.
+        { find: /^@etendo-ai\/schema-forge-cli\/src\/(.*)$/, replacement: resolve(CORE_REPO, 'cli/src/$1') },
         { find: /^@etendo-ai\/app-shell-core$/, replacement: resolve(CORE_APP_SHELL_SRC, 'index.js') },
         { find: /^@etendo-ai\/app-shell-core\/(.*)$/, replacement: resolve(CORE_APP_SHELL_SRC, '$1') },
         { find: /^@etendo-ai\/etendo-go-core$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'index.js') },

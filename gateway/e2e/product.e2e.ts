@@ -1,8 +1,8 @@
 // @covers gateway/src/public-api/public-api.controller.ts
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, expectErrorDocument, expectStatus, MISSING_ID, resource } from './support/client.ts';
-import { cleanupCreated } from './support/cleanup.ts';
+import { api, createRecord, expectErrorDocument, expectStatus, MISSING_ID, resource } from './support/client.ts';
+import { cleanupCreated, scoped } from './support/cleanup.ts';
 import { createProduct, createProductCategory } from './support/fixtures.ts';
 import {
   expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
@@ -109,44 +109,91 @@ describe('product category', () => {
   });
 });
 
-// product/{id}/costing is read-only (GET and LIST). A product created by the suite has no cost yet.
-describe('product costing (read-only child of product)', () => {
+// product/{id}/costing: manual cost rows are read and written (docs/public-api.md 4.3); rows the costing
+// engine generated are read-only (403). A product created by the suite has no cost yet.
+describe('product costing (child of product)', () => {
   let productId = '';
+  let costing: LifecycleSpec;
+  const body = (attributes: Record<string, unknown>) => resource('product-costing', attributes);
 
   it('lists the costing of a product: an empty page for a new product, with the page envelope', async () => {
     productId = (await createProduct('costing')).id;
     const res = await api('GET', `product/${productId}/costing`);
     expectStatus(res, 200);
     assert.ok(Array.isArray(res.json.data), 'data is an array');
+    assert.equal(res.json.data.length, 0, 'a new product has no cost');
     assert.equal(res.json.meta.page.total, res.json.data.length, 'meta.page.total counts the records');
     assert.match(res.json.links.self, new RegExp(`^/api/v1/product/${productId}/costing`), 'links.self is the child collection');
   });
 
-  it('reads one costing record of an existing product when the tenant has one, and 404 for an unknown id', async (t) => {
+  it('POST of a manual cost answers 201, reads back with the far-future default end date, and is listed', async () => {
+    const row = await createRecord(`product/${productId}/costing`, body({ cost: 12.5, starting_date: '2026-01-01' }));
+    costing = {
+      collection: `product/${productId}/costing`, type: 'product-costing', id: row.id,
+      firstPatch: { cost: 15.25 }, secondPatch: { cost: 99 },
+    };
+    const { res } = await readWithEtag(`product/${productId}/costing/${row.id}`);
+    const attributes = res.json.data.attributes;
+    assert.equal(res.json.data.type, 'product-costing');
+    assert.equal(attributes.cost, 12.5);
+    assert.equal(String(attributes.starting_date).slice(0, 10), '2026-01-01');
+    assert.ok(attributes.ending_date, 'an omitted ending_date reads back as the far-future default');
+    assert.ok(String(attributes.ending_date).slice(0, 4) >= '9999', 'the default end date is 31-12-9999');
+    assert.equal(attributes.is_manual, true, 'a cost created through the API is manual');
+    assert.equal(attributes.cost_type, 'STA', 'a cost created through the API is a standard cost');
+    assert.ok(attributes.currency, 'the currency is set by Etendo on create');
+    await expectListed(costing);
+  });
+
+  it('PATCH cost with the ETag from the read persists it; a stale ETag is 412 and a missing If-Match is 428', async () => {
+    await expectPatchWithEtag(costing);
+    const { res } = await readWithEtag(`product/${productId}/costing/${costing.id}`);
+    assert.equal(res.json.data.attributes.cost, 15.25, 'the patched cost is persisted');
+    await expectStaleEtagRefused(costing);
+    await expectMissingIfMatchRefused(costing);
+  });
+
+  it('POST without cost or without starting_date is 400', async () => {
+    await scoped(async () => {
+      expectErrorDocument(await api('POST', `product/${productId}/costing`, { body: body({ starting_date: '2026-02-01' }) }), 400);
+      expectErrorDocument(await api('POST', `product/${productId}/costing`, { body: body({ cost: 3 }) }), 400);
+    });
+    const list = await api('GET', `product/${productId}/costing`);
+    expectStatus(list, 200);
+    assert.equal(list.json.data.length, 1, 'a refused create stores nothing');
+  });
+
+  it('DELETE of the manual row answers 204 and then 404', async () => {
+    await expectDeleted(costing);
+  });
+
+  it('GET of an unknown costing id is 404 and product-costing is not a top-level resource', async () => {
     expectErrorDocument(await api('GET', `product/${productId}/costing/${MISSING_ID}`), 404);
+    expectErrorDocument(await api('GET', 'product-costing'), 404);
+  });
+
+  it('a row the costing engine generated is read-only: PATCH and DELETE answer 403 and the row is unchanged', async (t) => {
     const products = await api('GET', 'product?page[size]=10');
     expectStatus(products, 200);
     for (const product of products.json.data as Array<{ id: string }>) {
-      const list = await api('GET', `product/${product.id}/costing?page[size]=5`);
+      if (product.id === productId) continue;
+      const list = await api('GET', `product/${product.id}/costing?filter[is_manual]=false&page[size]=1`);
       expectStatus(list, 200);
       const first = list.json.data[0];
       if (!first) continue;
-      const one = await api('GET', `product/${product.id}/costing/${first.id}`);
-      expectStatus(one, 200);
-      assert.equal(one.json.data.type, 'product-costing');
-      assert.equal(typeof one.json.data.attributes.cost, 'number', 'cost is a number');
+      assert.equal(first.attributes.is_manual, false, 'filter[is_manual]=false lists engine rows only');
+      const path = `product/${product.id}/costing/${first.id}`;
+      const { res: before, etag } = await readWithEtag(path);
+      expectErrorDocument(await api('PATCH', path, {
+        body: resource('product-costing', { cost: Number(before.json.data.attributes.cost) + 1 }, undefined, first.id),
+        headers: { 'If-Match': etag },
+      }), 403);
+      expectErrorDocument(await api('DELETE', path), 403);
+      const { res: after, etag: afterEtag } = await readWithEtag(path);
+      assert.deepEqual(after.json.data.attributes, before.json.data.attributes, 'a refused write leaves the row unchanged');
+      assert.equal(afterEtag, etag, 'the version did not change');
       return;
     }
-    t.skip('no product among the first 10 of the tenant has a costing record: only the empty list was checked');
-  });
-
-  it('is read-only: POST, PATCH, PUT and DELETE answer 404 Operation not exposed, and it is not a top-level resource', async () => {
-    const base = `product/${productId}/costing`;
-    const body = resource('product-costing', { cost: 1 });
-    for (const [method, path] of [['POST', base], ['PATCH', `${base}/${MISSING_ID}`], ['PUT', `${base}/${MISSING_ID}`], ['DELETE', `${base}/${MISSING_ID}`]] as const) {
-      const error = expectErrorDocument(await api(method, path, { body: method === 'DELETE' ? undefined : body, headers: method === 'PATCH' || method === 'PUT' ? { 'If-Match': '"x"' } : {} }), 404);
-      assert.match(error.detail, /not exposed/i, `${method} ${path}`);
-    }
-    expectErrorDocument(await api('GET', 'product-costing'), 404);
+    t.skip('no product among the first 10 of the tenant has an engine-generated cost: engine-row protection was not checked');
   });
 });
