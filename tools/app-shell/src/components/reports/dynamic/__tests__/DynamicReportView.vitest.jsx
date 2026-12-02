@@ -2318,3 +2318,10 @@ describe('filterTypeOf — the Journal filters (ETP-6513)', () => {
     expect(filterTypeOf({ somethingElse: 1 })).toBeNull();
   });
 });
+
+describe('filterTypeOf — the General Ledger filters (ETP-6512)', () => {
+  it('maps the account list to account and "include accounts with no movements" to include_zero', () => {
+    expect(filterTypeOf({ accountIds: '700' })).toBe('account');
+    expect(filterTypeOf({ includeZero: true })).toBe('include_zero');
+  });
+});

@@ -310,3 +310,36 @@ describe('DynamicJournalView — drill to an entry (ETP-6513)', () => {
     expect(within(screen.getByTestId('DynamicJournalView__table')).getAllByTestId('DynamicJournalView__entry')).toHaveLength(2);
   });
 });
+
+describe('DynamicJournalView — "Abrir mayor completo" in the ledger step (ETP-6512)', () => {
+  const openLedger = async (props) => {
+    renderView(props);
+    await loaded();
+    fireEvent.click(screen.getAllByTestId('DynamicJournalView__openEntry')[0]);
+    await screen.findAllByTestId('DynamicDrillPanel__entryRow');
+    fireEvent.click(screen.getAllByTestId('DynamicDrillPanel__openAccount')[0]);
+    await screen.findByTestId('DynamicDrillPanel__ledger');
+  };
+
+  it('shows a new-tab link to the General Ledger for the account, with its period and src=drilldown', async () => {
+    await openLedger();
+    const link = screen.getByTestId('DynamicDrillPanel__openFullLedger');
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveTextContent('dynamicReportOpenFullLedger');
+    const q = new URL(link.getAttribute('href'), 'http://x').searchParams;
+    expect(q.get('report')).toBe('report-general-ledger');
+    expect(q.get('accountIds')).toBe('430');
+    expect(q.get('src')).toBe('drilldown');
+    expect(q.get('dateFrom')).toBeTruthy();
+  });
+
+  it('has no link when the role cannot open the General Ledger', async () => {
+    // The ledger step itself needs that access, so the panel is opened at an entry and its line account stays plain text.
+    renderView({ reportAccess: { 'report-journal-entries': 'full' } });
+    await loaded();
+    fireEvent.click(screen.getAllByTestId('DynamicJournalView__openEntry')[0]);
+    await screen.findAllByTestId('DynamicDrillPanel__entryRow');
+    expect(screen.queryByTestId('DynamicDrillPanel__openFullLedger')).toBeNull();
+  });
+});
+

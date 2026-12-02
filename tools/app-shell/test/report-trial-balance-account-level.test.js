@@ -704,7 +704,8 @@ describe('trial balance — Classic semantics and the include-closing-entries pa
 
   it('general ledger lists every entry type, as Classic does (no R/C exclusion on the movements)', () => {
     const GL = JSON.parse(readFileSync(join(ROOT, 'artifacts', 'report-general-ledger', 'report-contract.json'), 'utf8'));
-    assert.doesNotMatch(GL.sql.query, /factaccttype NOT IN/);
+    // ETP-6512: the GL opt-in toggle replaced the old no-filter rule; the default still hides R/C (see the next block).
+    assert.match(GL.sql.query, /'__INCLUDECLOSINGENTRIES__' = 'true'/);
   });
 
   it('declares includeClosingEntries as an option toggle, off by default, translated', () => {
@@ -765,10 +766,11 @@ describe('trial balance + general ledger — closing-entry predicates in every q
     });
   }
 
-  for (const key of ['query', 'openingQuery']) {
-    it(`general ledger ${key} never filters on R/C: closing and regularization entries are listed`, () => {
-      assert.doesNotMatch(GL.sql[key], /factaccttype\s+(NOT\s+)?IN/);
-      assert.doesNotMatch(GL.sql[key], /'[RC]'/);
-    });
-  }
+  it('general ledger period filter is the Trial Balance clause (includeClosingEntries); the opening is unfiltered (ETP-6512)', () => {
+    const CLAUSE = "(NOT fa.factaccttype IN ('O', 'R', 'C') OR (fa.dateacct = '__DATEFROM__'::date AND fa.factaccttype = 'O') OR ('__INCLUDECLOSINGENTRIES__' = 'true' AND (NOT fa.factaccttype IN ('R', 'C') OR fa.dateacct < '__DATETO__'::date)))";
+    assert.ok(GL.sql.query.includes(CLAUSE), 'GL query carries the TB closing-entries clause');
+    assert.doesNotMatch(GL.sql.openingQuery, /factaccttype\s+(NOT\s+)?IN/);
+    assert.doesNotMatch(GL.sql.openingQuery, /'[RC]'/);
+    assert.doesNotMatch(GL.sql.openingQuery, /INCLUDECLOSINGENTRIES/);
+  });
 });
