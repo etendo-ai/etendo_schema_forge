@@ -1337,14 +1337,6 @@
           ]
         },
         {
-          "id": "due-date-extraction",
-          "kind": "scope",
-          "note": "The review panel (ETP-6050) shows no Vencimiento: the OCR schema (ocr/ocr-config.json) does not extract a due date and how to handle it is still open; to be treated later (user decision 2026-11-12, ETP-6050 decision 1).",
-          "refs": [
-            "ETP-6050"
-          ]
-        },
-        {
           "id": "review-edit-and-resolution",
           "kind": "scope",
           "note": "ETP-6050 S2 delivers editing with autosave, ADJUSTED, line discount, supplier/product resolution and mark-as-reviewed (the revalidate-on-edit commitment is closed: every edit recomputes and persists the verdict). What is left is the confirm (ETP-6051): the panel only STORES a new supplier (vendor.extracted: name, taxId, address, postalCode, city, countryName, email, phone) and a new product (product.new: name, category, unit); ETP-6051 must create them applying the single-invoice OCR seed (header seed + address child seed, category by document nature, country by name with the Spain fallback, and inbox unitPrice -> listPrice with discount -> etgoDiscount) or the two flows diverge again (ETP-5654). Not in S2 either: document-level discount (etgoTotalDiscount), remembered equivalences, batch 'Marcar para revisión'.",

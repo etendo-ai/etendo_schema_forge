@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button.jsx';
 import { useUI } from '@/i18n';
 import { useCurrency } from '@/hooks/useCurrency';
 import { formatCurrency } from '@/lib/formatCurrency.js';
-import { summarizeConfirm } from './invoiceInboxConfirmModel.js';
+import { countNewPaymentTerms, countReactivatedPaymentTerms, summarizeConfirm } from './invoiceInboxConfirmModel.js';
 
 /** Radix dismissal events (Escape, click outside) are cancelled outright while the batch runs. */
 function preventWhile(locked) {
@@ -32,12 +32,24 @@ function TotalLines({ totals, label, labelWithCurrency }) {
 }
 
 function SummaryNotes({ summary, ui }) {
+  const newTerms = countNewPaymentTerms(summary.confirmable);
+  const reactivatedTerms = countReactivatedPaymentTerms(summary.confirmable);
   const { newProducts, skipped, mismatches } = summary;
   return (
     <>
       {newProducts > 0 && (
         <p className="text-sm" data-testid="invoice-inbox-confirm-new-products">
           {ui(newProducts === 1 ? 'invoiceInboxConfirmNewProductsOne' : 'invoiceInboxConfirmNewProductsMany', { count: newProducts })}
+        </p>
+      )}
+      {newTerms > 0 && (
+        <p className="text-sm" data-testid="invoice-inbox-confirm-new-payment-terms">
+          {ui(newTerms === 1 ? 'invoiceInboxConfirmNewPaymentTermOne' : 'invoiceInboxConfirmNewPaymentTermMany', { count: newTerms })}
+        </p>
+      )}
+      {reactivatedTerms > 0 && (
+        <p className="text-sm" data-testid="invoice-inbox-confirm-reactivated-payment-terms">
+          {ui(reactivatedTerms === 1 ? 'invoiceInboxConfirmReactivatePaymentTermOne' : 'invoiceInboxConfirmReactivatePaymentTermMany', { count: reactivatedTerms })}
         </p>
       )}
       {mismatches > 0 && (
@@ -77,8 +89,17 @@ function bodyText(ui, count, progress) {
  * @param {{ open: boolean, rows: object[], running?: boolean,
  *   progress?: {done: number, total: number}|null, onConfirm: () => void, onClose: () => void }} props
  */
+function previewPendingKey(previewLoading) {
+  return previewLoading ? 'invoiceInboxConfirmPreviewLoading' : 'invoiceInboxConfirmPreviewFailed';
+}
+
+function confirmButtonKey({ previewFailed, running }) {
+  if (previewFailed) return 'retry';
+  return running ? 'invoiceInboxConfirming' : 'invoiceInboxBulkConfirm';
+}
+
 export default function InvoiceInboxConfirmDialog({
-  open, rows, running = false, progress = null, onConfirm, onClose,
+  open, rows, running = false, progress = null, preview = null, onRetryPreview, onConfirm, onClose,
 }) {
   const ui = useUI();
   const orgCurrency = useCurrency();
@@ -86,10 +107,15 @@ export default function InvoiceInboxConfirmDialog({
   const lock = preventWhile(running);
   const summary = useMemo(() => summarizeConfirm(rows, orgCurrency), [rows, orgCurrency]);
   const count = summary.confirmable.length;
+  const previewLoading = preview === 'loading';
+  const previewFailed = preview === 'failed';
+  const previewReady = !previewLoading && !previewFailed;
   const focusCancel = (event) => {
     event.preventDefault();
     cancelRef.current?.focus();
   };
+
+  const bodyProgress = running ? progress : null;
 
   return (
     <Dialog
@@ -98,20 +124,22 @@ export default function InvoiceInboxConfirmDialog({
       data-testid="Dialog__invoice-inbox-confirm">
       <DialogContent
         className={running ? 'max-w-md [&>button]:hidden' : 'max-w-md'}
-        aria-busy={running || undefined}
+        aria-busy={running || previewLoading || undefined}
         onOpenAutoFocus={focusCancel}
         onEscapeKeyDown={lock}
         onPointerDownOutside={lock}
         onInteractOutside={lock}
         data-testid="invoice-inbox-confirm-dialog">
         <DialogHeader data-testid="DialogHeader__invoice-inbox-confirm">
-          <DialogTitle data-testid="invoice-inbox-confirm-dialog-title">{dialogTitle(ui, count)}</DialogTitle>
+          <DialogTitle data-testid="invoice-inbox-confirm-dialog-title">{previewReady ? dialogTitle(ui, count) : ui('invoiceInboxConfirmPreviewTitle')}</DialogTitle>
           <DialogDescription aria-live="polite" data-testid="invoice-inbox-confirm-dialog-body">
-            {bodyText(ui, count, running ? progress : null)}
+            {previewReady
+              ? bodyText(ui, count, bodyProgress)
+              : ui(previewPendingKey(previewLoading))}
           </DialogDescription>
         </DialogHeader>
-        <TotalLines totals={summary.totals} label={ui('invoiceInboxConfirmTotal')} labelWithCurrency={(currency) => ui('invoiceInboxConfirmTotalCurrency', { currency })} data-testid="TotalLines__invoice-inbox-confirm" />
-        <SummaryNotes summary={summary} ui={ui} data-testid="SummaryNotes__invoice-inbox-confirm" />
+        {previewReady && <TotalLines totals={summary.totals} label={ui('invoiceInboxConfirmTotal')} labelWithCurrency={(currency) => ui('invoiceInboxConfirmTotalCurrency', { currency })} data-testid="TotalLines__invoice-inbox-confirm" />}
+        {previewReady && <SummaryNotes summary={summary} ui={ui} data-testid="SummaryNotes__invoice-inbox-confirm" />}
         <DialogFooter data-testid="DialogFooter__invoice-inbox-confirm">
           <Button
             ref={cancelRef}
@@ -126,8 +154,8 @@ export default function InvoiceInboxConfirmDialog({
           <Button
             type="button"
             size="sm"
-            disabled={running || count === 0}
-            onClick={onConfirm}
+            disabled={running || previewLoading || (previewReady && count === 0)}
+            onClick={previewFailed ? onRetryPreview : onConfirm}
             data-testid="invoice-inbox-confirm-confirm">
             {running
               ? <CircleNotchIcon
@@ -135,7 +163,7 @@ export default function InvoiceInboxConfirmDialog({
                   className="!size-3.5 animate-spin [animation-duration:0.8s]"
                   data-testid="invoice-inbox-confirm-spinner" />
               : <CheckIcon aria-hidden="true" data-testid="Check__invoice-inbox-confirm" />}
-            {ui(running ? 'invoiceInboxConfirming' : 'invoiceInboxBulkConfirm')}
+            {ui(confirmButtonKey({ previewFailed, running }))}
           </Button>
         </DialogFooter>
       </DialogContent>
