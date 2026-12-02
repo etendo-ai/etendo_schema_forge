@@ -1,3 +1,8 @@
+// @covers artifacts/report-journal-entries/report-contract.json
+// @covers artifacts/report-journal-entries/template.hbs
+// @covers artifacts/report-journal-entries/template-excel.hbs
+// @covers artifacts/report-journal-entries/template-csv.hbs
+// @covers artifacts/report-general-ledger/report-contract.json
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';

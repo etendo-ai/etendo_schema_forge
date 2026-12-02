@@ -20,9 +20,8 @@ import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import { useReportState } from './useReportState.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
-import { matchingShortcut, matchingYear, openingPeriod, pickedYearPeriod, shortcutPeriod } from './dynamicDates.js';
 import { urlStateSpec } from './reportUrlState.js';
-import { ERROR_KEYS, ExportButtons, ReportChips, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ListTableHead, ReportChips, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
 
 /** Lines rendered at first and per "Mostrar más": a year of the biggest client is ~1,300 lines (ETP-6512 §3). */
 const PAGE = 300;
@@ -32,7 +31,8 @@ const SCREEN_TOGGLES = new Set(['includeZero', 'showDimensions']);
 const amount = (v) => formatCurrency(null, v);
 const cell = 'px-2 py-1.5';
 const num = `${cell} text-right tabular-nums`;
-const COLUMNS = 8;
+const LEDGER_COLUMNS = [['dynamicReportDate'], ['journalEntryNo'], ['journalDocument'], ['dynamicReportDescription'], ['dynamicReportDebit', true], ['dynamicReportCredit', true], ['ledgerBalance', true]];
+const COLUMNS = LEDGER_COLUMNS.length + 1; // + the caret column
 
 /** Filters the view starts on, and goes back to with "Limpiar filtros". */
 function initialState(defaultOrgId, period, pickers, toggles) {
@@ -101,7 +101,7 @@ function LineRow({ line, accountValue, onOpenEntry, dateText, showDimensions, ui
 }
 
 /** A band row: a label over the detail columns, then debit, credit and balance. */
-function BandRow({ label, debit = null, credit = null, balance, className, testId }) {
+function BandRow({ label, debit = null, credit = null, balance, className, 'data-testid': testId }) {
   return (
     <tr className={className} data-testid={testId}>
       <td className={cell} />
@@ -137,7 +137,7 @@ function AccountRows({ account, open, budget, onToggle, rowProps, by, groupLabel
         <td className={num}>{amount(account.credit)}</td>
         <td className={num} data-testid="DynamicLedgerView__closing">{amount(account.closing.total)}</td>
       </tr>
-      {open && <BandRow label={ui('dynamicReportOpening')} balance={account.opening.total} className="border-b border-border/20 text-muted-foreground" testId="DynamicLedgerView__opening" />}
+      {open && <BandRow label={ui('dynamicReportOpening')} balance={account.opening.total} className="border-b border-border/20 text-muted-foreground" data-testid="DynamicLedgerView__opening" />}
       {open && account.groups.map((g) => {
         const lines = g.lines.slice(0, Math.max(left, 0));
         left -= lines.length;
@@ -156,9 +156,9 @@ function GroupRows({ group, by, label, ui, children }) {
   if (!by) return children;
   return (
     <>
-      <BandRow label={`${label} · ${ui('dynamicReportOpening')}`} balance={group.opening.total} className="border-b border-border/30 font-medium" testId="DynamicLedgerView__group" />
+      <BandRow label={`${label} · ${ui('dynamicReportOpening')}`} balance={group.opening.total} className="border-b border-border/30 font-medium" data-testid="DynamicLedgerView__group" />
       {children}
-      <BandRow label={label} debit={group.debit} credit={group.credit} balance={group.closing.total} className="border-b border-border/30 text-muted-foreground" testId="DynamicLedgerView__groupTotal" />
+      <BandRow label={label} debit={group.debit} credit={group.credit} balance={group.closing.total} className="border-b border-border/30 text-muted-foreground" data-testid="DynamicLedgerView__groupTotal" />
     </>
   );
 }
@@ -171,18 +171,7 @@ function LedgerTable({ accounts, fold, limit, more, totals, onToggle, rowProps, 
   let left = limit;
   return (
     <table className="w-full text-sm" data-testid="DynamicLedgerView__table">
-      <thead>
-        <tr className="text-xs text-muted-foreground border-b border-border/40">
-          <th className={cell} aria-hidden="true" />
-          <th className={`${cell} text-left`}>{ui('dynamicReportDate')}</th>
-          <th className={`${cell} text-left`}>{ui('journalEntryNo')}</th>
-          <th className={`${cell} text-left`}>{ui('journalDocument')}</th>
-          <th className={`${cell} text-left`}>{ui('dynamicReportDescription')}</th>
-          <th className={`${cell} text-right`}>{ui('dynamicReportDebit')}</th>
-          <th className={`${cell} text-right`}>{ui('dynamicReportCredit')}</th>
-          <th className={`${cell} text-right`}>{ui('ledgerBalance')}</th>
-        </tr>
-      </thead>
+      <ListTableHead columns={LEDGER_COLUMNS} ui={ui} cell={cell} data-testid="ListTableHead__ledger" />
       <tbody>
         {accounts.map((a) => {
           if (left <= 0 && more) return null;
@@ -299,7 +288,6 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
     else if (type) telemetry.emit(REPORT_EVENTS.FILTER_APPLIED, { type, outcome: 'success' });
     change(patch);
   };
-  const onShortcut = (kind) => userChange(kind === 'year' ? openingPeriod(defaults.years, today) : shortcutPeriod(kind, today));
   const reset = () => { setState(initialState(selectedOrgId, opening, pickers, toggles)); refold(LEDGER_EXPAND_ALL); setText(''); setSort('date'); };
 
   const [drillEntry, setDrillEntry] = useState(null);
@@ -353,33 +341,15 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
   );
   const filters = (
     <DynamicReportPanel
-      side={tpl.side}
-      collapsed={tpl.collapsed}
-      onToggleCollapsed={tpl.onToggleCollapsed}
-      activeFilterCount={chips.filter((c) => c.clear).length}
-      collapseRef={tpl.collapseRef}
-      expandRef={tpl.expandRef}
-      state={state}
-      onChange={userChange}
-      onShortcut={onShortcut}
-      onPickYear={(y) => y && userChange(pickedYearPeriod(y, today))}
-      onLevel={() => {}}
-      onExpandAll={() => { groupToggled('expand_all'); refold(LEDGER_EXPAND_ALL); }}
-      onCollapseAll={() => { groupToggled('collapse_all'); refold(LEDGER_EXPAND_NONE); }}
-      offers={{ columns: false, compare: false, splitBy: false }}
+      {...listPanelProps({
+        tpl, chips, state, onChange: userChange, onReset: reset, defaults, today, orgs, sectionLabel, opening,
+        onExpandAll: () => { groupToggled('expand_all'); refold(LEDGER_EXPAND_ALL); },
+        onCollapseAll: () => { groupToggled('collapse_all'); refold(LEDGER_EXPAND_NONE); },
+      })}
       pickers={pickers}
       toggles={toggles.map((t) => t.name)}
       groupByOptions={groupByOptions}
-      onReset={reset}
-      shortcut={matchingShortcut(state, defaults.years, today)}
-      yearId={matchingYear(state, defaults.years, today)?.id}
-      years={defaults.years}
-      orgs={orgs}
-      splitDimensions={[]}
-      levelOptions={[]}
       label={label}
-      sectionLabel={sectionLabel}
-      noFiscalYear={Boolean(opening?.noFiscalYear)}
       data-testid="DynamicReportPanel__ledger" />
   );
   const sheet = (
