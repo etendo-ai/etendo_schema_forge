@@ -6,7 +6,6 @@ import {
   ChartBarHorizontalIcon,
   ChartBarIcon,
   CheckIcon,
-  CoinsIcon,
   FileTextIcon,
   MagnifyingGlassIcon,
   SmileyIcon,
@@ -22,7 +21,6 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
-import { buildBalanceDisplay } from '@/components/currency-summary';
 import { niceScale } from '@/lib/dashboardNumberFormat.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import {
@@ -31,13 +29,14 @@ import {
 import {
   GlobalSearchEmpty, GlobalSearchGroup, GlobalSearchItem, GlobalSearchList,
 } from '@/components/global-search/GlobalSearchPrimitives.jsx';
-import { PORTAL_KIND_ICONS, PortalLogoTile } from './PortalShell.jsx';
+import { PORTAL_KIND_ICONS } from './PortalShell.jsx';
 import {
   PortalDate, PortalDesktopHeader, PortalMain, PortalMoney, PortalRowBadge, PortalSearchPill,
-  PortalConvertedAmount, portalShowsConverted, PortalCreatedWithTile,
+  PortalConvertedAmount, portalShowsConverted,
   PortalSection, PortalTag, PORTAL_DASHBOARD_SECTION_TITLE, PORTAL_ROW_FOCUS, usePortalLocale,
 } from './PortalBits.jsx';
 import { PORTAL_HIGHLIGHTS, PORTAL_KIND_META, documentLabelKey } from './portalPresentation.js';
+import PortalMobileHomeSummary from './PortalMobileHomeSummary.jsx';
 
 const SEARCH_DEBOUNCE_MS = 300;
 
@@ -52,8 +51,8 @@ const TILE_ORDER = Object.freeze(['QUOTATION', 'INVOICE', 'ORDER', 'SHIPMENT']);
  * the period button (which drives the "Facturado por mes" chart); "Requiere tu atención" (one tile
  * per kind) beside "Tu saldo" (paid this year, then pending payment); "Documentos recientes"
  * beside the chart, which switches between vertical and horizontal bars.
- * Mobile: the brand bar, the greeting, the dark "Pendiente de pago" card, the tiles and the recent
- * documents, as the mobile board draws it.
+ * Mobile (light redesign, 2026-12-03): below the shell's Etendo band, the white summary card
+ * (`PortalMobileHomeSummary`), the tiles in one horizontal row and the recent documents.
  */
 export default function PortalHomeView({
   apiFetch, token, identity, logoUrl, home, months, onMonthsChange, onNavigate, onInvalid,
@@ -99,11 +98,11 @@ export default function PortalHomeView({
         data-testid="PortalDesktopHeader__beaeb4" />
 
       <PortalMain
-        className="overflow-y-auto bg-[#F3F5F9] px-6 pb-28 pt-6 md:gap-4 md:rounded-xl md:p-2"
+        className="gap-2 overflow-y-auto bg-[#F3F5F9] px-4 pb-28 md:gap-4 md:rounded-xl md:p-2"
         testId="portal-home"
         data-testid="PortalMain__beaeb4">
-        {/* Mobile (redesign 2026-11-25): the dark summary at the top, scrolling with the page. */}
-        <MobileHomeSummary
+        {/* Mobile (light redesign 2026-12-03): the summary card at the top, scrolling with the page. */}
+        <PortalMobileHomeSummary
           identity={identity}
           logoUrl={logoUrl}
           balances={balances}
@@ -111,7 +110,7 @@ export default function PortalHomeView({
           convertedOverdue={home?.convertedOverdue ?? null}
           onSearch={() => setMobileSearchOpen((value) => !value)}
           onNavigate={onNavigate}
-          data-testid="MobileHomeSummary__beaeb4" />
+          data-testid="PortalMobileHomeSummary__beaeb4" />
         {mobileSearchOpen ? <div className="md:hidden">{searchBox}</div> : null}
 
         <Greeting
@@ -129,12 +128,13 @@ export default function PortalHomeView({
             same height: grid items stretch); it never stretches to the window; the body scrolls. */}
         <div className="flex flex-wrap items-start gap-3 md:grid md:grid-cols-[minmax(0,901fr)_minmax(258px,259fr)] md:items-stretch md:gap-4 md:group-data-[rail=collapsed]/shell:grid-cols-[minmax(0,901fr)_minmax(258px,443fr)]">
           <section
-            className="-mx-6 min-w-0 flex-[2_1_560px] md:mx-0 md:flex md:min-h-[226px] md:flex-col md:overflow-hidden md:rounded-lg md:border md:border-border"
+            className="-mx-4 min-w-0 flex-[2_1_560px] md:mx-0 md:flex md:min-h-[226px] md:flex-col md:overflow-hidden md:rounded-lg md:border md:border-border"
             aria-label={ui('portalAttentionTitle')}
             data-testid="portal-tiles"
           >
-            {/* Mobile (redesign 2026-11-25): the title, then the tiles in one horizontal row. */}
-            <h2 className="px-4 pb-2 text-base font-medium leading-6 text-[#2C3142] md:hidden [font-family:inherit]">
+            {/* Mobile (light redesign 2026-12-03): the title (padding 16px 16px 8px; the design's
+                header button is invisible, so none is drawn), then the tiles in one horizontal row. */}
+            <h2 className="px-4 pb-2 pt-4 text-base font-medium leading-6 tracking-[-0.005em] text-[#2C3142] md:hidden [font-family:inherit]">
               {ui('portalAttentionTitle')}
             </h2>
             <div className="hidden h-10 items-center border-b border-border bg-muted px-3 py-2 md:flex">
@@ -182,7 +182,7 @@ export default function PortalHomeView({
                 <button
                   type="button"
                   onClick={viewAll}
-                  className="text-sm font-medium text-foreground underline underline-offset-2 hover:text-primary md:hidden"
+                  className="text-sm font-medium leading-6 text-[#1B1A1F] underline underline-offset-2 hover:text-primary md:hidden"
                   data-testid="portal-recent-view-all-mobile"
                 >
                   {ui('portalViewAll')}
@@ -201,8 +201,8 @@ export default function PortalHomeView({
             )}
             // Mobile (redesign): the title and "Ver todos" sit above a white rounded card.
             className="overflow-visible rounded-none border-0 bg-transparent md:flex md:min-h-[320px] md:flex-col md:overflow-hidden md:rounded-lg md:border md:bg-card"
-            headerClassName="h-auto border-0 bg-transparent px-0 pb-2 md:border-b md:bg-muted"
-            titleClassName="max-md:text-base max-md:font-medium max-md:normal-case max-md:leading-6 max-md:tracking-normal max-md:text-[#2C3142]"
+            headerClassName="h-auto border-0 bg-transparent px-0 pb-2 pt-4 md:border-b md:bg-muted"
+            titleClassName="max-md:text-base max-md:font-medium max-md:normal-case max-md:leading-6 max-md:tracking-[-0.005em] max-md:text-[#2C3142]"
             testId="portal-recent"
             variant="dashboard"
             data-testid="PortalSection__beaeb4">
@@ -372,135 +372,6 @@ function Greeting({ identity, months, onMonthsChange }) {
   );
 }
 
-/** «Tienes N facturas pendientes de pago.», or that nothing is pending. */
-function pendingSentence(ui, pendingCount) {
-  if (pendingCount <= 0) return ui('portalNothingPending');
-  const key = pendingCount === 1 ? 'portalPendingInvoicesSentence_one' : 'portalPendingInvoicesSentence_plural';
-  return ui(key, { count: pendingCount });
-}
-
-/**
- * Mobile only (designer's redesign, 2026-11-25): the dark summary at the top of Inicio.
- * - The header: the company's round logo, its name and "Portal del cliente", and the search button.
- * - The greeting card: "Hola, <cliente>" and how many invoices are pending payment.
- * - "Total pendiente": one figure; the converted "≈" one when the customer owes in several
- *   currencies (CP-47).
- * - The overdue badge and "Desde el …" (`overdue` / `overdueSince` of `/home`), per currency. Under
- *   the converted total, ONE badge with the converted overdue figure («≈ 847,00 € vencidos»,
- *   `convertedOverdue`), with no date (it would mix currencies); without that figure (a rate is
- *   missing) the badge is left out. Without a converted total, each currency keeps its own total.
- *   Only an overdue amount above zero is shown.
- * - "Ver facturas pendientes": opens the invoices list on its "pending" tab.
- */
-function MobileHomeSummary({
-  identity, logoUrl, balances, converted = null, convertedOverdue = null, onSearch, onNavigate,
-}) {
-  const ui = useUI();
-  const bcpLocale = usePortalLocale();
-  const pendingCount = balances.reduce((sum, balance) => sum + balance.pendingCount, 0);
-  const showConverted = portalShowsConverted(balances, converted);
-  const viewPending = () => onNavigate({ view: 'list', kind: 'INVOICE', group: 'pending' });
-  const totals = showConverted
-    ? [{ key: 'converted', amount: <PortalConvertedAmount converted={converted} testId="portal-pending-hero-converted" data-testid="PortalConvertedAmount__beaeb4" /> }]
-    : balances.map((balance) => ({ key: balance.currency || 'none', amount: formatCurrency(balance.currency, balance.outstanding) }));
-  let overdue = balances
-    .filter((balance) => balance.overdue > 0)
-    .map((balance) => ({
-      key: balance.currency || 'none',
-      amount: formatCurrency(balance.currency, balance.overdue),
-      since: balance.overdueSince,
-    }));
-  if (showConverted) {
-    // The same "≈" text as the converted total (`buildBalanceDisplay`, behind `AmountText`).
-    overdue = convertedOverdue && convertedOverdue.amount > 0
-      ? [{
-        key: 'converted',
-        amount: buildBalanceDisplay(convertedOverdue.currency, convertedOverdue.amount, {
-          approximate: convertedOverdue.approximate === true,
-        }).text,
-        since: null,
-      }]
-      : [];
-  }
-  const name = identity?.businessPartnerName;
-  return (
-    <section
-      className="-mx-6 -mt-6 flex flex-col gap-5 rounded-b-[32px] bg-[#141414] px-4 pb-5 pt-4 text-white md:hidden"
-      data-testid="portal-pending-hero"
-    >
-      <header className="flex items-center gap-3" data-testid="portal-mobile-topbar">
-        <PortalLogoTile identity={identity} logoUrl={logoUrl} size="lg" round decorative data-testid="PortalLogoTile__beaeb4" />
-        <span className="flex min-w-0 flex-1 flex-col">
-          {identity?.tenantName ? (
-            <span className="truncate text-sm font-semibold leading-6" data-testid="portal-mobile-tenant-name">{identity.tenantName}</span>
-          ) : null}
-          <span className="truncate text-xs leading-4 text-white/50">{ui('portalPageTitle')}</span>
-        </span>
-        {/* Deviation (marketing undecided): the compact Etendo link stays on the mobile header. */}
-        <PortalCreatedWithTile data-testid="PortalCreatedWithTile__beaeb4" />
-        <button
-          type="button"
-          aria-label={ui('portalSearch')}
-          onClick={onSearch}
-          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border-[1.1px] border-white/20 text-white/50"
-          data-testid="portal-mobile-search"
-        >
-          <MagnifyingGlassIcon size={20} aria-hidden="true" data-testid="MagnifyingGlass__beaeb4" />
-        </button>
-      </header>
-
-      <div className="flex flex-col rounded-lg bg-white/5 px-3 py-2" data-testid="portal-mobile-greeting">
-        {name ? (
-          <span className="truncate text-xs leading-4 text-white/50" data-testid="portal-greeting-mobile">{ui('portalGreeting', { name })}</span>
-        ) : null}
-        <span className="text-base font-medium leading-6">
-          {pendingSentence(ui, pendingCount)}
-        </span>
-      </div>
-
-      {totals.length > 0 ? (
-        <div className="flex flex-col gap-1">
-          <span className="text-xs leading-4 text-white/80">{ui('portalTotalPending')}</span>
-          {totals.map(({ key, amount }) => (
-            <div key={key} className="flex items-center gap-3">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-white/10" aria-hidden="true">
-                <CoinsIcon size={24} data-testid="Coins__beaeb4" />
-              </span>
-              <span className="min-w-0 truncate text-5xl font-normal leading-[48px] tabular-nums" data-testid="portal-pending-hero-total">
-                {amount}
-              </span>
-            </div>
-          ))}
-          {overdue.map(({ key, amount, since }) => (
-            <div key={key} className="mt-2 flex flex-wrap items-center gap-2" data-testid="portal-pending-hero-overdue-row">
-              <span className="rounded-full bg-[rgba(245,61,107,0.1)] px-2 text-sm leading-5 text-[#F76489]" data-testid="portal-pending-hero-overdue">
-                {ui('portalOverdueAmount', { amount })}
-              </span>
-              {since ? (
-                <span className="inline-flex items-center gap-1 text-xs leading-4 text-white/80" data-testid="portal-pending-hero-since">
-                  <CalendarBlankIcon size={14} className="text-[#81848F]" aria-hidden="true" data-testid="CalendarBlank__beaeb4" />
-                  {ui('portalSinceDate', { date: formatCalendarDate(since, bcpLocale) })}
-                </span>
-              ) : null}
-            </div>
-          ))}
-        </div>
-      ) : null}
-
-      {pendingCount > 0 ? (
-        <button
-          type="button"
-          onClick={viewPending}
-          className="flex h-10 w-full items-center justify-center rounded-full bg-[#325CFF] text-sm font-medium leading-6 text-white"
-          data-testid="portal-view-pending-invoices"
-        >
-          {ui('portalViewPendingInvoices')}
-        </button>
-      ) : null}
-    </section>
-  );
-}
-
 /**
  * "Tu saldo" (desktop, spec of 2026-11-17): "Pagado este año", then a divider, then "Pendiente de
  * pago" — each with its count pill (a document icon on the muted surface) and one amount badge
@@ -592,7 +463,10 @@ const TILE_FIGURE_SIZES = Object.freeze({ 4: 'md:text-[44px]', 5: 'md:text-[34px
 /**
  * One kind's tile: the figure the kind calls out (or its total), and that figure's badge. Desktop
  * follows the spec of 2026-11-17 (154px tall, a 24px icon bubble beside the label, a 60px figure
- * in the heading face, a pill badge); mobile keeps the Movil-Inicio tile.
+ * in the heading face, a pill badge). Mobile follows the light redesign of 2026-12-03 ("Widget
+ * Mobile", 152×124): a 44px header (padding 4px 4px 0 16px) with the icon circle and the label,
+ * then the figure (Plus Jakarta Sans 500 30/32) and the bordered badge (padding 0 16px 16px, 8px
+ * apart) at the bottom. The data block is `display: contents` from md up, so desktop is unchanged.
  */
 function KindTile({ kind, tile, onNavigate }) {
   const ui = useUI();
@@ -606,41 +480,45 @@ function KindTile({ kind, tile, onNavigate }) {
     <button
       type="button"
       onClick={() => onNavigate(target)}
-      className={`flex h-[124px] w-[152px] shrink-0 flex-col justify-between rounded-xl border border-[#E3E7EC] bg-white p-3 text-left shadow-[0_1px_2px_rgba(27,26,31,0.05)] hover:border-primary md:h-full md:min-h-0 md:w-auto md:shrink md:gap-0 md:rounded-lg md:border-border md:bg-card md:shadow-sm ${PORTAL_ROW_FOCUS}`}
+      className={`flex h-[124px] w-[152px] shrink-0 flex-col justify-between rounded-xl border border-[#E3E7EC] bg-white text-left shadow-[0_1px_2px_rgba(27,26,31,0.05)] hover:border-primary md:h-full md:p-3 md:min-h-0 md:w-auto md:shrink md:gap-0 md:rounded-lg md:border-border md:bg-card md:shadow-sm ${PORTAL_ROW_FOCUS}`}
       data-testid={`portal-tile-${kind.toLowerCase()}`}
     >
-      <span className="flex items-center gap-2 text-xs leading-4 text-[#555B6D] md:text-muted-foreground">
-        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F3F5F9] md:bg-muted">
+      <span className="flex h-11 items-center gap-1.5 pl-4 pr-1 pt-1 text-xs leading-4 tracking-[-0.005em] text-[#555B6D] md:h-auto md:gap-2 md:p-0 md:tracking-normal md:text-muted-foreground">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F3F5F9] text-[#81848F] md:bg-muted md:text-current">
           <Icon size={16} aria-hidden="true" data-testid="Icon__beaeb4" />
         </span>
         {ui(PORTAL_KIND_META[kind].pluralKey)}
       </span>
-      <span
-        // Proportional figures: Plus Jakarta's tabular "1" carries a base bar the design's does not.
-        // The design's 60px fits three digits in the narrowest tile (1280px, rail expanded); a
-        // longer figure steps down so it never overflows its tile.
-        className={cn(
-          "text-[30px] font-medium leading-8 text-[#1B1A1F] [font-family:'Plus_Jakarta_Sans','Inter',sans-serif] md:leading-[60px] md:text-foreground",
-          TILE_FIGURE_SIZES[Math.min(String(figure).length, 5)] ?? 'md:text-[60px]',
+      <span className="flex min-w-0 flex-col justify-end gap-2 px-4 pb-4 md:contents">
+        <span
+          // Proportional figures: Plus Jakarta's tabular "1" carries a base bar the design's does not.
+          // The design's 60px fits three digits in the narrowest tile (1280px, rail expanded); a
+          // longer figure steps down so it never overflows its tile.
+          className={cn(
+            "text-[30px] font-medium leading-8 tracking-[-0.015em] text-[#1B1A1F] [font-family:'Plus_Jakarta_Sans','Inter',sans-serif] md:leading-[60px] md:tracking-normal md:text-foreground",
+            TILE_FIGURE_SIZES[Math.min(String(figure).length, 5)] ?? 'md:text-[60px]',
+          )}
+          data-testid="portal-tile-count"
+        >
+          {figure}
+        </span>
+        {shown ? (
+          <PortalTag
+            tone={highlight.tone}
+            palette="figma"
+            // Mobile: the design's 24px badge (1px border + 3px + 16px label, border-box) with its
+            // 0 2px label padding (10px a side), 12/16.
+            className="max-w-full self-start truncate rounded-full font-normal tracking-[-0.005em] max-md:h-6 max-md:box-border max-md:py-[3px] md:whitespace-normal md:tracking-normal"
+            // One wording on both viewports (PO decision, 2026-11-25): the tiles' own copy («Por
+            // responder», «Vencida», «En curso», «Este mes»); the list tabs and badges keep the app's
+            // status labels (CP-16).
+            data-testid="portal-tile-status">
+            <span className="truncate">{ui(highlight.labelKey)}</span>
+          </PortalTag>
+        ) : (
+          <span className="text-xs text-muted-foreground">{ui('portalTileTotal')}</span>
         )}
-        data-testid="portal-tile-count"
-      >
-        {figure}
       </span>
-      {shown ? (
-        <PortalTag
-          tone={highlight.tone}
-          palette="figma"
-          className="max-w-full self-start truncate rounded-full font-normal md:whitespace-normal"
-          // One wording on both viewports (PO decision, 2026-11-25): the tiles' own copy («Por
-          // responder», «Vencida», «En curso», «Este mes»); the list tabs and badges keep the app's
-          // status labels (CP-16).
-          data-testid="portal-tile-status">
-          <span className="truncate">{ui(highlight.labelKey)}</span>
-        </PortalTag>
-      ) : (
-        <span className="text-xs text-muted-foreground">{ui('portalTileTotal')}</span>
-      )}
     </button>
   );
 }
@@ -652,7 +530,7 @@ function RecentDocuments({ recent, onOpen }) {
     return <p className="px-4 py-6 text-sm text-muted-foreground">{ui('portalNoDocumentsYet')}</p>;
   }
   return (
-    <ul className="rounded-xl bg-white px-4 md:rounded-none md:bg-transparent md:px-0 md:py-1">
+    <ul className="rounded-xl bg-white px-3 md:rounded-none md:bg-transparent md:px-0 md:py-1">
       {recent.map((document) => (
         <li key={`${document.kind}:${document.id}`} className="border-b border-[#E3E7EC] last:border-b-0 md:border-b-0">
           {/* Desktop (spec of 2026-11-17): the kind, then its pills packed after it — the number
@@ -695,25 +573,30 @@ function RecentDocuments({ recent, onOpen }) {
           <button
             type="button"
             onClick={() => onOpen(document)}
-            className={`flex w-full cursor-pointer items-center gap-3 py-3 text-left md:hidden ${PORTAL_ROW_FOCUS}`}
+            className={`flex w-full cursor-pointer items-center justify-between gap-2 py-3 text-left md:hidden ${PORTAL_ROW_FOCUS}`}
             data-testid="portal-recent-document-mobile"
           >
             <span className="flex min-w-0 flex-1 flex-col">
               <span className="truncate text-sm font-medium leading-6 text-[#1B1A1F]">{ui(documentLabelKey(document))} {document.documentNo}</span>
-              <span className="text-xs leading-4 text-[#6B7280]">
+              <span className="text-xs leading-4 tracking-[-0.005em] text-[#6B7280]">
                 {document.kind === 'INVOICE' && document.dueDate
                   ? <>{ui('portalDueOnPrefix')} <PortalDate value={document.dueDate} data-testid="PortalDate__beaeb4" /></>
                   : <PortalDate value={document.date} data-testid="PortalDate__beaeb4" />}
               </span>
             </span>
-            <span className="flex flex-col items-end">
+            <span className="flex shrink-0 flex-col items-end">
               <PortalMoney
                 currency={document.currency}
                 value={document.grandTotal}
                 className="text-sm font-medium leading-6 tabular-nums text-[#1B1A1F]"
                 data-testid="PortalMoney__beaeb4" />
               {/* The status as coloured text, without a badge (redesign 2026-11-25). */}
-              <PortalRowBadge document={document} useServerOverdue palette="text" data-testid="PortalRowBadge__beaeb4" />
+              <PortalRowBadge
+                document={document}
+                useServerOverdue
+                palette="text"
+                className="tracking-[-0.005em]"
+                data-testid="PortalRowBadge__beaeb4" />
             </span>
           </button>
         </li>

@@ -34,8 +34,9 @@ export function usePortalEtendoClick() {
 }
 
 /**
- * Where the "Creado con etendo.ai" pill (desktop) and the compact Etendo tile (mobile) send the
- * visitor: marketing's `learnMore` link with the portal's `portal_ref` (`etendoLinkFor`). Each opens
+ * Where the "Creado con etendo.ai" pill (desktop), the compact Etendo tile (md–lg) and the mobile
+ * Etendo band send the visitor: marketing's `learnMore` link with the portal's `portal_ref`
+ * (`etendoLinkFor`). Each opens
  * with `rel="noopener noreferrer"`, and portal pages carry `<meta name="referrer"
  * content="same-origin">` (`lib/portal/portalLinkSession.js`), so etendo.ai never receives the
  * portal URL as a referrer.
@@ -115,12 +116,45 @@ export function PortalCreatedWithPill({ className }) {
 }
 
 /**
- * The compact "Creado con Etendo" link: only Etendo's lime circle, same destination as the desktop
- * pill, named and titled by the same copy. Used on mobile top bars and, between md and lg, in the
- * desktop headers. PROVISIONAL placement (user decision, 2026-11-20) until the designer sends the
- * mobile design.
+ * The mobile Etendo band (designer's light redesign, 2026-12-03, "Frame 195"): a full-width 52px
+ * #1B1A1F strip at the top of every mobile portal view, drawn once by the shell (`PortalShell`), so
+ * the view scrolls below it. "Creado con" (Inter 500 12/16, -0.005em, white), the etendo.ai
+ * horizontal logo ({@link EtendoWordmark}) and the 32px 10%-white round "Ir" arrow, 10px apart. The
+ * whole band is ONE link, the same as the desktop pill: marketing's `learnMore` page with the
+ * portal's `portal_ref`, in a new tab, counted as a `mobile` click. It replaced the lime tile the
+ * mobile headers carried. Hidden from md up: desktop keeps its header pill.
  */
-export function PortalCreatedWithTile({ testId = 'portal-created-with-mobile', clickLocation = 'mobile' }) {
+export function PortalEtendoBand() {
+  const ui = useUI();
+  const href = useEtendoLearnMoreLink();
+  const countClick = usePortalEtendoClick();
+  return (
+    <a
+      href={href}
+      onClick={() => countClick('learnMore', 'mobile')}
+      target="_blank"
+      rel="noopener noreferrer"
+      aria-label={ui('portalCreatedWithLinkLabel')}
+      className="flex h-[52px] w-full shrink-0 items-center justify-center gap-2.5 bg-[#1B1A1F] p-2.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring md:hidden"
+      data-testid="portal-created-with-mobile"
+    >
+      <span className="shrink-0 whitespace-nowrap text-xs font-medium leading-4 tracking-[-0.005em] text-white">
+        {ui('portalCreatedWithShort')}
+      </span>
+      <EtendoWordmark data-testid="EtendoWordmark__7a317e" />
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[360px] bg-white/10 text-white/50" aria-hidden="true">
+        <CaretRightIcon size={20} data-testid="CaretRight__7a317e" />
+      </span>
+    </a>
+  );
+}
+
+/**
+ * The compact "Creado con Etendo" link: only Etendo's lime circle, same destination as the desktop
+ * pill, named and titled by the same copy. Used between md and lg in the desktop headers, where the
+ * pill does not fit beside the search (mobile has {@link PortalEtendoBand} instead).
+ */
+export function PortalCreatedWithTile({ testId = 'portal-created-with-compact', clickLocation = 'header' }) {
   const ui = useUI();
   const label = ui('portalCreatedWithLinkLabel');
   const href = useEtendoLearnMoreLink();
@@ -496,14 +530,15 @@ export function PortalSection({
  * bar's pill, no microphone; PO answer, ETP-6209) around the portal's own search — the caller keeps
  * its data source (`searchPortalDocuments` on Inicio, the list's own query) and passes its results
  * panel as `children`, so the customer only ever sees their documents. Full width of its container.
+ * `barClassName` restyles the bar itself (the mobile list's Figma input).
  */
 export function PortalSearchPill({
-  value, onChange, placeholder, label, testId, className, children,
+  value, onChange, placeholder, label, testId, className, barClassName, children,
 }) {
   return (
     <div className={cn('relative min-w-0', className)}>
       <SearchBar
-        className="w-full"
+        className={cn('w-full', barClassName)}
         value={value}
         onChange={(event) => onChange(event.target.value)}
         placeholder={placeholder}
@@ -585,11 +620,18 @@ export function PortalDesktopHeader({ title, count, breadcrumb, search, size }) 
   );
 }
 
-/** The white content card every desktop view sits on. */
+/**
+ * Below md, a portal scroll container shows no scrollbar (it still scrolls): the app's global thin
+ * scrollbar (`app-shell-core` styles) took ~10px from the phone's width, so full-bleed cards such as
+ * Inicio's summary did not reach the edge. Desktop keeps the app's scrollbar.
+ */
+export const PORTAL_MOBILE_NO_SCROLLBAR = 'max-md:[scrollbar-width:none] max-md:[&::-webkit-scrollbar]:hidden';
+
+/** The white content card every desktop view sits on (and the mobile views' scroll container). */
 export function PortalMain({ children, className, testId = 'portal-main' }) {
   return (
     <main
-      className={cn('flex min-h-0 flex-1 flex-col gap-3 md:overflow-y-auto md:rounded-lg md:bg-card md:p-3', className)}
+      className={cn('flex min-h-0 flex-1 flex-col gap-3 md:overflow-y-auto md:rounded-lg md:bg-card md:p-3', PORTAL_MOBILE_NO_SCROLLBAR, className)}
       data-testid={testId}
     >
       {children}

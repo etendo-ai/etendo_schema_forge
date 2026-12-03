@@ -143,19 +143,21 @@ export function PortalRelatedList({ related, refreshing, onRefresh, onOpen, vari
 }
 
 /**
- * Mobile "Documentos relacionados" (designer's redesign, 2026-11-25): a white list, each row a
- * file icon, "<Tipo> #<número>" and the document status as coloured text (no badge). The document
- * status, never an invoice's payment state, as on desktop (QA 24/11 d).
+ * Mobile "Documentos relacionados" (designer's redesign, 2026-11-25; light redesign 2026-12-03): the
+ * title (500 16/24, padding 16px 16px 8px, no button), then a white radius-12 table 16px from the
+ * edges (padding 0 12px), each row a 14px file icon, "<Tipo> #<número>" (500 14/24) and the
+ * document status as coloured text (500 12/16), a #E3E7EC rule between rows. The document status,
+ * never an invoice's payment state, as on desktop (QA 24/11 d). No amount.
  */
 function MobileRelatedList({ rows, onOpen }) {
   const ui = useUI();
   return (
-    <section className="flex flex-col gap-2" data-testid="portal-related">
-      <h2 className="px-2 text-base font-medium leading-6 text-[#2C3142] [font-family:inherit]">{ui('relatedDocuments')}</h2>
+    <section className="flex flex-col" data-testid="portal-related">
+      <h2 className="px-4 pb-2 pt-4 text-base font-medium leading-6 tracking-[-0.005em] text-[#2C3142] [font-family:inherit]">{ui('relatedDocuments')}</h2>
       {rows.length === 0 ? (
-        <p className="px-2 text-sm text-[#6B7280]" data-testid="portal-related-empty-mobile">{ui('noRelatedDocuments')}</p>
+        <p className="px-4 text-sm text-[#6B7280]" data-testid="portal-related-empty-mobile">{ui('noRelatedDocuments')}</p>
       ) : (
-        <ul className="flex flex-col rounded-xl bg-white px-4">
+        <ul className="mx-4 flex flex-col rounded-xl bg-white px-3">
           {rows.map((item) => {
             const label = `${ui(documentLabelKey(item))} #${item.documentNo ?? ''}`;
             return (
@@ -164,12 +166,14 @@ function MobileRelatedList({ rows, onOpen }) {
                   type="button"
                   onClick={() => onOpen(item)}
                   aria-label={label}
-                  className={`flex w-full items-center gap-2 py-3 text-left ${PORTAL_ROW_FOCUS}`}
+                  className={`flex w-full items-center justify-between gap-2 py-3 text-left ${PORTAL_ROW_FOCUS}`}
                   data-testid="portal-related-item-mobile"
                 >
-                  <FileIcon size={16} className="shrink-0 text-[#81848F]" aria-hidden="true" data-testid="File__d3c1a0" />
-                  <span className="min-w-0 flex-1 truncate text-sm font-medium leading-6 text-[#1B1A1F]">{label}</span>
-                  <PortalDocumentStatus status={item.documentStatus} palette="text" data-testid="PortalDocumentStatus__d3c1a0" />
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <FileIcon size={14} className="shrink-0 text-[#81848F]" aria-hidden="true" data-testid="File__d3c1a0" />
+                    <span className="min-w-0 truncate text-sm font-medium leading-6 text-[#1B1A1F]">{label}</span>
+                  </span>
+                  <PortalDocumentStatus status={item.documentStatus} palette="text" className="shrink-0 tracking-[-0.005em]" data-testid="PortalDocumentStatus__d3c1a0" />
                 </button>
               </li>
             );
