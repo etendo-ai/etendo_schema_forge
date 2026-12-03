@@ -72,5 +72,16 @@
     "retiredBy": "ETP-5370",
     "retiredUtc": "2026-09-16T12:00:00.000Z",
     "supersededBy": []
+  },
+  {
+    "fixId": "20261005T180000Z__R37-tenant-subscription-backfill",
+    "checksum": "ebcdc9ff8a6c8dbda9edf5a5f97fa402b3e15e2a5b156f18abf6a36960b6d9f8",
+    "checksumAlgorithm": "sha256",
+    "reason": "Superseded by R60-tenant-subscription-backfill (ETP-6515), which is the same backfill as an ordinary chain fix and resolves the plan from the checkout. Two reasons. (1) R37 is opt-in, so a full run never applies it, and production never ran it by hand: on 2026-12-02 the production read replica had no legacy-productive row and 67 tenants still answered from the ETGO_TenantPlan marker, so none of them could change plan. Dropping @optIn would not help, because R37 is dated 2026-10-05, below every production tenant's watermark, and the runner skips such a fix with no ledger row and no log line. (2) R37 puts every backfilled tenant on legacy-productive. The priced catalog plans were configured in production on 2026-11-06 but ETGO_SubscriptionModel was set to Y only on 2026-11-24, so tenants that bought Start, Core or Core annual in between got the marker and no row; R37 would have left them on the grandfathered plan with no quotas, and nothing corrects it later because the row's provider price already matches what Stripe sends. R60 picks the checkout's plan, else the plan of its Stripe price, else legacy-productive. Retired rather than edited because R37 is already APPLIED on environments where an operator ran FIX= (sql/README.md rule 3). Those tenants have a subscription row and no marker, so R60's @check skips them. Retirement also makes FIX=R37 refuse, so nobody can apply the old plan rule by hand after this. R37 is opt-in, so its ledger rows never counted toward any watermark and retiring it cannot lower one. R37's .sql stays byte-for-byte untouched: this list is the mechanism, not an edit.",
+    "retiredBy": "ETP-6515",
+    "retiredUtc": "2026-12-02T18:00:00.000Z",
+    "supersededBy": [
+      "20261202T180000Z__R60-tenant-subscription-backfill"
+    ]
   }
 ]

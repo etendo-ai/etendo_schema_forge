@@ -30,7 +30,7 @@ The canonical sources are:
 | The scorer: dimensions, points, registry schema | `docs/flag-debt.md` |
 | How to record debt, and the protocols around it | `docs/technical-debt-playbook.md` |
 | The backend: server-side flags, paywall, plan marker | `com.etendoerp.go` → `docs/feature-flags-and-tenant-upgrade.md` |
-| Moving an environment to the subscription model (`ETGO_SubscriptionModel` + R37) | `com.etendoerp.go` → `docs/feature-flags-and-tenant-upgrade.md` §3, "The subscription-model switch"; short procedure in §3.8 below |
+| Moving an environment to the subscription model (`ETGO_SubscriptionModel` + the R60 backfill, which superseded R37) | `com.etendoerp.go` → `docs/feature-flags-and-tenant-upgrade.md` §3, "The subscription-model switch"; short procedure in §3.8 below |
 | After the purchase: subscription lifecycle, grace, blocking, the 402 and its kill switch | `com.etendoerp.go` → `docs/open-and-notable-topics.md` §3.7 (the subscription row lifecycle), §3.10 and §3.11; the environment-access check, its 402 and kill switch: `docs/feature-flags-and-tenant-upgrade.md` §1, including the operator page "Operating environment-access enforcement" |
 
 ---
@@ -625,64 +625,56 @@ block on. Registry entry: `environment-access-enforcement-kill-switch` in `flags
 
 *A summary for orientation, not the procedure to execute. Follow the canonical operator page —
 "The subscription-model switch" in `com.etendoerp.go/docs/feature-flags-and-tenant-upgrade.md` §3
-— which spells out the human gate that step 1 only names (re-verify that production Stripe
-checkout has not gone live, recorded in R37's `@report`, and settle the R37 edge cases of
-`open-and-notable-topics.md` §3.11) and gives the full verification queries. Checklist and rationale: design doc §6.2–§6.3
+— which gives the full verification queries and the backfill edge cases of
+`open-and-notable-topics.md` §3.11 (written for R37; they apply unchanged to R60). Checklist and rationale: design doc §6.2–§6.3
 (`com.etendoerp.go/docs/plans/2026-09-18-etp-5046-plan-and-subscription-design.md`).*
 
-**Right after installing, nothing changes in how purchases are recorded.** The system preference
-`ETGO_SubscriptionModel` is OFF (no row ships with the module), and the backfill data-fix
-`R37-tenant-subscription-backfill` is opt-in (`-- @optIn: true`, so a plain `make data-fixes` never
-runs it). At the time of writing (2026-10-14, before ETP-5046 reaches develop) develop has no
-`SubscriptionService`, so a server built from develop has no `ETGO_SUBSCRIPTION` rows; a server that
-ran an ETP-5046/5047 feature-branch build may already have some. Every purchase by a tenant without
-a row keeps writing the `ETGO_TenantPlan` marker, exactly as before.
+**R37 is retired; R60 replaces it (ETP-6515, 2026-12-02).** R37 was opt-in and was never run in
+production, and removing `@optIn` could not bring it back into the chain: every production tenant's
+watermark was already past its `20261005T180000Z` stamp, so a full run would skip it silently. It
+also always chose `legacy-productive`, which mislabels the tenants that bought a catalog plan while
+the switch was still OFF (production: plans configured 2026-11-06, `ETGO_SubscriptionModel` set to
+`Y` on 2026-11-24). `R60-tenant-subscription-backfill` is an ordinary chain fix with R37's check,
+guards, status seeding and marker retirement, and it picks the plan from the tenant's latest paid
+checkout: the checkout's plan, else the plan of its Stripe price, else `legacy-productive`.
 
-**Moving an environment to the subscription model** — switch first, then backfill (decided
-2026-10-14):
+**Right after installing, nothing changes in how purchases are recorded** until the system
+preference `ETGO_SubscriptionModel` is ON (no row ships with the module). Every purchase by a tenant
+without a row keeps writing the `ETGO_TenantPlan` marker, exactly as before.
 
-1. **Re-verify the R37 pre-check** on the target environment — the deliberate human gate
-   (canonical page, step 1).
-2. **Bring the data-fix chain current:** `make data-fixes`. R37 refuses a tenant whose earlier
-   chain fixes are not processed (`BLOCKED_CHAIN_BEHIND`, `optInChainGate` in
-   `cli/src/data-fixes/run.js`).
-3. **Set the switch:** System client, Property List checked, property *Billing: new purchases open
+**Moving an environment to the subscription model** — switch first, then backfill:
+
+1. **Set the switch:** System client, Property List checked, property *Billing: new purchases open
    a subscription row (Y/N)* (`ETGO_SubscriptionModel`), value `Y`, Organization `*`, no role,
    user or window, no Module. No restart; it is system-wide.
-4. **Run R37** — for every client at once, or client by client with `CLIENT=<ad_client_id>`; dry run
-   first:
-   ```bash
-   make data-fixes FIX=R37-tenant-subscription-backfill [CLIENT=<ad_client_id>] DRY_RUN=1
-   make data-fixes FIX=R37-tenant-subscription-backfill [CLIENT=<ad_client_id>]
-   ```
-5. **Done** when this returns 0 and the `ETP-5046-TRANSITIONAL-FALLBACK` WARN lines stop:
+2. **Run the data-fix chain:** `make data-fixes` (dry run first with `DRY_RUN=1`). R60 is part of
+   the chain, so it runs once for every tenant whose chain reaches it; its `@report` prints the plan
+   each backfilled row got and whether it came from the checkout or the grandfathered fallback.
+3. **Done** when this returns 0 and the `ETP-5046-TRANSITIONAL-FALLBACK` WARN lines stop:
    ```sql
    select count(*) from ad_preference where attribute = 'ETGO_TenantPlan';
    ```
    Rows that remain are the worklist, not noise: a tenant with no subscription row whose marker is
-   inactive or not `productive` matches neither R37 branch and needs a decision by hand, and a
-   tenant onboarded later can get its marker back from R42 (`open-and-notable-topics.md` §3.13).
+   inactive or not `productive` matches neither R60 branch and needs a decision by hand, and a
+   tenant whose marker came back after R60 ran for it (R42, or the paid upgrade's fallback to
+   `markProductive`) needs `make data-fixes FIX=R60-tenant-subscription-backfill CLIENT=<id>`.
 
-**Why switch first.** Once the switch is ON every new purchase opens a row, so one R37 pass catches
-every legacy tenant. In the old order (R37, then the switch) a purchase made between the two steps
-still wrote the marker and needed a second R37 run. Both orders are safe. Migrating client by client
-*before* switching on has the same gap: a migrated tenant has a row and needs nothing more, but every
-other tenant that bought while the switch was OFF wrote the marker, so run R37 once more for the
-whole environment after enabling the switch.
+**Why switch first.** Once the switch is ON every new purchase opens a row, so one backfill pass
+catches every legacy tenant. A purchase made before the switch writes the marker, and R60 has
+already run for that tenant, so it would need a targeted re-run.
 
 Notes:
 
-- **Both models coexist meanwhile.** The switch is system-wide; only R37 is per client. Readers take
-  the tenant's subscription row first and fall back to the preference, so a tenant R37 has not
-  reached keeps working.
+- **Both models coexist meanwhile.** Readers take the tenant's subscription row first and fall
+  back to the preference, so a tenant the backfill has not reached keeps working.
 - **One-way per tenant.** Once a tenant has any `ETGO_SUBSCRIPTION` row it stays on rows whatever
   the switch says (`hasAnySubscription`).
-- **What R37 touches.** It inserts the backfilled row and deletes `ETGO_TenantPlan`; it does not
+- **What R60 touches.** It inserts the backfilled row and deletes `ETGO_TenantPlan`; it does not
   create the `ETGO_SubscriptionModel` preference. `ETGO_EnvironmentType` and
   `ETGO_SubscriptionStatus` are kept on purpose — every purchase writes them on both routes
   (`TenantEnvironmentLifecycleService.markProductive`) and nothing reads them once a row exists. On
   a tenant with a row `ETGO_SubscriptionStatus` goes stale: read `ETGO_SUBSCRIPTION` instead.
-- **Not picked up by R37:** a productive tenant without `ETGO_TenantPlan` (made productive by hand or
+- **Not picked up by R60:** a productive tenant without `ETGO_TenantPlan` (made productive by hand or
   with a dev tool).
 
 ---
