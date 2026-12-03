@@ -23,7 +23,7 @@ import { portalPdfFileName } from '@/lib/portal/portalInvoices.js';
 import { saveBlobAsFile } from '@/lib/portal/portalDownload.js';
 import {
   PortalDate, PortalDocumentStatus, PortalMain, PortalMoney, PortalPaymentStatus, PORTAL_SECTION_TITLE,
-  PORTAL_FIGMA_BUTTON_SECONDARY, PORTAL_FIGMA_SHADOW, PortalCreatedWithHeaderLink, PortalCreatedWithTile,
+  PORTAL_FIGMA_BUTTON_SECONDARY, PORTAL_FIGMA_SHADOW, PortalCreatedWithHeaderLink, PORTAL_MOBILE_NO_SCROLLBAR,
 } from './PortalBits.jsx';
 
 import {
@@ -36,7 +36,6 @@ import {
 import { PORTAL_KIND_META, documentLabelKey } from './portalPresentation.js';
 import PortalDecisionActions from './PortalDecisionActions.jsx';
 import { PortalDetailsCard, PortalRelatedList } from './PortalDetailPanel.jsx';
-import { PortalLogoTile } from './PortalShell.jsx';
 
 /** Quantities may be fractional (kg, hours): never round them to an integer. */
 function formatQuantity(value) {
@@ -53,9 +52,10 @@ function formatQuantity(value) {
  * the summary card and "Documentos relacionados". Only when the document has no printable does
  * the left pane fall back to a sheet drawn from the data, under a "PDF no disponible" note.
  *
- * Mobile (designer's redesign, 2026-11-25): a top bar with back, title, "Emitido por" and a round
- * download button; the summary card; "Ver PDF" (the printable at full screen); the related
- * documents; Aceptar / Rechazar for a quotation the customer can answer. No lines, no comments.
+ * Mobile (light redesign, 2026-12-03): a header with back, title and "Emitido por" (no company
+ * logo), then the grey full-width "Descargar PDF" pill; the summary card; "Ver PDF" (the printable
+ * at full screen); the related documents; and, for a quotation the customer can answer, the fixed
+ * Aceptar / Rechazar bar over the bottom navigation. No lines, no comments.
  *
  * Comments and Accept / Reject (quotations) are agreed OUT items (Part C), so their slots are
  * left out.
@@ -227,37 +227,37 @@ export default function PortalDocumentDetailView({
   // mobile top bar and the desktop back + breadcrumb. The drawer has neither (Figma prototype).
   const pageHeaders = (
     <>
-      {/* Mobile top bar (design Movil-Documento) */}
-      <header className="flex shrink-0 items-center gap-2 border-b border-[#E3E7EC] bg-white px-4 py-3 md:hidden">
-        <button
-          type="button"
-          aria-label={ui('portalBack', { list: plural })}
-          onClick={back}
-          className="flex h-10 w-8 shrink-0 items-center justify-center rounded-lg text-[#1B1A1F]"
-          data-testid="portal-back-mobile"
-        >
-          <ArrowLeftIcon size={20} aria-hidden="true" data-testid="ArrowLeft__6a1d3b" />
-        </button>
-        {/* QA 24/11 CP-46: the issuing company's logo is the header's brand on mobile; Etendo's tile
-            stays as the secondary link. Decorative: "Emitido por …" names the company below. */}
-        <PortalLogoTile identity={identity} logoUrl={logoUrl} size="lg" decorative data-testid="PortalLogoTile__6a1d3b" />
-        <div className="flex min-w-0 flex-1 flex-col">
-          <h1 className="truncate text-base font-medium leading-6 text-[#1B1A1F] [font-family:inherit]">{title}</h1>
-          <span className="truncate text-xs leading-4 text-[#6B7280]">{ui('portalIssuedBy', { name: issuer })}</span>
+      {/* Mobile header (light redesign 2026-12-03): back, title and "Emitido por"; no company logo
+          (user decision 2026-12-03, over CP-46) and no download circle (invisible in the design).
+          Then "Descargar PDF" as a grey full-width pill: prominent, but not blue (Aceptar is). */}
+      <header className="flex shrink-0 flex-col gap-3 border-b border-[#E3E7EC] bg-white px-4 pb-5 pt-4 md:hidden">
+        <div className="flex h-10 min-w-0 items-center gap-3">
+          <button
+            type="button"
+            aria-label={ui('portalBack', { list: plural })}
+            onClick={back}
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full text-[#81848F] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            data-testid="portal-back-mobile"
+          >
+            <ArrowLeftIcon size={22.22} aria-hidden="true" data-testid="ArrowLeft__6a1d3b" />
+          </button>
+          <div className="flex min-w-0 flex-1 flex-col">
+            <h1 className="truncate text-base font-medium leading-6 tracking-[-0.005em] text-[#1B1A1F] [font-family:inherit]">{title}</h1>
+            {/* "Emitido por Mi Empresa SL", no colon, as the mobile Figma (2026-12-03); the desktop
+                panel keeps `portalIssuedBy` ("Emitido por: …"). */}
+            <span className="truncate text-xs leading-4 tracking-[-0.005em] text-[#6B7280]">{ui('portalIssuedByMobile', { name: issuer })}</span>
+          </div>
         </div>
-        {/* Etendo link left of the other controls, as on the Inicio bar (provisional until the
-            mobile design arrives). */}
-        <PortalCreatedWithTile data-testid="PortalCreatedWithTile__6a1d3b" />
         {document.hasPdf ? (
           <button
             type="button"
-            aria-label={ui('portalDownloadPdf')}
             onClick={downloadPdf}
             disabled={!pdfReady}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full border border-[#C7CBD3] bg-white text-[#40465C] disabled:opacity-50"
+            className="flex h-10 w-full items-center justify-center rounded-full bg-[#F3F5F9] px-3 py-2 text-sm font-medium leading-6 text-[#1B1A1F] hover:bg-[#E3E7EC] disabled:opacity-50"
             data-testid="portal-download-pdf-mobile"
           >
-            <DownloadSimpleIcon size={20} aria-hidden="true" data-testid="Download__6a1d3b" />
+            <DownloadSimpleIcon size={20} className="shrink-0 text-[#81848F]" aria-hidden="true" data-testid="Download__6a1d3b" />
+            <span className="px-2">{ui('portalDownloadPdf')}</span>
           </button>
         ) : null}
       </header>
@@ -275,7 +275,7 @@ export default function PortalDocumentDetailView({
       <main
         // Desktop: the Figma's "Panel PDC" — the PDF area and the 320px side panel side by side,
         // full height, rounded only at the outer ends; the shell's 8px padding frames it.
-        className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-2 pb-28 pt-1 md:flex-row md:items-stretch md:gap-0 md:overflow-hidden md:p-0"
+        className={`flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto pb-28 md:flex-row md:items-stretch md:gap-0 md:overflow-hidden md:p-0 ${PORTAL_MOBILE_NO_SCROLLBAR}`}
         data-testid="portal-document-detail"
       >
         {/* Left pane: the printable, or the data sheet when there is none */}
@@ -349,24 +349,27 @@ export default function PortalDocumentDetailView({
             </div>
           </div>
 
-          {/* Mobile (designer's redesign, 2026-11-25): the summary card, "Ver PDF", the related
-              documents and, for a quotation the customer can answer, Aceptar / Rechazar. No lines and
-              no comments box: both are out of the portal's scope (PO decision). */}
-          <div className="flex flex-col gap-4 px-2 pb-4 md:hidden" data-testid="portal-document-cards-panel">
-            <PortalSummary document={document} data-testid="PortalSummary__6a1d3b" />
+          {/* Mobile (light redesign, 2026-12-03; body gap 8px): the summary card (16px 16px 0
+              around it), "Ver PDF", the related documents and, for a quotation the customer can
+              answer, the fixed Aceptar / Rechazar bar. No lines and no comments box: both are out of
+              the portal's scope (PO decision). */}
+          <div className="flex flex-col gap-2 pb-4 md:hidden" data-testid="portal-document-cards-panel">
+            <div className="px-4 pt-4">
+              <PortalSummary document={document} data-testid="PortalSummary__6a1d3b" />
+            </div>
             {document.hasPdf ? (
               <button
                 type="button"
                 onClick={() => setLightboxOpen(true)}
                 disabled={!pdfReady}
-                className="self-end px-2 text-sm font-medium leading-6 text-[#1B1A1F] underline underline-offset-2 disabled:opacity-50"
+                className="mx-4 self-end text-sm font-medium leading-6 text-[#1B1A1F] underline underline-offset-2 disabled:opacity-50"
                 data-testid="portal-view-pdf"
               >
                 {ui('portalViewPdf')}
               </button>
             ) : null}
             {document.kind === 'INVOICE' && document.installments.length > 1 ? (
-              <Installments document={document} data-testid="Installments__6a1d3b" />
+              <div className="px-4"><Installments document={document} data-testid="Installments__6a1d3b" /></div>
             ) : null}
             <PortalRelatedList
               variant="mobile"
@@ -375,8 +378,9 @@ export default function PortalDocumentDetailView({
               onRefresh={refreshRelated}
               onOpen={(item) => onNavigate({ view: 'doc', kind: item.kind, id: item.id }, 'related')}
               data-testid="PortalRelatedList__6a1d3b" />
-            {/* Part C on mobile: the board's bottom action bar (Movil-Documento). */}
-            <div>
+            {/* Part C on mobile: the bottom action bar (fixed; or, when the quotation cannot be
+                answered, today's in-flow notices). */}
+            <div className="px-4">
               <PortalDecisionActions
                 apiFetch={apiFetch}
                 token={token}
@@ -499,8 +503,10 @@ function PortalPdfPreview({ url, onFullScreen, onDownload }) {
 }
 
 /**
- * The mobile summary card (designer's redesign, 2026-11-25): "Importe total" and the amount (30/32)
- * with the status badge on the right, then label / value rows (14/20, label #6B7280, value right):
+ * The mobile summary card (designer's redesign, 2026-11-25; light redesign 2026-12-03): "Importe
+ * total" (12/16) and the amount (500 30/32, -0.015em) with the 28px bordered status badge on the
+ * right, over a 1px #E3E7EC rule; then 20px label / value rows, 12px apart (14/20, label #6B7280,
+ * value right):
  * Fecha, the kind's own date (Válido hasta, Vencimiento), an invoice's payment state and
  * outstanding, Método de pago, Base imponible and Impuestos (with the tax name when there is one).
  * A shipment has no amounts: only its status and date.
@@ -548,14 +554,14 @@ function PortalSummary({ document }) {
   ].filter(Boolean);
   return (
     <section className="flex flex-col rounded-xl bg-white px-4 pb-2 pt-4" data-testid="portal-mobile-summary">
-      <div className="flex items-start justify-between gap-3 pb-3">
+      <div className="flex items-start justify-between gap-3 border-b border-[#E3E7EC] pb-3">
         {hasAmounts ? (
           <div className="flex min-w-0 flex-col">
-            <span className="text-xs leading-4 text-[#6B7280]">{ui('portalSummaryTotal')}</span>
+            <span className="text-xs leading-4 tracking-[-0.005em] text-[#6B7280]">{ui('portalSummaryTotal')}</span>
             <PortalMoney
               currency={document.currency}
               value={document.grandTotal}
-              className="truncate text-[30px] font-medium leading-8 tabular-nums text-[#1B1A1F]"
+              className="truncate text-[30px] font-medium leading-8 tracking-[-0.015em] tabular-nums text-[#1B1A1F]"
               testId="portal-mobile-summary-total"
               data-testid="PortalMoney__6a1d3b" />
           </div>
@@ -563,12 +569,12 @@ function PortalSummary({ document }) {
         <PortalDocumentStatus
           status={document.documentStatus}
           palette="figma"
-          className="shrink-0 rounded-full font-normal"
+          className="box-border h-7 shrink-0 rounded-full px-3 py-[3px] text-sm font-normal leading-5"
           data-testid="PortalDocumentStatus__6a1d3b" />
       </div>
-      <dl className="flex flex-col">
+      <dl className="flex flex-col gap-3 py-3">
         {rows.map((row) => (
-          <div key={row.key} className="flex items-center justify-between gap-3 py-2 text-sm leading-5" data-testid={`portal-mobile-summary-${row.key}`}>
+          <div key={row.key} className="flex min-h-5 items-center justify-between gap-3 text-sm leading-5" data-testid={`portal-mobile-summary-${row.key}`}>
             <dt className="text-[#6B7280]">{row.label}</dt>
             <dd className="min-w-0 truncate text-right text-[#1B1A1F] tabular-nums">{row.value}</dd>
           </div>

@@ -48,6 +48,7 @@ export default function ApiKeysPage() {
   const ui = useUI();
   const { token, capabilities } = useAuth();
   const publicApiKeysEnabled = useFeatureFlag(PUBLIC_API_KEYS);
+  const allowed = publicApiKeysEnabled && capabilities?.isAdminOrClientAdmin === true && capabilities?.publicApiKeyManagement === true;
   const logout = useLogout();
   const [keys, setKeys] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -68,7 +69,7 @@ export default function ApiKeysPage() {
     finally { setLoading(false); }
   }, [apiFetch, ui]);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => { if (allowed) load(); }, [allowed, load]);
 
   const openCreate = () => {
     setName(''); setSelected(['public-api:read']); setActive(true); setDialog({ open: true, key: null });
@@ -119,8 +120,8 @@ export default function ApiKeysPage() {
       data-testid="KeyRound__5d273f" /><h3 className="text-lg font-medium">{ui('apiKeysEmpty')}</h3><p className="mb-4 text-sm text-muted-foreground">{ui('apiKeysEmptyDescription')}</p><Button onClick={openCreate} data-testid="Button__5d273f"><PlusIcon className="mr-2 h-4 w-4" data-testid="Plus__5d273f" />{ui('apiKeysCreateFirst')}</Button></div>;
   } else {
     keyContent = <Table data-testid="Table__5d273f"><TableHeader data-testid="TableHeader__5d273f"><TableRow data-testid="TableRow__5d273f"><TableHead data-testid="TableHead__5d273f">{ui('name')}</TableHead><TableHead data-testid="TableHead__5d273f">{ui('clientId')}</TableHead><TableHead data-testid="TableHead__5d273f">{ui('capabilities')}</TableHead><TableHead data-testid="TableHead__5d273f">{ui('active')}</TableHead><TableHead data-testid="TableHead__5d273f" /></TableRow></TableHeader><TableBody data-testid="TableBody__5d273f">{keys.map((key) => <TableRow key={key.id} data-testid="TableRow__5d273f"><TableCell className="font-medium" data-testid="TableCell__5d273f">{key.name}</TableCell><TableCell data-testid="TableCell__5d273f"><button className="inline-flex items-center gap-1 font-mono text-xs" onClick={() => copy(key.clientId, ui('clientId'))}>{key.clientId?.slice(0, 12)}…<CopyIcon className="h-3 w-3" data-testid="Copy__5d273f" /></button></TableCell><TableCell data-testid="TableCell__5d273f"><div className="flex flex-wrap gap-1">{(key.capabilities || []).map((capability) => <Badge variant="secondary" key={capability} data-testid="Badge__5d273f">{capability}</Badge>)}</div></TableCell><TableCell data-testid="TableCell__5d273f"><Badge
-          variant={key.isActive ? 'default' : 'outline'}
-          data-testid="Badge__5d273f">{key.isActive ? ui('active') : ui('inactive')}</Badge></TableCell><TableCell data-testid="TableCell__5d273f"><DropdownMenu data-testid="DropdownMenu__5d273f"><DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__5d273f"><Button variant="ghost" size="icon" data-testid="Button__5d273f"><DotsThreeIcon className="h-4 w-4" data-testid="MoreHorizontal__5d273f" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" data-testid="DropdownMenuContent__5d273f"><DropdownMenuItem onClick={() => openEdit(key)} data-testid="DropdownMenuItem__5d273f"><PencilSimpleIcon className="mr-2 h-4 w-4" data-testid="Pencil__5d273f" />{ui('edit')}</DropdownMenuItem><DropdownMenuItem
+          variant={key.isActive !== false ? 'default' : 'outline'}
+          data-testid="Badge__5d273f">{key.isActive !== false ? ui('active') : ui('inactive')}</Badge></TableCell><TableCell data-testid="TableCell__5d273f"><DropdownMenu data-testid="DropdownMenu__5d273f"><DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__5d273f"><Button variant="ghost" size="icon" data-testid="Button__5d273f"><DotsThreeIcon className="h-4 w-4" data-testid="MoreHorizontal__5d273f" /></Button></DropdownMenuTrigger><DropdownMenuContent align="end" data-testid="DropdownMenuContent__5d273f"><DropdownMenuItem onClick={() => openEdit(key)} data-testid="DropdownMenuItem__5d273f"><PencilSimpleIcon className="mr-2 h-4 w-4" data-testid="Pencil__5d273f" />{ui('edit')}</DropdownMenuItem><DropdownMenuItem
           onClick={() => runAction(key, ui('apiKeysRotateTitle', { name: key.name }), ui('apiKeysRotateDescription'), ui('apiKeysRotate'), async () => { const result = await rotateApiKey(apiFetch, key.id); setReveal({ clientId: result.clientId, clientSecret: result.clientSecret }); })}
           data-testid="DropdownMenuItem__5d273f"><KeyIcon className="mr-2 h-4 w-4" data-testid="KeyRound__5d273f" />{ui('apiKeysRotate')}</DropdownMenuItem><DropdownMenuItem
           onClick={() => runAction(key, ui('apiKeysRevokeTitle', { name: key.name }), ui('apiKeysRevokeDescription'), ui('revokeTokens'), async () => { await revokeApiKeyTokens(apiFetch, key.id); toast.success(ui('apiKeysTokensRevoked')); })}
@@ -131,7 +132,7 @@ export default function ApiKeysPage() {
   }
 
   // The route is registered for deep links, but the menu capability is the authoritative gate.
-  if (!publicApiKeysEnabled || capabilities?.isAdminOrClientAdmin !== true || capabilities?.publicApiKeyManagement !== true) return null;
+  if (!allowed) return null;
 
   return (
     <div className="space-y-6 p-6" data-testid="ApiKeysPage">
