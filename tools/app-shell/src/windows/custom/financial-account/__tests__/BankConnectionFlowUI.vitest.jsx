@@ -144,20 +144,32 @@ describe('BankConnectionFlowUI — account select modal', () => {
     expect(screen.getByTestId('bank-connection-account-option-se-3')).toBeInTheDocument();
   });
 
-  it('labels each option with name, then iban, then the raw id as a fallback', () => {
-    renderFlow({ selection: { accounts: ACCOUNTS } });
+  it('titles each option with the grouped iban, falling back to name, then the raw id', () => {
+    renderFlow({ selection: { accounts: [...ACCOUNTS, { saltEdgeAccountId: 'se-4', name: 'Solo nombre' }] } });
 
-    expect(screen.getByTestId('bank-connection-account-option-se-1')).toHaveTextContent('Cuenta Nómina');
-    // No name → the iban becomes the primary label…
-    expect(screen.getByTestId('bank-connection-account-option-se-2')).toHaveTextContent('ES2222');
-    // …and with neither name nor iban the Salt Edge id is shown.
+    expect(screen.getByTestId('bank-connection-account-option-se-1')).toHaveTextContent('ES11 11');
+    expect(screen.getByTestId('bank-connection-account-option-se-2')).toHaveTextContent('ES22 22');
+    expect(screen.getByTestId('bank-connection-account-option-se-4')).toHaveTextContent('Solo nombre');
     expect(screen.getByTestId('bank-connection-account-option-se-3')).toHaveTextContent('se-3');
   });
 
-  it('renders the iban and currency on the option subtitle joined by a separator', () => {
-    renderFlow({ selection: { accounts: ACCOUNTS } });
+  it('groups a long iban by 4 and shows the currency apart without repeating the iban', () => {
+    const acc = { saltEdgeAccountId: 'se-9', name: 'ES7012341234123412341234 EUR', iban: 'ES7012341234123412341234', currency: 'EUR' };
+    renderFlow({ selection: { accounts: [acc] } });
 
-    expect(screen.getByTestId('bank-connection-account-option-se-1')).toHaveTextContent('ES1111 · EUR');
+    const text = screen.getByTestId('bank-connection-account-option-se-9').textContent;
+    expect(text).toContain('ES70 1234 1234 1234 1234 1234');
+    expect(text).toContain('EUR');
+    expect(text.match(/ES70/g)).toHaveLength(1);
+    expect(text).not.toContain('ES7012341234');
+  });
+
+  it('shows the bank name beside the currency when it does not already contain the iban', () => {
+    renderFlow({ selection: { accounts: [ACCOUNTS[0]] } });
+
+    const text = screen.getByTestId('bank-connection-account-option-se-1').textContent;
+    expect(text).toContain('Cuenta Nómina · EUR');
+    expect(text.match(/ES11 11/g)).toHaveLength(1);
   });
 
   it('renders the generic title and no logo when the provider is unknown', () => {
@@ -416,5 +428,82 @@ describe('BankConnectionFlowUI — flag psd2-statement-import-settings off', () 
 
     expect(flow.confirmSelection).toHaveBeenCalledTimes(1);
     expect(flow.confirmSelection).toHaveBeenCalledWith('se-2');
+  });
+});
+
+describe('BankConnectionFlowUI — already linked accounts (ETP-6517)', () => {
+  const MIXED = [
+    { saltEdgeAccountId: 'se-1', iban: 'ES1111', currency: 'EUR', linked: true, linkedAccountName: 'Cuenta Principal' },
+    { saltEdgeAccountId: 'se-2', iban: 'ES2222', currency: 'EUR' },
+  ];
+
+  it('renders a linked row disabled with the badge and the financial account name', () => {
+    renderFlow({ selection: { accounts: MIXED } });
+
+    const row = screen.getByTestId('bank-connection-account-option-se-1');
+    expect(row).toBeDisabled();
+    expect(row).toHaveAttribute('aria-disabled', 'true');
+    const badge = screen.getByTestId('bank-connection-account-linked-se-1');
+    expect(badge).toHaveTextContent('financeAccountsBankConnectionAlreadyLinked');
+    expect(badge).toHaveTextContent('Cuenta Principal');
+    expect(screen.getByTestId('bank-connection-account-option-se-2')).toBeEnabled();
+    expect(screen.queryByTestId('bank-connection-account-linked-se-2')).not.toBeInTheDocument();
+  });
+
+  it('truncates a very long linked name with a title and keeps the row and dialog shrinkable', () => {
+    const long = 'Commerzbank (Sandbox) - DE80480800200405423400 EUR '.repeat(4).trim();
+    renderFlow({ selection: { accounts: [{ ...MIXED[0], name: 'X'.repeat(200), linkedAccountName: long }, MIXED[1]] } });
+
+    const name = screen.getByTestId('bank-connection-account-linked-name-se-1');
+    expect(name).toHaveAttribute('title', long);
+    expect(name).toHaveClass('min-w-0', 'truncate');
+    expect(screen.getByTestId('bank-connection-account-linked-se-1')).toHaveClass('flex', 'min-w-0');
+    const row = screen.getByTestId('bank-connection-account-option-se-1');
+    expect(row).toHaveClass('w-full', 'min-w-0', 'overflow-hidden');
+    expect(row.parentElement).toHaveClass('w-full', 'min-w-0');
+    expect(screen.getByTestId('bank-connection-account-select-modal').className)
+      .toContain('grid-cols-[minmax(0,1fr)]');
+  });
+
+  it('never selects a linked row, so confirm stays disabled', async () => {
+    const user = userEvent.setup();
+    const { flow } = renderFlow({ selection: { accounts: MIXED } });
+    await pickGrouping(user);
+
+    await user.click(screen.getByTestId('bank-connection-account-option-se-1'));
+    expect(screen.getByTestId('bank-connection-account-select-confirm')).toBeDisabled();
+
+    await user.click(screen.getByTestId('bank-connection-account-option-se-2'));
+    expect(screen.getByTestId('bank-connection-account-select-confirm')).toBeEnabled();
+    await user.click(screen.getByTestId('bank-connection-account-select-confirm'));
+    expect(flow.confirmSelection.mock.calls[0][0]).toBe('se-2');
+  });
+
+  it('shows the all-linked hint and keeps confirm disabled when every account is linked', () => {
+    const all = MIXED.map((a) => ({ ...a, linked: true }));
+    renderFlow({ selection: { accounts: all } });
+
+    expect(screen.getByTestId('bank-connection-all-linked-hint')).toHaveTextContent('financeAccountsBankConnectionAllLinked');
+    expect(screen.getByTestId('bank-connection-account-select-confirm')).toBeDisabled();
+  });
+
+  it('hides the import settings block when every account is linked and shows it otherwise', () => {
+    const all = MIXED.map((a) => ({ ...a, linked: true }));
+    const { unmount } = renderFlow({ selection: { accounts: all } });
+    expect(screen.queryByTestId('bank-connection-link-import-from-help')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('field-statementGrouping')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('field-statementGrouping-chip')).not.toBeInTheDocument();
+    unmount();
+
+    renderFlow({ selection: { accounts: MIXED } });
+    expect(screen.getByTestId('bank-connection-link-import-from-help')).toBeInTheDocument();
+    expect(screen.queryByTestId('field-statementGrouping')
+      ?? screen.queryByTestId('field-statementGrouping-chip')).toBeInTheDocument();
+  });
+
+  it('does not show the all-linked hint when at least one account is free', () => {
+    renderFlow({ selection: { accounts: MIXED } });
+
+    expect(screen.queryByTestId('bank-connection-all-linked-hint')).not.toBeInTheDocument();
   });
 });
