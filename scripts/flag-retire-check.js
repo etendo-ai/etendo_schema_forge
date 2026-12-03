@@ -12,7 +12,7 @@
 // gate looked at the debt. This script is that gate. It reads both registries — this repo's
 // flags-registry.json (the feature header) and com.etendoerp.go's (the backend contribution) —
 // and refuses while any debt item is neither resolved with evidence nor accepted by a named
-// human with a link to their written decision. It never edits anything.
+// human with a link to their written decision. It never edits anything (VERIFY=1 only refreshes origin/main with `git fetch`).
 //
 // It deliberately lives here, not in the published `sf-flag-debt` scorer: the scorer is a
 // report-only tool owned by schema_forge_core (always exit 0, by design), while this is a
@@ -165,31 +165,29 @@ function specList(testSpecs) {
  * A spec blocks unless it is on disk or already carries `acceptedDebt` (a standing human
  * decision). `expected: true` is a promise nobody kept yet; no marker is a hole with no intent.
  */
-export function checkSpecs(specs, { rootDirs, retirement, source }) {
-  const results = [];
-  for (const spec of specs) {
-    const root = spec.root || 'frontend';
-    const rootDir = rootDirs[root];
-    const label = `${source} ${root}: ${spec.path}`;
-    if (!rootDir) {
-      results.push(block('spec-unverifiable', `${label} — the ${root} checkout is not available`,
-        'point GO_MODULE (or ETENDO_GO_MODULE) at the com.etendoerp.go checkout and rerun'));
-      continue;
-    }
-    if (existsSync(join(rootDir, spec.path))) {
-      if (spec.expected) results.push(warn('spec-stale-marker', `${label} exists but is still marked expected: true`, 'drop the marker'));
-      continue;
-    }
-    if (spec.acceptedDebt) {
-      results.push(info('spec-accepted-debt', `${label} — carried accepted debt${spec.note ? `: ${firstSentence(spec.note, 120)}` : ''}`));
-      continue;
-    }
-    const code = spec.expected ? 'spec-pending' : 'spec-missing';
-    const what = spec.expected ? 'agreed (expected: true) but not written' : 'declared but missing, with no marker';
-    results.push(resolveWithAcceptance(retirement, spec.path,
-      block(code, `${label} — ${what}`, `write it, ${ACCEPT_HINT} (item = the spec path)`)));
+function checkSpec(spec, { rootDirs, retirement, source }) {
+  const root = spec.root || 'frontend';
+  const rootDir = rootDirs[root];
+  const label = `${source} ${root}: ${spec.path}`;
+  if (!rootDir) {
+    return [block('spec-unverifiable', `${label} — the ${root} checkout is not available`,
+      'point GO_MODULE (or ETENDO_GO_MODULE) at the com.etendoerp.go checkout and rerun')];
   }
-  return results;
+  if (existsSync(join(rootDir, spec.path))) {
+    return spec.expected ? [warn('spec-stale-marker', `${label} exists but is still marked expected: true`, 'drop the marker')] : [];
+  }
+  if (spec.acceptedDebt) {
+    const note = spec.note ? `: ${firstSentence(spec.note, 120)}` : '';
+    return [info('spec-accepted-debt', `${label} — carried accepted debt${note}`)];
+  }
+  const code = spec.expected ? 'spec-pending' : 'spec-missing';
+  const what = spec.expected ? 'agreed (expected: true) but not written' : 'declared but missing, with no marker';
+  return [resolveWithAcceptance(retirement, spec.path,
+    block(code, `${label} — ${what}`, `write it, ${ACCEPT_HINT} (item = the spec path)`))];
+}
+
+export function checkSpecs(specs, ctx) {
+  return specs.flatMap((spec) => checkSpec(spec, ctx));
 }
 
 function hasLink(value) {
