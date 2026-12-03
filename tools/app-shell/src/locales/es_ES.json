@@ -27761,6 +27761,7 @@
     "journalUnbalanced": "Descuadrado",
     "journalUnbalancedWarning": "{count} asientos del periodo están descuadrados (el debe y el haber no coinciden).",
     "journalUnbalancedWarningOne": "1 asiento del periodo está descuadrado (el debe y el haber no coinciden).",
+    "journalPartialNote": "Se muestran solo las líneas que cumplen el filtro; el debe y el haber pueden no cuadrar.",
     "journalShowMore": "Mostrar más ({shown} de {total})",
     "journalExpandEntry": "Desplegar el asiento {entry}",
     "journalCollapseEntry": "Plegar el asiento {entry}",
