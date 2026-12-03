@@ -28,11 +28,47 @@ import { reportFlagDiagnostic } from './diagnostics.js';
  */
 
 /**
+ * Bounds one remote configuration request. Generous enough for a slow flag
+ * service (a 4 s bound timed out in production, ETP-6259) yet still finite.
+ * Datadog gets it through the SDK's `withTimeout`, ConfigCat as
+ * `maxInitWaitTimeSeconds`.
+ */
+const FLAG_FETCH_TIMEOUT_MS = 8000;
+
+/**
  * Bounds provider startup. The in-memory provider is synchronous; the remote
  * ones fetch configuration over the network, and this guard keeps rule 2 true
- * when that fetch hangs.
+ * when that fetch hangs. Kept above `FLAG_FETCH_TIMEOUT_MS` so the request's
+ * own timeout (and the provider's cache fallback) is reached first.
  */
-const PROVIDER_READY_TIMEOUT_MS = 5000;
+const PROVIDER_READY_TIMEOUT_MS = 10000;
+
+const TRANSPORT_FAILURE_NAMES = new Set(['TimeoutError', 'AbortError']);
+
+function isTransportFailure(value) {
+  return TRANSPORT_FAILURE_NAMES.has(value?.name);
+}
+
+/**
+ * OpenFeature logger. The SDK reports a provider whose request timed out with
+ * `console.error`, which Datadog RUM records as an error although the app
+ * already degrades to the declared defaults and reports the failure through
+ * `feature_flags_diagnostic`. Timeouts and aborts are therefore logged as
+ * warnings; every other SDK error still reaches the error log.
+ */
+export function createFlagSdkLogger(logger = console) {
+  const sink = (level) => (...args) => (logger[level] ?? console[level])?.(...args);
+  return {
+    error: (message, ...rest) => {
+      const failure = rest.find(isTransportFailure);
+      if (failure) return sink('warn')('[flags] Remote flag request failed — keeping declared defaults:', failure);
+      return sink('error')(message, ...rest);
+    },
+    warn: sink('warn'),
+    info: () => {},
+    debug: () => {},
+  };
+}
 
 /**
  * Where the account identity is cached between loads. It arrives from
@@ -192,9 +228,6 @@ export function resolvePollSeconds(raw, logger = console) {
 export const CONFIGCAT_PROVIDER_NAME = 'ConfigCatWebProvider';
 export const DATADOG_PROVIDER_NAME = 'datadog';
 
-/** Same bound as ConfigCat's `maxInitWaitTimeSeconds`, inside the readiness timeout. */
-const DATADOG_FETCH_TIMEOUT_MS = 4000;
-
 const REMOTE_PROVIDERS = ['datadog', 'configcat'];
 
 /**
@@ -288,7 +321,7 @@ async function createDatadogFlagProvider(env, loader, fetchOverride) {
   const { DatadogProvider, withTimeout: withFetchTimeout } = await loader();
   // raw-fetch-ok: the SDK's own request to Datadog's flag endpoint, not an Etendo API call.
   const fetchImpl = fetchOverride ?? (typeof globalThis.fetch === 'function' ? globalThis.fetch.bind(globalThis) : undefined);
-  const boundedFetch = fetchImpl ? withFetchTimeout(fetchImpl, DATADOG_FETCH_TIMEOUT_MS) : undefined;
+  const boundedFetch = fetchImpl ? withFetchTimeout(fetchImpl, FLAG_FETCH_TIMEOUT_MS) : undefined;
   const diagnosticFetch = boundedFetch ? async (...args) => {
     const started = Date.now();
     reportFlagDiagnostic({ operation: 'configuration_fetch', outcome: 'started', provider: DATADOG_PROVIDER_NAME });
@@ -319,7 +352,7 @@ async function createConfigCatFlagProvider(env, logger, loader) {
   const { ConfigCatWebProvider } = await loader();
   const provider = ConfigCatWebProvider.create(env.VITE_CONFIGCAT_SDK_KEY, {
     pollIntervalSeconds: resolvePollSeconds(env.VITE_CONFIGCAT_POLL_SECONDS, logger),
-    maxInitWaitTimeSeconds: 4,
+    maxInitWaitTimeSeconds: Math.ceil(FLAG_FETCH_TIMEOUT_MS / 1000),
   });
   // Pin metadata independently of the provider class name so minification cannot
   // fragment exposure telemetry across builds.
@@ -367,6 +400,7 @@ export async function initFeatureFlags({
   storage = globalThis.localStorage,
 } = {}) {
   try {
+    OpenFeature.setLogger(createFlagSdkLogger(logger));
     const initialIdentity = readSessionContext(storage);
     // Cached account data is not proof of the cookie's current account. Until
     // auth restores a session, initialize anonymously rather than target a prior user.

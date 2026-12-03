@@ -127,11 +127,15 @@ complete; remove them, this section and the CI key together.
 
 ### Readiness
 
-Network configuration fetches have a four-second timeout (Datadog through the
+Network configuration fetches have an eight-second timeout (Datadog through the
 SDK's `withTimeout`, ConfigCat through `maxInitWaitTimeSeconds`). The bootstrap
-bounds provider readiness to five seconds, never rejects to application startup
+bounds provider readiness to ten seconds, never rejects to application startup
 and never blocks rendering. A provider that fails to load or initialize leaves
-the declared defaults in place. Synchronous hook reads use shipped defaults
+the declared defaults in place. A timed-out or aborted request of the flag SDK
+(for example in a context change) is logged as a warning through the OpenFeature
+logger installed by `initFeatureFlags` and reported as a `feature_flags_diagnostic`
+event (`reason: timeout`), not as a `console.error`; other SDK errors still reach
+the error log. Synchronous hook reads use shipped defaults
 before readiness and when evaluation fails. Provider/context/configuration
 events cause subscribers to reread; the readiness notification also rereads on
 the next microtask to account for OpenFeature provider installation ordering.

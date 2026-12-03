@@ -3,13 +3,14 @@ import { OpenFeature } from '@openfeature/web-sdk';
 import { track } from '@/lib/observability.js';
 import {
   createFlagProvider, resolvePollSeconds, initFeatureFlags, resolveRemoteFlagProvider, buildDatadogFlagOptions,
+  createFlagSdkLogger,
 } from '../bootstrap.js';
 import { PAGE_HELP_SUGGESTIONS } from '../flag-keys.js';
 
 vi.mock('@/lib/observability.js', () => ({ track: vi.fn(), addFeatureFlagEvaluation: vi.fn(), reset: vi.fn(), identify: vi.fn(), group: vi.fn() }));
 const env = { VITE_CONFIGCAT_SDK_KEY: 'configcat-sdk-1', VITE_CONFIGCAT_POLL_SECONDS: '15' };
 const logger = { warn: vi.fn() };
-afterEach(async () => { vi.useRealTimers(); vi.restoreAllMocks(); await OpenFeature.clearProviders(); OpenFeature.clearHooks(); await OpenFeature.setContext({}); });
+afterEach(async () => { vi.useRealTimers(); vi.restoreAllMocks(); OpenFeature.setLogger(console); await OpenFeature.clearProviders(); OpenFeature.clearHooks(); await OpenFeature.setContext({}); });
 
 const datadogEnv = {
   VITE_DATADOG_APPLICATION_ID: 'rum-app', VITE_DATADOG_CLIENT_TOKEN: 'pub-token',
@@ -66,7 +67,7 @@ describe('remote provider selection', () => {
     expect(result).toBe(instances[0]);
     expect(result.metadata.name).toBe('datadog');
     expect(result.options).toMatchObject({ applicationId: 'rum-app', enableRumFeatureFlagTracking: false });
-    expect(withTimeout).toHaveBeenCalledWith(expect.any(Function), 4000);
+    expect(withTimeout).toHaveBeenCalledWith(expect.any(Function), 8000);
     expect(result.options.flagConfigurationFetch).toEqual(expect.any(Function));
   });
 
@@ -109,7 +110,7 @@ describe('Datadog startup failures degrade to declared defaults', () => {
     const ready = initFeatureFlags({ env: datadogEnv, logger: { warn } });
     // The readiness timer starts only once the lazily imported SDK has resolved.
     while (setProvider.mock.calls.length === 0) await new Promise(resolve => setImmediate(resolve));
-    await vi.advanceTimersByTimeAsync(4999);
+    await vi.advanceTimersByTimeAsync(9999);
     expect(warn).not.toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(1);
     expect(await ready).toBe('none');
@@ -172,14 +173,14 @@ describe('ConfigCat control plane selection', () => {
     const result = await createFlagProvider({ env, logger, loader: async () => ({ ConfigCatWebProvider: { create } }) });
     expect(result).toBe(provider);
     expect(result.metadata.name).toBe('ConfigCatWebProvider');
-    expect(create).toHaveBeenCalledWith('configcat-sdk-1', { pollIntervalSeconds: 15, maxInitWaitTimeSeconds: 4 });
+    expect(create).toHaveBeenCalledWith('configcat-sdk-1', { pollIntervalSeconds: 15, maxInitWaitTimeSeconds: 8 });
   });
 
   it('bounds readiness and leaves a missing flag at its safe default', async () => {
     vi.useFakeTimers();
     vi.spyOn(OpenFeature, 'setProviderAndWait').mockReturnValue(new Promise(() => {}));
     const ready = initFeatureFlags({ env: {}, logger });
-    await vi.advanceTimersByTimeAsync(5000);
+    await vi.advanceTimersByTimeAsync(10000);
     expect(await ready).toBe('none');
     expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
   });
@@ -198,6 +199,7 @@ describe('configuration transport diagnostics', () => {
     ['success', { ok: true }, undefined],
     ['error', { ok: false }, undefined],
     ['error', undefined, new Error('private failure must not escape into telemetry')],
+    ['error', undefined, new DOMException('The request timed out after 8000 ms', 'TimeoutError')],
   ])('reports %s from the actual injected configuration request', async (outcome, response, failure) => {
     const { loader } = datadogLoaderStub();
     const transport = vi.fn(async () => { if (failure) throw failure; return response; });
@@ -209,7 +211,8 @@ describe('configuration transport diagnostics', () => {
     const diagnostics = track.mock.calls.filter(([name]) => name === 'feature_flags_diagnostic').map(([, properties]) => properties);
     expect(diagnostics).toEqual([
       { operation: 'configuration_fetch', outcome: 'started', provider: 'datadog' },
-      expect.objectContaining({ operation: 'configuration_fetch', outcome, provider: 'datadog', durationMs: expect.any(Number) }),
+      expect.objectContaining({ operation: 'configuration_fetch', outcome, provider: 'datadog', durationMs: expect.any(Number),
+        ...(failure?.name === 'TimeoutError' ? { reason: 'timeout' } : {}) }),
     ]);
     expect(JSON.stringify(diagnostics)).not.toContain('private');
     expect(JSON.stringify(diagnostics)).not.toContain('https://');
@@ -270,5 +273,50 @@ describe('Datadog assignments cannot cross account or company boundaries', () =>
     await OpenFeature.setProviderAndWait(provider);
     await OpenFeature.setContext({ ...context });
     expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(true);
+  });
+});
+
+describe('a slow flag service degrades quietly', () => {
+  async function slowProvider(transport) {
+    const sdk = await import('@datadog/openfeature-browser');
+    return createFlagProvider({
+      env: { ...datadogEnv, VITE_DATADOG_APPLICATION_ID: '00000000-0000-4000-8000-000000000001' },
+      datadogFetch: transport,
+      datadogLoader: async () => ({ ...sdk, DatadogProvider: class extends sdk.DatadogProvider {
+        constructor(options) { super({ ...options, enableExposureLogging: false, enableFlagEvaluationTracking: false }); }
+      } }),
+    });
+  }
+
+  it('logs a timed-out context change as a warning, not as a console error, and keeps the defaults', async () => {
+    const timeout = new DOMException('The request timed out after 8000 ms', 'TimeoutError');
+    const transport = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ data: { type: 'precomputed-configuration', attributes: {
+      createdAt: '2026-11-04T00:00:00Z', flags: {
+        [PAGE_HELP_SUGGESTIONS]: { allocationKey: 'a', variationKey: 'on', variationType: 'BOOLEAN', variationValue: true, reason: 'TARGETING_MATCH', doLog: false },
+      },
+    } } }), { status: 200, headers: { 'Content-Type': 'application/json' } })).mockRejectedValue(timeout);
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const warn = vi.fn();
+    await initFeatureFlags({ env: {}, logger: { warn } });
+    await OpenFeature.setContext({ targetingKey: 'a@example.test', clientId: 'company-a' });
+    await OpenFeature.setProviderAndWait(await slowProvider(transport));
+    await OpenFeature.setContext({ targetingKey: 'b@example.test', clientId: 'company-a' });
+    expect(consoleError).not.toHaveBeenCalled();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('[flags]'), expect.objectContaining({ name: 'TimeoutError' }));
+    expect(OpenFeature.getProviderStatus()).toBe('ERROR');
+    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
+  });
+
+  it('keeps routing errors that are not transport failures to the error log', () => {
+    const sink = { warn: vi.fn(), error: vi.fn() };
+    const sdkLogger = createFlagSdkLogger(sink);
+    sdkLogger.error('boom', new Error('boom'));
+    sdkLogger.error('bug', new TypeError('x is undefined'));
+    expect(sink.error).toHaveBeenCalledTimes(2);
+    expect(sink.warn).not.toHaveBeenCalled();
+    sdkLogger.error('slow', new DOMException('t', 'TimeoutError'));
+    sdkLogger.error('gone', new DOMException('a', 'AbortError'));
+    expect(sink.warn).toHaveBeenCalledTimes(2);
+    expect(sink.error).toHaveBeenCalledTimes(2);
   });
 });
