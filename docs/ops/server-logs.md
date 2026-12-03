@@ -104,6 +104,20 @@ scripts/tail-logs.sh --service rds-proxy --env production --since 1h --all
 > update `resolve_log_group()` in `scripts/tail-logs.sh` and the tables above;
 > `--list-groups` shows the current truth.
 
+## JSON lines of `ai-bff` and `public-api`
+
+Both services write one JSON object per line (`level`, `service`, `msg`, ...). A request is `"msg":"request"`
+with `status`, `route`, `duration_ms` and `request_id`; an error has `"level":"error"` with `error.stack`
+inside the same line. Use a CloudWatch JSON filter pattern as `--pattern`:
+
+```bash
+make logs ARGS="--service public-api --env production --since 1h --pattern '{ $.status >= 500 }'"
+make logs ARGS="--service ai-bff --env production --since 1h --pattern '{ $.level = \"error\" }'"
+```
+
+The `ai-bff` text lines such as `[ai-bff] model stream error:` no longer exist. See `tools/ai-bff/README.md`
+(Logs) and `docs/ops/public-api-gateway-deploy.md`.
+
 ## Options
 
 | Flag | Meaning |
