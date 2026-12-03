@@ -1,9 +1,13 @@
 // @covers tools/app-shell/src/components/contract-ui/ListFilterBar.jsx
+// @covers tools/app-shell/src/components/contract-ui/listToolbarStyles.js
 import { render, screen, act, within, waitFor, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 // Not mocked: the real fixed-order catalog, so the expected order is derived
 // from the same source the component sorts with (ETP-4913).
 import { STATUS_ORDER } from '@/lib/statusBadge.js';
+// The toolbar look shared with the customer portal's filters (PortalListFilters.vitest.jsx
+// asserts the portal side against the same tokens).
+import { TOOLBAR_SELECT_CLASS } from '../listToolbarStyles.js';
 
 // Mock i18n hooks
 vi.mock('@/i18n', () => ({
@@ -17,8 +21,8 @@ vi.mock('@/i18n', () => ({
 // Mock dependencies
 // ListFilterBar reads its dictionary from the core package: pass the real one through unless a
 // test installs a dictionary (e.g. translated status labels with accents).
-vi.mock('@etendosoftware/app-shell-core', async () => {
-  const actual = await vi.importActual('@etendosoftware/app-shell-core');
+vi.mock('@etendo-ai/app-shell-core', async () => {
+  const actual = await vi.importActual('@etendo-ai/app-shell-core');
   return { ...actual, useLocale: () => localeOverride.current ?? actual.useLocale() };
 });
 
@@ -122,6 +126,34 @@ describe('ListFilterBar', () => {
     render(<ListFilterBar columns={COLUMNS} />);
     const funnelBtn = screen.getByTestId('filter-advanced');
     expect(funnelBtn).toBeInTheDocument();
+  });
+
+  it('default filter button shows the funnel and the Filtros text, with no aria-label', () => {
+    render(<ListFilterBar columns={COLUMNS} />);
+    const btn = screen.getByTestId('filter-advanced');
+    expect(btn).toHaveTextContent('filters');
+    expect(btn).not.toHaveAttribute('aria-label');
+  });
+
+  it("filterButtonVariant 'icon' renders a funnel-only 40x40 button that keeps its accessible name and testid", () => {
+    render(<ListFilterBar columns={COLUMNS} filterButtonVariant="icon" />);
+    const btn = screen.getByTestId('filter-advanced');
+    expect(btn).toHaveAttribute('aria-label', 'filters');
+    expect(btn).toHaveAttribute('title', 'filters');
+    expect(btn).toHaveTextContent('');
+    expect(btn.className).toContain('w-10');
+    expect(btn.className).not.toContain('px-3');
+  });
+
+  it("the 'icon' variant keeps the active-conditions badge", () => {
+    render(
+      <ListFilterBar
+        columns={COLUMNS}
+        filterButtonVariant="icon"
+        advancedFilter={{ conditions: [{ field: 'name', operator: 'contains', value: 'x' }] }}
+      />,
+    );
+    expect(screen.getByTestId('filter-advanced')).toHaveTextContent('1');
   });
 
   it('renders status filter when a status column exists', () => {
@@ -1287,6 +1319,15 @@ describe('ListFilterBar status and type menus (real list)', () => {
       expect(screen.getByTestId('filter-type')).toHaveAttribute('aria-haspopup', 'listbox');
     });
 
+    it('renders the status and type triggers with every token of the shared toolbar class', () => {
+      render(<ListFilterBar columns={[...STATUS_COLS, TYPE_COLS[1]]} columnFilters={{}} onFilterChange={vi.fn()} />);
+      const expected = TOOLBAR_SELECT_CLASS.split(/\s+/);
+      for (const testId of ['filter-status', 'filter-type']) {
+        const tokens = new Set(screen.getByTestId(testId).className.split(/\s+/));
+        expect(expected.filter((token) => !tokens.has(token))).toEqual([]);
+      }
+    });
+
     it('reflects the open state on the trigger (dark border while open, closed afterwards)', async () => {
       const user = userEvent.setup();
       renderStatus({ rows: rowsOf('DR') });
@@ -1395,6 +1436,45 @@ describe('ListFilterBar status and type menus (real list)', () => {
       expect(tag).toHaveClass(`status-tag--${tone}`);
       expect(screen.getAllByTestId('StatusTag__filter-option')).toHaveLength(1);
       expect(screen.getAllByRole('option')[0].querySelector('[data-testid="StatusTag__filter-option"]')).toBeNull();
+    });
+
+    // ETP-6148 — the pill takes the same per-column tone as the grid cell: the status column's
+    // own `enumVariants` win for the codes it declares, the global catalog for the rest.
+    describe('per-column tones (statusCol.enumVariants)', () => {
+      const renderWithVariants = (enumVariants, ...codes) => {
+        distinctValuesOverride.current = distinctOf(...codes);
+        render(
+          <ListFilterBar
+            columns={[STATUS_COLS[0], { ...STATUS_COLS[1], enumVariants }]}
+            columnFilters={{}}
+            onFilterChange={vi.fn()} />,
+        );
+      };
+      const toneOf = (option) => option.querySelector('.status-tag').className.match(/status-tag--(\w+)/)[1];
+
+      it('colours a declared code with the column tone, overriding the global one', async () => {
+        const user = userEvent.setup();
+        renderWithVariants({ CO: 'info' }, 'CO');
+        await openStatus(user);
+        expect(toneOf(screen.getAllByRole('option')[1])).toBe('info');
+      });
+
+      it('maps a declared Tag variant to its tone', async () => {
+        const user = userEvent.setup();
+        renderWithVariants({ DR: 'orange' }, 'DR');
+        await openStatus(user);
+        expect(toneOf(screen.getAllByRole('option')[1])).toBe('caution');
+      });
+
+      it('keeps the global tone for the codes the column does not declare', async () => {
+        const user = userEvent.setup();
+        renderWithVariants({ DR: 'red' }, 'DR', 'CO', 'VO');
+        await openStatus(user);
+        const tones = Object.fromEntries(
+          screen.getAllByRole('option').slice(1).map((o) => [o.textContent, toneOf(o)]),
+        );
+        expect(tones).toEqual({ Draft: 'destructive', Complete: 'success', Void: 'destructive' });
+      });
     });
 
     it('selects the code and closes the menu when a tag is clicked', async () => {

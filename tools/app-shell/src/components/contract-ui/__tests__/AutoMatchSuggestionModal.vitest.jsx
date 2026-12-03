@@ -1,4 +1,5 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+// @covers tools/app-shell/src/components/contract-ui/AutoMatchSuggestionModal.jsx
+import { render, screen, fireEvent, within } from '@testing-library/react';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 
 // --- Mocks ----------------------------------------------------------------
@@ -40,6 +41,7 @@ vi.mock('@/hooks/useReconciliation', () => ({
 
 // --- Import under test (after mocks) ----------------------------------------
 
+import { AUTOMATCH_RIGHT_CELL } from '../AutoMatchPairRow.jsx';
 import { AutoMatchSuggestionModal } from '../AutoMatchSuggestionModal.jsx';
 import { toast } from 'sonner';
 
@@ -150,10 +152,13 @@ describe('AutoMatchSuggestionModal', () => {
     const leftBlock = statementLabel.parentElement;
     const rightBlock = opsLabel.parentElement;
 
-    // All three must share the same parent (the header row container) — i.e. be siblings.
+    // ETP-6359: same shape as a row (AutoMatchPairRow) — the `w-8` checkbox column and one block
+    // holding the two titles are siblings in the header row; the two title blocks are siblings
+    // of each other inside that block.
     const headerRow = checkboxWrapper.parentElement;
-    expect(leftBlock.parentElement).toBe(headerRow);
-    expect(rightBlock.parentElement).toBe(headerRow);
+    expect(leftBlock.parentElement.parentElement).toBe(headerRow);
+    expect(rightBlock.parentElement.parentElement).toBe(headerRow);
+    expect(leftBlock.parentElement).toBe(rightBlock.parentElement);
 
     // Regression guard: neither title block may contain the checkbox wrapper (or vice versa) —
     // that nesting is exactly what broke the 50/50 split.
@@ -176,8 +181,8 @@ describe('AutoMatchSuggestionModal', () => {
     const opsLabel = screen.getByText('financeReconcileAutomatchColOps');
     const headerRow = selectAll.parentElement.parentElement;
 
-    expect(statementLabel.parentElement.parentElement).toBe(headerRow);
-    expect(opsLabel.parentElement.parentElement).toBe(headerRow);
+    expect(statementLabel.parentElement.parentElement.parentElement).toBe(headerRow);
+    expect(opsLabel.parentElement.parentElement.parentElement).toBe(headerRow);
     // The group-count badge next to the left title must read 0, not disappear or throw.
     expect(statementLabel.parentElement).toHaveTextContent('0');
   });
@@ -197,8 +202,8 @@ describe('AutoMatchSuggestionModal', () => {
 
     // Row count is irrelevant to the header's own layout — it sits above the scrollable rows
     // container, so adding 15 rows must not perturb its sibling structure.
-    expect(statementLabel.parentElement.parentElement).toBe(headerRow);
-    expect(opsLabel.parentElement.parentElement).toBe(headerRow);
+    expect(statementLabel.parentElement.parentElement.parentElement).toBe(headerRow);
+    expect(opsLabel.parentElement.parentElement.parentElement).toBe(headerRow);
     expect(statementLabel.parentElement).toHaveTextContent('15');
   });
 
@@ -216,9 +221,23 @@ describe('AutoMatchSuggestionModal', () => {
     const opsLabel = screen.getByText('financeReconcileAutomatchColOps');
 
     expect(statementLabel.parentElement.className).toMatch(/\bmin-w-0\b/);
-    expect(statementLabel.parentElement.className).toMatch(/\bflex-1\b/);
     expect(opsLabel.parentElement.className).toMatch(/\bmin-w-0\b/);
-    expect(opsLabel.parentElement.className).toMatch(/\bflex-1\b/);
+    // ETP-6359: the halves are two equal grid tracks shared with the rows, not flex-1 blocks.
+    expect(statementLabel.parentElement.parentElement.className).toMatch(/grid-cols-\[minmax\(0,1fr\)_minmax\(0,1fr\)\]/);
+  });
+
+  it('header and rows share the divider cell classes, and the bordered cell has no vertical padding', () => {
+    // ETP-6359: one continuous divider — the bordered element stretches the full row height and
+    // the padding sits on an inner wrapper.
+    renderModal();
+    const headerRight = screen.getByText('financeReconcileAutomatchColOps').parentElement;
+    const rowRight = screen.getByTestId(`automatch-group-row-${GROUP_STANDARD.groupKey}`)
+      .querySelector('[class*="border-l"]');
+    for (const el of [headerRight, rowRight]) {
+      expect(el.className).toContain(AUTOMATCH_RIGHT_CELL);
+      expect(el.className).not.toMatch(/(^|\s)(py|pt|pb|my|mt|mb)-/);
+    }
+    expect(headerRight.parentElement.className).toBe(rowRight.parentElement.className);
   });
 
   it('renders statement line descriptions', () => {
@@ -235,10 +254,9 @@ describe('AutoMatchSuggestionModal', () => {
 
   it('all groups are checked by default', () => {
     renderModal();
-    // SelectBox renders <button aria-checked> elements, not <input type="checkbox">.
-    // The two group-level buttons should have aria-checked="true".
+    // The shared Checkbox puts the test id on its <label>; the state lives on the input inside it.
     const groupCheckboxes = screen.getAllByTestId(/automatch-group-check-/);
-    groupCheckboxes.forEach((cb) => expect(cb).toHaveAttribute('aria-checked', 'true'));
+    groupCheckboxes.forEach((cb) => expect(within(cb).getByRole('checkbox')).toHaveAttribute('aria-checked', 'true'));
   });
 
   it('select-all checkbox unchecks all groups', () => {
@@ -246,7 +264,7 @@ describe('AutoMatchSuggestionModal', () => {
     const selectAll = screen.getByTestId('automatch-select-all');
     fireEvent.click(selectAll); // uncheck all
     const groupCheckboxes = screen.getAllByTestId(/automatch-group-check-/);
-    groupCheckboxes.forEach((cb) => expect(cb).toHaveAttribute('aria-checked', 'false'));
+    groupCheckboxes.forEach((cb) => expect(within(cb).getByRole('checkbox')).toHaveAttribute('aria-checked', 'false'));
   });
 
   it('apply button is disabled when no groups are checked', () => {
@@ -357,9 +375,12 @@ describe('AutoMatchSuggestionModal', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
-  it('calls onClose when cancel is clicked', () => {
+  it('closes straight away from "Ir a conciliación manual" when nothing is selected', () => {
+    // ETP-6359: the global footer (and its Cancelar) is gone; with rows selected the close is
+    // confirmed first (AutoMatchSuggestionModal.closeConfirm), so unselect everything.
     const { props } = renderModal();
-    fireEvent.click(screen.getByTestId('automatch-modal-cancel'));
+    fireEvent.click(screen.getByTestId('automatch-select-all'));
+    fireEvent.click(screen.getByTestId('automatch-modal-open-reconciliation'));
     expect(props.onClose).toHaveBeenCalledTimes(1);
   });
 
@@ -368,22 +389,22 @@ describe('AutoMatchSuggestionModal', () => {
     expect(screen.getByText('financeReconcileAutomatchEmpty')).toBeInTheDocument();
   });
 
-  // ── SelectBox header dash / empty (T7) ────────────────────────────────────────
+  // ── Select-all header dash / empty (T7) ────────────────────────────────────────
 
-  it('SelectBox header shows dash (active state) when any groups are checked', () => {
+  it('select-all header shows dash (indeterminate) when any groups are checked', () => {
     renderModal();
     const selectAll = screen.getByTestId('automatch-select-all');
     // With groups loaded, at least one is checked by default — the header must show dash.
-    expect(selectAll).toHaveAttribute('aria-checked', 'mixed');
+    expect(within(selectAll).getByRole('checkbox')).toHaveAttribute('aria-checked', 'mixed');
   });
 
-  it('SelectBox header shows empty (unchecked) when all groups are deselected', () => {
+  it('select-all header shows empty (unchecked) when all groups are deselected', () => {
     renderModal();
     // Uncheck all groups via the select-all toggle.
     fireEvent.click(screen.getByTestId('automatch-select-all'));
     const selectAll = screen.getByTestId('automatch-select-all');
     // No groups selected → no dash, no check → aria-checked = false.
-    expect(selectAll).toHaveAttribute('aria-checked', 'false');
+    expect(within(selectAll).getByRole('checkbox')).toHaveAttribute('aria-checked', 'false');
   });
 
   // ── Amount color rendering (T7) ───────────────────────────────────────────────
@@ -410,12 +431,12 @@ describe('AutoMatchSuggestionModal', () => {
     expect(screen.getByText('financeReconcileAutomatchOpNew')).toBeInTheDocument();
   });
 
-  // ── Cancel button label (T7) ──────────────────────────────────────────────────
+  // ── Manual-reconciliation link label (ETP-6359) ───────────────────────────────
 
-  it('cancel button shows the "cancel" i18n key, not a hardcoded string', () => {
+  it('the header link shows the "go to manual reconciliation" i18n key, not a hardcoded string', () => {
     renderModal();
-    // The cancel button uses ui('cancel') — the mock returns the key 'cancel'.
-    expect(screen.getByTestId('automatch-modal-cancel')).toHaveTextContent('cancel');
+    expect(screen.getByTestId('automatch-modal-open-reconciliation'))
+      .toHaveTextContent('financeReconcileAutomatchActionGoManual');
   });
 
   // ── Currency correctness (ETP-4314 regression) ────────────────────────────────

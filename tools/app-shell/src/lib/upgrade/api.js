@@ -1,4 +1,4 @@
-import { apiFetch } from '@etendosoftware/app-shell-core/auth/api';
+import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
 
 /*
  * ETP-4576 — every call in this module went out through an injected `fetchImpl` with
@@ -30,6 +30,7 @@ export const UPGRADE_ERROR_CODES = {
   // retired by the first priced plan), so the copy tells the user to reload.
   planNotAvailable: 'upgradePlanNotAvailable',
   purchaseAlreadyExists: 'upgradePurchaseAlreadyExists',
+  purchaseSelectionChanged: 'upgradePurchaseSelectionChanged',
   sessionExpired: 'upgradeSessionExpired',
   // ETP-5443 REVIEW N3: a failed READ of the subscription, or a failed portal-session
   // creation, is neither a checkout nor a creation of anything — reusing
@@ -38,6 +39,10 @@ export const UPGRADE_ERROR_CODES = {
   // apart from "can't open the portal" apart from "checkout failed".
   subscriptionUnavailable: 'upgradeSubscriptionUnavailable',
   portalUnavailable: 'upgradePortalUnavailable',
+  // ETP-5051 O-1b: the portal found no subscription for the environment it was asked about
+  // (404 NO_SUBSCRIPTION) — a demo, or an environment with no purchase of its own. Not transient,
+  // so it is not `portalUnavailable`'s "please try again".
+  portalNoSubscription: 'upgradePortalNoSubscription',
   // ETP-5548: the account already has a productive environment with this company name. Refused
   // before the provider is contacted, because a paid checkout fixes its name.
   tenantNameInUse: 'upgradeTenantNameInUse',
@@ -45,6 +50,13 @@ export const UPGRADE_ERROR_CODES = {
   // environment whose subscription was canceled has one to re-subscribe.
   reactivationOwnerRequired: 'blockedAccessSubscriptionCanceledMemberMessage',
   reactivationNotAvailable: 'blockedAccessReactivateFailed',
+  // ETP-5053: plan changes from /account. The offered changes could not be read; the change was
+  // refused because no Allowed plan changes row offers it (409 PLAN_CHANGE_NOT_ALLOWED) or the
+  // subscription is past due or canceled (409 SUBSCRIPTION_NOT_CURRENT); anything else failed.
+  planChangesUnavailable: 'planChangeUnavailable',
+  planChangeNotAllowed: 'planChangeNotAllowed',
+  planChangeNotCurrent: 'planChangeNotCurrent',
+  planChangeFailed: 'planChangeFailed',
   failed: 'upgradeGenericError',
 };
 
@@ -144,6 +156,7 @@ export async function createBillingPurchase(baseUrl, input = {}) {
       // A catalog KEY, never a price: pricing is server-owned and the browser has no field that
       // could influence it. Without one the server only sells under its legacy price fallback.
       ...(input.planKey ? { planKey: input.planKey } : {}),
+      ...(input.replacePurchaseId ? { replacePurchaseId: input.replacePurchaseId } : {}),
       ...(input.demoClientId ? { demoClientId: input.demoClientId } : {}),
       ...(input.dataTransfer && Object.keys(input.dataTransfer).length > 0
         ? { dataTransfer: input.dataTransfer }
@@ -166,6 +179,12 @@ export async function createBillingPurchase(baseUrl, input = {}) {
 
 /** Maps a refused billing purchase to its upgrade error; a 409 for an existing one carries it. */
 function billingPurchaseError(response, data) {
+  if (response.status === 409 && data?.error?.code === 'PURCHASE_SELECTION_CHANGED') {
+    const error = buildError(UPGRADE_ERROR_CODES.purchaseSelectionChanged,
+      data.error.message, response.status);
+    error.purchase = data?.purchaseId ? data : null;
+    return error;
+  }
   if (response.status === 409 && data?.purchaseId) {
     const error = buildError(UPGRADE_ERROR_CODES.purchaseAlreadyExists,
       data.status || 'Purchase already exists', response.status);
@@ -242,9 +261,18 @@ export async function getBillingOverview(baseUrl) {
   return data || { purchases: [] };
 }
 
-/** Reads the authenticated account-level subscription projection. */
-export async function getSubscription(baseUrl) {
-  const response = await apiFetch('/sws/go/billing/subscription', { baseUrl, on401: 'ignore' });
+/**
+ * Reads the authenticated account-level subscription projection.
+ *
+ * ETP-6060 — with a `clientId` it is that company's own subscription (a "Mis empresas" row),
+ * whatever environment the session is in; the backend answers `hasSubscription: false` for a
+ * company the account did not buy. Without one, the session's environment's, else the newest.
+ */
+export async function getSubscription(baseUrl, clientId = null) {
+  const path = clientId
+    ? `/sws/go/billing/subscription?clientId=${encodeURIComponent(clientId)}`
+    : '/sws/go/billing/subscription';
+  const response = await apiFetch(path, { baseUrl, on401: 'ignore' });
   const data = await readJsonSafely(response);
   if (!response.ok) {
     throw buildError(response.status === 401 ? UPGRADE_ERROR_CODES.sessionExpired
@@ -253,17 +281,119 @@ export async function getSubscription(baseUrl) {
   return data;
 }
 
-/** Creates an authenticated customer portal session for the account subscription. */
-export async function createPortalSession(baseUrl) {
+/** Backend code of the portal's "no subscription to manage" refusal (EtendoGoJwtServlet). */
+const NO_SUBSCRIPTION = 'NO_SUBSCRIPTION';
+
+function portalFailureCode(response, data) {
+  if (response.status === 401) return UPGRADE_ERROR_CODES.sessionExpired;
+  if (response.status === 404 && data?.error?.code === NO_SUBSCRIPTION) {
+    return UPGRADE_ERROR_CODES.portalNoSubscription;
+  }
+  return UPGRADE_ERROR_CODES.portalUnavailable;
+}
+
+/**
+ * Creates an authenticated customer portal session.
+ *
+ * ETP-5051 O-1b — with a `clientId` the portal is that environment's own (a "Mis empresas" row);
+ * the backend checks the account bought it and answers 404 NO_SUBSCRIPTION otherwise. Without one
+ * no body is sent and the backend picks the entered environment, or the account's newest purchase
+ * when none is entered (/account).
+ */
+export async function createPortalSession(baseUrl, clientId = null) {
   const response = await apiFetch('/sws/go/billing/subscription/portal', {
     method: 'POST',
     baseUrl,
     on401: 'ignore',
+    ...(clientId ? { body: JSON.stringify({ clientId }) } : {}),
+  });
+  const data = await readJsonSafely(response);
+  if (!response.ok) {
+    throw buildError(portalFailureCode(response, data), data?.error?.message, response.status);
+  }
+  return data;
+}
+
+/** Backend refusal codes of a plan change (PlanChangeRefusedException, ETP-5053). */
+const PLAN_CHANGE_NOT_ALLOWED = 'PLAN_CHANGE_NOT_ALLOWED';
+const SUBSCRIPTION_NOT_CURRENT = 'SUBSCRIPTION_NOT_CURRENT';
+
+function planChangeFailureCode(response, data) {
+  if (response.status === 401) return UPGRADE_ERROR_CODES.sessionExpired;
+  const code = data?.error?.code;
+  if (response.status === 409 && code === PLAN_CHANGE_NOT_ALLOWED) {
+    return UPGRADE_ERROR_CODES.planChangeNotAllowed;
+  }
+  if (response.status === 409 && code === SUBSCRIPTION_NOT_CURRENT) {
+    return UPGRADE_ERROR_CODES.planChangeNotCurrent;
+  }
+  return UPGRADE_ERROR_CODES.planChangeFailed;
+}
+
+/**
+ * ETP-5053 — the plan changes the shown subscription may ask for, each with its timing
+ * (`immediate` / `period_end`), whether it changes the billing interval, and the tenant's current
+ * usage measured against the target plan's quotas. With a `clientId` it is that environment's
+ * subscription (a "Mis empresas" row); without one, the entered environment's, or the account's
+ * newest purchase.
+ */
+export async function getPlanChanges(baseUrl, clientId = null) {
+  const query = clientId ? `?clientId=${encodeURIComponent(clientId)}` : '';
+  const response = await apiFetch(`/sws/go/billing/subscription/plan-changes${query}`, {
+    baseUrl, on401: 'ignore',
   });
   const data = await readJsonSafely(response);
   if (!response.ok) {
     throw buildError(response.status === 401 ? UPGRADE_ERROR_CODES.sessionExpired
-      : UPGRADE_ERROR_CODES.portalUnavailable, data?.error?.message, response.status);
+      : UPGRADE_ERROR_CODES.planChangesUnavailable, data?.error?.message, response.status);
+  }
+  return data || { hasSubscription: false, changes: [] };
+}
+
+/**
+ * ETP-5053 — what a plan change would cost, before the customer confirms it. For an upgrade:
+ * `amountDue` (a plain decimal string) and `currency` charged today on the saved payment method,
+ * that method (`paymentMethod: { brand, last4 }` or null) and the `prorationDate` the amount was
+ * computed at — pass it back to `requestPlanChange` so the charge equals the amount shown. A
+ * downgrade charges nothing today: those are null and `effectiveAt` says when it applies.
+ * Refusals as for the change itself.
+ */
+export async function previewPlanChange(baseUrl, planKey, clientId = null) {
+  const response = await apiFetch('/sws/go/billing/subscription/plan-change/preview', {
+    method: 'POST',
+    baseUrl,
+    on401: 'ignore',
+    body: JSON.stringify(clientId ? { planKey, clientId } : { planKey }),
+  });
+  const data = await readJsonSafely(response);
+  if (!response.ok) {
+    throw buildError(planChangeFailureCode(response, data), data?.error?.message, response.status);
+  }
+  return data;
+}
+
+/**
+ * ETP-5053 — asks for a plan change. An upgrade is charged now on the saved payment method and
+ * applies once paid (`timing: "immediate"`); when that payment needs the customer (a decline, or
+ * the bank asks to authenticate) nothing changes yet and the answer carries
+ * `paymentRequired: true` with the provider's invoice page in `paymentUrl`. A downgrade is
+ * scheduled for the end of the current period (`timing: "period_end"`, `effectiveAt`). Repeating
+ * a request is safe: the same downgrade answers `alreadyPending: true`, and an upgrade is
+ * idempotent at the provider for the same `prorationDate` (from `previewPlanChange`).
+ */
+export async function requestPlanChange(baseUrl, planKey, clientId = null, prorationDate = null) {
+  const body = { planKey };
+  if (clientId) body.clientId = clientId;
+  if (prorationDate) body.prorationDate = prorationDate;
+  const response = await apiFetch('/sws/go/billing/subscription/plan-change', {
+    method: 'POST',
+    baseUrl,
+    on401: 'ignore',
+    body: JSON.stringify(body),
+  });
+  const data = await readJsonSafely(response);
+  if (!response.ok) {
+    throw buildError(planChangeFailureCode(response, data), data?.error?.message, response.status);
   }
   return data;
 }

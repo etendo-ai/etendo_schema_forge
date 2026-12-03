@@ -1,14 +1,26 @@
+import { useFlaggedGridView } from '@/hooks/useFlaggedGridView.js';
+import { GridViewControls } from '@/components/contract-ui/GridViewControls.jsx';
+import { renderGridViewCells } from '@/components/contract-ui/GridColumnHeaderControls.jsx';
 import React, { useEffect, useState, useCallback, useRef, useMemo } from 'react';
-import { ChevronDown, FileText, Loader2, Plus, Search, Trash2, Info } from 'lucide-react';
+import {
+  CaretDownIcon,
+  FileTextIcon,
+  CircleNotchIcon,
+  PlusIcon,
+  MagnifyingGlassIcon,
+  TrashIcon,
+  InfoIcon,
+} from '@phosphor-icons/react';
 import { useUI, useLabel, useLocaleSwitch } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { parseCalendarDate } from '@/lib/dateOnly.js';
 import { toast } from 'sonner';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
-import { isNetworkError } from '@etendosoftware/app-shell-core/auth';
+import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import SharedInvoicePickerModal from '@/components/contract-ui/InvoicePickerModal.jsx';
 import { useFiscalModelsCatalog, isModelActive } from '@/windows/custom/fiscal-models/useFiscalModelsCatalog.js';
+import { isVoidedStatus } from '../../../lib/docStatus.js';
 /* eslint-disable react/prop-types */
 
 // ETP-5059 — the 349 period of a corrective is NOT free: AEAT349_CINVREV_TRG0 (module
@@ -121,13 +133,33 @@ function draftSignature(draft) {
 
 // NEO does not send expanded reversedInvoice$documentNo/$invoiceDate/$grandTotalAmt
 // fields — parse them from the _identifier: "10000016 - 01-03-2021 - 14.52"
-function parseReversedRef(line) {
-  const ident = line?.['reversedInvoice$_identifier'] ?? '';
+// `field` lets the caller read either side of the C_Invoice_Reverse row: `reversedInvoice`
+// (the original, default) or `invoice` (the rectificativa — see isIncomingLine below).
+function parseReversedRef(line, field = 'reversedInvoice') {
+  const ident = line?.[`${field}$_identifier`] ?? '';
   const parts = ident.split(' - ');
   const docNo = parts[0] || ident || null;
   const date = parts[1] ? parts[1].replace(/-/g, '/') : null;
   const amount = parts[2] != null && parts[2] !== '' ? Number(parts[2]) : null;
   return { docNo, date, amount: Number.isNaN(amount) ? null : amount };
+}
+
+/**
+ * ETP-5745 CP-12 — a {@code C_Invoice_Reverse} row names the current invoice in one of two
+ * columns: `invoice` (it IS the rectificativa) or `reversedInvoice` (it is the ORIGINAL being
+ * rectified). `fetchLines` below now reads both directions, so this tells each row which side
+ * the current record is on: `true` means the row reached this invoice through `reversedInvoice`
+ * (an "incoming" rectification — this invoice is the original, the OTHER document is the one
+ * rectifying it) and the row must be displayed from the other side (`invoice`, not
+ * `reversedInvoice`) and treated as read-only — it is not this invoice's own child row to edit.
+ */
+function isIncomingLine(line, recordId) {
+  return line?.reversedInvoice === recordId && line?.invoice !== recordId;
+}
+
+/** The document to display for `line` from the perspective of `recordId` — see isIncomingLine. */
+function otherSideRef(line, recordId) {
+  return isIncomingLine(line, recordId) ? parseReversedRef(line, 'invoice') : parseReversedRef(line);
 }
 
 // ── CorrectivaBadge ───────────────────────────────────────────────────────────
@@ -162,7 +194,7 @@ function InfoTooltip({ text }) {
         tabIndex={-1}
         aria-label={ui('rectMoreInfo')}
       >
-        <Info className="h-3.5 w-3.5" data-testid="Info__4395d6" />
+        <InfoIcon className="h-3.5 w-3.5" data-testid="Info__4395d6" />
       </button>
       {visible && (
         <div className="absolute left-6 top-0 z-50 w-72 rounded-lg bg-inverse px-3 py-2 text-xs text-inverse-foreground shadow-lg">
@@ -552,7 +584,7 @@ function ExpandedForm({
               ? ui('rectifySelectedCount', { count: draftSelectedCount })
               : (lineData?.['reversedInvoice$_identifier'] || ui('rectifySelectInvoices'))}
           </span>
-          <Search className="h-4 w-4 text-muted-foreground shrink-0" data-testid="Search__4395d6" />
+          <MagnifyingGlassIcon className="h-4 w-4 text-muted-foreground shrink-0" data-testid="Search__4395d6" />
         </button>
         {picker(false)}
       </>
@@ -574,7 +606,7 @@ function ExpandedForm({
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-border-control bg-card text-muted-foreground hover:text-foreground transition-colors"
             aria-label={ui('rectSearchAria')}
           >
-            <Search className="h-4 w-4" data-testid="Search__4395d6" />
+            <MagnifyingGlassIcon className="h-4 w-4" data-testid="Search__4395d6" />
           </button>
         </div>
         {picker(true)}
@@ -620,7 +652,7 @@ function ExpandedForm({
               data-testid="checkbox__isCorrective"
             >
               {aeatSaving && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin" data-testid="checkbox__isCorrective-saving" />
+                <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="checkbox__isCorrective-saving" />
               )}
               {!aeatSaving && corrective && (
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" className="h-3.5 w-3.5">
@@ -663,7 +695,7 @@ function ExpandedForm({
             className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
             data-testid="btn__saveNewLine"
           >
-            {saving && <Loader2 className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__4395d6" />}
+            {saving && <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__4395d6" />}
             {ui('save')}
           </button>
           <button
@@ -680,6 +712,16 @@ function ExpandedForm({
   );
 }
 
+/** The invoice spec whose reversed-invoices grid view is stored, or null outside the two supported specs. */
+function reversedInvoicesGridSpec(apiBaseUrl) {
+  return apiBaseUrl?.match(/\/sws\/neo\/(sales-invoice|purchase-invoice)\/?$/)?.[1] ?? null;
+}
+
+/** Cells per row (expand toggle + data columns + actions); the Modelo 349 column adds one. */
+function reversedInvoicesRowColSpan(model349Active) {
+  return model349Active ? 7 : 6;
+}
+
 // ── ReversedInvoicesPanel ─────────────────────────────────────────────────────
 export default function ReversedInvoicesPanel({
   recordId: recordIdProp,
@@ -689,6 +731,7 @@ export default function ReversedInvoicesPanel({
   api,
   catalogs,
   onCountChange,
+  onVisibilityChange,
   isActive,
   isNew,
   onSaveHeader,
@@ -704,6 +747,48 @@ export default function ReversedInvoicesPanel({
   const saveErrorMessage = err => (isNetworkError(err) ? err.message : ui('rectSaveError'));
 
   const [lines, setLines] = useState([]);
+
+  // Modelo 349 gating: the "Modelo 349" grid column (header + badge cells) and the "Correctiva
+  // del 349" checkbox (with its dependent AEAT-349 fields) are Modelo-349-specific and stay hidden
+  // unless 349 is active in the Fiscal Models catalog (ETP-5831 CP-14). Read through the shared
+  // `useFiscalModelsCatalog`: `{}` or a failed read means no model active, so both are
+  // fail-closed (hidden) until the catalog confirms 349 === true, never visible-then-hidden.
+  // Re-read on `token` change, as before.
+  const { activeModels, loaded: catalogLoaded } = useFiscalModelsCatalog(apiBaseUrl, token);
+  const model349Active = catalogLoaded && isModelActive(activeModels, '349');
+  // Cells per row (expand toggle + data columns + actions) — the full-width rows span them all.
+  const rowColSpan = reversedInvoicesRowColSpan(model349Active);
+
+  const gridColumns = useMemo(() => [
+    { key: 'reversedInvoice', column: 'Reversed_C_Invoice_ID', label: ui('rectColOriginalInvoice'), sourceIndex: 1, required: true },
+    // The original invoice's figures, parsed from its _identifier: `reversed*` keys so they are not
+    // mistaken for the rectificativa's own invoiceDate/documentNo/grandTotalAmount fields (F19).
+    { key: 'reversedInvoiceDate', label: ui('rectColDate'), sourceIndex: 2 },
+    { key: 'reversedDocumentNo', label: ui('rectColDocument'), sourceIndex: 3 },
+    // `sourceIndex` is the cell's position in the row fragment, which omits the 349 cell when the
+    // model is inactive — hence the shifted index of the total.
+    ...(model349Active
+      ? [{ key: 'aEAT349IsCorrective', column: 'EM_AEAT349_IsCorrective', label: ui('rectColModel349'), sourceIndex: 4 }]
+      : []),
+    { key: 'reversedGrandTotalAmount', label: ui('rectColTotal'), sourceIndex: model349Active ? 5 : 4 },
+  ], [ui, model349Active]);
+  const gridSpec = reversedInvoicesGridSpec(apiBaseUrl);
+  const { gridView, gridColumnViews } = useFlaggedGridView({
+    spec: gridSpec, entity: 'reversedInvoices', columns: gridColumns, data: lines,
+    enabled: Boolean(gridSpec), apiBaseUrl,
+  });
+  const gridEnabled = gridColumnViews && Boolean(gridSpec);
+  const renderGridCells = (fragment) => (gridEnabled
+    ? renderGridViewCells(fragment, { gridView, gridColumns, ui, leading: 1, trailing: 1 })
+    : fragment);
+  const gridControls = gridEnabled ? (
+    <GridViewControls
+      gridView={gridView}
+      gridColumns={gridColumns}
+      ui={ui}
+      data-testid="GridViewControls__4395d6" />
+  ) : null;
+
   const [loading, setLoading] = useState(false);
   const [expandedId, setExpandedId] = useState(null);
   const [pendingEdits, setPendingEdits] = useState({});
@@ -724,14 +809,6 @@ export default function ReversedInvoicesPanel({
 
   // Track whether data has been fetched at least once
   const fetchedRef = useRef(false);
-
-  // "Correctiva del 349" gating: the checkbox (and its dependent AEAT-349 fields) is
-  // Modelo-349-specific and stays hidden unless 349 is active in the Fiscal Models catalog.
-  // Read through the shared `useFiscalModelsCatalog` (ETP-5831): `{}` or a failed read means no
-  // model active, so the panel is fail-closed (hidden) until the catalog confirms 349 === true,
-  // never visible-then-hidden. Re-read on `token` change, as before.
-  const { activeModels, loaded: catalogLoaded } = useFiscalModelsCatalog(apiBaseUrl, token);
-  const model349Active = catalogLoaded && isModelActive(activeModels, '349');
 
   // On unsaved records the route passes recordId='new' — treat it as no record
   // so add/fetch stay disabled until the invoice is saved (a rectification row
@@ -777,8 +854,11 @@ export default function ReversedInvoicesPanel({
       const res = await apiFetch(`/reversedInvoices?_startRow=0&_endRow=200`);
       if (!res.ok) return;
       const json = await res.json();
-      // NEO ignores query-param filters — keep only rows of THIS invoice
-      const rows = parseRows(json).filter(l => l.invoice === recordId);
+      // NEO ignores query-param filters — keep only rows touching THIS invoice, on EITHER side:
+      // `invoice === recordId` (this invoice rectifies another) or `reversedInvoice === recordId`
+      // (another invoice rectifies this one). Before ETP-5745 CP-12 only the first half was kept,
+      // so the ORIGINAL invoice never saw the rectificativas that point back at it.
+      const rows = parseRows(json).filter(l => l.invoice === recordId || l.reversedInvoice === recordId);
       setLines(rows);
       onCountChange?.(rows.length);
     } catch { /* silent */ } finally {
@@ -1024,44 +1104,63 @@ export default function ReversedInvoicesPanel({
 
   // ── read-only check ────────────────────────────────────────────────────────
   const processed = data?.processed === 'Y' || data?.processed === true;
-  const isVoid = data?.documentStatus === 'VO';
+  const isVoid = isVoidedStatus(data?.documentStatus);
   // TC-13: non-rectificative invoices (isRectificative explicitly false) never
   // get add/edit/delete — only explicit false blocks, so unsaved records
   // (field not yet enriched by the backend) keep the actions
   const notRectificative = data?.isRectificative === false || data?.isRectificative === 'false';
   const isReadOnly = accessReadOnly || (processed && !isVoid) || notRectificative; // ETP-5830: role tier
 
+  // ETP-5745 CP-14 — this tab (decisions.json declares it with
+  // `displayLogic: "@isRectificative@='true'"`) is wired as a `renderTab: false` custom
+  // component, so that declared displayLogic never reaches the generated HeaderPage's
+  // `customTabs` wiring (no AD-tab display-logic evaluation runs for a custom-component tab —
+  // see generate-frontend.js's getCustomTabItems). Report visibility here instead, the same way
+  // every other 'tab'-placement custom component opts out via onVisibilityChange: hide the tab
+  // for an invoice the backend has confirmed is NOT a rectificativa, mirroring the existing
+  // `notRectificative` gate above (only an EXPLICIT false blocks — an unsaved record whose
+  // isRectificative hasn't been enriched yet keeps the tab, so starting a new "Factura
+  // Rectificativa" and linking its original before the first save still works). Without this,
+  // a plain invoice that happens to be the target of someone else's rectification (the
+  // "incoming" row CP-12 added) showed this tab with the rectificativa displayed as if IT were
+  // the "Factura original" of the plain invoice — backwards (ETP-5745 CP-14).
+  useEffect(() => {
+    onVisibilityChange?.(!notRectificative);
+  }, [notRectificative, onVisibilityChange]);
+
   // ── render ─────────────────────────────────────────────────────────────────
   const showEmptyState = !loading && lines.length === 0 && !addingLine;
 
   return (
     <div className="flex-1 min-w-0" data-testid="reversed-invoices-panel">
+      {gridControls}
       {/* ── table ── */}
       {(lines.length > 0 || loading || addingLine) && (
-        <table className="w-full">
+        <table className="w-full" style={gridView.active && gridView.columns.some((column) => column.gridUserWidthPx != null) ? { tableLayout: 'fixed' } : undefined}>
+          {gridView.active && gridView.columns.some((column) => column.gridUserWidthPx != null) && <colgroup><col style={{ width: 40 }} />{gridView.columns.map((column) => <col key={column.key} style={{ width: column.gridUserWidthPx }} />)}<col style={{ width: 40 }} /></colgroup>}
           <thead className="sticky top-0 z-20 bg-card">
-            <tr className="border-b border-border/40">
+            <tr className="border-b border-border/40">{renderGridCells(<>
               {/* expand toggle placeholder */}
               <th className="h-10 w-10 px-3" />
               <th className="h-10 px-3 text-left text-xs font-semibold text-foreground">{ui('rectColOriginalInvoice')}</th>
               <th className="h-10 px-3 text-left text-xs font-semibold text-foreground">{ui('rectColDate')}</th>
               <th className="h-10 px-3 text-left text-xs font-semibold text-foreground">{ui('rectColDocument')}</th>
-              <th className="h-10 px-3 text-left text-xs font-semibold text-foreground">{ui('rectColModel349')}</th>
+              {model349Active && <th className="h-10 px-3 text-left text-xs font-semibold text-foreground">{ui('rectColModel349')}</th>}
               <th className="h-10 px-3 text-right text-xs font-semibold text-foreground">{ui('rectColTotal')}</th>
               <th className="h-10 w-10 px-2" />
-            </tr>
+            </>)}</tr>
           </thead>
 
           <tbody>
             {loading && (
-              <tr>
-                <td colSpan={7} className="py-10 text-center text-sm text-muted-foreground">
-                  <Loader2
+              <tr>{renderGridCells(<>
+                <td colSpan={rowColSpan} className="py-10 text-center text-sm text-muted-foreground">
+                  <CircleNotchIcon
                     className="h-4 w-4 animate-spin inline mr-1.5"
                     data-testid="Loader2__4395d6" />
                   {ui('loading')}
                 </td>
-              </tr>
+              </>)}</tr>
             )}
 
             {!loading && lines.map(line => {
@@ -1069,13 +1168,17 @@ export default function ReversedInvoicesPanel({
               const edits = pendingEdits[line.id] ?? {};
               const lineData = { ...line, ...edits };
               const corrective = isCorrective(lineData);
-              const ref = parseReversedRef(lineData);
-              const identifier = ref.docNo ?? lineData.reversedInvoice ?? '—';
+              const incoming = isIncomingLine(lineData, recordId);
+              const ref = otherSideRef(lineData, recordId);
+              const identifier = ref.docNo ?? (incoming ? lineData.invoice : lineData.reversedInvoice) ?? '—';
               const displayDate = ref.date ?? '—';
               const docNo = ref.docNo ?? identifier;
               const totalDisplay = ref.amount != null
                 ? formatCurrency('EUR', ref.amount)
                 : '—';
+              // An "incoming" row (this invoice is the ORIGINAL another document rectifies) is
+              // not this invoice's own child row — hide it from edit/delete (ETP-5745 CP-12).
+              const rowReadOnly = isReadOnly || incoming;
 
               return (
                 <React.Fragment key={line.id}>
@@ -1083,7 +1186,7 @@ export default function ReversedInvoicesPanel({
                     className={`relative border-b border-border/30 group/row transition-colors cursor-pointer hover:bg-muted/30 ${isExpanded ? 'bg-muted/20' : ''}`}
                     onClick={() => setExpandedId(isExpanded ? null : line.id)}
                     style={{ height: 48 }}
-                  >
+                  >{renderGridCells(<>
                     {/* expand chevron */}
                     <td className="px-3 align-middle" onClick={e => e.stopPropagation()}>
                       <button
@@ -1092,7 +1195,7 @@ export default function ReversedInvoicesPanel({
                         className="inline-flex h-6 w-6 items-center justify-center rounded-full border border-border-control bg-card hover:bg-page-bg transition-colors"
                         aria-label={isExpanded ? ui('rectCollapse') : ui('rectExpand')}
                       >
-                        <ChevronDown
+                        <CaretDownIcon
                           className={`h-4 w-4 text-muted-foreground transition-transform ${isExpanded ? 'rotate-180' : ''}`}
                           data-testid="ChevronDown__4395d6" />
                       </button>
@@ -1108,17 +1211,19 @@ export default function ReversedInvoicesPanel({
                       <div className="text-sm font-medium text-foreground">{docNo}</div>
                       <div className="text-xs text-muted-foreground">{docTypeLabel}</div>
                     </td>
-                    {/* Modelo 349 */}
-                    <td className="px-3 align-middle">
-                      <CorrectivaBadge corrective={corrective} data-testid="CorrectivaBadge__4395d6" />
-                    </td>
+                    {/* Modelo 349 — only while 349 is active (see model349Active) */}
+                    {model349Active && (
+                      <td className="px-3 align-middle">
+                        <CorrectivaBadge corrective={corrective} data-testid="CorrectivaBadge__4395d6" />
+                      </td>
+                    )}
                     {/* Total */}
                     <td className="px-3 align-middle text-right">
                       <span className="text-sm font-semibold text-foreground">{totalDisplay}</span>
                     </td>
                     {/* Actions (three-dot menu placeholder — shows on hover) */}
                     <td className="px-2 align-middle opacity-0 group-hover/row:opacity-100 transition-opacity" onClick={e => e.stopPropagation()}>
-                      {!isReadOnly && (
+                      {!rowReadOnly && (
                         <button
                           type="button"
                           onClick={() => deleteLine(line.id)}
@@ -1128,19 +1233,25 @@ export default function ReversedInvoicesPanel({
                           data-testid="btn__deleteLine"
                         >
                           {deleting === line.id
-                            ? <Loader2 className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__4395d6" />
-                            : <Trash2 className="h-3.5 w-3.5" data-testid="Trash2__4395d6" />}
+                            ? <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__4395d6" />
+                            : <TrashIcon className="h-3.5 w-3.5" data-testid="Trash2__4395d6" />}
                         </button>
                       )}
                     </td>
-                  </tr>
+                  </>)}</tr>
                   {/* expanded form */}
                   {isExpanded && (
-                    <tr>
-                      <td colSpan={7} className="p-0">
+                    <tr>{renderGridCells(<>
+                      <td colSpan={rowColSpan} className="p-0">
                         <ExpandedForm
-                          lineData={lineData}
-                          readOnly={isReadOnly}
+                          // ExpandedForm always reads the `reversedInvoice`/`reversedInvoice$_identifier`
+                          // fields to render "Factura original". For an incoming row those point at
+                          // THIS invoice (circular) — the document to show is `invoice` instead, so it
+                          // is remapped here rather than teaching ExpandedForm about both directions.
+                          lineData={incoming
+                            ? { ...lineData, reversedInvoice: lineData.invoice, 'reversedInvoice$_identifier': lineData['invoice$_identifier'] }
+                            : lineData}
+                          readOnly={rowReadOnly}
                           isDraft={false}
                           onChange={(k, v) => handleChange(line.id, k, v)}
                           onFieldSave={(k, v) => handleFieldSave(line.id, line, k, v)}
@@ -1154,7 +1265,7 @@ export default function ReversedInvoicesPanel({
                           aeatSaving={aeatSavingId === line.id}
                           data-testid="ExpandedForm__4395d6" />
                       </td>
-                    </tr>
+                    </>)}</tr>
                   )}
                 </React.Fragment>
               );
@@ -1162,8 +1273,8 @@ export default function ReversedInvoicesPanel({
 
             {/* draft new-line row — auto-expanded */}
             {addingLine && (
-              <tr>
-                <td colSpan={7} className="p-0">
+              <tr>{renderGridCells(<>
+                <td colSpan={rowColSpan} className="p-0">
                   <div ref={addRowRef}>
                     <ExpandedForm
                       lineData={newLine}
@@ -1187,7 +1298,7 @@ export default function ReversedInvoicesPanel({
                       data-testid="ExpandedForm__4395d6" />
                   </div>
                 </td>
-              </tr>
+              </>)}</tr>
             )}
           </tbody>
         </table>
@@ -1200,7 +1311,7 @@ export default function ReversedInvoicesPanel({
           className="flex items-center gap-1.5 mt-1 px-3 py-2 text-sm text-primary underline-offset-2 hover:underline transition-colors"
           data-testid="btn__addReversedInvoice"
         >
-          <Plus className="h-4 w-4" data-testid="Plus__4395d6" />
+          <PlusIcon className="h-4 w-4" data-testid="Plus__4395d6" />
           {ui('rectAddInvoice')}
         </button>
       )}
@@ -1208,9 +1319,8 @@ export default function ReversedInvoicesPanel({
       {showEmptyState && (
         <div className="flex flex-col items-center justify-center py-16 gap-3">
           <div className="w-10 h-10 rounded-xl bg-page-bg flex items-center justify-center">
-            <FileText
+            <FileTextIcon
               className="h-5 w-5 text-muted-foreground"
-              strokeWidth={1.5}
               data-testid="FileText__4395d6" />
           </div>
           <p className="text-sm font-medium text-foreground">{ui('rectEmptyTitle')}</p>
@@ -1221,7 +1331,7 @@ export default function ReversedInvoicesPanel({
               className="mt-1 inline-flex items-center gap-1.5 rounded-lg bg-foreground px-4 py-2 text-sm font-medium text-background hover:bg-foreground/90 transition-colors"
               data-testid="btn__addFirstRectificacion"
             >
-              <Plus className="h-4 w-4" data-testid="Plus__4395d6" />
+              <PlusIcon className="h-4 w-4" data-testid="Plus__4395d6" />
               {ui('rectAddInvoice')}
             </button>
           )}

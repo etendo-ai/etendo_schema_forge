@@ -1,8 +1,10 @@
-import { simSearch } from '@etendosoftware/app-shell-core/lib/simSearch.js';
+import { simSearch } from '@etendo-ai/app-shell-core/lib/simSearch.js';
 import { isBack } from '../ocrFlowSignals.js';
 import { buildSearchUrl, deriveSelectorUrl, deriveSpecBase, readSearchRows } from '../ocrQuery.js';
 
-import { apiFetch } from '@etendosoftware/app-shell-core/auth/api';
+import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
+import { isVoidedStatus } from '../../../../lib/docStatus.js';
+
 /**
  * Translate the vision-LLM extracted JSON for a purchase invoice into a list
  * of batch operations.
@@ -59,11 +61,6 @@ export async function checkBpHasLocation({ token, apiBaseUrl, bpId }) {
 
 const DUPLICATE_LOOKUP_LIMIT = 10;
 
-function docStatusCode(value) {
-  if (value && typeof value === 'object') return value.id ?? value.value ?? null;
-  return value ?? null;
-}
-
 /**
  * Existing purchase invoices of `bpId` carrying the same supplier document number
  * ("Nº documento", sent as `orderReference` by the descriptor), so the review modal can warn
@@ -105,7 +102,7 @@ export async function findDuplicatePurchaseInvoices({ token, apiBaseUrl, bpId, d
     const invoices = readSearchRows(json)
       .filter((row) => row?.id
         && (row.orderReference === undefined || String(row.orderReference ?? '').trim().toLowerCase() === needle)
-        && docStatusCode(row.documentStatus) !== 'VO')
+        && !isVoidedStatus(row.documentStatus))
       .map((row) => ({ id: row.id, documentNo: row.documentNo ?? null }));
     return { status: invoices.length ? 'duplicate' : 'none', invoices };
   } catch (e) {
@@ -205,6 +202,32 @@ async function runProductSimSearch({ token, lines }) {
   });
 }
 
+/**
+ * Normalizer for the EXACT-name step of the product classification (ETP-5654, CP-7): NFC, trim
+ * (ECMAScript WhiteSpace + LineTerminator, NBSP included), lowercase, then diacritics stripped
+ * (NFD + removal of combining marks), so "Arnés" equals "Arnes" exactly like "60M" equals "60m". The
+ * n-tilde is deliberately kept distinct ("año" is not "ano": different words, and a silent wrong
+ * product is worse than a suggestion), so it is protected with a placeholder while the marks are
+ * stripped. The fold also applies to an identical candidate: if the catalog holds both "Arnés X"
+ * and "Arnes X", the description "Arnés X" has two normalized-exact matches and goes to the user
+ * as a suggestion (candidates[0], which may not be the identical one); the safe direction by
+ * design. Mirrors OcrProductMatch.normalizeProductName in com.etendoerp.go; keep both identical:
+ * `trim()` already is the ECMAScript whitespace set, which the Java twin spells out because
+ * String.trim() (<= U+0020) and strip() (keeps NBSP) do not match it.
+ * Not used for vendor matching (`normalizeName`). Exported for testing.
+ */
+export function normalizeProductName(value) {
+  if (value == null) return '';
+  return String(value)
+    .normalize('NFC')
+    .trim()
+    .toLowerCase()
+    .replaceAll('ñ', '\u0001')
+    .normalize('NFD')
+    .replaceAll(/\p{M}/gu, '')
+    .replaceAll('\u0001', 'ñ');
+}
+
 /** Minimum similarity (0-100, inclusive) at which a catalog product is taken automatically. */
 export const PRODUCT_AUTO_MATCH_MIN_SIMILARITY = 90;
 
@@ -233,8 +256,9 @@ function pickBySimilarity(candidates) {
 
 /**
  * Decide what to do with the simSearch result of one line description, in this order:
- *  1. exactly one candidate whose name equals the description (trim + case-insensitive)
- *     → `{ id }`; two or more exact names are ambiguous → suggestion;
+ *  1. exactly one candidate whose name equals the description (trim, case- and accent-
+ *     insensitive via `normalizeProductName`; ñ stays distinct) → `{ id }`; two or more exact
+ *     names (also "Arnés X" + "Arnes X" for "Arnés X") are ambiguous → suggestion;
  *  2. the HIGHEST valid similarityPercent, when it is >= PRODUCT_AUTO_MATCH_MIN_SIMILARITY
  *     (90, inclusive) and held by exactly one candidate → `{ id }` (ETP-5654), even if a
  *     runner-up is also >= 90. A tie at the top (two or more with the same value) is ambiguous
@@ -251,8 +275,8 @@ export function classifyProductMatch(description, match) {
     ? match.candidates
     : [match]).filter((c) => c?.id);
   if (candidates.length === 0) return {};
-  const wanted = normalizeName(description);
-  const exact = wanted ? candidates.filter((c) => normalizeName(c.name) === wanted) : [];
+  const wanted = normalizeProductName(description);
+  const exact = wanted ? candidates.filter((c) => normalizeProductName(c.name) === wanted) : [];
   if (exact.length === 1) return { id: exact[0].id };
   if (exact.length === 0) {
     const bySimilarity = pickBySimilarity(candidates);

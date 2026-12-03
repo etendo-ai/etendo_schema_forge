@@ -1,0 +1,173 @@
+{
+  "version": 1,
+  "reportId": "inventory-stock-movements",
+  "category": "inventory",
+  "type": "custom",
+  "source": "sql",
+  "accessReportId": "inventory-stock-report",
+  "title": {
+    "en_US": "Stock movements",
+    "es_ES": "Movimientos de stock"
+  },
+  "orientation": "landscape",
+  "sql": {
+    "query": "WITH bounds AS ( SELECT '__DATEFROM__'::date AS d_from, '__DATETO__'::date AS d_to ), base AS ( SELECT t.m_transaction_id, t.movementdate, t.trxprocessdate, t.movementtype, t.movementqty, t.m_product_id, l.m_warehouse_id, t.em_etgo_doc_kind, CASE WHEN iol.m_inoutline_id IS NOT NULL THEN 'M_InOut' WHEN mvl.m_movementline_id IS NOT NULL THEN 'M_Movement' WHEN invl.m_inventoryline_id IS NOT NULL THEN 'M_Inventory' WHEN icl.m_internal_consumptionline_id IS NOT NULL THEN 'M_Internal_Consumption' WHEN prl.m_productionline_id IS NOT NULL THEN 'M_Production' END AS source_table, COALESCE(io.m_inout_id, mv.m_movement_id, inv.m_inventory_id, ic.m_internal_consumption_id, prod.m_production_id) AS source_doc_id, COALESCE(iol.m_inoutline_id, mvl.m_movementline_id, invl.m_inventoryline_id, icl.m_internal_consumptionline_id, prl.m_productionline_id) AS source_line_id, COALESCE(io.documentno, mv.documentno, inv.name, ic.name, prod.documentno) AS document_no, COALESCE(io.description, mv.description, inv.description, ic.description, prod.description) AS detail, io.c_bpartner_id, io.c_doctype_id FROM m_transaction t JOIN m_locator l ON l.m_locator_id = t.m_locator_id CROSS JOIN bounds b LEFT JOIN m_inoutline iol ON iol.m_inoutline_id = t.m_inoutline_id LEFT JOIN m_inout io ON io.m_inout_id = iol.m_inout_id LEFT JOIN m_movementline mvl ON mvl.m_movementline_id = t.m_movementline_id LEFT JOIN m_movement mv ON mv.m_movement_id = mvl.m_movement_id LEFT JOIN m_inventoryline invl ON invl.m_inventoryline_id = t.m_inventoryline_id LEFT JOIN m_inventory inv ON inv.m_inventory_id = invl.m_inventory_id LEFT JOIN m_internal_consumptionline icl ON icl.m_internal_consumptionline_id = t.m_internal_consumptionline_id LEFT JOIN m_internal_consumption ic ON ic.m_internal_consumption_id = icl.m_internal_consumption_id LEFT JOIN m_productionline prl ON prl.m_productionline_id = t.m_productionline_id LEFT JOIN m_productionplan pp ON pp.m_productionplan_id = prl.m_productionplan_id LEFT JOIN m_production prod ON prod.m_production_id = pp.m_production_id WHERE t.ad_client_id IN ('__CLIENT_ID__') AND t.m_product_id = '__M_PRODUCT_ID__' AND t.movementdate < b.d_to + 1 AND ('__ORGID__' = '' OR t.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND (ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1 OR ad_isorgincluded('__ORGID__', o.ad_org_id, '__CLIENT_ID__') <> -1))) AND ('__M_WAREHOUSE_ID__' = '' OR l.m_warehouse_id = '__M_WAREHOUSE_ID__') ), running AS ( SELECT x.*, SUM(x.movementqty) OVER (ORDER BY x.movementdate, x.trxprocessdate, x.m_transaction_id) AS running_qty FROM base x ) SELECT r.m_transaction_id AS transaction_id, to_char(r.movementdate, 'YYYY-MM-DD') AS movement_date, to_char(r.trxprocessdate, 'YYYY-MM-DD HH24:MI:SS') AS process_date, r.movementtype AS movement_type, COALESCE(rlt.name, rl.name, r.movementtype) AS movement_type_name, COALESCE(dtt.name, dt.name, COALESCE(rlt.name, rl.name, r.movementtype)) AS doc_type_name, r.em_etgo_doc_kind AS doc_kind, r.document_no, bp.c_bpartner_id AS bpartner_id, bp.name AS bpartner_name, r.detail, wh.m_warehouse_id AS warehouse_id, wh.name AS warehouse_name, r.movementqty::float8 AS qty, GREATEST(r.movementqty, 0)::float8 AS qty_in, GREATEST(-r.movementqty, 0)::float8 AS qty_out, r.running_qty::float8 AS running_qty, etgo_product_cost_at(r.m_product_id, r.movementdate)::float8 AS unit_cost, r.source_table, r.source_doc_id, r.source_line_id FROM running r CROSS JOIN bounds b JOIN m_warehouse wh ON wh.m_warehouse_id = r.m_warehouse_id LEFT JOIN ad_ref_list rl ON rl.ad_reference_id = '189' AND rl.value = r.movementtype LEFT JOIN ad_ref_list_trl rlt ON rlt.ad_ref_list_id = rl.ad_ref_list_id AND rlt.ad_language = '__REPORT_LOCALE__' LEFT JOIN c_doctype dt ON dt.c_doctype_id = r.c_doctype_id LEFT JOIN c_doctype_trl dtt ON dtt.c_doctype_id = dt.c_doctype_id AND dtt.ad_language = '__REPORT_LOCALE__' LEFT JOIN c_bpartner bp ON bp.c_bpartner_id = r.c_bpartner_id WHERE r.movementdate >= b.d_from ORDER BY r.movementdate, r.trxprocessdate, r.m_transaction_id",
+    "openingQuery": "SELECT COALESCE(SUM(t.movementqty), 0)::float8 AS opening_qty FROM m_transaction t JOIN m_locator l ON l.m_locator_id = t.m_locator_id WHERE t.ad_client_id IN ('__CLIENT_ID__') AND t.m_product_id = '__M_PRODUCT_ID__' AND t.movementdate < '__DATEFROM__'::date AND ('__ORGID__' = '' OR t.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND (ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1 OR ad_isorgincluded('__ORGID__', o.ad_org_id, '__CLIENT_ID__') <> -1))) AND ('__M_WAREHOUSE_ID__' = '' OR l.m_warehouse_id = '__M_WAREHOUSE_ID__')"
+  },
+  "columns": [
+    {
+      "field": "movement_date",
+      "label": {
+        "en_US": "Date",
+        "es_ES": "Fecha"
+      },
+      "type": "date",
+      "width": "9%",
+      "sortable": true
+    },
+    {
+      "field": "doc_type_name",
+      "label": {
+        "en_US": "Document type",
+        "es_ES": "Tipo de documento"
+      },
+      "type": "string",
+      "width": "16%",
+      "sortable": true
+    },
+    {
+      "field": "document_no",
+      "label": {
+        "en_US": "Document No.",
+        "es_ES": "Nº documento"
+      },
+      "type": "string",
+      "width": "12%",
+      "sortable": true
+    },
+    {
+      "field": "bpartner_name",
+      "label": {
+        "en_US": "Business partner",
+        "es_ES": "Tercero"
+      },
+      "type": "string",
+      "width": "18%",
+      "sortable": true
+    },
+    {
+      "field": "warehouse_name",
+      "label": {
+        "en_US": "Warehouse",
+        "es_ES": "Almacén"
+      },
+      "type": "string",
+      "width": "14%",
+      "sortable": true
+    },
+    {
+      "field": "qty_in",
+      "label": {
+        "en_US": "In",
+        "es_ES": "Entrada"
+      },
+      "type": "amount",
+      "width": "8%",
+      "sortable": true
+    },
+    {
+      "field": "qty_out",
+      "label": {
+        "en_US": "Out",
+        "es_ES": "Salida"
+      },
+      "type": "amount",
+      "width": "8%",
+      "sortable": true
+    },
+    {
+      "field": "running_qty",
+      "label": {
+        "en_US": "Balance",
+        "es_ES": "Saldo"
+      },
+      "type": "amount",
+      "width": "8%",
+      "sortable": false
+    },
+    {
+      "field": "unit_cost",
+      "label": {
+        "en_US": "Unit cost",
+        "es_ES": "Coste unitario"
+      },
+      "type": "amount",
+      "width": "8%",
+      "sortable": true
+    }
+  ],
+  "groups": [],
+  "filters": [],
+  "parameters": [
+    {
+      "name": "orgId",
+      "label": {
+        "en_US": "Organization",
+        "es_ES": "Organización"
+      },
+      "type": "search",
+      "selector": "org",
+      "inputStyle": "popup-single",
+      "required": true,
+      "hidden": true
+    },
+    {
+      "name": "M_Product_ID",
+      "label": {
+        "en_US": "Product",
+        "es_ES": "Producto"
+      },
+      "type": "search",
+      "selector": "product",
+      "inputStyle": "popup-single",
+      "required": true
+    },
+    {
+      "name": "M_Warehouse_ID",
+      "label": {
+        "en_US": "Warehouse",
+        "es_ES": "Almacén"
+      },
+      "type": "search",
+      "selector": "warehouse",
+      "multi": true,
+      "inputStyle": "popup"
+    },
+    {
+      "name": "dateFrom",
+      "label": {
+        "en_US": "From Date",
+        "es_ES": "Desde"
+      },
+      "type": "date",
+      "required": true
+    },
+    {
+      "name": "dateTo",
+      "label": {
+        "en_US": "To Date",
+        "es_ES": "Hasta"
+      },
+      "type": "date",
+      "required": true
+    }
+  ],
+  "defaultSort": {
+    "field": "movement_date",
+    "direction": "asc"
+  },
+  "outputs": [],
+  "summary": {
+    "totalRows": false
+  }
+}

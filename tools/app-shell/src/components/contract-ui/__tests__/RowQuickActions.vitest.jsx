@@ -1,5 +1,5 @@
 // @covers tools/app-shell/src/components/contract-ui/RowQuickActions.jsx
-import { render, screen, within, act } from '@testing-library/react';
+import { render, screen, within, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { toast } from 'sonner';
 
@@ -19,23 +19,20 @@ vi.mock('@/hooks/useDocumentAction', () => ({
   }),
 }));
 
-// ETP-5414 — useNeoAction stub, shared by both the declarative `neoAction`
-// dispatch and the new `preUnpost` pre-step (which also calls `execute`, with
-// actionName='unpost'). A single mock lets tests assert call ORDER across
-// both steps via `mockNeoExecute.mock.calls`.
+// ETP-5414 — useNeoAction stub for the declarative `neoAction` dispatch. Tests also
+// assert it is NOT called with 'unpost' before a reactivation (ETP-5684).
 const mockNeoExecute = vi.fn();
 vi.mock('@/hooks/useNeoAction', () => ({
   useNeoAction: () => ({ execute: mockNeoExecute, loading: false }),
 }));
 
-// ETP-5378 — alias kept for the preUnpost-order assertions below, written
+// ETP-5378 — alias kept for the reactivate assertions below, written
 // before ETP-5414 introduced the `mock`-prefixed name Vitest's `vi.mock`
 // hoisting requires for a variable referenced inside the factory above. Same
 // underlying vi.fn(); resetting/asserting on either name hits the same mock.
 const neoActionExecuteMock = mockNeoExecute;
 
-// ETP-5414 — RowQuickActions now toasts directly for a preUnpost failure (the
-// one exception to its "never toasts" rule — see its own docblock).
+// RowQuickActions never toasts itself; mocked so a test can assert that.
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn() },
 }));
@@ -44,15 +41,15 @@ vi.mock('sonner', () => ({
 vi.mock('@/hooks/useCapabilitiesSafe.js', async () =>
   (await import('@/test/capabilitiesSafeMock.js')).capabilitiesSafeMock());
 
-// Stub the Iconic trash and edit icons on top of the real custom-icons module: makes the
-// rendered icons observable and keeps the file independent of the core version that ships them.
-vi.mock('@/components/ui/custom-icons', async (importOriginal) => ({
+// Stub the Phosphor row-action icons on top of the real module: makes the
+// rendered icons observable.
+vi.mock('@phosphor-icons/react', async (importOriginal) => ({
   ...(await importOriginal()),
-  IconicTrashIcon: (props) => <svg data-icon="iconic-trash" {...props} />,
-  IconicEditIcon: (props) => <svg data-icon="iconic-edit" {...props} />,
-  IconicCopyIcon: (props) => <svg data-icon="iconic-copy" {...props} />,
-  IconicMailIcon: (props) => <svg data-icon="iconic-mail" {...props} />,
-  IconicDotsVerticalIcon: (props) => <svg data-icon="iconic-dots-vertical" {...props} />,
+  TrashIcon: (props) => <svg data-icon="phosphor-trash" {...props} />,
+  PencilSimpleIcon: (props) => <svg data-icon="phosphor-pencil" {...props} />,
+  CopyIcon: (props) => <svg data-icon="phosphor-copy" {...props} />,
+  EnvelopeSimpleIcon: (props) => <svg data-icon="phosphor-envelope" {...props} />,
+  DotsThreeVerticalIcon: (props) => <svg data-icon="phosphor-dots-vertical" {...props} />,
 }));
 
 import RowQuickActions from '../RowQuickActions.jsx';
@@ -171,7 +168,7 @@ describe('RowQuickActions', () => {
     ];
     setup({ menuActions });
     const more = screen.getByTestId('row-quick-action-more');
-    expect(within(more).getByTestId('MoreVertical__ec6673')).toHaveAttribute('data-icon', 'iconic-dots-vertical');
+    expect(within(more).getByTestId('MoreVertical__ec6673')).toHaveAttribute('data-icon', 'phosphor-dots-vertical');
     await user.click(more);
     expect(screen.getByText('Action A')).toBeTruthy();
     expect(screen.queryByText('Action B')).toBeNull();
@@ -182,7 +179,7 @@ describe('RowQuickActions', () => {
     const user = userEvent.setup();
     const { onEdit } = setup();
     const btn = screen.getByTestId('row-quick-action-edit');
-    expect(within(btn).getByTestId('Pencil__ec6673')).toHaveAttribute('data-icon', 'iconic-edit');
+    expect(within(btn).getByTestId('Pencil__ec6673')).toHaveAttribute('data-icon', 'phosphor-pencil');
     await user.click(btn);
     expect(onEdit).toHaveBeenCalledTimes(1);
     expect(onEdit).toHaveBeenCalledWith(DRAFT_ROW);
@@ -205,7 +202,7 @@ describe('RowQuickActions', () => {
     const user = userEvent.setup();
     const { onClone } = setup();
     const btn = screen.getByTestId('row-quick-action-clone');
-    expect(within(btn).getByTestId('Copy__ec6673')).toHaveAttribute('data-icon', 'iconic-copy');
+    expect(within(btn).getByTestId('Copy__ec6673')).toHaveAttribute('data-icon', 'phosphor-copy');
     await user.click(btn);
     expect(onClone).toHaveBeenCalledTimes(1);
   });
@@ -214,7 +211,7 @@ describe('RowQuickActions', () => {
     const user = userEvent.setup();
     const { onEmail } = setup({ documentPreview: true });
     const btn = screen.getByTestId('row-quick-action-email');
-    expect(within(btn).getByTestId('Mail__ec6673')).toHaveAttribute('data-icon', 'iconic-mail');
+    expect(within(btn).getByTestId('Mail__ec6673')).toHaveAttribute('data-icon', 'phosphor-envelope');
     await user.click(btn);
     expect(onEmail).toHaveBeenCalledTimes(1);
   });
@@ -223,7 +220,7 @@ describe('RowQuickActions', () => {
     const user = userEvent.setup();
     const { onDelete } = setup();
     const btn = screen.getByTestId('row-quick-action-delete');
-    expect(within(btn).getByTestId('IconicTrashIcon__ec6673')).toHaveAttribute('data-icon', 'iconic-trash');
+    expect(within(btn).getByTestId('IconicTrashIcon__ec6673')).toHaveAttribute('data-icon', 'phosphor-trash');
     await user.click(btn);
     expect(onDelete).toHaveBeenCalledTimes(1);
     expect(onDelete).toHaveBeenCalledWith(DRAFT_ROW);
@@ -248,6 +245,123 @@ describe('RowQuickActions', () => {
     await user.click(screen.getByText('Custom'));
     expect(onClick).toHaveBeenCalledTimes(1);
     expect(onMenuActionExecuted).toHaveBeenCalled();
+  });
+
+  // ETP-6247 — a kebab entry with a `submenu` drills in place instead of running anything.
+  describe('kebab entries with a submenu', () => {
+    const buildSubmenu = (onPick = vi.fn()) => ([{
+      key: 'changeStatus',
+      label: 'Change status',
+      submenu: [
+        { key: 'a', label: 'Alpha', disabled: true, onClick: onPick },
+        { key: 'b', content: <span data-testid="chip-b">Beta chip</span>, onClick: onPick },
+      ],
+    }]);
+
+    it('shows the parent with a chevron, the submenu closed until it is opened', async () => {
+      const user = userEvent.setup();
+      setup({ menuActions: buildSubmenu() });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      expect(screen.getByTestId('menu-action-changeStatus')).toHaveTextContent('Change status');
+      expect(screen.getByTestId('menu-action-changeStatus')).toHaveAttribute('aria-expanded', 'false');
+      expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
+    });
+
+    it('opening the entry REPLACES the menu in place: Back, title, every item (a disabled one stays listed but dimmed)', async () => {
+      const user = userEvent.setup();
+      setup({ menuActions: [...buildSubmenu(), { key: 'plain', label: 'Plain', onClick: vi.fn() }] });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      await user.click(screen.getByTestId('menu-action-changeStatus'));
+      expect(screen.getByTestId('submenu-changeStatus')).toBeInTheDocument();
+      expect(screen.queryByTestId('menu-action-changeStatus')).toBeNull();
+      expect(screen.queryByText('Plain')).toBeNull();
+      expect(screen.getByTestId('submenu-back-changeStatus')).toHaveTextContent('back');
+      // No `submenuTitleKey` declared: no title row; the list is a labelled group (not a second menu).
+      expect(screen.queryByTestId('submenu-title-changeStatus')).toBeNull();
+      expect(screen.getByTestId('submenu-changeStatus')).toHaveAttribute('role', 'group');
+      expect(screen.getByTestId('submenu-changeStatus')).toHaveAttribute('aria-label', 'Change status');
+      expect(screen.getByTestId('submenu-action-changeStatus-a')).toBeDisabled();
+      expect(screen.getByTestId('submenu-action-changeStatus-b')).toBeEnabled();
+      expect(screen.getByTestId('chip-b')).toBeInTheDocument();
+      expect(screen.getByTestId('submenu-action-changeStatus-b')).toHaveFocus();
+    });
+
+    it('a declared submenuTitleKey draws the title row and labels the group', async () => {
+      const user = userEvent.setup();
+      setup({ menuActions: buildSubmenu().map((a) => ({ ...a, submenuTitleKey: 'selectStatus' })) });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      await user.click(screen.getByTestId('menu-action-changeStatus'));
+      expect(screen.getByTestId('submenu-title-changeStatus')).toHaveTextContent('selectStatus');
+      expect(screen.getByTestId('submenu-changeStatus')).toHaveAttribute('aria-label', 'selectStatus');
+    });
+
+    it('the selected item carries the check and aria-checked; the others do not', async () => {
+      const user = userEvent.setup();
+      const menuActions = [{ key: 'changeStatus', label: 'Change status', submenu: [
+        { key: 'a', label: 'Alpha', selected: true, disabled: true, onClick: vi.fn() },
+        { key: 'b', label: 'Beta', onClick: vi.fn() },
+      ] }];
+      setup({ menuActions });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      await user.click(screen.getByTestId('menu-action-changeStatus'));
+      expect(screen.getByTestId('submenu-action-changeStatus-a')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('submenu-action-changeStatus-a').querySelector('[data-testid="submenu-check"]')).not.toBeNull();
+      expect(screen.getByTestId('submenu-action-changeStatus-b')).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByTestId('submenu-action-changeStatus-b').querySelector('[data-testid="submenu-check"]')).toBeNull();
+    });
+
+    it('a disabled item does nothing; an enabled one closes the kebab and runs its onClick with the row', async () => {
+      const user = userEvent.setup();
+      const onPick = vi.fn();
+      setup({ menuActions: buildSubmenu(onPick) });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      await user.click(screen.getByTestId('menu-action-changeStatus'));
+      fireEvent.click(screen.getByTestId('submenu-action-changeStatus-a'));
+      expect(onPick).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByTestId('submenu-action-changeStatus-b'));
+      expect(onPick).toHaveBeenCalledTimes(1);
+      expect(onPick.mock.calls[0][0]).toMatchObject({ row: expect.objectContaining({ id: '1' }) });
+      expect(screen.queryByTestId('menu-action-changeStatus')).toBeNull();
+    });
+
+    it('Back, Escape and ArrowLeft return to the main menu (focus on the entry); ArrowRight opens; entries without a submenu are unchanged', async () => {
+      const user = userEvent.setup();
+      const onClick = vi.fn();
+      setup({ menuActions: [...buildSubmenu(), { key: 'plain', label: 'Plain', onClick }] });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      await user.click(screen.getByTestId('menu-action-changeStatus'));
+      await user.click(screen.getByTestId('submenu-back-changeStatus'));
+      expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
+      expect(screen.getByTestId('menu-action-changeStatus')).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('menu-action-changeStatus'), { key: 'ArrowRight' });
+      expect(screen.getByTestId('submenu-changeStatus')).toBeInTheDocument();
+      fireEvent.keyDown(screen.getByTestId('submenu-action-changeStatus-b'), { key: 'Escape' });
+      expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
+      fireEvent.keyDown(screen.getByTestId('menu-action-changeStatus'), { key: 'ArrowRight' });
+      fireEvent.keyDown(screen.getByTestId('submenu-action-changeStatus-b'), { key: 'ArrowLeft' });
+      expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
+      await user.click(screen.getByText('Plain'));
+      expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('an outside click still closes the whole menu from the drilled-in view', async () => {
+      const user = userEvent.setup();
+      setup({ menuActions: buildSubmenu() });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      await user.click(screen.getByTestId('menu-action-changeStatus'));
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
+      expect(screen.queryByTestId('menu-action-changeStatus')).toBeNull();
+    });
+
+    it('honours visibleWhen on the parent entry', async () => {
+      const user = userEvent.setup();
+      const menuActions = [{ ...buildSubmenu()[0], visibleWhen: "@DocumentStatus@='XX'" }, { key: 'plain', label: 'Plain', onClick: vi.fn() }];
+      setup({ menuActions });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      expect(screen.queryByTestId('menu-action-changeStatus')).toBeNull();
+      expect(screen.getByText('Plain')).toBeInTheDocument();
+    });
   });
 
   // ETP-3914 slice 3 — in-flight + visibleWhen
@@ -293,9 +407,8 @@ describe('RowQuickActions', () => {
       setup({ menuActions });
       await user.click(screen.getByTestId('row-quick-action-more'));
       await user.click(screen.getByText('Complete'));
-      // Pending: button still rendered, but disabled. The Loader2 icon is mounted (testable by
-      // class `animate-spin`). We can't easily query lucide-react SVGs, but disabled state is
-      // enough of a signal that the in-flight branch executed.
+      // Pending: button still rendered, but disabled. The spinner replaces the icon (asserted in the
+      // delete case above), and the disabled state is enough of a signal that the in-flight branch executed.
       // The dropdown closes immediately on click; nothing else to assert without DOM hooks.
       resolveDoc({ ok: true });
       await new Promise((r) => setTimeout(r, 0));
@@ -441,12 +554,10 @@ describe('RowQuickActions', () => {
     });
   });
 
-  // ETP-5378 — the row kebab gained its first `preUnpost` action (invoice Reactivate).
-  // The rule lives in lib/preUnpost.js, shared with the detail kebab and the bulk bar so
-  // the three surfaces cannot drift: reactivating a POSTED document from the list used to
-  // send a bare docAction the backend rejects with "Factura contabilizada".
-  describe('preUnpost on a documentAction kebab item (ETP-5378)', () => {
-    const REACTIVATE = [{ key: 'reactivate', label: 'Reactivate', documentAction: 'RE', preUnpost: true }];
+  // ETP-5378 — invoice Reactivate on the row kebab. ETP-5684 — a posted row is un-posted by
+  // the server inside the RE, so the kebab sends the document action alone.
+  describe('reactivate documentAction kebab item (ETP-5378)', () => {
+    const REACTIVATE = [{ key: 'reactivate', label: 'Reactivate', documentAction: 'RE' }];
     const POSTED_ROW = { id: '9', documentStatus: 'CO', posted: 'Y' };
     const UNPOSTED_ROW = { id: '9', documentStatus: 'CO', posted: 'N' };
 
@@ -458,28 +569,10 @@ describe('RowQuickActions', () => {
       return utils;
     }
 
-    it('unposts first, then runs the document action, on a posted row', async () => {
+    it('runs the document action on a posted row without unposting it first', async () => {
       await clickReactivate({ row: POSTED_ROW });
-      expect(neoActionExecuteMock).toHaveBeenCalledWith('9', 'unpost');
-      expect(docActionExecuteMock).toHaveBeenCalledWith('9', 'RE');
-      expect(neoActionExecuteMock.mock.invocationCallOrder[0])
-        .toBeLessThan(docActionExecuteMock.mock.invocationCallOrder[0]);
-    });
-
-    it('skips the unpost entirely on a row that is not posted', async () => {
-      await clickReactivate({ row: UNPOSTED_ROW });
       expect(neoActionExecuteMock).not.toHaveBeenCalled();
       expect(docActionExecuteMock).toHaveBeenCalledWith('9', 'RE');
-    });
-
-    it('aborts without running the document action when the unpost is rejected', async () => {
-      neoActionExecuteMock.mockResolvedValue({ success: false, message: 'period closed' });
-      const { onMenuActionExecuted } = await clickReactivate({ row: POSTED_ROW });
-      expect(docActionExecuteMock).not.toHaveBeenCalled();
-      expect(onMenuActionExecuted).toHaveBeenCalledWith(
-        expect.objectContaining({ key: 'reactivate' }),
-        { success: false, message: 'period closed' },
-      );
     });
 
     // useDocumentAction THROWS on failure (useNeoAction resolves instead), so without
@@ -498,16 +591,14 @@ describe('RowQuickActions', () => {
     });
   });
 
-  // ETP-5745 QA follow-up (BUG-1) — the row-hover kebab is a THIRD surface running the
-  // preUnpost-then-reactivate sequence, and list rows are never GET-enriched with
-  // `reactivationBlocked`. `preUnpostGuard` is the generic, domain-agnostic hook point: when
-  // present on a `documentAction` menu entry, it MUST be checked and MUST block both
-  // `runPreUnpost` (neoAction.execute) and `docAction.execute` whenever it resolves to
-  // anything other than exactly `true` — otherwise this surface un-posts the row and THEN
-  // fails, which is the exact side effect ETP-5745 exists to prevent.
+  // ETP-5745 QA follow-up (BUG-1) — the row-hover kebab is a THIRD surface offering the
+  // reactivation, and list rows are never GET-enriched with `reactivationBlocked`.
+  // `preUnpostGuard` is the generic, domain-agnostic hook point: when present on a
+  // `documentAction` menu entry, it MUST be checked and MUST block `docAction.execute`
+  // whenever it resolves to anything other than exactly `true`.
   describe('preUnpostGuard on a documentAction kebab item (ETP-5745 follow-up)', () => {
     const GUARDED_REACTIVATE = {
-      key: 'reactivate', label: 'Reactivate', documentAction: 'RE', preUnpost: true,
+      key: 'reactivate', label: 'Reactivate', documentAction: 'RE',
     };
     const POSTED_ROW = { id: '9', documentStatus: 'CO', posted: 'Y' };
 
@@ -526,7 +617,7 @@ describe('RowQuickActions', () => {
       expect(preUnpostGuard).toHaveBeenCalledWith(POSTED_ROW, 'RE', expect.any(Function));
     });
 
-    it('blocks the action: reports failure and never runs runPreUnpost/docAction.execute when the guard resolves to a message', async () => {
+    it('blocks the action: reports failure and never runs docAction.execute when the guard resolves to a message', async () => {
       const preUnpostGuard = vi.fn().mockResolvedValue('reactivation blocked: fiscal rectification');
       const { onMenuActionExecuted } = await clickGuardedReactivate(preUnpostGuard, { row: POSTED_ROW });
       expect(onMenuActionExecuted).toHaveBeenCalledWith(
@@ -539,13 +630,11 @@ describe('RowQuickActions', () => {
       expect(docActionExecuteMock).not.toHaveBeenCalled();
     });
 
-    it('lets the normal flow run unchanged when the guard resolves to true: preUnpost then docAction.execute, in that order', async () => {
+    it('lets the normal flow run when the guard resolves to true: docAction.execute, no unpost', async () => {
       const preUnpostGuard = vi.fn().mockResolvedValue(true);
       const { onMenuActionExecuted } = await clickGuardedReactivate(preUnpostGuard, { row: POSTED_ROW });
-      expect(neoActionExecuteMock).toHaveBeenCalledWith('9', 'unpost');
+      expect(neoActionExecuteMock).not.toHaveBeenCalled();
       expect(docActionExecuteMock).toHaveBeenCalledWith('9', 'RE');
-      expect(neoActionExecuteMock.mock.invocationCallOrder[0])
-        .toBeLessThan(docActionExecuteMock.mock.invocationCallOrder[0]);
       expect(onMenuActionExecuted).toHaveBeenCalledWith(
         expect.objectContaining({ key: 'reactivate' }),
         { ok: true },
@@ -630,14 +719,14 @@ describe('RowQuickActions', () => {
     });
   });
 
-  // ── ETP-5414: neoActionName override + preUnpost gate on a `neoAction` menu entry ──
-  describe('neoAction menu entries — neoActionName / preUnpost (ETP-5414)', () => {
+  // ── ETP-5414: neoActionName override on a `neoAction` menu entry ──
+  describe('neoAction menu entries — neoActionName (ETP-5414)', () => {
     async function clickMenuAction(row, action) {
       const user = userEvent.setup();
       const { onMenuActionExecuted } = setup({ row, menuActions: [action] });
       await user.click(screen.getByTestId('row-quick-action-more'));
       await user.click(screen.getByText(action.label));
-      // Let the async handleMenuActionClick chain (preUnpost + main execute) settle.
+      // Let the async handleMenuActionClick chain settle.
       await new Promise((r) => setTimeout(r, 0));
       return { onMenuActionExecuted };
     }
@@ -657,7 +746,7 @@ describe('RowQuickActions', () => {
       expect(mockNeoExecute).toHaveBeenCalledTimes(1);
     });
 
-    it('backward compat: an action with neither neoActionName nor preUnpost calls execute once with the literal name, no unpost call, no toast', async () => {
+    it('backward compat: an action without neoActionName calls execute once with the literal name, no unpost call, no toast', async () => {
       const { onMenuActionExecuted } = await clickMenuAction(
         DRAFT_ROW,
         { key: 'x', label: 'Do X', neoAction: 'X' },
@@ -673,51 +762,12 @@ describe('RowQuickActions', () => {
       );
     });
 
-    it('preUnpost success path: on a posted row, unpost runs BEFORE the main action, which still runs after', async () => {
+    // ETP-5684 — amortization's Reactivar: a posted row is un-posted by the server.
+    it('runs the main action alone on a posted row, never unposting first', async () => {
       const postedRow = { id: '9', documentStatus: 'CO', posted: 'Y' };
-      const { onMenuActionExecuted } = await clickMenuAction(postedRow, {
-        key: 'reactivate', label: 'Reactivar', neoAction: 'Processed', preUnpost: true,
-      });
-      // Both calls share the one mock, so call order IS array order.
-      expect(mockNeoExecute.mock.calls).toEqual([
-        ['9', 'unpost'],
-        ['9', 'Processed'],
-      ]);
-      expect(onMenuActionExecuted).toHaveBeenCalledWith(
-        expect.objectContaining({ key: 'reactivate' }),
-        { success: true },
-        expect.objectContaining({ id: expect.anything() }), // the row (ETP-5577)
-      );
+      await clickMenuAction(postedRow, { key: 'reactivate', label: 'Reactivar', neoAction: 'Processed' });
+      expect(mockNeoExecute.mock.calls).toEqual([['9', 'Processed']]);
       expect(toast.error).not.toHaveBeenCalled();
-    });
-
-    it('preUnpost failure path: toasts the translated message, never calls the main action, and reports failure to onMenuActionExecuted', async () => {
-      mockNeoExecute.mockImplementation(async (id, actionName) => {
-        if (actionName === 'unpost') return { success: false, message: 'accounting settled' };
-        return { success: true };
-      });
-      const postedRow = { id: '9', documentStatus: 'CO', posted: 'Y' };
-      const { onMenuActionExecuted } = await clickMenuAction(postedRow, {
-        key: 'reactivate', label: 'Reactivar', neoAction: 'Processed', preUnpost: true,
-      });
-      expect(mockNeoExecute).toHaveBeenCalledWith('9', 'unpost');
-      expect(mockNeoExecute).not.toHaveBeenCalledWith('9', 'Processed');
-      expect(mockNeoExecute).toHaveBeenCalledTimes(1);
-      expect(toast.error).toHaveBeenCalledWith('accounting settled');
-      expect(onMenuActionExecuted).toHaveBeenCalledWith(
-        expect.objectContaining({ key: 'reactivate' }),
-        { success: false, message: 'accounting settled' },
-      );
-    });
-
-    it('preUnpost is a no-op when the row is NOT posted: only the main action call fires, no unpost call', async () => {
-      const unpostedRow = { id: '9', documentStatus: 'CO', posted: 'N' };
-      await clickMenuAction(unpostedRow, {
-        key: 'reactivate', label: 'Reactivar', neoAction: 'Processed', preUnpost: true,
-      });
-      expect(mockNeoExecute).toHaveBeenCalledWith('9', 'Processed');
-      expect(mockNeoExecute).not.toHaveBeenCalledWith('9', 'unpost');
-      expect(mockNeoExecute).toHaveBeenCalledTimes(1);
     });
   });
 });

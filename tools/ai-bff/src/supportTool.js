@@ -1,0 +1,380 @@
+import { tool } from 'ai';
+import { z } from 'zod';
+import { toWireAttachments } from './supportAttachments.js';
+
+/**
+ * Unified Copilot + ValerIA (11-26): the Copilot handles actions itself and hands anything that is
+ * support (a doubt about how Etendo works, an error, something not working, asking for a person)
+ * to ValerIA through this server-side tool.
+ *
+ * The call goes through Etendo Go's own support chat (`/sws/support/conversations`) with the SAME
+ * user credential the BFF already forwards to the MCP endpoint, so everything that chat does is
+ * reused: the conversation is stored for the user, the app context is validated and prepended,
+ * ValerIA answers and opens the EGS ticket on the conversation's first message, escalation and the
+ * human takeover keep working. ValerIA never receives the user's credential: the data she needs
+ * arrives as `findings`, facts the Copilot already read with the user's own permissions.
+ */
+
+/** Hidden suffix the core appends when ValerIA offers a human (SupportIntegrationClient). */
+const SUGGESTS_ESCALATION = /​?##SUGGESTS_ESCALATION##/g;
+const MAX_FINDINGS = 10;
+const MAX_FINDING = 200;
+
+export function supportBaseUrl(mcpUrl, override = process.env.ETENDO_SUPPORT_URL) {
+  if (override) return override.replace(/\/+$/, '');
+  return mcpUrl.replace(/\/sws\/mcp\/?$/, '/sws/support');
+}
+
+/**
+ * The support case of a Copilot chat is that same chat (11-26, one conversation for the user): it
+ * is opened with the chat's own id — its UUID without dashes, the shape the core gives support
+ * conversations — so the link survives restarts and needs no storage anywhere.
+ */
+export function caseIdFor(sessionKey) {
+  if (typeof sessionKey !== 'string') return null;
+  // Upper case: how Etendo stores ids, and the core looks them up exactly.
+  const id = sessionKey.replace(/-/g, '').toUpperCase();
+  return /^[0-9A-F]{32}$/.test(id) ? id : null;
+}
+
+function cleanFindings(findings) {
+  if (!Array.isArray(findings)) return [];
+  return findings
+    .filter(f => typeof f === 'string' && f.trim())
+    .slice(0, MAX_FINDINGS)
+    .map(f => (f.trim().length > MAX_FINDING ? `${f.trim().slice(0, MAX_FINDING - 1)}…` : f.trim()));
+}
+
+/** The app context the front sent with this chat turn, plus the Copilot's findings. The core re-validates it all. */
+export function buildSupportContext(appContext, findings) {
+  const ctx = appContext && typeof appContext === 'object' && !Array.isArray(appContext) ? { ...appContext } : {};
+  delete ctx.findings; // only the Copilot's own, checked findings travel in this field
+  const cleaned = cleanFindings(findings);
+  if (cleaned.length) ctx.findings = cleaned;
+  return Object.keys(ctx).length ? ctx : undefined;
+}
+
+/**
+ * The core's own stand-in when it cannot reach ValerIA (SupportConversationsServlet.AI_STUB_REPLY):
+ * a normal 200 reply that says "soy ValerIA… no puedo conectarme". Inside the Copilot that reads
+ * as a second assistant, so it is reported as support_unavailable and the Copilot says it itself.
+ */
+const CORE_STUB_REPLY = /no puedo conectarme con el servicio de IA/i;
+
+/** Last ValerIA (or human agent) message of the core's response, without the hidden marker. */
+export function readSupportReply(payload) {
+  const messages = Array.isArray(payload?.messages) ? payload.messages : [];
+  const last = [...messages].reverse().find(m => m && m.sender !== 'user');
+  const raw = typeof last?.text === 'string' ? last.text : '';
+  return {
+    reply: raw.replace(SUGGESTS_ESCALATION, '').trim(),
+    offersHumanHelp: raw.includes('##SUGGESTS_ESCALATION##'),
+    handledByPerson: payload?.conversation?.assigneeKind === 'human',
+    conversationId: payload?.conversation?.id,
+  };
+}
+
+/**
+ * The core refuses a message to a closed case with 400 "Conversation is closed" (SupportConversationsServlet,
+ * error body `{ error: { message, status } }`). It is the ONLY 400 that means "reopen and send again": the
+ * others (empty message, bad JSON, invalid field) would fail the same way after a reopen.
+ */
+export function isClosedCaseError(result) {
+  if (result?.status !== 400) return false;
+  const payload = result.payload;
+  const message = [payload?.error?.message, typeof payload?.error === 'string' ? payload.error : null, payload?.message]
+    .find(m => typeof m === 'string');
+  return typeof message === 'string' && /conversation is closed/i.test(message);
+}
+
+export function supportTools({ credentialHeaders, sessionKey, appContext, locale, baseUrl, userText, fetchImpl = fetch, timeoutMs = 120_000 }) {
+  async function post(path, body) {
+    const response = await fetchImpl(`${baseUrl}${path}`, {
+      method: 'POST',
+      headers: { ...credentialHeaders, 'Content-Type': 'application/json', Accept: 'application/json' },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    let payload = null;
+    try { payload = await response.json(); } catch { /* non-JSON error page */ }
+    return { status: response.status, payload };
+  }
+
+  return {
+    consult_support: tool({
+      description: [
+        'Ask Etendo support (ValerIA, the support agent) and get the answer to show the user.',
+        'Use it for anything that is support: a doubt about how to do something in Etendo, what a',
+        'feature or setting means, an error message, something that does not work as expected, a',
+        'document that cannot be completed or posted, or when the user wants to talk to a person.',
+        'Do NOT use it to perform actions (create, load, edit, delete data): do those yourself.',
+        'Calling it opens a support case for the user. Support receives the user\'s own words as they',
+        'wrote them (the system sends them, not your text); `question` is only a short summary of the',
+        'request, kept as context. When a document is involved, also pass the facts you already checked',
+        'with the read tools as short',
+        'findings (e.g. "factura FV-108 en borrador", "periodo de octubre 2026 cerrado"). Never put',
+        'amounts, emails or personal data in findings.',
+      ].join(' '),
+      inputSchema: z.object({
+        question: z.string().min(1).max(4000),
+        findings: z.array(z.string()).max(MAX_FINDINGS).optional(),
+      }),
+      execute: async ({ question, findings }) => {
+        // The customer's words reach support verbatim; the model's paraphrase never stands in for them.
+        const literal = typeof userText === 'string' ? userText.trim() : '';
+        const text = literal || question;
+        const summary = literal && question.trim() && question.trim() !== literal
+          ? `Resumen del agente: ${question.trim()}` : null;
+        const base = Array.isArray(findings) ? findings.filter(f => typeof f === 'string' && f.trim()) : [];
+        const allFindings = summary ? [...base.slice(0, MAX_FINDINGS - 1), summary] : base;
+        const context = buildSupportContext(appContext, allFindings);
+        const extra = { ...(locale ? { locale } : {}), ...(context ? { context } : {}) };
+        const caseId = caseIdFor(sessionKey);
+        const send = () => post(`/conversations/${caseId}/messages`, { text, ...extra });
+        try {
+          let result = null;
+          if (caseId) {
+            result = await send();
+            if (isClosedCaseError(result)) {
+              // The case was closed: reopen the SAME conversation (the core opens a new ticket
+              // linked to the previous one) and send the message there.
+              const reopened = await post(`/conversations/${caseId}/reopen`, {});
+              result = reopened.status >= 200 && reopened.status < 300 ? await send() : reopened;
+            } else if (result.status === 404) {
+              result = null; // first support question of this chat
+            }
+          }
+          if (!result) {
+            result = await post('/conversations',
+              { message: text, ...(caseId ? { conversationId: caseId } : {}), ...extra });
+          }
+          if (result.status < 200 || result.status >= 300) {
+            return { ok: false, error: 'support_unavailable' };
+          }
+          const reply = readSupportReply(result.payload);
+          if (!reply.handledByPerson && CORE_STUB_REPLY.test(reply.reply)) {
+            return { ok: false, error: 'support_unavailable' };
+          }
+          return {
+            ok: true,
+            reply: reply.reply,
+            offersHumanHelp: reply.offersHumanHelp,
+            handledByPerson: reply.handledByPerson,
+          };
+        } catch {
+          return { ok: false, error: 'support_unavailable' };
+        }
+      },
+    }),
+  };
+}
+
+/**
+ * Native support (plan 11-30 F2): the Copilot escalates to a person itself. The core opens the
+ * support ticket (`POST {supportBase}/conversations/{chatId}/escalate`, the user's own credential) and
+ * ValerIA is not called. `person`: the user wants a person or only support can help; `system_failure`:
+ * an unexpected system error (the core refuses it with `not_a_system_failure` when the context carries
+ * no real error, i.e. it was a validation). The core's answers are mapped to a small, stable set so the
+ * prompt can react to them: ok, `not_a_system_failure`, `invalid_request`, `ticket_unavailable`.
+ */
+const ESCALATION_KINDS = ['person', 'system_failure'];
+
+export function escalationResult(status, payload) {
+  if (status >= 200 && status < 300) return { ok: true, alreadyEscalated: payload?.alreadyEscalated === true };
+  if (status === 400 && payload?.error === 'not_a_system_failure') return { ok: false, error: 'not_a_system_failure' };
+  if (status === 400) return { ok: false, error: 'invalid_request' };
+  // 503 ticket_unavailable, 404 (native flag off in the core), auth or any other failure.
+  return { ok: false, error: 'ticket_unavailable' };
+}
+
+/** The core's reason for a refusal: `{error:"code"}` or `{error:{message}}`, cut short (it goes to a log). */
+function coreMessage(payload) {
+  const e = payload?.error;
+  const text = typeof e === 'string' ? e : e?.message;
+  return typeof text === 'string' ? text.slice(0, 200) : '(no body)';
+}
+
+export function escalateTools({
+  credentialHeaders, sessionKey, appContext, locale, baseUrl, fetchImpl = fetch, timeoutMs = 60_000,
+  attachments, onEscalated, log = console.warn,
+}) {
+  return {
+    escalate_to_person: tool({
+      description: [
+        'Escalate the user\'s case to a person from the Etendo support team; this creates the support',
+        'ticket. Use it only in the cases the instructions list (the user insists on a person, an',
+        'unexpected system error the user cannot fix, something only support can do, or the manual does not',
+        'cover it and the user accepted a person). `reason`: short, in the user\'s own words where possible',
+        '(what they need or what failed). `kind`: "person" (default) or "system_failure" for an unexpected',
+        'system error. When a document or record is involved, also pass the facts you already checked with',
+        'the read tools as short `findings` (e.g. "factura FV-108 en borrador"); never put amounts, emails',
+        'or personal data in them. The app context is sent by the system. Returns ok true (and',
+        'alreadyEscalated when the case already had a ticket) or ok false with an error.',
+      ].join(' '),
+      inputSchema: z.object({
+        reason: z.string().min(1).max(1000),
+        kind: z.enum(ESCALATION_KINDS).optional(),
+        findings: z.array(z.string()).max(MAX_FINDINGS).optional(),
+      }),
+      execute: async ({ reason, kind, findings }) => {
+        const caseId = caseIdFor(sessionKey);
+        if (!caseId) return { ok: false, error: 'ticket_unavailable' };
+        const cleaned = cleanFindings(findings);
+        const context = buildSupportContext(appContext);
+        // The files the user attached in this chat (F4): the core uploads them to the new ticket.
+        const files = toWireAttachments(typeof attachments === 'function' ? attachments() : []);
+        const body = {
+          reason: reason.trim(),
+          kind: kind || 'person',
+          ...(context ? { context } : {}),
+          ...(cleaned.length ? { findings: cleaned } : {}),
+          ...(locale ? { locale } : {}),
+          ...(files.length ? { attachments: files } : {}),
+        };
+        try {
+          const response = await fetchImpl(`${baseUrl}/conversations/${caseId}/escalate`, {
+            method: 'POST',
+            headers: { ...credentialHeaders, 'Content-Type': 'application/json', Accept: 'application/json' },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(timeoutMs),
+          });
+          const payload = await response.json().catch(() => null);
+          const result = escalationResult(response.status, payload);
+          // The files went with the escalation (the core skips what it cannot use): not sent twice.
+          if (result.ok && files.length && typeof onEscalated === 'function') onEscalated();
+          // The model only sees a small stable error; without this line the core's reason (for example "the
+          // user has no email to open a ticket with") is lost and the failure cannot be told apart from an outage.
+          if (!result.ok) log(`[ai-bff:escalate] core answered ${response.status} -> ${result.error}: ${coreMessage(payload)}`);
+          return result;
+        } catch (e) {
+          log(`[ai-bff:escalate] request failed -> ticket_unavailable: ${e?.message || e}`);
+          return { ok: false, error: 'ticket_unavailable' };
+        }
+      },
+    }),
+  };
+}
+
+/**
+ * The support tools of this turn: native support (both flags) escalates with escalate_to_person and
+ * does not call ValerIA (no consult_support); unified-only keeps consult_support; neither: none.
+ */
+export function supportToolSet({ unified, native, ...options }) {
+  if (native) return escalateTools(options);
+  return unified ? supportTools(options) : {};
+}
+
+/**
+ * While a PERSON from support handles a chat's case (after an escalation), what the user writes in
+ * that chat is for that person: it goes straight to the case (the core forwards it to the ticket and
+ * sends no AI reply) instead of to the model. Relying on the model to remember to do it failed in
+ * the 26-11 test: it answered "glad it's sorted" itself and the message never reached the ticket.
+ *
+ * `files` (native support, F4): the files of this user turn, `{name, mimeType, data(base64)}`; they travel with
+ * the message in the format `handleSendMessage` accepts, and the core uploads them to the ticket.
+ *
+ * Returns { personName } when the message was handed to the person, or null to carry on normally.
+ */
+export async function handOffToPerson({ credentialHeaders, sessionKey, baseUrl, text, files, fetchImpl = fetch, timeoutMs = 30_000 }) {
+  const caseId = caseIdFor(sessionKey);
+  const wireFiles = toWireAttachments(files);
+  const hasText = typeof text === 'string' && text.trim() !== '';
+  // A message with only a file is a message too (the core accepts it and says what was attached).
+  if (!caseId || (!hasText && !wireFiles.length)) return null;
+  const headers = { ...credentialHeaders, Accept: 'application/json' };
+  const list = await fetchImpl(`${baseUrl}/conversations`, { headers, signal: AbortSignal.timeout(timeoutMs) });
+  if (list.status !== 200) return null;
+  const payload = await list.json().catch(() => null);
+  const conv = (payload?.conversations || []).find(c => String(c.id).toUpperCase() === caseId);
+  if (!conv || conv.assigneeKind !== 'human' || conv.status === 'closed') return null;
+  const sent = await fetchImpl(`${baseUrl}/conversations/${encodeURIComponent(caseId)}/messages`, {
+    method: 'POST',
+    headers: { ...headers, 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      text: hasText ? text.trim() : '',
+      ...(wireFiles.length ? { attachments: wireFiles } : {}),
+    }),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (sent.status < 200 || sent.status >= 300) return null;
+  const result = await sent.json().catch(() => null);
+  const person = [...(result?.messages || [])].reverse().find(m => m?.sender === 'human');
+  return { personName: person?.senderName || '' };
+}
+
+/**
+ * What this account has switched on for support, answered by the core
+ * (`GET /sws/support/capabilities`) with the user's own credential; the browser's opinion is never
+ * asked. `unified` is the backend flag `unified-support-copilot`; `native` is `copilot-native-support`
+ * (the Copilot answers support itself, without ValerIA; the core already reads it off when unified is
+ * off). Any failure reads both false (behaviour as before).
+ */
+export async function supportCapabilities(options) {
+  return (await readSupportCapabilities(options)).capabilities;
+}
+
+/** Like {@link supportCapabilities}, but also says whether the answer is a real one (`failed` false) or the fail-closed default. */
+export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetchImpl = fetch, timeoutMs = 5_000 }) {
+  const off = { capabilities: { unified: false, native: false }, failed: true };
+  try {
+    const response = await fetchImpl(`${baseUrl}/capabilities`, {
+      headers: { ...credentialHeaders, Accept: 'application/json' },
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+    if (response.status !== 200) return off;
+    const payload = await response.json().catch(() => null);
+    if (!payload) return off;
+    return {
+      capabilities: {
+        unified: payload.unifiedSupportCopilot === true,
+        native: payload.copilotNativeSupport === true,
+      },
+      failed: false,
+    };
+  } catch {
+    return off;
+  }
+}
+
+/**
+ * Per-user cache of the support capabilities, so a chat turn does not pay one HTTP call to the core each
+ * time. The key is whatever identifies the account (see server.js `ownerKey`) plus the core's URL. A real
+ * answer lives `ttlMs`; a failed one (fail closed: both off) only `errorTtlMs`, so a core hiccup neither
+ * hammers it nor keeps the account without its features for long. Concurrent turns share one call.
+ */
+export function createCapabilitiesCache({ ttlMs = 60_000, errorTtlMs = 3_000, maxEntries = 1000, now = Date.now, read = readSupportCapabilities } = {}) {
+  const entries = new Map(); // key -> { value, expiresAt } | { pending }
+  return {
+    async get(key, options) {
+      const t = now();
+      const hit = entries.get(key);
+      if (hit?.pending) return hit.pending;
+      if (hit && hit.expiresAt > t) return hit.value;
+      entries.delete(key);
+      const pending = read(options).then(({ capabilities, failed }) => {
+        entries.set(key, { value: capabilities, expiresAt: now() + (failed ? errorTtlMs : ttlMs) });
+        return capabilities;
+      }, () => {
+        const capabilities = { unified: false, native: false };
+        entries.set(key, { value: capabilities, expiresAt: now() + errorTtlMs });
+        return capabilities;
+      });
+      entries.set(key, { pending });
+      if (entries.size > maxEntries) {
+        for (const [k, e] of entries) { if (!e.pending && e.expiresAt <= t) entries.delete(k); }
+        while (entries.size > maxEntries) entries.delete(entries.keys().next().value);
+      }
+      return pending;
+    },
+    get size() { return entries.size; },
+  };
+}
+
+/**
+ * Whether this account has the unified help and support on: the backend flag
+ * `unified-support-copilot` (see {@link supportCapabilities}). Any failure reads false.
+ */
+export async function unifiedSupportEnabled(options) {
+  return (await supportCapabilities(options)).unified;
+}
+

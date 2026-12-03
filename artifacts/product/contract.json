@@ -1,8 +1,8 @@
 {
-  "version": "0.15.0",
+  "version": "0.22.0",
   "generatedAt": "2026-09-11T00:36:11.322Z",
-  "updatedAt": "2026-10-22T12:49:24.246Z",
-  "checksum": "f978347774a8cb3b",
+  "updatedAt": "2026-12-02T16:20:48.785Z",
+  "checksum": "86992dd6a94a301b",
   "frontendContract": {
     "window": {
       "id": "140",
@@ -52,7 +52,8 @@
           "M_Product_Category_ID": "Category",
           "ProductType": "Type",
           "DateFrom": "Start Date",
-          "DateTo": "Expiry Date"
+          "DateTo": "Expiry Date",
+          "AD_Image_ID": "Product image"
         },
         "es_ES": {
           "M_Product_Category_ID": "Categoría",
@@ -60,19 +61,21 @@
           "Value": "Código",
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         },
         "es_AR": {
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         }
       },
       "noHeaderBorder": true,
       "toolbarBorderBottom": true,
       "compactSidebarPadding": true,
       "whiteFormBackground": true,
-      "sidebarClassName": "w-[320px] shrink-0 overflow-y-auto pt-2 pl-0 pr-4 pb-5 border-l border-border-subtle",
+      "sidebarClassName": "relative flex flex-col w-[320px] shrink-0 border-l border-border-subtle transition-[width] duration-200 ease-in-out motion-reduce:transition-none has-[[data-product-sidebar-collapsed=true]]:w-12",
       "formCardPadding": "px-2",
       "tabsBarPaddingX": "px-2",
       "toolbarPaddingX": "px-2",
@@ -84,6 +87,12 @@
           "labelKey": "price",
           "component": "ProductPriceBar",
           "tabOrder": 100
+        },
+        {
+          "key": "movements",
+          "labelKey": "productMovements",
+          "component": "ProductMovementsTab",
+          "tabOrder": 800
         }
       ],
       "layoutType": "gallery",
@@ -230,7 +239,7 @@
             "exampleKey": "importExampleProductCost",
             "labelKey": "importHeaderCost",
             "column": "Cost",
-            "type": "string"
+            "type": "decimal"
           },
           {
             "required": false,
@@ -347,8 +356,7 @@
             "publicApi": {
               "exposed": true,
               "name": "searchKey",
-              "type": "passthrough",
-              "handlerId": null
+              "required": true
             }
           },
           {
@@ -396,8 +404,7 @@
             "publicApi": {
               "exposed": true,
               "name": "name",
-              "type": "passthrough",
-              "handlerId": null
+              "required": true
             }
           },
           {
@@ -471,9 +478,7 @@
             },
             "publicApi": {
               "exposed": true,
-              "name": "category",
-              "type": "passthrough",
-              "handlerId": null
+              "name": "category"
             }
           },
           {
@@ -557,15 +562,14 @@
             "section": "principal",
             "seq": 10,
             "span": 3,
+            "rows": 2,
             "explicitType": true,
             "validation": {
               "maxLength": 255
             },
             "publicApi": {
               "exposed": true,
-              "name": "description",
-              "type": "passthrough",
-              "handlerId": null
+              "name": "description"
             }
           },
           {
@@ -869,9 +873,7 @@
             },
             "publicApi": {
               "exposed": true,
-              "name": "salePrice",
-              "type": "passthrough",
-              "handlerId": null
+              "name": "salePrice"
             }
           },
           {
@@ -895,9 +897,7 @@
             },
             "publicApi": {
               "exposed": true,
-              "name": "stock",
-              "type": "passthrough",
-              "handlerId": null
+              "name": "stock"
             }
           },
           {
@@ -1053,8 +1053,8 @@
             "apiKey": "cost",
             "column": "Cost",
             "label": "Cost",
-            "type": "string",
-            "tsType": "string",
+            "type": "decimal",
+            "tsType": "number",
             "visibility": "editable",
             "required": true,
             "grid": false,
@@ -1424,6 +1424,10 @@
               "required": true,
               "maxLength": 10
             },
+            "publicApi": {
+              "exposed": true,
+              "required": true
+            },
             "readOnlyLogic": {
               "js": "record.manual === false || record.manual === 'N'",
               "evaluable": true
@@ -1444,6 +1448,10 @@
             "validation": {
               "required": true,
               "maxLength": 10
+            },
+            "publicApi": {
+              "exposed": true,
+              "required": true
             },
             "readOnlyLogic": {
               "js": "record.manual === false || record.manual === 'N'",
@@ -1468,6 +1476,9 @@
             "validation": {
               "maxLength": 10
             },
+            "publicApi": {
+              "exposed": true
+            },
             "readOnlyLogic": {
               "js": "record.manual === false || record.manual === 'N'",
               "evaluable": true
@@ -1482,8 +1493,7 @@
               "type": "fromConfig"
             }
           }
-        ],
-        "javaQualifier": "productCostingHandler"
+        ]
       },
       "transactionAdjustments": {
         "tableName": "M_Transaction_Cost",
@@ -1785,6 +1795,25 @@
             }
           },
           {
+            "name": "transactionCost",
+            "apiKey": "transactionCost",
+            "column": "TransactionCost",
+            "label": "Trx Original Cost",
+            "type": "amount",
+            "tsType": "number",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": true,
+            "form": false,
+            "validation": {
+              "maxLength": 12
+            },
+            "displayLogic": {
+              "raw": "@IsCostCalculated@='Y'",
+              "evaluable": true
+            }
+          },
+          {
             "name": "totalCost",
             "apiKey": "totalCost",
             "column": "TotalCost",
@@ -1820,6 +1849,46 @@
             "validation": {
               "required": true,
               "maxLength": 22
+            }
+          },
+          {
+            "name": "etgoDocKind",
+            "apiKey": "etgoDocKind",
+            "column": "EM_Etgo_Doc_Kind",
+            "label": "EM_Etgo_Doc_Kind",
+            "type": "string",
+            "tsType": "string",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": true,
+            "form": false,
+            "computed": {
+              "mode": "stored",
+              "refresh": "synchronous"
+            },
+            "validation": {
+              "maxLength": 40
+            }
+          },
+          {
+            "name": "etgoWarehouse",
+            "apiKey": "etgoWarehouse",
+            "column": "EM_Etgo_Warehouse_ID",
+            "label": "EM_Etgo_Warehouse_ID",
+            "type": "foreignKey",
+            "tsType": "string",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": true,
+            "form": false,
+            "reference": "Warehouse",
+            "inputMode": "selector",
+            "computed": {
+              "mode": "stored",
+              "refresh": "synchronous"
+            },
+            "validation": {
+              "maxLength": 32
             }
           }
         ],
@@ -2248,8 +2317,7 @@
               "source": "0"
             }
           }
-        ],
-        "javaQualifier": "productStockWarehouseHandler"
+        ]
       },
       "categoryPriceRuleVersion": {
         "tableName": "M_ServicePriceRule_Version",
@@ -2607,7 +2675,8 @@
           "M_Product_Category_ID": "Category",
           "ProductType": "Type",
           "DateFrom": "Start Date",
-          "DateTo": "Expiry Date"
+          "DateTo": "Expiry Date",
+          "AD_Image_ID": "Product image"
         },
         "es_ES": {
           "M_Product_Category_ID": "Categoría",
@@ -2615,19 +2684,21 @@
           "Value": "Código",
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         },
         "es_AR": {
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         }
       },
       "noHeaderBorder": true,
       "toolbarBorderBottom": true,
       "compactSidebarPadding": true,
       "whiteFormBackground": true,
-      "sidebarClassName": "w-[320px] shrink-0 overflow-y-auto pt-2 pl-0 pr-4 pb-5 border-l border-border-subtle",
+      "sidebarClassName": "relative flex flex-col w-[320px] shrink-0 border-l border-border-subtle transition-[width] duration-200 ease-in-out motion-reduce:transition-none has-[[data-product-sidebar-collapsed=true]]:w-12",
       "formCardPadding": "px-2",
       "tabsBarPaddingX": "px-2",
       "toolbarPaddingX": "px-2",
@@ -2639,6 +2710,12 @@
           "labelKey": "price",
           "component": "ProductPriceBar",
           "tabOrder": 100
+        },
+        {
+          "key": "movements",
+          "labelKey": "productMovements",
+          "component": "ProductMovementsTab",
+          "tabOrder": 800
         }
       ],
       "layoutType": "gallery",
@@ -2785,7 +2862,7 @@
             "exampleKey": "importExampleProductCost",
             "labelKey": "importHeaderCost",
             "column": "Cost",
-            "type": "string"
+            "type": "decimal"
           },
           {
             "required": false,
@@ -3940,7 +4017,7 @@
             "name": "cost",
             "apiKey": "cost",
             "column": "Cost",
-            "type": "string",
+            "type": "decimal",
             "visibility": "editable",
             "required": true
           },
@@ -4646,8 +4723,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "productCostingHandler"
+        ]
       },
       "transactionAdjustments": {
         "tableName": "M_Transaction_Cost",
@@ -4906,7 +4982,7 @@
             "apiKey": "transactionCost",
             "column": "TransactionCost",
             "type": "amount",
-            "visibility": "discarded",
+            "visibility": "readOnly",
             "required": false
           },
           {
@@ -5068,6 +5144,22 @@
             "type": "foreignKey",
             "visibility": "system",
             "required": true
+          },
+          {
+            "name": "etgoDocKind",
+            "apiKey": "etgoDocKind",
+            "column": "EM_Etgo_Doc_Kind",
+            "type": "string",
+            "visibility": "readOnly",
+            "required": false
+          },
+          {
+            "name": "etgoWarehouse",
+            "apiKey": "etgoWarehouse",
+            "column": "EM_Etgo_Warehouse_ID",
+            "type": "foreignKey",
+            "visibility": "readOnly",
+            "required": false
           }
         ]
       },
@@ -5403,8 +5495,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "productStockWarehouseHandler"
+        ]
       },
       "categoryPriceRuleVersion": {
         "tableName": "M_ServicePriceRule_Version",
@@ -6328,6 +6419,14 @@
         "url": "/sws/neo/product/transactions/selectors/uOM"
       },
       {
+        "entity": "transactions",
+        "field": "etgoWarehouse",
+        "column": "EM_Etgo_Warehouse_ID",
+        "reference": "Warehouse",
+        "inputMode": "selector",
+        "url": "/sws/neo/product/transactions/selectors/etgoWarehouse"
+      },
+      {
         "entity": "productCharacteristic",
         "field": "characteristic",
         "column": "M_Characteristic_ID",
@@ -6471,7 +6570,8 @@
         "M_Product_Category_ID": "Category",
         "ProductType": "Type",
         "DateFrom": "Start Date",
-        "DateTo": "Expiry Date"
+        "DateTo": "Expiry Date",
+        "AD_Image_ID": "Product image"
       },
       "es_ES": {
         "M_Product_Category_ID": "Categoría",
@@ -6479,12 +6579,14 @@
         "Value": "Código",
         "IsStocked": "Almacenable",
         "DateFrom": "Fecha de inicio",
-        "DateTo": "Fecha de expiración"
+        "DateTo": "Fecha de expiración",
+        "AD_Image_ID": "Imagen del producto"
       },
       "es_AR": {
         "IsStocked": "Almacenable",
         "DateFrom": "Fecha de inicio",
-        "DateTo": "Fecha de expiración"
+        "DateTo": "Fecha de expiración",
+        "AD_Image_ID": "Imagen del producto"
       }
     }
   },
@@ -6911,6 +7013,14 @@
         "description": "Display logic for 'totalCost' in transactions should have evaluable flag"
       },
       {
+        "id": "t-displaylogic-evaluable-transactions-transactionCost",
+        "category": "displaylogic-evaluable",
+        "entity": "transactions",
+        "field": "transactionCost",
+        "runner": "node",
+        "description": "Display logic for 'transactionCost' in transactions should have evaluable flag"
+      },
+      {
         "id": "t-displaylogic-valid-product-returnable",
         "category": "displaylogic-valid",
         "entity": "product",
@@ -6965,6 +7075,14 @@
         "field": "totalCost",
         "runner": "node",
         "description": "Display logic for 'totalCost' in transactions should be valid JS"
+      },
+      {
+        "id": "t-displaylogic-valid-transactions-transactionCost",
+        "category": "displaylogic-valid",
+        "entity": "transactions",
+        "field": "transactionCost",
+        "runner": "node",
+        "description": "Display logic for 'transactionCost' in transactions should be valid JS"
       },
       {
         "id": "t-field-presence-accounting-fixedAsset",
@@ -7551,6 +7669,22 @@
         "description": "Field 'unitCost' should be present in transactionAdjustments"
       },
       {
+        "id": "t-field-presence-transactions-etgoDocKind",
+        "category": "field-presence",
+        "entity": "transactions",
+        "field": "etgoDocKind",
+        "runner": "node",
+        "description": "Field 'etgoDocKind' should be present in transactions"
+      },
+      {
+        "id": "t-field-presence-transactions-etgoWarehouse",
+        "category": "field-presence",
+        "entity": "transactions",
+        "field": "etgoWarehouse",
+        "runner": "node",
+        "description": "Field 'etgoWarehouse' should be present in transactions"
+      },
+      {
         "id": "t-field-presence-transactions-movementDate",
         "category": "field-presence",
         "entity": "transactions",
@@ -7597,6 +7731,14 @@
         "field": "totalCost",
         "runner": "node",
         "description": "Field 'totalCost' should be present in transactions"
+      },
+      {
+        "id": "t-field-presence-transactions-transactionCost",
+        "category": "field-presence",
+        "entity": "transactions",
+        "field": "transactionCost",
+        "runner": "node",
+        "description": "Field 'transactionCost' should be present in transactions"
       },
       {
         "id": "t-field-presence-transactions-uOM",
@@ -7788,7 +7930,7 @@
         "entity": "price",
         "field": "cost",
         "runner": "node",
-        "description": "Field 'cost' should have type 'string' in price"
+        "description": "Field 'cost' should have type 'number' in price"
       },
       {
         "id": "t-field-type-price-listPrice",
@@ -8191,6 +8333,22 @@
         "description": "Field 'unitCost' should have type 'boolean' in transactionAdjustments"
       },
       {
+        "id": "t-field-type-transactions-etgoDocKind",
+        "category": "field-type",
+        "entity": "transactions",
+        "field": "etgoDocKind",
+        "runner": "node",
+        "description": "Field 'etgoDocKind' should have type 'string' in transactions"
+      },
+      {
+        "id": "t-field-type-transactions-etgoWarehouse",
+        "category": "field-type",
+        "entity": "transactions",
+        "field": "etgoWarehouse",
+        "runner": "node",
+        "description": "Field 'etgoWarehouse' should have type 'string' in transactions"
+      },
+      {
         "id": "t-field-type-transactions-movementDate",
         "category": "field-type",
         "entity": "transactions",
@@ -8237,6 +8395,14 @@
         "field": "totalCost",
         "runner": "node",
         "description": "Field 'totalCost' should have type 'number' in transactions"
+      },
+      {
+        "id": "t-field-type-transactions-transactionCost",
+        "category": "field-type",
+        "entity": "transactions",
+        "field": "transactionCost",
+        "runner": "node",
+        "description": "Field 'transactionCost' should have type 'number' in transactions"
       },
       {
         "id": "t-field-type-transactions-uOM",
@@ -9543,6 +9709,14 @@
         "field": "costAdjustmentLine",
         "runner": "node",
         "description": "Selector endpoint for 'costAdjustmentLine' in transactionAdjustments should exist"
+      },
+      {
+        "id": "t-selector-endpoint-transactions-etgoWarehouse",
+        "category": "selector-endpoint",
+        "entity": "transactions",
+        "field": "etgoWarehouse",
+        "runner": "node",
+        "description": "Selector endpoint for 'etgoWarehouse' in transactions should exist"
       },
       {
         "id": "t-selector-endpoint-transactions-organization",
@@ -11569,14 +11743,6 @@
         "description": "System field 'projectIssue' should exist in backend but not frontend for transactions"
       },
       {
-        "id": "t-system-field-transactions-transactionCost",
-        "category": "system-field",
-        "entity": "transactions",
-        "field": "transactionCost",
-        "runner": "node",
-        "description": "System field 'transactionCost' should exist in backend but not frontend for transactions"
-      },
-      {
         "id": "t-system-field-transactions-transactionProcessDate",
         "category": "system-field",
         "entity": "transactions",
@@ -11694,25 +11860,25 @@
       }
     ],
     "summary": {
-      "total": 671,
+      "total": 679,
       "byCategory": {
         "action-endpoint": 9,
         "crud-flags": 12,
         "default-value-type": 26,
-        "displaylogic-evaluable": 7,
-        "displaylogic-valid": 7,
-        "field-presence": 80,
-        "field-type": 80,
+        "displaylogic-evaluable": 8,
+        "displaylogic-valid": 8,
+        "field-presence": 83,
+        "field-type": 83,
         "readonlylogic-evaluable": 5,
         "readonlylogic-valid": 5,
         "rule-declared": 142,
         "searchable-filters": 5,
-        "selector-endpoint": 26,
-        "system-field": 255,
+        "selector-endpoint": 27,
+        "system-field": 254,
         "visibility": 12
       },
       "byRunner": {
-        "node": 671,
+        "node": 679,
         "junit": 0
       }
     }

@@ -1,23 +1,34 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
-import { X, Printer, FileDown, FileSpreadsheet, FileText, Loader2, Eye } from 'lucide-react';
+import {
+  XIcon,
+  PrinterIcon,
+  DownloadSimpleIcon,
+  FileXlsIcon,
+  FileTextIcon,
+  CircleNotchIcon,
+  EyeIcon,
+} from '@phosphor-icons/react';
 import { resolveIdentifier } from '@/lib/resolveIdentifier.js';
+import { escapeHtml } from '@/lib/escapeHtml.js';
 import { statusLabel } from '@/lib/statusBadge.js';
 import { useAnimatedOpen } from '@/lib/useAnimatedOpen.js';
 import { useUI } from '@/i18n';
 import { buildJsreportHelpersString } from '../../../../../templates/reports/helpers/report-html-helpers.js';
 import { getCurrencyFormatConfig } from '@/lib/currencyFormatConfig.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
-import { NetworkError } from '@etendosoftware/app-shell-core/auth';
+import { loadCompanyLogo, loadDocTemplateConfig } from '@/windows/custom/shared/docTemplateConfig.js';
+import { resolveListingCss } from '@/windows/custom/shared/printableStyle.js';
+import { NetworkError } from '@etendo-ai/app-shell-core/auth';
 
 // ---------------------------------------------------------------------------
 // jsreport recipe ↔ format mapping
 // Labels are resolved at render time via useUI() (see FORMATS usage below).
 // ---------------------------------------------------------------------------
 const FORMATS = [
-  { id: 'preview', labelKey: 'preview', icon: Eye, recipe: 'html' },
-  { id: 'pdf', labelKey: 'pdf', icon: FileDown, recipe: 'chrome-pdf', ext: 'pdf', mime: 'application/pdf' },
-  { id: 'xlsx', labelKey: 'excel', icon: FileSpreadsheet, recipe: 'html-to-xlsx', ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
-  { id: 'csv', labelKey: 'csv', icon: FileText, recipe: 'text', ext: 'csv', mime: 'text/csv' },
+  { id: 'preview', labelKey: 'preview', icon: EyeIcon, recipe: 'html' },
+  { id: 'pdf', labelKey: 'pdf', icon: DownloadSimpleIcon, recipe: 'chrome-pdf', ext: 'pdf', mime: 'application/pdf' },
+  { id: 'xlsx', labelKey: 'excel', icon: FileXlsIcon, recipe: 'html-to-xlsx', ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
+  { id: 'csv', labelKey: 'csv', icon: FileTextIcon, recipe: 'text', ext: 'csv', mime: 'text/csv' },
 ];
 
 // ---------------------------------------------------------------------------
@@ -83,7 +94,7 @@ const LISTING_TEMPLATE = `<!DOCTYPE html>
 <html><head><meta charset="UTF-8"><style>{{{css}}}</style></head>
 <body><div class="report-container">
   <div class="report-header">
-    <div><div class="report-title">{{meta.title}}</div></div>
+    <div class="report-brand">{{#if meta.logo}}<img class="report-logo" src="{{meta.logo}}" alt="">{{/if}}<div class="report-title">{{meta.title}}</div></div>
     <div class="report-meta"><div>{{formatDate meta.generatedAt}}</div><div>{{meta.recordCount}} {{meta.recordsLabel}}</div></div>
   </div>
   {{#if meta.filters.length}}
@@ -174,10 +185,18 @@ function resolveRows(rawRows, columns) {
   });
 }
 
+/** One console line naming the list-print design in use, so "the style is not applied" is diagnosable. */
+function describeListingDesign(config) {
+  if (!config) return 'no saved design (nothing saved or not readable): the current print';
+  const color = config.color ? ` ${config.color}` : '';
+  return `saved design: ${config.variant}${color}`;
+}
+
 // ---------------------------------------------------------------------------
 // jsreport rendering
 // ---------------------------------------------------------------------------
-async function renderViaJsreport(recipe, title, columns, rows, filters, labels) {
+export async function renderViaJsreport(recipe, title, columns, rows, filters, labels, design = null) {
+  const { config: templateConfig = null, logo = null } = design || {};
   const isCSV = recipe === 'text';
   const payload = {
     template: {
@@ -187,12 +206,15 @@ async function renderViaJsreport(recipe, title, columns, rows, filters, labels) 
       helpers: buildHelpersCode(),
     },
     data: {
-      css: REPORT_CSS,
+      // ETP-5988 — the organization's list-print design; no config (flag off, nothing saved) is REPORT_CSS itself.
+      css: resolveListingCss(templateConfig, REPORT_CSS),
       meta: {
         title,
         generatedAt: new Date().toISOString(),
         recordCount: rows.length,
         filters: filters || [],
+        // ETP-5988 — the company logo, only when the list-print design asks for it.
+        logo,
         // ETP-5300 — pre-translated (jsreport has no access to useUI()), see
         // `reportLabels` at the call site.
         ...labels,
@@ -235,10 +257,16 @@ async function renderViaJsreport(recipe, title, columns, rows, filters, labels) 
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
+/**
+ * `rows` (optional, ETP-6365): the rows to print, already filtered and ordered by the host. When
+ * given, the drawer prints them as they are instead of reading every record of `entity` — for a
+ * custom page whose list is a filtered, grouped view of the entity (Currency Conversion). Absent,
+ * the drawer fetches exactly as before.
+ */
 export default function ReportDrawer({
   open, onClose, windowName, columns, title,
   apiBaseUrl, entity, token, sortColumn, sortDirection,
-  activeFilters,
+  activeFilters, rows: providedRows,
 }) {
   const ui = useUI();
   // ETP-5300 (Lea's QA comment) — every label LISTING_TEMPLATE and the
@@ -268,8 +296,34 @@ export default function ReportDrawer({
   // when activeFormat was already 'preview' (clicking preview a 2nd/3rd time is
   // a no-op for React state otherwise, and the panel stays blank — ETP-5300).
   const [previewNonce, setPreviewNonce] = useState(0);
+  // ETP-5988 — the organization's saved list-print design: undefined while loading, null for the current one.
+  const [listingConfig, setListingConfig] = useState(undefined);
+  const [listingLogo, setListingLogo] = useState(null);
 
   const apiFetch = useApiFetch(apiBaseUrl);
+
+  // ETP-5988 — the organization's saved list design. Not behind the settings flag (it only hides the
+  // page); nothing saved, or a failure, is null: printing a list never depends on this.
+  useEffect(() => {
+    if (!open) return undefined;
+    let cancelled = false;
+    // `apiBaseUrl` is the WINDOW's url (`.../sws/neo/sales-order`); the configuration lives on the NEO
+    // base, one segment up — the same strip `usePdfGenerator` does before it calls a data builder.
+    const neoBase = (apiBaseUrl || '').replace(/\/[^/]+$/, '');
+    loadDocTemplateConfig('listing', neoBase, token).then(async (config) => {
+      // The logo is read with the config, so the preview waits for both and renders once.
+      // A logo that cannot be read prints without one; it never keeps the design (and so the exports) loading.
+      const logo = config?.showLogo === 'on'
+        ? await loadCompanyLogo(neoBase, token).catch(() => null)
+        : null;
+      if (cancelled) return;
+      // Names what the list print will use, so "the style is not applied" is diagnosable from the console.
+      console.info(`[list-print] ${describeListingDesign(config)}`);
+      setListingLogo(logo);
+      setListingConfig(config);
+    });
+    return () => { cancelled = true; };
+  }, [open, apiBaseUrl, token]);
 
   // Check jsreport availability on mount
   useEffect(() => {
@@ -279,6 +333,12 @@ export default function ReportDrawer({
 
   // Fetch all records when drawer opens
   useEffect(() => {
+    if (open && Array.isArray(providedRows)) {
+      setReportRows(resolveRows(providedRows, columns || []));
+      setFetchingData(false);
+      setError(null);
+      return;
+    }
     if (!open || !apiBaseUrl || !entity) {
       setReportRows(null);
       setError(null);
@@ -303,7 +363,7 @@ export default function ReportDrawer({
       });
 
     return () => { cancelled = true; };
-  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns]);
+  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows]);
 
   // ETP-5300 (Lea's QA comment) — the drawer is never unmounted between opens
   // (ListView always renders it; only `shouldRender` toggles), so `activeFormat`
@@ -336,7 +396,7 @@ export default function ReportDrawer({
 
   // Render preview into iframe when data is ready
   useEffect(() => {
-    if (!open || fetchingData || !reportRows || !iframeRef.current || activeFormat !== 'preview') return;
+    if (!open || fetchingData || !reportRows || listingConfig === undefined || !iframeRef.current || activeFormat !== 'preview') return;
 
     const writeToIframe = (html) => {
       previewHtmlRef.current = html;
@@ -382,7 +442,7 @@ export default function ReportDrawer({
       setLoading(true);
       try {
         if (jsreportAvailable) {
-          const res = await renderViaJsreport('html', title || ui('report'), columns || [], reportRows, activeFilters, reportLabels);
+          const res = await renderViaJsreport('html', title || ui('report'), columns || [], reportRows, activeFilters, reportLabels, { config: listingConfig, logo: listingLogo });
           writeToIframe(await res.text());
         } else {
           const now = new Date().toLocaleDateString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' });
@@ -390,15 +450,19 @@ export default function ReportDrawer({
           // Sonar S4624 — built as a separate string first (not inlined into
           // the `filtersHtml` template below) so it isn't a template literal
           // nested inside another template literal.
+          // ETP-4561 — every record/filter/label value is untrusted text written into a
+          // same-origin document (and the print window): encode it for the HTML text context.
           const filtersText = activeFilters?.length
-            ? activeFilters.map(f => `${f.label}: ${f.value}`).join(' | ')
+            ? activeFilters.map(f => `${escapeHtml(f.label)}: ${escapeHtml(f.value)}`).join(' | ')
             : '';
           const filtersHtml = activeFilters?.length
-            ? `<div class="report-filters"><strong>${reportLabels.filtersLabel}:</strong> ${filtersText}</div>`
+            ? `<div class="report-filters"><strong>${escapeHtml(reportLabels.filtersLabel)}:</strong> ${filtersText}</div>`
             : '';
-          const headerCells = cols.map(c => `<th>${c.label || c.key}</th>`).join('');
-          const bodyRows = reportRows.map(r => `<tr>${cols.map(c => `<td>${r[c.key] ?? ''}</td>`).join('')}</tr>`).join('');
-          const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>${REPORT_CSS}</style></head><body><div class="report-container"><div class="report-header"><div><div class="report-title">${title || ui('report')}</div></div><div class="report-meta"><div>${now}</div><div>${reportRows.length} ${reportLabels.recordsLabel}</div></div></div>${filtersHtml}<table class="report-table"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table><div class="report-footer"><div class="report-summary">${reportLabels.totalLabel}: ${reportRows.length} ${reportLabels.recordsLabel}</div><div>${reportLabels.generatedByLabel}</div></div></div></body></html>`;
+          const headerCells = cols.map(c => `<th>${escapeHtml(c.label || c.key)}</th>`).join('');
+          // Sonar S4624 — row cells built apart so no template literal is nested in another.
+          const rowCells = r => cols.map(c => `<td>${escapeHtml(r[c.key])}</td>`).join('');
+          const bodyRows = reportRows.map(r => `<tr>${rowCells(r)}</tr>`).join('');
+          const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>${resolveListingCss(listingConfig, REPORT_CSS)}</style></head><body><div class="report-container"><div class="report-header"><div><div class="report-title">${escapeHtml(title || ui('report'))}</div></div><div class="report-meta"><div>${now}</div><div>${reportRows.length} ${escapeHtml(reportLabels.recordsLabel)}</div></div></div>${filtersHtml}<table class="report-table"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table><div class="report-footer"><div class="report-summary">${escapeHtml(reportLabels.totalLabel)}: ${reportRows.length} ${escapeHtml(reportLabels.recordsLabel)}</div><div>${escapeHtml(reportLabels.generatedByLabel)}</div></div></div></body></html>`;
           writeToIframe(html);
         }
       } catch (err) {
@@ -408,7 +472,7 @@ export default function ReportDrawer({
     };
 
     renderPreview();
-  }, [open, fetchingData, reportRows, activeFormat, jsreportAvailable, columns, title, activeFilters, previewNonce, ui, reportLabels]);
+  }, [open, fetchingData, reportRows, activeFormat, jsreportAvailable, columns, title, activeFilters, previewNonce, ui, reportLabels, listingConfig, listingLogo]);
 
   const handlePrint = useCallback(() => {
     const iframe = iframeRef.current;
@@ -438,7 +502,7 @@ export default function ReportDrawer({
     setLoading(true);
     setError(null);
     try {
-      const res = await renderViaJsreport(fmt.recipe, title || ui('report'), columns || [], reportRows, activeFilters, reportLabels);
+      const res = await renderViaJsreport(fmt.recipe, title || ui('report'), columns || [], reportRows, activeFilters, reportLabels, { config: listingConfig, logo: listingLogo });
       const blob = await res.blob();
       const url = URL.createObjectURL(blob);
 
@@ -459,7 +523,7 @@ export default function ReportDrawer({
       setError(err.message);
     }
     setLoading(false);
-  }, [reportRows, loading, columns, title, windowName, activeFilters, ui, reportLabels]);
+  }, [reportRows, loading, columns, title, windowName, activeFilters, ui, reportLabels, listingConfig, listingLogo]);
 
   const handleFormatClick = useCallback((formatId) => {
     if (formatId === 'preview') {
@@ -484,7 +548,9 @@ export default function ReportDrawer({
 
   if (!shouldRender) return null;
 
-  const dataReady = !fetchingData && reportRows && reportRows.length > 0;
+  // The saved design (undefined while it loads) gates the exports as it gates the preview: a file
+  // produced before it arrives would carry neither the style nor the logo.
+  const dataReady = !fetchingData && reportRows && reportRows.length > 0 && listingConfig !== undefined;
 
   return (
     <>
@@ -498,7 +564,7 @@ export default function ReportDrawer({
             <h2 className="text-sm font-semibold text-foreground">{title || windowName || ui('report')}</h2>
             {fetchingData ? (
               <span className="text-xs text-muted-foreground flex items-center gap-1">
-                <Loader2 className="h-3 w-3 animate-spin" data-testid="Loader2__3ba698" /> {ui('loadingAllRecords')}
+                <CircleNotchIcon className="h-3 w-3 animate-spin" data-testid="Loader2__3ba698" /> {ui('loadingAllRecords')}
               </span>
             ) : reportRows ? (
               <span className="text-xs text-muted-foreground">{reportRows.length} {ui('records')}</span>
@@ -540,7 +606,7 @@ export default function ReportDrawer({
               disabled={!dataReady || loading}
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50 transition-colors"
             >
-              <Printer className="h-3.5 w-3.5" data-testid="Printer__3ba698" />
+              <PrinterIcon className="h-3.5 w-3.5" data-testid="Printer__3ba698" />
               {ui('print')}
             </button>
 
@@ -548,7 +614,7 @@ export default function ReportDrawer({
               onClick={onClose}
               className="h-8 w-8 flex items-center justify-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors ml-1"
             >
-              <X className="h-4 w-4" data-testid="X__3ba698" />
+              <XIcon className="h-4 w-4" data-testid="X__3ba698" />
             </button>
           </div>
         </div>
@@ -565,7 +631,7 @@ export default function ReportDrawer({
           <div className="bg-card rounded-lg shadow-lg h-full overflow-hidden relative">
             {(fetchingData || loading) && (
               <div className="absolute inset-0 flex items-center justify-center bg-card/80 z-10 gap-2 text-muted-foreground">
-                <Loader2 className="h-5 w-5 animate-spin" data-testid="Loader2__3ba698" />
+                <CircleNotchIcon className="h-5 w-5 animate-spin" data-testid="Loader2__3ba698" />
                 <span>{fetchingData ? ui('fetchingAllRecords') : ui('renderingReport')}</span>
               </div>
             )}

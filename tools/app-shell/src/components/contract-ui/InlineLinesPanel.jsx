@@ -1,6 +1,7 @@
 import React, {
   forwardRef,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -8,10 +9,9 @@ import React, {
   useRef,
   useState,
 } from 'react';
-import { Layers, Search } from 'lucide-react';
-import { IconicEditIcon, IconicTrashIcon } from '@/components/ui/custom-icons';
+import { StackIcon, MagnifyingGlassIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { QUICK_ACTIONS_PILL_CLASS } from './quickActionsStyle.js';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -25,10 +25,19 @@ import { InlineSearchCombo } from './InlineSearchCombo.jsx';
 import { PillToggle } from '@/components/PillToggle';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { resolveLookupDrawer } from './lookupDrawers.js';
+import { resolveColumnLink } from './fkNavigation.js';
+import { ResettableAmountInput } from './ResettableAmountInput.jsx';
+import { InPlaceAmountOverrideContext } from './InPlaceAmountOverrideContext.js';
+import { RecordLink } from './RecordLink.jsx';
+import { committedItemFromRow } from './selectorSelection.js';
 import { renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
 import { columnFlex, isLineGridColumn, withLinesAbsorberColumn } from '@/lib/linesColumnWidth.js';
 import { isNoTruncateColumn, withContentWidths, rowsWithDraft } from '@/lib/linesContentWidth.js';
 import { useFontsReady } from '@/hooks/useFontsReady.js';
+import { useGridView } from '@/hooks/useGridView.js';
+import { useFeatureFlag, GRID_COLUMN_VIEWS } from '@/lib/flags';
+import { GridViewControls } from './GridViewControls.jsx';
+import { gridHeaderProps, gridReorderHandle, gridResizeHandle } from './GridColumnHeaderControls.jsx';
 import { ACTION_SLOT_WIDTH_PX, resolveTrailingColumn } from '@/lib/linesActionSlot.js';
 import { registerLinesScrollHost, unregisterLinesScrollHost, useLinesAddRowDraft } from '@/lib/linesScrollHost.js';
 import { getEmailFieldError, getPhoneFieldError, getWebsiteFieldError } from './recipientEdits.js';
@@ -64,6 +73,34 @@ const TOKENS = {
   cellFontSize: 14,
   cellFontWeight: 400,
 };
+
+// Personal widths apply to every flex track, including the aligned totals row.
+// Unconfigured columns retain the existing content/default sizing policy.
+function lineColumnFlex(column, index) {
+  return column.gridUserWidthPx != null
+    ? `0 0 ${column.gridUserWidthPx}px`
+    : columnFlex(column, index);
+}
+
+function projectLineGridColumns(defaults, viewColumns) {
+  const byKey = new Map(viewColumns.map(column => [column.key, column]));
+  const result = [];
+  let segment = [];
+  const flush = () => {
+    const keys = new Set(segment.map(column => column.key));
+    result.push(...viewColumns.filter(column => keys.has(column.key)));
+    segment = [];
+  };
+  for (const column of defaults) {
+    if (column.gridReorderable === false) {
+      flush();
+      // A persisted view cannot move or remove a locked structural/critical slot.
+      result.push({ ...column, gridViewId: byKey.get(column.key)?.gridViewId });
+    } else segment.push(column);
+  }
+  flush();
+  return result;
+}
 
 // Leading row columns, in order: [expand chevron?] [selection checkbox] [first data cell].
 // CHECKBOX_COLUMN_WIDTH mirrors its own `px-2` (8px each side) padding, already applied
@@ -221,8 +258,8 @@ function makeRowClickHandler(onRowClick, row) {
  * hover:z-20` so the shadow spills onto the rows below instead of being covered
  * by them. Unlike a `<tr>`, a flex row never overlaps the row above, so the
  * previous row's `border-b` (this row's top separator) and its own stay visible on
- * hover: document lines keep both separators, whereas DataTable's list rows drop
- * them (ROW_LIFT_HOVER_NO_BORDERS). A read-only (completed)
+ * hover: document lines keep both separators, whereas DataTable's list rows keep only
+ * the top one (ROW_LIFT_HOVER_BORDERS). A read-only (completed)
  * document's lines do not lift: Figma shows no hover there.
  *
  * `isEditing` keeps the row lifted with the same Shadows/lg and a z-index, on top
@@ -307,7 +344,7 @@ const LINE_RIGHT_SPACER_PX = 48;
  */
 export function computeLineTrackWidthPx({ visibleColumns, hasDimensionsPanel, reserveActionSlot }) {
   const basisPx = (visibleColumns ?? []).reduce((sum, col, idx) => {
-    const basis = Number.parseFloat(String(columnFlex(col, idx)).trim().split(/\s+/).pop());
+    const basis = Number.parseFloat(String(lineColumnFlex(col, idx)).trim().split(/\s+/).pop());
     return sum + (Number.isFinite(basis) ? basis : 0);
   }, 0);
   return (hasDimensionsPanel ? CHEVRON_COLUMN_WIDTH : 0)
@@ -350,7 +387,7 @@ function useHorizontalOverflow(ref, enabled, columns, rowCount) {
  *
  * ETP-4610 — `extraActions` is a generic extension slot: any number of extra
  * icon buttons can be rendered ahead of the built-in Edit/Trash pair. Each
- * entry is `{ key, icon: LucideIcon, tooltip, onClick, testId? }` — the same
+ * entry is `{ key, icon: PhosphorIcon, tooltip, onClick, testId? }` — the same
  * shape InlineLinesPanel's own `rowActions` prop accepts (see below), so a
  * caller-provided action and an internally-computed one (e.g. the
  * "Add dimensions" trigger) render through the exact same code path. Defaults
@@ -368,8 +405,8 @@ function useHorizontalOverflow(ref, enabled, columns, rowCount) {
  * ETP-5600 — the buttons are the list quick actions' Figma Icon Button sm (32x32,
  * Round, Tertiary, 20px icon): the same `ROW_ACTION_BUTTON_*` classes from
  * rowVisuals.js that RowQuickActions uses, so a list row and a document line show
- * identical buttons. Edit is the Iconic edit (its testid stays `Pencil__3b7ec2`),
- * Delete the Iconic trash. The pill behind them stays off
+ * identical buttons. Edit is the pencil (its testid stays `Pencil__3b7ec2`),
+ * Delete the trash. The pill behind them stays off
  * (`QUICK_ACTIONS_USE_PILL`). `gap-0.5` (2px, the list band's gap) makes four 32px
  * buttons (Add dimensions + a caller action + Edit + Delete) plus the band's 12px
  * padding exactly the 158px `ACTION_SLOT_WIDTH_PX` slot (the Figma band width), and
@@ -390,7 +427,7 @@ function useHorizontalOverflow(ref, enabled, columns, rowCount) {
  * as "this button is engaged" without a new colour.
  */
 function renderRowActionStrip({
-  showActions, reserveActionSlot, isEditing, isDeleting, ui, onEdit, onDelete, canDelete = true, extraActions = [],
+  showActions, reserveActionSlot, isEditing, isDeleting, ui, onEdit, onDelete, canDelete = true, canEdit = true, extraActions = [],
 }) {
   if (!showActions && !reserveActionSlot) return null;
   return (
@@ -414,15 +451,17 @@ function renderRowActionStrip({
               <Icon className="h-5 w-5" data-testid={`${key}Icon__3b7ec2`} />
             </button>
           ))}
-          <button
-            type="button"
-            aria-label={ui('editLineTooltip') ?? 'Edit line'}
-            title={ui('editLineTooltip') ?? 'Edit line'}
-            onClick={onEdit}
-            className={isEditing ? `${ROW_ACTION_BUTTON_NEUTRAL} ${ROW_ACTION_BUTTON_ACTIVE}` : ROW_ACTION_BUTTON_NEUTRAL}
-          >
-            <IconicEditIcon className="h-5 w-5" data-testid="Pencil__3b7ec2" />
-          </button>
+          {canEdit && (
+            <button
+              type="button"
+              aria-label={ui('editLineTooltip') ?? 'Edit line'}
+              title={ui('editLineTooltip') ?? 'Edit line'}
+              onClick={onEdit}
+              className={isEditing ? `${ROW_ACTION_BUTTON_NEUTRAL} ${ROW_ACTION_BUTTON_ACTIVE}` : ROW_ACTION_BUTTON_NEUTRAL}
+            >
+              <PencilSimpleIcon className="h-5 w-5" data-testid="Pencil__3b7ec2" />
+            </button>
+          )}
           {canDelete && (
             <button
               type="button"
@@ -432,7 +471,7 @@ function renderRowActionStrip({
               disabled={isDeleting}
               className={`${ROW_ACTION_BUTTON_DESTRUCTIVE} disabled:opacity-50`}
             >
-              <IconicTrashIcon className="h-5 w-5" data-testid="IconicTrashIcon__3b7ec2" />
+              <TrashIcon className="h-5 w-5" aria-hidden="true" data-testid="IconicTrashIcon__3b7ec2" />
             </button>
           )}
         </div>
@@ -545,7 +584,7 @@ export function renderBalanceFooterRow({ balanceFooter, visibleColumns, hasDimen
             className="flex items-center tabular-nums"
             style={{
               padding: `0 ${TOKENS.cellPaddingX}px`,
-              flex: columnFlex(col, idx),
+              flex: lineColumnFlex(col, idx),
               justifyContent: (isDebit || isCredit) ? 'flex-end' : 'flex-start',
               minWidth: 0,
             }}
@@ -592,15 +631,51 @@ export function renderBalanceFooterRow({ balanceFooter, visibleColumns, hasDimen
 function computeLineCellStyle({ editable, isNumeric, col, idx }) {
   return {
     padding: editable ? '0 3px' : `0 ${TOKENS.cellPaddingX}px`,
-    flex: columnFlex(col, idx),
+    flex: lineColumnFlex(col, idx),
     justifyContent: isNumeric ? 'flex-end' : 'flex-start',
     textAlign: isNumeric ? 'right' : 'left',
     minWidth: 0,
   };
 }
 
+/**
+ * ETP-6148 — the cell of a column that declares `editInPlace` (decisions.json): an always-visible
+ * amount input with a reset button, outside the row's edit mode. `resetToField` / `maxField` name
+ * the sibling fields holding the value the reset restores and the bound the amount may not
+ * exceed. The commit goes through the panel's own `commitField` → `onUpdateRow`, like any inline
+ * edit; a refused value is toasted and stays on screen.
+ */
+function renderInPlaceAmountCell({ col, row, locale, t, onCommit }) {
+  return <InPlaceAmountCell col={col} row={row} locale={locale} t={t} onCommit={onCommit} data-testid="InPlaceAmountCell__6516" />;
+}
+
+// A component (not a plain function) only so it can read InPlaceAmountOverrideContext: a window route may
+// swap the ↺ of some rows (opt-in, null by default → the normal reset).
+function InPlaceAmountCell({ col, row, locale, t, onCommit }) {
+  const overrideFor = useContext(InPlaceAmountOverrideContext);
+  const { resetToField, maxField } = col.editInPlace;
+  const currency = col.currencyField ? resolveRowCurrency(row, col, undefined) : undefined;
+  const override = overrideFor?.(row, { currency }) ?? null;
+  // ETP-6247 CP-20 — an `amount` column is money with 2 decimals: a pasted value is rounded to them.
+  return (
+    <ResettableAmountInput
+      value={row[col.key]}
+      resetValue={resetToField ? row[resetToField] : undefined}
+      max={maxField ? row[maxField] : undefined}
+      currency={currency}
+      onCommit={(value) => onCommit(row, col, String(value))}
+      onInvalid={(message) => toast.error(message)}
+      ariaLabel={resolveColumnLabel(col, locale, t)}
+      pasteMaxDecimals={col.type === 'amount' ? 2 : null}
+      onResetOverride={override?.onReset}
+      resetLabel={override?.label}
+      tone={override?.tone}
+      data-testid={`line-in-place-${col.key}-${row.id}`} />
+  );
+}
+
 function renderLineCell({
-  col, idx, row, isEditing, isDocumentReadOnly,
+  col, idx, row, isEditing, isDocumentReadOnly, rowEditDisabled = false, inPlaceEditable = false,
   visibleColumns, hasRowClick,
   entity, token, apiBaseUrl, selectorContext, invalidCell, focusColIdx,
   locale, t, ui, onCommit, onCellClick, cellBadges,
@@ -608,12 +683,13 @@ function renderLineCell({
   // ETP-5600 — no cell is ever hidden for the action strip any more: an editable
   // table reserves its own slot, and a read-only one never shows the strip.
   const isNumeric = NUMERIC_TYPES.has(col.type);
-  const editable = isEditing && isCellEditable(col);
+  const inPlace = Boolean(col.editInPlace) && inPlaceEditable;
+  const editable = !inPlace && isEditing && isCellEditable(col);
   const noTruncate = isNoTruncateColumn(col);
-  const baseStyle = computeLineCellStyle({ editable, isNumeric, col, idx });
+  const baseStyle = computeLineCellStyle({ editable: editable || inPlace, isNumeric, col, idx });
 
-  const cellClickable = !isEditing && !hasRowClick && !isDocumentReadOnly;
-  const cellContent = editable ? (
+  const cellClickable = !inPlace && !isEditing && !hasRowClick && !isDocumentReadOnly && !rowEditDisabled;
+  const readOrEditContent = editable ? (
     <EditCell
       // Re-key on the underlying value so the uncontrolled <Input> re-hydrates
       // its defaultValue whenever a callout updates this field externally
@@ -645,6 +721,7 @@ function renderLineCell({
       ui={ui}
       data-testid="ReadCell__3b7ec2" />
   );
+  const cellContent = inPlace ? renderInPlaceAmountCell({ col, row, locale, t, onCommit }) : readOrEditContent;
 
   // ETP-4888 — optional per-column trailing badge (e.g. the amber "needs SIF
   // config" trigger next to an invoice line's tax value), see `cellBadges` on
@@ -678,7 +755,23 @@ function renderLineCell({
  * `EntityForm.jsx` but rendered compactly inside a row cell — clicking the button opens
  * the same `ProductSearchDrawer` modal the side-panel form used.
  */
-function LookupTrigger({ field, label, displayLabel, selectorUrl, selectorContext, token, onCommit }) {
+/**
+ * ETP-5948 — grid columns are generated without `onSelectMappings`. The inline commit
+ * applies them from the entry fields (buildInlineRowUpdateHandler's `fields`), so the lookup
+ * borrows the same mappings to rebuild the committed item (committedItemFromRow).
+ * shortcut: absent while the add-row form is open (the wrapper strips addRow); the stock
+ * drawer then marks the product group instead of the saved location row.
+ */
+function withEntryMappings(cols, entryFields) {
+  if (!entryFields?.length) return cols;
+  return cols.map(c => {
+    if (c.onSelectMappings) return c;
+    const mappings = entryFields.find(f => f.key === c.key)?.onSelectMappings;
+    return mappings ? { ...c, onSelectMappings: mappings } : c;
+  });
+}
+
+function LookupTrigger({ field, label, value, row, displayLabel, selectorUrl, selectorContext, token, onCommit }) {
   // `label` is the locale-resolved column label (resolveColumnLabel); `field.label` is the raw
   // English AD name and must never reach the user (ETP-5681: the popup title read "Account").
   const resolvedLabel = label || field.label || '';
@@ -700,7 +793,7 @@ function LookupTrigger({ field, label, displayLabel, selectorUrl, selectorContex
         onClick={() => setOpen(true)}
         className="w-full flex items-center gap-2 h-7 rounded-md border border-input bg-card px-2 text-sm text-left hover:border-primary/50 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring focus-visible:outline-none transition-colors"
       >
-        <Search
+        <MagnifyingGlassIcon
           className="h-3.5 w-3.5 text-muted-foreground shrink-0"
           data-testid={"Search__" + field.id} />
         {displayLabel
@@ -723,6 +816,10 @@ function LookupTrigger({ field, label, displayLabel, selectorUrl, selectorContex
         selectorUrl={selectorUrl}
         selectorContext={selectorContext}
         token={token}
+        // ETP-5948 — the line's committed value: the drawer opens marked and positioned on it.
+        value={value}
+        valueLabel={displayLabel}
+        committedItem={committedItemFromRow(field, row, value)}
         title={field.lookupTitle || resolvedLabel}
         data-testid={"ProductSearchDrawer__" + field.id} />
     </>
@@ -823,6 +920,16 @@ function renderStringReadCell(display, col) {
 }
 
 function ReadCell({ row, col, locale, t, ui }) {
+  const linkTo = col.link ? resolveColumnLink(col.link, row) : null;
+  // ETP-6148 — a column `link` (decisions.json): mounted only for a resolvable route, so a panel
+  // rendered without a Router never reaches RecordLink's useNavigate.
+  if (linkTo) {
+    return (
+      <RecordLink to={linkTo} iconTestId="ArrowUpRight__3b7ec2" data-testid={`line-link-${col.key}`}>
+        {resolveIdentifier(row, col.key) ?? ''}
+      </RecordLink>
+    );
+  }
   if (typeof col.render === 'function') {
     return col.render(row, {});
   }
@@ -979,6 +1086,8 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
         <LookupTrigger
           field={col}
           label={resolveColumnLabel(col, locale, t)}
+          value={value}
+          row={row}
           displayLabel={displayLabel}
           selectorUrl={selectorUrl}
           selectorContext={selectorContext}
@@ -1151,7 +1260,7 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
   // ETP-4610 — generic per-row hover-action extension slot. Additional actions
   // rendered in the hover strip ahead of the built-in Edit/Delete icons (see
   // `renderRowActionStrip`'s `extraActions`). Each entry:
-  //   { key, icon: LucideIcon, tooltip, onClick(row), show?: boolean | (row) => boolean, testId? }
+  //   { key, icon: PhosphorIcon, tooltip, onClick(row), show?: boolean | (row) => boolean, testId? }
   // `show` defaults to visible; pass a function to condition visibility per row
   // (e.g. only on rows meeting some business condition). Purely additive — no
   // caller passes this today, so omitting it renders identically to before this
@@ -1196,6 +1305,13 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
   // (or has no balanceFooter at all) renders exactly as before this prop
   // existed.
   lineFormActive = false,
+  // The add-row config. Only its `fields` are read here: the inline commit applies
+  // `onSelectMappings` from those entry fields, not from the grid columns.
+  addRow,
+  // ETP-6148 — `entities.<name>.rowEdit: false` (decisions.json): the rows are never edited in
+  // place. No Edit action in the hover strip and a click does not enter edit mode; delete and
+  // any caller `rowActions` stay. Defaults to false, so every other caller is unchanged.
+  rowEditDisabled = false,
 }, ref) {
   const ui = useUI();
   const t = useLabel(labelOverrides);
@@ -1363,13 +1479,39 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
   // column widens on the pick; null again once the add-row closes.
   const fontsReady = useFontsReady();
   const addRowDraft = useLinesAddRowDraft(entity);
-  const visibleColumns = useMemo(
-    () => withContentWidths(withLinesAbsorberColumn((columns || []).filter(c => (
+  const defaultColumns = useMemo(
+    () => withContentWidths(withLinesAbsorberColumn(withEntryMappings((columns || []).filter(c => (
       isLineGridColumn(c) && !c.hidden && !hiddenColumns.includes(c.key)
-    ))), rowsWithDraft(data, addRowDraft)),
+    )), addRow?.fields)), rowsWithDraft(data, addRowDraft)),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- fontsReady only triggers the re-measure
-    [columns, hiddenColumns, data, addRowDraft, fontsReady]
+    [columns, hiddenColumns, data, addRowDraft, fontsReady, addRow?.fields]
   );
+  const gridColumnViewsFlag = useFeatureFlag(GRID_COLUMN_VIEWS);
+  const gridViewEnabled = gridColumnViewsFlag && Boolean(specName && entity);
+  const gridColumns = useMemo(() => defaultColumns.map((column, index) => {
+    const locked = column.required === true || column.gridConfigurable === false
+      || column.gridReorderable === false || column.headClass != null || column.cellClass != null
+      || column.type === 'actions' || column.type === 'selection'
+      || (column.type === 'custom' && !column.column)
+      || column.key === balanceFooter?.debitField || column.key === balanceFooter?.creditField
+      || (isDocumentReadOnly && index === defaultColumns.length - 1 && column.type === 'amount');
+    return {
+      ...column,
+      gridConfigurable: locked || isNoTruncateColumn(column) ? false : column.gridConfigurable,
+      gridReorderable: locked ? false : column.gridReorderable,
+      gridDefaultWidthPx: Number.parseFloat(columnFlex(column, index).split(' ').pop()),
+    };
+  }), [defaultColumns, balanceFooter?.debitField, balanceFooter?.creditField, isDocumentReadOnly]);
+  const gridView = useGridView({
+    spec: specName, entity, columns: gridColumns, data: data ?? [],
+    enabled: gridViewEnabled && gridColumns.length > 0, apiBaseUrl,
+  });
+  // Generated wrappers mount a separate DataTable for the add-row portal. It still
+  // uses the original columns, so use the shared default track while it is open.
+  const activeGridView = lineFormActive ? { ...gridView, active: false } : gridView;
+  const visibleColumns = useMemo(() => activeGridView.active
+    ? projectLineGridColumns(gridColumns, gridView.columns)
+    : defaultColumns, [activeGridView.active, gridColumns, gridView.columns, defaultColumns]);
   // Whether the row reserves the 158px action slot after its last column. Until
   // ETP-5600 the LAST column, when an `amount`, disappeared on hover to make room
   // for the strip instead (monetary tables: sales-quotation, etc.); since then that
@@ -1565,23 +1707,23 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
   // --- Action handlers ---------------------------------------------------------
 
   const handleEditClick = useCallback((row) => {
-    if (isDocumentReadOnly) return;
+    if (isDocumentReadOnly || rowEditDisabled) return;
     if (onEditRow) {
       onEditRow(row);
       return;
     }
     setFocusColIdx(null);
     setEditingRowId(prev => (prev === row.id ? null : row.id));
-  }, [isDocumentReadOnly, onEditRow]);
+  }, [isDocumentReadOnly, rowEditDisabled, onEditRow]);
 
   const handleCellClick = useCallback((row, idx, col) => {
-    if (isDocumentReadOnly) return;
+    if (isDocumentReadOnly || rowEditDisabled) return;
     if (onEditRow) { onEditRow(row); return; }
     if (onRowClick) return;
     if (editingRowId === row.id) return;
     setFocusColIdx(isCellEditable(col) ? idx : null);
     setEditingRowId(row.id);
-  }, [isDocumentReadOnly, onEditRow, onRowClick, editingRowId]);
+  }, [isDocumentReadOnly, rowEditDisabled, onEditRow, onRowClick, editingRowId]);
 
   // Centralized Escape-to-cancel handler. A single row-level `onKeyDown` (see
   // the row wrapper below) bubbles here from ANY focused descendant control —
@@ -1638,6 +1780,18 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
   const cellStyle = buildLineCellStyle();
 
   return (
+    <>
+    {/* Rendered BEFORE the panel, not inside it: the panel's direct children are
+        the sticky header wrapper then the body scroll wrapper, and layout specs and
+        sticky math address them by position. */}
+    {gridViewEnabled && gridColumns.length > 0 && (
+      <GridViewControls
+        gridView={activeGridView}
+        gridColumns={gridColumns}
+        ui={ui}
+        t={t}
+        data-testid="GridViewControls__3b7ec2" />
+    )}
     <div ref={panelRef} className="w-full" data-testid="inline-lines-panel">
       {/* Header strip — sticky at the top of the scroll container so column
           labels stay visible while rows scroll. The white background and z-10
@@ -1672,16 +1826,19 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
             <div
               key={col.key}
               data-testid={`column-header-${col.key}`}
-              className="flex items-center"
+              className="relative flex items-center"
+              {...gridHeaderProps(col, activeGridView)}
               style={{
                 padding: `0 ${TOKENS.cellPaddingX}px`,
-                flex: columnFlex(col, idx),
+                flex: lineColumnFlex(col, idx),
                 justifyContent: NUMERIC_TYPES.has(col.type) ? 'flex-end' : 'flex-start',
                 textAlign: NUMERIC_TYPES.has(col.type) ? 'right' : 'left',
                 minWidth: 0,
               }}
             >
               {resolveColumnLabel(col, locale, t)}
+              {gridReorderHandle(col, activeGridView, resolveColumnLabel(col, locale, t), ui)}
+              {gridResizeHandle(col, activeGridView, resolveColumnLabel(col, locale, t), ui)}
             </div>
           ))}
           {/* Reserve the same 158px slot the action strip will occupy so the
@@ -1765,7 +1922,8 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
             </div>
             {/* Cells */}
             {visibleColumns.map((col, idx) => renderLineCell({
-              col, idx, row, isEditing, isDocumentReadOnly,
+              col, idx, row, isEditing, isDocumentReadOnly, rowEditDisabled,
+              inPlaceEditable: !isDocumentReadOnly && Boolean(onUpdateRow),
               visibleColumns, hasRowClick: Boolean(onRowClick),
               entity, token, apiBaseUrl, selectorContext, invalidCell, focusColIdx,
               locale, t, ui, onCommit: commitField, onCellClick: handleCellClick, cellBadges,
@@ -1789,10 +1947,11 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
               onEdit: () => handleEditClick(row),
               onDelete: () => handleDeleteClick(row),
               canDelete,
+              canEdit: !rowEditDisabled,
               extraActions: [
                 ...(hasDimensionsPanel ? [{
                   key: 'dimensions',
-                  icon: Layers,
+                  icon: StackIcon,
                   tooltip: ui('editDimensionsTooltip'),
                   onClick: () => setExpandedRowId(isRowExpanded ? null : row.id),
                   testId: 'line-action-add-dimensions',
@@ -1838,6 +1997,7 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
       {lineFormActive && <div ref={addRowHostRef} data-testid="inline-add-row-host" />}
       </div>
     </div>
+    </>
   );
 });
 

@@ -1,5 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/shared/SifTab.jsx
 // @covers tools/app-shell/src/windows/custom/shared/useSifFieldPatcher.js
+// @covers tools/app-shell/src/windows/custom/shared/InvoiceSifStep.jsx
+// @covers tools/app-shell/src/windows/custom/shared/sifRequiredFields.js
 // Mocks must be declared before any imports that pull in the mocked modules.
 
 import { createStableUseApiFetchMock } from '@/test/mockUseApiFetch.js';
@@ -8,8 +10,11 @@ vi.mock('sonner', () => ({
   toast: { info: vi.fn(), success: vi.fn(), warning: vi.fn(), error: vi.fn() },
 }));
 
+// Per-test translations: a key missing here comes back as itself (the usual convention); a test
+// that needs a real-looking label (one that already carries its code) sets it.
+const uiLabels = vi.hoisted(() => ({}));
 vi.mock('@/i18n', () => ({
-  useUI: () => (key) => key,
+  useUI: () => (key) => uiLabels[key] ?? key,
   useLabel: () => (key) => key,
 }));
 
@@ -42,13 +47,14 @@ vi.mock('@/components/ui/date-field', () => ({
   // relies on now (ETP-4463) — onBlur is left unused by SifTab itself, but the
   // mock still exposes it so any accidental future dependency on it would be
   // observable in a test rather than silently no-op-ing.
-  DateField: ({ id, value, onChange, onBlur, disabled }) => (
+  DateField: ({ id, value, onChange, onBlur, disabled, required }) => (
     <input
       data-testid={`date-${id}`}
       id={id}
       type="date"
       value={value}
       disabled={disabled}
+      required={required}
       onChange={(e) => onChange && onChange(e.target.value)}
       onBlur={(e) => onBlur && onBlur(e.target.value)}
     />
@@ -108,7 +114,9 @@ vi.mock('@/components/ui/select', () => {
 
   return {
     Select,
-    SelectTrigger: ({ id, children }) => <div id={id}>{children}</div>,
+    SelectTrigger: ({ id, children, ...rest }) => (
+      <div id={id} aria-required={rest['aria-required']}>{children}</div>
+    ),
     // ETP-5117: mirrors real Radix SelectValue — renders explicit children when
     // given (SifTab now passes a computed label/fallback for etvfacInvType) and
     // only falls back to the placeholder when no children are provided.
@@ -130,11 +138,12 @@ vi.mock('@/components/ui/select', () => {
 // test suite — so it's stubbed out here to a simple marker exposing its props as data
 // attributes.
 vi.mock('@/windows/custom/shared/SifAttachmentsSection.jsx', () => ({
-  default: ({ tableName, recordId }) => (
+  default: ({ tableName, recordId, recordIds }) => (
     <div
       data-testid="mock-sif-attachments-section"
       data-table-name={tableName}
       data-record-id={recordId ?? ''}
+      data-record-ids={(recordIds ?? []).join(',')}
     />
   ),
 }));
@@ -213,6 +222,7 @@ function renderControlled(overrides = {}, onChangeSpy) {
 describe('SifTab', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    Object.keys(uiLabels).forEach((k) => { delete uiLabels[k]; });
   });
 
   afterEach(() => {
@@ -286,8 +296,8 @@ describe('SifTab', () => {
 
     it('renders CLAVE_TIPO sales options (not purchase options)', () => {
       render(<SifTab {...makeProps()} />);
-      expect(screen.getByText('F1 — sifDataTabs.option.invoice')).toBeInTheDocument();
-      expect(screen.queryByText('F6 — sifDataTabs.option.accountingDocument')).not.toBeInTheDocument();
+      expect(screen.getByText('F1 - sifDataTabs.option.invoice')).toBeInTheDocument();
+      expect(screen.queryByText('F6 - sifDataTabs.option.accountingDocument')).not.toBeInTheDocument();
     });
 
     it('shows the authorization checkbox', () => {
@@ -372,6 +382,16 @@ describe('SifTab', () => {
       expect(section).toHaveAttribute('data-record-id', 'sii-sub-001');
     });
 
+    // ETP-6284: an SII send with DUA leaves several aeatsii_facturas rows (F1 + F5s); the
+    // section receives all of them so no record's XML is hidden.
+    it('passes every aeatsii_facturas id (aeatsiiFacturaIds) to the Adjuntos section', () => {
+      render(<SifTab {...makeProps({ data: {
+        documentStatus: 'CO', aeatsiiFacturaId: 'sii-3', aeatsiiFacturaIds: ['sii-1', 'sii-2', 'sii-3'],
+      } })} />);
+      const section = screen.getByTestId('mock-sif-attachments-section');
+      expect(section).toHaveAttribute('data-record-ids', 'sii-1,sii-2,sii-3');
+    });
+
     it('renders the Adjuntos section with an empty recordId when aeatsiiFacturaId is absent', () => {
       render(<SifTab {...makeProps({ data: { documentStatus: 'DR' } })} />);
       const section = screen.getByTestId('mock-sif-attachments-section');
@@ -389,8 +409,8 @@ describe('SifTab', () => {
 
     it('renders purchase-specific CLAVE_TIPO_FC options', () => {
       render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice' })} />);
-      expect(screen.getByText('F6 — sifDataTabs.option.accountingDocument')).toBeInTheDocument();
-      expect(screen.queryByText('F2 — sifDataTabs.option.simplifiedInvoice')).not.toBeInTheDocument();
+      expect(screen.getByText('F6 - sifDataTabs.option.accountingDocument')).toBeInTheDocument();
+      expect(screen.queryByText('F2 - sifDataTabs.option.simplifiedInvoice')).not.toBeInTheDocument();
     });
 
     it('derives specName purchase-invoice from apiBaseUrl last segment', () => {
@@ -888,7 +908,7 @@ describe('SifTab', () => {
     it('renders all 5 TBAI_REVERSEINVOICECODE_OPTIONS', () => {
       render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: true } })} />);
       ['R1', 'R2', 'R3', 'R4', 'R5'].forEach((v) => {
-        expect(screen.getByText(`${v} — sifDataTabs.option.tbaiReverse${v}`)).toBeInTheDocument();
+        expect(screen.getByText(`${v} - sifDataTabs.option.tbaiReverse${v}`)).toBeInTheDocument();
       });
     });
 
@@ -1147,9 +1167,38 @@ describe('SifTab', () => {
       // still offers it, and a legacy record can still carry it (see the
       // "legacy etvfacInvType value" test below).
       ['F1', 'F2', 'R1', 'R2', 'R3', 'R4', 'R5'].forEach((v) => {
-        expect(screen.getByText(`${v} — sifDataTabs.option.vf${v}`)).toBeInTheDocument();
+        expect(screen.getByText(`${v} - sifDataTabs.option.vf${v}`)).toBeInTheDocument();
       });
-      expect(screen.queryByText(/^F3 — /)).not.toBeInTheDocument();
+      expect(screen.queryByText(/^F3 - /)).not.toBeInTheDocument();
+    });
+
+    // ETP-5747 CP-6: a rectificative invoice is only ever R1-R5 for VERI*FACTU.
+    it('offers only R1-R5 on a rectificative invoice', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: true } })} />);
+      ['R1', 'R2', 'R3', 'R4', 'R5'].forEach((v) => {
+        expect(screen.getByText(`${v} - sifDataTabs.option.vf${v}`)).toBeInTheDocument();
+      });
+      expect(screen.queryByText(/^F[1-3] - sifDataTabs\.option\.vf/)).not.toBeInTheDocument();
+      // ETP-6179's mandatory mark still renders with the filtered list.
+      expect(screen.getByTestId('RequiredMark__sif_sif-vfInvType')).toBeInTheDocument();
+    });
+
+    // A legacy F1 still stored on a rectificative keeps its label on the trigger, not blank.
+    it('keeps the label of a non-R value stored on a rectificative invoice', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: true, etvfacInvType: 'F1' } })} />);
+      expect(document.querySelector('#sif-vfInvType')).toHaveTextContent('F1 - sifDataTabs.option.vfF1');
+    });
+
+    // One "CODE - Label" format: a locale label that already starts with its code
+    // ("F1 - Factura…", the real VERI*FACTU labels) is shown as it is, so the code never doubles.
+    it('shows the code once when the translated label already starts with it', () => {
+      uiLabels['sifDataTabs.option.vfF1'] = 'F1 - Factura (art. 6, 7.2 y 7.3 del RD 1619/2012)';
+      uiLabels['sifDataTabs.option.vfF2'] = 'Factura simplificada';
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', etvfacInvType: 'F1' } })} />);
+      expect(screen.getAllByText('F1 - Factura (art. 6, 7.2 y 7.3 del RD 1619/2012)').length).toBeGreaterThan(0);
+      expect(screen.queryByText(/^F1 - F1 - /)).not.toBeInTheDocument();
+      expect(screen.getByText('F2 - Factura simplificada')).toBeInTheDocument();
+      expect(document.querySelector('#sif-vfInvType')).toHaveTextContent(/^F1 - Factura \(art\. 6/);
     });
 
     // ETP-5117: a record whose etvfacInvType is still 'F3' (legacy/Classic value —
@@ -1164,7 +1213,7 @@ describe('SifTab', () => {
       // "value — label" format used for a matching option.
       const trigger = document.querySelector('#sif-vfInvType');
       expect(trigger).toHaveTextContent('F3');
-      expect(screen.queryByText('F3 — sifDataTabs.option.vfF3')).not.toBeInTheDocument();
+      expect(screen.queryByText('F3 - sifDataTabs.option.vfF3')).not.toBeInTheDocument();
 
       // Rendering a legacy value must not itself mutate data or fire onChange
       // (the ETP-4390 auto-default effect only fires when the field is empty).
@@ -1366,9 +1415,8 @@ describe('SifTab', () => {
       expect(onChange).toHaveBeenCalledTimes(1);
       expect(onChange).toHaveBeenCalledWith('etvfacInvType', 'F1');
 
-      // Guard (`vfInvTypeDefaultedRef`) must not re-fire for the same record on
-      // a re-render, even though data.etvfacInvType is still empty (onChange is
-      // a no-op mock here, so it never actually gets written into `data`).
+      // A plain re-render with the same (still empty) value must not re-fire: the effect
+      // depends on the value, not on renders (ETP-5747 removed the per-record ref guard).
       rerender(<SifTab {...makeProps({ data: { documentStatus: 'DR' }, onChange })} />);
       expect(onChange).toHaveBeenCalledTimes(1);
     });
@@ -1383,6 +1431,313 @@ describe('SifTab', () => {
       const onChange = vi.fn();
       render(<SifTab {...makeProps({ data: { documentStatus: 'CO' }, onChange })} />);
       expect(onChange).not.toHaveBeenCalled();
+    });
+
+    // ETP-5747 repro: a forced re-read (fetchById after "Importar desde factura origen") puts the
+    // stored NULL back; the per-record guard had already fired, so the default never returned.
+    it('re-applies F1 after a re-read of the record empties etvfacInvType again', () => {
+      const onChange = vi.fn();
+      const props = (invType) => makeProps({ data: { documentStatus: 'DR', etvfacInvType: invType }, onChange });
+      const { rerender } = render(<SifTab {...props(null)} />);
+      rerender(<SifTab {...props('F1')} />);
+      rerender(<SifTab {...props(null)} />);
+      const f1Calls = onChange.mock.calls.filter(([f, v]) => f === 'etvfacInvType' && v === 'F1');
+      expect(f1Calls).toHaveLength(2);
+    });
+
+    it('never overrides the rectificative type the server copied from the document type', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'DR', etvfacInvType: 'R1', etvfacReverseinvtype: 'I' },
+        onChange,
+      })} />);
+      expect(onChange).not.toHaveBeenCalledWith('etvfacInvType', expect.anything());
+    });
+  });
+
+  // ── etvfacReverseinvtype auto-default effect (ETP-4783, ETP-5747) ───────────
+
+  describe('etvfacReverseinvtype auto-default effect (ETP-4783, ETP-5747)', () => {
+    beforeEach(() => {
+      mockFiscalConfig('verifactu');
+    });
+
+    const reverseProps = (onChange, reverseType) => makeProps({
+      data: { documentStatus: 'DR', etvfacInvType: 'R1', etvfacReverseinvtype: reverseType },
+      onChange,
+    });
+
+    it('sets I when the invoice type is rectificative and the reverse type is blank', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...reverseProps(onChange, null)} />);
+      expect(onChange).toHaveBeenCalledWith('etvfacReverseinvtype', 'I');
+    });
+
+    it('re-applies I after a re-read of the record empties it again', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(<SifTab {...reverseProps(onChange, null)} />);
+      rerender(<SifTab {...reverseProps(onChange, 'I')} />);
+      rerender(<SifTab {...reverseProps(onChange, null)} />);
+      const iCalls = onChange.mock.calls.filter(([f, v]) => f === 'etvfacReverseinvtype' && v === 'I');
+      expect(iCalls).toHaveLength(2);
+    });
+
+    it('never overwrites a reverse type that is already stored', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...reverseProps(onChange, 'S')} />);
+      expect(onChange).not.toHaveBeenCalledWith('etvfacReverseinvtype', expect.anything());
+    });
+
+    it('does nothing for a non-rectificative invoice type', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', etvfacInvType: 'F1' }, onChange })} />);
+      expect(onChange).not.toHaveBeenCalledWith('etvfacReverseinvtype', expect.anything());
+    });
+
+    // A re-read (fetchById) hands over a NEW data object carrying the server-stored reverse type
+    // (SalesRectificativeFiscalDefaults copies it from the document type). The client must keep it.
+    it('never writes I when a re-read payload echoes the server-stored reverse type S', () => {
+      const onChange = vi.fn();
+      const reRead = () => makeProps({
+        data: { documentStatus: 'DR', etvfacInvType: 'R1', etvfacReverseinvtype: 'S' },
+        onChange,
+      });
+      const { rerender } = render(<SifTab {...makeProps({
+        data: { documentStatus: 'DR', etvfacInvType: 'F1' },
+        onChange,
+      })} />);
+      rerender(<SifTab {...reRead()} />);
+      rerender(<SifTab {...reRead()} />);
+      expect(onChange).not.toHaveBeenCalledWith('etvfacReverseinvtype', expect.anything());
+    });
+  });
+
+  // ── aeatsiiClaveTipo/aeatsiiClaveTipoFc auto-set-to-R effect (ETP-4783, scoped
+  //    to sales-only by ETP-5745 CP-10) ─────────────────────────────────────────
+  //
+  // CP-10 root cause: this effect used to force `aeatsiiClaveTipoFc` to 'R' on PURCHASE
+  // invoices too, even though `PURCHASE_CLAVE_TIPO_FC_OPTIONS` never offers 'R' as a
+  // choice — the UI silently set a value the user never picked, and it then failed the
+  // (correct) reference-list validation on save. Corrected behavior: purchase invoices
+  // are excluded entirely (`isPurchaseInvoice` guard) and stay at whatever the user set
+  // (defaulting to 'F1'); sales invoices keep the original auto-set behavior unchanged.
+  describe('aeatsiiClaveTipo auto-set-to-R effect (ETP-4783, sales-only per ETP-5745 CP-10)', () => {
+    beforeEach(() => {
+      mockFiscalConfig('sii');
+    });
+
+    it('sales: auto-sets aeatsiiClaveTipo to R when the invoice is rectificative and no value exists yet', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: true }, onChange })} />);
+      expect(onChange).toHaveBeenCalledWith('aeatsiiClaveTipo', 'R');
+    });
+
+    it('sales: does not re-fire once aeatsiiClaveTipo is already R', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'DR', isRectificative: true, aeatsiiClaveTipo: 'R' },
+        onChange,
+      })} />);
+      expect(onChange).not.toHaveBeenCalledWith('aeatsiiClaveTipo', expect.anything());
+    });
+
+    it('sales: does not fire when the invoice is not rectificative', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: false }, onChange })} />);
+      expect(onChange).not.toHaveBeenCalledWith('aeatsiiClaveTipo', expect.anything());
+    });
+
+    // ETP-5747 repro: "Importar desde factura origen" re-reads the record after importing
+    // (DetailView onRefresh → fetchById), which replaces the pending 'R' with the stored 'F1'.
+    // The effect used to be a one-shot per record, so the tab kept showing F1 until a reload.
+    it('sales: re-applies R after a re-read of the record resets the pending value to F1', () => {
+      const onChange = vi.fn();
+      const props = (claveTipo) => makeProps({
+        data: { documentStatus: 'DR', isRectificative: true, aeatsiiClaveTipo: claveTipo },
+        onChange,
+      });
+      const { rerender } = render(<SifTab {...props('F1')} />);
+      rerender(<SifTab {...props('R')} />);
+      rerender(<SifTab {...props('F1')} />);
+      const rCalls = onChange.mock.calls.filter(([f, v]) => f === 'aeatsiiClaveTipo' && v === 'R');
+      expect(rCalls).toHaveLength(2);
+    });
+
+    // ETP-5747 review W1 repro: the server enforces 'R' on a sales rectificative draft, so the
+    // Select must not offer F1/F2/F4 there — a pick would silently revert to R after the save.
+    it('sales: the type Select offers only R on a rectificative invoice', () => {
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'DR', isRectificative: true, aeatsiiClaveTipo: 'R' },
+      })} />);
+      expect(screen.getByTestId('mock-select-option-R')).toBeInTheDocument();
+      ['F1', 'F2', 'F4'].forEach((v) => {
+        expect(screen.queryByTestId(`mock-select-option-${v}`)).not.toBeInTheDocument();
+      });
+      // ETP-6179's mandatory marks still render with the filtered list.
+      expect(screen.getByTestId('RequiredMark__sif_sif-siiType')).toBeInTheDocument();
+      expect(screen.getByTestId('RequiredMark__sif_sif-siiMotivoRectif')).toBeInTheDocument();
+    });
+
+    it('sales: a non-R type still held by a rectificative keeps its label on the trigger', () => {
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'DR', isRectificative: true, aeatsiiClaveTipo: 'F1' },
+      })} />);
+      expect(document.querySelector('#sif-siiType')).toHaveTextContent('F1 - sifDataTabs.option.invoice');
+    });
+
+    it('sales: a plain invoice keeps every SII type', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', aeatsiiClaveTipo: 'F1' } })} />);
+      ['F1', 'F2', 'F4', 'R'].forEach((v) => {
+        expect(screen.getByTestId(`mock-select-option-${v}`)).toBeInTheDocument();
+      });
+    });
+
+    // The "only R" filter is sales-only: purchase types have no 'R', so filtering a purchase
+    // rectificative would leave the Select empty.
+    it('purchase: the type Select keeps every purchase type on a rectificative invoice', () => {
+      render(<SifTab {...makeProps({
+        apiBaseUrl: '/sws/neo/purchase-invoice',
+        data: { documentStatus: 'DR', isRectificative: true, aeatsiiClaveTipoFc: 'F1' },
+      })} />);
+      ['F6', 'LC', 'F5', 'F1'].forEach((v) => {
+        expect(screen.getByTestId(`mock-select-option-${v}`)).toBeInTheDocument();
+      });
+      expect(screen.queryByTestId('mock-select-option-R')).not.toBeInTheDocument();
+    });
+
+    it('sales: a refetch carrying a non-R type re-fires R, and data holding R does not fire again', () => {
+      const onChange = vi.fn();
+      const props = (claveTipo) => makeProps({
+        recordId: 'inv-1',
+        data: { documentStatus: 'DR', isRectificative: true, aeatsiiClaveTipo: claveTipo },
+        onChange,
+      });
+      const rCalls = () => onChange.mock.calls.filter(([f, v]) => f === 'aeatsiiClaveTipo' && v === 'R');
+
+      const { rerender } = render(<SifTab {...props('R')} />);
+      expect(rCalls()).toHaveLength(0);
+
+      // Refetch replaces the record data with the stored F1.
+      rerender(<SifTab {...props('F1')} />);
+      expect(rCalls()).toHaveLength(1);
+
+      // The pending 'R' lands in data: no further call (no loop).
+      rerender(<SifTab {...props('R')} />);
+      rerender(<SifTab {...props('R')} />);
+      expect(rCalls()).toHaveLength(1);
+    });
+
+    it('sales: sets R when isRectificative flips from false to true on the same record', () => {
+      const onChange = vi.fn();
+      const props = (isRectificative) => makeProps({
+        data: { documentStatus: 'DR', isRectificative, aeatsiiClaveTipo: 'F1' },
+        onChange,
+      });
+      const { rerender } = render(<SifTab {...props(false)} />);
+      expect(onChange).not.toHaveBeenCalledWith('aeatsiiClaveTipo', 'R');
+
+      rerender(<SifTab {...props(true)} />);
+      const rCalls = onChange.mock.calls.filter(([f, v]) => f === 'aeatsiiClaveTipo' && v === 'R');
+      expect(rCalls).toHaveLength(1);
+    });
+
+    // ETP-5745 CP-10 — the corrected behavior under test.
+    it('purchase: NEVER auto-sets aeatsiiClaveTipoFc to R, even when the invoice is rectificative', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({
+        apiBaseUrl: '/sws/neo/purchase-invoice',
+        data: { documentStatus: 'DR', isRectificative: true },
+        onChange,
+      })} />);
+      expect(onChange).not.toHaveBeenCalledWith('aeatsiiClaveTipoFc', expect.anything());
+    });
+
+    it('purchase: leaves an existing F1 value on aeatsiiClaveTipoFc untouched for a rectificative invoice', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({
+        apiBaseUrl: '/sws/neo/purchase-invoice',
+        data: { documentStatus: 'DR', isRectificative: true, aeatsiiClaveTipoFc: 'F1' },
+        onChange,
+      })} />);
+      expect(onChange).not.toHaveBeenCalledWith('aeatsiiClaveTipoFc', expect.anything());
+    });
+  });
+
+  // ── aeatsiiTipoRectif auto-default effect (ETP-5745 CP-11) ─────────────────
+  //
+  // `EM_AEATSII_C_INV_RECT_CHK` (the DB check constraint) requires BOTH
+  // aeatsiiMotivoRectif AND aeatsiiTipoRectif non-null once the SII type is 'R' —
+  // on sales (aeatsiiClaveTipo) AND on purchase (aeatsiiClaveTipoFc), since the
+  // constraint's ISSOTRX branches cover both. The field has no UI select (hidden,
+  // form:false in decisions.json); SifTab only ever lets the user set the Motivo.
+  // Before this fix, confirming a rectificativa whose aeatsiiTipoRectif was never
+  // populated (e.g. created via "Import from source invoice") failed with a raw,
+  // untranslated DB constraint violation instead of completing.
+  describe('aeatsiiTipoRectif auto-default effect (ETP-5745 CP-11)', () => {
+    beforeEach(() => {
+      mockFiscalConfig('sii');
+    });
+
+    it('sales: calls onChange with I when the SII type is R and no value exists yet', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', aeatsiiClaveTipo: 'R' }, onChange })} />);
+      expect(onChange).toHaveBeenCalledWith('aeatsiiTipoRectif', 'I');
+    });
+
+    // ETP-5747: the same re-read drops the pending 'I' with the pending 'R'; it must come back.
+    it('sales: re-applies I after a re-read of the record empties aeatsiiTipoRectif again', () => {
+      const onChange = vi.fn();
+      const props = (tipoRectif) => makeProps({
+        data: { documentStatus: 'DR', aeatsiiClaveTipo: 'R', aeatsiiTipoRectif: tipoRectif },
+        onChange,
+      });
+      const { rerender } = render(<SifTab {...props(null)} />);
+      rerender(<SifTab {...props('I')} />);
+      rerender(<SifTab {...props(null)} />);
+      const iCalls = onChange.mock.calls.filter(([f, v]) => f === 'aeatsiiTipoRectif' && v === 'I');
+      expect(iCalls).toHaveLength(2);
+    });
+
+    it('purchase: calls onChange with I when the SII type (ClaveTipoFc) is R and no value exists yet', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({
+        apiBaseUrl: '/sws/neo/purchase-invoice',
+        data: { documentStatus: 'DR', aeatsiiClaveTipoFc: 'R' },
+        onChange,
+      })} />);
+      expect(onChange).toHaveBeenCalledWith('aeatsiiTipoRectif', 'I');
+    });
+
+    it('never clobbers an existing aeatsiiTipoRectif value', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'DR', aeatsiiClaveTipo: 'R', aeatsiiTipoRectif: 'S' },
+        onChange,
+      })} />);
+      expect(onChange).not.toHaveBeenCalledWith('aeatsiiTipoRectif', expect.anything());
+    });
+
+    it('does not default when the SII type is not R', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', aeatsiiClaveTipo: 'F1' }, onChange })} />);
+      expect(onChange).not.toHaveBeenCalledWith('aeatsiiTipoRectif', expect.anything());
+    });
+
+    it('does not default for a completed (non-draft) invoice', () => {
+      const onChange = vi.fn();
+      render(<SifTab {...makeProps({ data: { documentStatus: 'CO', aeatsiiClaveTipo: 'R' }, onChange })} />);
+      expect(onChange).not.toHaveBeenCalledWith('aeatsiiTipoRectif', expect.anything());
+    });
+
+    it('does not re-fire for the same record on a re-render', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(
+        <SifTab {...makeProps({ data: { documentStatus: 'DR', aeatsiiClaveTipo: 'R' }, onChange })} />
+      );
+      expect(onChange.mock.calls.filter(c => c[0] === 'aeatsiiTipoRectif')).toHaveLength(1);
+
+      rerender(<SifTab {...makeProps({ data: { documentStatus: 'DR', aeatsiiClaveTipo: 'R' }, onChange })} />);
+      expect(onChange.mock.calls.filter(c => c[0] === 'aeatsiiTipoRectif')).toHaveLength(1);
     });
   });
 
@@ -1415,6 +1770,149 @@ describe('SifTab', () => {
 
     // ETP-4783: etvfacReverseinvtype select removed from UI — no disabled/enabled
     // check needed. The field is always saved as 'I' via useSifFieldPatcher.
+  });
+
+  // ── mandatory-field marks (sifRequiredFields.js) ────────────────────────────
+  // The red `*` and aria-required follow the one shared rule: per panel, conditional on the
+  // invoice (rectificative / VERI*FACTU), and never on a field the user cannot edit.
+
+  describe('mandatory-field marks', () => {
+    const mark = (id) => screen.queryByTestId(`RequiredMark__sif_${id}`);
+
+    it('SII (sales draft): marks the invoice type and the SII description, not the operation date', () => {
+      mockFiscalConfig('sii');
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', aeatsiiClaveTipo: 'F1' } })} />);
+      expect(mark('sif-siiType')).toHaveTextContent('*');
+      expect(mark('sif-siiDesc')).toBeInTheDocument();
+      expect(document.querySelector('#sif-siiType')).toHaveAttribute('aria-required', 'true');
+      expect(screen.getByTestId('input-sif-siiDesc')).toHaveAttribute('aria-required', 'true');
+      // The operation date is mandatory only with VERI*FACTU, which never shares the tab with SII.
+      expect(mark('sif-etsgDateOperation')).not.toBeInTheDocument();
+      expect(screen.getByTestId('date-sif-etsgDateOperation')).not.toBeRequired();
+    });
+
+    it('SII: the rectification reason is marked when the SII type is R', () => {
+      mockFiscalConfig('sii');
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', aeatsiiClaveTipo: 'R' } })} />);
+      expect(mark('sif-siiMotivoRectif')).toBeInTheDocument();
+      expect(document.querySelector('#sif-siiMotivoRectif')).toHaveAttribute('aria-required', 'true');
+    });
+
+    it('SII: the rectification reason is marked on a rectificative document type', () => {
+      mockFiscalConfig('sii');
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'DR', aeatsiiClaveTipo: 'R', isRectificative: true },
+      })} />);
+      expect(mark('sif-siiMotivoRectif')).toBeInTheDocument();
+    });
+
+    it('SII: nothing is marked once the invoice is processed', () => {
+      mockFiscalConfig('sii');
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'CO', processed: true, aeatsiiClaveTipo: 'R', isRectificative: true },
+      })} />);
+      ['sif-siiType', 'sif-siiDesc', 'sif-siiMotivoRectif', 'sif-etsgDateOperation'].forEach(id => {
+        expect(mark(id)).not.toBeInTheDocument();
+      });
+      expect(document.querySelector('#sif-siiType')).not.toHaveAttribute('aria-required');
+      expect(screen.getByTestId('input-sif-siiDesc')).not.toHaveAttribute('aria-required');
+    });
+
+    it('SII: the invoice type and reason are not marked once sent to SII', () => {
+      mockFiscalConfig('sii');
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'DR', aeatsiiIssent: true, aeatsiiClaveTipo: 'R', isRectificative: true },
+      })} />);
+      expect(mark('sif-siiType')).not.toBeInTheDocument();
+      expect(mark('sif-siiMotivoRectif')).not.toBeInTheDocument();
+      expect(mark('sif-siiDesc')).not.toBeInTheDocument();
+    });
+
+    it('SII: nothing is marked for a read-only role, even on a draft', () => {
+      mockFiscalConfig('sii');
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', aeatsiiClaveTipo: 'R' } })} accessReadOnly />);
+      ['sif-siiType', 'sif-siiDesc', 'sif-siiMotivoRectif'].forEach(id => {
+        expect(mark(id)).not.toBeInTheDocument();
+      });
+    });
+
+    it('SII (purchase): marks only the invoice type and the SII description, never the reason', () => {
+      mockFiscalConfig('sii');
+      render(<SifTab {...makeProps({
+        apiBaseUrl: '/sws/neo/purchase-invoice',
+        data: { documentStatus: 'DR', aeatsiiClaveTipoFc: 'R', isRectificative: true },
+      })} />);
+      expect(mark('sif-siiType')).toBeInTheDocument();
+      expect(mark('sif-siiDesc')).toBeInTheDocument();
+      expect(screen.getByText('sifDataTabs.field.rectificationReason')).toBeInTheDocument();
+      expect(mark('sif-siiMotivoRectif')).not.toBeInTheDocument();
+      expect(document.querySelector('#sif-siiMotivoRectif')).not.toHaveAttribute('aria-required');
+      expect(mark('sif-etsgDateOperation')).not.toBeInTheDocument();
+    });
+
+    it('VERI*FACTU (draft): marks the operation date, the invoice type and the description', () => {
+      mockFiscalConfig('verifactu');
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', etvfacInvType: 'F1' } })} />);
+      expect(mark('sif-etsgDateOperation')).toBeInTheDocument();
+      expect(screen.getByTestId('date-sif-etsgDateOperation')).toBeRequired();
+      expect(mark('sif-vfInvType')).toBeInTheDocument();
+      expect(document.querySelector('#sif-vfInvType')).toHaveAttribute('aria-required', 'true');
+      expect(mark('sif-vfDesc')).toBeInTheDocument();
+      expect(screen.getByTestId('input-sif-vfDesc')).toHaveAttribute('aria-required', 'true');
+    });
+
+    it('VERI*FACTU: nothing is marked on a completed invoice', () => {
+      mockFiscalConfig('verifactu');
+      render(<SifTab {...makeProps({ data: { documentStatus: 'CO', etvfacInvType: 'F1' } })} />);
+      ['sif-etsgDateOperation', 'sif-vfInvType', 'sif-vfDesc'].forEach(id => {
+        expect(mark(id)).not.toBeInTheDocument();
+      });
+      expect(screen.getByTestId('date-sif-etsgDateOperation')).not.toBeRequired();
+    });
+
+    it('TicketBAI: the rectification code is marked on a draft rectificative', () => {
+      mockFiscalConfig('tbai');
+      render(<SifTab {...makeProps({ data: { documentStatus: 'DR', isRectificative: true } })} />);
+      expect(mark('tbai-reverseinvoicecode')).toBeInTheDocument();
+      expect(document.querySelector('#tbai-reverseinvoicecode')).toHaveAttribute('aria-required', 'true');
+    });
+
+    it('TicketBAI (Bizkaia purchase rectificative): the code is shown but never marked', () => {
+      useFiscalConfig.mockReturnValue({
+        profile: 'tbai',
+        tbaiRecord: { etsgSifTerritory: 'BIZKAIA' },
+        earliestSiiCutoverDate: '2000-01-01T00:00:00.000Z',
+      });
+      render(<SifTab {...makeProps({
+        apiBaseUrl: '/sws/neo/purchase-invoice',
+        data: { documentStatus: 'DR', isRectificative: true, processed: false },
+      })} />);
+      expect(screen.getByText('sifDataTabs.field.tbaiReverseinvoicecode')).toBeInTheDocument();
+      const wrapper = document.querySelector('#tbai-reverseinvoicecode').closest('[data-testid="select-wrapper"]');
+      expect(wrapper).toHaveAttribute('data-disabled', 'false');
+      expect(mark('tbai-reverseinvoicecode')).not.toBeInTheDocument();
+      expect(document.querySelector('#tbai-reverseinvoicecode')).not.toHaveAttribute('aria-required');
+    });
+
+    it('SII: the exemption cause is never marked, even editable on a draft with exempt taxes', () => {
+      mockFiscalConfig('sii');
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'DR', processed: false, hasExemptTaxes: true, aeatsiiCauseExemption: null },
+      })} />);
+      expect(screen.getByTestId('mock-selector-input')).toBeInTheDocument();
+      expect(mark('sif-exemption')).not.toBeInTheDocument();
+      // The fields next to it are marked, so the mark is rendered on this panel.
+      expect(mark('sif-siiType')).toBeInTheDocument();
+    });
+
+    it('TicketBAI: the rectification code is not marked once processed', () => {
+      mockFiscalConfig('tbai');
+      render(<SifTab {...makeProps({
+        data: { documentStatus: 'CO', isRectificative: true, processed: true },
+      })} />);
+      expect(screen.getByText('sifDataTabs.field.tbaiReverseinvoicecode')).toBeInTheDocument();
+      expect(mark('tbai-reverseinvoicecode')).not.toBeInTheDocument();
+    });
   });
 
   // ── edge cases ──────────────────────────────────────────────────────────────

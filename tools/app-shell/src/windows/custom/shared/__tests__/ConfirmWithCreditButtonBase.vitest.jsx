@@ -7,9 +7,19 @@
 // (jsdom render + @testing-library/react against the real component tree).
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
-vi.mock('@/i18n', () => ({
-  useUI: () => (key) => key,
-}));
+// Keys echo back, except the plan-quota sentence (ETP-5051) and the payment-terms refusal
+// (ETP-6179): an echoed key reads as "not translated", so the translator would fall back and
+// neither path could be observed. The payment-terms sentence is the real es_ES one.
+vi.mock('@/i18n', async () => {
+  const es = (await import('@/locales/es_ES.json')).default;
+  return {
+    useUI: () => (key, params = {}) => {
+      if (key === 'backendError.quotaExceeded') return `Límite del plan alcanzado: ${params.resource}`;
+      if (key === 'backendError.bpMissingPaymentTermsOrMethod') return es.genericLabels[key];
+      return key;
+    },
+  };
+});
 
 const mockNavigate = vi.fn();
 // ETP-5333 follow-up — onRefresh is what DetailView's renderSlotAction actually
@@ -33,12 +43,15 @@ vi.mock('@/components/contract-ui/ConfirmInOutModal', () => ({
   // invoiceAction/defaultCreateInvoice are exposed as data-attributes (ETP-4848)
   // so tests can assert what ConfirmWithCreditButtonBase computed and passed down,
   // without needing to render the real modal's internals.
-  default: ({ onConfirmed, onClose, invoiceAction, defaultCreateInvoice, title }) => (
+  default: ({ onConfirmed, onClose, invoiceAction, defaultCreateInvoice, title, base, specName, entityName, recordId, validateInvoiceFirst }) => (
     <div
       data-testid="confirm-inout-modal"
+      data-validate-invoice-first={String(validateInvoiceFirst)}
       data-invoice-action={invoiceAction ?? ''}
       data-default-create-invoice={String(defaultCreateInvoice)}
       data-title={title ?? ''}
+      // ETP-6179 — what the real modal builds its own sifDefaults URL from.
+      data-sif-source={`${base}/${specName}/${entityName}/${recordId}`}
     >
       <button data-testid="confirm-inout-confirm-with-id" onClick={() => onConfirmed({ invoice: { id: 'INV-1', documentNo: 'FC-001', amount: 100, documentStatus: 'CO' } })} />
       <button data-testid="confirm-inout-confirm-no-id" onClick={() => onConfirmed({ invoice: {} })} />
@@ -68,8 +81,13 @@ vi.mock('@/components/contract-ui/ConfirmResultModal', () => ({
 // flight, and stays mounted until it resolves — mirroring the real
 // CreateInvoiceConfirmModal's own loading contract.
 vi.mock('@/components/contract-ui/CreateInvoiceConfirmModal', () => ({
-  default: ({ onConfirm, onClose, loading, title }) => (
-    <div data-testid="create-invoice-confirm-modal" data-title={title ?? ''}>
+  // ETP-6179 — exposes the sifDefaults URL it is handed, and a confirm that answers like the real
+  // modal does after its "Datos fiscales" step: (priceListId, originInvoices, sifFields).
+  default: ({ onConfirm, onClose, loading, title, sifDefaultsUrl }) => (
+    <div data-testid="create-invoice-confirm-modal" data-title={title ?? ''} data-sif-defaults-url={sifDefaultsUrl ?? ''}>
+      <button
+        data-testid="create-invoice-confirm-with-sif"
+        onClick={() => onConfirm(undefined, ['INV-ORIG'], { etvfacInvType: 'R1', aeatsiiMotivoRectif: 'R1' })} />
       <button data-testid="create-invoice-confirm" onClick={onConfirm} disabled={loading}>
         {loading ? 'soProcessing' : 'soCreateDocsBtn'}
       </button>
@@ -603,6 +621,57 @@ describe('ConfirmWithCreditButtonBase — CreateInvoiceConfirmModal stays open d
     expect(screen.queryByTestId('confirm-result-modal')).not.toBeInTheDocument();
   });
 
+  // ETP-5051 — creating the rectificative invoice can be refused by the plan quota (403
+  // QUOTA_EXCEEDED). The toast reads as the translated quota sentence, not "Error (403)"; any other
+  // refusal reads exactly as before.
+  async function refuseWith(status, body) {
+    globalThis.fetch = vi.fn(() => Promise.resolve({ ok: false, status, json: () => Promise.resolve(body) }));
+    openCoModal();
+    fireEvent.click(screen.getByTestId('create-invoice-confirm'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+  }
+
+  it('on a 403 QUOTA_EXCEEDED: toasts the translated quota sentence, and shows no result modal', async () => {
+    toast.error.mockClear();
+    await refuseWith(403, {
+      error: {
+        code: 'QUOTA_EXCEEDED', status: 403, message: 'Quota exceeded: Sales invoices (100/100)',
+        quota: { resourceKey: 'CREDIT_RETURN_INVOICES', resourceName: 'Sales invoices', includedQty: 100, consumed: 100, verdict: 'DENY' },
+      },
+    });
+    expect(toast.error).toHaveBeenCalledWith('Límite del plan alcanzado: Sales invoices');
+    expect(screen.queryByTestId('confirm-result-modal')).not.toBeInTheDocument();
+  });
+
+  it('on any other refusal: toasts the backend message, or "Error (<status>)", exactly as before', async () => {
+    toast.error.mockClear();
+    await refuseWith(409, { response: { status: -1, message: 'Business partner on hold' } });
+    expect(toast.error).toHaveBeenCalledWith('Business partner on hold');
+  });
+
+  // ETP-6179 CP-12 — a handler refusal carries its sentence in `error.message`; it toasted
+  // "Error (400)". The known English sentence is translated, not shown raw.
+  it('on a handler refusal: toasts the translated error.message, not "Error (<status>)" nor the raw English', async () => {
+    toast.error.mockClear();
+    await refuseWith(400, { error: { status: 400,
+      message: 'Business Partner is missing mandatory Payment Terms or Payment Method' } });
+    expect(toast.error).toHaveBeenCalledWith(
+      'El contacto no tiene Condiciones de pago o Método de pago. Complétalos en la ficha del contacto y vuelve a intentarlo.');
+    expect(screen.queryByTestId('confirm-result-modal')).not.toBeInTheDocument();
+  });
+
+  it('on a handler refusal with an unknown sentence: toasts it as is', async () => {
+    toast.error.mockClear();
+    await refuseWith(400, { error: { status: 400, message: 'Some unmapped handler refusal' } });
+    expect(toast.error).toHaveBeenCalledWith('Some unmapped handler refusal');
+  });
+
+  it('on a refusal with no message: toasts "Error (<status>)"', async () => {
+    toast.error.mockClear();
+    await refuseWith(403, { error: { status: 403 } });
+    expect(toast.error).toHaveBeenCalledWith('Error (403)');
+  });
+
   it('rapid double-click on the confirm button while a request is in flight results in exactly one POST call', async () => {
     let resolveFetch;
     globalThis.fetch = vi.fn(() => new Promise((resolve) => { resolveFetch = resolve; }));
@@ -624,6 +693,23 @@ describe('ConfirmWithCreditButtonBase — CreateInvoiceConfirmModal stays open d
 // whenever the document is not yet fully invoiced (isFullyInvoiced = parseFloat
 // (data?.invoiceStatus ?? 0) >= 100), and must hide the invoice option entirely
 // (invoiceAction=undefined) once it is fully invoiced.
+// ETP-6179 CP-12 — the dry run of the invoice before completing is opt-in per window.
+describe('ConfirmWithCreditButtonBase — validateInvoiceBeforeConfirm passthrough (ETP-6179)', () => {
+  it('hands validateInvoiceFirst=true to ConfirmInOutModal when the window opts in', async () => {
+    render(<ConfirmWithCreditButtonBase {...BASE_PROPS} validateInvoiceBeforeConfirm data={{ documentStatus: 'DR', linesCount: 2 }} />);
+    fireConfirm();
+    const modal = await waitFor(() => screen.getByTestId('confirm-inout-modal'));
+    expect(modal).toHaveAttribute('data-validate-invoice-first', 'true');
+  });
+
+  it('hands validateInvoiceFirst=false by default', async () => {
+    render(<ConfirmWithCreditButtonBase {...BASE_PROPS} data={{ documentStatus: 'DR', linesCount: 2 }} />);
+    fireConfirm();
+    const modal = await waitFor(() => screen.getByTestId('confirm-inout-modal'));
+    expect(modal).toHaveAttribute('data-validate-invoice-first', 'false');
+  });
+});
+
 describe('ConfirmWithCreditButtonBase — DR confirm modal invoice gating by invoiceStatus (ETP-4848)', () => {
   it('passes invoiceAction="createReturnInvoice" and defaultCreateInvoice=true when invoiceStatus is partial (40)', async () => {
     render(
@@ -859,5 +945,82 @@ describe('ConfirmWithCreditButtonBase — respects isDocumentReadOnly (ETP-5205)
     );
     fireConfirm();
     expect(screen.getByTestId('confirm-inout-modal')).toBeInTheDocument();
+  });
+});
+
+// ETP-6179 — the return windows' rectificative invoice goes through the "Datos fiscales" step: the
+// CO "create rectificative invoice" modal is pointed at the return's own sifDefaults (whose preview
+// leaves the rectification codes for the user to choose), and the values it hands back travel as `sifFields` in
+// createReturnInvoice, next to the rectified invoices.
+describe('ConfirmWithCreditButtonBase — fiscal data step of the rectificative invoice (ETP-6179)', () => {
+  let originalLocation;
+
+  beforeEach(() => {
+    mockNavigate.mockClear();
+    mockOnRefresh.mockClear();
+    originalLocation = window.location;
+    delete window.location;
+    window.location = { ...originalLocation, reload: vi.fn() };
+    globalThis.fetch = vi.fn(() => Promise.resolve({
+      ok: true,
+      json: () => Promise.resolve({ response: { data: { id: 'RET-1', documentNo: 'FC-002', documentStatus: 'CO' } } }),
+    }));
+  });
+
+  afterEach(() => {
+    delete window.location;
+    window.location = originalLocation;
+  });
+
+  function openCoModal(data = { documentStatus: 'CO', hasReturnInvoice: false, id: 'REC-001' }) {
+    render(<ConfirmWithCreditButtonBase {...BASE_PROPS} data={data} />);
+    fireEvent.click(screen.getByTestId('action-create-return-invoice'));
+  }
+
+  it('points the create-invoice modal at the return record\'s own sifDefaults action', () => {
+    openCoModal();
+    expect(screen.getByTestId('create-invoice-confirm-modal')).toHaveAttribute(
+      'data-sif-defaults-url', '/sws/neo/some-window/someWindow/REC-001/action/sifDefaults');
+  });
+
+  it('falls back to recordId for the sifDefaults URL when data carries no id', () => {
+    openCoModal({ documentStatus: 'CO', hasReturnInvoice: false });
+    expect(screen.getByTestId('create-invoice-confirm-modal')).toHaveAttribute(
+      'data-sif-defaults-url', '/sws/neo/some-window/someWindow/REC-001/action/sifDefaults');
+  });
+
+  it('sends the step values (the codes the user chose) as sifFields with the rectified invoices', async () => {
+    openCoModal();
+    fireEvent.click(screen.getByTestId('create-invoice-confirm-with-sif'));
+
+    await screen.findByTestId('confirm-result-modal');
+    const [url, init] = globalThis.fetch.mock.calls[0];
+    expect(String(url)).toContain('/someWindow/REC-001/action/createReturnInvoice');
+    expect(JSON.parse(init.body)).toEqual({
+      originInvoices: ['INV-ORIG'],
+      sifFields: { etvfacInvType: 'R1', aeatsiiMotivoRectif: 'R1' },
+    });
+  });
+
+  it('sends no sifFields when the modal confirmed without the step (no fiscal system)', async () => {
+    openCoModal();
+    fireEvent.click(screen.getByTestId('create-invoice-confirm'));
+
+    await screen.findByTestId('confirm-result-modal');
+    expect(JSON.parse(globalThis.fetch.mock.calls[0][1].body)).not.toHaveProperty('sifFields');
+  });
+
+  it('closing the modal creates nothing', () => {
+    openCoModal();
+    fireEvent.click(screen.getByTestId('create-invoice-close'));
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  it('hands the DR confirm modal what it builds its own sifDefaults URL from', () => {
+    render(<ConfirmWithCreditButtonBase {...BASE_PROPS} data={{ documentStatus: 'DR', id: 'REC-001' }} />);
+    fireConfirm();
+    expect(screen.getByTestId('confirm-inout-modal')).toHaveAttribute(
+      'data-sif-source', '/sws/neo/some-window/someWindow/REC-001');
+    expect(screen.getByTestId('confirm-inout-modal')).toHaveAttribute('data-invoice-action', 'createReturnInvoice');
   });
 });

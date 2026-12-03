@@ -5,7 +5,7 @@ import {
   CREDENTIAL_MODES,
   resetSessionCredentials,
   setSessionCredentials,
-} from '@etendosoftware/app-shell-core/auth/sessionCredentials.js';
+} from '@etendo-ai/app-shell-core/auth/sessionCredentials.js';
 import * as upgradeApi from '../upgrade/api.js';
 import {
   UPGRADE_ERROR_CODES,
@@ -16,6 +16,9 @@ import {
   getBillingPurchase,
   getCheckoutStatus,
   getSubscription,
+  getPlanChanges,
+  previewPlanChange,
+  requestPlanChange,
   createPortalSession,
   createSubscriptionReactivation,
   runPaidOnboarding,
@@ -155,7 +158,10 @@ describe('the module surface', () => {
       'getBillingOverview',
       'getBillingPurchase',
       'getCheckoutStatus',
+      'getPlanChanges',
       'getSubscription',
+      'previewPlanChange',
+      'requestPlanChange',
       'runPaidOnboarding',
     ]);
   });
@@ -625,6 +631,34 @@ describe('createBillingPurchase', () => {
 
   // A duplicate is a domain answer, not a failure: the page reopens the purchase it is told about,
   // so the payload has to survive on the error object.
+  it('sends the explicitly confirmed predecessor when replacing an unpaid purchase', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse({ requestId: 'req-new', checkoutUrl: 'https://c.test/new' }));
+
+    await createBillingPurchase('', {
+      clientName: 'Acme', planKey: 'core-monthly', replacePurchaseId: 'req-old',
+    });
+
+    const body = JSON.parse(calls[0][1].body);
+    assert.equal(body.planKey, 'core-monthly');
+    assert.equal(body.replacePurchaseId, 'req-old');
+  });
+
+  it('preserves a commercial mismatch separately from an existing paid purchase', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse({
+      purchaseId: 'req-old', status: 'CREATED', replacementAllowed: true,
+      error: { code: 'PURCHASE_SELECTION_CHANGED', message: 'Choose whether to replace it.' },
+    }, { ok: false, status: 409 }));
+
+    await assert.rejects(
+      () => createBillingPurchase('', { planKey: 'core-monthly' }),
+      error => error.code === UPGRADE_ERROR_CODES.purchaseSelectionChanged
+        && error.purchase.purchaseId === 'req-old'
+        && error.purchase.replacementAllowed === true,
+    );
+  });
+
   it('raises purchaseAlreadyExists with the purchase attached on a 409', async () => {
     declareCookieSession();
     installFetch(jsonResponse(
@@ -857,6 +891,17 @@ describe('the account subscription', () => {
     assert.equal(calls[0][0], 'https://api.test/sws/go/billing/subscription');
   });
 
+  // ETP-6060 — a "Mis empresas" row names its company; the id is encoded into the query.
+  it('reads a named company subscription through the clientId query parameter', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse({ hasSubscription: false }));
+
+    await getSubscription('https://api.test', 'own 3&x');
+
+    assert.equal(calls[0][0],
+      'https://api.test/sws/go/billing/subscription?clientId=own%203%26x');
+  });
+
   // ETP-5443 REVIEW N3: a failed read of the subscription is its own error code, not the
   // generic checkout-creation one — see the doc comment on UPGRADE_ERROR_CODES.
   it('raises a stable error when the subscription is unavailable', async () => {
@@ -867,6 +912,95 @@ describe('the account subscription', () => {
       () => getSubscription(''),
       (error) => error.code === UPGRADE_ERROR_CODES.subscriptionUnavailable && error.status === 503,
     );
+  });
+
+  // ETP-5053 — plan changes.
+  it('reads the offered plan changes, for the shown subscription or a named environment', async () => {
+    declareCookieSession();
+    const offered = { hasSubscription: true, changes: [{ planKey: 'pro', timing: 'immediate' }] };
+    installFetch(jsonResponse(offered));
+
+    const result = await getPlanChanges('https://api.test');
+    assert.deepEqual(result, offered);
+    assert.equal(calls[0][0], 'https://api.test/sws/go/billing/subscription/plan-changes');
+
+    await getPlanChanges('https://api.test', 'CLIENT-1');
+    assert.equal(calls[1][0],
+      'https://api.test/sws/go/billing/subscription/plan-changes?clientId=CLIENT-1');
+  });
+
+  it('raises a stable error when the offered plan changes cannot be read', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse({}, { ok: false, status: 503 }));
+
+    await assert.rejects(
+      () => getPlanChanges(''),
+      (error) => error.code === UPGRADE_ERROR_CODES.planChangesUnavailable && error.status === 503,
+    );
+  });
+
+  it('asks for a plan change with a POST carrying the plan key and the write proof', async () => {
+    declareCookieSession();
+    const answer = { planKey: 'pro', timing: 'immediate', effectiveAt: '2026-11-01T10:00:00Z' };
+    installFetch(jsonResponse(answer));
+
+    const result = await requestPlanChange('https://api.test', 'pro');
+
+    assert.deepEqual(result, answer);
+    assert.equal(calls[0][0], 'https://api.test/sws/go/billing/subscription/plan-change');
+    assert.equal(calls[0][1].method, 'POST');
+    assert.deepEqual(JSON.parse(calls[0][1].body), { planKey: 'pro' });
+    assert.equal(headersOf()['x-go-csrf'], CSRF);
+
+    await requestPlanChange('https://api.test', 'pro', 'CLIENT-1');
+    assert.deepEqual(JSON.parse(calls[1][1].body), { planKey: 'pro', clientId: 'CLIENT-1' });
+
+    // The quoted proration instant goes back with the change, so the charge equals the preview.
+    await requestPlanChange('https://api.test', 'pro', 'CLIENT-1', 1794527600);
+    assert.deepEqual(JSON.parse(calls[2][1].body),
+      { planKey: 'pro', clientId: 'CLIENT-1', prorationDate: 1794527600 });
+  });
+
+  it('previews a plan change with a POST and reads the charge, the card and the proration date', async () => {
+    declareCookieSession();
+    const answer = { planKey: 'pro', timing: 'immediate', amountDue: '458.29', currency: 'EUR',
+      prorationDate: 1794527600, paymentMethod: { brand: 'visa', last4: '4242' } };
+    installFetch(jsonResponse(answer));
+
+    const result = await previewPlanChange('https://api.test', 'pro', 'CLIENT-1');
+
+    assert.deepEqual(result, answer);
+    assert.equal(calls[0][0], 'https://api.test/sws/go/billing/subscription/plan-change/preview');
+    assert.equal(calls[0][1].method, 'POST');
+    assert.deepEqual(JSON.parse(calls[0][1].body), { planKey: 'pro', clientId: 'CLIENT-1' });
+    assert.equal(headersOf()['x-go-csrf'], CSRF);
+
+    installFetch(jsonResponse({ error: { code: 'PLAN_CHANGE_NOT_ALLOWED' } },
+      { ok: false, status: 409 }));
+    await assert.rejects(() => previewPlanChange('', 'gold'),
+      (error) => error.code === UPGRADE_ERROR_CODES.planChangeNotAllowed);
+  });
+
+  it('tells a refused plan change apart from a failed one by the backend code', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse({ error: { code: 'PLAN_CHANGE_NOT_ALLOWED' } },
+      { ok: false, status: 409 }));
+    await assert.rejects(() => requestPlanChange('', 'gold'),
+      (error) => error.code === UPGRADE_ERROR_CODES.planChangeNotAllowed);
+
+    installFetch(jsonResponse({ error: { code: 'SUBSCRIPTION_NOT_CURRENT' } },
+      { ok: false, status: 409 }));
+    await assert.rejects(() => requestPlanChange('', 'pro'),
+      (error) => error.code === UPGRADE_ERROR_CODES.planChangeNotCurrent);
+
+    installFetch(jsonResponse({ error: { code: 'BILLING_PROVIDER_ERROR' } },
+      { ok: false, status: 502 }));
+    await assert.rejects(() => requestPlanChange('', 'pro'),
+      (error) => error.code === UPGRADE_ERROR_CODES.planChangeFailed && error.status === 502);
+
+    installFetch(jsonResponse({}, { ok: false, status: 401 }));
+    await assert.rejects(() => requestPlanChange('', 'pro'),
+      (error) => error.code === UPGRADE_ERROR_CODES.sessionExpired);
   });
 
   it('opens a portal session with a POST to the portal endpoint', async () => {
@@ -918,6 +1052,78 @@ describe('the account subscription', () => {
     await assert.rejects(
       () => createPortalSession(''),
       (error) => error.code === UPGRADE_ERROR_CODES.sessionExpired && error.status === 401,
+    );
+  });
+
+  // ETP-5051 O-1b — a "Mis empresas" row opens ITS environment's portal by sending the client id;
+  // /account sends no body and gets the entered environment's.
+  it('sends the client id as the JSON body when one is given', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse({ url: 'https://billing.stripe.test/session-2' }));
+
+    await createPortalSession('https://api.test', 'CLIENT-2');
+
+    assert.deepEqual(JSON.parse(calls[0][1].body), { clientId: 'CLIENT-2' });
+  });
+
+  // The proof tests above send no body. A body is what changes the request shape (it gains a
+  // Content-Type), so the per-row call is pinned on its own under both schemes: a JSON write that
+  // lost its proof would be refused by the servlet only for "Mis empresas", never for /account.
+  it('carries the write proof and no bearer token on the per-environment portal POST under the cookie scheme', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse({ url: 'https://billing.stripe.test/session-2' }));
+
+    await createPortalSession('https://api.test', 'CLIENT-2');
+
+    assert.equal(calls[0][1].method, 'POST');
+    assert.equal(headersOf()['x-go-csrf'], CSRF);
+    assert.equal(headersOf().authorization, undefined);
+    assert.match(headersOf()['content-type'], /^application\/json/);
+    assert.equal(calls[0][1].credentials, 'include');
+    assert.deepEqual(JSON.parse(calls[0][1].body), { clientId: 'CLIENT-2' });
+  });
+
+  it('carries the bearer token, and the proof too, on the per-environment portal POST under the bearer scheme', async () => {
+    declareBearerSession();
+    installFetch(jsonResponse({ url: 'https://billing.stripe.test/session-2' }));
+
+    await createPortalSession('https://api.test', 'CLIENT-2');
+
+    assert.equal(headersOf().authorization, `Bearer ${BEARER}`);
+    assert.equal(headersOf()['x-go-csrf'], CSRF);
+    assert.match(headersOf()['content-type'], /^application\/json/);
+    assert.deepEqual(JSON.parse(calls[0][1].body), { clientId: 'CLIENT-2' });
+  });
+
+  it('sends no body without a client id', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse({ url: 'https://billing.stripe.test/session-1' }));
+
+    await createPortalSession('https://api.test');
+
+    assert.equal(calls[0][1].body, undefined);
+  });
+
+  it('maps a portal 404 NO_SUBSCRIPTION onto portalNoSubscription', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse(
+      { error: { code: 'NO_SUBSCRIPTION', message: 'No subscription' } },
+      { ok: false, status: 404 },
+    ));
+
+    await assert.rejects(
+      () => createPortalSession('', 'CLIENT-DEMO'),
+      (error) => error.code === UPGRADE_ERROR_CODES.portalNoSubscription && error.status === 404,
+    );
+  });
+
+  it('keeps any other portal 404 as portalUnavailable', async () => {
+    declareCookieSession();
+    installFetch(jsonResponse({ error: { code: 'NOT_FOUND' } }, { ok: false, status: 404 }));
+
+    await assert.rejects(
+      () => createPortalSession('', 'CLIENT-2'),
+      (error) => error.code === UPGRADE_ERROR_CODES.portalUnavailable && error.status === 404,
     );
   });
 

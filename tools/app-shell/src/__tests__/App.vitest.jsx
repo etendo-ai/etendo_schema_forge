@@ -1,9 +1,22 @@
+// @covers tools/app-shell/src/App.jsx
 /**
  * Smoke test for App.jsx — verifies the root component mounts
  * without crashing when all heavy dependencies are mocked.
  */
 
 // Mock all heavy imports before loading App
+const runtimeSession = vi.hoisted(() => ({ onSessionChange: null }));
+const clearAccountIdentityMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+const clearIdentityContextMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('@/lib/observability/identityContext.js', () => ({
+  clearIdentityContext: clearIdentityContextMock,
+}));
+const leaveFeatureMock = vi.hoisted(() => vi.fn().mockResolvedValue(undefined));
+vi.mock('@/lib/observability/featureUsage.js', () => ({ leaveFeature: leaveFeatureMock }));
+vi.mock('@/lib/flags/bootstrap.js', () => ({
+  clearAccountIdentity: clearAccountIdentityMock,
+}));
+
 vi.mock('sonner', () => ({
   toast: Object.assign(vi.fn(), {
     success: vi.fn(),
@@ -16,17 +29,21 @@ vi.mock('sonner', () => ({
 // The real AppShellRuntime wraps everything in a <BrowserRouter>; the mock must
 // provide an equivalent Router context so App's children (ServiceWorkerManager,
 // AppStoreKeyWatcher, ObservabilityRouteTracker) can call useLocation/useNavigate.
-vi.mock('@etendosoftware/app-shell-core/runtime', async () => {
+vi.mock('@etendo-ai/app-shell-core/runtime', async () => {
   const { MemoryRouter } = await import('react-router-dom');
   return {
-    AppShellRuntime: ({ children, layout: Layout, menuGroups }) => (
-      <MemoryRouter>
-        <div data-testid="app-shell-runtime">
-          {children}
-          {Layout && <Layout menuGroups={menuGroups} />}
-        </div>
-      </MemoryRouter>
-    ),
+    AppShellRuntime: ({ children, layout: Layout, menuGroups, auth, notFoundElement }) => {
+      runtimeSession.onSessionChange = auth?.onSessionChange;
+      return (
+        <MemoryRouter>
+          <div data-testid="app-shell-runtime">
+            {children}
+            {Layout && <Layout menuGroups={menuGroups} />}
+            <div data-testid="not-found-slot">{notFoundElement}</div>
+          </div>
+        </MemoryRouter>
+      );
+    },
   };
 });
 
@@ -37,6 +54,7 @@ vi.mock('../runtime-routes.jsx', () => ({
 vi.mock('../auth/AuthContext.jsx', () => ({
   AuthProvider: ({ children }) => <div data-testid="auth-provider">{children}</div>,
   useAuth: () => ({ isAuthenticated: true, token: 'test-token', logout: vi.fn() }),
+  useAuthOptional: () => ({ isAuthenticated: true, token: 'test-token', logout: vi.fn() }),
 }));
 
 vi.mock('../layout/AppLayout.jsx', () => ({
@@ -149,8 +167,9 @@ vi.mock('../i18n/index.js', () => ({
   useUI: () => (key) => key,
 }));
 
+const mockLocale = vi.hoisted(() => ({ value: 'en_US' }));
 vi.mock('../i18n/useLocaleState.js', () => ({
-  useLocaleState: () => ['en_US', vi.fn()],
+  useLocaleState: () => [mockLocale.value, vi.fn()],
 }));
 
 vi.mock('../hooks/useServiceWorker.js', () => ({
@@ -178,7 +197,7 @@ vi.mock('../lib/observability/RouteTracker.jsx', () => ({
   ObservabilityRouteTracker: () => null,
 }));
 
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import App, { fetchWindowAccess, __resetMenuAccessCacheForTest } from '../App.jsx';
 import { MENU_ACCESS_UNREACHABLE } from '../lib/menuTree.js';
 
@@ -194,6 +213,103 @@ describe('App', () => {
     // The runtime mock renders the `layout` prop it receives; App must pass
     // its own AppLayout so SideMenu/Favorites/CommandPalette/Copilot chrome survives.
     expect(screen.getByTestId('app-layout')).toBeInTheDocument();
+  });
+
+  // ETP-5792 — index.html ships lang="en"; the document language must follow the UI locale.
+  it.each([['en_US', 'en-US'], ['es_ES', 'es-ES'], ['es_AR', 'es-AR']])(
+    'sets <html lang> from the %s locale as %s',
+    (locale, tag) => {
+      mockLocale.value = locale;
+      document.documentElement.lang = 'en';
+      render(<App />);
+      expect(document.documentElement.lang).toBe(tag);
+      mockLocale.value = 'en_US';
+    },
+  );
+
+  // ETP-5792 — unknown routes get a real, translated 404 instead of a hardcoded "Loading...".
+  it('passes the translated NotFoundPage as notFoundElement', () => {
+    render(<App />);
+    const slot = screen.getByTestId('not-found-slot');
+    expect(within(slot).getByTestId('NotFoundPage__5792')).toBeInTheDocument();
+    expect(slot.textContent).toContain('pageNotFoundTitle');
+    expect(slot.textContent).not.toContain('Loading...');
+  });
+});
+
+describe('session changes preserve feature-flag identity until logout', () => {
+  beforeEach(() => {
+    clearAccountIdentityMock.mockClear();
+    clearIdentityContextMock.mockClear();
+    runtimeSession.onSessionChange = null;
+  });
+
+  it('does not reset the account when restoring an authenticated cookie session without a bearer token', () => {
+    render(<App />);
+
+    runtimeSession.onSessionChange({
+      token: null,
+      username: 'erp-admin',
+      clientId: 'company-a',
+    });
+
+    expect(clearAccountIdentityMock).not.toHaveBeenCalled();
+  });
+
+  it('does not reset the account when changing company within a valid cookie session', () => {
+    render(<App />);
+
+    runtimeSession.onSessionChange({ token: null, username: 'erp-admin', clientId: 'company-a' });
+    clearAccountIdentityMock.mockClear();
+    runtimeSession.onSessionChange({ token: null, username: 'erp-admin', clientId: 'company-b' });
+
+    expect(clearAccountIdentityMock).not.toHaveBeenCalled();
+  });
+
+  it('does not reset account targeting on a bearer token rotation', () => {
+    render(<App />);
+
+    runtimeSession.onSessionChange({ token: 'rotated-token', username: 'erp-admin', clientId: 'company-a' });
+
+    expect(clearAccountIdentityMock).not.toHaveBeenCalled();
+  });
+
+  it('drops the tab feature on logout, and keeps it on a token rotation (ETP-5646)', () => {
+    render(<App />);
+    leaveFeatureMock.mockClear();
+    runtimeSession.onSessionChange({ token: 'rotated-token', username: 'erp-admin', clientId: 'company-a' });
+    expect(leaveFeatureMock).not.toHaveBeenCalled();
+    runtimeSession.onSessionChange(null);
+    expect(leaveFeatureMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets account targeting when the session is actually removed', () => {
+    render(<App />);
+
+    runtimeSession.onSessionChange(null);
+
+    expect(clearAccountIdentityMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('resets account targeting for a normalized empty logout session', () => {
+    render(<App />);
+
+    runtimeSession.onSessionChange({ token: null, username: undefined, clientId: undefined });
+
+    expect(clearAccountIdentityMock).toHaveBeenCalledTimes(1);
+  });
+
+  // ETP-6228 — the shell can stay mounted when the session is lost, so the analytics identity
+  // (ad_user_id, ad_client_id, etgo_account_id) is cleared from the session-loss signal too.
+  it('clears the analytics identity context when the session is lost, not on a company switch', () => {
+    render(<App />);
+
+    runtimeSession.onSessionChange({ token: null, username: 'erp-admin', clientId: 'company-a' });
+    runtimeSession.onSessionChange({ token: null, username: 'erp-admin', clientId: 'company-b' });
+    expect(clearIdentityContextMock).not.toHaveBeenCalled();
+
+    runtimeSession.onSessionChange({ token: null, username: undefined, clientId: undefined });
+    expect(clearIdentityContextMock).toHaveBeenCalledTimes(1);
   });
 });
 

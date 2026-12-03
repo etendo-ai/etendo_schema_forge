@@ -4,7 +4,7 @@
 import { describe, it, beforeEach, afterEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { OpenFeature, TypedInMemoryProvider } from '@openfeature/web-sdk';
-import { createTelemetryGateway } from '@etendosoftware/app-shell-core/observability/gateway';
+import { createTelemetryGateway } from '@etendo-ai/app-shell-core/observability/gateway';
 import { createDatadogProvider } from '../observability/providers/datadog.js';
 import { createRumProvider } from '../rum.js';
 import { createMixpanelProvider } from '../observability/providers/mixpanel.js';
@@ -22,6 +22,9 @@ import {
   readKillState,
 } from '../observability/killSwitch.js';
 import { buildBrowserObservabilityConfig, initBrowserObservability } from '../observability/browser.js';
+
+// ETP-5466 — Mixpanel only emits from a production host.
+const PROD_HOST = 'app.etendo.software';
 
 // ETP-4578 H5 — the telemetry kill switch: build default + OpenFeature flags, per provider and
 // global. Uses the real OpenFeature SDK, the real gateway and the real host providers; only the
@@ -74,6 +77,7 @@ function countingProviders() {
     logger: silent,
   });
   const mixpanel = createMixpanelProvider({
+    hostname: PROD_HOST,
     enabled: 'true',
     token: 'fake-project-token',
     storage: { getItem: () => '1', setItem() {} },
@@ -305,9 +309,9 @@ describe('telemetry kill switch (ETP-4578 H5)', () => {
       for (const key of NO_EXPOSURE_FLAGS) {
         hook.after({ flagKey: key, providerMetadata: { name: 'p' }, context: {} }, { value: true, variant: 'on' });
       }
-      hook.after({ flagKey: 'proof-of-concept-menu', providerMetadata: { name: 'p' }, context: {} }, { value: true, variant: 'on' });
+      hook.after({ flagKey: 'page-help-suggestions', providerMetadata: { name: 'p' }, context: {} }, { value: true, variant: 'on' });
       assert.equal(tracked.length, 1);
-      assert.deepEqual(flagged, [['proof_of_concept_menu', true]], 'nor as RUM flag context');
+      assert.deepEqual(flagged, [['page_help_suggestions', true]], 'nor as RUM flag context');
     });
   });
 });

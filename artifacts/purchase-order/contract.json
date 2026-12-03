@@ -1,15 +1,15 @@
 {
-  "version": "0.56.0",
+  "version": "0.60.0",
   "generatedAt": "2026-04-30T15:42:46.497Z",
-  "updatedAt": "2026-10-26T18:32:54.185Z",
-  "checksum": "10f2edec74d1c466",
+  "updatedAt": "2026-11-18T15:10:52.496Z",
+  "checksum": "71965abb356e5d0a",
   "frontendContract": {
     "window": {
       "id": "181",
       "name": "Purchase Order",
       "primaryEntity": "header",
       "category": "purchases",
-      "agentPrompt": "Purchase orders: orders to vendors. Entity `header` is the order, `lines` its lines. Complete (book) one with etendo_action documentAction and parameters {\"docAction\":\"CO\"}; the documentAction field prompt lists the other values. Document tools. Several orders at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all, or void drafts). Attachments: etendo_request_attachment_upload, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the stored PDF; a draft has none, and on no_pdf or pdf_stale the user opens the document's preview in the application. Email: etendo_send_document_email (preview:true first). Editing an order with etendo_update: a required field (for example scheduledDeliveryDate or businessPartner) cannot be cleared; sending null or an empty value for it is refused with 422 validation_error, so leave it out to keep it. A draft's currency cannot be changed to one that differs from its price list's: that update is refused with 422, so send a price list in the new currency (priceList) in the same call, or keep the currency. The order date is also the accounting date: changing orderDate updates both.",
+      "agentPrompt": "Purchase orders: orders to vendors. Entity `header` is the order, `lines` its lines. Complete (book) one with etendo_action documentAction and parameters {\"docAction\":\"CO\"}; the documentAction field prompt lists the other values. Document tools. Several orders at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all, or void drafts). Attachments: etendo_request_attachment_upload, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first). Editing an order with etendo_update: a required field (for example scheduledDeliveryDate or businessPartner) cannot be cleared; sending null or an empty value for it is refused with 422 validation_error, so leave it out to keep it. A draft's currency can be changed and is saved as the window does: the exchange rate (eTGOCurrencyRate) follows the new currency (1 for the company's own currency), but the price list and every amount stay as they are, so to price the order in the new currency also send a price list in that currency (priceList). The order date is also the accounting date: changing orderDate updates both.",
       "notesField": "description",
       "relatedDocuments": true,
       "hideDeleteWhenComplete": true,
@@ -308,6 +308,9 @@
               "required": true,
               "maxLength": 22
             },
+            "publicApi": {
+              "lookup": true
+            },
             "readOnlyLogic": {
               "raw": "@Processed@='Y'",
               "evaluable": true,
@@ -338,6 +341,13 @@
               "cascadeParams": [
                 "IsSOTrx"
               ]
+            },
+            "publicApi": {
+              "lookup": {
+                "context": {
+                  "IsSOTrx": "N"
+                }
+              }
             },
             "readOnlyLogic": {
               "raw": "@Processed@='Y'",
@@ -430,6 +440,13 @@
               "source": "DR"
             },
             "enumValues": [
+              {
+                "value": "ETGO_AC",
+                "name": "Accepted",
+                "labels": {
+                  "es_ES": "Accepted"
+                }
+              },
               {
                 "value": "AE",
                 "name": "Automatic Evaluation",
@@ -1229,8 +1246,8 @@
             "apiKey": "eTGOCurrencyRate",
             "column": "EM_ETGO_Currency_Rate",
             "label": "EM_ETGO_Currency_Rate",
-            "type": "string",
-            "tsType": "string",
+            "type": "decimal",
+            "tsType": "number",
             "visibility": "editable",
             "required": false,
             "grid": false,
@@ -1370,7 +1387,6 @@
             }
           }
         ],
-        "javaQualifier": "purchaseOrderHeaderHandler",
         "draftMode": {
           "enabled": true,
           "processField": "documentAction",
@@ -2657,8 +2673,8 @@
             "apiKey": "finaccTxnConvertRate",
             "column": "Finacc_Txn_Convert_Rate",
             "label": "Exchange Rate",
-            "type": "string",
-            "tsType": "string",
+            "type": "decimal",
+            "tsType": "number",
             "visibility": "readOnly",
             "required": false,
             "grid": false,
@@ -2776,7 +2792,7 @@
       "name": "Purchase Order",
       "primaryEntity": "header",
       "category": "purchases",
-      "agentPrompt": "Purchase orders: orders to vendors. Entity `header` is the order, `lines` its lines. Complete (book) one with etendo_action documentAction and parameters {\"docAction\":\"CO\"}; the documentAction field prompt lists the other values. Document tools. Several orders at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all, or void drafts). Attachments: etendo_request_attachment_upload, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the stored PDF; a draft has none, and on no_pdf or pdf_stale the user opens the document's preview in the application. Email: etendo_send_document_email (preview:true first). Editing an order with etendo_update: a required field (for example scheduledDeliveryDate or businessPartner) cannot be cleared; sending null or an empty value for it is refused with 422 validation_error, so leave it out to keep it. A draft's currency cannot be changed to one that differs from its price list's: that update is refused with 422, so send a price list in the new currency (priceList) in the same call, or keep the currency. The order date is also the accounting date: changing orderDate updates both.",
+      "agentPrompt": "Purchase orders: orders to vendors. Entity `header` is the order, `lines` its lines. Complete (book) one with etendo_action documentAction and parameters {\"docAction\":\"CO\"}; the documentAction field prompt lists the other values. Document tools. Several orders at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all, or void drafts). Attachments: etendo_request_attachment_upload, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first). Editing an order with etendo_update: a required field (for example scheduledDeliveryDate or businessPartner) cannot be cleared; sending null or an empty value for it is refused with 422 validation_error, so leave it out to keep it. A draft's currency can be changed and is saved as the window does: the exchange rate (eTGOCurrencyRate) follows the new currency (1 for the company's own currency), but the price list and every amount stay as they are, so to price the order in the new currency also send a price list in that currency (priceList). The order date is also the accounting date: changing orderDate updates both.",
       "notesField": "description",
       "relatedDocuments": true,
       "hideDeleteWhenComplete": true,
@@ -3667,7 +3683,7 @@
             "name": "eTGOCurrencyRate",
             "apiKey": "eTGOCurrencyRate",
             "column": "EM_ETGO_Currency_Rate",
-            "type": "string",
+            "type": "decimal",
             "visibility": "editable",
             "required": false
           },
@@ -3703,8 +3719,7 @@
             "visibility": "readOnly",
             "required": false
           }
-        ],
-        "javaQualifier": "purchaseOrderHeaderHandler"
+        ]
       },
       "lines": {
         "tableName": "C_OrderLine",
@@ -4664,7 +4679,7 @@
             "name": "finaccTxnConvertRate",
             "apiKey": "finaccTxnConvertRate",
             "column": "Finacc_Txn_Convert_Rate",
-            "type": "string",
+            "type": "decimal",
             "visibility": "readOnly",
             "required": false
           },
@@ -7063,7 +7078,7 @@
         "entity": "header",
         "field": "eTGOCurrencyRate",
         "runner": "node",
-        "description": "Field 'eTGOCurrencyRate' should have type 'string' in header"
+        "description": "Field 'eTGOCurrencyRate' should have type 'number' in header"
       },
       {
         "id": "t-field-type-header-eTGODelivStatusPurchase",
@@ -7583,7 +7598,7 @@
         "entity": "paymentDetails",
         "field": "finaccTxnConvertRate",
         "runner": "node",
-        "description": "Field 'finaccTxnConvertRate' should have type 'string' in paymentDetails"
+        "description": "Field 'finaccTxnConvertRate' should have type 'number' in paymentDetails"
       },
       {
         "id": "t-field-type-paymentDetails-finFinancialAccountID",

@@ -1,13 +1,21 @@
 import React from 'react';
-import { OnboardingFlow } from '@etendosoftware/etendo-go-core/onboarding';
-import { useUI } from '@etendosoftware/app-shell-core/i18n';
+import { OnboardingFlow } from '@etendo-ai/etendo-go-core/onboarding';
+import { useUI } from '@etendo-ai/app-shell-core/i18n';
 import { checkSalesInvoiceReadiness } from './onboarding/onboardingReadiness.js';
 import { OnboardingDashboardBackdrop } from './onboarding/OnboardingDashboardBackdrop.jsx';
 import { onboardingSteps } from './onboarding/onboardingSteps.jsx';
 import { track } from '../lib/observability.js';
+import { pushOnboardingEvent } from '../lib/marketing/dataLayer.js';
 import { buildObservabilityEvent } from '../lib/observability/events.js';
 import { trackSessionStarted } from '../lib/observability/health-events.js';
 import { markOnboardingCompleted } from '../lib/surveys/survey-state.js';
+
+/** ETP-6363 — the account id and whether the sign-in created it are for marketing's funnel only. */
+const FUNNEL_ONLY_KEYS = new Set(['accountId', 'accountCreated']);
+
+function withoutFunnelOnlyKeys(properties = {}) {
+  return Object.fromEntries(Object.entries(properties).filter(([key]) => !FUNNEL_ONLY_KEYS.has(key)));
+}
 
 export default function OnboardingPage() {
   const ui = useUI();
@@ -26,7 +34,6 @@ export default function OnboardingPage() {
     brandHref: import.meta.env.VITE_WEBSITE_URL || undefined,
     localeCodes: ['es_ES', 'en_US'],
     countryCodes: ['ES'],
-    sectorCodes: ['technology', 'services', 'commerce', 'manufacturing'],
     // 'advisory' (Asesoría) was retired from Etendo GO by ETP-5190 — the multi-client
     // advisory profile is not a shape the product serves. The core ProfileStep falls back to
     // ['company', 'freelancer', 'advisory'] when this key is absent, so it must stay explicit.
@@ -41,7 +48,6 @@ export default function OnboardingPage() {
       clientName: '',
       fiscalIdValue: '',
       address: '',
-      sector: 'technology',
       // ETP-5426: the "include sample data" opt-in starts unticked, without exception.
       includeSampleData: false,
     },
@@ -54,7 +60,10 @@ export default function OnboardingPage() {
       if (name === 'onboarding_run_succeeded') {
         markOnboardingCompleted();
       }
-      return track(name, { ...properties, ...event.properties });
+      // ETP-6363 — marketing's sign-up funnel (GTM's dataLayer): sign_up / login,
+      // user_identified, onboarding_step and onboarding_complete. No-op where GTM is not loaded.
+      pushOnboardingEvent(name, properties);
+      return track(name, { ...withoutFunnelOnlyKeys(properties), ...event.properties });
     },
     onSessionStarted: (env) => trackSessionStarted({
       username: env.adminUserName || env.adminUser,

@@ -1,17 +1,17 @@
 import {
-  MoreVertical,
-  ExternalLink,
-  Pencil,
-  Archive,
-  RefreshCw,
-  Cable,
-  Unlink2,
-  Plug,
-  ArrowLeftRight,
-  Plus,
-  RotateCcw,
-  Trash2,
-} from 'lucide-react';
+  DotsThreeVerticalIcon,
+  ArrowSquareOutIcon,
+  PencilSimpleIcon,
+  ArchiveIcon,
+  ArrowsClockwiseIcon,
+  PlugsConnectedIcon,
+  LinkBreakIcon,
+  PlugIcon,
+  ArrowsLeftRightIcon,
+  PlusIcon,
+  ArrowCounterClockwiseIcon,
+  TrashIcon,
+} from '@phosphor-icons/react';
 import {
   DropdownMenu,
   DropdownMenuTrigger,
@@ -22,6 +22,8 @@ import {
 import { useUI } from '@/i18n';
 import { ACCOUNT_TYPE } from './tokens';
 import { canConnectToSaltEdge } from './saltEdgeEligibility.js';
+import { BankSyncIcon } from './BankSyncIcon.jsx';
+import { useBankSyncStatus } from '@/windows/custom/financial-account/BankSyncContext.jsx';
 
 /**
  * "Reconectar" for a connection that is still connected but has stopped refreshing (ETP-5089).
@@ -30,8 +32,8 @@ import { canConnectToSaltEdge } from './saltEdgeEligibility.js';
  * Its own flag, `bankConnectionStale`: unlike `bankReconnectable` (deactivated, can be revived) it
  * keeps every connected action (sync, disconnect). Same reconnect flow as a deactivated account's
  * item: the popup re-authorizes the existing connection and its callback refreshes the health that
- * flagged it. Cable, not that item's RefreshCw: it sits right under "Sincronizar ahora", which
- * already uses RefreshCw, so the two must not look alike.
+ * flagged it. Cable, not that item's RefreshCw: it sits right under "Sincronizar ahora", so the two
+ * must not look alike (that one used RefreshCw too until ETP-6154 gave it the bank-sync icon).
  */
 function StaleReconnectMenuItem({ account, ui, onBankConnectionAction }) {
   if (account.bankConnected !== true || account.bankConnectionStale !== true) {
@@ -42,10 +44,60 @@ function StaleReconnectMenuItem({ account, ui, onBankConnectionAction }) {
       onClick={() => onBankConnectionAction?.('reconnect', account)}
       data-testid={`account-row-menu-reconnect-stale-${account.id}`}
     >
-      <Cable className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="CableReconnectStale__ffaf9f" />
+      <PlugsConnectedIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="CableReconnectStale__ffaf9f" />
       <span className="text-sm font-normal leading-6 text-[hsl(var(--foreground))]">
         {ui('financeAccountsBankConnectionReconnect')}
       </span>
+    </DropdownMenuItem>
+  );
+}
+
+/**
+ * "Sincronizar movimientos bancarios" (bank-connected accounts only — the caller decides).
+ *
+ * ETP-6154: reads the window's shared bank-sync state, so while a fetch of this account runs —
+ * started from here or from any other entry point — the item is disabled, its icon bobs and the
+ * label says the fetch is in progress. `title` carries the same text the row button's tooltip shows
+ * (a Radix tooltip inside a menu item would fight the menu for focus and hover).
+ */
+function SyncNowMenuItem({ account, ui, onBankConnectionAction }) {
+  const { syncing } = useBankSyncStatus(account.id);
+  return (
+    <DropdownMenuItem
+      disabled={syncing}
+      aria-busy={syncing}
+      title={ui(syncing ? 'financeAccountsBankSyncInProgress' : 'financeAccountsBankSyncTooltip')}
+      onClick={() => onBankConnectionAction?.('syncNow', account)}
+      data-testid={`account-row-menu-sync-${account.id}`}
+    >
+      {/* 16px, like its siblings: the item's `[&>svg]:size-4` shrinks their bare svgs, and this
+          icon is a wrapper span the rule does not reach. */}
+      <BankSyncIcon
+        spinning={syncing}
+        className="h-4 w-4 text-[hsl(var(--text-disabled))]"
+        data-testid={`account-row-menu-sync-icon-${account.id}`} />
+      <span className="text-sm font-normal leading-6 text-[hsl(var(--foreground))]">
+        {ui(syncing ? 'financeAccountsBankSyncInProgress' : 'financeAccountsMenuSyncNow')}
+      </span>
+    </DropdownMenuItem>
+  );
+}
+
+/**
+ * A bank-connection item that must not run while a sync of the account is in flight (disconnect,
+ * delete connection): the sync is working on the very link they would remove. Disabled with the
+ * same shared state the sync item reads.
+ */
+function BankLinkMenuItem({ account, onClick, testId, children }) {
+  const { syncing } = useBankSyncStatus(account.id);
+  return (
+    <DropdownMenuItem
+      disabled={syncing}
+      aria-busy={syncing}
+      onClick={onClick}
+      data-testid={testId}
+    >
+      {children}
     </DropdownMenuItem>
   );
 }
@@ -70,7 +122,7 @@ function AccountRowMenuWriteItems({
         onClick={() => onEdit?.(account)}
         data-testid={`account-row-menu-edit-${account.id}`}
       >
-        <Pencil className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="Pencil__ffaf9f" />
+        <PencilSimpleIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="Pencil__ffaf9f" />
         <span className="text-sm font-normal leading-6 text-[hsl(var(--foreground))]">
           {ui('financeAccountsMenuEdit')}
         </span>
@@ -80,7 +132,7 @@ function AccountRowMenuWriteItems({
         onClick={() => onNewMovement?.(account)}
         data-testid={`account-row-menu-new-movement-${account.id}`}
       >
-        <Plus className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="Plus__ffaf9f" />
+        <PlusIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="Plus__ffaf9f" />
         <span className="text-sm font-normal leading-6 text-[hsl(var(--text-primary))]">
           {ui('financeAccountTxNewAction')}
         </span>
@@ -90,7 +142,7 @@ function AccountRowMenuWriteItems({
         onClick={() => onTransfer?.(account)}
         data-testid={`account-row-menu-transfer-${account.id}`}
       >
-        <ArrowLeftRight className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="ArrowLeftRight__ffaf9f" />
+        <ArrowsLeftRightIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="ArrowLeftRight__ffaf9f" />
         <span className="text-sm font-normal leading-6 text-[hsl(var(--foreground))]">
           {ui('financeAccountTransferAction')}
         </span>
@@ -100,30 +152,27 @@ function AccountRowMenuWriteItems({
         <>
           {bankConnected ? (
             <>
-              <DropdownMenuItem
-                onClick={() => onBankConnectionAction?.('syncNow', account)}
-                data-testid={`account-row-menu-sync-${account.id}`}
-              >
-                <RefreshCw className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="RefreshCw__ffaf9f" />
-                <span className="text-sm font-normal leading-6 text-[hsl(var(--foreground))]">
-                  {ui('financeAccountsMenuSyncNow')}
-                </span>
-              </DropdownMenuItem>
+              <SyncNowMenuItem
+                account={account}
+                ui={ui}
+                onBankConnectionAction={onBankConnectionAction}
+                data-testid="SyncNowMenuItem__ffaf9f" />
               <StaleReconnectMenuItem
                 account={account}
                 ui={ui}
                 onBankConnectionAction={onBankConnectionAction}
                 data-testid="StaleReconnectMenuItem__ffaf9f" />
               <DropdownMenuSeparator data-testid="DropdownMenuSeparator__ffaf9f" />
-              <DropdownMenuItem
+              <BankLinkMenuItem
+                account={account}
                 onClick={() => onBankConnectionAction?.('disconnect', account)}
-                data-testid={`account-row-menu-disconnect-${account.id}`}
-              >
-                <Unlink2 className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="Unlink2__ffaf9f" />
+                testId={`account-row-menu-disconnect-${account.id}`}
+                data-testid="BankLinkMenuItem__ffaf9f">
+                <LinkBreakIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="Unlink2__ffaf9f" />
                 <span className="text-sm font-normal leading-6 text-[hsl(var(--foreground))]">
                   {ui('financeAccountsMenuDisconnect')}
                 </span>
-              </DropdownMenuItem>
+              </BankLinkMenuItem>
             </>
           ) : null}
 
@@ -135,7 +184,7 @@ function AccountRowMenuWriteItems({
                 onClick={() => onBankConnectionAction?.('reconnect', account)}
                 data-testid={`account-row-menu-reconnect-${account.id}`}
               >
-                <RefreshCw className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="RefreshCwReconnect__ffaf9f" />
+                <ArrowsClockwiseIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="RefreshCwReconnect__ffaf9f" />
                 <span className="text-sm font-normal leading-6 text-[hsl(var(--foreground))]">
                   {ui('financeAccountsBankConnectionReconnect')}
                 </span>
@@ -154,7 +203,7 @@ function AccountRowMenuWriteItems({
               onClick={() => onBankConnectionAction?.('connect', account)}
               data-testid={`account-row-menu-connect-${account.id}`}
             >
-              <Plug className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="Plug__ffaf9f" />
+              <PlugIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="Plug__ffaf9f" />
               <span className="text-sm font-normal leading-6 text-[hsl(var(--foreground))]">
                 {ui('financeAccountsMenuConnect')}
               </span>
@@ -163,15 +212,16 @@ function AccountRowMenuWriteItems({
 
           {/* Permanent deletion is offered wherever a bank link exists — live or deactivated. */}
           {bankConnected || bankReconnectable ? (
-            <DropdownMenuItem
+            <BankLinkMenuItem
+              account={account}
               onClick={() => onBankConnectionAction?.('deleteConnection', account)}
-              data-testid={`account-row-menu-delete-connection-${account.id}`}
-            >
-              <Trash2 className="h-5 w-5 text-[hsl(var(--destructive))]" data-testid="Trash2__ffaf9f" />
+              testId={`account-row-menu-delete-connection-${account.id}`}
+              data-testid="BankLinkMenuItem__ffaf9f">
+              <TrashIcon className="h-5 w-5 text-[hsl(var(--destructive))]" data-testid="Trash2__ffaf9f" />
               <span className="text-sm font-normal leading-6 text-[hsl(var(--destructive))]">
                 {ui('financeAccountsBankConnectionDeleteAction')}
               </span>
-            </DropdownMenuItem>
+            </BankLinkMenuItem>
           ) : null}
         </>
       ) : null}
@@ -185,7 +235,7 @@ function AccountRowMenuWriteItems({
           onClick={() => onArchive?.(account)}
           data-testid={`account-row-menu-unarchive-${account.id}`}
         >
-          <RotateCcw
+          <ArrowCounterClockwiseIcon
             className="h-5 w-5 text-[hsl(var(--muted-foreground))]"
             data-testid="RotateCcw__ffaf9f" />
           <span className="text-sm font-normal leading-6">
@@ -197,7 +247,7 @@ function AccountRowMenuWriteItems({
           onClick={() => onArchive?.(account)}
           data-testid={`account-row-menu-archive-${account.id}`}
         >
-          <Archive className="h-5 w-5 text-[hsl(var(--destructive))]" data-testid="Archive__ffaf9f" />
+          <ArchiveIcon className="h-5 w-5 text-[hsl(var(--destructive))]" data-testid="Archive__ffaf9f" />
           <span className="text-sm font-normal leading-6 text-[hsl(var(--destructive))]">
             {ui('financeAccountsMenuArchive')}
           </span>
@@ -216,7 +266,7 @@ function AccountRowMenuWriteItems({
         onClick={() => onDelete?.(account)}
         data-testid={`account-row-menu-delete-${account.id}`}
       >
-        <Trash2 className="h-5 w-5 text-[hsl(var(--destructive))]" data-testid="TrashDelete__ffaf9f" />
+        <TrashIcon className="h-5 w-5 text-[hsl(var(--destructive))]" data-testid="TrashDelete__ffaf9f" />
         <span className="text-sm font-normal leading-6 text-[hsl(var(--destructive))]">
           {ui('financeAccountsMenuDelete')}
         </span>
@@ -269,7 +319,7 @@ export function AccountRowMenu({
           data-testid={`account-row-menu-trigger-${account.id}`}
           className="inline-flex h-8 w-8 items-center justify-center rounded-full text-[hsl(var(--text-disabled))] hover:bg-[hsl(var(--border-subtle))]"
         >
-          <MoreVertical className="h-5 w-5" data-testid="MoreVertical__ffaf9f" />
+          <DotsThreeVerticalIcon className="h-5 w-5" data-testid="MoreVertical__ffaf9f" />
         </button>
       </DropdownMenuTrigger>
       <DropdownMenuContent
@@ -280,7 +330,7 @@ export function AccountRowMenu({
           onClick={() => onOpen?.(account)}
           data-testid={`account-row-menu-open-${account.id}`}
         >
-          <ExternalLink className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="ExternalLink__ffaf9f" />
+          <ArrowSquareOutIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="ExternalLink__ffaf9f" />
           <span className="text-sm font-normal leading-6 text-[hsl(var(--foreground))]">
             {ui('financeAccountsMenuOpen')}
           </span>

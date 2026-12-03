@@ -1,8 +1,14 @@
 import * as React from 'react';
-import { Check, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import {
+  CheckIcon,
+  PencilSimpleIcon,
+  ArrowCounterClockwiseIcon,
+  TrashIcon,
+} from '@phosphor-icons/react';
 import { Input } from '@/components/ui/input.jsx';
 import { cn } from '@/lib/utils';
 import { useUI } from '@/i18n';
+import { formatShortRelative } from './unifiedConversations.js';
 
 /**
  * ConversationItem — single conversation row with hover actions and inline rename.
@@ -28,6 +34,8 @@ export function ConversationItem({
   onRename,
 }) {
   const ui = useUI();
+  // Only the unified list (mergeConversations) carries `lastUpdate`, even when it is null.
+  const hasTime = conversation.lastUpdate !== undefined;
   const [isRenaming, setIsRenaming] = React.useState(false);
   const [renameValue, setRenameValue] = React.useState('');
   const inputRef = React.useRef(null);
@@ -113,16 +121,39 @@ export function ConversationItem({
             className="text-muted-foreground hover:text-foreground"
             aria-label={ui('save')}
           >
-            <Check className="h-3.5 w-3.5" data-testid="Check__238ff6" />
+            <CheckIcon className="h-3.5 w-3.5" data-testid="Check__238ff6" />
           </button>
         </div>
       ) : (
         <>
-          <span className="flex-1 truncate">{conversation.title || ui('copilotUntitledConversation')}</span>
+          {/* 11-26: a reply from support the user has not read yet (lime, the skin's highlight). */}
+          {conversation.unread && (
+            <span
+              className="h-2 w-2 shrink-0 rounded-full"
+              style={{ background: 'hsl(var(--accent-highlight))' }}
+              aria-label={ui('supportNewMessageBadge')}
+              data-testid="ConversationUnreadDot__238ff6" />
+          )}
+          {hasTime ? (
+            // Unified list: one line = title | time (fixed right column).
+            <div className="flex min-w-0 flex-1 flex-col">
+              <div className="flex items-center gap-2">
+                <span className={cn('min-w-0 flex-1 truncate', conversation.unread && 'font-semibold')}>{conversation.title || ui('copilotUntitledConversation')}</span>
+                <span className="w-16 shrink-0 whitespace-nowrap text-right text-[11px] tabular-nums text-muted-foreground group-hover:invisible group-focus-within:invisible" data-testid="ConversationTime__238ff6">
+                  {conversation.lastUpdate != null ? formatShortRelative(conversation.lastUpdate, ui) : ''}
+                </span>
+              </div>
+            </div>
+          ) : (
+            <span className={cn('min-w-0 flex-1 truncate', conversation.unread && 'font-semibold')}>{conversation.title || ui('copilotUntitledConversation')}</span>
+          )}
 
-          {/* Action icons — visible on hover */}
+          {/* Action icons — visible on hover. In the unified list they take the time's slot (the time is hidden meanwhile), so nothing shifts. */}
           <div
-            className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100"
+            className={cn(
+              'flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100',
+              hasTime && 'absolute right-2 top-1.5 w-16 justify-end group-focus-within:opacity-100',
+            )}
             onClick={(e) => e.stopPropagation()}
           >
             {isArchived ? (
@@ -136,7 +167,7 @@ export function ConversationItem({
                   className="rounded p-0.5 text-muted-foreground hover:text-foreground"
                   aria-label={ui('copilotRestoreConversation')}
                 >
-                  <RotateCcw className="h-3.5 w-3.5" data-testid="RotateCcw__238ff6" />
+                  <ArrowCounterClockwiseIcon className="h-3.5 w-3.5" data-testid="RotateCcw__238ff6" />
                 </button>
                 <button
                   type="button"
@@ -147,7 +178,7 @@ export function ConversationItem({
                   className="rounded p-0.5 text-muted-foreground hover:text-destructive"
                   aria-label={ui('copilotPermanentDelete')}
                 >
-                  <Trash2 className="h-3.5 w-3.5" data-testid="Trash2__238ff6" />
+                  <TrashIcon className="h-3.5 w-3.5" data-testid="Trash2__238ff6" />
                 </button>
               </>
             ) : (
@@ -158,7 +189,7 @@ export function ConversationItem({
                   className="rounded p-0.5 text-muted-foreground hover:text-foreground"
                   aria-label={ui('copilotRenameConversation')}
                 >
-                  <Pencil className="h-3.5 w-3.5" data-testid="Pencil__238ff6" />
+                  <PencilSimpleIcon className="h-3.5 w-3.5" data-testid="Pencil__238ff6" />
                 </button>
                 <button
                   type="button"
@@ -169,7 +200,7 @@ export function ConversationItem({
                   className="rounded p-0.5 text-muted-foreground hover:text-destructive"
                   aria-label={ui('copilotDeleteConversation')}
                 >
-                  <Trash2 className="h-3.5 w-3.5" data-testid="Trash2__238ff6" />
+                  <TrashIcon className="h-3.5 w-3.5" data-testid="Trash2__238ff6" />
                 </button>
               </>
             )}

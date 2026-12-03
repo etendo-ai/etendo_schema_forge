@@ -1,5 +1,6 @@
 // @covers tools/app-shell/src/components/contract-ui/DistinctValuesList.jsx
-import { test, expect } from '@playwright/test';
+// @covers tools/app-shell/src/windows/custom/financial-account/index.jsx
+import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 import { openAccountRowMenu } from '../../helpers/financial-account-helpers.js';
 
@@ -307,5 +308,14 @@ test.describe('Financial Account Detail (T6) — mocked', () => {
     // generic DataTable testid.
     await expect(page).toHaveURL(/\/financial-account$/);
     await expect(page.getByTestId(`row-${ACCOUNT_ID}`)).toBeVisible();
+  });
+
+  test('the "Cuentas" breadcrumb level goes to the accounts list', async ({ page }) => {
+    const breadcrumb = page.getByTestId('topbar-breadcrumb');
+    await expect(breadcrumb).toBeVisible();
+    const accounts = breadcrumb.getByRole('button', { name: /^(Cuentas|Accounts)$/ });
+    await expect(accounts).toHaveCount(1);
+    await accounts.click();
+    await expect(page).toHaveURL(/\/financial-account$/);
   });
 });

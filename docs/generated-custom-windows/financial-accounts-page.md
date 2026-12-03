@@ -84,7 +84,7 @@ i18n keys see `financial-account.md` -> "Last bank sync label (ETP-5582)".
 
 ## Interaction model
 
-- Route: `/finance/accounts` (registered in `App.jsx`).
+- Route: `/financial-account`. The original `/finance/accounts` route is now a redirect to it (`runtime-routes.jsx`).
 - Standalone page (Level 4 in the app-shell taxonomy) — not an AD window. The precedent is `DashboardPage.jsx` / `CrmPage.jsx`.
 - Layout: 292 px sidebar + flexible main panel with the accounts table.
 - The page uses `useSetPageMeta` to render the breadcrumb `Tesorería / Cuentas` on the topbar.
@@ -142,6 +142,7 @@ Response shape (envelope `response.data`):
 - `accounts` is filtered by `AD_Client_ID = current client` and the accessible organization tree from `OrganizationStructureProvider`. It returns **both active and archived** accounts; each row carries an `active` boolean (`IsActive`). The UI shows active accounts in the type views (Todas / Banco / Caja / Tarjeta) and archived ones only under the dedicated **Inactivas** filter.
 - `countryName` is localized to the request language (ETP-5579): `ACCOUNTS_SQL` LEFT JOINs `c_country_trl` on the GO language (`Accept-Language` → `OBContext` language, applied by `NeoAuthenticator`) and returns `COALESCE(ctryt.name, ctry.name)`, so the same account reads "España" in es_ES and "Spain" in en_US. A country with no translation row falls back to the base `c_country.name`; an account with no country emits `""` for all three `country*` keys (the UI shows "—"). Before ETP-5579 `countryName` was always the base English name. `loadAccounts()` is the single loader behind both this R spec and the W spec `financial-account` (`FinancialAccountHandler.enrichRecord`), so the País list column (`CountryCell`, advanced-filter `countryLabel`) and the Edit Account modal's Country label get the same localized value.
 - `pendingCount` counts active `FIN_Bank_Statement_Line` rows linked to the account (through `FIN_BankStatement`) whose `fin_finacc_transaction_id IS NULL`.
+- There is no `allowRemittance` key (ETP-6148). An earlier iteration serialised `EM_ETGO_Allow_Remittance` for an «Admite remesas» toggle. The toggle and the column were removed: Bank accounts get the SEPA remittance payment methods when they are created (see [financial-account-management.md](financial-account-management.md) → SEPA remittances on Bank accounts).
 - `summary.*` is computed over **active accounts only** — archived accounts never skew `totalBalance`, `byCurrency` or `accountsWithPending`.
 - `summary` is built by `FinancialAccountsPageHandler.buildSummary(accounts, resolveOrgCurrency())`, the same method the `financial-account` W spec uses for the live Cuentas sidebar, so the two cannot drift apart (ETP-5580). In short:
   - `totalBalance` is expressed in the **login organization's currency** (`totalBalanceCurrencyIso`). Each foreign-currency subtotal is converted once at **today's system exchange rate**, and the organization-currency subtotal is added as is.
@@ -212,7 +213,7 @@ tools/app-shell/src/
 
 Locale keys use the flat `financeAccounts*` convention (camelCase, not dotted) in both `en_US.json` and `es_ES.json`.
 
-The legacy `bank-reconciliation` placeholder entry in `menu.json` is now hidden (`hidden: true`) — the canonical entry in the Finance menu is `financial-accounts` (label "Cuentas" / "Accounts", path `finance/accounts`). The placeholder will be removed in T8 once the full reconciliation flow is shipped.
+The legacy `bank-reconciliation` placeholder is no longer in `menu.json`. The Cuentas entry is `financial-account` in the Treasury menu section (Finance until ETP-6389): label "Cuentas" / "Accounts", `windowId` `94EAA455D2644E04AB25D93BE5157B6D`, route `/financial-account`. `/finance/accounts` is only a redirect to `/financial-account` (`runtime-routes.jsx`).
 
 ## Manual verification
 

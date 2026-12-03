@@ -16,13 +16,17 @@ From the current generated form and decisions, the visible window allows a user 
 - set a valid-from date
 - choose whether document-level or line-level amounts drive tax calculation
 - choose the base amount definition, including line net amount, line net amount plus tax, tax amount, alternative base amount, or alternative base plus tax
-- open the **Accounting** tab and maintain the Tax Due and Tax Credit GL accounts for each accounting schema the tax rate is posted under
+
+The window also opens the **Accounting** tab, where users maintain the Tax Due and Tax Credit GL
+accounts for each accounting schema the tax rate is posted under. It is written as prose, not as a
+bullet, on purpose: the public API manifest publishes the bullets of this section as the `tax`
+capabilities, and the API does not publish the Accounting tab.
 
 The list also lets users scan existing definitions quickly by showing the rate as a colored percentage tag and the applicability as `Sales` / `Purchase` tags. When the tax applies to both flows, the list shows both tags side by side rather than a single `Both` badge. The rate tag has three visual states: a positive rate (e.g. 21) renders as a green `+21 %` tag; a zero rate renders as a neutral gray `0 %` tag; a negative rate (e.g. withholdings at −10) renders as a red `−10 %` tag.
 
 ## Interaction model
 - **Route:** `/tax` and `/tax/:recordId`.
-- **Visibility:** visible from the `System` section in `tools/app-shell/src/menu.json`.
+- **Visibility:** visible from the `Taxes` (Impuestos) group, Finance section, in `tools/app-shell/src/menu.json` (ETP-6380). Breadcrumb `Impuestos / Impuesto` (`window.breadcrumb: "Taxes / Tax"`).
 - **Implementation type:** generated window loaded through `tools/app-shell/src/windows/registry.js`.
 - **Window shape:** `tax` is the header entity; `accounting` (`C_Tax_Acct`) is the detail (child) entity, rendered with the standard `linesLayout: "classic"` add-line grid — one row per accounting schema, with Tax Due and Tax Credit as editable selector columns.
 - No declared process endpoints in the generated index.
@@ -50,7 +54,7 @@ No dependent selector behavior, automatic defaulting between these fields, statu
 - No current evidence shows validation rules that constrain incompatible combinations between applicability, document-tax amount mode, and base-amount mode.
 
 ## Manual verification
-1. Open `/tax` from the `System` menu and confirm the list view loads.
+1. Open `/tax` from the `Impuestos` menu and confirm the list view loads.
 2. Confirm the list renders the rate as a colored percentage tag (`+N %` green for positive rates, `0 %` neutral/gray for zero, `-N %` red for negative/withholding rates) and `Applicable To` as `Sales` / `Purchase` tags.
 3. For a tax whose applicability is `Both`, confirm the list shows both tags together instead of a raw code.
 4. Open `/tax/<recordId>` and confirm the form exposes `Name`, `Tax Category` (read-only), `Rate`, `Applicable To`, `Valid From`, `Doc Tax Amount`, and `Base Amount`. Confirm `Active` is NOT shown, and confirm `Tax Category` cannot be edited (same as the other standard tax fields).
@@ -130,7 +134,7 @@ The `accounting` entity (`C_Tax_Acct`, tab `333`) was un-excluded and classified
 
 The known gap documented above ("List-view delete disabled at the API level") is now closed by a new generic decisions.json slot: `window.hideDeleteButton`. Unlike `window.hideDelete` (which only disables the CRUD delete capability in `contract.json`/the API), `hideDeleteButton` unconditionally hides the Delete button/icon in **both** the detail toolbar (`DetailView.jsx`) and the list-row hover actions (`RowQuickActions.jsx`, via `DataTable`'s `rowQuickActions.hideDeleteButton`), for every record regardless of status.
 
-- Generator support for `hideDeleteButton` shipped in `@etendosoftware/schema-forge-cli@0.3.6` (already installed — no core bump needed for this change).
+- Generator support for `hideDeleteButton` shipped in `@etendo-ai/schema-forge-cli@0.3.6` (already installed — no core bump needed for this change).
 - Added `"hideDeleteButton": true` to `artifacts/tax/decisions.json → window` (alongside the pre-existing `hideDelete: true`).
 - Wired the receiving side in this repo (`tools/app-shell/src/components/contract-ui/`):
   - `RowQuickActions.jsx` — new `hideDeleteButton` prop (default `false`); `showDelete` is now `!hideDeleteButton && isDeleteVisibleForRecord(...)`, short-circuiting before the status-based gate.
@@ -167,7 +171,7 @@ Two independent bugs fixed in `artifacts/tax/decisions.json`, both under `entiti
    - In the generated grid, the column lands right after `Name` (grid column order follows the raw AD `AD_Field.seqno`, not the decisions.json `seq`, which only orders the detail/form section) — this matches Classic's own field order.
 
 **2. `salesPurchaseType` (`applicableTo`, `SOPOType`) was not in the list's filter/search set** — added `"searchable": true` (the same flag `name` already carries). Regenerated `TaxTable.jsx`'s `filters` array and `contract.json`'s `apiPrediction.crud.tax.supportedFilters` now read `['name', 'applicableTo']` instead of `['name']`.
-   - **Sortability was investigated separately, not assumed to be fixed by the same flag.** `ListSortPopover`/`DataTable`'s column-header sort both gate purely on `col.sortable !== false` (`tools/app-shell/src/components/contract-ui/DataTable.jsx`, `ListSortPopover.jsx`), independent of the `filters`/`searchable` flag; `applicableTo` already carries a real `column: 'SOPOType'` binding with no `sortable: false` override, and `resolveBackendSort()` (`tools/app-shell/src/lib/gridQuery.js`) builds a `_sortBy=applicableTo` request off that binding. At the time this paragraph was written this was read as "sorting already works, no flag needed" — **that conclusion was wrong; see the "Silent filter drop" section below, which found the same rename-vs-real-property mismatch also affects `_sortBy` and is still open, pending a generator change.**
+   - **Sortability was investigated separately, not assumed to be fixed by the same flag.** `ListSortPopover`/`DataTable`'s column-header sort both gate purely on `col.sortable !== false` (`tools/app-shell/src/components/contract-ui/DataTable.jsx`, `ListSortPopover.jsx`), independent of the `filters`/`searchable` flag; `applicableTo` already carries a real `column: 'SOPOType'` binding with no `sortable: false` override, and `resolveBackendSort()` (`@etendo-ai/app-shell-core/lib/gridQuery.js`) builds a `_sortBy=applicableTo` request off that binding. At the time this paragraph was written this was read as "sorting already works, no flag needed" — **that conclusion was wrong; see the "Silent filter drop" section below, which found the same rename-vs-real-property mismatch also affects `_sortBy` and is still open, pending a generator change.**
    - **Classic label correspondence verified against the AD, not assumed:** queried `ad_ref_list`/`ad_ref_list_trl` for `SOPOType`'s reference (`ad_reference_id=287`) — Classic's own es_ES labels are `B`→"Ambos", `P`→"Impuesto compras", `S`→"Impuesto ventas". These already match `enumLabels`' i18n keys (`sopotypeB`/`sopotypeP`/`sopotypeS` in `es_ES.json`/`en_US.json`) exactly — **no locale mismatch found, no string changes needed**. The grid cell's own badge labels (`taxScopeSales`="Ventas", `taxScopePurchase`="Compras") are a deliberate two-badge decomposition of the "Both" case for the compact list cell, not a literal translation of the enum values — also correct as-is.
 
 Regenerated via `make regen ONLY=tax SKIP_EXTRACT=1` (DB extraction still ran under the hood; `SKIP_EXTRACT` did not skip the `[F1a]` field-extraction step for this pipeline version). Contract-integrity check: `draftMode` is `false` for this window (no completion flow), so the "editable header fields must have `readOnlyLogic`" rule does not apply here; no field regressed. `push-to-neo` was **not** run as part of this change — pending Review/QA before deployment.
@@ -191,7 +195,7 @@ Product review confirmed the ticket's literal wording ("debe estar visible y edi
 **Root cause (confirmed by code, not assumed):** `salesPurchaseType` is renamed to `applicableTo` in `decisions.json` (`"name": "applicableTo"`) — a display-key rename documented in "Field name overrides — ETP-4016" above, needed because NEO's GET responses rename the DAL property to the contract key on the way out (`NeoFieldFilter#renameToApiKeys`, `com.etendoerp.go`). But that rename is **one-directional and read-only-response-scoped**:
 
 - The real Hibernate/DAL property for column `SOPOType` is `salesPurchaseType` (`src-gen/org/openbravo/model/financialmgmt/tax/TaxRate.java`: `PROPERTY_SALESPURCHASETYPE = "salesPurchaseType"`), never `applicableTo`.
-- The frontend's advanced filter builds its criteria with `col.backendFilterKey ?? col.key` (`tools/app-shell/src/lib/gridQuery.js`, `buildBackendFilter`). With no `backendFilterKey` declared, `col.key = 'applicableTo'` was sent as the criterion's `fieldName`.
+- The frontend's advanced filter builds its criteria with `col.backendFilterKey ?? col.key` (`@etendo-ai/app-shell-core/lib/gridQuery.js`, `buildBackendFilter`). With no `backendFilterKey` declared, `col.key = 'applicableTo'` was sent as the criterion's `fieldName`.
 - `NeoFieldFilter#remapApiKeys` (apiKey → DAL property) only runs on the **write** path (`filterCreateRequest`/`filterWriteRequest`, POST/PUT/PATCH) — `NeoCrudHandler#buildDalParams` copies the list request's query params (`criteria`, `_sortBy`) straight through, unremapped.
 - Core Etendo's `AdvancedQueryBuilder#parseSimpleClause` (`modules_core/org.openbravo.service.json`) resolves `fieldName` against the entity's real Hibernate properties via `JsonUtils.getPropertiesOnPath()`; when it doesn't match a real property, that method returns an empty list and `parseSimpleClause` returns `null` — **the criterion is silently dropped from the query, by design, with an explicit "not logging" comment in core.** `applicableTo` never matches a `TaxRate` property, so the criterion always drops and the query returns unfiltered.
 
@@ -231,7 +235,27 @@ the report filters use for "Desde la cuenta") instead of a dropdown that cut lon
 popup is titled with the translated field label, shows each `"<code> - <name>"` in full, searches
 by code or name and lists **posting accounts only** (`PostingAccountCombinationSelectorPolicy` in
 `com.etendoerp.go` hides summary headings).
+Reopening the popup on a field that already holds an account opens on that account: it is marked with a check and centred, and arrows start from it (ETP-5948, see `docs/ui-customization.md`).
 
 ## ETP-5693 — Posting accounts only, on write
 
 Saving an account field of the Accounting tab (Tax Due / Tax Credit) now refuses a summary (heading) account, an inactive account or combination, and an account of another accounting schema than the row's; on update the row's accounting schema cannot change. The account selectors already hide those accounts (ETP-5681), so in the UI this only shows up in a race, as a translated toast (`backendError.accountIsSummary` / `accountIsInactive` / `accountWrongLedger` / `ledgerNotUpdatable`); REST and MCP callers get a 400 whose text names the field and the account. A value already stored is not re-checked, so existing rows stay saveable. Backend: `PostingAccountGuard` via `TaxAccountingHandler` (`com.etendoerp.go`, see `neo-headless.md`).
+
+## Agent prompt on the catalogue — ETP-5852
+
+`entities.tax.agentPrompt` says this is the full catalogue (inactive, future and category-specific rates included) and that a line's tax is resolved by the server or listed by `etendo_selectors` on the line's `tax`. Feedback M-35.
+
+## ETP-6062 — Header handler bound by `@NeoExtension`
+
+`TaxSifOverrideHandler` (`com.etendoerp.go`, the header handler that lets a tenant save the SIF tax keys on a shared tax) is now bound with `@NeoExtension(spec = "tax", entity = "tax")` instead of the legacy `Java_Qualifier` binding. In this repo, the `javaQualifier: "taxSifOverrideHandler"` key was removed from `artifacts/tax/decisions.json → entities.tax`, so the predicted `ETGO_SF_ENTITY` row matches the GO XML that no longer carries the qualifier (otherwise the GO PR's Offline Regen Check reports `JAVA_QUALIFIER: <none> → "taxSifOverrideHandler"`). The `accounting` entity keeps `javaQualifier: "taxAccountingHandler"` (still legacy). `make regen ONLY=tax FROM_CACHE=1` changed only the two `javaQualifier` lines and the checksum in `contract.json` plus the checksum echo in `contract.mcp.json`; no UI change. `make regen-check ONLY=tax` reports OK (3/3 XML match) and `sf-validate-pipeline --scope=tax` 0 violations.
+
+## Public API — read-only `tax` — ETP-6174
+
+The public API publishes the Tax Rate tab as `GET`/`LIST` only (`/api/v1/tax`), declared with
+`entities.tax.publicApi.readOnly: true` in `decisions.json`. The window's category (`settings`) is
+excluded by default; the window is published because it is listed in the generator's V1 allowlist.
+The Tax Zone, Translation, Accounting and Parameter tabs are not published. `tax_category` is a
+relationship to `tax-category`. Every field is read-only (`out`); a write answers `404`.
+
+The window itself is unchanged: entity-level `publicApi` only affects the public API manifest.
+Contract: `docs/public-api.md` §3 and §4.6.

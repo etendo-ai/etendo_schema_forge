@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowRight, Loader2, ReceiptText, X } from 'lucide-react';
+import { ArrowRightIcon, CheckIcon, CircleNotchIcon, ReceiptIcon, XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { MODAL_STYLES } from './modal-styles.js';
 
@@ -50,6 +50,18 @@ import { MODAL_STYLES } from './modal-styles.js';
  * @param {string} props.title Modal title.
  * @param {Array<{key: string, label: string, testId?: string}>} [props.summaryColumns] Summary table headers; the table is omitted when empty.
  * @param {Object<string, import('react').ReactNode>} [props.summaryData] Already-formatted value per column key.
+ * ZERO options (`options: []`) is allowed too: no question and no choice cards, just the summary, `children`,
+ * the error and the footer (a confirmation that has nothing to choose, e.g. «Devolver recibos»); the
+ * primary is a label-only pill and `onContinue` receives `undefined`.
+ *
+ * `cancelLabel` renames the secondary button (default `ui('cancel')`), e.g. «Cerrar» on a result step.
+ *
+ * ETP-6516 — optional presentation props, all defaulting to today's rendering: `primaryTone` ('default' | 'danger' | 'primary' (the blue primary token),
+ * the destructive token), `primaryIcon` (a node, or 'check', shown instead of the arrow when not loading) and
+ * `width` (px, replaces the 720px dialog width; still capped at `100vw - 32px`), `optionTone` ('default' | 'primary':
+ * the selected choice card's border and radio in the blue primary token) and `aboveOptions` (a node rendered between the
+ * summary strip and the choice cards; `children` stay below them).
+ *
  * @param {string} [props.question] Text shown above the options (also above the static card in single-option mode; omitted there when empty).
  * @param {Array<{id: string, label: string, description: string, badge?: string, badgeTone?: 'success'|'info', testId?: string, icon?: import('react').ComponentType<{size?: number}>, actionLabel?: string}>} props.options
  *   One option renders the single-option confirmation; two or more render the choice cards.
@@ -82,6 +94,12 @@ export default function ActionChoiceModal({
   primaryDisabled = false,
   children,
   onSelectionChange,
+  cancelLabel,
+  primaryTone = 'default',
+  primaryIcon,
+  width,
+  optionTone = 'default',
+  aboveOptions,
 }) {
   const ui = useUI();
   const titleId = useId();
@@ -91,6 +109,7 @@ export default function ActionChoiceModal({
   const [selectedId, setSelectedId] = useState(defaultOptionId ?? options[0]?.id);
   const optionRefs = useRef({});
   const primaryRef = useRef(null);
+  const noOptions = options.length === 0;
   const singleOption = options.length === 1 ? options[0] : null;
   const currentId = singleOption ? singleOption.id : selectedId;
   const extraContent = typeof children === 'function' ? children(currentId) : children;
@@ -177,6 +196,46 @@ export default function ActionChoiceModal({
 
   const hasSummary = Array.isArray(summaryColumns) && summaryColumns.length > 0;
 
+  const renderChoiceSection = () => {
+    if (noOptions) return null;
+    if (singleOption) {
+      return (
+        <div style={choiceGroupStyle}>
+          {question && <p style={questionStyle}>{question}</p>}
+          <StaticOptionCard
+            option={singleOption}
+            descriptionId={descriptionId}
+            data-testid="StaticOptionCard__6f7a22" />
+        </div>
+      );
+    }
+    return (
+      <div style={choiceGroupStyle}>
+        <p id={questionId} style={questionStyle}>{question}</p>
+        <div
+          role="radiogroup"
+          aria-labelledby={questionId}
+          className="flex flex-col sm:flex-row"
+          style={cardsRowStyle}
+          onKeyDown={handleRadioKeyDown}
+        >
+          {options.map((option) => (
+            <OptionCard
+              key={option.id}
+              option={option}
+              selected={option.id === selectedId}
+              disabled={loading}
+              tone={optionTone}
+              buttonRef={(el) => { optionRefs.current[option.id] = el; }}
+              onSelect={() => setSelectedId(option.id)}
+              data-testid="OptionCard__6f7a22" />
+          ))}
+        </div>
+      </div>
+    );
+  };
+  const choiceSection = renderChoiceSection();
+
   return (
     <div onClick={cancelUnlessLoading} style={overlayStyle}>
       <div
@@ -189,7 +248,7 @@ export default function ActionChoiceModal({
         data-testid={testId}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (isOwnEscape(e, dialogRef.current)) { e.stopPropagation(); cancelUnlessLoading(); } }}
-        style={dialogStyle}
+        style={width ? { ...dialogStyle, width } : dialogStyle}
       >
         <button
           type="button"
@@ -199,7 +258,7 @@ export default function ActionChoiceModal({
           className={FOCUS_RING_CLS}
           style={closeBtnStyle}
         >
-          <X size={20} data-testid="X__6f7a22" />
+          <XIcon size={20} data-testid="X__6f7a22" />
         </button>
 
         <div style={headerStyle}>
@@ -215,37 +274,9 @@ export default function ActionChoiceModal({
           )}
 
           <div style={sectionStyle}>
-            {singleOption ? (
-              <div style={choiceGroupStyle}>
-                {question && <p style={questionStyle}>{question}</p>}
-                <StaticOptionCard
-                  option={singleOption}
-                  descriptionId={descriptionId}
-                  data-testid="StaticOptionCard__6f7a22" />
-              </div>
-            ) : (
-            <div style={choiceGroupStyle}>
-              <p id={questionId} style={questionStyle}>{question}</p>
-              <div
-                role="radiogroup"
-                aria-labelledby={questionId}
-                className="flex flex-col sm:flex-row"
-                style={cardsRowStyle}
-                onKeyDown={handleRadioKeyDown}
-              >
-                {options.map((option) => (
-                  <OptionCard
-                    key={option.id}
-                    option={option}
-                    selected={option.id === selectedId}
-                    disabled={loading}
-                    buttonRef={(el) => { optionRefs.current[option.id] = el; }}
-                    onSelect={() => setSelectedId(option.id)}
-                    data-testid="OptionCard__6f7a22" />
-                ))}
-              </div>
-            </div>
-            )}
+            {aboveOptions}
+
+            {choiceSection}
 
             {extraContent}
 
@@ -253,7 +284,7 @@ export default function ActionChoiceModal({
 
             <div style={footerStyle}>
               <button type="button" onClick={onCancel} disabled={loading} className={FOCUS_RING_CLS} style={cancelBtnStyle}>
-                {ui('cancel')}
+                {cancelLabel ?? ui('cancel')}
               </button>
               <button
                 ref={primaryRef}
@@ -262,9 +293,9 @@ export default function ActionChoiceModal({
                 onClick={() => onContinue(currentId)}
                 disabled={loading || primaryBlocked}
                 className={FOCUS_RING_CLS}
-                style={getPrimaryBtnStyle(loading, Boolean(singleOption), primaryBlocked)}
+                style={getPrimaryBtnStyle(loading, Boolean(singleOption) || noOptions, primaryBlocked, primaryTone, Boolean(primaryIcon))}
               >
-                <PrimaryIcon loading={loading} showArrow={!singleOption} data-testid="PrimaryIcon__6f7a22" />
+                <PrimaryIcon loading={loading} showArrow={!singleOption && !noOptions} icon={primaryIcon} data-testid="PrimaryIcon__6f7a22" />
                 {loading
                   ? (loadingLabel ?? ui('soProcessing'))
                   : (singleOption?.actionLabel ?? primaryLabel ?? ui('continue'))}
@@ -299,11 +330,18 @@ export function isOwnEscape(event, dialog) {
 export function useDialogFocusTrap(dialogRef) {
   useEffect(() => {
     const handler = (event) => {
-      if (event.key === 'Tab') trapTab(event, dialogRef.current);
+      if (event.key === 'Tab' && !focusIsInOtherModal(dialogRef.current)) trapTab(event, dialogRef.current);
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
   }, [dialogRef]);
+}
+
+// ETP-6516 — a modal stacked on top of this one (a preview drawer over a picker) owns the Tab key
+// while focus is inside it: this trap must not pull focus back into the modal underneath.
+function focusIsInOtherModal(dialog) {
+  const other = document.activeElement?.closest?.('[aria-modal="true"]');
+  return Boolean(other) && other !== dialog && !other.contains(dialog);
 }
 
 // Elements reachable with Tab. `[tabindex="-1"]` is excluded explicitly everywhere, so the
@@ -364,7 +402,7 @@ export function nextOptionId(options, currentId, key) {
  * dialog's `aria-describedby` target.
  */
 function StaticOptionCard({ option, descriptionId }) {
-  const Icon = option.icon ?? ReceiptText;
+  const Icon = option.icon ?? ReceiptIcon;
   return (
     <div data-testid={option.testId} style={staticCardStyle}>
       <span style={iconBoxStyle} aria-hidden="true">
@@ -405,9 +443,18 @@ function SummaryTable({ columns, data }) {
   );
 }
 
-function OptionCard({ option, selected, disabled, onSelect, buttonRef }) {
-  const variant = selected ? CARD_VARIANTS.selected : CARD_VARIANTS.idle;
-  const Icon = option.icon ?? ReceiptText;
+function OptionCard({ option, selected, disabled, onSelect, buttonRef, tone = 'default' }) {
+  const base = selected ? CARD_VARIANTS.selected : CARD_VARIANTS.idle;
+  // `optionTone: 'primary'`: the selected card's border and radio use the blue primary token instead of the foreground.
+  const bluePrimary = selected && tone === 'primary';
+  const variant = bluePrimary
+    ? {
+      ...base,
+      card: { ...base.card, border: '2px solid hsl(var(--primary))' },
+      radioRing: { ...base.radioRing, border: '1.5px solid hsl(var(--primary))' },
+    }
+    : base;
+  const Icon = option.icon ?? ReceiptIcon;
   return (
     <button
       ref={buttonRef}
@@ -427,7 +474,7 @@ function OptionCard({ option, selected, disabled, onSelect, buttonRef }) {
       </span>
       <span style={{ ...radioSlotStyle, top: variant.radioInset, right: variant.radioInset }} aria-hidden="true">
         <span style={variant.radioRing}>
-          {selected && <span style={radioDotStyle} />}
+          {selected && <span style={bluePrimary ? { ...radioDotStyle, background: 'hsl(var(--primary))' } : radioDotStyle} />}
         </span>
       </span>
       <span style={optionTextStyle}>
@@ -441,18 +488,22 @@ function OptionCard({ option, selected, disabled, onSelect, buttonRef }) {
   );
 }
 
-function PrimaryIcon({ loading, showArrow }) {
+function PrimaryIcon({ loading, showArrow, icon }) {
   if (loading) {
-    return <Loader2 size={24} className="animate-spin" data-testid="Loader2__6f7a22" />;
+    return <CircleNotchIcon size={24} className="animate-spin" data-testid="Loader2__6f7a22" />;
   }
+  if (icon === 'check') return <CheckIcon size={24} data-testid="Check__6f7a22" />;
+  if (icon) return icon;
   if (!showArrow) return null;
-  return <ArrowRight size={24} style={{ opacity: 0.9 }} data-testid="ArrowRight__6f7a22" />;
+  return <ArrowRightIcon size={24} style={{ opacity: 0.9 }} data-testid="ArrowRight__6f7a22" />;
 }
 
 // Single-option mode: label-only pill (no arrow), so the padding is symmetric — except
 // while loading, when the spinner takes the arrow's place on the left.
-function getPrimaryBtnStyle(loading, labelOnly, disabled = false) {
-  const base = labelOnly && !loading ? { ...primaryBtnStyle, padding: '8px 20px' } : primaryBtnStyle;
+function getPrimaryBtnStyle(loading, labelOnly, disabled = false, tone = 'default', hasIcon = false) {
+  const tonal = PRIMARY_BTN_TONE_STYLES[tone] ?? primaryBtnStyle;
+  // A label-only pill is symmetric, unless an explicit `primaryIcon` sits on its left (ETP-6516).
+  const base = labelOnly && !loading && !hasIcon ? { ...tonal, padding: '8px 20px' } : tonal;
   if (loading || disabled) {
     return { ...base, opacity: 0.6, cursor: 'not-allowed' };
   }
@@ -640,6 +691,12 @@ const primaryBtnStyle = {
   background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
   fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: 500, lineHeight: '24px',
   cursor: 'pointer',
+};
+
+// Tone -> primary button colours; a missing/unknown tone keeps the default (foreground) pill.
+const PRIMARY_BTN_TONE_STYLES = {
+  danger: { ...primaryBtnStyle, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' },
+  primary: { ...primaryBtnStyle, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' },
 };
 
 /**

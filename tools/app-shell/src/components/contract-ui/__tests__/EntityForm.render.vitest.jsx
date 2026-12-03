@@ -1,4 +1,5 @@
 // @covers tools/app-shell/src/components/contract-ui/EntityForm.jsx
+// @covers tools/app-shell/src/lib/dependentSelectorRefresh.js
 /**
  * Extended render tests for EntityForm — covers field types and branches
  * not exercised by the existing EntityForm.vitest.jsx suite.
@@ -8,7 +9,7 @@
  * search fields, horizontal layout filtering, section filtering, span classes,
  * and the image-field side-panel layout.
  */
-import { render, screen, within } from '@testing-library/react';
+import { render, screen, within, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // --- Mocks (must precede imports) ---
@@ -32,7 +33,7 @@ vi.mock('../AccountLookupPopup.jsx', () => ({
   default: (props) => (props.open ? <div data-testid="account-lookup-popup-open">{props.title}</div> : null),
 }));
 vi.mock('../ImageField.jsx', () => ({
-  ImageField: (props) => <div data-testid={`image-field-${props.fieldKey ?? 'default'}`} />,
+  ImageField: (props) => <div data-testid={`image-field-${props.fieldKey ?? 'default'}`} data-label={props.label ?? undefined} />,
 }));
 vi.mock('../PartnerAddressPicker.jsx', () => ({
   PartnerAddressPicker: () => <div data-testid="partner-address-picker" />,
@@ -49,7 +50,12 @@ vi.mock('../CreatableSearchSelect.jsx', () => ({
     <div
       data-testid={`creatable-search-select-${props.field?.key ?? 'unknown'}`}
       data-server-search={props.serverSearch ? 'true' : 'false'}
+      data-has-render-option={props.renderOption ? 'true' : 'false'}
     >
+      {/* ETP-6148 — rows drawn through the field's renderOption (optionBadge), when it has one. */}
+      {props.renderOption && (props.staticOptions ?? []).map((opt) => (
+        <div key={`ro-${opt.id}`} data-testid={`render-option-${props.field?.key}-${opt.id}`}>{props.renderOption(opt)}</div>
+      ))}
       <span data-testid={`csrch-server-search-${props.field?.key}`}>{props.serverSearch ? 'true' : 'false'}</span>
       <span data-testid={`csrch-value-${props.field?.key}`}>{String(props.value ?? '')}</span>
       <span data-testid={`csrch-display-${props.field?.key}`}>{String(props.displayValue ?? '')}</span>
@@ -89,8 +95,14 @@ vi.mock('@/lib/resolveIdentifier.js', () => ({
 vi.mock('@/lib/selectorCatalog.js', () => ({
   getCatalogOptions: () => [],
 }));
+// ETP-5684 — the capability map a `visibleWhenCapability` field is gated on.
+const capabilityState = vi.hoisted(() => ({ capabilities: {} }));
+vi.mock('@/hooks/useCapabilitiesSafe.js', () => ({
+  useCapabilitiesSafe: () => capabilityState.capabilities,
+}));
 
-import { EntityForm } from '../EntityForm.jsx';
+import { EntityForm, buildOptionBadgeRenderer } from '../EntityForm.jsx';
+import { requestDependentSelectorRefresh } from '@/lib/dependentSelectorRefresh.js';
 
 // --- Shared fixtures ---
 
@@ -538,6 +550,37 @@ describe('EntityForm — extended render coverage', () => {
     expect(screen.queryByText('B')).not.toBeInTheDocument();
   });
 
+  // --- Capability-gated fields (ETP-5684) ---
+
+  const GATED_FIELDS = [
+    { key: 'name', label: 'Name', type: 'text', column: 'Name' },
+    { key: 'acctStatus', label: 'AcctStatus', type: 'text', column: 'EM_Etblkp_Accountingstatus',
+      readOnly: true, visibleWhenCapability: 'showAccountingFields' },
+  ];
+
+  it('hides a capability-gated field without the capability, but keeps it registered', () => {
+    capabilityState.capabilities = {};
+    const registerFields = vi.fn();
+    render(<EntityForm fields={GATED_FIELDS} data={{}} onChange={vi.fn()} registerFields={registerFields} />);
+    expect(screen.getByText('Name')).toBeInTheDocument();
+    expect(screen.queryByText('EM_Etblkp_Accountingstatus')).not.toBeInTheDocument();
+    const registered = registerFields.mock.calls.find(([list]) => list)?.[0] ?? [];
+    expect(registered.map(f => f.key)).toContain('acctStatus');
+  });
+
+  it('shows a capability-gated field when the role holds the capability', () => {
+    capabilityState.capabilities = { showAccountingFields: true };
+    render(<EntityForm fields={GATED_FIELDS} data={{}} onChange={vi.fn()} />);
+    expect(screen.getByText('EM_Etblkp_Accountingstatus')).toBeInTheDocument();
+    capabilityState.capabilities = {};
+  });
+
+  it('renders nothing when the only field is gated away', () => {
+    capabilityState.capabilities = {};
+    const { container } = render(<EntityForm fields={[GATED_FIELDS[1]]} data={{}} onChange={vi.fn()} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
   // --- Image field layout ---
 
   it('renders image field in a side panel layout', () => {
@@ -981,6 +1024,19 @@ describe('EntityForm — extended render coverage', () => {
     expect(screen.getByTestId('image-field-photo')).toBeInTheDocument();
   });
 
+  // ETP-5908 PS-72.7: the side-panel image label follows the label chain (override / translation of the
+  // column first, the raw AD label only as a fallback), like the inline image path.
+  it('titles the side-panel image field with the column label from the label chain, not the raw label', () => {
+    const fields = [
+      { key: 'photo', label: 'Image', type: 'image', column: 'AD_Image_ID' },
+    ];
+    render(
+      <EntityForm fields={fields} data={{ photo: 'img-123' }} onChange={vi.fn()} token="tok" apiBaseUrl="/api" />,
+    );
+    // The mocked useLabel echoes the column, standing for the resolved (overridden) label.
+    expect(screen.getByTestId('image-field-photo')).toHaveAttribute('data-label', 'AD_Image_ID');
+  });
+
   // --- colSpan handling ---
 
   it('applies col-span-3 class when field has span: 3', () => {
@@ -1148,6 +1204,33 @@ describe('EntityForm — extended render coverage', () => {
       );
       const input = screen.getByTestId('field-code');
       expect(input).toBeInTheDocument();
+    });
+
+    // ETP-6516: a server-suggested placeholder (`<field>$_placeholder`) shows on an EMPTY text
+    // input, without becoming its value.
+    it('shows the server-suggested placeholder on an empty text input, never as its value', () => {
+      const fields = [{ key: 'name', label: 'Name', type: 'text', column: 'Name' }];
+      render(
+        <EntityForm
+          fields={fields}
+          data={{ name: '', 'name$_placeholder': 'Cobros diciembre 2026' }}
+          onChange={vi.fn()} />,
+      );
+      const input = screen.getByTestId('field-name');
+      expect(input).toHaveAttribute('placeholder', 'Cobros diciembre 2026');
+      expect(input).toHaveValue('');
+    });
+
+    it('does not show the suggested placeholder on a read-only text input', () => {
+      const fields = [{ key: 'name', label: 'Name', type: 'text', column: 'Name' }];
+      render(
+        <EntityForm
+          fields={fields}
+          data={{ name: 'Remesa 1', 'name$_placeholder': 'Cobros diciembre 2026' }}
+          readOnly
+          onChange={vi.fn()} />,
+      );
+      expect(screen.getByTestId('field-name')).not.toHaveAttribute('placeholder');
     });
 
     // ETP-4984: f.maxLength is forwarded as the native HTML maxLength attribute — additive,
@@ -1457,6 +1540,68 @@ describe('EntityForm — extended render coverage', () => {
       } finally {
         vi.useRealTimers();
       }
+    });
+  });
+
+  // --- customRenderer that only adorns the label (labelAdornment, ETP-6247) ---
+
+  describe('customRenderer with labelAdornment', () => {
+    function Adornment({ record, readOnly, apiBaseUrl, field, 'data-testid': testId }) {
+      return <button type="button" data-testid={testId}>{`info|${record?.kind}|${String(readOnly)}|${apiBaseUrl}|${field.key}`}</button>;
+    }
+    Adornment.labelAdornment = true;
+    const dateField = { key: 'dueDate', label: 'Neutral date', column: 'Duedate', type: 'date', required: true, customRenderer: Adornment };
+
+    it('renders the adornment beside the label, not inside it, and keeps the standard input', () => {
+      render(<EntityForm fields={[dateField]} data={{ kind: 'x', dueDate: '2026-12-01' }} onChange={vi.fn()} apiBaseUrl="/api" />);
+      const adornment = screen.getByTestId('field-label-adornment-dueDate');
+      expect(adornment).toHaveTextContent('info|x|false|/api|dueDate');
+      expect(adornment.closest('label')).toBeNull();
+      expect(screen.getByTestId('field-dueDate')).toBeInTheDocument();
+      // the input is still named by its label alone
+      expect(screen.getByLabelText(/Duedate/)).toBe(screen.getByTestId('field-dueDate'));
+    });
+
+    it('still renders when the field is read-only, and says so', () => {
+      render(<EntityForm fields={[dateField]} data={{ dueDate: '2026-12-01' }} onChange={vi.fn()} readOnly />);
+      expect(screen.getByTestId('field-label-adornment-dueDate')).toHaveTextContent('|true|');
+    });
+
+    it('adorns text, number and textarea fields too', () => {
+      render(<EntityForm fields={[
+        { key: 'a', label: 'A', column: 'A', type: 'text', customRenderer: Adornment },
+        { key: 'b', label: 'B', column: 'B', type: 'textarea', customRenderer: Adornment },
+        { key: 'n', label: 'N', column: 'N', type: 'number', customRenderer: Adornment },
+      ]} data={{}} onChange={vi.fn()} />);
+      expect(screen.getByTestId('field-label-adornment-n')).toBeInTheDocument();
+      expect(screen.getByTestId('field-label-adornment-a')).toBeInTheDocument();
+      expect(screen.getByTestId('field-label-adornment-b')).toBeInTheDocument();
+    });
+
+    it('is ignored on selector, search and option-list fields (static label, no [object Object])', () => {
+      const { container } = render(
+        <EntityForm
+          fields={[
+            { key: 'bp', label: 'Partner', column: 'C_BPartner_ID', type: 'selector', customRenderer: Adornment },
+            { key: 'prod', label: 'Product', column: 'M_Product_ID', type: 'search', customRenderer: Adornment },
+            { key: 'kindSel', label: 'Kind', column: 'Kind', type: 'text', options: [{ value: 'a', label: 'A' }], customRenderer: Adornment },
+          ]}
+          data={{}}
+          onChange={vi.fn()}
+        />,
+      );
+      expect(screen.queryByTestId(/field-label-adornment-/)).toBeNull();
+      expect(container.textContent).not.toContain('[object Object]');
+      expect(container.textContent).toContain('C_BPartner_ID');
+    });
+
+    it('a field without the opt-in renders exactly as before (no wrapper, no adornment)', () => {
+      const plain = { key: 'dueDate', label: 'Neutral date', column: 'Duedate', type: 'date', required: true };
+      const { container } = render(<EntityForm fields={[plain]} data={{ dueDate: '2026-12-01' }} onChange={vi.fn()} />);
+      expect(screen.queryByTestId(/field-label-adornment-/)).toBeNull();
+      const label = container.querySelector('label');
+      expect(label.parentElement.querySelector('.gap-1\\.5')).toBeNull();
+      expect(label.nextElementSibling).not.toBeNull();
     });
   });
 
@@ -2344,5 +2489,364 @@ describe('EntityForm — extended render coverage', () => {
     // ETP-5107 — see the sibling assertion above: type="number" is the defect shape.
     expect(input.getAttribute('inputMode')).toBe('decimal');
     expect(input.getAttribute('type')).not.toBe('number');
+  });
+});
+
+// `variant: 'compact'` (the list-modal compact popup), the `gap` prop with `cols`, and the
+// `stepper: true` number-field branch. All three are opt-in: the default rendering must not move.
+describe('EntityForm — compact variant, grid gap and stepper field', () => {
+  const textField = { key: 'name', label: 'Name', type: 'text', column: 'Name' };
+  const checkboxField = { key: 'active', label: 'Active', type: 'checkbox', column: 'IsActive' };
+  const stepperField = {
+    key: 'days', label: 'Days', type: 'number', column: 'NetDays',
+    stepper: true, min: 0, max: 365, integer: true,
+  };
+  const hasClass = (el, cls) => el.className.split(/\s+/).includes(cls);
+
+  describe('gap', () => {
+    it('defaults the cols grid gap to 16px', () => {
+      const { container } = render(<EntityForm fields={[textField]} data={{}} onChange={vi.fn()} cols={1} />);
+      expect(container.firstElementChild.style.gap).toBe('16px');
+    });
+
+    it('applies a custom gap together with cols', () => {
+      const { container } = render(
+        <EntityForm fields={[textField]} data={{}} onChange={vi.fn()} cols={1} gap={20} />,
+      );
+      expect(container.firstElementChild.style.gap).toBe('20px');
+      expect(container.firstElementChild.style.gridTemplateColumns).toBe('repeat(1, minmax(0, 1fr))');
+    });
+
+    it('ignores gap without cols (the class-based grid keeps its own gap)', () => {
+      const { container } = render(<EntityForm fields={[textField]} data={{}} onChange={vi.fn()} gap={20} />);
+      const grid = container.firstElementChild;
+      expect(grid.style.gap).toBe('');
+      expect(hasClass(grid, 'gap-3')).toBe(true);
+    });
+  });
+
+  describe('variant', () => {
+    it('default: no compact grid classes, a 36px-density input and the pt-6 checkbox row', () => {
+      const { container } = render(
+        <EntityForm fields={[textField, checkboxField]} data={{ active: true }} onChange={vi.fn()} />,
+      );
+      expect(container.firstElementChild.className).not.toContain('space-y-2');
+      expect(hasClass(screen.getByTestId('field-name'), 'h-10')).toBe(false);
+      const box = screen.getByTestId('field-active');
+      expect(hasClass(box.parentElement, 'pt-6')).toBe(true);
+      expect(hasClass(box, 'rounded-sm')).toBe(true);
+      // Default checkbox: the check mark sits directly in the button, no inner 16px box.
+      expect(box.querySelector('span[aria-hidden="true"]')).toBeNull();
+      expect(box.querySelector('svg')).not.toBeNull();
+    });
+
+    it('compact: 40px inputs and the 8px label gap on the stacked wrappers', () => {
+      const { container } = render(
+        <EntityForm fields={[textField]} data={{}} onChange={vi.fn()} cols={1} variant="compact" />,
+      );
+      const grid = container.firstElementChild;
+      expect(grid.className).toContain('[&>div:not(.flex)]:space-y-2');
+      expect(grid.className).toContain('[&_label]:leading-6');
+      expect(hasClass(screen.getByTestId('field-name'), 'h-10')).toBe(true);
+    });
+
+    it('compact: the checkbox row drops pt-6 and draws the inner 16px box', () => {
+      render(
+        <EntityForm fields={[checkboxField]} data={{ active: false }} onChange={vi.fn()} variant="compact" />,
+      );
+      const button = screen.getByTestId('field-active');
+      const row = button.parentElement;
+      expect(hasClass(row, 'pt-6')).toBe(false);
+      expect(hasClass(row, 'gap-3')).toBe(true);
+      expect(hasClass(button, 'h-6')).toBe(true);
+      const inner = button.querySelector('span[aria-hidden="true"]');
+      expect(hasClass(inner, 'border-[1.5px]')).toBe(true);
+      expect(hasClass(inner, 'bg-card')).toBe(true);
+      expect(inner.querySelector('svg')).toBeNull();
+      expect(row.querySelector('label').className).toContain('font-normal');
+    });
+
+    it('compact: a checked box is filled with the primary colour and shows the check mark', () => {
+      render(
+        <EntityForm fields={[checkboxField]} data={{ active: 'Y' }} onChange={vi.fn()} variant="compact" />,
+      );
+      const button = screen.getByTestId('field-active');
+      expect(button).toHaveAttribute('aria-checked', 'true');
+      const inner = button.querySelector('span[aria-hidden="true"]');
+      expect(hasClass(inner, 'bg-primary')).toBe(true);
+      expect(inner.querySelector('svg')).not.toBeNull();
+    });
+
+    it('compact: the checkbox still toggles through onChange', async () => {
+      const user = userEvent.setup();
+      const onChange = vi.fn();
+      render(
+        <EntityForm fields={[checkboxField]} data={{ active: false }} onChange={onChange} variant="compact" />,
+      );
+      await user.click(screen.getByTestId('field-active'));
+      expect(onChange).toHaveBeenCalledWith('active', true, 'IsActive');
+    });
+
+    it('an unknown variant renders as default', () => {
+      render(<EntityForm fields={[checkboxField]} data={{}} onChange={vi.fn()} variant="bogus" />);
+      expect(hasClass(screen.getByTestId('field-active').parentElement, 'pt-6')).toBe(true);
+    });
+  });
+
+  describe('stepper field', () => {
+    it('renders the − / + stepper for a stepper number field, associated with its label', () => {
+      render(<EntityForm fields={[stepperField]} data={{ days: 5 }} onChange={vi.fn()} />);
+      const input = screen.getByTestId('field-days');
+      expect(input).toHaveValue('5');
+      expect(screen.getByLabelText(/Days/)).toBe(input);
+      expect(screen.getByTestId('field-days-increment')).toBeEnabled();
+      expect(screen.getByTestId('field-days-decrement')).toBeEnabled();
+    });
+
+    it('a plain number field (no stepper flag) has no stepper buttons', () => {
+      const { stepper, ...plain } = stepperField;
+      render(<EntityForm fields={[plain]} data={{ days: 5 }} onChange={vi.fn()} />);
+      expect(screen.getByTestId('field-days')).toBeInTheDocument();
+      expect(screen.queryByTestId('field-days-increment')).toBeNull();
+    });
+
+    it('a click reports the new value with the column and fires onFieldBlur deferred', async () => {
+      const onChange = vi.fn();
+      const onFieldBlur = vi.fn();
+      render(
+        <EntityForm fields={[stepperField]} data={{ days: 5 }} onChange={onChange} onFieldBlur={onFieldBlur} />,
+      );
+      fireEvent.click(screen.getByTestId('field-days-increment'));
+      expect(onChange).toHaveBeenCalledWith('days', '6', 'NetDays');
+      expect(onFieldBlur).not.toHaveBeenCalled();
+      await waitFor(() => expect(onFieldBlur).toHaveBeenCalledWith('days'));
+    });
+
+    it('disables + at the field max and starts an empty value at the field min', () => {
+      const onChange = vi.fn();
+      const { rerender } = render(<EntityForm fields={[stepperField]} data={{ days: 365 }} onChange={onChange} />);
+      expect(screen.getByTestId('field-days-increment')).toBeDisabled();
+      rerender(<EntityForm fields={[stepperField]} data={{ days: '' }} onChange={onChange} />);
+      fireEvent.click(screen.getByTestId('field-days-increment'));
+      expect(onChange).toHaveBeenLastCalledWith('days', '0', 'NetDays');
+    });
+
+    it('clamps a typed value above max on blur', () => {
+      const onChange = vi.fn();
+      render(<EntityForm fields={[stepperField]} data={{ days: '' }} onChange={onChange} />);
+      const input = screen.getByTestId('field-days');
+      fireEvent.focus(input);
+      fireEvent.change(input, { target: { value: '400' } });
+      fireEvent.blur(input);
+      expect(onChange).toHaveBeenLastCalledWith('days', '365', 'NetDays');
+    });
+
+    it('disables the stepper while the field is saving', () => {
+      render(<EntityForm fields={[stepperField]} data={{ days: 5 }} onChange={vi.fn()} savingField="days" />);
+      expect(screen.getByTestId('field-days')).toBeDisabled();
+      expect(screen.getByTestId('field-days-increment')).toBeDisabled();
+      expect(screen.getByTestId('field-days-decrement')).toBeDisabled();
+    });
+
+    it('a read-only stepper field renders the plain read-only input, without buttons', () => {
+      render(<EntityForm fields={[stepperField]} data={{ days: 5 }} onChange={vi.fn()} readOnly />);
+      expect(screen.getByTestId('field-days')).toBeDisabled();
+      expect(screen.queryByTestId('field-days-increment')).toBeNull();
+    });
+
+    describe('refusal hint', () => {
+      const typeInto = (value) => {
+        const input = screen.getByTestId('field-days');
+        fireEvent.focus(input);
+        fireEvent.change(input, { target: { value } });
+        return input;
+      };
+
+      it('shows the field stepperRejectedKey under the field when a keystroke is refused', () => {
+        render(
+          <EntityForm fields={[{ ...stepperField, stepperRejectedKey: 'paymentTermDaysNotInteger' }]} data={{ days: '10' }} onChange={vi.fn()} />,
+        );
+        typeInto('10,');
+        expect(screen.getByTestId('field-days-rejected')).toHaveAttribute('role', 'alert');
+        expect(screen.getByTestId('field-days-rejected')).toHaveTextContent('paymentTermDaysNotInteger');
+      });
+
+      it('falls back to fieldIntegerError without a stepperRejectedKey', () => {
+        render(<EntityForm fields={[stepperField]} data={{ days: '10' }} onChange={vi.fn()} />);
+        typeInto('-');
+        expect(screen.getByTestId('field-days-rejected')).toHaveTextContent('fieldIntegerError');
+      });
+
+      it('refuses a digit beyond max length, then clears on the next accepted keystroke and on blur', () => {
+        const onChange = vi.fn();
+        render(<EntityForm fields={[stepperField]} data={{ days: '' }} onChange={onChange} />);
+        typeInto('1000');
+        expect(onChange).not.toHaveBeenCalled();
+        expect(screen.getByTestId('field-days-rejected')).toBeInTheDocument();
+        const input = typeInto('10');
+        expect(onChange).toHaveBeenCalledWith('days', '10', 'NetDays');
+        expect(screen.queryByTestId('field-days-rejected')).toBeNull();
+        typeInto('10.');
+        expect(screen.getByTestId('field-days-rejected')).toBeInTheDocument();
+        fireEvent.blur(input);
+        expect(screen.queryByTestId('field-days-rejected')).toBeNull();
+      });
+
+      it('a stepper field without integer: true neither vetoes nor hints', () => {
+        const onChange = vi.fn();
+        const { integer, ...decimalStepper } = stepperField;
+        render(<EntityForm fields={[decimalStepper]} data={{ days: '10' }} onChange={onChange} />);
+        typeInto('10,5');
+        expect(onChange).toHaveBeenCalledWith('days', '10.5', 'NetDays');
+        expect(screen.queryByTestId('field-days-rejected')).toBeNull();
+      });
+    });
+
+    it('calloutOn blur wins over stepper (deferred input, no buttons)', () => {
+      render(
+        <EntityForm fields={[{ ...stepperField, calloutOn: 'blur' }]} data={{ days: 5 }} onChange={vi.fn()} />,
+      );
+      expect(screen.getByTestId('field-days')).toBeInTheDocument();
+      expect(screen.queryByTestId('field-days-increment')).toBeNull();
+    });
+  });
+});
+
+// ETP-6148 — decisions.json `optionBadge` on a selector field (remittance's Cuenta: «Sin IBAN» when
+// the selector item has ibanValid === false), drawn through CreatableSearchSelect's renderOption.
+describe('EntityForm — buildOptionBadgeRenderer (optionBadge)', () => {
+  const BADGED = {
+    key: 'financialAccount', label: 'Account', type: 'selector', column: 'FIN_Financial_Account_ID', inputMode: 'selector',
+    optionBadge: { field: 'ibanValid', equals: false, labelKey: 'remittanceAccountNoIbanBadge' },
+  };
+  const ui = (key) => `T:${key}`;
+
+  it('returns undefined when the field declares no optionBadge, or an incomplete one', () => {
+    expect(buildOptionBadgeRenderer({ key: 'x' }, ui)).toBeUndefined();
+    expect(buildOptionBadgeRenderer(undefined, ui)).toBeUndefined();
+    expect(buildOptionBadgeRenderer({ key: 'x', optionBadge: { equals: false, labelKey: 'k' } }, ui)).toBeUndefined();
+    expect(buildOptionBadgeRenderer({ key: 'x', optionBadge: { field: 'ibanValid', equals: false } }, ui)).toBeUndefined();
+  });
+
+  it('shows the translated badge when the item field equals the declared value', () => {
+    const renderOption = buildOptionBadgeRenderer(BADGED, ui);
+    render(<div data-testid="row">{renderOption({ id: 'acc-1', name: 'Santander', ibanValid: false })}</div>);
+    expect(screen.getByTestId('row')).toHaveTextContent('Santander');
+    expect(screen.getByTestId('option-badge-financialAccount-acc-1')).toHaveTextContent('T:remittanceAccountNoIbanBadge');
+  });
+
+  it.each([
+    ['true', true],
+    ['missing', undefined],
+    ['a string "false"', 'false'],
+  ])('hides the badge when the item field is %s', (_label, value) => {
+    const renderOption = buildOptionBadgeRenderer(BADGED, ui);
+    render(<div data-testid="row">{renderOption({ id: 'acc-2', name: 'BBVA', ibanValid: value })}</div>);
+    expect(screen.getByTestId('row')).toHaveTextContent('BBVA');
+    expect(screen.queryByTestId('option-badge-financialAccount-acc-2')).toBeNull();
+  });
+
+  it('keeps the default row content, label prefix included', () => {
+    const renderOption = buildOptionBadgeRenderer(BADGED, ui);
+    render(<div data-testid="row">{renderOption({ id: 'a', name: 'Caixa', labelPrefix: '21%', ibanValid: true })}</div>);
+    expect(screen.getByTestId('row')).toHaveTextContent('21% - Caixa');
+  });
+
+  it('EntityForm hands the renderer to the field that declares optionBadge, and none to the others', () => {
+    renderForm({ fields: [BADGED, MIXED_FIELDS[5]], data: { financialAccount: '', bp: '' } });
+    expect(screen.getByTestId('creatable-search-select-financialAccount')).toHaveAttribute('data-has-render-option', 'true');
+    expect(screen.getByTestId('creatable-search-select-bp')).toHaveAttribute('data-has-render-option', 'false');
+  });
+});
+
+// ETP-6247 — a window can ask a dependent selector to re-read its options with the same parent value
+// (remittance: the account was just set up for remittances, so the type list is no longer empty).
+describe('DependentSelect — requestDependentSelectorRefresh', () => {
+  const FIELDS = [{
+    key: 'remittanceType', label: 'Type', type: 'dependent', column: 'REM_Remittance_Type_ID',
+    dependsOn: { field: 'financialAccount', filterKey: 'FIN_Financial_Account_ID' },
+  }];
+  const answer = (items) => ({ ok: true, status: 200, json: async () => ({ items }), headers: new Headers() });
+  let fetchSpy;
+  afterEach(() => fetchSpy?.mockRestore());
+
+  it('re-reads the options for its own key and picks the first one now offered', async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(answer([]))
+      .mockResolvedValueOnce(answer([{ id: 'type-1', name: 'Remesa de cobro' }]));
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: '', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    requestDependentSelectorRefresh('otherField');
+    requestDependentSelectorRefresh('remittanceType');
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('remittanceType', 'type-1', 'REM_Remittance_Type_ID'));
+  });
+
+  // ETP-6516: a selector answering `autoSelect: 'single'` leaves the choice to the user when it
+  // offers several options (and clears a stale value), but still fills the only one.
+  it("autoSelect 'single': several options are not auto-selected", async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true, status: 200, headers: new Headers(),
+      json: async () => ({ autoSelect: 'single', items: [{ id: 't1', name: 'Cobro' }, { id: 't2', name: 'Pago' }] }),
+    });
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: '', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("autoSelect 'single': a stale value is cleared when several options are offered", async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true, status: 200, headers: new Headers(),
+      json: async () => ({ autoSelect: 'single', items: [{ id: 't1', name: 'Cobro' }, { id: 't2', name: 'Pago' }] }),
+    });
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: 'old', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('remittanceType', '', 'REM_Remittance_Type_ID'));
+  });
+
+  it("autoSelect 'single': the only option is still auto-selected", async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true, status: 200, headers: new Headers(),
+      json: async () => ({ autoSelect: 'single', items: [{ id: 't1', name: 'Cobro' }] }),
+    });
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: '', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('remittanceType', 't1', 'REM_Remittance_Type_ID'));
+  });
+
+  it('a request overtaken by a refresh does not write its stale options', async () => {
+    let releaseFirst;
+    fetchSpy = vi.spyOn(globalThis, 'fetch')
+      .mockImplementationOnce(() => new Promise((r) => { releaseFirst = () => r(answer([])); }))
+      .mockResolvedValueOnce(answer([{ id: 'type-1', name: 'Remesa de cobro' }]));
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: 'type-1', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    requestDependentSelectorRefresh('remittanceType');
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
+    releaseFirst();
+    await new Promise((r) => setTimeout(r, 0));
+    // The stale empty answer would have cleared the still-valid value.
+    expect(onChange).not.toHaveBeenCalledWith('remittanceType', '', expect.anything());
+  });
+
+  it('clearing the parent while the options request is in flight clears the loading state', async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockImplementationOnce(() => new Promise(() => {}));
+    const props = { fields: FIELDS, onChange: vi.fn(), token: 'tok', apiBaseUrl: '/api', entity: 'remittance' };
+    const { rerender } = render(<EntityForm {...props} data={{ remittanceType: '', financialAccount: 'acc-1' }} />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    // While loading the trigger carries the spinner.
+    const spinner = () => screen.getByTestId('field-remittanceType').querySelector('.animate-spin');
+    expect(spinner()).not.toBeNull();
+    rerender(<EntityForm {...props} data={{ remittanceType: '', financialAccount: '' }} />);
+    await waitFor(() => expect(spinner()).toBeNull());
   });
 });

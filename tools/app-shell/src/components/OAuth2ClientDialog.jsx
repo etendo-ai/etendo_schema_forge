@@ -13,7 +13,8 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { createClient, updateClient } from '@/lib/oauth2Api.js';
 import { toast } from 'sonner';
-import { Copy, AlertTriangle, ExternalLink, Loader2 } from 'lucide-react';
+import { useUI } from '@/i18n';
+import { CopyIcon, WarningIcon, ArrowSquareOutIcon, CircleNotchIcon } from '@phosphor-icons/react';
 
 const WILDCARD_SCOPE = 'etendo:*';
 const ALL_SCOPES = ['etendo:read', 'etendo:write', 'etendo:process', 'etendo:report', WILDCARD_SCOPE];
@@ -259,7 +260,7 @@ export default function OAuth2ClientDialog({ open, onOpenChange, client, apiFetc
               Cancel
             </Button>
             <Button type="submit" disabled={submitting} data-testid="Button__4aea7f">
-              {submitting && <Loader2 className="h-4 w-4 mr-2 animate-spin" data-testid="Loader2__4aea7f" />}
+              {submitting && <CircleNotchIcon className="h-4 w-4 mr-2 animate-spin" data-testid="Loader2__4aea7f" />}
               {isEdit ? 'Save Changes' : 'Create Client'}
             </Button>
           </DialogFooter>
@@ -274,16 +275,17 @@ export default function OAuth2ClientDialog({ open, onOpenChange, client, apiFetc
  * The secret cannot be retrieved again after closing.
  */
 export function SecretRevealDialog({ open, onClose, clientId, clientSecret, authorizationValue, docsUrl }) {
+  const ui = useUI();
   const [copied, setCopied] = useState(null);
 
   const copyToClipboard = async (text, label) => {
     try {
       await navigator.clipboard.writeText(text);
       setCopied(label);
-      toast.success(`${label} copied to clipboard`);
+      toast.success(ui('apiKeysCopied', { label }));
       setTimeout(() => setCopied(null), 2000);
     } catch {
-      toast.error('Failed to copy to clipboard');
+      toast.error(ui('apiKeysCopyFailed'));
     }
   };
 
@@ -294,21 +296,21 @@ export function SecretRevealDialog({ open, onClose, clientId, clientSecret, auth
       data-testid="Dialog__4aea7f">
       <DialogContent className="sm:max-w-lg" data-testid="DialogContent__4aea7f">
         <DialogHeader data-testid="DialogHeader__4aea7f">
-          <DialogTitle data-testid="DialogTitle__4aea7f">Client Created Successfully</DialogTitle>
+          <DialogTitle data-testid="DialogTitle__4aea7f">{ui('secretRevealTitle')}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__4aea7f">
-            Save these credentials now. The secret will not be shown again.
+            {ui('secretRevealDescription')}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-4">
           <div className="flex items-center gap-2 rounded-md bg-status-warning/10 border border-status-warning-border/30 px-3 py-2 text-sm text-status-warning-foreground dark:text-status-warning-foreground">
-            <AlertTriangle className="h-4 w-4 shrink-0" data-testid="AlertTriangle__4aea7f" />
-            <span>This secret will not be shown again. Copy it now.</span>
+            <WarningIcon className="h-4 w-4 shrink-0" data-testid="AlertTriangle__4aea7f" />
+            <span>{ui('secretRevealWarning')}</span>
           </div>
 
           {/* Client ID */}
           <div className="grid gap-1.5">
-            <Label className="text-xs text-muted-foreground" data-testid="Label__4aea7f">Client ID</Label>
+            <Label className="text-xs text-muted-foreground" data-testid="Label__4aea7f">{ui('clientId')}</Label>
             <div className="flex items-center gap-2">
               <code className="flex-1 rounded-md bg-muted px-3 py-2 text-sm font-mono break-all">
                 {clientId}
@@ -318,15 +320,15 @@ export function SecretRevealDialog({ open, onClose, clientId, clientSecret, auth
                 variant="outline"
                 size="icon"
                 className="shrink-0"
-                onClick={() => copyToClipboard(clientId, 'Client ID')}
+                onClick={() => copyToClipboard(clientId, ui('clientId'))}
                 data-testid="Button__4aea7f">
-                <Copy className="h-4 w-4" data-testid="Copy__4aea7f" />
+                <CopyIcon className="h-4 w-4" data-testid="Copy__4aea7f" />
               </Button>
             </div>
           </div>
 
           {authorizationValue && <div className="grid gap-1.5">
-            <Label className="text-xs text-muted-foreground" data-testid="Label__4aea7f">Scalar bearer value</Label>
+            <Label className="text-xs text-muted-foreground" data-testid="Label__4aea7f">{ui('secretRevealBearerValue')}</Label>
             <div className="flex items-center gap-2">
               <code className="flex-1 rounded-md bg-muted px-3 py-2 text-sm font-mono break-all">{authorizationValue}</code>
               <Button
@@ -334,16 +336,16 @@ export function SecretRevealDialog({ open, onClose, clientId, clientSecret, auth
                 variant="outline"
                 size="icon"
                 className="shrink-0"
-                onClick={() => copyToClipboard(authorizationValue, 'Authorization value')}
-                data-testid="Button__4aea7f"><Copy className="h-4 w-4" data-testid="Copy__4aea7f" /></Button>
+                onClick={() => copyToClipboard(authorizationValue, ui('secretRevealBearerValue'))}
+                data-testid="Button__4aea7f"><CopyIcon className="h-4 w-4" data-testid="Copy__4aea7f" /></Button>
             </div>
-            <p className="text-xs text-muted-foreground">Paste this value in Scalar under <span className="font-medium">Authentication → bearer</span>. Scalar adds <code className="rounded bg-muted px-1 font-mono">Bearer</code> automatically.</p>
-            {docsUrl && <a className="inline-flex items-center gap-1 text-sm text-primary underline underline-offset-4" href={docsUrl} target="_blank" rel="noreferrer">Open Scalar docs <ExternalLink className="h-3.5 w-3.5" data-testid="ExternalLink__4aea7f" /></a>}
+            <p className="text-xs text-muted-foreground">{ui('secretRevealBearerHelpStart')} <span className="font-medium">Authentication → bearer</span>{ui('secretRevealBearerHelpMiddle')} <code className="rounded bg-muted px-1 font-mono">Bearer</code> {ui('apiKeysScalarAutomatically')}</p>
+            {docsUrl && <a className="inline-flex items-center gap-1 text-sm text-primary underline underline-offset-4" href={docsUrl} target="_blank" rel="noreferrer">{ui('apiKeysOpenScalarDocs')} <ArrowSquareOutIcon className="h-3.5 w-3.5" data-testid="ExternalLink__4aea7f" /></a>}
           </div>}
 
           {/* Client Secret */}
           <div className="grid gap-1.5">
-            <Label className="text-xs text-muted-foreground" data-testid="Label__4aea7f">Client Secret</Label>
+            <Label className="text-xs text-muted-foreground" data-testid="Label__4aea7f">{ui('clientSecret')}</Label>
             <div className="flex items-center gap-2">
               <code className="flex-1 rounded-md bg-muted px-3 py-2 text-sm font-mono break-all">
                 {clientSecret}
@@ -353,9 +355,9 @@ export function SecretRevealDialog({ open, onClose, clientId, clientSecret, auth
                 variant="outline"
                 size="icon"
                 className="shrink-0"
-                onClick={() => copyToClipboard(clientSecret, 'Secret')}
+                onClick={() => copyToClipboard(clientSecret, ui('clientSecret'))}
                 data-testid="Button__4aea7f">
-                <Copy className="h-4 w-4" data-testid="Copy__4aea7f" />
+                <CopyIcon className="h-4 w-4" data-testid="Copy__4aea7f" />
               </Button>
             </div>
           </div>
@@ -363,7 +365,7 @@ export function SecretRevealDialog({ open, onClose, clientId, clientSecret, auth
 
         <DialogFooter data-testid="DialogFooter__4aea7f">
           <Button onClick={onClose} data-testid="Button__4aea7f">
-            I have saved the secret
+            {ui('secretRevealDone')}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -380,12 +382,14 @@ export function ConfirmDialog({
   onOpenChange,
   title,
   description,
-  confirmLabel = 'Confirm',
-  cancelLabel = 'Cancel',
+  confirmLabel,
+  cancelLabel,
   variant = 'default',
   loading = false,
   onConfirm,
+  children = null,
 }) {
+  const ui = useUI();
   return (
     <Dialog open={open} onOpenChange={onOpenChange} data-testid="Dialog__4aea7f">
       <DialogContent className="sm:max-w-md" data-testid="DialogContent__4aea7f">
@@ -393,6 +397,7 @@ export function ConfirmDialog({
           <DialogTitle data-testid="DialogTitle__4aea7f">{title}</DialogTitle>
           <DialogDescription data-testid="DialogDescription__4aea7f">{description}</DialogDescription>
         </DialogHeader>
+        {children}
         <DialogFooter data-testid="DialogFooter__4aea7f">
           <Button
             type="button"
@@ -400,7 +405,7 @@ export function ConfirmDialog({
             onClick={() => onOpenChange(false)}
             disabled={loading}
             data-testid="Button__4aea7f">
-            {cancelLabel}
+            {cancelLabel ?? ui('cancel')}
           </Button>
           <Button
             type="button"
@@ -408,8 +413,8 @@ export function ConfirmDialog({
             onClick={onConfirm}
             disabled={loading}
             data-testid="Button__4aea7f">
-            {loading && <Loader2 className="h-4 w-4 mr-2 animate-spin" data-testid="Loader2__4aea7f" />}
-            {confirmLabel}
+            {loading && <CircleNotchIcon className="h-4 w-4 mr-2 animate-spin" data-testid="Loader2__4aea7f" />}
+            {confirmLabel ?? ui('confirm')}
           </Button>
         </DialogFooter>
       </DialogContent>

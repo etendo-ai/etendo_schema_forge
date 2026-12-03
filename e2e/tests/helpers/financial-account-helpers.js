@@ -137,6 +137,7 @@
  *     locator can never match both.
  */
 
+import { expect } from '@playwright/test';
 import { apiAuthHeaders } from './auth.js';
 
 const FINANCIAL_ACCOUNT_SPEC = '/sws/neo/financial-account';
@@ -198,6 +199,44 @@ export async function openAccountRowMenu(page, accountId) {
   await row.getByTestId(`account-row-menu-trigger-${accountId}`).click();
 
   return row;
+}
+
+/**
+ * Closes the automatch suggestions modal (`automatch-suggestion-modal`) when it is open, and does
+ * nothing when it is not.
+ *
+ * ## Why this exists
+ * Entering the account's reconciliation tab can pop the modal by itself (ETP-4922: the tab arms the
+ * automatch check, and the modal opens as soon as a response carries at least one suggestion), and
+ * while it is open its overlay swallows every click on the panel behind it. A spec that only wants
+ * the panel calls this right after landing on the tab. Whether the modal is up by then is a race
+ * against the `autoMatch` request, which is why it acts only when the modal is visible.
+ *
+ * ## How the modal closes
+ * It has no Cancel button: it is closed from its header link "Ir a conciliación manual"
+ * (`automatch-modal-open-reconciliation`). With rows checked (a high-confidence group is checked by
+ * default) that link asks first through `automatch-close-confirm`, which "Cerrar"
+ * (`automatch-close-confirm-action`) confirms; with nothing checked it closes straight away. So the
+ * helper waits for either outcome and confirms only when asked.
+ *
+ * A spec that asserts on the close itself (that the confirmation MUST appear, what it says, "Seguir
+ * trabajando") drives those test ids directly instead — see
+ * `reconciliation-bounce-suggestions.mocked.spec.js`.
+ *
+ * @param {import('@playwright/test').Page} page
+ */
+export async function dismissAutoMatchModalIfOpen(page) {
+  const modal = page.getByTestId('automatch-suggestion-modal');
+  if (!(await modal.isVisible().catch(() => false))) return;
+
+  await page.getByTestId('automatch-modal-open-reconciliation').click();
+  const closeConfirm = page.getByTestId('automatch-close-confirm');
+  await expect.poll(async () => (await closeConfirm.isVisible()) || !(await modal.isVisible()))
+    .toBe(true);
+  if (await closeConfirm.isVisible()) {
+    await page.getByTestId('automatch-close-confirm-action').click();
+  }
+  await expect(modal).toHaveCount(0);
 }
 
 /**
@@ -290,11 +329,50 @@ async function countPaymentMethodOptions(page, headers) {
 }
 
 /**
+ * Records whether the tenant still has no financial accounts, for the specs in
+ * `flows/before-financial-accounts/`.
+ *
+ * Those specs live in that folder so they run before every spec that creates an
+ * account (the `integration` project runs files in alphabetical order with one
+ * worker): a fresh tenant has no `FIN_FINACC_PAYMENTMETHOD` row, which is the
+ * case a sales document must still handle (ETP-6377: every payment method was
+ * refused on create). This does not create, skip or fail anything. When the
+ * tenant already has an account — a local run reusing `.auth-credentials.json`,
+ * or a reordered suite — the spec still runs as a happy path, and the report
+ * carries an annotation saying the fresh-tenant case was not exercised.
+ *
+ * @returns {Promise<number|null>} the number of accounts seen (at most 1), or
+ *   `null` when the lookup could not be evaluated.
+ */
+export async function noteFinancialAccountPrecondition(page, testInfo) {
+  let count = null;
+  try {
+    const headers = await getAuthHeaders(page);
+    const res = await page.request.get(ACCOUNT_ENTITY, {
+      params: { _startRow: '0', _endRow: '1' },
+      headers,
+    });
+    if (res.ok()) count = extractRows(await res.json()).length;
+  } catch {
+    count = null;
+  }
+  if (count !== 0) {
+    const description = count == null
+      ? 'Could not read the financial accounts; the fresh-tenant case (no account) is unverified.'
+      : 'The tenant already has a financial account; the fresh-tenant case (no account) was not exercised.';
+    testInfo.annotations.push({ type: 'fresh-tenant', description });
+    // eslint-disable-next-line no-console
+    console.warn(`[noteFinancialAccountPrecondition] ${description}`);
+  }
+  return count;
+}
+
+/**
  * GETs financial accounts named exactly like the fixture.
  *
  * `useCriteria: true` sends the same exact-match AdvancedCriteria filter the
  * ListView's own filter bar sends (`buildBackendFilter()` in
- * tools/app-shell/src/lib/gridQuery.js). `useCriteria: false` fetches an
+ * @etendo-ai/app-shell-core/lib/gridQuery.js). `useCriteria: false` fetches an
  * unfiltered bounded page and matches client-side — the same "never trust a
  * zero-row filtered result enough to justify a create" insurance
  * `findVendorFixture()` (purchase-helpers.js) carries, which matters more here

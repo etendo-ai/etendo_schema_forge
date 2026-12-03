@@ -188,7 +188,7 @@ the app registers once. That is why the ~150 call sites that show `err.message` 
 - **A fallback that was a hardcoded `'Network error'`** is `ui('networkErrorRetry')` now
   (`useEntity` save/delete/add-line/process).
 - **A raw `fetch`** (the `/jsreport` proxy) gets none of this. Map a `TypeError` yourself with
-  `new NetworkError({ reason: 'offline', cause: err })` from `@etendosoftware/app-shell-core/auth`
+  `new NetworkError({ reason: 'offline', cause: err })` from `@etendo-ai/app-shell-core/auth`
   — see `renderViaJsreport` in `ReportDrawer.jsx`.
 
 ## Rules for Adding New Translations
@@ -437,8 +437,8 @@ Three matching mechanisms coexist — know all three before adding a new backend
    `DetailView`'s `extractErrorMessage` does; `useEntity`'s `extractErrorMessage` forwards the body's
    identity the same way. `parseBackendErrorMessage(res)` + `translateBackendError(msg, ui)` drops
    the identity, so do not use that pair on a path that can receive a keyed refusal (ETP-5692).
-   A failed `runPreUnpost` carries `messageKeys`/`messageParams` too; pass
-   `preUnpostErrorIdentity(pre)` as the options.
+   A post/unpost refused for a role without *Show Accounting Fields* (ETP-5684) carries
+   `ETGO_AccountingAccessDenied`, mapped to `backendError.accountingAccessDenied`.
 
    **A key need not be an AD_MESSAGE.** Since ETP-5692 the invoice post/unpost refusals of
    `com.etendoerp.go` (`CompletedInvoiceWriteFence`, `InvoicePostingGate`,
@@ -461,6 +461,17 @@ Three matching mechanisms coexist — know all three before adding a new backend
    text is therefore **not** a stable English literal any more: map them by key here. An English
    exact-match entry in `BACKEND_ERROR_MAP` may stay as the fallback for an older, keyless backend,
    but never add a Spanish-text entry — the key already covers it.
+
+   **Classic fiscal messages reworded on the backend (ETP-6158).** Some `AD_MESSAGE`s of the shared
+   Spanish fiscal modules (VERI\*FACTU, TicketBAI, SII, AEAT 303/349/390) name Classic-only UI.
+   Their rows are shared with Classic and must not be edited, so `com.etendoerp.go`'s
+   `ClassicMessageRemap` replaces the Classic text at NEO's REST and MCP exits with a GO-authored
+   one in the request language (its `neo_hints_{es,en}.properties` catalog) and adds the key to
+   `messageKeys` (e.g. `TBAI_EmptyNifCode`). The `message` the SPA receives is therefore already
+   final copy: show it as is. Do not add a `BACKEND_ERROR_MAP` entry or matcher for the Classic
+   Spanish text (it never reaches the browser), nor for the GO text (it follows the locale). To
+   reword another Classic message for GO, add it to that catalog, not to `backendErrors.js` and
+   not to the Classic module: `com.etendoerp.go` `docs/neo-headless.md` §4.17.
 
    **Degradation is the point, not a shim.** `com.etendoerp.go` and this repo deploy separately, so
    a frontend running against a backend that predates the field is the normal steady state for a
@@ -596,7 +607,7 @@ import { DocChip, RelatedDocumentsShell, STATUS_KEYS, CHIP_COLORS, formatAmount,
 ## Testing
 
 The i18n hooks (`useUI`, `useLabel`, `useMenuLabel`, …) are re-exported from
-`@etendosoftware/app-shell-core/i18n`; their behavior tests live in `schema_forge_core`, not here.
+`@etendo-ai/app-shell-core/i18n`; their behavior tests live in `schema_forge_core`, not here.
 This repo tests its own dictionaries and wiring:
 
 - `tools/app-shell/src/locales/__tests__/` — locale tests:

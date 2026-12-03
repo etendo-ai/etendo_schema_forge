@@ -44,11 +44,11 @@ Schema Forge is now **two sibling repos + one runtime module**:
 
 | Where | Location / remote | Holds | Tests you write here |
 |-------|-------------------|-------|----------------------|
-| **etendo_schema_forge** (functional) | `etendosoftware/etendo_schema_forge` | `tools/app-shell/**` (React windows + components), `artifacts/**`, `e2e/**`, per-window `decisions.json` | app-shell Vitest component tests, `artifacts/**/__tests__` tests, Playwright E2E flows |
-| **schema_forge_core** (platform/tooling) | `etendosoftware/schema_forge_core` (sibling `../schema_forge_core`) | `packages/**`, pipeline CLI (generators, extractors, `pipeline.js`, `push-to-neo.js`, `resolve-curated.js`), `templates/`, `schemas/` | none — out of scope for this agent; tell the coordinator |
+| **etendo_schema_forge** (functional) | `etendo-ai/etendo_schema_forge` | `tools/app-shell/**` (React windows + components), `artifacts/**`, `e2e/**`, per-window `decisions.json` | app-shell Vitest component tests, `artifacts/**/__tests__` tests, Playwright E2E flows |
+| **schema_forge_core** (platform/tooling) | `etendo-ai/schema_forge_core` (sibling `../schema_forge_core`) | `packages/**`, pipeline CLI (generators, extractors, `pipeline.js`, `push-to-neo.js`, `resolve-curated.js`), `templates/`, `schemas/` | none — out of scope for this agent; tell the coordinator |
 | **com.etendoerp.go** (runtime) | `{etendo_root}/modules/com.etendoerp.go` | NEO Headless engine (Java), ETGO_SF_* tables | none — JUnit is `tester-go`'s |
 
-**What this means for you:** the app-shell React/Vitest tests and the Playwright E2E flows live HERE in `etendo_schema_forge` — your `cd tools/app-shell && npx vitest run …`, `node --test 'tools/app-shell/src/**/__tests__/*.test.js'`, and `cd e2e && npx playwright test` commands are all still correct, and the `@` → `tools/app-shell/src/` alias is unchanged. But tests for the **pipeline tooling** (generators, extractors, `resolve-curated`, `push-to-neo`, contract generation) belong in `schema_forge_core` and are written/run from that checkout — this repo consumes that tooling as a published npm package (`@etendosoftware/schema-forge-cli`), so there is no generator source here to unit-test. If asked to test a generator/pipeline behavior, stop and tell the coordinator: it is outside this agent's scope, which is the functional repo only.
+**What this means for you:** the app-shell React/Vitest tests and the Playwright E2E flows live HERE in `etendo_schema_forge` — your `cd tools/app-shell && npx vitest run …`, `node --test 'tools/app-shell/src/**/__tests__/*.test.js'`, and `cd e2e && npx playwright test` commands are all still correct, and the `@` → `tools/app-shell/src/` alias is unchanged. But tests for the **pipeline tooling** (generators, extractors, `resolve-curated`, `push-to-neo`, contract generation) belong in `schema_forge_core` and are written/run from that checkout — this repo consumes that tooling as a published npm package (`@etendo-ai/schema-forge-cli`), so there is no generator source here to unit-test. If asked to test a generator/pipeline behavior, stop and tell the coordinator: it is outside this agent's scope, which is the functional repo only.
 
 > **Local-source dev mode (opt-in, env-gated — implemented):** the `LOCAL_CORE` flag pulls the CLI + React from a local `../schema_forge_core` checkout — wired in the `Makefile` and `tools/app-shell/vite.config.js`, strictly opt-in and never the default. Do not rely on it for tests — CI uses the published packages. See `docs/repo-topology.md`.
 </repo_topology>
@@ -295,11 +295,11 @@ describe('ComponentName', () => {
 
 ## Playwright E2E Spec Template (mocked)
 
-Mocked specs run without a backend by installing `/sws/**` route handlers AFTER `login()` (Playwright matches routes in reverse order). Use this shape:
+Mocked specs run without a backend by installing `/sws/**` route handlers AFTER `login()` (Playwright matches routes in reverse order). They take `test` and `expect` from `e2e/tests/helpers/test.js`, never from `@playwright/test`: that fixture records the coverage the pre-push selects specs with (ETP-5891), and `scripts/__tests__/mocked-specs-coverage-contract.test.js` fails otherwise. A spec that opens more pages (`context.newPage()`) also goes in `e2e/mocked-always-run.json`. Use this shape:
 
 ```javascript
 // @covers tools/app-shell/src/components/contract-ui/DataTable.jsx
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../helpers/test.js';
 import { login } from '../helpers/auth.js';
 
 const ROWS = [
@@ -357,6 +357,7 @@ for (const spec of ['sales-order', 'purchase-order']) {
 - **Parametrize by window** when the feature is wired into multiple custom windows — one `for (const spec of SPECS)` loop, one `expects` matrix per window.
 - **Mocked vs live:** prefer `.mocked.spec.js` for CI smoke (fast, deterministic). Reserve `.spec.js` (live backend) for flows where the mock would lose fidelity (e.g. real callouts, server-side defaults).
 - Run with `cd e2e && npm test -- tests/flows/<spec>` or via the Make target documented in `docs/e2e-testing-guide.md`.
+- **A spec belongs to a cell.** Put it in the `tests/flows/` folder of the cell whose functional area it exercises (`CELLS` in `e2e/support/test-cell.mjs`), never loose in `tests/flows/`. A new folder must be added to `CELLS`; `cd e2e && npm run test:cell -- --check` fails otherwise. The per-cell report and the QA Datadog board read this map, so a spec of no cell reaches no team when it fails.
 - If a `data-testid` you need does not exist yet, **stop and add it at the generator/shared component level** before continuing — never add it only to one window's generated file.
 
 </playwright_patterns>
@@ -464,7 +465,7 @@ const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 
 // Plain module under test instead:
-// vi.mock('@etendosoftware/app-shell-core/auth/api', () => ({ apiFetch: mockApiFetch }));
+// vi.mock('@etendo-ai/app-shell-core/auth/api', () => ({ apiFetch: mockApiFetch }));
 
 // Successful NEO response
 mockApiFetch.mockResolvedValue({
@@ -482,7 +483,7 @@ mockApiFetch.mockResolvedValue({
 ```
 
 A test that needs a token supplies a **session**, not a `token` prop: mock `useAuthOptional` from
-`@etendosoftware/app-shell-core/auth`, spreading the original, and return a stable object (see
+`@etendo-ai/app-shell-core/auth`, spreading the original, and return a stable object (see
 `docs/request-policy.md`).
 
 ## Running Tests

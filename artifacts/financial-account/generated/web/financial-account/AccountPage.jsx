@@ -12,7 +12,7 @@ import { AttachmentsTab } from '@/components/attachments';
 import catalogs from './mockCatalogs';
 
 
-const breadcrumb = 'Finance / Accounts';
+const breadcrumb = 'Treasury / Accounts';
 
 
 // @sf-generated-start summary:account
@@ -608,6 +608,14 @@ export const api = {
       "column": "EM_Etblkp_Bulkposting",
       "url": "/sws/neo/financial-account/importedBankStatements/{id}/action/etblkpBulkposting",
       "processId": "57496FB9CF9E4E8F847224017941570E",
+      "processType": "obuiapp"
+    },
+    {
+      "entity": "bankStatementLines",
+      "field": "pSD2DiscardLine",
+      "column": "EM_PSD2_Discard_Line",
+      "url": "/sws/neo/financial-account/bankStatementLines/{id}/action/pSD2DiscardLine",
+      "processId": "4CE3F562002C459E860C97E5C3E44FF9",
       "processType": "obuiapp"
     },
     {

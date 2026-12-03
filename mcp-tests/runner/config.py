@@ -77,6 +77,16 @@ def max_steps(config: dict[str, Any], *, override: int | None = None) -> int:
     return int(override or config.get("run", {}).get("max_steps", 25))
 
 
+def feedback_tools(config: dict[str, Any], *, override: bool = False) -> bool:
+    """Whether the agent may send feedback through a platform's own tool.
+
+    Off by default: comparisons ask the agent to put everything in its final
+    report instead (prompt v5). A battery that collects product feedback turns it
+    on with `[run] feedback_tools = true` or `--feedback-tools`.
+    """
+    return bool(override or config.get("run", {}).get("feedback_tools", False))
+
+
 def max_result_chars(config: dict[str, Any]) -> int:
     """How much of each tool RESULT is stored per call.
 
@@ -124,6 +134,19 @@ def target_platform(target: dict[str, Any]) -> str:
             f"(got {platform!r})."
         )
     return platform
+
+
+def target_routines(target: dict[str, Any]) -> bool:
+    """Whether the target preloads each probe's `routine` (ETP-6236, the "Etendo + routine" column).
+
+    Only an Etendo GO target can: the routine is an `etendo_routine` of its MCP.
+    """
+    routines = target.get("routines", False)
+    if not isinstance(routines, bool):
+        raise ValueError(f"Target {target['name']!r}: `routines` must be true or false.")
+    if routines and target.get("platform") != "etendo-go":
+        raise ValueError(f"Target {target['name']!r}: `routines = true` needs `platform = \"etendo-go\"`.")
+    return routines
 
 
 def target_settings(config: dict[str, Any], name: str) -> dict[str, Any]:

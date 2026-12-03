@@ -3,8 +3,8 @@
  */
 import React, {useEffect, useRef, useState} from 'react';
 import {Button} from '@/components/ui/button.jsx';
-import {Trash2, X} from 'lucide-react';
-import {toast} from 'sonner';
+import { TrashIcon, XIcon } from '@phosphor-icons/react';
+import { toast } from '@/lib/notify.jsx';
 import PaymentLifecycleConfirmModal from '@/windows/custom/shared/PaymentLifecycleConfirmModal';
 import DocumentTotalsPanel from './DocumentTotalsPanel.jsx';
 import BalanceFooterPanel from './BalanceFooterPanel.jsx';
@@ -19,11 +19,14 @@ import DocumentStatusPill from './DocumentStatusPill.jsx';
 import { BlockingBpBanner } from './BlockingBpBanner.jsx';
 import { resolveOnSelectMappings } from './DataTable.jsx';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
+import { evalTabVisible } from './evalTabVisible.js';
 import { NUMERIC_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
 import {apiFetch} from '@/auth/api.js';
 import {AddLineButton} from '@/components/ui/add-line-button.jsx';
 import {evalTabReadOnly} from './evalTabReadOnly.js';
+import { isCompletedStatus } from '../../lib/docStatus.js';
+import { isRequiredKeyMissing } from '@/lib/requiredFields.js';
 // Re-exported (not defined here) so this file's own React-component-heavy import
 // graph (PaymentLifecycleConfirmModal et al.) doesn't get pulled into callers —
 // like DataTable.jsx's inline-toggle error handling — that only need this one
@@ -519,6 +522,52 @@ export function isCurrencyRateRecalcTarget(key, triggerField, documentDateField)
     || (!!documentDateField && triggerField === documentDateField);
 }
 
+/**
+ * Fields the invoice document-type callout (`InvoiceCalloutHelper#applyRectificativeFieldsFromDocType`
+ * / `#applyVerifactuInvTypeFromDocType`, com.etendoerp.go) resolves whenever `transactionDocument`
+ * changes — SII's, TicketBAI's and VERI*FACTU's own structural rectificative fields, including
+ * their RESET to a non-rectificative value/blank when the document type stops being rectificative.
+ *
+ * ETP-5745 CP-18: without this exemption, reverting "Factura rectificativa" back to a normal
+ * document type in the SAME unsaved form never actually cleared anything — the backend's reset
+ * updates (e.g. `aeatsiiMotivoRectif: ''`, `tbaiReverseinvoicecode: ''`) were silently dropped by
+ * the two guards below: the empty-value guard (these fields already hold a non-empty value —
+ * that's the whole problem) and the user-touched guard (the user picked `aeatsiiMotivoRectif`/
+ * `tbaiReverseinvoicecode` by hand while the invoice was rectificative). Exactly the same shape of
+ * problem `isDocumentDateCascadeTarget`/`isCurrencyRateRecalcTarget` already solve for their own
+ * fields — the callout's own reset is the intended effect here, not collateral damage from an
+ * unrelated field's callout.
+ *
+ * Driven by field names that are the same on every invoice window (sales and purchase; the fields
+ * absent on the purchase side simply never appear in `updates` — see that method's own javadoc),
+ * no spec identity.
+ */
+const RECTIFICATION_CASCADE_FIELDS = new Set([
+  'isRectificative',
+  'aeatsiiClaveTipo', 'aeatsiiTipoRectif', 'aeatsiiMotivoRectif',
+  'tbaiIsreverseinvoice', 'tbaiReverseinvoicetype', 'tbaiReverseinvoicecode',
+  'etvfacInvType', 'etvfacReverseinvtype',
+]);
+
+export function isRectificationCascadeTarget(key, triggerField) {
+  return triggerField === 'transactionDocument' && RECTIFICATION_CASCADE_FIELDS.has(key);
+}
+
+/** True when a callout value actually carries something (neither `''` nor null/undefined). */
+function hasCalloutValue(value) {
+  return value !== '' && value != null;
+}
+
+/**
+ * ETP-6148 — a SUGGESTED value (`{ value, suggested: true }`, e.g. the remittance name proposed
+ * from the due date) only fills a field the user has never touched in this form session. Unlike
+ * the collateral guard in applyCalloutFieldUpdates, this skip does not require a current value:
+ * a field the user cleared on purpose stays empty. Forced (non-suggested) values are unaffected.
+ */
+function isSuggestionForTouchedField(entry, key, userTouchedRef) {
+  return entry?.suggested === true && userTouchedRef.current.has(key);
+}
+
 export function applyCalloutFieldUpdates(updates, ctx) {
   const { data, triggerField, userTouchedRef, appliedFields, hook, api, catalogs, dispatchSnapshot, fieldGenerationRef, documentDateField } = ctx;
   for (const [key, entry] of Object.entries(updates)) {
@@ -529,12 +578,18 @@ export function applyCalloutFieldUpdates(updates, ctx) {
     if (isStaleCalloutResponse(key, dispatchSnapshot, fieldGenerationRef)) {
       continue;
     }
+    // ETP-6148 — see isSuggestionForTouchedField. Forced values keep every rule below.
+    if (isSuggestionForTouchedField(entry, key, userTouchedRef)) {
+      continue;
+    }
     // Skip empty callout values if the field already has a non-empty value
     // (e.g., callout clears warehouse but defaults already set it)
     const currentVal = data[key];
-    const userHasValue = currentVal !== '' && currentVal != null;
+    const userHasValue = hasCalloutValue(currentVal);
     const isRateRecalc = isCurrencyRateRecalcTarget(key, triggerField, documentDateField);
-    if ((entry.value === '' || entry.value == null) && userHasValue && !isRateRecalc) {
+    const isRectificationCascade = isRectificationCascadeTarget(key, triggerField);
+    if (!hasCalloutValue(entry.value) && userHasValue && !isRateRecalc
+        && !isRectificationCascade) {
       continue;
     }
     // Protect user-touched fields from being overwritten by collateral updates
@@ -546,9 +601,12 @@ export function applyCalloutFieldUpdates(updates, ctx) {
     // isDocumentDateCascadeTarget. It is not collateral damage from an unrelated
     // field's callout, it is the whole purpose of the document date's own callout,
     // and classic re-applies it on every change.
+    //
+    // ETP-5745 CP-18: same exemption for the invoice rectificative fields — see
+    // isRectificationCascadeTarget.
     if (key !== triggerField && userTouchedRef.current.has(key) && userHasValue
         && !isDocumentDateCascadeTarget(key, triggerField, documentDateField)
-        && !isRateRecalc) {
+        && !isRateRecalc && !isRectificationCascade) {
       continue;
     }
     appliedFields.set(key, entry.value);
@@ -576,7 +634,7 @@ export function applyCalloutFieldUpdates(updates, ctx) {
     //
     // The empty write itself is still applied above — only the generation is left
     // alone, so ETP-4772's protection of a real user edit is untouched.
-    if (entry.value !== '' && entry.value != null) {
+    if (hasCalloutValue(entry.value)) {
       bumpFieldGeneration(key, fieldGenerationRef);
     }
   }
@@ -598,9 +656,11 @@ export function applyOneComboEntry(key, combo, ctx) {
   const userHasValue = currentVal !== '' && currentVal != null;
   if (userTouchedRef.current.has(key) && userHasValue) return;
   appliedFields.set(key, selectedVal);
-  hook.handleChange(key, selectedVal);
+  // ETP-5888: a combo is a callout response like any other field — same `origin` as
+  // applyCalloutFieldUpdates, so neither the value nor its label reads as a user edit.
+  hook.handleChange(key, selectedVal, { origin: 'callout' });
   if (selectedLabel) {
-    hook.handleChange(key + '$_identifier', selectedLabel);
+    hook.handleChange(key + '$_identifier', selectedLabel, { origin: 'callout' });
   }
   bumpFieldGeneration(key, fieldGenerationRef);
 }
@@ -878,10 +938,8 @@ export function resolveCanAddLines(addLineGuard, data, requiredHeaderFields, chi
   if (addLineGuard) {
     return addLineGuard(data, children);
   } else if (Array.isArray(requiredHeaderFields) && requiredHeaderFields.length > 0) {
-    return requiredHeaderFields.every((k) => {
-      const v = data?.[k];
-      return v != null && v !== '' && !(typeof v === 'string' && v.trim() === '');
-    });
+    // Same emptiness rule as the save gate, incl. a server-suggested `<field>$_placeholder` (ETP-6516).
+    return requiredHeaderFields.every((k) => !isRequiredKeyMissing(data, k));
   } else {
     return true;
   }
@@ -1065,7 +1123,7 @@ export function renderDetailBulkActionBar({
             className="inline-flex items-center justify-center rounded-md p-2 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
             data-testid="detail-bulk-delete-button"
           >
-            <Trash2 className="h-3.5 w-3.5" data-testid="Trash2__7c75ad" />
+            <TrashIcon className="h-3.5 w-3.5" data-testid="Trash2__7c75ad" />
           </button>
         )}
       </div>
@@ -1185,7 +1243,7 @@ export function buildInitialTabs(p) {
       // in DetailView keep working. A filtered-out tab never appears in the nav
       // strip and the deep-link handler's `tabs.findIndex(...)` naturally no-ops
       // for it (see the `openSecondaryTab` effect in DetailView.jsx).
-      if (!isCapabilityVisible(p.capabilities, st.visibleWhenCapability)) return null;
+      if (!isSecondaryTabVisible(st, p.capabilities, p.tabRecord, p.tabCtx)) return null;
       const secondaryChildCount = !st.isFormTab ? (p.secondaryHooks[i]?.children?.length ?? null) : null;
       const childCount = st.Panel ? (p.panelCounts[st.key] ?? null) : secondaryChildCount;
       const label = (st.labelKey && p.ui(st.labelKey)) || st.label;
@@ -1204,7 +1262,9 @@ export function buildInitialTabs(p) {
     entries.push({ tab: linesTab, ...computeLinesEntryKey(p.detailTabOrder, p.detailTabIndex, secondaryEntries) });
   } else if (p.CustomLines) {
     entries.push({
-      tab: { key: 'customLines', label: p.customLinesLabel, count: p.customLinesCount ?? null },
+      // `icon`: the CustomLines component's optional static `tabIcon` (ETP-5791); absent ⇒ the
+      // icon resolves from the key as before (resolveTabIcon).
+      tab: { key: 'customLines', label: p.customLinesLabel, count: p.customLinesCount ?? null, icon: p.CustomLines.tabIcon ?? null },
       weight: LINES_DEFAULT_WEIGHT,
       insertionIndex: -0.5,
     });
@@ -1309,10 +1369,24 @@ export function renderExtraActionButtons(extraActions, data, hook, saveBtnCls) {
   ));
 }
 
-// ETP-5648: a capability-hidden tab gets no entity key, so its hook never fetches it.
-export function getSecondaryTabEntityKey(secondaryTabs, index, capabilities) {
+/**
+ * A secondary tab shows only when its capability gate AND its record gate agree. The record gate
+ * (`visibleWhen(record, ctx)`, decisions.json `visibleWhenLogic`) reads the live header record,
+ * so it never depends on the record being saved.
+ */
+export function isSecondaryTabVisible(st, capabilities, record, ctx) {
+  return isCapabilityVisible(capabilities, st?.visibleWhenCapability) && evalTabVisible(st, record, ctx);
+}
+
+/** Session-level facts the generated `visibleWhen` predicates read as `ctx[...]`. */
+export function buildTabVisibilityContext({ orgCurrencyId, orgCurrencyCode }) {
+  return { OrgCurrencyId: orgCurrencyId ?? null, OrgCurrencyCode: orgCurrencyCode ?? null };
+}
+
+// ETP-5648: a hidden (capability- or record-gated) tab gets no entity key, so its hook never fetches it.
+export function getSecondaryTabEntityKey(secondaryTabs, index, capabilities, vis) {
   const tab = secondaryTabs[index];
-  if (tab?.isFormTab || tab?.Panel || !isCapabilityVisible(capabilities, tab?.visibleWhenCapability)) return null;
+  if (tab?.isFormTab || tab?.Panel || !isSecondaryTabVisible(tab, capabilities, vis?.record, vis?.ctx)) return null;
   return tab?.key ?? null;
 }
 
@@ -1361,12 +1435,13 @@ export function pushOthers(showOthers, tabs, othersLabel, ui) {
   }
 }
 
-export function renderEmbeddedStatusPill(statusField, data, statusEnumLabels) {
+export function renderEmbeddedStatusPill(statusField, data, statusEnumLabels, statusEnumVariants = null) {
   return statusField && data[statusField] ? (
       <div className="flex items-center gap-3 px-6 py-3 border-b border-border/30">
         <DocumentStatusPill
           status={data[statusField]}
           enumLabels={statusEnumLabels}
+          enumVariants={statusEnumVariants}
           data-testid="DocumentStatusPill__fa3275" />
       </div>
   ) : null;
@@ -1428,6 +1503,14 @@ const WINDOW_DELETE_ACTIONS = {
   'payment-out': 'eTPRRemovePayment',
 };
 
+export // Statuses for which a deleteAction-backed delete (WINDOW_DELETE_ACTIONS) stays hidden even
+// though that delete otherwise ignores the lifecycle: RPVOID (voided — nothing left to remove) and,
+// ETP-6247, the two remittance statuses — REM_SENT (in a confirmed remittance, not collected yet)
+// and REM_CANCEL (settled through the remittance). The remittance owns those payments: the backend
+// refuses to reactivate or remove a remitted one (ETGO_PaymentInRemittance), and removing a settled
+// one would leave the remittance pointing at nothing. Generic payment statuses, no window named.
+const DELETE_ACTION_HIDDEN_STATUSES = new Set(['RPVOID', 'REM_SENT', 'REM_CANCEL']);
+
 export // ETP-4500 — same rationale/hardcoding constraint as WINDOW_DELETE_ACTIONS above: these
 // windows show the rich Reactivar/Eliminar cartel (conditional Conciliación/Asiento items)
 // instead of the generic delete confirmation Dialog. `dir` feeds the cobro/pago wording.
@@ -1446,6 +1529,10 @@ export // ETP-4797 — same rationale/hardcoding constraint as WINDOW_DELETE_ACT
 const WINDOW_HIDE_STATUS_PILL_FOR = {
   'payment-in': new Set(['RPPC']),
   'payment-out': new Set(['RPPC']),
+  // ETP-6247 — on a Pendiente de envío / Enviada al banco remittance the header status chip is the
+  // window's own selector (RemittanceStatusSelector, its `topbarExtra`): the plain pill is hidden so
+  // the status is not shown twice. Other statuses keep the plain pill.
+  remittance: new Set(['PR', 'SB']),
 };
 
 export function renderPrimaryTabButtons(primaryTabsVariant, primaryTabs, setActivePrimaryTab, activePrimaryTab, tMenu) {
@@ -1763,9 +1850,13 @@ export function resolveStatusPrefix(key, translate) {
   return key ? translate(key) : undefined;
 }
 
+// ETP-5888: the label rides the same callout response as its value, so it carries the same
+// `origin: 'callout'`. Without it the label alone read as a user edit, and an untouched new
+// record whose opening callout returned an FK (purchase invoice: transactionDocument) counted
+// as having unsaved changes.
 export function handleEntryIdentifierChange(entry, hook, key, api, catalogs) {
   if (entry._identifier) {
-    hook.handleChange(key + '$_identifier', entry._identifier);
+    hook.handleChange(key + '$_identifier', entry._identifier, { origin: 'callout' });
   } else if (entry.value && api?.selectors) {
     // Callout returned an ID without _identifier — resolve from loaded catalogs
     const sel = api.selectors.find(s => s.field === key);
@@ -1773,7 +1864,7 @@ export function handleEntryIdentifierChange(entry, hook, key, api, catalogs) {
       const options = getCatalogOptions(catalogs, sel.entity, sel);
       const match = Array.isArray(options) && options.find(o => o.id === entry.value);
       if (match) {
-        hook.handleChange(key + '$_identifier', match.label || match.name || match._identifier);
+        hook.handleChange(key + '$_identifier', match.label || match.name || match._identifier, { origin: 'callout' });
       }
     }
   }
@@ -2234,7 +2325,9 @@ export function getSecondaryRowUpdateHandler(st, linesLayout, ctx) {
       secondaryHooks[stIdx]?.handleUpdateChild?.(row.id, previous);
       const msg = await extractErrorMessage(res);
       toast.error(msg || ui('networkError'));
-      throw new Error(msg || 'PATCH failed');
+      // ETP-6140 — the throw only stops InlineLinesPanel from claiming the row was saved; the
+      // user was already told by the toast above (see inlineLineUpdateHandlers.js).
+      throw Object.assign(new Error(msg || 'PATCH failed'), { userNotified: true });
     }
   } : undefined;
 }
@@ -2379,7 +2472,7 @@ function secondaryDetailSidebar(props) {
             onClick={props.onCloseDetailPanel}
             className="h-6 w-6 flex items-center justify-center rounded text-muted-foreground hover:text-foreground transition-colors"
         >
-          <X className="h-3.5 w-3.5" data-testid="X__fa3275" />
+          <XIcon className="h-3.5 w-3.5" data-testid="X__fa3275" />
         </button>
       </div>
       <props.st.Form
@@ -2419,7 +2512,7 @@ function secondaryDetailSidebar(props) {
                     onClick={props.onDeleteLine}
                     className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium rounded-md border border-destructive text-destructive hover:bg-destructive/10 disabled:opacity-50 ml-auto"
                 >
-                  <Trash2 className="h-4 w-4" data-testid="Trash2__fa3275" />
+                  <TrashIcon className="h-4 w-4" data-testid="Trash2__fa3275" />
                   {props.deleteLabel}
                 </button>
             )}
@@ -2490,7 +2583,7 @@ function secondaryAddLineBar(props) {
               onClick={props.onDelete}
               className="inline-flex items-center justify-center rounded-md p-2 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
             >
-              <Trash2 className="h-3.5 w-3.5" data-testid="Trash2__fa3275" />
+              <TrashIcon className="h-3.5 w-3.5" data-testid="Trash2__fa3275" />
             </button>
           </SelectionToolbar>
       )}
@@ -2683,7 +2776,7 @@ function getDraftModeCompleted(draftMode, _headerData, isProcessed, statusField)
       draftMode?.enabled && (
           Array.isArray(draftMode.completedStatuses)
               ? draftMode.completedStatuses.includes(normalizeStatusValue(statusValue))
-              : (isProcessed || _headerData?.documentStatus === 'CO')
+              : (isProcessed || isCompletedStatus(_headerData?.documentStatus))
       )
   );
 }
@@ -2717,6 +2810,17 @@ export function computeIsDirty(hook, addingLine, addingSecondaryLine, lineEdits,
       || Object.values(addingSecondaryLine).some(Boolean)
       || (lineEdits != null && Object.keys(lineEdits).length > 0)
       || (additionalDirtyState === true);
+}
+
+/**
+ * ETP-5888: the dirtiness the unsaved-changes guard publishes — {@link computeIsDirty} with the
+ * header part reduced to what the user edited (`hook.hasUserHeaderEdits`), so an untouched new
+ * record no longer prompts on every way out. Falls back to `isDirtyHeader` for a hook that does
+ * not expose the user-edit signal (a custom window passing its own).
+ */
+export function computeIsDirtyForGuard(hook, addingLine, addingSecondaryLine, lineEdits, additionalDirtyState) {
+  const isDirtyHeader = hook.hasUserHeaderEdits ?? hook.isDirtyHeader;
+  return computeIsDirty({ isDirtyHeader }, addingLine, addingSecondaryLine, lineEdits, additionalDirtyState);
 }
 
 export function resolveHideMoreMenu(hideMoreMenu, data) {

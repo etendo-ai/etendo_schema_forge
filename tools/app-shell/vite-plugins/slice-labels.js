@@ -1,4 +1,4 @@
-import { basename, dirname, join } from 'node:path';
+import { basename, dirname, join, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /**
@@ -9,7 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
  * on disk before Vite bundles (build) or serves (dev). This plugin regenerates
  * them in `buildStart`, which runs for both `vite` and `vite build`.
  *
- * The slicer itself lives in the core package `@etendosoftware/schema-forge-cli`
+ * The slicer itself lives in the core package `@etendo-ai/schema-forge-cli`
  * (`sf-slice-labels` bin / `./slice-labels` export). This plugin is only the app-side
  * adapter: it resolves schema_forge's own directories and hands them to the pure,
  * path-agnostic `sliceAll()`. The import is dynamic so this module loads without the
@@ -47,7 +47,7 @@ function slicerSpecifier() {
     const coreRepo = process.env.SCHEMA_FORGE_CORE || join(APP_ROOT, '..', 'schema_forge_core');
     return pathToFileURL(join(coreRepo, 'cli', 'src', 'slice-labels.js')).href;
   }
-  return '@etendosoftware/schema-forge-cli/slice-labels';
+  return '@etendo-ai/schema-forge-cli/slice-labels';
 }
 
 /**
@@ -58,6 +58,36 @@ function slicerSpecifier() {
 export async function sliceAllLabels() {
   const { sliceAll } = await import(slicerSpecifier());
   return sliceAll(SLICER_PATHS);
+}
+
+const WINDOW_SLICE_RE = /[\\/]generated[\\/]web[\\/][^\\/]+[\\/]labels\.js$/;
+
+/**
+ * ETP-6247 — drops Vite's cached transform of every slicer output (core.<locale>.json and the
+ * per-window labels.js), so the full reload after a re-slice serves the NEW dictionaries. The
+ * dev-server watcher does not reliably invalidate these derived, gitignored files: the browser
+ * imports `core.<locale>.json?import`, and Vite kept serving its old transform from memory while
+ * the file on disk already had the new key, so `ui('theNewKey')` echoed the raw key after a
+ * "fresh" page load until the dev server was restarted.
+ *
+ * @param {{ moduleGraph?: { idToModuleMap: Map, invalidateModule: Function } }} server
+ * @returns {number} how many modules were invalidated
+ */
+export function invalidateSlicedModules(server, generatedLocalesDir = SLICER_PATHS.generatedLocalesDir) {
+  const graph = server?.moduleGraph;
+  if (!graph?.idToModuleMap) return 0;
+  // Trailing separator: `…/generated` must not match a sibling such as `…/generated-old`.
+  const generatedPrefix = generatedLocalesDir.endsWith(sep) ? generatedLocalesDir : generatedLocalesDir + sep;
+  let count = 0;
+  for (const mod of graph.idToModuleMap.values()) {
+    const file = mod?.file;
+    if (!file) continue;
+    if (file.startsWith(generatedPrefix) || WINDOW_SLICE_RE.test(file)) {
+      graph.invalidateModule(mod);
+      count += 1;
+    }
+  }
+  return count;
 }
 
 /** Matches loadLocales()'s own discovery pattern (e.g. en_US.json, es_ES.json). */
@@ -75,11 +105,15 @@ export default function sliceLabelsPlugin() {
     // top-level locale file save so a running `make dev` session picks up new/edited
     // keys without a restart — see this file's own doc comment for why buildStart
     // alone isn't enough. Scoped to files directly under `localesDir` matching the
-    // `xx_XX.json` naming convention, so writes to `localesDir/generated/*` (the
-    // slicer's OWN output) are never watched — that would otherwise re-trigger itself.
+    // `xx_XX.json` naming convention: the directory watch also reports writes to
+    // `localesDir/generated/*` (the slicer's OWN output), and the handler ignores them —
+    // reacting would otherwise re-trigger itself.
     configureServer(server) {
       const localesDir = SLICER_PATHS.localesDir;
-      server.watcher.add(join(localesDir, '*.json'));
+      // The DIRECTORY, not a `*.json` glob: Vite creates its chokidar watcher with
+      // `disableGlobbing: true`, so a glob is watched as a literal file named `*.json` and never
+      // fires (ETP-6247). The `change` handler below already keeps only top-level `xx_XX.json`.
+      server.watcher.add(localesDir);
 
       // In-flight/pending guard: some editors fire multiple `change` events per save
       // (e.g. atomic write via temp-file-then-rename). Without this, overlapping
@@ -96,6 +130,7 @@ export default function sliceLabelsPlugin() {
           const { windows, locales } = await sliceAll(SLICER_PATHS);
           // eslint-disable-next-line no-console
           console.log(`[slice-labels] ${basename(file)} changed — re-sliced ${windows} windows + core (${locales.join(', ')})`);
+          invalidateSlicedModules(server);
           server.ws.send({ type: 'full-reload' });
         } finally {
           slicing = false;

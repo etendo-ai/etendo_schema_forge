@@ -1,5 +1,11 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { ChevronDown, Loader2, Pencil, Check, X } from 'lucide-react';
+import {
+  CaretDownIcon,
+  CircleNotchIcon,
+  PencilSimpleIcon,
+  CheckIcon,
+  XIcon,
+} from '@phosphor-icons/react';
 import { Label } from '@/components/ui/label';
 import { FIELD_HEIGHT, LABEL_GAP } from '@/components/ui/formDensity';
 import { useCurrencyPrecision } from '@/hooks/useCurrencyPrecision.js';
@@ -10,6 +16,10 @@ import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUI } from '@/i18n';
 import { parseCalendarDate, formatCalendarDate } from '@/lib/dateOnly.js';
+import {
+  resolveSelectedIndex, prependCurrentSelection, nextActiveIndex, arrowStartIndexFor,
+} from './selectorSelection.js';
+import { useLocateCommittedValue } from './useLocateCommittedValue.js';
 
 // ETP-5479: the Moneda field must look and behave exactly like the field it replaces.
 // In every window NOT matched by EntityForm's isCurrencyRateSelectorField (e.g. Albaranes)
@@ -87,6 +97,12 @@ function resolveDisplayRate(formRate, selectedOption, isOrgCurrency) {
   return useOptionRate ? selectedOption?.rate ?? null : null;
 }
 
+/** The committed currency as a pinned row, only while the full list (no search) is settled. */
+function pinnedCurrencyRows({ search, value, loading, displayValue }) {
+  if (search || !value || loading) return [];
+  return [{ id: value, isoCode: displayValue || value }];
+}
+
 /**
  * CurrencyRatePicker — searchable currency selector for document header fields.
  *
@@ -122,6 +138,8 @@ function resolveDisplayRate(formRate, selectedOption, isOrgCurrency) {
  * @param {boolean}  isReadOnly    - When true renders a plain read-only display
  * @param {number}   [precision=4] - Decimal places for rate display. Pass org currency's
  *                                   Standard Precision when available; defaults to 4.
+ * @param {boolean}  [allowRateEdit=true] - When false the pencil is hidden: the user can only choose
+ *                                   among the options (a window where no custom rate is allowed).
  */
 export function CurrencyRatePicker({
   field,
@@ -136,6 +154,7 @@ export function CurrencyRatePicker({
   rateDateField = null,
   isReadOnly,
   precision = 4,
+  allowRateEdit = true,
 }) {
   const apiFetch = useApiFetch(apiBaseUrl);
   const ui = useUI();
@@ -146,8 +165,11 @@ export function CurrencyRatePicker({
   const [loading, setLoading] = useState(false);
   const [editingRate, setEditingRate] = useState(false);
   const [rateInput, setRateInput] = useState('');
+  const [activeIdx, setActiveIdx] = useState(-1);
   const containerRef = useRef(null);
   const searchRef = useRef(null);
+  const listRef = useRef(null);
+  const interactedRef = useRef(false);
 
   const recordId = formData?.id;
   const hasRecord = recordId && recordId !== 'new';
@@ -210,8 +232,34 @@ export function CurrencyRatePicker({
   const filtered = options.filter(o =>
     !search || o.isoCode.toLowerCase().includes(search.toLowerCase()),
   );
+  // ETP-5948 — a stored currency the list no longer offers (no rate range at all, or inactive) is
+  // pinned on top with the ISO the form already holds, so reopening still shows what is selected.
+  const pinned = pinnedCurrencyRows({ search, value, loading, displayValue });
+  const rows = prependCurrentSelection(filtered, pinned, value);
+  const selectedIndex = resolveSelectedIndex(rows, value);
+  const optionId = (opt) => `${field.key}-currency-option-${opt.id}`;
+
+  useEffect(() => { setActiveIdx(-1); }, [open, search]);
+
+  // ETP-5948 — the ETP-5903 reopen behaviour; the list is not paged, so only the centring applies.
+  useLocateCommittedValue({
+    open, query: search, value, dropdownRef: listRef, interactedRef, paged: false,
+    panelLoading: loading, selectedIndex, renderedCount: rows.length,
+  });
+
+  useEffect(() => {
+    if (activeIdx < 0) return;
+    listRef.current?.querySelector(`[data-option-index="${activeIdx}"]`)?.scrollIntoView?.({ block: 'nearest' });
+  }, [activeIdx]);
 
   const handleSelect = useCallback((opt) => {
+    // ETP-5948 — re-picking the current currency changes nothing: restaging its rate would wipe a
+    // manual rate, or (for a pinned currency with no rate) leave one the save refuses.
+    if (opt.id === value) {
+      setOpen(false);
+      setSearch('');
+      return;
+    }
     // Stage currency change
     onChange(field.key, opt.id, field.column);
     onChange(field.key + '$_identifier', opt.isoCode);
@@ -221,7 +269,20 @@ export function CurrencyRatePicker({
     onChange('eTGOCurrencyRate', opt.rate ?? null, 'EM_ETGO_Currency_Rate');
     setOpen(false);
     setSearch('');
-  }, [field, onChange]);
+  }, [field, onChange, value]);
+
+  const handleSearchKeyDown = (e) => {
+    if (e.key === 'Escape') { setOpen(false); return; }
+    interactedRef.current = true;
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault();
+      const delta = e.key === 'ArrowDown' ? 1 : -1;
+      setActiveIdx(i => nextActiveIndex(i, arrowStartIndexFor(search, selectedIndex), delta, rows.length));
+    } else if (e.key === 'Enter' && activeIdx >= 0 && rows[activeIdx]) {
+      e.preventDefault();
+      handleSelect(rows[activeIdx]);
+    }
+  };
 
   const handleRateEdit = useCallback((e) => {
     e.stopPropagation();
@@ -331,7 +392,7 @@ export function CurrencyRatePicker({
             className="text-status-success-foreground hover:text-status-success-foreground p-0.5 rounded"
             title={ui('confirm')}
           >
-            <Check className="h-3.5 w-3.5" data-testid={"Check__" + field.id} />
+            <CheckIcon className="h-3.5 w-3.5" data-testid={"Check__" + field.id} />
           </button>
           <button
             data-testid="currency-rate-cancel"
@@ -340,7 +401,7 @@ export function CurrencyRatePicker({
             className="text-muted-foreground hover:text-foreground p-0.5 rounded"
             title={ui('cancel')}
           >
-            <X className="h-3.5 w-3.5" data-testid={"X__" + field.id} />
+            <XIcon className="h-3.5 w-3.5" data-testid={"X__" + field.id} />
           </button>
         </div>
       ) : (
@@ -378,11 +439,11 @@ export function CurrencyRatePicker({
               </span>
             )}
             {loading ? (
-              <Loader2
+              <CircleNotchIcon
                 className="h-4 w-4 text-[hsl(var(--text-disabled))] animate-spin shrink-0 ml-1"
                 data-testid={"Loader2__trigger__" + field.id} />
             ) : (
-              <ChevronDown
+              <CaretDownIcon
                 className="h-4 w-4 opacity-50 shrink-0 ml-1"
                 data-testid={"ChevronDown__" + field.id} />
             )}
@@ -394,7 +455,7 @@ export function CurrencyRatePicker({
               header currency IS the org currency, so the pencil has no effect there —
               hide it rather than let the user "edit" a rate that never applies to
               anything (ETP-4029). */}
-          {value && !isOrgCurrency && (
+          {allowRateEdit && value && !isOrgCurrency && (
             <button
               data-testid="currency-rate-pencil"
               type="button"
@@ -403,7 +464,7 @@ export function CurrencyRatePicker({
               onClick={handleRateEdit}
               className="p-1.5 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-colors"
             >
-              <Pencil className="h-3.5 w-3.5" data-testid={"Pencil__" + field.id} />
+              <PencilSimpleIcon className="h-3.5 w-3.5" data-testid={"Pencil__" + field.id} />
             </button>
           )}
         </div>
@@ -418,8 +479,9 @@ export function CurrencyRatePicker({
               placeholder={ui('currencyRateSearchPlaceholder')}
               className="w-full text-sm bg-transparent outline-none placeholder:text-muted-foreground"
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => e.key === 'Escape' && setOpen(false)}
+              onChange={(e) => { interactedRef.current = true; setSearch(e.target.value); }}
+              onKeyDown={handleSearchKeyDown}
+              aria-activedescendant={rows[activeIdx] ? optionId(rows[activeIdx]) : undefined}
             />
           </div>
           {rateDate && (
@@ -429,29 +491,46 @@ export function CurrencyRatePicker({
               {ui('currencyRatesAtDate', { date: formatCalendarDate(rateDate) })}
             </div>
           )}
-          <div className="max-h-56 overflow-y-auto py-1">
+          <div className="max-h-56 overflow-y-auto py-1" role="listbox" ref={listRef}>
             {loading && (
               <div className="px-3 py-2 text-xs text-muted-foreground" data-testid={"Loading__" + field.id}>
                 {ui('loading')}
               </div>
             )}
-            {!loading && filtered.length === 0 && (
+            {!loading && rows.length === 0 && (
               <div className="px-3 py-2 text-sm text-muted-foreground text-center">
                 {ui('noResults')}
               </div>
             )}
             {!loading &&
-              filtered.map((opt) => (
+              rows.map((opt, idx) => {
+                // ETP-5948 — the ETP-5903 contract: ✓ + aria-selected mark the COMMITTED currency;
+                // the keyboard highlight is data-highlighted (exposed via aria-activedescendant).
+                const isSelected = idx === selectedIndex;
+                const isHighlighted = idx === activeIdx;
+                return (
                 <button
                   key={opt.id}
+                  id={optionId(opt)}
                   type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  data-option-index={idx}
+                  data-testid={`currency-rate-option-${opt.id}`}
+                  {...(isHighlighted ? { 'data-highlighted': 'true' } : {})}
                   className={[
                     'w-full flex items-center justify-between px-3 py-2 text-sm hover:bg-muted text-left transition-colors',
-                    opt.id === value ? 'bg-muted/60 font-medium' : '',
+                    isHighlighted ? 'bg-muted' : '',
+                    isSelected ? 'font-medium' : '',
                   ].join(' ')}
                   onClick={() => handleSelect(opt)}
                 >
-                  <span>{opt.isoCode}</span>
+                  <span className="flex items-center gap-1.5">
+                    {isSelected
+                      ? <CheckIcon className="h-3.5 w-3.5 text-primary shrink-0" data-testid="currency-rate-option-check" />
+                      : <span className="w-3.5 shrink-0" />}
+                    {opt.isoCode}
+                  </span>
                   {opt.rate == null && !opt.isOrgCurrency ? (
                     <span
                       className="text-muted-foreground ml-3"
@@ -465,7 +544,8 @@ export function CurrencyRatePicker({
                     </span>
                   )}
                 </button>
-              ))}
+                );
+              })}
           </div>
         </div>
       )}

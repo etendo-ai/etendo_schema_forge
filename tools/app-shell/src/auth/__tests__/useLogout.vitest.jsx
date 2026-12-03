@@ -7,7 +7,7 @@ import { renderHook, act } from '@testing-library/react';
 // what has to be mocked. `notifyAmbientUnauthorized` is the no-provider fallback and must be
 // present on the mock, though these tests never reach it.
 const coreLogout = vi.fn();
-vi.mock('@etendosoftware/app-shell-core/auth', () => ({
+vi.mock('@etendo-ai/app-shell-core/auth', () => ({
   useAuthOptional: () => ({ logout: coreLogout }),
   notifyAmbientUnauthorized: () => {},
 }));
@@ -18,6 +18,8 @@ import {
   resetEnvironmentAccessGateForTest,
   setEnvironmentAccessDecision,
 } from '@/lib/environmentAccessGate.js';
+
+import { SUPPORT_SESSION_STORAGE_KEY } from '@/lib/supportSession.js';
 
 const STORAGE_KEY = 'dashboard_date_range';
 
@@ -73,6 +75,15 @@ describe('useLogout', () => {
 
     expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
+    expect(coreLogout).toHaveBeenCalledTimes(1);
+  });
+
+  // ETP-5351 — a support session's persisted marker must not outlive an explicit logout.
+  it('forgets the support session marker on logout', () => {
+    localStorage.setItem(SUPPORT_SESSION_STORAGE_KEY, '{"clientId":"C1"}');
+    const { result } = renderHook(() => useLogout());
+    act(() => result.current());
+    expect(localStorage.getItem(SUPPORT_SESSION_STORAGE_KEY)).toBeNull();
     expect(coreLogout).toHaveBeenCalledTimes(1);
   });
 

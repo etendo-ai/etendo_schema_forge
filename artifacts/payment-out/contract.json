@@ -1,8 +1,8 @@
 {
-  "version": "0.16.0",
+  "version": "0.18.0",
   "generatedAt": "2026-04-29T18:11:46.137Z",
-  "updatedAt": "2026-10-22T17:16:47.922Z",
-  "checksum": "549aca6721562fbf",
+  "updatedAt": "2026-11-25T17:33:23.110Z",
+  "checksum": "57c832d89a4642a1",
   "frontendContract": {
     "window": {
       "id": "6F8F913FA60F4CBD93DC1D3AA696E76E",
@@ -21,6 +21,7 @@
         "RPVOID",
         "PWNC"
       ],
+      "breadcrumb": "Treasury / Payment Out",
       "customComponents": {
         "headerTable": "PaymentHeaderTable",
         "sidePanel": "PaymentDetailSidebar",
@@ -57,7 +58,7 @@
           "columnName": "etprReactivatePayment",
           "label": "processReactivate",
           "style": "ghost-danger",
-          "displayLogicRaw": "@status@ != 'RPAP' & @pisLocked@ = 'N'"
+          "displayLogicRaw": "@status@ != 'RPAP' & @pisLocked@ = 'N' & @status@ != 'REM_SENT' & @status@ != 'REM_CANCEL' & @status@ != 'RPVOID'"
         }
       },
       "detailEntity": null,
@@ -398,8 +399,8 @@
             "apiKey": "financialTransactionConvertRate",
             "column": "Finacc_Txn_Convert_Rate",
             "label": "Exchange Rate",
-            "type": "string",
-            "tsType": "string",
+            "type": "decimal",
+            "tsType": "number",
             "visibility": "editable",
             "required": true,
             "grid": false,
@@ -1041,6 +1042,7 @@
               }
             ],
             "defaultValue": "N",
+            "visibleWhenCapability": "showAccountingFields",
             "validation": {
               "required": true,
               "maxLength": 60
@@ -1994,6 +1996,7 @@
         "RPVOID",
         "PWNC"
       ],
+      "breadcrumb": "Treasury / Payment Out",
       "customComponents": {
         "headerTable": "PaymentHeaderTable",
         "sidePanel": "PaymentDetailSidebar",
@@ -2030,7 +2033,7 @@
           "columnName": "etprReactivatePayment",
           "label": "processReactivate",
           "style": "ghost-danger",
-          "displayLogicRaw": "@status@ != 'RPAP' & @pisLocked@ = 'N'"
+          "displayLogicRaw": "@status@ != 'RPAP' & @pisLocked@ = 'N' & @status@ != 'REM_SENT' & @status@ != 'REM_CANCEL' & @status@ != 'RPVOID'"
         }
       },
       "detailEntity": null,
@@ -2150,7 +2153,7 @@
             "name": "financialTransactionConvertRate",
             "apiKey": "financialTransactionConvertRate",
             "column": "Finacc_Txn_Convert_Rate",
-            "type": "string",
+            "type": "decimal",
             "visibility": "editable",
             "required": true
           },
@@ -4951,7 +4954,7 @@
         "entity": "header",
         "field": "financialTransactionConvertRate",
         "runner": "node",
-        "description": "Field 'financialTransactionConvertRate' should have type 'string' in header"
+        "description": "Field 'financialTransactionConvertRate' should have type 'number' in header"
       },
       {
         "id": "t-field-type-header-generatedCredit",

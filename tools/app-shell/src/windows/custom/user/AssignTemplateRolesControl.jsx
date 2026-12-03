@@ -1,10 +1,11 @@
 import { useState, useEffect, useCallback, useRef } from 'react';
-import { X, ChevronDown } from 'lucide-react';
+import { XIcon, CaretDownIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { resolveRoleDisplayName } from '@/lib/roleNameI18n.js';
 import { fetchTemplateRoles, fetchRolesOverview } from '@/lib/rolesApi.js';
 import { resolveDefaultRoleId } from './RoleChipsCell.jsx';
 import { useRoleSelection } from './roleSelectionContext.js';
+import { useSupportSession } from '@/hooks/useSupportSession.js';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Skeleton } from '@/components/ui/skeleton';
 
@@ -33,6 +34,7 @@ export default function AssignTemplateRolesControl(props) {
   const { data, token, apiBaseUrl } = props;
   const ui = useUI();
   const { selectedRoleIds, setSelectedRoleIds } = useRoleSelection();
+  const { isSupportMode } = useSupportSession();
 
   const [roles, setRoles] = useState([]);
   const [adminRoleId, setAdminRoleId] = useState(null);
@@ -131,6 +133,9 @@ export default function AssignTemplateRolesControl(props) {
     setSelectedRoleIds((current) => current.filter((id) => id !== roleId));
   }, [setSelectedRoleIds]);
 
+  // ETP-5351 — the backend refuses template-role assignment for a support session.
+  if (isSupportMode) return null;
+
   if (!hasPersistedUser) {
     return (
       <div className="flex flex-col gap-2 w-full" data-testid="AssignTemplateRolesControl__save-first">
@@ -210,7 +215,7 @@ export default function AssignTemplateRolesControl(props) {
               className="hover:text-destructive"
               data-testid={`AssignTemplateRolesControl__chip-remove-${role.id}`}
             >
-              <X className="h-3 w-3" data-testid="X__16443b" />
+              <XIcon className="h-3 w-3" data-testid="X__16443b" />
             </button>
           </span>
         ))}
@@ -234,7 +239,7 @@ export default function AssignTemplateRolesControl(props) {
             vertical scrollbar — shifting all content sideways by the scrollbar's
             width. Making the panel `absolute` (Fix 1) removes that page-height change
             entirely, so that shift cannot happen anymore either. */}
-        <ChevronDown
+        <CaretDownIcon
           className="h-3.5 w-3.5 ml-auto shrink-0 text-muted-foreground"
           data-testid="ChevronDown__16443b" />
       </div>

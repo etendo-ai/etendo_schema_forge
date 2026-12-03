@@ -5,29 +5,37 @@ import { DateField } from '@/components/ui/date-field';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { FIELD_HEIGHT, ROW_GAP_Y, LABEL_GAP } from '@/components/ui/formDensity';
 import { PillToggle } from '@/components/PillToggle';
-import { ArrowUpRight, Loader2, Search } from 'lucide-react';
+import { ArrowUpRightIcon, CircleNotchIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useLabel, useLocaleSwitch, useMenuLabel, useUI } from '@/i18n';
 import { clampNumericFieldMax, getNumericFieldError, numericFieldToastId, trackSaveBlockToast } from '@/lib/numericValidation.js';
+import { dateFieldToastId, getDateFieldError } from '@/lib/dateFieldValidation.js';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { NUMERIC_FIELD_TYPES, TWO_DECIMAL_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
 import { getContactsTextFieldError, getContactsTaxIdError, filterContactsInputValue } from './contactsFieldValidation.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { buildUrlWithParams } from '@/lib/buildUrlWithParams.js';
 import { resolveIdentifier } from '@/lib/resolveIdentifier.js';
 import { resolveFkNavigation } from './fkNavigation.js';
 import { ImageField } from './ImageField.jsx';
 import ProductSearchDrawer from './ProductSearchDrawer.jsx';
 import { resolveLookupDrawer } from './lookupDrawers.js';
+import { committedItemFromRow } from './selectorSelection.js';
 import { CreateContactContext } from './CreateContactContext.js';
+import { FieldCreateContext } from './FieldCreateContext.js';
 import { PartnerAddressPicker } from './PartnerAddressPicker.jsx';
 import { CurrencyRatePicker, resolveRateDateField } from './CurrencyRatePicker.jsx';
 import PrefixedInput from './PrefixedInput.jsx';
+import { NumberStepperInput } from './NumberStepperInput.jsx';
 import { SelectorInput } from './SelectorInput.jsx';
 import { CreatableSearchSelect } from './CreatableSearchSelect.jsx';
 import { InlineCreateSelector } from './InlineCreateSelector.jsx';
 import LocationModalField from './LocationModalField.jsx';
 import { FormShowMoreToggle } from './FormShowMoreToggle.jsx';
+import { DEPENDENT_SELECTOR_REFRESH_EVENT } from '@/lib/dependentSelectorRefresh.js';
+import { companionPlaceholder } from '@/lib/fieldPlaceholder.js';
 import { effectiveSpan, useInitialRowsCollapse, useMeasuredFormColumns } from './formResponsiveLayout.js';
 
 // Minimum visible height of a textarea, in text rows (ETP-5513).
@@ -92,7 +100,30 @@ function resolveUiKey(ui, key) {
  * (override via `cols`, horizontal header form, vertical line form) have
  * distinct visual contracts and should read as independent statements.
  */
-function resolveGridClass(cols, layout) {
+function resolveGridClass(cols, layout, compact = false) {
+  // Compact: 8px between a label and its input (LABEL_GAP is 4px) and 24px label lines. Only the
+  // stacked label-over-input wrappers: a checkbox / toggle row is a flex ROW (`.flex`), where a
+  // space-y margin would push its label below the box.
+  const base = resolveBaseGridClass(cols, layout);
+  return compact ? `${base} [&>div:not(.flex)]:space-y-2 [&_label]:leading-6` : base;
+}
+
+/**
+ * Inline grid template: an explicit `cols` (gap `gap`, default 16) wins over the measured column
+ * count of a responsive header grid; neither → undefined (the Tailwind classes apply).
+ */
+function resolveGridStyle(cols, measuredCols, gap) {
+  // minmax(0, 1fr) (not bare `1fr`) — a plain `1fr` track's implicit minimum is `auto` (the
+  // item's min-content size), so a long unbreakable value (e.g. a long contact name in a
+  // CreatableSearchSelect chip) would grow the column past its fair share instead of letting
+  // `truncate` clip it (ETP-4600 Gap D). Tailwind's own `grid-cols-N` utility (the
+  // `resolveGridClass` default path) already bakes this in; this inline path needs it explicitly.
+  if (cols) return { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: gap ?? 16 };
+  if (measuredCols) return { gridTemplateColumns: `repeat(${measuredCols}, minmax(0, 1fr))` };
+  return undefined;
+}
+
+function resolveBaseGridClass(cols, layout) {
   if (cols) return 'grid';
   if (layout === 'horizontal') return `grid grid-cols-2 gap-x-5 ${ROW_GAP_Y} md:grid-cols-4`;
   return 'grid grid-cols-2 gap-3 md:grid-cols-3';
@@ -117,7 +148,7 @@ function PopupSearchInput({ field, value, displayValue, onChange, label, selecto
         {...(displayText ? {} : { 'data-placeholder': '' })}
         className={`w-full ${FIELD_HEIGHT} text-sm rounded-lg border border-[hsl(var(--border-control))] bg-card p-2 text-left flex items-center gap-2 shadow-[0px_1px_2px_hsl(var(--foreground)_/_0.05)] hover:bg-[hsl(var(--field-hover))] ring-2 ring-transparent focus:ring-primary focus:outline-none`}
       >
-        <Search
+        <MagnifyingGlassIcon
           className="h-4 w-4 text-muted-foreground shrink-0"
           data-testid={"Search__" + field.id} />
         {displayText ? (
@@ -133,6 +164,8 @@ function PopupSearchInput({ field, value, displayValue, onChange, label, selecto
         selectorUrl={selectorUrl}
         selectorContext={selectorContext}
         token={token}
+        value={value}
+        valueLabel={displayValue}
         title={label}
         data-testid={"ProductSearchDrawer__" + field.id} />
     </>
@@ -197,13 +230,25 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
   // context object on every editing mutation even when values are identical, which
   // would otherwise refetch options on every callout cascade.
   const contextKey = JSON.stringify(selectorContext ?? {});
+  // ETP-6247 — a window may ask this field to re-read its options with the same parent value
+  // (lib/dependentSelectorRefresh.js), after it changed what the server offers for that parent.
+  const [refreshTick, setRefreshTick] = useState(0);
+  React.useEffect(() => {
+    const handler = (e) => { if (e?.detail?.field === field.key) setRefreshTick((t) => t + 1); };
+    window.addEventListener(DEPENDENT_SELECTOR_REFRESH_EVENT, handler);
+    return () => window.removeEventListener(DEPENDENT_SELECTOR_REFRESH_EVENT, handler);
+  }, [field.key]);
 
   React.useEffect(() => {
     if (!parentValue || !selectorUrl) {
       setDynamicOptions([]);
-      return;
+      // A request the cleared parent superseded no longer clears `loading` itself (it is cancelled).
+      setLoading(false);
+      return undefined;
     }
 
+    // Only the latest request may write: a refresh can overtake the first read of the same parent.
+    let cancelled = false;
     setLoading(true);
     const url = buildUrlWithParams(selectorUrl, {
       ...selectorContext,
@@ -212,6 +257,7 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
     apiFetch(url, { baseUrl: '', token })
       .then(res => res.ok ? res.json() : null)
       .then(data => {
+        if (cancelled) return;
         if (data?.items) {
           const items = data.items.map(i => ({ id: i.id, name: i.label || i.name || i.id, ...i }));
           setDynamicOptions(items);
@@ -219,7 +265,11 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
           // the new options list, auto-select the first available option (FIC parity —
           // the user explicitly chose the parent, so filling the dependent is helpful).
           // If no options exist and the field had a stale value, clear it.
-          const noAutoSelect = field.dependsOn?.noAutoSelect;
+          // ETP-6516: a selector may answer `autoSelect: 'single'` — the first option is then
+          // picked only when it is the ONLY one (the user chooses among several). Opt-in by the
+          // server's response; selectors that do not send it keep the first-option behaviour.
+          const noAutoSelect = field.dependsOn?.noAutoSelect
+            || (data.autoSelect === 'single' && items.length !== 1);
           const currentValid = value && items.some(i => i.id === value);
           if (!currentValid) {
             if (!noAutoSelect && items.length > 0) {
@@ -231,10 +281,11 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
         }
       })
       .catch(() => {
-        setDynamicOptions([]);
+        if (!cancelled) setDynamicOptions([]);
       })
-      .finally(() => setLoading(false));
-  }, [parentValue, selectorUrl, contextKey, token, apiFetch, field.dependsOn?.filterKey]);
+      .finally(() => { if (!cancelled) setLoading(false); });
+    return () => { cancelled = true; };
+  }, [parentValue, selectorUrl, contextKey, token, apiFetch, field.dependsOn?.filterKey, refreshTick]);
 
   // If the current value isn't in options (real data from existing record), add it
   const hasValue = value && dynamicOptions.some(opt => opt.id === value);
@@ -274,7 +325,7 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
         <SelectValue
           placeholder={selectPlaceholder}
           data-testid={"SelectValue__" + field.id} />
-        {loading && <Loader2
+        {loading && <CircleNotchIcon
           className="h-4 w-4 text-muted-foreground animate-spin ml-auto mr-1"
           data-testid={"Loader2__" + field.id} />}
       </SelectTrigger>
@@ -292,7 +343,7 @@ function DependentSelect({ field, value, displayValue, onChange, catalogs, formD
  * Form field that opens the field's lookup drawer (`field.lookupDrawer`, resolved through the
  * shared registry — the product search drawer by default) for lookup-enabled search fields.
  */
-function LookupFormField({ field, value, displayValue, selectorUrl, selectorContext, token, resolvedLabel, onChange }) {
+function LookupFormField({ field, value, displayValue, row, selectorUrl, selectorContext, token, resolvedLabel, onChange }) {
   const ui = useUI();
   const [open, setOpen] = useState(false);
   const Drawer = resolveLookupDrawer(field.lookupDrawer);
@@ -305,7 +356,7 @@ function LookupFormField({ field, value, displayValue, selectorUrl, selectorCont
         onClick={() => setOpen(true)}
         className={`w-full flex items-center gap-2 ${FIELD_HEIGHT} rounded-lg border border-[hsl(var(--border-control))] bg-card p-2 text-sm text-left shadow-[0px_1px_2px_hsl(var(--foreground)_/_0.05)] hover:bg-[hsl(var(--field-hover))] ring-2 ring-transparent focus:ring-primary focus:outline-none`}
       >
-        <Search
+        <MagnifyingGlassIcon
           className="h-4 w-4 text-muted-foreground shrink-0"
           data-testid={"Search__" + field.id} />
         {display ? (
@@ -324,6 +375,10 @@ function LookupFormField({ field, value, displayValue, selectorUrl, selectorCont
         selectorUrl={selectorUrl}
         selectorContext={selectorContext}
         token={token}
+        // ETP-5948 — open marked and positioned on the field's committed value.
+        value={value}
+        valueLabel={displayValue}
+        committedItem={committedItemFromRow(field, row, value)}
         title={resolvedLabel}
         data-testid={"ProductSearchDrawer__" + field.id} />
     </>
@@ -390,6 +445,65 @@ function getCheckboxStateClass(checked) {
       : 'bg-transparent';
 }
 
+// `variant: 'compact'` (opt-in, e.g. the list-modal compact popup) — the Figma popup checkbox:
+// a 24px row with a 16px box, 1.5px control border, filled with the primary colour when checked,
+// a regular-weight label 12px to its right, and no `pt-6` (which only exists to line a checkbox
+// up with the inputs of a multi-column row).
+const CHECKBOX_CHROME = {
+  default: {
+    row: 'flex items-center gap-2 pt-6',
+    button: 'peer h-4 w-4 shrink-0 rounded-sm border border-primary shadow flex items-center justify-center',
+    label: 'text-sm text-foreground font-medium cursor-pointer',
+  },
+  compact: {
+    row: 'flex items-center gap-3',
+    button: 'peer h-6 w-6 shrink-0 flex items-center justify-center rounded',
+    label: 'text-sm font-normal leading-6 text-foreground cursor-pointer',
+  },
+};
+
+function checkboxChrome(variant) {
+  return CHECKBOX_CHROME[variant] ?? CHECKBOX_CHROME.default;
+}
+
+// Inner 16px box of the compact checkbox (the outer 24px button is the hit area).
+function compactCheckboxBoxClass(checked) {
+  return checked
+    ? 'flex h-4 w-4 items-center justify-center rounded border-[1.5px] border-primary bg-primary text-primary-foreground'
+    : 'flex h-4 w-4 items-center justify-center rounded border-[1.5px] border-border-control bg-card shadow-[0_1px_2px_hsl(var(--foreground)/0.05)]';
+}
+
+function CheckMark({ className }) {
+  return (
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="3"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      className={className}
+    >
+      <polyline points="20 6 9 17 4 12" />
+    </svg>
+  );
+}
+
+// Messages under an integer stepper when a keystroke is refused. Format (a separator, a sign):
+// the field's own `stepperRejectedKey` (payment-term: `paymentTermDaysNotInteger`, the selector's
+// create-modal wording), else the generic integer message the save gate uses. Range (more digits
+// than `max` has): the generic "maximum allowed is {max}", as the selector says "out of range".
+function stepperMessages(ui, f) {
+  return {
+    rejectedMessage: ui(f.stepperRejectedKey ?? 'fieldIntegerError'),
+    rangeMessage: f.max == null ? undefined : ui('qtyMaxAllowed', { max: f.max }),
+  };
+}
+
+// Compact inputs are 40px tall with the Figma xs shadow (the default density is 36px, ETP-4321).
+const COMPACT_INPUT_CLASS = ' h-10 shadow-[0_1px_2px_hsl(var(--foreground)/0.05)]';
+
 // Callers of this helper (PopupSearchField's sibling paths, DependentFkField,
 // the lookup/search label) are only reached along the editable branch of their
 // wrapping renderers (the isReadOnly branch early-returns to a read-only
@@ -397,6 +511,23 @@ function getCheckboxStateClass(checked) {
 // here — see labelMarker/requiredAsteriskIfEditable for the gated equivalents.
 function requiredAsterisk(f) {
   return (f.required || f.requiredVisual) ? <span className="text-destructive ml-0.5">*</span> : null;
+}
+
+// Field types whose renderer draws a plain <Label> above a native-like input, so an adornment
+// can sit beside it. Selector/search/dependent/option-list renderers are NOT listed: they hand
+// the label to nested components as a string (placeholders, aria), and are never adorned.
+const LABEL_ADORNMENT_SAFE_TYPES = new Set(['date', 'text', 'number', 'textarea']);
+
+/**
+ * ETP-6247 — opt-in label adornment (e.g. an info icon with a tooltip). A `customRenderer`
+ * component with the static `labelAdornment = true` does NOT replace the input: EntityForm
+ * renders it as a SIBLING of the <Label> (never inside, so the `htmlFor` association and the
+ * input's accessible name are untouched) as `<Adornment record readOnly apiBaseUrl token field />`.
+ * Only for LABEL_ADORNMENT_SAFE_TYPES without `options`; anywhere else the field renders exactly
+ * as without the opt-in. The label itself stays a string.
+ */
+function supportsLabelAdornment(f) {
+  return !!f?.customRenderer?.labelAdornment && LABEL_ADORNMENT_SAFE_TYPES.has(f.type) && !f.options?.length;
 }
 
 /**
@@ -433,6 +564,31 @@ function formatReadOnlyDisplayValue(f, isReadOnly, rawDisplayValue) {
     return rawDisplayValue;
   }
     return parseFloat(Number(rawDisplayValue).toFixed(10));
+}
+
+/**
+ * ETP-6148 — `optionBadge` (decisions.json, on a selector field): a `renderOption` for
+ * CreatableSearchSelect that appends a small neutral badge (`ui(labelKey)`) to every option whose
+ * selector item has `item[field] === equals` (e.g. remittance's Cuenta: «Sin IBAN» when
+ * `ibanValid` is false). Returns undefined without the option, so the default row renders.
+ */
+export function buildOptionBadgeRenderer(f, ui) {
+  const badge = f?.optionBadge;
+  if (!badge?.field || !badge?.labelKey) return undefined;
+  const text = ui(badge.labelKey);
+  return (opt) => (
+    <span className="inline-flex min-w-0 items-center gap-2">
+      <span className="truncate">{opt.labelPrefix && `${opt.labelPrefix} - `}{opt.name}</span>
+      {opt?.[badge.field] === badge.equals && (
+        <span
+          className="shrink-0 rounded-full border border-[hsl(var(--border-subtle))] bg-muted px-2 py-0.5 text-xs font-medium text-[hsl(var(--muted-foreground))]"
+          data-testid={`option-badge-${f.key}-${opt.id}`}
+        >
+          {text}
+        </span>
+      )}
+    </span>
+  );
 }
 
 function buildSearchSelectorUrl(apiBaseUrl, entity, f, apiSelectorEntry) {
@@ -650,6 +806,7 @@ function DeferredInput({ f, committedValue, onCommit, onFieldBlur, onValidateBlu
   if (isNumber) {
     return (
       <MaskedAmountInput
+        id={f.key}
         name={f.key}
         data-testid={`field-${f.key}`}
         value={buffer ?? ''}
@@ -702,13 +859,47 @@ function DeferredInput({ f, committedValue, onCommit, onFieldBlur, onValidateBlu
  *  - renderAsFragment: when true, emit the field cell(s) WITHOUT the wrapping grid
  *    container (a bare fragment), so the caller can splice them into another
  *    EntityForm's grid via its `trailing` slot. Opt-in; default false.
+ *  - variant: 'default' | 'compact'. `compact` (opt-in, the list-modal compact popup) renders
+ *    40px text/number inputs, an 8px label-to-input gap and the Figma popup checkbox (no
+ *    row-alignment top padding). Every other field type renders as in `default`.
+ *  - gap: grid gap in px, only with `cols` (default 16).
+ *
+ * Field-level: `stepper: true` on a number field renders NumberStepperInput (− / + inside the
+ * box, bounded by the field's `min` / `max`). Not combined with `calloutOn: 'blur'`, whose
+ * deferred input wins.
  */
-export function EntityForm({ entity, windowName, fields = [], data, onChange, catalogs, layout, cols, section, excludeFields = [], displayLogic, api, token, apiBaseUrl, selectorContext = {}, readOnly: formReadOnly = false, onFieldBlur, savingField = null, labelOverrides, registerFields, fieldErrors, optionalSuffix = false, trailing, renderAsFragment = false, navigate, initialRows, documentDateField }) {
+/**
+ * ETP-6148 — the values the date fields with a `minDate` had when the current record was
+ * first rendered, so the `minDate` check only refuses a NEW value: an existing record
+ * whose date is already in the past keeps opening and saving its other fields. Re-captured
+ * whenever the record id changes; a new record (no id) has no loaded values.
+ */
+function useLoadedMinDateValues(data, fields) {
+  const ref = useRef({ id: undefined, values: {} });
+  const id = data?.id;
+  if (ref.current.id !== id) {
+    const values = {};
+    if (id) {
+      for (const f of fields) {
+        if (f.type === 'date' && f.minDate) values[f.key] = data?.[f.key];
+      }
+    }
+    ref.current = { id, values };
+  }
+  return ref.current.values;
+}
+
+export function EntityForm({ entity, windowName, fields = [], data, onChange, catalogs, layout, cols, section, excludeFields = [], displayLogic, api, token, apiBaseUrl, selectorContext = {}, readOnly: formReadOnly = false, onFieldBlur, savingField = null, labelOverrides, registerFields, fieldErrors, optionalSuffix = false, trailing, renderAsFragment = false, navigate, initialRows, documentDateField, variant = 'default', gap }) {
+  const compact = variant === 'compact';
   const t = useLabel(labelOverrides ?? api?.labelOverrides);
   const tMenu = useMenuLabel();
   const ui = useUI();
   const { locale } = useLocaleSwitch();
+  const loadedMinDateValues = useLoadedMinDateValues(data, fields);
   const effectiveSelectorContext = useMemo(() => selectorContext ?? {}, [selectorContext]);
+  const capabilities = useCapabilitiesSafe();
+  // A custom window's own create modal for a selector field (FieldCreateContext); null = none.
+  const fieldCreateCtx = React.useContext(FieldCreateContext);
   const visibleBaseFields = fields.filter(f => !excludeFields.includes(f.key));
   let displayFields;
   if (section) {
@@ -761,6 +952,11 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [registerFields, formId, data, displayLogic, fields, excludeFields, section, layout]);
 
+  // ETP-5684 — a `visibleWhenCapability` field (e.g. the accounting status) is hidden at
+  // render only: it stays registered above, so save exclusions and the required gate keep
+  // knowing it and a read-only gated key never reaches the payload as an unknown field.
+  const shownFields = displayFields.filter(f => isCapabilityVisible(capabilities, f.visibleWhenCapability));
+
   // ETP-5513 — horizontal (header) grids size their columns from their own width,
   // not the viewport, and can be limited to their first `initialRows` rows behind a
   // "Show more details" toggle. Both stay inert until the grid is measured (jsdom,
@@ -768,7 +964,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
   const responsiveGrid = layout === 'horizontal' && !cols && !renderAsFragment;
   const [gridRef, measuredCols] = useMeasuredFormColumns(responsiveGrid);
   const collapse = useInitialRowsCollapse({
-    fields: displayFields.filter(f => f.type !== 'image' || f.inline),
+    fields: shownFields.filter(f => f.type !== 'image' || f.inline),
     cols: measuredCols,
     initialRows,
     fieldErrors,
@@ -777,22 +973,14 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     isReadOnly: f => formReadOnly || f.readOnly || displayLogic?.readOnly?.[f.key] === true || evalReadOnlyLogic(f, data),
   });
 
-  if (displayFields.length === 0) return null;
+  if (shownFields.length === 0) return null;
 
-  const gridClass = resolveGridClass(cols, layout);
-  // minmax(0, 1fr) (not bare `1fr`) — a plain `1fr` track's implicit minimum is
-  // `auto` (the item's min-content size), so a long unbreakable value (e.g. a
-  // long contact name in a CreatableSearchSelect chip) would grow the column
-  // past its fair share instead of letting `truncate` clip it (ETP-4600 Gap D).
-  // Tailwind's own `grid-cols-N` utility (the `resolveGridClass` default path)
-  // already bakes this in; this inline-style override path needs it explicitly.
-  let gridStyle;
-  if (cols) gridStyle = { gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))`, gap: 16 };
-  else if (measuredCols) gridStyle = { gridTemplateColumns: `repeat(${measuredCols}, minmax(0, 1fr))` };
+  const gridClass = resolveGridClass(cols, layout, compact);
+  const gridStyle = resolveGridStyle(cols, measuredCols, gap);
 
   // If there's an image field (not inline), pin it to the right — rest of fields render in a 3-col grid on the left
-  const imageField = displayFields.find(f => f.type === 'image' && !f.inline);
-  const fieldsToRender = imageField ? displayFields.filter(f => f.type !== 'image' || f.inline) : displayFields;
+  const imageField = shownFields.find(f => f.type === 'image' && !f.inline);
+  const fieldsToRender = imageField ? shownFields.filter(f => f.type !== 'image' || f.inline) : shownFields;
   // Cells actually placed in the grid: all of them, or the first rows + toggle.
   const gridCells = collapse.collapsible ? collapse.fields : fieldsToRender;
   const showMoreToggle = collapse.collapsible
@@ -844,7 +1032,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
             className={`${FIELD_HEIGHT} inline-flex w-full items-center justify-between gap-1 rounded-md border border-border-subtle bg-card px-3 text-left text-sm text-foreground underline decoration-[hsl(var(--border-control))] underline-offset-4 hover:decoration-[hsl(var(--foreground))]`}
             data-testid={`fk-link-${f.key}`}>
             <span className="truncate">{displayValue}</span>
-            <ArrowUpRight className="h-3 w-3 shrink-0" data-testid="ArrowUpRight__a8d626" />
+            <ArrowUpRightIcon className="h-3 w-3 shrink-0" data-testid="ArrowUpRight__a8d626" />
           </button>
         ) : (
           <Input
@@ -882,11 +1070,20 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
       token,
       emptyOptionLabel: resolveUiKey(ui, f.emptyOptionLabelKey),
       serverSearch: true,
+      // ETP-6148 — decisions.json `optionBadge`: undefined (the default row) for every other field.
+      renderOption: buildOptionBadgeRenderer(f, ui),
     };
     const canCreate = !!(f.allowCreate && f.createSpec && f.createEntity && apiBaseUrl);
     const createTitle = f.createTitleKey
       ? resolveUiKey(ui, f.createTitleKey)
       : (resolveUiKey(ui, f.createLabelKey) ?? '');
+    // A window-provided create modal (FieldCreateContext), only when the generic one is not set.
+    const customCreate = !canCreate ? fieldCreateCtx?.[f.key] : null;
+    const customCreateProps = customCreate ? {
+      createLabel: customCreate.label,
+      // onOpen's callback receives `{ id, name }`; CreatableSearchSelect's onCreated `(id, name)`.
+      onCreateRequest: (query, onCreated) => customCreate.onOpen(query, (opt) => onCreated(opt.id, opt.name)),
+    } : {};
     return (
       <div key={f.key} className={LABEL_GAP}>
         <Label
@@ -906,7 +1103,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
             namePlaceholder={resolveUiKey(ui, f.createNamePlaceholderKey)}
             data-testid="InlineCreateSelector__a8d626" />
         ) : (
-          <CreatableSearchSelect {...commonProps} data-testid="CreatableSearchSelect__a8d626" />
+          <CreatableSearchSelect {...commonProps} {...customCreateProps} data-testid="CreatableSearchSelect__a8d626" />
         )}
       </div>
     );
@@ -1049,6 +1246,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
             field={f}
             value={data?.[f.key] ?? ''}
             displayValue={data?.[f.key + '$_identifier']}
+            row={data}
             selectorUrl={selectorUrl}
             selectorContext={effectiveSelectorContext}
             token={token}
@@ -1147,23 +1345,64 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
   };
 
   // Date field (DateField wrapper).
-  const renderDateField = (f, label, isReadOnly) => (
-    <div key={f.key} className={LABEL_GAP}>
+  // ETP-6148 — `minDate` feedback. DateField (app-shell-core) disables earlier days and
+  // refuses an earlier typed date itself, reporting it through `onMinDateRejected`; a value
+  // that does reach onChange (an older core without `minDate`, or a pasted value) is checked
+  // on commit too. DateField commits through onChange right before its onBlur, so the
+  // committed value is checked here rather than off the stale `data`. Same stable toast id as
+  // the useEntity save gate, so commit-then-Save shows one toast.
+  const validateDateOnCommit = (f, iso) => {
+    const err = getDateFieldError(f, iso, loadedMinDateValues[f.key], { locale });
+    if (!err) return;
+    const toastId = dateFieldToastId(f.key);
+    toast.error(ui(err.key, err.params), { id: toastId });
+    trackSaveBlockToast(toastId);
+  };
+
+  // The plain field label (+ marker: required asterisk / optional suffix) with its opt-in
+  // adornment (see supportsLabelAdornment) as a sibling; no wrapper for fields without the opt-in.
+  const renderFieldLabel = (f, label, marker, isReadOnly) => {
+    const labelEl = (
       <Label
         htmlFor={f.key}
         className="text-sm text-foreground font-medium"
         data-testid="Label__a8d626">
-        {label}{requiredAsteriskIfEditable(f, isReadOnly)}
+        {label}{marker}
       </Label>
+    );
+    if (!supportsLabelAdornment(f)) return labelEl;
+    const Adornment = f.customRenderer;
+    return (
+      <div className="flex items-center gap-1.5">
+        {labelEl}
+        <Adornment
+          field={f}
+          record={data}
+          readOnly={isReadOnly}
+          apiBaseUrl={apiBaseUrl}
+          token={token}
+          data-testid={`field-label-adornment-${f.key}`} />
+      </div>
+    );
+  };
+
+  const renderDateField = (f, label, isReadOnly) => (
+    <div key={f.key} className={LABEL_GAP}>
+      {renderFieldLabel(f, label, requiredAsteriskIfEditable(f, isReadOnly), isReadOnly)}
       <DateField
         id={f.key}
         name={f.key}
         data-testid={`field-${f.key}`}
         value={data?.[f.key] ?? ''}
-        onChange={(iso) => onChange?.(f.key, iso, f.column)}
+        onChange={(iso) => {
+          validateDateOnCommit(f, iso);
+          onChange?.(f.key, iso, f.column);
+        }}
         onBlur={() => onFieldBlur?.(f.key)}
         disabled={isReadOnly || savingField === f.key}
         required={f.required && !isReadOnly}
+        minDate={f.minDate}
+        onMinDateRejected={(iso) => validateDateOnCommit(f, iso)}
       />
     </div>
   );
@@ -1218,6 +1457,33 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     }
   };
 
+  // `stepper: true` number field. A typed value is clamped to `max` silently and checked against
+  // `min`/`integer` on blur, exactly like the plain numeric input; a click is already in range.
+  // A click has no blur, so it fires onFieldBlur deferred — the same immediate-save hook the
+  // checkbox uses (see renderCheckboxField, ETP-4670).
+  const renderStepperInput = (f) => (
+    <NumberStepperInput
+      id={f.key}
+      name={f.key}
+      data-testid={`field-${f.key}`}
+      value={data?.[f.key] ?? ''}
+      min={f.min}
+      max={f.max}
+      integer={f.integer === true}
+      {...stepperMessages(ui, f)}
+      onChange={(clean) => onChange?.(f.key, clean, f.column)}
+      onCommit={(clean) => {
+        const clamped = clampNumericFieldMax(f, clean);
+        if (clamped !== clean) onChange?.(f.key, clamped, f.column);
+        validateNumericOnBlur(f, clamped);
+      }}
+      onStep={() => setTimeout(() => onFieldBlur?.(f.key), 0)}
+      onBlur={() => onFieldBlur?.(f.key)}
+      placeholder={resolveUiKey(ui, f.placeholderKey)}
+      required={f.required}
+      disabled={savingField === f.key} />
+  );
+
   const renderInputField = (f, label, isReadOnly, displayValue) => {
     const calloutOnBlur = f.calloutOn === 'blur';
     // ETP-4749: a fixed, non-editable chip (e.g. "https://") shown immediately before
@@ -1239,7 +1505,8 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     // class here on purpose so it stops drawing its own (mismatched-radius) border/
     // focus ring, but it should still LOOK like every other input otherwise.
     const inputClassName = getInputStateClass(isReadOnly)
-      + (hasPrefix ? ' border-0 rounded-none focus-visible:ring-0 focus-visible:outline-none prefixed-input-control' : '');
+      + (hasPrefix ? ' border-0 rounded-none focus-visible:ring-0 focus-visible:outline-none prefixed-input-control' : '')
+      + (compact ? COMPACT_INPUT_CLASS : '');
     // if/else rather than a nested ternary: Sonar S3358, and the same shape ETP-5210 used
     // when it rewrote the other chains in this file.
     let inputEl;
@@ -1253,19 +1520,22 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
         onCommit={onChange}
         onFieldBlur={onFieldBlur}
         onValidateBlur={validateNumericOnBlur}
-        placeholder={resolveUiKey(ui, f.placeholderKey)}
+        placeholder={companionPlaceholder(data, f.key) ?? resolveUiKey(ui, f.placeholderKey)}
         className={inputClassName}
         required={f.required}
         disabled={savingField === f.key}
         maxLength={f.maxLength}
         data-testid="DeferredInput__a8d626" />
       );
+    } else if (f.stepper && !isReadOnly) {
+      inputEl = renderStepperInput(f);
     } else if (isNumericField(f) && !isReadOnly) {
       inputEl = (
       // Numeric, no blur-callout: same reason as DeferredInput above — a native number input
       // swallows the comma keystroke. Read-only numerics keep the plain <Input> below, since they
       // render `displayValue` (already formatted upstream) and accept no keystrokes at all.
       (<MaskedAmountInput
+        id={f.key}
         name={f.key}
         data-testid={`field-${f.key}`}
         value={getFieldValue(isReadOnly, displayValue, data, f)}
@@ -1294,7 +1564,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
           }
           onFieldBlur?.(f.key);
         }}
-        placeholder={!isReadOnly ? resolveUiKey(ui, f.placeholderKey) : undefined}
+        placeholder={isReadOnly ? undefined : (companionPlaceholder(data, f.key) ?? resolveUiKey(ui, f.placeholderKey))}
         className={inputClassName}
         required={f.required && !isReadOnly}
         disabled={isReadOnly || savingField === f.key}
@@ -1304,12 +1574,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     }
     return (
       <div key={f.key} className={LABEL_GAP}>
-        <Label
-          htmlFor={f.key}
-          className="text-sm text-foreground font-medium"
-          data-testid="Label__a8d626">
-          {label}{labelMarker(f, isReadOnly, optionalSuffix, ui)}
-        </Label>
+        {renderFieldLabel(f, label, labelMarker(f, isReadOnly, optionalSuffix, ui), isReadOnly)}
         <PrefixedInput
           prefix={f.inputPrefix}
           testId={`field-${f.key}-prefix-wrapper`}
@@ -1329,12 +1594,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     const placeholder = !isReadOnly ? resolveUiKey(ui, f.placeholderKey) : undefined;
     return (
       <div key={f.key} className={LABEL_GAP}>
-        <Label
-          htmlFor={f.key}
-          className="text-sm text-foreground font-medium"
-          data-testid="Label__a8d626">
-          {label}{requiredAsteriskIfEditable(f, isReadOnly)}
-        </Label>
+        {renderFieldLabel(f, label, requiredAsteriskIfEditable(f, isReadOnly), isReadOnly)}
         <textarea
           id={f.key}
           name={f.key}
@@ -1394,8 +1654,9 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
   // false/'N'/'false'/null/undefined (unchecked) — plain `!!value` is wrong (`!!'N'` is true).
   const renderCheckboxField = (f, label, isReadOnly) => {
     const checked = data?.[f.key] === true || data?.[f.key] === 'Y' || data?.[f.key] === 'true';
+    const chrome = checkboxChrome(variant);
     return (
-      <div key={f.key} className="flex items-center gap-2 pt-6">
+      <div key={f.key} className={chrome.row}>
         <button
           type="button"
           role="checkbox"
@@ -1428,31 +1689,23 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
             setTimeout(() => onFieldBlur?.(f.key), 0);
           }}
           className={[
-            'peer h-4 w-4 shrink-0 rounded-sm border border-primary shadow',
-            'flex items-center justify-center',
+            chrome.button,
             'focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring',
             'disabled:cursor-not-allowed disabled:opacity-50',
-            getCheckboxStateClass(checked),
+            compact ? '' : getCheckboxStateClass(checked),
           ].join(' ')}
         >
-          {checked && (
-            <svg
-              xmlns="http://www.w3.org/2000/svg"
-              viewBox="0 0 24 24"
-              fill="none"
-              stroke="currentColor"
-              strokeWidth="3"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-              className="h-4 w-4"
-            >
-              <polyline points="20 6 9 17 4 12" />
-            </svg>
+          {compact ? (
+            <span className={compactCheckboxBoxClass(checked)} aria-hidden="true">
+              {checked && <CheckMark className="h-3 w-3" data-testid="CheckMark__a8d626" />}
+            </span>
+          ) : (
+            checked && <CheckMark className="h-4 w-4" data-testid="CheckMark__a8d626" />
           )}
         </button>
         <Label
           htmlFor={f.key}
-          className="text-sm text-foreground font-medium cursor-pointer"
+          className={chrome.label}
           data-testid="Label__a8d626">
           {label}
         </Label>
@@ -1511,7 +1764,8 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     // ETP-5791 — plus `label`, `required`, `onFieldChange(key, value)` (writes a SIBLING field, e.g.
     // a renderer that groups two checkboxes) and `onCommit()` (the checkbox immediate-save hook,
     // see renderCheckboxField). A renderer with the static `ownsLabel = true` draws its own label.
-    if (f.customRenderer) {
+    // A `labelAdornment` renderer (ETP-6247) is not a field renderer: it only adorns the label.
+    if (f.customRenderer && !f.customRenderer.labelAdornment) {
       const Renderer = f.customRenderer;
       if (Renderer.ownsLabel) {
         return (
@@ -1530,7 +1784,9 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
         );
       }
       return (
-        <div key={f.key} className="space-y-1.5">
+        // The custom renderer is an opaque component, so the field anchor the
+        // Copilot's highlight_element resolves has to live on the wrapper.
+        <div key={f.key} data-testid={`field-${f.key}`} className="space-y-1.5">
           <Label
             htmlFor={f.key}
             className="text-sm text-foreground font-medium"
@@ -1677,7 +1933,8 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
   }
 
   if (imageField) {
-    const imgLabel = imageField.label ?? t(imageField.column) ?? imageField.key;
+    // Same order as the inline path in renderFieldWithError: the translated/overridden column label first (ETP-5908 PS-72.7), the raw label only as a fallback.
+    const imgLabel = t(imageField.column) ?? imageField.label ?? imageField.key;
     const imgReadOnly = formReadOnly
       || imageField.readOnly
       || displayLogic?.readOnly?.[imageField.key] === true
@@ -1707,7 +1964,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
 
   return (
     <div ref={gridRef} className={gridClass} style={gridStyle}>
-      {(collapse.collapsible ? collapse.fields : displayFields).map(renderFieldWithError)}
+      {(collapse.collapsible ? collapse.fields : shownFields).map(renderFieldWithError)}
       {/* Additional grid item(s) rendered INSIDE the same grid container so they
           flow into the next free cell(s) after the native fields (opt-in; undefined
           for every existing caller → strictly additive). */}

@@ -11,7 +11,7 @@
  * tail — the "??, NA, RE, TEMP, WP" clump the user saw as an illogical order.
  *
  * Kept byte-identical to the core copy
- * (@etendosoftware/app-shell-core/lib/statusBadge.js), which the advanced
+ * (@etendo-ai/app-shell-core/lib/statusBadge.js), which the advanced
  * filter's value picker uses; statusBadge.coreParity.test.js fails the build if
  * the two drift apart, so the "All statuses" pill and that picker can never
  * disagree for the same column.
@@ -67,12 +67,17 @@ export function compareStatusCodes(a, b) {
 export function getStatusTone(status) {
   const s = String(status ?? '').toLowerCase();
   if (
-    s === 'co' || s === 'ca' || s === 'etgo_ci' || s === 'pa' || s === 'rppc' ||
+    s === 'co' || s === 'ca' || s === 'etgo_ci' || s === 'etgo_ac' || s === 'pa' || s === 'rppc' ||
     s === 'pwnc' || s === 'rdnc' || s === 'o' ||
     s === 'completed' || s === 'complete' || s === 'confirmed' || s === 'booked' ||
     s === 'paid' || s === 'true' || s === 'processed' || s === 'y' || s === 'yes'
   ) return 'success';
   if (s === 'rpr' || s === 'rpae') return 'success';
+  // ETP-6148 — Remittance module payment statuses. Unique codes (REM_ prefix), so they belong in
+  // the global catalog: settled in a remittance is done (green); sent in a remittance is waiting
+  // for the bank (amber).
+  if (s === 'rem_cancel') return 'success';
+  if (s === 'rem_sent') return 'warning';
   // PPM ("Payment Made") is confirmed but NOT withdrawn from the account, so it is amber, not
   // green: for a PIS transfer it is the state between the bank authorizing and the money moving.
   // See STATUS_PAYMENT_MADE in windows/custom/shared/paymentStatuses.js (ETP-4895).
@@ -205,11 +210,14 @@ export function statusLabel(status, dictionary, translate, enumLabels) {
     // Document statuses
     DR: 'statusDraft', CO: 'statusComplete', VO: 'statusVoid', IP: 'statusInProcess',
     CL: 'statusClosed', PA: 'statusPaid', UE: 'statusUnderEvaluation', CA: 'statusOrderCreated',
-    CJ: 'statusRejected', ETGO_CI: 'statusInvoiceCreated',
+    CJ: 'statusRejected', ETGO_CI: 'statusInvoiceCreated', ETGO_AC: 'statusAccepted',
     // Payment statuses
     RPR: 'statusPaymentReceived', RPAE: 'statusAwaitingExecution', RPAP: 'statusAwaitingPayment',
     RPPC: 'statusPaymentCleared', RPVOID: 'statusVoid', ETGOERR: 'cpPaymentStateError',
     PPM: 'statusPaymentMade', PWNC: 'statusWithdrawnNotCleared', RDNC: 'statusDepositedNotCleared',
+    // ETP-6148 — the two codes the Remittance module adds to the payment status list. A payment
+    // in a remittance shows them in Payment In/Out and in the account's transactions.
+    REM_SENT: 'statusRemSent', REM_CANCEL: 'statusRemCancel',
   };
   const key = MAP[status];
   if (!key) return status;

@@ -1,7 +1,8 @@
-import type { PublicApiSchema } from '@etendosoftware/api-gateway-core';
+import type { PublicApiSchema } from '@etendo-ai/api-gateway-core';
 import {
   DEFAULT_PAGE_SIZE, MAX_FILTERS, MAX_PAGE_SIZE, MAX_SORT_FIELDS, filterOperatorsFor, isReadable, isSortable, kindOf,
 } from '../public-api/json-api-query.ts';
+import { isWritable } from '../public-api/json-api-request.ts';
 
 type JsonSchema = {
   type: 'array' | 'object' | 'string';
@@ -10,7 +11,7 @@ type JsonSchema = {
   required?: string[];
 };
 
-type FieldSchema = { type: string; format?: string; enum?: string[]; description?: string; properties?: Record<string, FieldSchema>; items?: FieldSchema };
+type FieldSchema = { type: string; format?: string; nullable?: boolean; enum?: Array<string | null>; 'x-enumDescriptions'?: Record<string, string>; description?: string; properties?: Record<string, FieldSchema>; items?: FieldSchema; required?: string[] };
 
 export interface OpenApiParameter {
   name: string;
@@ -49,6 +50,53 @@ type PublicApiEntity = PublicApiSchema['entities'][string] & {
   group?: string;
   processes?: Array<{ action?: string; method?: string }>;
 };
+
+/** A lookup declared on a manifest field (see the controller's lookup route). */
+type FieldLookup = { selector?: string; type?: string };
+
+/** Fields of a top-level resource that publish a lookup, as [publicName, lookup]. */
+function lookupsOf(entity: PublicApiEntity): Array<[string, Required<FieldLookup>]> {
+  if (entity.parent) return [];
+  return (Object.entries(entity.fields) as Array<[string, { lookup?: FieldLookup }]>)
+    .filter(([, field]) => typeof field.lookup?.selector === 'string' && typeof field.lookup.type === 'string')
+    .map(([name, field]) => [name, field.lookup as Required<FieldLookup>]);
+}
+
+const lookupPath = (entityName: string, fieldName: string) => `/api/v1/${entityName}/lookups/${fieldName}`;
+
+/** What the manifest documents about a field beyond its JSON type. */
+type DocumentedField = { dataType?: FieldSchema; description?: string; enumLabels?: Record<string, string> };
+
+/**
+ * Attribute schema of a manifest field: its JSON type, plus what documents it. The description
+ * joins the field's own text (decisions.json publicApi.description), the codes of an AD list with
+ * their labels (also as x-enumDescriptions, which Scalar shows next to each code) and, for a field
+ * with a lookup, where its valid ids are listed.
+ */
+function fieldSchema(field: DocumentedField, lookup?: string): FieldSchema {
+  const schema: FieldSchema = { ...(field.dataType ?? { type: 'string' }) };
+  const codes = (schema.enum ?? []).filter((code): code is string => typeof code === 'string');
+  const labels = field.enumLabels && codes.length
+    ? Object.fromEntries(codes.map((code) => [code, field.enumLabels?.[code] ?? code]))
+    : undefined;
+  if (labels) schema['x-enumDescriptions'] = labels;
+  const description = [
+    field.description,
+    labels ? `One of: ${codes.map((code) => `\`${code}\` (${labels[code]})`).join(', ')}.` : undefined,
+    lookup ? `Id of a valid value; list them with GET ${lookup}.` : undefined,
+  ].filter(Boolean).join(' ');
+  if (description) schema.description = description;
+  return schema;
+}
+
+/** Query parameters of a lookup: pagination and the search text. */
+function lookupQueryParameters(): OpenApiParameter[] {
+  return [
+    { name: 'filter[search]', in: 'query', required: false, description: 'Only values whose label contains this text (case-insensitive).', schema: { type: 'string' } },
+    { name: 'page[number]', in: 'query', required: false, description: 'Page to read, starting at 1.', schema: { type: 'integer', minimum: 1, default: 1 } },
+    { name: 'page[size]', in: 'query', required: false, description: `Values per page (maximum ${MAX_PAGE_SIZE}).`, schema: { type: 'integer', minimum: 1, maximum: MAX_PAGE_SIZE, default: DEFAULT_PAGE_SIZE } },
+  ];
+}
 
 // Success and error documents are application/vnd.api+json; application/json is
 // listed too because the gateway accepts it on requests and for Accept.
@@ -92,7 +140,7 @@ const ERROR_DOCUMENT_SCHEMA: JsonSchema = {
 const ERROR_DESCRIPTIONS: Record<string, string> = {
   '400': 'Invalid request: unknown or read-only field, invalid query parameter (source.parameter names it), malformed body, or a value Etendo rejected.',
   '401': 'Missing, malformed or invalid API key.',
-  '402': 'The tenant is blocked (payment required).',
+  '402': 'Access for this account is suspended (code tenant_blocked). Contact the account owner or support.',
   '403': 'The credential has no access to this resource, operation or organization, or lacks the public-api:process scope for an action.',
   '404': 'The resource or record does not exist, or the operation is not exposed.',
   '406': 'Accept does not allow application/vnd.api+json or application/json.',
@@ -154,6 +202,48 @@ function withEtagHeader(responses: OpenApiOperation['responses']) {
   return responses;
 }
 
+// Response language (see the controller's preferredNeoLanguage): every
+// operation accepts Accept-Language, and an answer that came from Etendo
+// says which language it used in Content-Language.
+const ACCEPT_LANGUAGE_PARAMETER: OpenApiParameter = {
+  name: 'Accept-Language',
+  in: 'header',
+  required: false,
+  description: 'Preferred language of the answer (RFC 9110), for example `es-ES` or `en`. Only the highest-weighted tag is used; '
+    + 'a bare `es` means `es-ES` and a bare `en` means `en-US`. A language that is unknown or not active in Etendo, `*`, '
+    + 'or a missing header answers in the API key owner\'s language. Translates reference names, lookup labels, list values '
+    + 'and Etendo\'s error detail and hint; errors raised by the gateway itself stay in English.',
+  schema: { type: 'string' },
+};
+const LANGUAGE_HEADERS = {
+  'Content-Language': {
+    description: 'Language Etendo answered in (BCP 47, for example `es-ES`). Present only when the answer came from Etendo.',
+    schema: { type: 'string' as const },
+  },
+  Vary: {
+    description: 'Includes `Accept-Language`: the answer depends on the language asked for. Present only when the answer came from Etendo.',
+    schema: { type: 'string' as const },
+  },
+};
+// Statuses only the gateway answers (content negotiation, missing If-Match,
+// rate limit): they never carry Etendo's language.
+const GATEWAY_ONLY_STATUSES = new Set(['406', '415', '428', '429']);
+
+function withResponseLanguage(operation: OpenApiOperation) {
+  operation.parameters = [...(operation.parameters ?? []), ACCEPT_LANGUAGE_PARAMETER];
+  // Copy each response: some come from shared module-level constants.
+  for (const [status, value] of Object.entries(operation.responses)) {
+    if (GATEWAY_ONLY_STATUSES.has(status)) continue;
+    operation.responses[status] = { ...value, headers: { ...value.headers, ...LANGUAGE_HEADERS } };
+  }
+}
+
+// The document is OpenAPI 3.0 (@nestjs/swagger), so null is allowed with
+// `nullable: true`; an enum must list null as well or null still fails it.
+function nullable(schema: FieldSchema): FieldSchema {
+  return { ...schema, nullable: true, ...(schema.enum ? { enum: [...schema.enum, null] } : {}) };
+}
+
 function isVersioned(entity: PublicApiEntity): boolean {
   return Boolean(entity.fields.updated);
 }
@@ -168,7 +258,7 @@ const LIST_META_LINKS: Record<string, FieldSchema> = {
   links: {
     type: 'object',
     description: 'Pagination links (self, first, prev, next, last); they keep your other query parameters. prev and next are null when there is no such page.',
-    properties: { self: { type: 'string' }, first: { type: 'string' }, prev: { type: 'string' }, next: { type: 'string' }, last: { type: 'string' } },
+    properties: { self: { type: 'string' }, first: { type: 'string' }, prev: { type: 'string', nullable: true }, next: { type: 'string', nullable: true }, last: { type: 'string' } },
   },
 };
 
@@ -203,23 +293,37 @@ function listQueryParameters(entity: PublicApiEntity): OpenApiParameter[] {
 }
 
 // `meta.etag` is response-only: the version travels in If-Match, never in a body.
+// A request body lists only what the gateway accepts on write (and marks the fields
+// declared `required`); a response lists only what it returns.
+// Etendo answers an empty value as null, so every response attribute is nullable;
+// request attributes keep their plain type (a write that clears a field with null
+// is not part of the contract). A to-one relationship is `{ data: null }` when
+// empty on a response and clears the link on a write, so its `data` is nullable
+// on both. The resource `id` is never null.
 function resourceSchema(
   entityName: string,
   entity: PublicApiEntity,
   properties: Record<string, FieldSchema>,
-  { request = false }: { request?: boolean } = {},
+  { request = false, partial = false }: { request?: boolean; partial?: boolean } = {},
 ): JsonSchema {
   const relationshipProperties: Record<string, FieldSchema> = {};
-  const attributeProperties = { ...properties };
+  const published = request ? isWritable : isReadable;
+  const attributeProperties = Object.fromEntries(
+    Object.entries(properties)
+      .filter(([fieldName]) => published(entity.fields[fieldName] as any))
+      .map(([fieldName, fieldSchema]) => [fieldName, request ? fieldSchema : nullable(fieldSchema)]),
+  );
   for (const [fieldName, field] of Object.entries(entity.fields) as Array<[string, typeof entity.fields[string] & { relationship?: { resource: string; foreignKey?: string } }]>) {
     if (!field.relationship) continue;
     delete attributeProperties[fieldName];
+    if (!published(field as any)) continue;
     relationshipProperties[fieldName] = {
       type: 'object',
       description: `Relationship to ${field.relationship.resource}. Foreign key: ${field.relationship.foreignKey ?? fieldName}.`,
       properties: {
         data: {
           type: 'object',
+          nullable: true,
           properties: {
             type: { type: 'string', enum: [field.relationship.resource], description: `Resource type: ${field.relationship.resource}.` },
             id: { type: 'string' },
@@ -228,14 +332,20 @@ function resourceSchema(
       },
     };
   }
+  // A PATCH sends only what changes, so nothing is required there.
+  const requiredOf = (names: string[]) => request && !partial
+    ? names.filter((fieldName) => (entity.fields[fieldName] as { required?: boolean }).required === true)
+    : [];
+  const requiredAttributes = requiredOf(Object.keys(attributeProperties));
+  const requiredRelationships = requiredOf(Object.keys(relationshipProperties));
   return {
     type: 'object',
     properties: {
       type: { type: 'string', enum: [entityName], description: `Resource type: ${entityName}.` },
       id: { type: 'string' },
-      attributes: { type: 'object', properties: attributeProperties },
+      attributes: { type: 'object', properties: attributeProperties, ...(requiredAttributes.length ? { required: requiredAttributes } : {}) },
       ...(Object.keys(relationshipProperties).length
-        ? { relationships: { type: 'object', properties: relationshipProperties } }
+        ? { relationships: { type: 'object', properties: relationshipProperties, ...(requiredRelationships.length ? { required: requiredRelationships } : {}) } }
         : {}),
       ...(isVersioned(entity) && !request
         ? { meta: { type: 'object', properties: { etag: { type: 'string', description: 'Same value as the ETag header; send it in If-Match to update this record.' } } } }
@@ -262,12 +372,13 @@ export function buildPerEntityOpenApiPaths(schema: PublicApiSchema): Record<stri
     // than a second unrelated/raw entity.
     const tag = groupTitle;
     const properties: Record<string, FieldSchema> = {};
+    const lookupFields = new Set(lookupsOf(entity).map(([fieldName]) => fieldName));
     for (const [fieldName, field] of Object.entries(entity.fields)) {
       // JSON:API represents the identifier at resource level, never inside
       // attributes. The manifest keeps it for response filtering, but the
       // OpenAPI attribute schema must not duplicate it.
       if (fieldName === 'id') continue;
-      properties[fieldName] = (field as typeof field & { dataType?: FieldSchema }).dataType ?? { type: 'string' };
+      properties[fieldName] = fieldSchema(field as DocumentedField, lookupFields.has(fieldName) ? lookupPath(entityName, fieldName) : undefined);
     }
     const allowed = new Set(entity.operations.map((operation) => operation.toUpperCase()));
     const can = (operation: string) => allowed.has(operation) || (operation === 'GET' && allowed.has('LIST'));
@@ -307,7 +418,7 @@ export function buildPerEntityOpenApiPaths(schema: PublicApiSchema): Record<stri
         operationId: `${method.toLowerCase()}_${entityName}`, summary: `${method === 'PATCH' ? 'Partially update' : 'Update'} ${title}`,
         tags: [tag], description,
         parameters: [{ name: 'id', in: 'path', required: true, schema: { type: 'string' } }],
-        requestBody: jsonApiRequestBody(resourceSchema(entityName, entity, properties, { request: true })),
+        requestBody: jsonApiRequestBody(resourceSchema(entityName, entity, properties, { request: true, partial: method === 'PATCH' })),
         responses: response(`${title} record updated`, { type: 'object', properties: { data: resourceSchema(entityName, entity, properties) as any } }),
         security: [{ bearerAuth: [] }],
       };
@@ -369,8 +480,44 @@ export function buildPerEntityOpenApiPaths(schema: PublicApiSchema): Record<stri
         };
       }
     }
+    // Lookups: the valid values of a reference field, top-level resources only.
+    for (const [fieldName, lookup] of lookupsOf(entity)) {
+      paths[lookupPath(entityName, fieldName)] = {
+        get: {
+          operationId: `lookup_${entityName.replace(/-/g, '_')}_${fieldName}`,
+          summary: `List the valid values of ${fieldName} (${title})`,
+          tags: [tag],
+          description: `Lists the values ${fieldName} accepts (id and label), the same ones the application offers in its selector. Send the id as ${fieldName}. Requires the public-api:read scope. Only filter[search], page[number] and page[size] are accepted; any other query parameter answers 400. A field without a lookup answers 404 (code unknown_lookup). Any fixed context the lookup declares is forwarded to the field's selector; whether it narrows the list depends on that field's validation rule, as in the app, so do not rely on the list being filtered by sales or purchase.`,
+          parameters: lookupQueryParameters(),
+          responses: {
+            ...response(`Valid values of ${fieldName}`, {
+              type: 'object',
+              properties: {
+                data: {
+                  type: 'array',
+                  items: {
+                    type: 'object',
+                    properties: {
+                      type: { type: 'string', enum: [lookup.type], description: `Value type: ${lookup.type}.` },
+                      id: { type: 'string' },
+                      attributes: { type: 'object', properties: { label: { type: 'string', nullable: true } } },
+                    },
+                  },
+                } as any,
+                ...LIST_META_LINKS,
+              },
+            }),
+            ...errorResponsesFor('get'),
+          },
+          security: [{ bearerAuth: [] }],
+        },
+      };
+    }
     if (Object.keys(collection).length) paths[basePath] = collection;
     if (Object.keys(item).length) paths[itemPath] = item;
+  }
+  for (const pathItem of Object.values(paths)) {
+    for (const operation of Object.values(pathItem)) withResponseLanguage(operation);
   }
   return paths;
 }

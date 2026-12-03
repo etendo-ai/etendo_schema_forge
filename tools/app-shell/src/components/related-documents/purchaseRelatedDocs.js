@@ -12,12 +12,16 @@ import { fetchById } from './helpers.js';
 import {
   criteriaSource,
   listInvoicesSource,
-  selectSource,
-  originInvoicesSource,
-  originInvoicesDepsKey,
-  movementDefinition,
-  returnDefinition,
+  invoiceOrdersFetch,
+  invoiceFlowDefinitions,
 } from './relatedSources.js';
+
+/** The header order of a purchase invoice (`salesOrder`, C_Order_ID), read from the order itself. */
+async function fetchHeaderOrder({ record, token, apiBaseUrl }) {
+  if (!record?.salesOrder) return [];
+  const order = await fetchById('purchase-order', 'header', record.salesOrder, token, apiBaseUrl);
+  return order ? [order] : [];
+}
 
 export const PURCHASE_RELATED_DOCS = {
   'purchase-order': {
@@ -30,41 +34,25 @@ export const PURCHASE_RELATED_DOCS = {
     ],
   },
 
-  'purchase-invoice': {
-    spec: 'purchase-invoice',
-    entity: 'header',
+  // The invoice, the goods receipt and the return to vendor (the flow shared with sales). The
+  // invoice's order source is every order its lines come from (`linkedOrders`, ETP-5828), plus the
+  // header order when it is not one of them; its rectifying invoices come from
+  // PurchaseInvoiceHeaderHandler#enrichRectifyingInvoices (ETP-5745 CP-12).
+  ...invoiceFlowDefinitions({
+    invoiceSpec: 'purchase-invoice',
     refreshEvent: 'purchase-invoice:document-created',
-    depsKey: record => [record?.salesOrder ?? '', originInvoicesDepsKey(record)].join('|'),
-    sources: [
-      {
-        key: 'order',
-        type: 'order',
-        fetch: async ({ record, token, apiBaseUrl }) => {
-          if (!record?.salesOrder) return [];
-          const order = await fetchById('purchase-order', 'header', record.salesOrder, token, apiBaseUrl);
-          return order ? [order] : [];
-        },
-      },
-      selectSource('receipts', doc => (doc.isReturn === true ? 'return-to-vendor' : 'goods-receipt'), 'linkedReceipts'),
-      originInvoicesSource('purchase-invoice'),
-    ],
-  },
-
-  'goods-receipt': movementDefinition({
-    spec: 'goods-receipt',
-    entity: 'goodsReceipt',
+    orderSource: { key: 'order', type: 'order', fetch: invoiceOrdersFetch(fetchHeaderOrder) },
+    movementsKey: 'receipts',
+    movementsField: 'linkedReceipts',
+    movementChip: 'goods-receipt',
+    returnChip: 'return-to-vendor',
+    movementSpec: 'goods-receipt',
+    movementEntity: 'goodsReceipt',
     orderType: 'order',
-    invoiceType: 'purchase-invoice',
-    returnType: 'return-to-vendor',
     returnsField: 'linkedReturns',
-  }),
-
-  'return-to-vendor-shipment': returnDefinition({
-    spec: 'return-to-vendor-shipment',
-    entity: 'returnToVendorShipment',
-    sourceField: 'sourceReceipts',
-    sourceType: 'goods-receipt',
-    invoiceType: 'purchase-invoice',
+    returnSpec: 'return-to-vendor-shipment',
+    returnEntity: 'returnToVendorShipment',
+    returnSourceField: 'sourceReceipts',
   }),
 };
 

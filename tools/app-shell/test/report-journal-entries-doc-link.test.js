@@ -56,15 +56,15 @@ describe('report-journal-entries — doc_window SQL projection (ETP-5013)', () =
   });
 
   it('projects doc_window in the outer SELECT so the template can read it', () => {
-    const outer = SQL.slice(SQL.lastIndexOf('FROM je'));
-    assert.ok(outer.length > 0, 'could not locate the outer SELECT ... FROM je');
-    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM je'));
+    const outer = SQL.slice(SQL.lastIndexOf('FROM jf'));
+    assert.ok(outer.length > 0, 'could not locate the outer SELECT ... FROM jf');
+    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM jf'));
     const lastSelect = outerSelect.slice(outerSelect.lastIndexOf('SELECT'));
     assert.match(lastSelect, /\bdoc_window\b/);
   });
 
   it('still projects record_id and ad_table_id alongside it (the link needs record_id)', () => {
-    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM je'));
+    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM jf'));
     const lastSelect = outerSelect.slice(outerSelect.lastIndexOf('SELECT'));
     assert.match(lastSelect, /\brecord_id\b/);
     assert.match(lastSelect, /\bad_table_id\b/);
@@ -200,12 +200,14 @@ describe('report-journal-entries — M_INOUT return discrimination (ETP-5013)', 
 
 // ── Part 3: the template markup ────────────────────────────────────────────
 
-const ENTRY_NO_LINE = JE_TEMPLATE_SRC.split('\n').find((l) => l.includes('class="entry-no"'));
+// ETP-6513: the template has two branches (`{{#if meta.journal}}` for the interactive view's export, the flat
+// legacy rows otherwise). The link lives in the legacy row cell, the one reading the raw `entry_no` column.
+const LEGACY_ENTRY_NO_CELLS = JE_TEMPLATE_SRC.split('\n').filter((l) => l.includes('class="entry-no"') && l.includes("'entry_no'"));
+const ENTRY_NO_LINE = LEGACY_ENTRY_NO_CELLS[0];
 
 describe('report-journal-entries — entry number link markup (ETP-5013)', () => {
   it('has exactly one entry-no cell to wire (single rendering branch)', () => {
-    const cells = JE_TEMPLATE_SRC.split('\n').filter((l) => l.includes('class="entry-no"'));
-    assert.equal(cells.length, 1, `expected 1 entry-no cell, found ${cells.length}`);
+    assert.equal(LEGACY_ENTRY_NO_CELLS.length, 1, `expected 1 legacy entry-no cell, found ${LEGACY_ENTRY_NO_CELLS.length}`);
   });
 
   it('guards the link behind an {{#if doc_window}} so window-less entries stay plain', () => {
@@ -528,5 +530,25 @@ describe('report-journal-entries — mock-data.json doc_window coverage (ETP-501
     assert.doesNotMatch(html, /docWindow:'null'/);
     assert.match(html, /docWindow:'sales-invoice'/);
     assert.match(html, /docWindow:'purchase-invoice'/);
+  });
+});
+
+// ETP-6513 — ETP-6512 copies the entry-number CTEs verbatim into its own contract: the fragment is fenced by
+// marker comments and must stay one self-contained piece, so the two reports number entries identically.
+describe('report-journal-entries — entry-number fragment parity guard (ETP-6513)', () => {
+  const BEGIN = '/* entry-number:begin */';
+  const END = '/* entry-number:end */';
+
+  it('has the begin and end markers exactly once each, begin before end', () => {
+    assert.equal(SQL.split(BEGIN).length - 1, 1);
+    assert.equal(SQL.split(END).length - 1, 1);
+    assert.ok(SQL.indexOf(BEGIN) < SQL.indexOf(END));
+  });
+
+  it('fences the year scope and the numbering, which is per (schema, fiscal year) ordered by date then group', () => {
+    const fragment = SQL.slice(SQL.indexOf(BEGIN), SQL.indexOf(END));
+    assert.match(fragment, /entry_years AS/);
+    assert.match(fragment, /entry_numbers AS MATERIALIZED/);
+    assert.match(fragment, /ROW_NUMBER\(\) OVER \(PARTITION BY k\.c_acctschema_id, k\.c_year_id ORDER BY k\.dateacct, k\.fact_acct_group_id\)/);
   });
 });

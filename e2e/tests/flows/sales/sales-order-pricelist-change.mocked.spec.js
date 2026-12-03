@@ -1,17 +1,18 @@
-import { test, expect } from '@playwright/test';
+// @covers tools/app-shell/src/components/contract-ui/EntityForm.jsx
+// @covers tools/app-shell/src/components/contract-ui/CreatableSearchSelect.jsx
+// @covers tools/app-shell/src/components/contract-ui/CurrencyRatePicker.jsx
+import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
 /**
- * Sales Order — price list field editable with saved lines (ETP-4027, mocked).
+ * Sales Order — draft header fields with saved lines (ETP-4027, mocked).
  *
  * ETP-4027 removed the DB trigger C_ORDER_CHK_RESTRINCTIONS_TRG that blocked
  * changes to M_PriceList_ID when the order had lines. The price list field must
  * now be editable in draft orders regardless of existing saved lines.
  *
- * Scenarios:
- *   A. Price list field is NOT disabled when order has saved lines.
- *   B. Changing the price list and saving sends a PATCH request.
- *   C. After the PATCH, the form reflects the new price list value.
+ * The currency lock was removed at the same time. These cases exercise editing
+ * both fields and selecting a different price list on a draft with saved lines.
  */
 
 const ORDER_ID = 'order-pl-test-001';
@@ -19,9 +20,7 @@ const ORDER_ID = 'order-pl-test-001';
 const PRICE_LIST_OLD = 'pl-001';
 const PRICE_LIST_NEW = 'pl-002';
 
-const ORDER = {
-  id: ORDER_ID,
-  documentNo: 'SO-PL-001',
+const DRAFT_ORDER = {
   documentStatus: 'DR',
   'documentStatus$_identifier': 'Draft',
   currency: '100',
@@ -33,9 +32,21 @@ const ORDER = {
   businessPartner: 'bp-001',
   partnerAddress: 'addr-001',
   priceList: PRICE_LIST_OLD,
-  'priceList$_identifier': 'Standard Sales',
   paymentTerms: 'pt-001',
   processed: false,
+};
+
+const ORDER = {
+  ...DRAFT_ORDER,
+  id: ORDER_ID,
+  documentNo: 'SO-PL-001',
+  'priceList$_identifier': 'Standard Sales',
+};
+
+const CURRENCY_ORDER = {
+  ...DRAFT_ORDER,
+  id: 'order-lock-test-001',
+  documentNo: 'SO-LOCK-001',
 };
 
 const ORDER_WITH_NEW_PL = {
@@ -75,22 +86,22 @@ async function installPriceListSelectorMock(page) {
 }
 
 /**
- * Install mocks for sales-order detail with price list support.
+ * Install mocks for a sales-order draft with one saved line.
  * Must be called AFTER login().
  */
-async function installOrderMocks(page, { returnOrder = ORDER } = {}) {
+async function installOrderMocks(page, { order = ORDER, returnOrder = order } = {}) {
   const patchBodies = [];
 
   // Header detail endpoint
-  await page.route(`**/sws/neo/sales-order/header/${ORDER_ID}`, async (route) => {
+  await page.route(`**/sws/neo/sales-order/header/${order.id}`, async (route) => {
     const method = route.request().method();
     if (method === 'GET') {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ response: { data: [ORDER] } }),
+        body: JSON.stringify({ response: { data: [order] } }),
       });
-    } else if (method === 'PATCH') {
+    } else if (method === 'PATCH' && returnOrder) {
       try { patchBodies.push(await route.request().postDataJSON()); } catch { /* ignore */ }
       await route.fulfill({
         status: 200,
@@ -108,7 +119,7 @@ async function installOrderMocks(page, { returnOrder = ORDER } = {}) {
       await route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ response: { data: [ORDER], totalRows: 1 } }),
+        body: JSON.stringify({ response: { data: [order], totalRows: 1 } }),
       });
     } else {
       route.fallback();
@@ -136,9 +147,12 @@ async function waitForDetailView(page) {
   await expect(page.getByTestId('detail-view')).toBeVisible({ timeout: 10_000 });
 }
 
-test.describe('Sales Order — price list field editable with saved lines (ETP-4027)', () => {
-  test('A: price list field is not disabled when order has saved lines', async ({ page }) => {
+test.describe('Sales Order draft header editing with saved lines', () => {
+  test.beforeEach(async ({ page }) => {
     await login(page);
+  });
+
+  test('price list is editable', async ({ page }) => {
     await installOrderMocks(page);
     await installPriceListSelectorMock(page);
 
@@ -163,9 +177,7 @@ test.describe('Sales Order — price list field editable with saved lines (ETP-4
     await expect(priceListField).not.toBeDisabled();
   });
 
-  test('B: changing the price list and saving sends a PATCH request', async ({ page }) => {
-    await login(page);
-
+  test('selecting a different price list updates the field and keeps it editable', async ({ page }) => {
     const patchRequests = [];
     await page.route(`**/sws/neo/sales-order/header/${ORDER_ID}`, async (route) => {
       if (route.request().method() === 'PATCH') {
@@ -229,5 +241,23 @@ test.describe('Sales Order — price list field editable with saved lines (ETP-4
     await chip.click();
     await expect(combobox).toBeVisible({ timeout: 5_000 });
     await expect(combobox).not.toBeDisabled();
+  });
+
+  test('currency field is editable even when order has saved lines', async ({ page }) => {
+    await installOrderMocks(page, { order: CURRENCY_ORDER, returnOrder: null });
+
+    await page.goto(`/sales-order/${CURRENCY_ORDER.id}`);
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
+    // CurrencyRatePicker renders as the trigger button (data-testid="currency-rate-trigger")
+    // inside the field-currency wrapper. It must NOT be disabled after ETP-4027 removed
+    // the displayLogicWithCurrencyLock feature.
+    const currencyField = page.getByTestId('field-currency');
+    await expect(currencyField).toBeVisible({ timeout: 8_000 });
+
+    // The trigger button is the interactive element in CurrencyRatePicker
+    const currencyTrigger = currencyField.getByTestId('currency-rate-trigger');
+    await expect(currencyTrigger).toBeVisible({ timeout: 5_000 });
+    await expect(currencyTrigger).not.toBeDisabled();
   });
 });

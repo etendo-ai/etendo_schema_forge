@@ -1,4 +1,5 @@
 // @covers tools/app-shell/src/components/layout/TopBar/TopBar.jsx
+// @covers tools/app-shell/src/components/layout/SearchBar.jsx
 /**
  * TopBar — the app shell header. Covers the title truncation fix (ETP-4764 follow-up): a long
  * record name (e.g. a bank account's full name + IBAN) used to overflow the header and run
@@ -70,6 +71,8 @@ import {
   setUnsavedChanges,
   subscribeNavigationPrompt,
 } from '@/lib/unsavedChanges.js';
+
+import { applySupportSessionFromServer, resetSupportSessionForTests } from '@/lib/supportSession.js';
 
 const LONG_NAME = 'Banco Santander S.A (Sandbox) - PT50018000354378591102009';
 
@@ -190,6 +193,21 @@ describe('TopBar title', () => {
     expect(input).toHaveValue('lentejas');
     document.removeEventListener('schema-forge:vector-search-selection', recordSelection);
     window.history.pushState({}, '', '/');
+  });
+});
+
+describe('TopBar upgrade CTA in support mode (ETP-5351)', () => {
+  afterEach(() => resetSupportSessionForTests());
+
+  it('shows the payment CTA outside support mode', () => {
+    render(<TopBar title="Inicio" />);
+    expect(screen.getByTestId('topbar-go-to-payment')).toBeInTheDocument();
+  });
+
+  it('hides the payment CTA in support mode', () => {
+    applySupportSessionFromServer({ clientId: 'demo-client', clientName: 'Acme', expiresAt: null }, { storage: null });
+    render(<TopBar title="Inicio" />);
+    expect(screen.queryByTestId('topbar-go-to-payment')).toBeNull();
   });
 });
 

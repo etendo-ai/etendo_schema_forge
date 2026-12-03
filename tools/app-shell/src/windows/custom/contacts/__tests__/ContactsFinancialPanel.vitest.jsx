@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/contacts/ContactsFinancialPanel.jsx
 // Credit-limit field behaviour of the contacts financial panel.
 //
 // ETP-5328 — the credit-limit box is `MaskedAmountInput` (the same component `ProductPriceBar`'s
@@ -16,9 +17,11 @@ vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));
 
-vi.mock('lucide-react', () => ({
-  Minus: () => <span data-testid="icon-minus" />,
-  Plus: () => <span data-testid="icon-plus" />,
+vi.mock('@phosphor-icons/react', () => ({
+  MinusIcon: () => <span data-testid="icon-minus" />,
+  PlusIcon: () => <span data-testid="icon-plus" />,
+  ArrowUpIcon: () => <span data-testid="icon-arrow-up" />,
+  ArrowDownIcon: () => <span data-testid="icon-arrow-down" />,
 }));
 
 vi.mock('../BillingPreferencesForm', () => ({
@@ -27,6 +30,15 @@ vi.mock('../BillingPreferencesForm', () => ({
 
 vi.mock('../FiscalDefaultsSection', () => ({
   default: () => <div data-testid="fiscal-defaults-section" />,
+}));
+vi.mock('../SepaMandateSection', () => ({
+  default: (props) => (
+    <div
+      data-testid="sepa-mandate-section"
+      data-readonly={String(props.readOnly)}
+      data-has-onchange={String(typeof props.onChange === 'function')}
+      data-customer={String(props.data?.customer)} />
+  ),
 }));
 
 import { render, screen, waitFor } from '@testing-library/react';
@@ -140,9 +152,21 @@ describe('ContactsFinancialPanel', () => {
     expect(screen.getByTestId('fiscal-defaults-section')).toBeInTheDocument();
   });
 
-  it('separates its three sections with rendered rules', () => {
+  // ETP-6148 — the SEPA mandate section rides the panel's onChange and edit state, like the
+  // fiscal defaults; its own visibility rule is covered in SepaMandateSection.vitest.jsx.
+  it.each([[false, 'true'], [true, 'false']])('renders the SEPA mandate section with editing=%s as readOnly=%s', (editing, readOnly) => {
+    render(<ContactsFinancialPanel {...defaultProps} data={{ ...defaultProps.data, customer: true }} editing={editing} />);
+    const section = screen.getByTestId('sepa-mandate-section');
+    expect(section).toHaveAttribute('data-readonly', readOnly);
+    expect(section).toHaveAttribute('data-has-onchange', 'true');
+    expect(section).toHaveAttribute('data-customer', 'true');
+  });
+
+  // The fiscal defaults section draws its own divider (it may render nothing at all when no SIF
+  // applies, ETP-5831 CP-20); it is stubbed here, so the panel itself draws one rule.
+  it('separates its own sections with a rendered rule and leaves the fiscal defaults divider to that section', () => {
     const { container } = render(<ContactsFinancialPanel {...defaultProps} />);
-    expect(container.querySelectorAll('hr')).toHaveLength(2);
+    expect(container.querySelectorAll('hr')).toHaveLength(1);
   });
 });
 

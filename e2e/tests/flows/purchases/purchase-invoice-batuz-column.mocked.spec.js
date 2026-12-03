@@ -1,4 +1,6 @@
-import { test, expect } from '@playwright/test';
+// @covers tools/app-shell/src/windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx
+// @covers tools/app-shell/src/components/contract-ui/ListView.jsx
+import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 import { t } from '../../helpers/i18n.js';
 import {
@@ -9,6 +11,10 @@ import {
 
 /**
  * Purchase Invoice LIST — "Estado Batuz" column (ETP-5087), mocked.
+ *
+ * The last describe guards the list's subset-filter tabs (Todos / Facturas /
+ * Facturas rectificativas); it reuses installListMock() with its own rows and
+ * a criteria-honoring list GET, so the Batuz tests are unaffected.
  *
  * Locks two independent contracts of
  * `windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx`:
@@ -138,25 +144,114 @@ const CROSS_ORG_ROW = {
 const LIST_ROWS = [...ROWS, ...NOT_APPLICABLE_ROWS, CROSS_ORG_ROW]
   .map(({ expected, ...row }) => ({ ...BASE_ROW, ...row, documentNo: row.orderReference }));
 
+// ---------------------------------------------------------------------------
+// Subset-filter fixtures (used only by the subset-filter describe at the end)
+// ---------------------------------------------------------------------------
+
+const AP_INVOICE_ROWS = [
+  {
+    id: 'inv-001',
+    orderReference: 'FAC-001',
+    documentStatus: 'CO',
+    'documentStatus$_identifier': 'Completado',
+    'transactionDocument$_identifier': 'AP Invoice',
+    'transactionDocument$documentCategory': 'API',
+    'transactionDocument$etsgIsRectificative': false,
+    'businessPartner$_identifier': 'Vendor A',
+    grandTotalAmount: 1000,
+    invoiceDate: '2026-01-10',
+  },
+  {
+    id: 'inv-002',
+    orderReference: 'FAC-002',
+    documentStatus: 'CO',
+    'documentStatus$_identifier': 'Completado',
+    'transactionDocument$_identifier': 'AP Invoice',
+    'transactionDocument$documentCategory': 'API',
+    'transactionDocument$etsgIsRectificative': false,
+    'businessPartner$_identifier': 'Vendor B',
+    grandTotalAmount: 2000,
+    invoiceDate: '2026-01-15',
+  },
+];
+
+const AP_RECTIFICATIVE_ROWS = [
+  {
+    id: 'cn-001',
+    orderReference: 'NC-001',
+    documentStatus: 'CO',
+    'documentStatus$_identifier': 'Completado',
+    'transactionDocument$_identifier': 'AP CreditMemo',
+    'transactionDocument$documentCategory': 'APC',
+    'transactionDocument$etsgIsRectificative': true,
+    'businessPartner$_identifier': 'Vendor A',
+    grandTotalAmount: 500,
+    invoiceDate: '2026-02-01',
+  },
+];
+
+const ALL_ROWS = [...AP_INVOICE_ROWS, ...AP_RECTIFICATIVE_ROWS];
+
+/**
+ * Minimal server-side criteria evaluator for the mocked list GET — only
+ * supports what THIS spec's subsetFilters actually emit (equals / notEqual,
+ * plus the AdvancedCriteria OR wrapper the "rectificativa" tab uses).
+ */
+function rowMatchesCriteriaNode(row, node) {
+  if (!node) return true;
+  if (node._constructor === 'AdvancedCriteria') {
+    const combinator = node.operator === 'or' ? 'some' : 'every';
+    return (node.criteria || [])[combinator]((c) => rowMatchesCriteriaNode(row, c));
+  }
+  const { fieldName, operator, value } = node;
+  const raw = row[fieldName];
+  const matches = typeof value === 'boolean'
+    ? Boolean(raw) === value
+    : String(raw ?? '') === String(value ?? '');
+  if (operator === 'notEqual') return !matches;
+  // equals (and anything else this spec doesn't emit) falls through as equals.
+  return matches;
+}
+
+function filterRowsByCriteria(rows, criteriaRaw) {
+  if (!criteriaRaw) return rows;
+  let criteria;
+  try {
+    criteria = JSON.parse(criteriaRaw);
+  } catch {
+    return rows;
+  }
+  if (!Array.isArray(criteria)) criteria = [criteria];
+  return rows.filter((r) => criteria.every((node) => rowMatchesCriteriaNode(r, node)));
+}
+
 /**
  * Install the purchase-invoice list/detail endpoint. Two routes on purpose: a
  * pattern ending in a bare `header**` does not cross the `/` of `/header/{id}`
  * (see docs/e2e-testing-guide.md). Must run AFTER login().
+ *
+ * `rows` defaults to the Batuz fixture; `honorCriteria` makes the list GET
+ * evaluate the `criteria` query param (only the subset-filter describe uses it).
  */
-async function installListMock(page) {
+async function installListMock(page, { rows = LIST_ROWS, honorCriteria = false } = {}) {
   const handler = async (route) => {
     const req = route.request();
     const url = req.url();
     if (req.method() !== 'GET') return route.fallback();
     const detail = url.match(/\/header\/([^/?]+)/);
     if (!detail) {
+      // With honorCriteria, apply the same criteria the real backend would, so
+      // clicking a subset filter tab actually narrows the mocked rows.
+      const data = honorCriteria
+        ? filterRowsByCriteria(rows, new URL(url).searchParams.get('criteria'))
+        : rows;
       return route.fulfill({
         status: 200,
         contentType: 'application/json',
-        body: JSON.stringify({ response: { data: LIST_ROWS, totalRows: LIST_ROWS.length } }),
+        body: JSON.stringify({ response: { data, totalRows: data.length } }),
       });
     }
-    const found = LIST_ROWS.find(r => r.id === detail[1]);
+    const found = rows.find(r => r.id === detail[1]);
     return route.fulfill({
       status: 200,
       contentType: 'application/json',
@@ -201,7 +296,7 @@ async function openList(page, { profile, territory }) {
 const tbaiHeader = (page) => page.getByTestId('column-header-eTGOTbaiStatus');
 const siiHeader = (page) => page.getByTestId('column-header-_siiStatus');
 
-test.describe('Purchase Invoice list — Estado Batuz column (ETP-5087)', () => {
+test.describe('Purchase Invoice list — Estado Batuz column follows the fiscal profile and the TBAI status', () => {
 
   test('SII+TBAI profile in BIZKAIA renders the Batuz column alongside the SII column', async ({ page }) => {
     await openList(page, { profile: 'sii+tbai', territory: 'BIZKAIA' });
@@ -262,5 +357,74 @@ test.describe('Purchase Invoice list — Estado Batuz column (ETP-5087)', () => 
       await expect(page.getByTestId('cell-PI_REJECTED-_siiStatus'))
         .toHaveText(t('fiscalMonitor.status.sii.CO'));
     });
+  });
+});
+
+/**
+ * Purchase Invoice — Type Filter (subset pills)  ETP-4036 / ETP-4737
+ *
+ * Validates the three-tab subset filter on the purchase-invoice list, per the
+ * CURRENT `subsetFilters` config in artifacts/purchase-invoice/decisions.json:
+ *   "allTab" (Todos) / "invoicesTab" (Facturas — documentCategory=API AND NOT
+ *   rectificativa) / "rectificativeInvoicesTab" (Facturas rectificativas —
+ *   etsgIsRectificative=true OR documentCategory=APC).
+ *
+ * Mock mode only — no backend required.
+ * The subset filter buttons are identified via data-testid="filter-{label.toLowerCase()}"
+ * (convention standardised in ETP-4208, originally added in ETP-4036).
+ *
+ * The mocked list-GET route parses and honors the `criteria` query param
+ * (equals / notEqual, plus the AdvancedCriteria OR the "rectificativa" tab
+ * emits) so tab narrowing can be asserted against real rendered rows, not
+ * just the outgoing request shape — see product-advanced-filter.mocked.spec.js
+ * for the same pattern.
+ */
+test.describe('Purchase Invoice list — subset filter tabs narrow the rows by document category', () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+    await installListMock(page, { rows: ALL_ROWS, honorCriteria: true });
+    await page.goto('/purchase-invoice');
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+  });
+
+  /**
+   * Comprehensive flow: verify all three tabs render, each tab filters correctly,
+   * and "Todos" restores the full set. One test to avoid browser startup overhead × N.
+   */
+  test('all three tabs present, each filters rows correctly, Todos restores all', async ({ page }) => {
+    const listView = page.getByTestId('list-view');
+    await expect(listView).toBeVisible();
+
+    // ── Verify the three subset filter buttons are rendered ──────────────────
+    const allTab = page.getByTestId('filter-alltab');
+    const invoicesTab = page.getByTestId('filter-invoicestab');
+    const rectificativeInvoicesTab = page.getByTestId('filter-rectificativeinvoicestab');
+
+    await expect(allTab).toBeVisible();
+    await expect(invoicesTab).toBeVisible();
+    await expect(rectificativeInvoicesTab).toBeVisible();
+
+    // ── "Todos" is active by default: all 3 rows are visible ─────────────────
+    await expect(page.locator('tbody tr').filter({ hasText: 'FAC-001' })).toBeVisible();
+    await expect(page.locator('tbody tr').filter({ hasText: 'FAC-002' })).toBeVisible();
+    await expect(page.locator('tbody tr').filter({ hasText: 'NC-001' })).toBeVisible();
+
+    // ── Click "Facturas": only AP Invoice rows remain ─────────────────────────
+    await invoicesTab.click();
+    await expect(page.locator('tbody tr').filter({ hasText: 'FAC-001' })).toBeVisible();
+    await expect(page.locator('tbody tr').filter({ hasText: 'FAC-002' })).toBeVisible();
+    await expect(page.locator('tbody tr').filter({ hasText: 'NC-001' })).toHaveCount(0);
+
+    // ── Click "Facturas rectificativas": only rectificativa rows remain ──────
+    await rectificativeInvoicesTab.click();
+    await expect(page.locator('tbody tr').filter({ hasText: 'NC-001' })).toBeVisible();
+    await expect(page.locator('tbody tr').filter({ hasText: 'FAC-001' })).toHaveCount(0);
+    await expect(page.locator('tbody tr').filter({ hasText: 'FAC-002' })).toHaveCount(0);
+
+    // ── Click "Todos": all rows return ────────────────────────────────────────
+    await allTab.click();
+    await expect(page.locator('tbody tr').filter({ hasText: 'FAC-001' })).toBeVisible();
+    await expect(page.locator('tbody tr').filter({ hasText: 'FAC-002' })).toBeVisible();
+    await expect(page.locator('tbody tr').filter({ hasText: 'NC-001' })).toBeVisible();
   });
 });

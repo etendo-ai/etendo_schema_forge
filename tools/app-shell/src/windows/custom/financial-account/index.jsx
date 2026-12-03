@@ -1,6 +1,6 @@
 import { useRef, useState, useCallback, useEffect, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { Sparkles, Upload, Pencil } from 'lucide-react';
+import { SparkleIcon, UploadSimpleIcon, PencilSimpleIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { TooltipProvider } from '@/components/ui/tooltip';
 import { useUI } from '@/i18n';
@@ -19,14 +19,22 @@ import { ReconciliationTab } from './ReconciliationTab';
 import { CashCloseTab } from './CashClose/index.jsx';
 import { ReconciliationListTab } from './ReconciliationList/index.jsx';
 import { ImportedStatementsTab } from './ImportedStatementsTab';
+import { statementsTabBadge } from './statementsTabBadge';
+import { usePsd2ImportSettingsFlag } from '@/hooks/usePsd2ImportSettingsFlag';
 import { EditAccountModal } from './EditAccountModal.jsx';
 import { ArchiveAccountDialog } from './ArchiveAccountDialog.jsx';
 import { DeleteAccountDialog } from './DeleteAccountDialog.jsx';
 import { BankConnectionFlowUI } from './BankConnectionFlowUI.jsx';
+import {
+  BankSyncProvider, useBankSync, useBankSyncDone, useBankSyncTracking,
+} from './BankSyncContext.jsx';
+import { BankSyncBanner } from './BankSyncBanner.jsx';
 import { useFinancialAccountCacheInvalidation } from './financialAccountCacheInvalidation';
 import { useBankConnectionFlow } from '@/hooks/useBankConnectionFlow';
 import { AutoMatchSuggestionModal } from '@/components/contract-ui/AutoMatchSuggestionModal';
 import { useAutoMatch } from '@/hooks/useReconciliation';
+import { useAutoMatchReview } from '@/hooks/useAutoMatchReview.js';
+import { splitAutoMatchGroups } from '@/components/contract-ui/bouncePairs.js';
 import { SyncStatusInline } from '@/components/financial-accounts/SyncStatusInline';
 import { RefreshButton } from '@/components/financial-accounts';
 import { ACCOUNT_TYPE } from '@/components/financial-accounts/tokens';
@@ -131,7 +139,7 @@ function DetailToolbarActions({ activeTab, isCashAccount, ui, onRefresh, onEdit,
             onClick={onEdit}
             className={ACCOUNT_ACTION_BTN_CLS}
           >
-            <Pencil className="h-5 w-5 text-[#828FA3]" data-testid="Pencil__f7dbb3" />
+            <PencilSimpleIcon className="h-5 w-5 text-[#828FA3]" data-testid="Pencil__f7dbb3" />
             <span className="px-1">{ui('financeAccountsMenuEdit')}</span>
           </button>
         )}
@@ -144,7 +152,7 @@ function DetailToolbarActions({ activeTab, isCashAccount, ui, onRefresh, onEdit,
             onClick={onAutoMatch}
             className={ACCOUNT_ACTION_BTN_CLS}
           >
-            <Sparkles className="h-5 w-5 text-[#828FA3]" data-testid="Sparkles__f7dbb3" />
+            <SparkleIcon className="h-5 w-5 text-[#828FA3]" data-testid="Sparkles__f7dbb3" />
             <span className="px-1">{ui('financeReconcileActionAutomatch')}</span>
           </button>
         ) : null}
@@ -159,7 +167,7 @@ function DetailToolbarActions({ activeTab, isCashAccount, ui, onRefresh, onEdit,
             onClick={onExport}
             className={ACCOUNT_ACTION_BTN_CLS}
           >
-            <Upload className="h-5 w-5 text-[#828FA3]" data-testid="Upload__f7dbb3" />
+            <UploadSimpleIcon className="h-5 w-5 text-[#828FA3]" data-testid="Upload__f7dbb3" />
             <span className="px-1">{ui('financeAccountDetailExport')}</span>
           </button>
         ) : null}
@@ -211,6 +219,54 @@ function useDeepLinkParams(searchParams, setSearchParams, setters) {
 }
 
 /**
+ * ETP-6154 — the detail's view of the window's shared bank-sync state (provider in
+ * FinancialAccountWindow below). Tracking this account finds a sync already running for it (page
+ * reload, another user, the scheduled process); the listener calls `onSyncDone` when a sync ends
+ * that neither the statements tab nor the Edit modal reloads for — i.e. one discovered that way.
+ *
+ * @param {object|null|undefined} account the loaded account
+ * @param {string} recordId the account id from the route
+ * @param {() => void} onSyncDone reload for a finished sync nobody else reloads for
+ * @returns {Array<{id: string, name: string|null}>} THIS account's running sync (at most one),
+ *   named for the banner
+ */
+function useAccountBankSync(account, recordId, onSyncDone) {
+  const bankSync = useBankSync();
+  useBankSyncTracking(
+    bankSync,
+    account?.bankConnected === true ? [{ id: account.id, name: account.name }] : [],
+  );
+  // Only THIS account's sync is announced here — the banner above the tabs is about the record on
+  // screen, not about whatever else the list may have started.
+  const accountSyncs = useMemo(
+    () => (bankSync.syncingAccounts || []).filter((a) => a.id === account?.id)
+      .map((a) => ({ ...a, name: a.name || account?.name || null })),
+    [bankSync.syncingAccounts, account?.id, account?.name],
+  );
+  useBankSyncDone(bankSync, recordId, onSyncDone);
+  return accountSyncs;
+}
+
+/**
+ * ETP-6154 — while this account syncs: "Sincronizando movimientos de …", above the tabs, gone on
+ * its own when the sync ends (the result toast still reports the outcome). Not rendered while the
+ * Edit account modal is open: the modal shows its own banner, and this one would only repeat it
+ * behind the overlay. It comes back on close if the sync is still running.
+ *
+ * A plain render helper (not a component), so the element tree is the same as rendering inline.
+ */
+function renderAccountBankSyncBanner(accountSyncs, { editOpen, windowReadOnly }) {
+  // Same condition as the Edit account modal's `open`: it is never shown on a read-only window.
+  if (editOpen && !windowReadOnly) return null;
+  return (
+    <BankSyncBanner
+      accounts={accountSyncs}
+      className="mx-2 mt-2 shrink-0"
+      data-testid="account-detail-bank-sync-banner" />
+  );
+}
+
+/**
  * Financial Account detail view (single account: Movimientos / Extractos /
  * Conciliación). Rendered for /financial-account/{recordId} by the wrapper at the
  * bottom of this file.
@@ -240,6 +296,9 @@ export function FinancialAccountDetail({ recordId }) {
     () => searchParams.get('autoMatch') === 'true' || searchParams.get('tab') === 'reconciliation',
   );
   const [autoMatchOpen, setAutoMatchOpen] = useState(false);
+  // ETP-5581 — whether the current opening of the modal was the automatch's own (the armed check
+  // below) or the Automatch button, for the `auto_opened` property of the bounce-suggestion events.
+  const [autoMatchAutoOpened, setAutoMatchAutoOpened] = useState(false);
   // Transaction to highlight in the Movements tab (deep-link from the reconciled-txns modal arrow).
   // `txnAny` is the same deep-link with one extra promise: the target may be OLDER than the
   // Movements tab's 30-day default, so that tab must open its date filter unbounded or the row
@@ -301,6 +360,8 @@ export function FinancialAccountDetail({ recordId }) {
       setActiveTab(visibleTabs[0].key);
     }
   }, [account, visibleTabs, activeTab]);
+  // ETP-6154 — the window's shared bank-sync state, narrowed to this account (see the hook).
+  const accountSyncs = useAccountBankSync(account, recordId, reloadAccountAndList);
   // ETP-4530: powers the Edit modal's "Connect bank" button from this entry point too — same
   // flow/UI as the accounts list (FinancialAccountsPage.jsx), just reloading the account instead.
   const bankConnectionFlow = useBankConnectionFlow({ onDone: reloadAccountAndList });
@@ -309,13 +370,30 @@ export function FinancialAccountDetail({ recordId }) {
   // the Reconciliation tab is active (not just while the modal is open) so the ETP-4922 "armed"
   // effect below can decide whether to open it as soon as a fresh response lands.
   const {
-    groups: autoMatchGroups, kpis: autoMatchKpis, loading: autoMatchLoading, reload: reloadAutoMatch,
+    groups: autoMatchGroups, kpis: autoMatchKpis, bounceAiAssessments: autoMatchAi,
+    loading: autoMatchLoading, reload: reloadAutoMatch,
   } = useAutoMatch(activeTab === 'reconciliation' && !isCashAccount ? recordId : null);
   // ETP-4922: opens the modal only once a FRESH autoMatch response (not last visit's stale data —
   // `useNeoResource` doesn't clear `data` when `path` goes back to null) confirms there is at least
   // one suggestion. `autoMatchFetchedRef` tracks whether the in-flight/last-seen load happened while
   // armed, so a request that resolves after the user left the tab is ignored.
+  // ETP-5581 — the state the modal and the reconciliation panel share around a bounce pair: the
+  // modal's checks, the line "Revisar en el panel" asked to show, and the pairs dismissed with
+  // "No es un rechazo". Inert while the backend sends no bounce pair.
+  const autoMatchReview = useAutoMatchReview(autoMatchGroups, {
+    active: activeTab === 'reconciliation' && !isCashAccount,
+    bounceAiAssessments: autoMatchAi,
+  });
   const autoMatchFetchedRef = useRef(false);
+  // The modal is worth opening by itself when the run found something to act on: a transaction
+  // group, or at least ONE possible bank rejection (bounce pair) that the user has not already
+  // dismissed ("No es un rechazo"), even with no transaction group at all (ETP-6359).
+  const dismissedPairKeys = autoMatchReview.dismissedKeys;
+  const hasAutoMatchSuggestions = useMemo(() => {
+    const { transactionGroups, bouncePairs } = splitAutoMatchGroups(autoMatchGroups);
+    return transactionGroups.length > 0
+      || bouncePairs.some((pair) => !dismissedPairKeys?.has(pair.groupKey));
+  }, [autoMatchGroups, dismissedPairKeys]);
   useEffect(() => {
     if (!autoMatchArmed) {
       autoMatchFetchedRef.current = false;
@@ -327,8 +405,29 @@ export function FinancialAccountDetail({ recordId }) {
     }
     if (!autoMatchFetchedRef.current) return;
     setAutoMatchArmed(false);
-    if (autoMatchGroups.length > 0) setAutoMatchOpen(true);
-  }, [autoMatchArmed, autoMatchLoading, autoMatchGroups]);
+    if (hasAutoMatchSuggestions) {
+      setAutoMatchAutoOpened(true);
+      setAutoMatchOpen(true);
+    }
+  }, [autoMatchArmed, autoMatchLoading, hasAutoMatchSuggestions]);
+  // "Revisar en el panel": close the modal and show the pair's bounce line. There is no return
+  // path: the Automatch button reopens the modal, on the same suggestions (and so the same checks)
+  // unless a discard or restore in the panel reloaded them. Disarming means the automatch never
+  // pops the modal again on its own during this visit — a discard reloads the suggestions, and
+  // the user who went to the panel must not have the modal thrown back at them.
+  const { startReview, clearDismissed } = autoMatchReview;
+  const handleReviewPair = useCallback((group) => {
+    startReview(group);
+    setAutoMatchOpen(false);
+    setAutoMatchArmed(false);
+  }, [startReview]);
+  const closeAutoMatch = useCallback(() => setAutoMatchOpen(false), []);
+  // Reopens the cached suggestions; it does NOT forget the "No es un rechazo" dismissals (only the
+  // header refresh and leaving the tab do), or a pair just dismissed in the panel would reappear.
+  const openAutoMatch = useCallback(() => {
+    setAutoMatchAutoOpened(false);
+    setAutoMatchOpen(true);
+  }, []);
   const { movements, totals, enabledDimensions, headerDimensions, trxTypes, accountOrgId, paymentMethods, loading: movementsLoading, reload: reloadMovements } = useAccountMovements(recordId);
   // Movement create/edit/delete/lifecycle and funds transfers change the balances and pending
   // counts the list shows (a transfer touches TWO accounts; the entity-wide invalidation covers both).
@@ -345,7 +444,22 @@ export function FinancialAccountDetail({ recordId }) {
     reloadMovements();
     setReconciliationRefreshKey((k) => k + 1);
   }, [reloadAccountAndList, reloadAutoMatch, reloadMovements]);
-  const { statements } = useBankStatements(recordId);
+  // ETP-6359 — "Excluir de la conciliación" in the automatch modal discards bounce pairs at once. The
+  // account, its list and the movements change and the panel must show the pairs as discarded, but
+  // the cached suggestions are NOT reloaded: the modal hides the excluded pairs itself and keeps the
+  // checks of the rest (a reload would reset them). The exception is a pair refused with 409
+  // LINE_NOT_PENDING (`reloadSuggestions`): its line is gone, the suggestions are stale, and keeping
+  // them would leave a row that fails on every retry, so they are reloaded.
+  const handleAutoMatchPairsExcluded = useCallback(({ reloadSuggestions = false } = {}) => {
+    reloadAccountAndList();
+    reloadMovements();
+    if (reloadSuggestions) reloadAutoMatch();
+    setReconciliationRefreshKey((k) => k + 1);
+  }, [reloadAccountAndList, reloadMovements, reloadAutoMatch]);
+  // ETP-6151 — the same unfiltered headers feed the CSV-export fallback and (flag on) the
+  // Statements tab badge. The tab owns its own copy and tells us through `onStatementsChanged`.
+  const importSettingsEnabled = usePsd2ImportSettingsFlag();
+  const { statements, loading: statementsLoading, reload: reloadStatements } = useBankStatements(recordId);
   // Lifted out of ReconciliationListTab so the tab badge can show the count without the tab being
   // mounted — and without a second fetch of the same endpoint. Idle (`null`) on non-cash accounts,
   // which never render that tab.
@@ -365,8 +479,12 @@ export function FinancialAccountDetail({ recordId }) {
     reloadAutoMatch();
     reloadMovements();
     reloadReconciliations();
+    // Forget the pairs hidden locally with "No es un rechazo": a stored dismissal (ETP-6359) is
+    // never proposed again, so this only lets a pair whose dismissal was NOT stored (the answer had
+    // no `dismissedLineId`, e.g. before the backend column exists) come back with the fresh run.
+    clearDismissed();
     setReconciliationRefreshKey((k) => k + 1);
-  }, [reloadAccountAndList, reloadAutoMatch, reloadMovements, reloadReconciliations]);
+  }, [reloadAccountAndList, reloadAutoMatch, reloadMovements, reloadReconciliations, clearDismissed]);
   const movementsTabRef = useRef(null);
   const statementsTabRef = useRef(null);
   const runCsvExport = useCsvExport();
@@ -453,8 +571,17 @@ export function FinancialAccountDetail({ recordId }) {
   useSetPageMeta(
     {
       title: accountName,
-      titleExtra: account ? <SyncStatusInline account={account} data-testid="SyncStatusInline__f7dbb3" /> : null,
-      breadcrumb: `${ui('financeMenuLabel')} / ${ui('financeAccountsPageTitle')} / ${accountName}`,
+      // `syncing={false}`: the header keeps showing the last-sync age during a sync — the banner
+      // above the tabs is this view's one in-progress signal (ETP-6154, product decision).
+      titleExtra: account ? (
+        <SyncStatusInline account={account} syncing={false} data-testid="SyncStatusInline__f7dbb3" />
+      ) : null,
+      // ETP-6389 — Cuentas lives under Tesorería: same label as the sidebar group.
+      breadcrumb: [
+        { label: ui('treasury') },
+        { label: ui('financeAccountsPageTitle'), href: '/financial-account' },
+        { label: accountName },
+      ],
     },
     [accountName, account?.type, account?.bankConnected, account?.bankConnectionPending, account?.lastSyncDate],
   );
@@ -494,6 +621,9 @@ export function FinancialAccountDetail({ recordId }) {
     <TooltipProvider data-testid="TooltipProvider__f7dbb3">
       <div className="flex h-full flex-col overflow-hidden">
 
+        {/* ETP-6154 — this account's "syncing" banner, hidden behind the Edit modal. */}
+        {renderAccountBankSyncBanner(accountSyncs, { editOpen, windowReadOnly })}
+
         {/* Tab strip + Edit / Export button */}
         <div className="flex items-center justify-between border-b border-[hsl(var(--border-subtle))] pl-0 pr-2">
           <DetailTabs
@@ -503,8 +633,9 @@ export function FinancialAccountDetail({ recordId }) {
             badges={{
               movements: movements.length,
               reconciliation: account?.pendingCount ?? 0,
-              // No `statements` entry on purpose: the Imported statements tab has never carried a
-              // count badge, and a tab list where every trigger has a number reads as noise.
+              // ETP-6151: only behind the flag `psd2-statement-import-settings` (undefined = no
+              // badge, tab as on develop). Total statement headers of the account, unfiltered.
+              statements: statementsTabBadge(importSettingsEnabled, statements, statementsLoading),
               reconciliationList: reconciliations.length,
             }}
             data-testid="DetailTabs__f7dbb3" />
@@ -514,7 +645,7 @@ export function FinancialAccountDetail({ recordId }) {
             ui={ui}
             onRefresh={handleReconciliationRefresh}
             onEdit={() => setEditOpen(true)}
-            onAutoMatch={() => setAutoMatchOpen(true)}
+            onAutoMatch={openAutoMatch}
             onExport={handleExport}
             windowReadOnly={windowReadOnly}
             data-testid="DetailToolbarActions__f7dbb3" />
@@ -560,6 +691,7 @@ export function FinancialAccountDetail({ recordId }) {
               paymentMethods={paymentMethods}
               onReconcileSuccess={() => { reloadAccountAndList(); reloadMovements(); reloadAutoMatch(); }}
               windowReadOnly={windowReadOnly}
+              bounceReview={autoMatchReview.panel}
               data-testid="ReconciliationTab__f7dbb3" />
           ))}
           {activeTab === 'statements' && (
@@ -568,6 +700,7 @@ export function FinancialAccountDetail({ recordId }) {
               account={account}
               windowReadOnly={windowReadOnly}
               onSynced={reloadAccountAndList}
+              onStatementsChanged={reloadStatements}
               data-testid="ImportedStatementsTab__f7dbb3" />
           )}
           {activeTab === 'reconciliationList' && (
@@ -585,10 +718,21 @@ export function FinancialAccountDetail({ recordId }) {
         accountName={account?.name ?? ''}
         groups={autoMatchGroups}
         kpis={autoMatchKpis}
+        bounceAiAssessments={autoMatchAi}
         currency={account?.currencyIso ?? 'EUR'}
         open={autoMatchOpen && !isCashAccount && !windowReadOnly}
-        onClose={() => setAutoMatchOpen(false)}
+        onClose={closeAutoMatch}
         onSuccess={handleAutoMatchSuccess}
+        onChanged={handleAutoMatchPairsExcluded}
+        // ETP-5581 — the checks live in the host, so closing the modal for "Revisar en el panel"
+        // and reopening it with the Automatch button keeps them while the suggestions do not reload.
+        selection={autoMatchReview.selection}
+        dismissedPairKeys={autoMatchReview.dismissedKeys}
+        onReviewPair={handleReviewPair}
+        // ETP-5581 — what the apply reports as `sent_to_panel`, and how this opening happened, for
+        // the bounce-suggestion KPI events.
+        sentToPanelKeys={autoMatchReview.sentToPanelKeys}
+        autoOpened={autoMatchAutoOpened}
         // Same shape ReconciliationTab hands the split panel — the modal names the accounting
         // account a near-match difference will be posted to.
         glItemDifference={account?.glItemDifferenceId
@@ -654,6 +798,16 @@ export function FinancialAccountDetail({ recordId }) {
  * branch would otherwise render the generic DetailView instead of our tabs.
  */
 export default function FinancialAccountWindow(props) {
+  // ETP-6154 — one bank-sync state for the whole window (list, detail tabs, Edit modal), so the
+  // four sync entry points disable and spin together and never fire concurrent syncs.
+  return (
+    <BankSyncProvider data-testid="BankSyncProvider__f7dbb3">
+      <FinancialAccountWindowBody {...props} data-testid="FinancialAccountWindowBody__f7dbb3" />
+    </BankSyncProvider>
+  );
+}
+
+function FinancialAccountWindowBody(props) {
   if (props.recordId) {
     return <FinancialAccountDetail recordId={props.recordId} data-testid="FinancialAccountDetail__f7dbb3" />;
   }

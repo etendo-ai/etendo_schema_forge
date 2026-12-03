@@ -3,18 +3,18 @@ import { Button } from '@/components/ui/button.jsx';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog.jsx';
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from '@/components/ui/select.jsx';
 import { Label } from '@/components/ui/label.jsx';
-import { FileCheck, Loader2 } from 'lucide-react';
+import { SealCheckIcon, CircleNotchIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { useDocumentAction } from '@/hooks/useDocumentAction';
 import { useNeoAction } from '@/hooks/useNeoAction';
 import { showBulkActionToast, persistBulkActionResult } from '@/hooks/useBulkActionToast';
-import { runPreUnpost, preUnpostErrorIdentity } from '@/lib/preUnpost.js';
 import { translateBackendError } from '@/lib/backendErrors.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { filterPostingActions } from '@/lib/capabilityVisibility.js';
+import { isCompletedStatus, isDraftStatus } from '../../lib/docStatus.js';
 
 export const buildInOutActions = (rows) => {
-  const hasDraft = rows.some((r) => (r.documentStatus || r.docStatus) === 'DR');
+  const hasDraft = rows.some((r) => isDraftStatus(r.documentStatus || r.docStatus));
   return hasDraft ? [{ value: 'CO', labelKey: 'confirm' }] : [];
 };
 
@@ -74,8 +74,8 @@ export const postRowFilter = (row, action, ui) => {
 function buildBulkActions(selectedRows, buildActions) {
   if (buildActions) return buildActions(selectedRows);
   const statusOf = (r) => r.documentStatus || r.docStatus;
-  const hasDraft = selectedRows.some((r) => statusOf(r) === 'DR');
-  const hasCompleted = selectedRows.some((r) => statusOf(r) === 'CO');
+  const hasDraft = selectedRows.some((r) => isDraftStatus(statusOf(r)));
+  const hasCompleted = selectedRows.some((r) => isCompletedStatus(statusOf(r)));
   const out = [];
   if (hasDraft) out.push({ value: 'CO', labelKey: 'confirm' });
   if (hasCompleted) out.push({ value: 'RE', labelKey: 'reactivate' });
@@ -93,13 +93,6 @@ export default function BulkDocumentAction({
   rowFilter,
   labelKey = 'bulkCompletion',
   actionMode = 'documentAction',
-  // ETP-5302 — document actions that must reverse the accounting of an already-posted
-  // record before they run, mirroring the `preUnpost: true` flag those same actions carry
-  // in `decisions.json` for the detail kebab. Opt-in per window rather than applied to
-  // every 'RE': an order's PL/SQL has no posted-state guard at all (C_ORDER_POST1), so
-  // unposting there would be a gratuitous accounting reversal, while an invoice's does
-  // block RE while Posted='Y' (C_INVOICE_POST) — which is exactly the bug this closes.
-  preUnpostActions = [],
   // ETP-5414 — row identifier used to label a row in the ok/omitted/failed toast.
   // Defaults to the DocAction-window convention (`documentNo`, falling back to `id`).
   // A window with no `documentNo` at all (e.g. amortization, whose readable identifier
@@ -214,23 +207,9 @@ export default function BulkDocumentAction({
     // one (its third parameter is an unrelated `{ onSuccess, onError }` options bag).
     const wireActionBody = actionMode === 'neoAction' ? selectedActionDef?.neoActionBody : undefined;
 
-    // ETP-5302 — each row runs the same two-step sequence the detail kebab runs for an
-    // action flagged `preUnpost`: reverse the accounting first, then the document action.
-    // Without this the bulk bar sent a bare `docAction: 'RE'` for a posted invoice and
-    // Core's C_INVOICE_POST rejected it with "Factura contabilizada", so reactivating from
-    // the list failed while reactivating the very same invoice from its form succeeded.
-    // A failed unpost aborts that row (never reactivate a document still carrying its
-    // accounting entries) and is reported as the row's failure message, like any other.
+    // ETP-5684 — reactivating a posted invoice or amortization un-posts it on the server,
+    // inside the reactivation, so a row sends only its own action.
     const runRow = async (row) => {
-      const pre = await runPreUnpost({
-        recordId: row.id,
-        record: row,
-        enabled: preUnpostActions.includes(selectedAction),
-        execute: neoAction.execute,
-      });
-      if (!pre.success) {
-        throw new Error(translateBackendError(pre.message, ui, preUnpostErrorIdentity(pre)) || ui('actionFailed'));
-      }
       // Arity kept at two when there is no body, so every existing call is unchanged.
       await (wireActionBody === undefined
         ? execute(row.id, wireActionName)
@@ -298,7 +277,7 @@ export default function BulkDocumentAction({
           windows and "Procesado masivo" in others depending on `labelKey`,
           so the icon alone isn't even consistently meaningful. Figma
           "Confirmar" button (Button 7, verified in Dev Mode): icon
-          file-checkmark → lucide FileCheck, padding 7px/12px, gap 4px. */}
+          file-checkmark → Phosphor SealCheckIcon, padding 7px/12px, gap 4px. */}
       <button
         type="button"
         disabled={running}
@@ -311,7 +290,7 @@ export default function BulkDocumentAction({
           opacity: running ? 0.5 : 1,
         }}
         data-testid="Button__90fe6a">
-        <FileCheck className="h-3.5 w-3.5" data-testid="FileCheck__90fe6a" />
+        <SealCheckIcon className="h-3.5 w-3.5" data-testid="FileCheck__90fe6a" />
         {ui(labelKey)}
       </button>
       <Dialog open={open} onOpenChange={setOpen} data-testid="Dialog__90fe6a">
@@ -361,7 +340,7 @@ export default function BulkDocumentAction({
                   established Loader2/animate-spin pattern (DataTable.jsx, CreatableSearchSelect.jsx)
                   rather than adding a new loading state or spinner. */}
               {running && (
-                <Loader2 className="h-3.5 w-3.5 animate-spin mr-1" data-testid="Loader2__90fe6a" />
+                <CircleNotchIcon className="h-3.5 w-3.5 animate-spin mr-1" data-testid="Loader2__90fe6a" />
               )}
               {ui('accept')}
             </Button>

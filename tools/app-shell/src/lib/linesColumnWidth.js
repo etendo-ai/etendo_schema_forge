@@ -208,18 +208,31 @@ function typeColumnFlex(col, idx) {
  * display table — keeping header wrapping consistent across both modes.
  */
 export function columnMinWidthPx(col) {
+  // A saved user width replaces the default basis, including zero.
+  const userWidth = Number(col.gridUserWidthPx);
+  if (col.gridUserWidthPx != null && Number.isFinite(userWidth) && userWidth >= 0) return userWidth;
   // `headerMinWidthPx` is set by DataTable on plain-list columns only (see listHeaderMinWidthPx);
   // the lines/add-row renderers never carry it, so their colgroup stays on the type basis.
   return Math.max(listTypeBasisPx(col), col.headerMinWidthPx ?? 0);
 }
 
+// ETP-6516 — a `multiField` with no subtitle, no media and EXACTLY one declared part only draws a bold title
+// (the remittance «Nº documento», whose generated column carries `parts: [{ ... }]`): it sizes like a plain
+// string column instead of the 240px identity-cell basis, which stays for the cells that really compose several
+// things (Product: subtitle + media; accounts: Tipo & IBAN) and for a bare `{ type: 'multiField' }` that
+// declares no parts at all. An explicit `col.minWidth` is honoured first by `listTypeBasisPx`.
+function isTitleOnlyMultiField(col) {
+  return col.type === 'multiField' && !col.subtitle && !col.media && col.parts?.length === 1;
+}
+
 function listTypeBasisPx(col) {
-  if (col.display === 'tag') return col.minWidth ?? TAG_BASIS_PX;
   if (col.minWidth) return col.minWidth;
+  if (col.display === 'tag') return TAG_BASIS_PX;
   if (col.type === 'boolean' && col.badge) return booleanBadgeBasisPx(col);
   if (SELECTOR_TYPES.has(col.type)) return 192;
   if (col.type === 'percent') return PERCENT_LIST_BASIS_PX;
   if (col.type === 'amount') return AMOUNT_LIST_BASIS_PX;
+  if (isTitleOnlyMultiField(col)) return ELASTIC_BASIS_PX.string;
   if (LIST_BASIS_PX[col.type] !== undefined) return LIST_BASIS_PX[col.type];
   return ELASTIC_BASIS_PX[col.type] ?? FIXED_BASIS_PX[col.type] ?? 120;
 }

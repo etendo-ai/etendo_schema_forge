@@ -1,6 +1,7 @@
-import { createDatadogAdapter } from '@etendosoftware/app-shell-core/observability/adapters/datadog';
+import { createDatadogAdapter } from '@etendo-ai/app-shell-core/observability/adapters/datadog';
 import { loadDatadog } from '../sdk.js';
 import { SAFE_EVENT_PROPERTY_KEYS } from '../payload.js';
+import { TRUSTED_CONTEXT_KEYS } from '../core.js';
 
 /**
  * The host's Datadog Browser RUM provider (ETP-5605, moved behind the gateway in ETP-4578): the
@@ -12,6 +13,15 @@ import { SAFE_EVENT_PROPERTY_KEYS } from '../payload.js';
  * token, site and environment the deploy workflow injects. The SDK is only downloaded when it is
  * enabled and not killed (`telemetry-kill-datadog`).
  */
+/**
+ * ETP-5351 — RUM global-context key that marks a support session ("Soporte Etendo" inside a
+ * customer's tenant). Product events never reach Datadog there (see ../core.js); the automatic
+ * click actions cannot be cut without turning `trackUserInteractions` off for everybody, so every
+ * event of the session carries this marker instead. It is a boolean in the payload allowlist, and
+ * a trusted key because its name contains `session` (the sanitizer would redact it otherwise).
+ */
+export const SUPPORT_SESSION_CONTEXT_KEY = 'support_session';
+
 export function createDatadogProvider({
   env = import.meta.env,
   logger = console,
@@ -33,6 +43,7 @@ export function createDatadogProvider({
     traceSampleRate: resolvedEnv.VITE_DATADOG_TRACE_SAMPLE_RATE,
     remoteConfigurationId: resolvedEnv.VITE_DATADOG_REMOTE_CONFIGURATION_ID || undefined,
     allowedKeys: SAFE_EVENT_PROPERTY_KEYS,
+    trustedKeys: TRUSTED_CONTEXT_KEYS,
     logger,
   });
 }

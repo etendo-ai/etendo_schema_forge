@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildPerEntityOpenApiPaths } from '../../src/openapi/build-per-entity-paths.ts';
-import type { PublicApiSchema } from '@etendosoftware/api-gateway-core';
+import type { PublicApiSchema } from '@etendo-ai/api-gateway-core';
 
 const schema: PublicApiSchema = {
   apiVersion: 'v1',
@@ -12,8 +12,8 @@ const schema: PublicApiSchema = {
       specName: 'product',
       operations: ['GET', 'LIST'],
       fields: {
-        searchKey: { publicApi: true, direction: 'out', internalPath: 'searchKey', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
-        name: { publicApi: true, direction: 'out', internalPath: 'name', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
+        searchKey: { publicApi: true, direction: 'out', internalPath: 'searchKey', dataType: { type: 'string' } },
+        name: { publicApi: true, direction: 'out', internalPath: 'name', dataType: { type: 'string' } },
       },
       functional: { functionalName: 'Products', functionalSummary: 'Maintain the product catalog.', functionalCapabilities: ['Create products.', 'Review products.'] },
     },
@@ -22,8 +22,8 @@ const schema: PublicApiSchema = {
       specName: 'contacts',
       operations: ['GET', 'LIST'],
       fields: {
-        name: { publicApi: true, direction: 'out', internalPath: 'name', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
-        tax_id: { publicApi: true, direction: 'out', internalPath: 'taxID', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
+        name: { publicApi: true, direction: 'out', internalPath: 'name', dataType: { type: 'string' } },
+        tax_id: { publicApi: true, direction: 'out', internalPath: 'taxID', dataType: { type: 'string' } },
       },
       functional: { functionalName: 'Contacts', functionalSummary: 'Maintain customers and vendors.', functionalCapabilities: ['Create contacts.'] },
     },
@@ -58,11 +58,11 @@ test('uses functional names and descriptions instead of raw entity names', () =>
 
 test('uses declared field data types in response schemas', () => {
   const typedSchema = structuredClone(schema);
-  typedSchema.entities.product.fields.active = { publicApi: true, direction: 'out', internalPath: 'active', type: 'passthrough', dataType: { type: 'boolean' } };
-  typedSchema.entities.product.fields.weight = { publicApi: true, direction: 'out', internalPath: 'weight', type: 'passthrough', dataType: { type: 'number', format: 'double' } };
+  typedSchema.entities.product.fields.active = { publicApi: true, direction: 'out', internalPath: 'active', dataType: { type: 'boolean' } };
+  typedSchema.entities.product.fields.weight = { publicApi: true, direction: 'out', internalPath: 'weight', dataType: { type: 'number', format: 'double' } };
   const properties = buildPerEntityOpenApiPaths(typedSchema)['/api/v1/product'].get.responses['200'].content['application/json'].schema.properties.data.items.properties.attributes.properties;
-  assert.deepEqual(properties.active, { type: 'boolean' });
-  assert.deepEqual(properties.weight, { type: 'number', format: 'double' });
+  assert.deepEqual(properties.active, { type: 'boolean', nullable: true });
+  assert.deepEqual(properties.weight, { type: 'number', format: 'double', nullable: true });
 });
 
 test('does not leak internal fields not marked publicApi', () => {
@@ -84,7 +84,7 @@ test('documents CRUD verbs on the correct collection and item paths', () => {
 test('documents public foreign keys as JSON:API relationships', () => {
   const relationshipSchema = structuredClone(schema);
   relationshipSchema.entities.product.fields.category = {
-    publicApi: true, direction: 'out', internalPath: 'productCategory', type: 'passthrough', handlerId: null,
+    publicApi: true, direction: 'out', internalPath: 'productCategory',
     relationship: { resource: 'product-category', cardinality: 'one', foreignKey: 'category' },
   } as any;
   const responseSchema = buildPerEntityOpenApiPaths(relationshipSchema)['/api/v1/product'].get.responses['200'].content['application/json'].schema;
@@ -106,7 +106,7 @@ test('groups a child resource under its master and documents the parent id', () 
     operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'],
     parent: { resource: 'product', pathSegment: 'lines', foreignKey: 'product' },
     fields: {
-      quantity: { publicApi: true, direction: 'inout', internalPath: 'quantity', type: 'passthrough', dataType: { type: 'number' }, handlerId: null },
+      quantity: { publicApi: true, direction: 'inout', internalPath: 'quantity', dataType: { type: 'number' } },
     },
     functional: { functionalName: 'Products — Lines' },
   };
@@ -118,7 +118,7 @@ test('groups a child resource under its master and documents the parent id', () 
   assert.deepEqual(Object.keys(collection).sort(), ['get', 'post']);
   assert.deepEqual(Object.keys(item).sort(), ['delete', 'get', 'patch', 'put']);
   assert.equal(collection.post.tags[0], 'Products');
-  assert.deepEqual(collection.post.parameters, [{ name: 'parentId', in: 'path', required: true, schema: { type: 'string' } }]);
+  assert.deepEqual(collection.post.parameters?.map((parameter) => `${parameter.in}:${parameter.name}`), ['path:parentId', 'header:Accept-Language']);
   assert.equal(paths['/api/v1/product-lines'], undefined);
 });
 
@@ -132,7 +132,7 @@ test('documents PATCH for writable child resources in the public contract', () =
     operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'],
     parent: { resource: 'product', pathSegment: 'lines', foreignKey: 'product' },
     fields: {
-      quantity: { publicApi: true, direction: 'inout', internalPath: 'quantity', type: 'passthrough', dataType: { type: 'number' }, handlerId: null },
+      quantity: { publicApi: true, direction: 'inout', internalPath: 'quantity', dataType: { type: 'number' } },
     },
     functional: { functionalName: 'Products — Lines' },
   };
@@ -144,7 +144,7 @@ function versionedSchema() {
   const versioned = structuredClone(schema) as any;
   versioned.entities.product.operations = ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'];
   versioned.entities.product.fields.updated = {
-    publicApi: true, direction: 'out', internalPath: 'updated', type: 'passthrough', dataType: { type: 'string', format: 'date-time' }, handlerId: null,
+    publicApi: true, direction: 'out', internalPath: 'updated', dataType: { type: 'string', format: 'date-time' },
   };
   versioned.entities.businessPartner.operations = ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'];
   return versioned;
@@ -175,7 +175,7 @@ test('does not ask for If-Match on resources that do not publish updated', () =>
   const item = buildPerEntityOpenApiPaths(versionedSchema())['/api/v1/businessPartner/{id}'];
   assert.equal(item.patch.parameters?.some((parameter) => parameter.name === 'If-Match'), false);
   assert.equal(item.patch.responses['428'], undefined);
-  assert.equal(item.get.responses['200'].headers, undefined);
+  assert.equal(item.get.responses['200'].headers?.ETag, undefined);
 });
 
 test('meta.etag is documented on responses only, never in a request body', () => {
@@ -198,8 +198,8 @@ test('a versioned child documents If-Match on its updates and never on DELETE', 
     operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'],
     parent: { resource: 'product', pathSegment: 'lines', foreignKey: 'product' },
     fields: {
-      quantity: { publicApi: true, direction: 'inout', internalPath: 'quantity', type: 'passthrough', dataType: { type: 'number' }, handlerId: null },
-      updated: { publicApi: true, direction: 'out', internalPath: 'updated', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
+      quantity: { publicApi: true, direction: 'inout', internalPath: 'quantity', dataType: { type: 'number' } },
+      updated: { publicApi: true, direction: 'out', internalPath: 'updated', dataType: { type: 'string' } },
     },
     functional: { functionalName: 'Products — Lines' },
   };
@@ -295,22 +295,76 @@ test('declares one POST path per top-level action and none for children', () => 
   assert.equal(action.operationId, 'complete_product');
   assert.deepEqual(action.security, [{ bearerAuth: [] }]);
   assert.ok(action.responses['200'] && action.responses['403'] && action.responses['422']);
-  assert.deepEqual(action.parameters.map((p: any) => p.name), ['id']);
+  assert.deepEqual(action.parameters.map((p: any) => p.name), ['id', 'Accept-Language']);
   assert.equal(Object.keys(paths).filter((p) => p.includes('/actions/')).length, 1);
   assert.equal(paths['/api/v1/businessPartner/{id}'] && Object.keys(paths).some((p) => p.startsWith('/api/v1/businessPartner/{id}/actions')), false);
 });
 
+test('declares one GET path per top-level lookup, with search and page parameters, and points the field at it', () => {
+  const withLookups = structuredClone(schema) as any;
+  withLookups.entities.product.fields.category = {
+    publicApi: true, direction: 'inout', internalPath: 'productCategory', dataType: { type: 'string' }, reference: 'ProductCategory',
+    lookup: { selector: 'productCategory', type: 'product-category', context: { IsSOTrx: 'Y' } },
+  };
+  withLookups.entities.child = {
+    publicApi: true, specName: 'product', operations: ['GET', 'LIST'],
+    fields: { uom: { publicApi: true, direction: 'inout', internalPath: 'uOM', reference: 'UOM', lookup: { selector: 'uOM', type: 'uom', context: {} } } },
+    parent: { resource: 'product', pathSegment: 'lines', foreignKey: 'p' },
+  };
+  const paths = buildPerEntityOpenApiPaths(withLookups);
+  assert.deepEqual(Object.keys(paths).filter((p) => p.includes('/lookups/')), ['/api/v1/product/lookups/category']);
+  const lookup = (paths['/api/v1/product/lookups/category'] as any).get;
+  assert.equal(lookup.operationId, 'lookup_product_category');
+  assert.deepEqual(lookup.security, [{ bearerAuth: [] }]);
+  assert.deepEqual(lookup.parameters.map((p: any) => p.name), ['filter[search]', 'page[number]', 'page[size]', 'Accept-Language']);
+  assert.equal(lookup.parameters.find((p: any) => p.name === 'page[size]').schema.maximum, 100);
+  assert.doesNotMatch(JSON.stringify(lookup), /IsSOTrx/, 'the fixed context is not a caller parameter');
+  assert.ok(lookup.responses['400'] && lookup.responses['403'] && lookup.responses['404'] && lookup.responses['429']);
+  const item = lookup.responses['200'].content['application/vnd.api+json'].schema.properties.data.items;
+  assert.deepEqual(item.properties.type.enum, ['product-category']);
+  assert.ok(item.properties.attributes.properties.label);
+  assert.ok(lookup.responses['200'].content['application/vnd.api+json'].schema.properties.links);
+  const resource = (paths['/api/v1/product/{id}'] as any).get.responses['200'].content['application/vnd.api+json'].schema.properties.data;
+  assert.match(resource.properties.attributes.properties.category.description, /GET \/api\/v1\/product\/lookups\/category/);
+  assert.equal(resource.properties.attributes.properties.name.description, undefined);
+});
+
+test('an AD list field documents its codes with their labels, and a field description joins the generated texts', () => {
+  const documented = structuredClone(writableSchema) as any;
+  documented.entities.product.fields.tax_id_key = {
+    publicApi: true, direction: 'inout', internalPath: 'oBTIKTaxIDKey',
+    dataType: { type: 'string', enum: ['1', '3'] }, enumLabels: { 1: 'NIF', 3: 'Passport' },
+    description: 'Kind of tax id.',
+  };
+  documented.entities.product.fields.category = {
+    publicApi: true, direction: 'inout', internalPath: 'productCategory', dataType: { type: 'string' }, reference: 'ProductCategory',
+    description: 'Required for a person.',
+    lookup: { selector: 'productCategory', type: 'product-category', context: {} },
+  };
+  const paths = buildPerEntityOpenApiPaths(documented) as any;
+  const body = paths['/api/v1/product'].post.requestBody.content['application/json'].schema.properties.data.properties.attributes.properties;
+  assert.deepEqual(body.tax_id_key, {
+    type: 'string', enum: ['1', '3'], 'x-enumDescriptions': { 1: 'NIF', 3: 'Passport' },
+    description: 'Kind of tax id. One of: `1` (NIF), `3` (Passport).',
+  });
+  assert.equal(body.category.description, 'Required for a person. Id of a valid value; list them with GET /api/v1/product/lookups/category.');
+  const read = paths['/api/v1/product/{id}'].get.responses['200'].content['application/json'].schema.properties.data.properties.attributes.properties;
+  assert.deepEqual(read.tax_id_key.enum, ['1', '3', null], 'a response still accepts null');
+  assert.equal(read.tax_id_key.description, body.tax_id_key.description);
+  assert.equal(documented.entities.product.fields.tax_id_key.description, 'Kind of tax id.', 'the manifest is not mutated');
+});
+
 test('a list operation documents page, sort and one filter per readable filterable field', () => {
   const rich = structuredClone(schema) as any;
-  rich.entities.product.fields.active = { publicApi: true, direction: 'inout', internalPath: 'isActive', type: 'passthrough', dataType: { type: 'boolean' } };
-  rich.entities.product.fields.created = { publicApi: true, direction: 'out', internalPath: 'created', type: 'passthrough', dataType: { type: 'string', format: 'date-time' } };
-  rich.entities.product.fields.secret = { publicApi: true, direction: 'in', internalPath: 'secret', type: 'passthrough', dataType: { type: 'string' } };
-  rich.entities.product.fields.rel = { publicApi: true, direction: 'inout', internalPath: 'rel', type: 'passthrough', dataType: { type: 'string' }, relationship: { resource: 'product', cardinality: 'one', foreignKey: 'rel' } };
-  rich.entities.product.fields.blob = { publicApi: true, direction: 'out', internalPath: 'blob', type: 'passthrough', dataType: { type: 'object' } };
+  rich.entities.product.fields.active = { publicApi: true, direction: 'inout', internalPath: 'isActive', dataType: { type: 'boolean' } };
+  rich.entities.product.fields.created = { publicApi: true, direction: 'out', internalPath: 'created', dataType: { type: 'string', format: 'date-time' } };
+  rich.entities.product.fields.secret = { publicApi: true, direction: 'in', internalPath: 'secret', dataType: { type: 'string' } };
+  rich.entities.product.fields.rel = { publicApi: true, direction: 'inout', internalPath: 'rel', dataType: { type: 'string' }, relationship: { resource: 'product', cardinality: 'one', foreignKey: 'rel' } };
+  rich.entities.product.fields.blob = { publicApi: true, direction: 'out', internalPath: 'blob', dataType: { type: 'object' } };
   const parameters = buildPerEntityOpenApiPaths(rich)['/api/v1/product'].get.parameters as any[];
   const byName = Object.fromEntries(parameters.map((parameter) => [parameter.name, parameter]));
-  assert.deepEqual(Object.keys(byName), ['page[number]', 'page[size]', 'sort', 'filter[searchKey]', 'filter[name]', 'filter[active]', 'filter[created]', 'filter[rel]']);
-  for (const parameter of parameters) assert.deepEqual([parameter.in, parameter.required], ['query', false]);
+  assert.deepEqual(Object.keys(byName), ['page[number]', 'page[size]', 'sort', 'filter[searchKey]', 'filter[name]', 'filter[active]', 'filter[created]', 'filter[rel]', 'Accept-Language']);
+  for (const parameter of parameters.filter((p) => p.in !== 'header')) assert.deepEqual([parameter.in, parameter.required], ['query', false]);
   assert.deepEqual(byName['page[size]'].schema, { type: 'integer', minimum: 1, maximum: 100, default: 50 });
   assert.deepEqual(byName['page[number]'].schema, { type: 'integer', minimum: 1, default: 1 });
   assert.match(byName.sort.description, /Sortable fields: searchKey, name, active, created\./);
@@ -337,10 +391,10 @@ test('a child list keeps its parentId path parameter ahead of the query paramete
   withChild.entities.line = {
     publicApi: true, specName: 'product', operations: ['GET', 'LIST'],
     parent: { resource: 'product', pathSegment: 'lines', foreignKey: 'p' },
-    fields: { qty: { publicApi: true, direction: 'inout', internalPath: 'qty', type: 'passthrough', dataType: { type: 'integer' } } },
+    fields: { qty: { publicApi: true, direction: 'inout', internalPath: 'qty', dataType: { type: 'integer' } } },
   };
   const parameters = buildPerEntityOpenApiPaths(withChild)['/api/v1/product/{parentId}/lines'].get.parameters as any[];
-  assert.deepEqual(parameters.map((p) => `${p.in}:${p.name}`), ['path:parentId', 'query:page[number]', 'query:page[size]', 'query:sort', 'query:filter[qty]']);
+  assert.deepEqual(parameters.map((p) => `${p.in}:${p.name}`), ['path:parentId', 'query:page[number]', 'query:page[size]', 'query:sort', 'query:filter[qty]', 'header:Accept-Language']);
 });
 
 test('every operation documents 429 with its rate-limit headers; list operations document 400 as a query error', () => {
@@ -356,4 +410,121 @@ test('every operation documents 429 with its rate-limit headers; list operations
     }
   }
   assert.match(paths['/api/v1/product'].get.responses['400'].description, /source\.parameter/);
+});
+
+test('a write body lists only writable fields, marks the declared required ones (not on PATCH), and a response lists only readable fields', () => {
+  const writable: PublicApiSchema = {
+    apiVersion: 'v1',
+    entities: {
+      product: {
+        publicApi: true,
+        specName: 'product',
+        operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH'],
+        fields: {
+          search_key: { publicApi: true, direction: 'inout', required: true, internalPath: 'searchKey', dataType: { type: 'string' } },
+          name: { publicApi: true, direction: 'inout', internalPath: 'name', dataType: { type: 'string' } },
+          sale_price: { publicApi: true, direction: 'out', internalPath: 'salePrice', dataType: { type: 'number' } },
+          secret_input: { publicApi: true, direction: 'in', internalPath: 'secretInput', dataType: { type: 'string' } },
+          category: { publicApi: true, direction: 'out', internalPath: 'productCategory', dataType: { type: 'string' }, relationship: { resource: 'product', cardinality: 'one', foreignKey: 'category' } },
+          brand: { publicApi: true, direction: 'inout', required: true, internalPath: 'brand', dataType: { type: 'string' }, relationship: { resource: 'product', cardinality: 'one', foreignKey: 'brand' } },
+        },
+      },
+    },
+  } as unknown as PublicApiSchema;
+  const paths = buildPerEntityOpenApiPaths(writable);
+  const body = paths['/api/v1/product'].post.requestBody!.content['application/json'].schema.properties!.data as any;
+  assert.deepEqual(Object.keys(body.properties.attributes.properties).sort(), ['name', 'search_key', 'secret_input']);
+  assert.deepEqual(body.properties.attributes.required, ['search_key']);
+  assert.deepEqual(Object.keys(body.properties.relationships.properties), ['brand'], 'a read-only relationship is not offered on write');
+  assert.deepEqual(body.properties.relationships.required, ['brand'], 'a required writable relationship is listed on POST');
+  const put = paths['/api/v1/product/{id}'].put.requestBody!.content['application/json'].schema.properties!.data as any;
+  assert.deepEqual(put.properties.attributes.required, ['search_key'], 'a full update lists the required fields too');
+  assert.deepEqual(put.properties.relationships.required, ['brand']);
+  const patch = paths['/api/v1/product/{id}'].patch.requestBody!.content['application/json'].schema.properties!.data as any;
+  assert.equal(patch.properties.attributes.required, undefined, 'a partial update requires nothing');
+  assert.equal(patch.properties.relationships.required, undefined);
+
+  const read = paths['/api/v1/product/{id}'].get.responses['200'].content!['application/json'].schema.properties!.data as any;
+  assert.deepEqual(Object.keys(read.properties.attributes.properties).sort(), ['name', 'sale_price', 'search_key']);
+  assert.equal(read.properties.attributes.required, undefined);
+  assert.ok(read.properties.relationships.properties.category);
+});
+
+// ---- ETP-6052: an empty value is answered as null --------------------------
+
+test('response attributes and to-one relationships accept null; the resource id and request attributes do not', () => {
+  const nullable = structuredClone(writableSchema) as any;
+  nullable.entities.product.fields.sale_price = { publicApi: true, direction: 'out', internalPath: 'salePrice', type: 'passthrough', dataType: { type: 'number', format: 'double' }, handlerId: null };
+  nullable.entities.product.fields.status = { publicApi: true, direction: 'inout', internalPath: 'status', type: 'passthrough', dataType: { type: 'string', enum: ['DR', 'CO'] }, handlerId: null };
+  nullable.entities.product.fields.category = {
+    publicApi: true, direction: 'inout', internalPath: 'productCategory', type: 'passthrough', handlerId: null,
+    relationship: { resource: 'product-category', cardinality: 'one', foreignKey: 'category' },
+  };
+  const paths = buildPerEntityOpenApiPaths(nullable);
+  const responses = [
+    paths['/api/v1/product'].get.responses['200'].content!['application/json'].schema.properties!.data.items,
+    paths['/api/v1/product/{id}'].get.responses['200'].content!['application/json'].schema.properties!.data,
+    paths['/api/v1/product'].post.responses['201'].content!['application/json'].schema.properties!.data,
+    paths['/api/v1/product/{id}'].patch.responses['200'].content!['application/json'].schema.properties!.data,
+  ] as any[];
+  for (const resource of responses) {
+    const attributes = resource.properties.attributes.properties;
+    assert.deepEqual(attributes.sale_price, { type: 'number', format: 'double', nullable: true });
+    assert.deepEqual(attributes.name, { type: 'string', nullable: true });
+    assert.deepEqual(attributes.status, { type: 'string', enum: ['DR', 'CO', null], nullable: true }, 'OpenAPI 3.0: an enum must list null too');
+    assert.equal(resource.properties.relationships.properties.category.properties.data.nullable, true);
+    assert.equal(resource.properties.id.nullable, undefined, 'a resource id is never null');
+  }
+  const body = paths['/api/v1/product'].post.requestBody!.content['application/json'].schema.properties!.data as any;
+  assert.deepEqual(body.properties.attributes.properties.status, { type: 'string', enum: ['DR', 'CO'] }, 'request attributes keep their plain type');
+  assert.equal(body.properties.relationships.properties.category.properties.data.nullable, true, '{ "data": null } clears a relationship on write');
+  assert.deepEqual(nullable.entities.product.fields.status.dataType, { type: 'string', enum: ['DR', 'CO'] }, 'the manifest is not mutated');
+});
+
+test('a list response documents prev and next links as nullable', () => {
+  const links = (buildPerEntityOpenApiPaths(schema)['/api/v1/product'].get.responses['200'].content!['application/json'].schema.properties as any).links.properties;
+  assert.equal(links.prev.nullable, true);
+  assert.equal(links.next.nullable, true);
+  assert.equal(links.self.nullable, undefined);
+});
+
+test('a field marked queryable: false has no filter parameter and is not listed as sortable', () => {
+  const rich = structuredClone(schema) as any;
+  rich.entities.product.fields.cityName = { publicApi: true, direction: 'out', internalPath: 'cityName', dataType: { type: 'string' }, queryable: false };
+  const parameters = buildPerEntityOpenApiPaths(rich)['/api/v1/product'].get.parameters as any[];
+  assert.equal(parameters.some((parameter) => parameter.name === 'filter[cityName]'), false);
+  assert.doesNotMatch(parameters.find((parameter) => parameter.name === 'sort').description, /cityName/);
+  assert.ok(parameters.some((parameter) => parameter.name === 'filter[name]'));
+  assert.match(parameters.find((parameter) => parameter.name === 'sort').description, /Sortable fields: .*name/);
+});
+
+test('every operation declares Accept-Language once and Content-Language plus Vary only on answers Etendo can produce', () => {
+  const full = structuredClone(schema) as any;
+  full.entities.product.operations = ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'];
+  full.entities.product.fields.updated = { publicApi: true, direction: 'out', internalPath: 'updated', dataType: { type: 'string' } };
+  full.entities.product.fields.category = {
+    publicApi: true, direction: 'inout', internalPath: 'productCategory', dataType: { type: 'string' }, reference: 'ProductCategory',
+    lookup: { selector: 'productCategory', type: 'product-category', context: {} },
+  };
+  full.entities.product.processes = [{ action: 'complete', method: 'POST', path: '/header/:id/action/documentAction', body: { docAction: 'CO' } }];
+  const paths = buildPerEntityOpenApiPaths(full);
+  let operations = 0;
+  let gatewayOnly = 0;
+  for (const [path, item] of Object.entries(paths)) {
+    for (const [verb, operation] of Object.entries(item as Record<string, any>)) {
+      operations += 1;
+      const label = `${verb} ${path}`;
+      assert.equal(operation.parameters.filter((p: any) => p.name === 'Accept-Language' && p.in === 'header').length, 1, label);
+      for (const [status, response] of Object.entries(operation.responses as Record<string, any>)) {
+        const headers = Object.keys(response.headers ?? {});
+        if (['406', '415', '428', '429'].includes(status)) {
+          gatewayOnly += 1;
+          assert.ok(!headers.includes('Content-Language') && !headers.includes('Vary'), `${label} ${status}`);
+        } else {
+          assert.ok(headers.includes('Content-Language') && headers.includes('Vary'), `${label} ${status}`);
+        }
+      }
+    }
+  }
+  assert.ok(operations >= 8 && gatewayOnly > 0, 'the fixture must exercise the gateway-only statuses');
 });

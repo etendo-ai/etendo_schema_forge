@@ -1,4 +1,5 @@
 // @covers tools/app-shell/src/windows/custom/shared/LocationEditorModal.jsx
+// @covers tools/app-shell/src/windows/custom/shared/tbaiPostalCodeWarning.js
 import { render, screen, fireEvent } from '@testing-library/react';
 
 // --- Global stubs for browser APIs not available in jsdom -----------------
@@ -18,18 +19,24 @@ vi.mock('@/i18n', () => ({
 }));
 
 // ETP-5806 follow-up: the legacy-address banner renders a shared `CopyButton`
-// (`@/components/ui/copy-button.jsx`), which imports `Copy` from lucide-react in
+// (`@/components/ui/copy-button.jsx`), which imports `Copy` from @phosphor-icons/react in
 // addition to `Check`. The pre-ETP-5806 mock only listed the 5 icons this modal
 // imports directly and crashed the moment the banner mounted ("No 'Copy' export
-// is defined on the 'lucide-react' mock") — found while extending this suite for
+// is defined on the '@phosphor-icons/react' mock") — found while extending this suite for
 // ETP-5806 (uncaught exception on every test that reached `isLegacyAddress`).
-vi.mock('lucide-react', () => ({
-  X: (props) => <span data-testid="icon-x" {...props} />,
-  Loader2: (props) => <span data-testid="loader" {...props} />,
-  Search: (props) => <span data-testid="icon-search" {...props} />,
-  ChevronDown: (props) => <span data-testid="icon-chevron" {...props} />,
-  Check: (props) => <span data-testid="icon-check" {...props} />,
-  Copy: (props) => <span data-testid="icon-copy" {...props} />,
+// ETP-5806 follow-up (round 2): the redesigned legacy banner and the resulting-address
+// preview badge also render `Info` and `Lock` directly from @phosphor-icons/react — missing either
+// one crashes the whole suite the moment the component mounts ("No 'Info'/'Lock' export is
+// defined on the '@phosphor-icons/react' mock"), the same failure mode `Copy` had above.
+vi.mock('@phosphor-icons/react', () => ({
+  XIcon: (props) => <span data-testid="icon-x" {...props} />,
+  CircleNotchIcon: (props) => <span data-testid="loader" {...props} />,
+  MagnifyingGlassIcon: (props) => <span data-testid="icon-search" {...props} />,
+  CaretDownIcon: (props) => <span data-testid="icon-chevron" {...props} />,
+  CheckIcon: (props) => <span data-testid="icon-check" {...props} />,
+  CopyIcon: (props) => <span data-testid="icon-copy" {...props} />,
+  InfoIcon: (props) => <span data-testid="icon-info" {...props} />,
+  LockIcon: (props) => <span data-testid="icon-lock" {...props} />,
 }));
 
 vi.mock('sonner', () => ({
@@ -229,6 +236,23 @@ describe('LocationEditorModal', () => {
     renderModal();
     expect(saveButton()).toBeInTheDocument();
     expect(cancelButton()).toBeInTheDocument();
+  });
+
+  // CP-7 (ETP-5806 QA, Isa) — regression guard for the Save button's color. A previous
+  // round shipped a black/lime pattern on a misread Figma reference; it was corrected to
+  // the standard primary-action blue (matching InlineCreateModal's `inline-create-submit`).
+  // The button markup lives once in the Footer, unconditionally — same classes whether or
+  // not the legacy-address banner is showing — so this one assertion on a normal (no
+  // banner) create form guards both states; the second test below pins it explicitly for
+  // the legacy-banner-shown state too, so a future split of the two render paths cannot
+  // silently regress just one of them.
+  it('renders the Save button with the current blue classes, not the old black/lime set', () => {
+    renderModal();
+    const classList = saveButton().className;
+    expect(classList).toContain('border-primary');
+    expect(classList).toContain('bg-primary');
+    expect(classList).toContain('text-primary-foreground');
+    expect(classList).not.toMatch(/black|lime/i);
   });
 
   it('calls onClose when cancel button is clicked', () => {
@@ -690,6 +714,75 @@ describe('LocationEditorModal', () => {
     });
   });
 
+  // ---------------------------------------------------------------------------
+  // buildSavePayload — trims text fields and defaults Number to "s/n" (ETP-5806 follow-up)
+  // ---------------------------------------------------------------------------
+
+  describe('buildSavePayload — trimming and Number fallback (ETP-5806 follow-up)', () => {
+    function mockSpainSave() {
+      global.fetch = vi.fn((url, opts) => {
+        if (url.includes('/locationAddress') && !url.includes('selectors') && opts?.method === 'POST') {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ response: { status: 0, data: [{ id: 'new-loc-trim' }] } }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [SPAIN_OPTION], hasMore: false }) });
+      });
+    }
+
+    async function savedBody() {
+      fireEvent.click(saveButton());
+      let postCall;
+      await vi.waitFor(() => {
+        postCall = global.fetch.mock.calls.find(([, opts]) => opts?.method === 'POST');
+        expect(postCall).toBeDefined();
+      });
+      return JSON.parse(postCall[1].body);
+    }
+
+    it('trims leading/trailing whitespace off Street, Number and Building name before saving', async () => {
+      mockSpainSave();
+      renderModal();
+      typeStreetName('  Calle Mayor  ');
+      typeBuildingNumber('  100  ');
+      fireEvent.change(buildingNameInput(), { target: { value: '  Nave A  ' } });
+      typeCity(CITY_VALUE);
+      await selectSpain();
+
+      const body = await savedBody();
+      expect(body.streetName).toBe('Calle Mayor');
+      expect(body.buildingNumber).toBe('100');
+      expect(body.buildingName).toBe('Nave A');
+    });
+
+    it('persists buildingNumber as "s/n" when Street is filled and Number is left empty', async () => {
+      mockSpainSave();
+      renderModal();
+      typeStreetName(STREET_VALUE);
+      typeCity(CITY_VALUE);
+      await selectSpain();
+      expect(buildingNumberInput()).toHaveValue('');
+
+      const body = await savedBody();
+      expect(body.buildingNumber).toBe('s/n');
+      expect(body.buildingNumber).not.toBe('');
+      expect(body.buildingNumber).not.toBeNull();
+    });
+
+    it('persists buildingNumber as "s/n" when Number is whitespace-only', async () => {
+      mockSpainSave();
+      renderModal();
+      typeStreetName(STREET_VALUE);
+      typeBuildingNumber('   ');
+      typeCity(CITY_VALUE);
+      await selectSpain();
+
+      const body = await savedBody();
+      expect(body.buildingNumber).toBe('s/n');
+    });
+  });
+
   it('allows typing in postal code and city fields', () => {
     renderModal();
     fireEvent.change(postalCodeInput(), { target: { value: '28001' } });
@@ -700,7 +793,7 @@ describe('LocationEditorModal', () => {
 
   it('caps Street/Number/Building name inputs at their DB column lengths', () => {
     renderModal();
-    expect(streetNameInput()).toHaveAttribute('maxLength', '70');
+    expect(streetNameInput()).toHaveAttribute('maxLength', '60');
     expect(buildingNumberInput()).toHaveAttribute('maxLength', '16');
     expect(buildingNameInput()).toHaveAttribute('maxLength', '35');
   });
@@ -764,6 +857,122 @@ describe('LocationEditorModal', () => {
       typeBuildingNumber('s/n');
       expect(address1()).toHaveTextContent('Calle Mayor, s/n');
     });
+
+    // ETP-5806 follow-up — repro for the bug fixed by composeAddressLines' early return:
+    // a composed line was never allowed to exist without a street as its base. Before the
+    // fix, an empty Street with a typed Number alone composed address1 = "1" (via
+    // `appendPart` treating the falsy street as "nothing before, return the part"), which
+    // showed a "complete" address with no street at all. kind=repro, test-reuse-policy.md
+    // point 6 exception (the bug was found and already fixed in this change).
+    it('composes nothing when Street is empty, no matter what Number or Building name carry (regression)', () => {
+      renderModal();
+      typeBuildingNumber('1');
+      fireEvent.change(buildingNameInput(), { target: { value: 'Nave A' } });
+
+      expect(address1()).toHaveTextContent('—');
+      expect(address2()).toHaveTextContent('—');
+    });
+
+    it('composes nothing when Street is whitespace-only, even with Number and Building name filled (regression)', () => {
+      renderModal();
+      typeStreetName('   ');
+      typeBuildingNumber('1');
+      fireEvent.change(buildingNameInput(), { target: { value: 'Nave A' } });
+
+      expect(address1()).toHaveTextContent('—');
+      expect(address2()).toHaveTextContent('—');
+    });
+
+    // ETP-5806 follow-up (UX redesign) — Number is optional: an UNTOUCHED (empty) Number
+    // composes as the literal "s/n" fallback once a street is present, matching the save
+    // payload (see `buildSavePayload` below).
+    it('falls back to "s/n" as the effective number when Street is filled and Number is left empty', () => {
+      renderModal();
+      typeStreetName('Calle Mayor');
+      expect(buildingNumberInput()).toHaveValue('');
+
+      expect(address1()).toHaveTextContent('Calle Mayor, s/n');
+    });
+
+    it('falls back to "s/n" when Number is whitespace-only too', () => {
+      renderModal();
+      typeStreetName('Calle Mayor');
+      typeBuildingNumber('   ');
+
+      expect(address1()).toHaveTextContent('Calle Mayor, s/n');
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Editing a record whose buildingNumber is already the persisted "s/n" fallback
+  // (ETP-5806 follow-up, QA gap — distinct from the CREATE repro at L837-841: here the
+  // value arrives from the GET-by-id response, not typed by hand).
+  // ---------------------------------------------------------------------------
+
+  describe('editing a record whose buildingNumber is already persisted as "s/n" (ETP-5806 follow-up)', () => {
+    function mockSavedSlashNRecord(rowId) {
+      global.fetch = vi.fn((url, opts) => {
+        if (url.includes(`/locationAddress/${rowId}`) && (!opts?.method || opts.method === 'GET')) {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({
+              response: {
+                data: [{
+                  id: rowId,
+                  streetName: 'Calle Mayor',
+                  buildingNumber: 's/n',
+                  city: 'Madrid',
+                  country: 'ES',
+                  'country$_identifier': 'Spain',
+                }],
+              },
+            }),
+          });
+        }
+        if (url.includes(`/locationAddress/${rowId}`) && opts?.method === 'PUT') {
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ response: { data: [{ id: rowId, name: 'Updated Location' }] } }),
+          });
+        }
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [SPAIN_OPTION], hasMore: false }) });
+      });
+    }
+
+    it('shows the real persisted "s/n" value in the Number input, not empty', async () => {
+      mockSavedSlashNRecord('loc-sn-1');
+      renderModal({ rowId: 'loc-sn-1' });
+
+      await vi.waitFor(() => expect(streetNameInput()).toHaveValue('Calle Mayor'));
+      expect(buildingNumberInput()).toHaveValue('s/n');
+    });
+
+    it('computes the resulting-address preview correctly from the already-persisted "s/n" without mangling it', async () => {
+      mockSavedSlashNRecord('loc-sn-2');
+      renderModal({ rowId: 'loc-sn-2' });
+
+      await vi.waitFor(() => expect(streetNameInput()).toHaveValue('Calle Mayor'));
+      expect(screen.getByTestId('location-resulting-address1')).toHaveTextContent('Calle Mayor, s/n');
+    });
+
+    it('resends "s/n" unchanged in the PUT payload when Number is saved untouched', async () => {
+      mockSavedSlashNRecord('loc-sn-3');
+      renderModal({ rowId: 'loc-sn-3' });
+
+      await vi.waitFor(() => expect(streetNameInput()).toHaveValue('Calle Mayor'));
+      await vi.waitFor(() => expectSaveAllowed());
+
+      fireEvent.click(saveButton());
+
+      let putCall;
+      await vi.waitFor(() => {
+        putCall = global.fetch.mock.calls.find(([, opts]) => opts?.method === 'PUT');
+        expect(putCall).toBeDefined();
+      });
+
+      const body = JSON.parse(putCall[1].body);
+      expect(body.buildingNumber).toBe('s/n');
+    });
   });
 
   // ---------------------------------------------------------------------------
@@ -794,6 +1003,33 @@ describe('LocationEditorModal', () => {
       expect(banner).toHaveTextContent('Old Street 12, 3B');
     });
 
+    // CP-7 (ETP-5806 QA) — pins the Save button's blue classes specifically while the
+    // legacy-address banner IS showing, complementing the normal-state assertion above
+    // ("renders the Save button with the current blue classes..."). Both must hold: the
+    // button is declared once, unconditionally, in the Footer — but a future refactor
+    // that splits the banner-shown and normal render paths must not regress just one.
+    it('keeps the Save button on the current blue classes while the legacy-address banner is shown', async () => {
+      global.fetch = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            response: { data: [{ id: 'loc-legacy-color', address: 'Old Street 12', country: 'ES', 'country$_identifier': 'Spain' }] },
+            items: [],
+            hasMore: false,
+          }),
+        }),
+      );
+
+      renderModal({ rowId: 'loc-legacy-color' });
+
+      await screen.findByTestId('location-legacy-address-banner');
+      const classList = saveButton().className;
+      expect(classList).toContain('border-primary');
+      expect(classList).toContain('bg-primary');
+      expect(classList).toContain('text-primary-foreground');
+      expect(classList).not.toMatch(/black|lime/i);
+    });
+
     it('does not show the banner when editing a record that already has structured fields', async () => {
       global.fetch = vi.fn(() =>
         Promise.resolve({
@@ -813,6 +1049,52 @@ describe('LocationEditorModal', () => {
       expect(screen.queryByTestId('location-legacy-address-banner')).not.toBeInTheDocument();
     });
 
+    // QA gap, fixed — `isLegacyAddressRecord`'s `hasStructured` check used to treat a
+    // non-empty `buildingName` ALONE as "structured", even with Street and Number both
+    // empty, so a record with real legacy text in `address`/`address2` was never flagged
+    // as legacy and that text was invisible everywhere in the UI. `buildingName` is an
+    // optional field that can hold an "orphan" value without the address actually being
+    // broken down, so `hasStructured` now only looks at `streetName`/`buildingNumber` —
+    // the two fields that genuinely indicate a real structured breakdown. This test now
+    // pins the FIXED behavior: the record IS flagged as legacy.
+    it('flags a record as legacy when only buildingName is set and address/address2 carry real legacy text', async () => {
+      global.fetch = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            response: {
+              data: [{
+                id: 'loc-partial',
+                buildingName: 'Edificio Vista Alegre',
+                address: 'Calle Mayor 12',
+                country: 'ES',
+                'country$_identifier': 'Spain',
+              }],
+            },
+            items: [],
+            hasMore: false,
+          }),
+        }),
+      );
+
+      renderModal({ rowId: 'loc-partial' });
+
+      await screen.findByText('locationSelectorTitle');
+      await vi.waitFor(() => expect(buildingNameInput()).toHaveValue('Edificio Vista Alegre'));
+
+      // The banner now appears, since `address` carries real legacy text and neither
+      // streetName nor buildingNumber is filled in.
+      expect(screen.getByTestId('location-legacy-address-banner')).toBeInTheDocument();
+
+      // Street is empty, so composeAddressLines' early return leaves the composed preview
+      // empty — but since the record is now correctly flagged as legacy, the preview falls
+      // back to showing the OLD free-text lines (Línea 1 from `address`, Línea 2 empty since
+      // `address2` wasn't seeded) with the "Anterior" badge.
+      expect(screen.getByTestId('location-resulting-address1')).toHaveTextContent('Calle Mayor 12');
+      expect(screen.getByTestId('location-resulting-address2')).toHaveTextContent('—');
+      expect(screen.getByTestId('location-address-preview-badge')).toHaveTextContent('addressPreviewLegacyBadge');
+    });
+
     it('shows the banner on CREATE when seeded with unstructured OCR text (ETP-5654 round 2)', async () => {
       global.fetch = vi.fn(() =>
         Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [SPAIN_OPTION], hasMore: false }) }),
@@ -824,7 +1106,40 @@ describe('LocationEditorModal', () => {
       expect(banner).toHaveTextContent('Calle OCR 99');
     });
 
-    it('renders a Copy button inside the banner that copies the old text and toasts success', async () => {
+    // REWRITTEN (CP-7, ETP-5806 QA, Isa) — an earlier round read Figma's "Pop Up Alert"
+    // reference as showing a visible "Copiar" text button and asserted a text label. Isa
+    // confirmed the icon-only button (matching `CopyButton`'s only other call site,
+    // `CopyBlock`, which never passes `label`) was correct as-is — see `LegacyAddressLineRow`'s
+    // doc comment above. This test now guards the current, correct contract: no visible text
+    // label, only the icon, with the translated "copy" action exposed via `aria-label`/`title`
+    // for accessibility.
+    it('renders an icon-only copy button, with no visible text label', async () => {
+      global.fetch = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            response: { data: [{ id: 'loc-legacy-label', address: 'Old Street 12', country: 'ES', 'country$_identifier': 'Spain' }] },
+            items: [],
+            hasMore: false,
+          }),
+        }),
+      );
+
+      renderModal({ rowId: 'loc-legacy-label' });
+
+      const copyBtn = await screen.findByTestId('location-legacy-banner-address1-copy');
+      // No visible text node — only the (mocked) icon, which renders with no text children.
+      expect(copyBtn).toHaveTextContent('');
+      expect(copyBtn).toHaveAttribute('aria-label', 'copy');
+      expect(copyBtn).toHaveAttribute('title', 'copy');
+    });
+
+    // ETP-5806 follow-up round 2 — the single `location-legacy-address-copy` button was
+    // replaced by one copy button PER old line (`location-legacy-banner-address1-copy` /
+    // `-address2-copy`), each copying only its own line instead of the old joined
+    // "address, address2" string. Rewritten (not deleted — test-reuse-policy.md point 2)
+    // to guard the current contract; the old testid no longer exists in the source.
+    it('copies ONLY Línea 1 from its own copy button when there is no Línea 2', async () => {
       vi.mocked(toast.success).mockClear();
       const writeText = vi.fn().mockResolvedValue(undefined);
       Object.defineProperty(navigator, 'clipboard', {
@@ -844,11 +1159,176 @@ describe('LocationEditorModal', () => {
 
       renderModal({ rowId: 'loc-legacy' });
 
-      const copyBtn = await screen.findByTestId('location-legacy-address-copy');
+      const copyBtn = await screen.findByTestId('location-legacy-banner-address1-copy');
+      // No Línea 2 copy button when address2 is empty.
+      expect(screen.queryByTestId('location-legacy-banner-address2-copy')).not.toBeInTheDocument();
       fireEvent.click(copyBtn);
 
       await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('Old Street 12'));
       expect(toast.success).toHaveBeenCalledWith('copied');
+    });
+
+    it('offers a separate copy button for Línea 2 when the legacy record has a second line', async () => {
+      const writeText = vi.fn().mockResolvedValue(undefined);
+      Object.defineProperty(navigator, 'clipboard', {
+        value: { writeText }, configurable: true, writable: true,
+      });
+
+      global.fetch = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            response: { data: [{ id: 'loc-legacy-2', address: 'Old Street 12', address2: 'Floor 3B', country: 'ES', 'country$_identifier': 'Spain' }] },
+            items: [],
+            hasMore: false,
+          }),
+        }),
+      );
+
+      renderModal({ rowId: 'loc-legacy-2' });
+
+      const copyBtn2 = await screen.findByTestId('location-legacy-banner-address2-copy');
+      fireEvent.click(copyBtn2);
+
+      await vi.waitFor(() => expect(writeText).toHaveBeenCalledWith('Floor 3B'));
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Legacy-address banner — persistence, and no dismiss control (ETP-5806 follow-up,
+  // CP-7 round — rewritten, test-reuse-policy.md point 2: the dismiss "X" tests below
+  // were replaced because the control itself was removed to match Figma's "Pop Up
+  // Alert" reference, which has no dismiss affordance on this banner.)
+  // ---------------------------------------------------------------------------
+
+  describe('legacy-address banner — persistence and dismiss (ETP-5806 CP-7)', () => {
+    function mockLegacyRecord(rowId = 'loc-legacy-persist') {
+      global.fetch = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            response: { data: [{ id: rowId, address: 'Old Street 12', country: 'ES', 'country$_identifier': 'Spain' }] },
+            items: [],
+            hasMore: false,
+          }),
+        }),
+      );
+    }
+
+    // Regression: a previous version hid the banner as soon as the user touched
+    // Street/Number/Building name (gated on those fields instead of on `isLegacyAddress`
+    // alone), which made the old text disappear before the user had a chance to copy it.
+    it('stays visible after typing into Street, Number and Building name', async () => {
+      mockLegacyRecord();
+      renderModal({ rowId: 'loc-legacy-persist' });
+
+      await screen.findByTestId('location-legacy-address-banner');
+
+      typeStreetName('Calle Mayor');
+      typeBuildingNumber('5');
+      fireEvent.change(buildingNameInput(), { target: { value: 'Nave A' } });
+
+      expect(screen.getByTestId('location-legacy-address-banner')).toBeInTheDocument();
+    });
+
+    // REWRITTEN (ETP-5806 CP-7, Isa) — an earlier round read Figma's "Pop Up Alert" reference
+    // as having no dismiss control and asserted the banner was NOT dismissable. Isa later
+    // confirmed the dismiss "X" should be there (see the component's doc comment above the
+    // banner); this test now guards the correct, current contract: the "X" exists and clicking
+    // it hides the banner for the current modal session.
+    it('lets the user dismiss the banner, hiding it for the current session', async () => {
+      mockLegacyRecord();
+      renderModal({ rowId: 'loc-legacy-persist' });
+
+      await screen.findByTestId('location-legacy-address-banner');
+
+      fireEvent.click(screen.getByTestId('location-legacy-banner-dismiss'));
+
+      expect(screen.queryByTestId('location-legacy-address-banner')).not.toBeInTheDocument();
+    });
+
+    // Regression test for a bug fixed today (ETP-5806 QA, Isa, CP-7 follow-up): before the
+    // fix, `legacyBannerDismissed` was never reset, so dismissing the banner once suppressed
+    // the warning permanently across reopens of the SAME record even though nothing was
+    // saved. The fix resets `legacyBannerDismissed` to false on the same "Reset and load data
+    // on open" effect that reseeds `isLegacyAddress` (keyed on `open`).
+    it('shows the banner again after closing (Cancel) and reopening the same record, even though it was dismissed before closing', async () => {
+      mockLegacyRecord();
+      const baseProps = {
+        open: true,
+        onClose: vi.fn(),
+        onSaved: vi.fn(),
+        rowId: 'loc-legacy-persist',
+        bpId: 'bp-1',
+        apiBase: '/api/contacts',
+        token: 'tok',
+      };
+      const { rerender } = render(<LocationEditorModal {...baseProps} />);
+
+      await screen.findByTestId('location-legacy-address-banner');
+      fireEvent.click(screen.getByTestId('location-legacy-banner-dismiss'));
+      expect(screen.queryByTestId('location-legacy-address-banner')).not.toBeInTheDocument();
+
+      // Close the modal (Cancel) — the parent controls `open`.
+      rerender(<LocationEditorModal {...baseProps} open={false} />);
+
+      // Reopen for the SAME record — nothing was saved.
+      rerender(<LocationEditorModal {...baseProps} open={true} />);
+
+      expect(await screen.findByTestId('location-legacy-address-banner')).toBeInTheDocument();
+    });
+  });
+
+  // ---------------------------------------------------------------------------
+  // Resulting-address preview — legacy fallback and badges (ETP-5806 follow-up round 2)
+  // ---------------------------------------------------------------------------
+
+  describe('resulting-address preview — legacy fallback and badges (ETP-5806 follow-up round 2)', () => {
+    function mockLegacyRecord(rowId) {
+      global.fetch = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            response: { data: [{ id: rowId, address: 'Old Street 12', address2: 'Floor 3B', country: 'ES', 'country$_identifier': 'Spain' }] },
+            items: [],
+            hasMore: false,
+          }),
+        }),
+      );
+    }
+
+    const badge = () => screen.getByTestId('location-address-preview-badge');
+    const previewAddress1 = () => screen.getByTestId('location-resulting-address1');
+
+    it('shows the OLD address lines with the "legacy" badge while Street/Number are not yet complete', async () => {
+      mockLegacyRecord('loc-legacy-preview');
+      renderModal({ rowId: 'loc-legacy-preview' });
+
+      await screen.findByTestId('location-legacy-address-banner');
+
+      expect(previewAddress1()).toHaveTextContent('Old Street 12');
+      expect(badge()).toHaveTextContent('addressPreviewLegacyBadge');
+    });
+
+    it('switches to the COMPOSED address and the "complete" badge once Street+Number are filled, skipping any intermediate "automatic" state', async () => {
+      mockLegacyRecord('loc-legacy-preview-2');
+      renderModal({ rowId: 'loc-legacy-preview-2' });
+
+      await screen.findByTestId('location-legacy-address-banner');
+      expect(badge()).toHaveTextContent('addressPreviewLegacyBadge');
+
+      typeStreetName('Calle Mayor');
+      typeBuildingNumber('5');
+
+      expect(previewAddress1()).toHaveTextContent('Calle Mayor, 5');
+      expect(badge()).toHaveTextContent('addressPreviewCompleteBadge');
+      // Never "addressPreviewAutoBadge" for a legacy record: straight legacy → complete.
+      expect(badge()).not.toHaveTextContent('addressPreviewAutoBadge');
+    });
+
+    it('shows the "automatic" badge (not "legacy") for a brand-new, non-legacy record with nothing typed', () => {
+      renderModal();
+      expect(badge()).toHaveTextContent('addressPreviewAutoBadge');
     });
   });
 
@@ -870,23 +1350,28 @@ describe('LocationEditorModal', () => {
     // The button is now gated with `aria-disabled` instead (see its own comment),
     // so the click DOES register, `handleSave` sets `attemptedSave` and still
     // refuses to save (`saveDisabled` guard), and the message becomes visible.
-    it('shows fieldRequiredMessage under every empty mandatory field after clicking Save', () => {
+    // ETP-5806 follow-up (UX redesign) — rewritten (test-reuse-policy.md point 2): Number is no
+    // longer mandatory, so it no longer renders a `fieldRequiredMessage` nor counts towards the
+    // click-Save inline-error count. Only Street, City and Country remain mandatory.
+    it('shows fieldRequiredMessage under every empty mandatory field after clicking Save (Street, City, Country — NOT Number)', () => {
       renderModal();
       expect(screen.queryByText('fieldRequiredMessage')).not.toBeInTheDocument();
 
       fireEvent.click(saveButton());
 
-      // One message per empty mandatory field: Street, Number, City, Country.
-      expect(screen.getAllByText('fieldRequiredMessage')).toHaveLength(4);
+      // One message per empty mandatory field: Street, City, Country. Number is optional
+      // (ETP-5806 follow-up) and never shows this message, however empty it is left.
+      expect(screen.getAllByText('fieldRequiredMessage')).toHaveLength(3);
     });
 
-    it('marks Street, Number, City and Country as mandatory, and no other field', () => {
+    // ETP-5806 follow-up (UX redesign) — rewritten (test-reuse-policy.md point 2): Number lost
+    // its `RequiredMark` asterisk when it stopped being mandatory.
+    it('marks Street, City and Country as mandatory, but NOT Number or any other field', () => {
       renderModal();
       expect(hasRequiredMark('streetNameLabel')).toBe(true);
-      expect(hasRequiredMark('buildingNumberLabel')).toBe(true);
       expect(hasRequiredMark('cityLabel')).toBe(true);
       expect(hasRequiredMark('countryLabel')).toBe(true);
-      for (const label of ['buildingNameLabel', 'postalCodeLabel', 'regionLabel']) {
+      for (const label of ['buildingNumberLabel', 'buildingNameLabel', 'postalCodeLabel', 'regionLabel']) {
         expect(hasRequiredMark(label)).toBe(false);
       }
     });
@@ -917,6 +1402,43 @@ describe('LocationEditorModal', () => {
 
       typeStreetName('   ');
       expectSaveBlocked();
+    });
+
+    // ETP-5806 follow-up (UX redesign) — extension: Number is no longer part of the save
+    // gate. Street + City + Country alone must enable Save, with Number left untouched.
+    it('allows saving with Street, City and Country filled and Number left empty', async () => {
+      global.fetch = vi.fn(() =>
+        Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [SPAIN_OPTION], hasMore: false }) }),
+      );
+      renderModal();
+      typeStreetName();
+      typeCity();
+      await selectSpain();
+      expect(buildingNumberInput()).toHaveValue('');
+
+      expectSaveAllowed();
+    });
+
+    // Street remains mandatory even when Number, City and Country are all filled in —
+    // Number becoming optional must not loosen any OTHER field's gate.
+    it('still blocks save when Street is empty, even with Number, City and Country filled', async () => {
+      global.fetch = vi.fn(() =>
+        Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [SPAIN_OPTION], hasMore: false }) }),
+      );
+      renderModal();
+      typeBuildingNumber();
+      typeCity();
+      await selectSpain();
+
+      expectSaveBlocked();
+    });
+
+    it('never shows fieldRequiredMessage under Number after a save attempt, even left empty', () => {
+      renderModal();
+      fireEvent.click(saveButton());
+      // The 3 messages are under Street/City/Country; Number's own error slot was removed.
+      const numberField = buildingNumberInput().closest('div');
+      expect(numberField?.textContent).not.toContain('fieldRequiredMessage');
     });
   });
 
@@ -1355,6 +1877,164 @@ describe('LocationEditorModal — initialValues seed (ETP-5654 x ETP-5806)', () 
   });
 });
 
+/**
+ * ETP-5824 — a non-simplified CUSTOMER business partner with no postal code cannot have its sales
+ * invoices completed in an organization with TicketBAI (com.smf.ticketbai blocks the completion;
+ * purchase invoices are never blocked, so a supplier-only partner is not warned). The modal warns
+ * about it next to the postal code, but never blocks the save: the postal code is not part of the
+ * save gate (ETP-5103/ETP-5806).
+ */
+describe('LocationEditorModal — TicketBAI postal code warning (ETP-5824)', () => {
+  const WARNING_TESTID = 'location-postalCode-tbai-warning';
+
+  /**
+   * Mirrors the REAL payloads: the contacts `businessPartner` record carries no
+   * `organization`, and `tbai-config/header` ignores query parameters and returns every
+   * readable row (active or not).
+   */
+  function mockBackend({
+    simplified = false, customer = true, vendor, omitCustomer = false,
+    tbaiRows = [{ id: 'cfg-1', active: true }],
+  } = {}) {
+    const partner = { id: 'bp-1', tbaiIssimplifiedinv: simplified };
+    if (!omitCustomer) partner.customer = customer;
+    if (vendor !== undefined) partner.vendor = vendor;
+    global.fetch = vi.fn((url) => {
+      if (url.includes('/businessPartner/bp-1')) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ response: { data: [partner] } }),
+        });
+      }
+      if (url.includes('/tbai-config/header')) {
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: tbaiRows } }) });
+      }
+      return Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ items: [SPAIN_OPTION], hasMore: false }),
+      });
+    });
+  }
+
+  function tbaiConfigUrls() {
+    return fetchedUrls().filter(u => u.includes('/tbai-config/header'));
+  }
+
+  /** Let pending fetch promises settle before asserting that nothing appeared. */
+  function flush() {
+    return new Promise(resolve => setTimeout(resolve, 0));
+  }
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('warns for a non-simplified contact with an empty postal code when TicketBAI is in use', async () => {
+    mockBackend();
+    renderModal();
+
+    expect(await screen.findByTestId(WARNING_TESTID)).toHaveTextContent('tbaiPostalCodeMissingWarning');
+    expect(new URL(tbaiConfigUrls()[0], 'http://localhost').searchParams.get('organization')).toBeNull();
+  });
+
+  it('warns when the postal code is only whitespace', async () => {
+    mockBackend();
+    renderModal();
+    await screen.findByTestId(WARNING_TESTID);
+
+    fireEvent.change(screen.getByTestId('location-field-postalCode'), { target: { value: '   ' } });
+
+    expect(screen.getByTestId(WARNING_TESTID)).toBeInTheDocument();
+  });
+
+  it('does not block the save while the warning is shown', async () => {
+    mockBackend();
+    renderModal();
+    await screen.findByTestId(WARNING_TESTID);
+
+    // Every selector page answers Spain, so the ETP-5103 default-country prefill fills the
+    // country; with the ETP-5806 structured fields typed (street, number, city), every mandatory
+    // field is set.
+    typeStreetName();
+    typeBuildingNumber();
+    typeCity();
+
+    await vi.waitFor(() => expectSaveAllowed());
+    expect(screen.getByTestId(WARNING_TESTID)).toBeInTheDocument();
+  });
+
+  it('hides the warning once a postal code is typed', async () => {
+    mockBackend();
+    renderModal();
+    await screen.findByTestId(WARNING_TESTID);
+
+    fireEvent.change(screen.getByTestId('location-field-postalCode'), { target: { value: '20001' } });
+
+    expect(screen.queryByTestId(WARNING_TESTID)).not.toBeInTheDocument();
+  });
+
+  it('does not warn when only inactive TicketBAI configurations exist', async () => {
+    mockBackend({ tbaiRows: [{ id: 'cfg-old', active: false }] });
+    renderModal();
+    await vi.waitFor(() => expect(tbaiConfigUrls()).toHaveLength(1));
+    await flush();
+
+    expect(screen.queryByTestId(WARNING_TESTID)).not.toBeInTheDocument();
+  });
+
+  it('does not warn for a simplified-invoice contact, and does not ask for the configuration', async () => {
+    mockBackend({ simplified: true });
+    renderModal();
+    await vi.waitFor(() => expect(fetchedUrls().some(u => u.includes('/businessPartner/bp-1'))).toBe(true));
+    await flush();
+
+    expect(screen.queryByTestId(WARNING_TESTID)).not.toBeInTheDocument();
+    expect(tbaiConfigUrls()).toHaveLength(0);
+  });
+
+  /** Wait until the partner record was requested and every pending promise settled. */
+  async function partnerLoaded() {
+    await vi.waitFor(() => expect(fetchedUrls().some(u => u.includes('/businessPartner/bp-1'))).toBe(true));
+    await flush();
+  }
+
+  it('does not warn for a supplier-only partner, and does not ask for the configuration', async () => {
+    mockBackend({ customer: false, vendor: true });
+    renderModal();
+    await partnerLoaded();
+
+    expect(screen.queryByTestId(WARNING_TESTID)).not.toBeInTheDocument();
+    expect(tbaiConfigUrls()).toHaveLength(0);
+  });
+
+  it('does not warn when the partner record carries no customer flag (fail closed)', async () => {
+    mockBackend({ omitCustomer: true });
+    renderModal();
+    await partnerLoaded();
+
+    expect(screen.queryByTestId(WARNING_TESTID)).not.toBeInTheDocument();
+    expect(tbaiConfigUrls()).toHaveLength(0);
+  });
+
+  it('warns for a partner that is both customer and vendor', async () => {
+    mockBackend({ customer: true, vendor: true });
+    renderModal();
+
+    expect(await screen.findByTestId(WARNING_TESTID)).toHaveTextContent('tbaiPostalCodeMissingWarning');
+    expect(tbaiConfigUrls()).toHaveLength(1);
+  });
+
+  it("never asks for TicketBAI data in 'location' mode (no business partner)", async () => {
+    mockBackend();
+    renderModal({ saveMode: 'location', showAddressTypeCheckboxes: false, bpId: undefined });
+    await screen.findByText('locationSelectorTitle');
+    await flush();
+
+    expect(fetchedUrls().some(u => u.includes('/tbai-config/header') || u.includes('/businessPartner/'))).toBe(false);
+    expect(screen.queryByTestId(WARNING_TESTID)).not.toBeInTheDocument();
+  });
+});
+
 // ---------------------------------------------------------------------------
 // structured-address-for-sepa flag OFF (ETP-5806 backend-only flag, default/pre-launch state)
 // ---------------------------------------------------------------------------
@@ -1462,5 +2142,290 @@ describe('LocationEditorModal — structured-address-for-sepa flag OFF', () => {
     expect(capturedBody.streetName).toBeNull();
     expect(capturedBody.buildingNumber).toBeNull();
     expect(capturedBody.buildingName).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Keyboard handling — Escape closes, Enter saves (ETP-5806 QA, Isa — CP-9)
+// ---------------------------------------------------------------------------
+
+describe('LocationEditorModal — keyboard handling (ETP-5806 CP-9)', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn(() =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [], hasMore: false }) }),
+    );
+    useCapabilitiesOn();
+  });
+
+  it('closes the modal when Escape is pressed', () => {
+    const onClose = vi.fn();
+    renderModal({ onClose });
+
+    fireEvent.keyDown(screen.getByTestId('location-modal'), { key: 'Escape' });
+
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it('saves (via the same handleSave path as the Save button) when Enter is pressed with every mandatory field filled', async () => {
+    global.fetch = vi.fn(() =>
+      Promise.resolve({
+        ok: true,
+        json: () => Promise.resolve({ items: [SPAIN_OPTION], hasMore: false }),
+      }),
+    );
+
+    renderModal();
+    await fillMandatoryFields();
+
+    fireEvent.keyDown(screen.getByTestId('location-modal'), { key: 'Enter' });
+
+    await vi.waitFor(() => {
+      expect(global.fetch).toHaveBeenCalledWith(
+        expect.stringContaining('/locationAddress'),
+        expect.objectContaining({ method: 'POST' }),
+      );
+    });
+  });
+
+  it('does not save on Enter while mandatory fields are empty (same guard as clicking Save)', () => {
+    const onSaved = vi.fn();
+    renderModal({ onSaved });
+
+    fireEvent.keyDown(screen.getByTestId('location-modal'), { key: 'Enter' });
+
+    // No inline errors were shown on open, but `handleSave`'s own guard still refuses:
+    // Enter must not bypass the same `saveDisabled` check the Save button is gated on.
+    expect(onSaved).not.toHaveBeenCalled();
+  });
+
+  it('closes the open country picker on Escape instead of the whole modal', async () => {
+    const onClose = vi.fn();
+    renderModal({ onClose });
+
+    fireEvent.click(screen.getByTestId('location-field-country'));
+    // The picker's own heading ("countryLabel") also matches the field's own label text
+    // outside the picker, so target the picker by something unique to it instead.
+    await screen.findByPlaceholderText('countrySearchPlaceholder');
+
+    fireEvent.keyDown(screen.getByTestId('location-modal'), { key: 'Escape' });
+
+    expect(screen.queryByPlaceholderText('countrySearchPlaceholder')).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Dynamic modal width (ETP-5806 follow-up round 3) — `modalMaxWidth` tracks the
+// measured pixel width of the wider preview pill instead of always paying for the
+// fixed 900 budget. jsdom does not implement canvas text measurement, so
+// `HTMLCanvasElement.prototype.getContext` is mocked here with a deterministic
+// per-character width so the clamp/measure logic itself can be exercised; the real
+// `canvas.measureText` call is exactly what `measurePreviewTextWidth` performs
+// (see the component's module-scope helper), only the measurement backend differs.
+// ---------------------------------------------------------------------------
+describe('LocationEditorModal — dynamic modal width (ETP-5806 follow-up round 3)', () => {
+  beforeEach(() => {
+    global.fetch = vi.fn(() =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [], hasMore: false }) }),
+    );
+    useCapabilitiesOn();
+  });
+
+  const CHAR_WIDTH_PX = 13; // chosen so a 60-char zero-space worst case clamps to the 900 ceiling
+    let measureTextMock;
+
+    beforeEach(() => {
+      measureTextMock = vi.fn((text) => ({ width: String(text ?? '').length * CHAR_WIDTH_PX }));
+      vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+        font: '',
+        measureText: measureTextMock,
+      });
+    });
+
+    afterEach(() => {
+      vi.restoreAllMocks();
+      // `vi.restoreAllMocks()` above also restores the outer describe's `global.fetch`
+      // spy target, but `global.fetch` itself is a plain assignment (not a spy) in the
+      // outer `beforeEach`, so the next test's `beforeEach` still re-assigns it fresh.
+    });
+
+    /** The modal's card element — the direct child of the `location-modal` dialog whose
+     * inline `maxWidth` is `modalMaxWidth`. There is no dedicated `data-testid` for it. */
+    function modalCard() {
+      return screen.getByTestId('location-modal').firstElementChild;
+    }
+
+    function mockLegacyRecordWithLines(rowId, address, address2 = '') {
+      global.fetch = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            response: { data: [{ id: rowId, address, address2, country: 'ES', 'country$_identifier': 'Spain' }] },
+            items: [],
+            hasMore: false,
+          }),
+        }),
+      );
+    }
+
+    it('clamps to the 560 floor for a short/typical address instead of defaulting to 900', async () => {
+      mockLegacyRecordWithLines('loc-width-short', 'Avenida Principal 100', '');
+      renderModal({ rowId: 'loc-width-short' });
+
+      await screen.findByTestId('location-resulting-address1');
+      expect(modalCard()).toHaveStyle({ maxWidth: '560px' });
+    });
+
+    it('drives the width up toward the 900 ceiling for a 60-char, zero-space Primera línea', async () => {
+      const worstCaseLine1 = 'W'.repeat(60);
+      mockLegacyRecordWithLines('loc-width-line1', worstCaseLine1, '');
+      renderModal({ rowId: 'loc-width-line1' });
+
+      expect((await screen.findByTestId('location-resulting-address1'))).toHaveTextContent(worstCaseLine1);
+      // 60 * 13 * 1.05 + 40 (pill chrome) + 64 (modal chrome) = 923.6 -> clamped to the 900 ceiling.
+      expect(modalCard()).toHaveStyle({ maxWidth: '900px' });
+      expect(measureTextMock).toHaveBeenCalledWith(worstCaseLine1);
+    });
+
+    it('also drives the width up for a long Segunda línea even when Primera línea is short (max-of-both-lines)', async () => {
+      const shortLine1 = 'Calle Corta';
+      const longLine2 = 'B'.repeat(60);
+      mockLegacyRecordWithLines('loc-width-line2', shortLine1, longLine2);
+      renderModal({ rowId: 'loc-width-line2' });
+
+      expect(await screen.findByTestId('location-resulting-address2')).toHaveTextContent(longLine2);
+      expect(modalCard()).toHaveStyle({ maxWidth: '900px' });
+      expect(measureTextMock).toHaveBeenCalledWith(longLine2);
+    });
+
+    it('never produces a width below 560 or above 900 regardless of input', async () => {
+      mockLegacyRecordWithLines('loc-width-clamp', 'X'.repeat(500), 'Y'.repeat(500));
+      renderModal({ rowId: 'loc-width-clamp' });
+
+      await screen.findByTestId('location-resulting-address1');
+      const width = parseInt(modalCard().style.maxWidth, 10);
+      expect(width).toBeGreaterThanOrEqual(560);
+      expect(width).toBeLessThanOrEqual(900);
+    });
+
+    it('does not attempt to measure anything and stays at the 560 floor when structuredAddressForSepa is off', () => {
+      useCapabilitiesOff();
+      renderModal();
+
+      expect(modalCard()).toHaveStyle({ maxWidth: '560px' });
+      expect(measureTextMock).not.toHaveBeenCalled();
+    });
+
+    it('falls back to the 560 floor without throwing when the canvas 2D context is unavailable', async () => {
+      // Some privacy/extension configurations make `getContext('2d')` return null even though
+      // the canvas element itself exists — `measurePreviewTextWidth` must short-circuit to 0
+      // instead of calling `.font`/`.measureText` on a null context.
+      HTMLCanvasElement.prototype.getContext.mockReturnValue(null);
+      mockLegacyRecordWithLines('loc-width-no-ctx', 'W'.repeat(60), '');
+
+      expect(() => renderModal({ rowId: 'loc-width-no-ctx' })).not.toThrow();
+
+      await screen.findByTestId('location-resulting-address1');
+      expect(modalCard()).toHaveStyle({ maxWidth: '560px' });
+      expect(measureTextMock).not.toHaveBeenCalled();
+    });
+});
+
+/**
+ * ETP-5806 CP-6 (QA finding) — the Street field used to enforce its 60-character cap ONLY through
+ * the input's own `maxLength`, which drops the extra characters with no feedback whatsoever: the
+ * user typed "...mil novecientos setenta" and watched it stop mid-word. The limit is now stated
+ * continuously (a counter next to the label) and called out explicitly when it is reached.
+ *
+ * The over-limit case is the second half of the same finding: QA found real addresses created on
+ * 2026-11-20 with a 69-70 character Street (the column is still VARCHAR(70); only the composer's
+ * cap is 60). Opening one of those for editing must NOT silently truncate it and must NOT let the
+ * save fail with the backend's opaque 400 — the field says the street has to be shortened and Save
+ * stays blocked until it is.
+ */
+describe('LocationEditorModal — Street length is communicated, never silently cut (ETP-5806 CP-6)', () => {
+  const STREET_MAX = 60;
+  const counter = () => screen.getByTestId('location-field-streetName-counter');
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('shows a character counter that tracks what has been typed', () => {
+    renderModal();
+    expect(counter()).toBeInTheDocument();
+
+    fireEvent.change(screen.getByTestId('location-field-streetName'), {
+      target: { value: 'Gran Via' },
+    });
+    expect(counter()).toBeInTheDocument();
+    expect(screen.getByTestId('location-field-streetName')).toHaveValue('Gran Via');
+  });
+
+  it('caps the input at the enforced maximum rather than relying on the backend', () => {
+    renderModal();
+    expect(screen.getByTestId('location-field-streetName')).toHaveAttribute(
+      'maxlength',
+      String(STREET_MAX),
+    );
+  });
+
+  it('says nothing while the street is below the limit', () => {
+    renderModal();
+    fireEvent.change(screen.getByTestId('location-field-streetName'), {
+      target: { value: 'A'.repeat(STREET_MAX - 1) },
+    });
+    expect(screen.queryByTestId('location-field-streetName-at-limit')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('location-field-streetName-over-limit')).not.toBeInTheDocument();
+  });
+
+  it('announces the limit once the street reaches it', () => {
+    renderModal();
+    fireEvent.change(screen.getByTestId('location-field-streetName'), {
+      target: { value: 'A'.repeat(STREET_MAX) },
+    });
+    expect(screen.getByTestId('location-field-streetName-at-limit')).toBeInTheDocument();
+    expect(screen.queryByTestId('location-field-streetName-over-limit')).not.toBeInTheDocument();
+  });
+
+  it('explains and blocks Save for a pre-existing street longer than the limit', async () => {
+    // jsdom does not enforce `maxLength` on a programmatic value, which is exactly the real
+    // situation: a 69-character street can only ever arrive from the server, never from typing.
+    const longStreet = 'C'.repeat(69);
+    global.fetch = vi.fn((url, opts) => {
+      if (String(url).includes('/locationAddress/loc-long') && !opts?.method) {
+        return Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({
+            response: {
+              data: [{
+                id: 'loc-long',
+                streetName: longStreet,
+                buildingNumber: '1',
+                cityName: 'Madrid',
+                country: 'ES',
+                'country$_identifier': 'España',
+              }],
+            },
+          }),
+        });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [], hasMore: false }) });
+    });
+
+    renderModal({ rowId: 'loc-long' });
+
+    await vi.waitFor(() =>
+      expect(screen.getByTestId('location-field-streetName')).toHaveValue(longStreet),
+    );
+    expect(screen.getByTestId('location-field-streetName-over-limit')).toBeInTheDocument();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'true');
+
+    // Shortening it to the cap clears the message and releases Save.
+    fireEvent.change(screen.getByTestId('location-field-streetName'), {
+      target: { value: 'C'.repeat(STREET_MAX) },
+    });
+    expect(screen.queryByTestId('location-field-streetName-over-limit')).not.toBeInTheDocument();
+    expect(saveButton()).toHaveAttribute('aria-disabled', 'false');
   });
 });

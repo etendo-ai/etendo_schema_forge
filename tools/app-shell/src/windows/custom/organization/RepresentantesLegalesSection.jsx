@@ -1,6 +1,15 @@
-import { useState } from 'react';
+import { useFlaggedGridView } from '@/hooks/useFlaggedGridView.js';
+import { GridViewControls } from '@/components/contract-ui/GridViewControls.jsx';
+import { gridHeaderProps, gridReorderHandle, gridResizeHandle } from '@/components/contract-ui/GridColumnHeaderControls.jsx';
+import { Fragment, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { Info, Loader2, Pencil, Trash2, TriangleAlert } from 'lucide-react';
+import {
+  InfoIcon,
+  CircleNotchIcon,
+  PencilSimpleIcon,
+  TrashIcon,
+  WarningIcon,
+} from '@phosphor-icons/react';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -9,6 +18,7 @@ import { DateField } from '@/components/ui/date-field';
 import { AddLineButton } from '@/components/ui/add-line-button';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { useRepresentantesLegales } from './useRepresentantesLegales.js';
+import { RepresentativeTableFrame, RepresentativeHeaderCell } from './RepresentativeTableFrame.jsx';
 import {
   EMPTY_REPRESENTATIVE,
   MODELO_390_REPRESENTATIVE_LIMIT,
@@ -31,6 +41,21 @@ const FORM_FIELDS = [
   ['powerDate', 'orgRepPowerDateLabel', true],
   ['notaryName', 'orgRepNotaryLabel', true],
 ];
+
+const GRID_COLUMN_DEFS = [
+  { key: 'taxID', column: 'Taxid', labelKey: 'orgRepTaxIdLabel' },
+  { key: 'firstName', column: 'Firstname', labelKey: 'orgRepFullNameLabel' },
+  { key: 'powerDate', column: 'Power_Date', labelKey: 'orgRepPowerDateLabel' },
+  { key: 'notaryName', column: 'Notary_Name', labelKey: 'orgRepNotaryLabel' },
+];
+
+const DEFAULT_COLUMN_WIDTHS = { default: 96, taxID: 112, powerDate: 112 };
+
+function headerCellStyle(column) {
+  if (column.gridUserWidthPx != null) return { width: column.gridUserWidthPx, overflowWrap: 'anywhere' };
+  const width = DEFAULT_COLUMN_WIDTHS[column.key];
+  return width == null ? undefined : { width };
+}
 
 function RequiredMark() {
   return <span className="text-destructive"> *</span>;
@@ -121,7 +146,7 @@ function RepresentativeForm({ initial, isNew, saving, onSubmit, onCancel }) {
           disabled={saving}
           className="h-9 px-3 rounded-lg"
           data-testid="RepresentantesLegalesSection__save">
-          {saving && <Loader2 className="h-4 w-4 animate-spin mr-1.5" data-testid="Loader2__orgRepSaving" />}
+          {saving && <CircleNotchIcon className="h-4 w-4 animate-spin mr-1.5" data-testid="Loader2__orgRepSaving" />}
           {ui('save')}
         </Button>
       </div>
@@ -142,6 +167,11 @@ export default function RepresentantesLegalesSection({ apiBaseUrl, orgId }) {
   const { locale } = useLocaleSwitch();
   const { rows, loading, error, refetch, createRow, updateRow, deleteRow } =
     useRepresentantesLegales(orgId, apiBaseUrl);
+
+  const gridColumns = useMemo(() => GRID_COLUMN_DEFS.map(({ labelKey, ...column }) => ({ ...column, label: ui(labelKey) })), [ui]);
+  const { gridView, gridColumnViews } = useFlaggedGridView({ spec: 'organization', entity: 'representanteLegal', columns: gridColumns, data: rows, apiBaseUrl });
+  const columns = gridView.active ? gridView.columns : gridColumns;
+  const gridLabel = (key) => gridColumns.find(column => column.column === key)?.label ?? key;
 
   // null = no form open; 'new' = adding; otherwise the id of the row being edited.
   const [editing, setEditing] = useState(null);
@@ -200,8 +230,8 @@ export default function RepresentantesLegalesSection({ apiBaseUrl, orgId }) {
     if (loading) {
       return (
         <tr>
-          <td colSpan={6} className="py-8 text-center text-sm text-muted-foreground">
-            <Loader2 className="h-4 w-4 animate-spin inline mr-1.5" data-testid="Loader2__orgRepLoading" />
+          <td colSpan={columns.length + 2} className="py-8 text-center text-sm text-muted-foreground">
+            <CircleNotchIcon className="h-4 w-4 animate-spin inline mr-1.5" data-testid="Loader2__orgRepLoading" />
           </td>
         </tr>
       );
@@ -209,7 +239,7 @@ export default function RepresentantesLegalesSection({ apiBaseUrl, orgId }) {
     if (rows.length === 0) {
       return (
         <tr>
-          <td colSpan={6} className="py-6 text-center text-sm text-muted-foreground" data-testid="RepresentantesLegalesSection__empty">
+          <td colSpan={columns.length + 2} className="py-6 text-center text-sm text-muted-foreground" data-testid="RepresentantesLegalesSection__empty">
             {ui('orgRepEmpty')}
           </td>
         </tr>
@@ -219,6 +249,12 @@ export default function RepresentantesLegalesSection({ apiBaseUrl, orgId }) {
       const included = includedIds.has(row.id);
       const inactive = !isActiveRepresentative(row);
       const busy = deletingId === row.id;
+      const cells = {
+        taxID: (<td className="py-2 px-3 align-middle text-sm truncate" title={row.taxID ?? ''}>{row.taxID || '—'}</td>),
+        firstName: (<td className="py-2 px-3 align-middle text-sm truncate" title={representativeFullName(row)}>{representativeFullName(row) || '—'}</td>),
+        powerDate: (<td className="py-2 px-3 align-middle text-sm tabular-nums">{formatCalendarDate(row.powerDate, locale)}</td>),
+        notaryName: (<td className="py-2 px-3 align-middle text-sm truncate" title={row.notaryName ?? ''}>{row.notaryName || '—'}</td>),
+      };
       return (
         <tr
           key={row.id}
@@ -239,13 +275,10 @@ export default function RepresentantesLegalesSection({ apiBaseUrl, orgId }) {
               )}
             </div>
           </td>
-          <td className="py-2 px-3 align-middle text-sm truncate" title={row.taxID ?? ''}>{row.taxID || '—'}</td>
-          <td className="py-2 px-3 align-middle text-sm truncate" title={representativeFullName(row)}>{representativeFullName(row) || '—'}</td>
-          <td className="py-2 px-3 align-middle text-sm tabular-nums">{formatCalendarDate(row.powerDate, locale)}</td>
-          <td className="py-2 px-3 align-middle text-sm truncate" title={row.notaryName ?? ''}>{row.notaryName || '—'}</td>
+          {columns.map(column => <Fragment key={column.key}>{cells[column.key]}</Fragment>)}
           <td className="py-1.5 px-2 align-middle text-right whitespace-nowrap">
             {busy ? (
-              <Loader2 className="h-4 w-4 animate-spin inline text-muted-foreground" data-testid="Loader2__orgRepRowBusy" />
+              <CircleNotchIcon className="h-4 w-4 animate-spin inline text-muted-foreground" data-testid="Loader2__orgRepRowBusy" />
             ) : (
               <>
                 <button
@@ -256,7 +289,7 @@ export default function RepresentantesLegalesSection({ apiBaseUrl, orgId }) {
                   title={ui('edit')}
                   className="h-7 w-7 inline-flex items-center justify-center rounded-full text-muted-foreground hover:bg-muted transition-colors"
                   data-testid="RepresentantesLegalesSection__edit">
-                  <Pencil className="h-4 w-4" data-testid="Pencil__orgRepEdit" />
+                  <PencilSimpleIcon className="h-4 w-4" data-testid="Pencil__orgRepEdit" />
                 </button>
                 <button
                   type="button"
@@ -266,7 +299,7 @@ export default function RepresentantesLegalesSection({ apiBaseUrl, orgId }) {
                   title={ui('deleteRowTooltip')}
                   className="h-7 w-7 inline-flex items-center justify-center rounded-full text-destructive hover:bg-destructive/10 transition-colors"
                   data-testid="RepresentantesLegalesSection__delete">
-                  <Trash2 className="h-4 w-4" data-testid="Trash2__orgRepDelete" />
+                  <TrashIcon className="h-4 w-4" data-testid="Trash2__orgRepDelete" />
                 </button>
               </>
             )}
@@ -279,7 +312,7 @@ export default function RepresentantesLegalesSection({ apiBaseUrl, orgId }) {
   return (
     <div className="flex flex-col gap-3" data-testid="RepresentantesLegalesSection__root">
       <p className="flex items-start gap-1.5 text-xs leading-[18px] text-muted-foreground" data-testid="RepresentantesLegalesSection__limitHint">
-        <Info size={13} className="mt-0.5 shrink-0" data-testid="Info__orgRepLimitHint" />
+        <InfoIcon size={13} className="mt-0.5 shrink-0" data-testid="Info__orgRepLimitHint" />
         <span>{ui('orgRepLimitHint', { limit: MODELO_390_REPRESENTATIVE_LIMIT })}</span>
       </p>
       {/* Blocking for the 390: the AEAT rejects a legal entity's declaration with no representative
@@ -290,25 +323,40 @@ export default function RepresentantesLegalesSection({ apiBaseUrl, orgId }) {
           role="status"
           className="flex items-start gap-1.5 text-xs leading-[18px] text-[var(--status-warning-fg)]"
           data-testid="RepresentantesLegalesSection__noActiveHint">
-          <TriangleAlert size={13} className="mt-0.5 shrink-0" data-testid="TriangleAlert__orgRepNoActive" />
+          <WarningIcon size={13} className="mt-0.5 shrink-0" data-testid="TriangleAlert__orgRepNoActive" />
           <span>{ui('orgRepLegalEntityHint')}</span>
         </p>
       )}
-      <div className="overflow-x-auto rounded-lg border border-border">
-        <table className="w-full table-fixed">
-          <thead>
-            <tr className="border-b border-border bg-muted/40">
-              <th className="h-9 w-20 px-3 text-left align-middle text-xs font-semibold text-foreground">{ui('orgRepLineLabel')}</th>
-              <th className="h-9 w-28 px-3 text-left align-middle text-xs font-semibold text-foreground">{ui('orgRepTaxIdLabel')}</th>
-              <th className="h-9 px-3 text-left align-middle text-xs font-semibold text-foreground">{ui('orgRepFullNameLabel')}</th>
-              <th className="h-9 w-28 px-3 text-left align-middle text-xs font-semibold text-foreground">{ui('orgRepPowerDateLabel')}</th>
-              <th className="h-9 px-3 text-left align-middle text-xs font-semibold text-foreground">{ui('orgRepNotaryLabel')}</th>
-              <th className="h-9 w-20 px-2" />
-            </tr>
-          </thead>
-          <tbody>{renderRowsBody()}</tbody>
-        </table>
-      </div>
+      {gridColumnViews && <GridViewControls
+        gridView={gridView}
+        gridColumns={gridColumns}
+        ui={ui}
+        t={gridLabel}
+        data-testid="GridViewControls__f6a856" />}
+      <RepresentativeTableFrame
+        head={(
+          <>
+            <RepresentativeHeaderCell className="w-20" data-testid="RepresentativeHeaderCell__f6a856">{ui('orgRepLineLabel')}</RepresentativeHeaderCell>
+            {columns.map(column => {
+              const label = column.label;
+              return (
+                <RepresentativeHeaderCell
+                  key={column.key}
+                  style={headerCellStyle(column)}
+                  {...gridHeaderProps(column, gridView)}
+                  data-testid="RepresentativeHeaderCell__f6a856">
+                  {label}
+                  {gridReorderHandle(column, gridView, label, ui)}
+                  {gridResizeHandle(column, gridView, label, ui)}
+                </RepresentativeHeaderCell>
+              );
+            })}
+            <th className="h-9 w-20 px-2" />
+          </>
+        )}
+        data-testid="RepresentativeTableFrame__f6a856">
+        {renderRowsBody()}
+      </RepresentativeTableFrame>
       {editing ? (
         <RepresentativeForm
           // Remount per target so switching from one row to another (or to "new") reseeds it.

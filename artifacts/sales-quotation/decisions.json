@@ -9,7 +9,7 @@
     "notesField": "description",
     "relatedDocuments": true,
     "hideDeleteWhenComplete": true,
-    "hidePrintWhen": { "documentStatus": { "notIn": ["UE", "CA", "ETGO_CI", "CJ"] } },
+    "hidePrintWhen": { "documentStatus": { "notIn": ["UE", "ETGO_AC", "CA", "ETGO_CI", "CJ"] } },
     "customComponents": {
       "topbarRight": "QuotationTopbarActions",
       "bottomSection": "QuotationBottomPanel"
@@ -64,8 +64,7 @@
       "CA",
       "ETGO_CI",
       "CL",
-      "VO",
-      "CJ"
+      "VO"
     ],
     "preview": {
       "enabled": true,
@@ -83,6 +82,11 @@
   },
   "entities": {
     "header": {
+      "publicApi": {
+        "inputFields": [
+          { "name": "currency_rate", "internalPath": "eTGOCurrencyRate", "dataType": "number", "readable": true }
+        ]
+      },
       "name": "quotation",
       "draftMode": {
         "enabled": true,
@@ -95,6 +99,9 @@
           "CL",
           "VO",
           "CJ"
+        ],
+        "keepSaveWhenCompletedFields": [
+          "rejectReason"
         ]
       },
       "fields": {
@@ -178,11 +185,13 @@
           "visibility": "discarded"
         },
         "rejectReason": {
-          "visibility": "readOnly",
+          "visibility": "editable",
           "form": true,
           "grid": false,
           "section": "principal",
-          "displayLogic": "record.documentStatus === 'CJ'"
+          "displayLogic": "record.documentStatus === 'CJ'",
+          "readOnlyLogic": "@DocStatus@!'CJ'",
+          "_note": "ETP-6209: editable on a rejected (CJ) quotation only, so the seller can set the tenant's internal reason after a portal rejection (the portal never sets one: its reason goes to the notes). Overrides the AD logic @DocStatus@='CJ'|@DocStatus@='CA', which locked it exactly there. Saved with the plain Save of draftMode.keepSaveWhenCompletedFields."
         },
         "summedLineAmount": {
           "visibility": "readOnly",
@@ -293,7 +302,8 @@
           "visibility": "discarded"
         },
         "documentAction": {
-          "visibility": "system"
+          "visibility": "system",
+          "agentPrompt": "Document workflow action for this sales quotation. Fire it with etendo_action, sending the chosen value as parameters.docAction. Only the values the app offers run; every other one is refused with 400. From documentStatus=DR (Draft): CO sends the quotation to evaluation (UE). A quotation Under evaluation (documentStatus=UE) is accepted with the Convertquotation action, which creates a draft sales order, or rejected with rejectQuotation (docAction RJ is routed to the same flow and needs its reason); it is never sent back to Draft. Any other value is refused in every status: RE (Reactivate), VO (Void) and CL (Close) are not offered by the app (delete a draft quotation with etendo_delete), nor are PR, AP, PO, RA, RC and XL, which come from the shared AD list, nor CO outside a draft. Read documentStatus with etendo_get before acting."
         },
         "createOrder": {
           "visibility": "system"
@@ -303,15 +313,15 @@
         },
         "etgoTotalDiscount": {
           "visibility": "editable",
-          "form": false
+          "form": false,
+          "agentPrompt": "Whole-document discount, in percent. It applies to the grand total with tax: grandTotalAmount = line totals with tax x (1 - etgoTotalDiscount / 100). While the document is a draft the discount shows only on grandTotalAmount (also in the etendo_update answer); summedLineAmount and the lines do not change. On Complete it becomes one negative discount line per tax group, proportional to that group's net amount."
         },
         "eTGOCurrencyRate": {
           "visibility": "editable",
           "form": false,
           "grid": false
         }
-      },
-      "javaQualifier": "salesQuotationHeaderHandler"
+      }
     },
     "lines": {
       "javaQualifier": "orderLineHandler",

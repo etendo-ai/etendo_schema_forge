@@ -3,9 +3,10 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BadGatewayException, BadRequestException, ConflictException, NotAcceptableException, UnsupportedMediaTypeException, HttpException, PreconditionFailedException } from '@nestjs/common';
-import { PublicApiController, toEtag, versionFromIfMatch } from '../src/public-api/public-api.controller.ts';
+import { PublicApiController, preferredNeoLanguage, toBcp47, toEtag, versionFromIfMatch } from '../src/public-api/public-api.controller.ts';
 import { toErrorDocument } from '../src/public-api/json-api-http.ts';
-import type { PublicApiSchema } from '@etendosoftware/api-gateway-core';
+import { mapAttributes, mapRelationships } from '../src/public-api/json-api-request.ts';
+import type { PublicApiSchema } from '@etendo-ai/api-gateway-core';
 
 const schema: PublicApiSchema = {
   apiVersion: 'v1',
@@ -21,9 +22,9 @@ const schema: PublicApiSchema = {
       specName: 'contacts',
       operations: ['GET', 'LIST'],
       fields: {
-        name: { publicApi: true, direction: 'out', internalPath: 'name', type: 'passthrough', handlerId: null },
+        name: { publicApi: true, direction: 'out', internalPath: 'name' },
         category: {
-          publicApi: true, direction: 'out', internalPath: 'category', type: 'passthrough', handlerId: null,
+          publicApi: true, direction: 'out', internalPath: 'category',
           relationship: { resource: 'product-category', cardinality: 'one', foreignKey: 'category' },
         } as any,
       },
@@ -33,7 +34,7 @@ const schema: PublicApiSchema = {
 
 test('list() calls NeoServlet at /sws/neo/{specName}/{entityName} and unwraps the response envelope', async () => {
   const fakeFetch = async (url: string) => {
-    assert.equal(url, 'http://neo.local/etendo/sws/neo/contacts/businessPartner?_startRow=0&_endRow=49');
+    assert.equal(url, 'http://neo.local/etendo/sws/neo/contacts/businessPartner?_startRow=0&_endRow=49&_noCount=false');
     return new Response(
       JSON.stringify({ response: { data: [{ name: 'Widget', internalCostBasis: 99 }] } }),
       { status: 200 }
@@ -93,7 +94,7 @@ test('maps writable public field names to NeoServlet internal paths for create',
   const crudSchema = structuredClone(schema);
   crudSchema.entities.businessPartner.operations = ['GET', 'LIST', 'POST'];
   crudSchema.entities.businessPartner.fields.taxId = {
-    publicApi: true, direction: 'inout', internalPath: 'taxID', type: 'passthrough', handlerId: null,
+    publicApi: true, direction: 'inout', internalPath: 'taxID',
   };
   let captured: RequestInit | undefined;
   const fakeFetch = async (_url: string, init?: RequestInit) => {
@@ -145,7 +146,7 @@ test('creates a child line through the master route and forwards parentId to Neo
     operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'],
     parent: { resource: 'businessPartner', entityName: 'businessPartner', pathSegment: 'locations', foreignKey: 'businessPartner' },
     fields: {
-      phone: { publicApi: true, direction: 'inout', internalPath: 'phone', type: 'passthrough', handlerId: null },
+      phone: { publicApi: true, direction: 'inout', internalPath: 'phone' },
     },
   };
   let capturedUrl = '';
@@ -171,7 +172,7 @@ test('routes every child CRUD verb through the master path and preserves the par
     operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'],
     parent: { resource: 'businessPartner', entityName: 'businessPartner', pathSegment: 'locations', foreignKey: 'businessPartner' },
     fields: {
-      phone: { publicApi: true, direction: 'inout', internalPath: 'phone', type: 'passthrough', handlerId: null },
+      phone: { publicApi: true, direction: 'inout', internalPath: 'phone' },
     },
   };
   const calls: Array<{ url: string; method: string; body?: string }> = [];
@@ -191,7 +192,7 @@ test('routes every child CRUD verb through the master path and preserves the par
   await controller.removeChild('businessPartner', 'bp-1', 'locations', 'line-1', request);
 
   assert.deepEqual(calls.map(({ url, method }) => ({ url, method })), [
-    { url: 'http://neo.local/etendo/sws/neo/contacts/locationAddress?parentId=bp-1&_startRow=0&_endRow=49', method: 'GET' },
+    { url: 'http://neo.local/etendo/sws/neo/contacts/locationAddress?parentId=bp-1&_startRow=0&_endRow=49&_noCount=false', method: 'GET' },
     { url: 'http://neo.local/etendo/sws/neo/contacts/locationAddress?parentId=bp-1', method: 'POST' },
     { url: 'http://neo.local/etendo/sws/neo/contacts/locationAddress/line-1?parentId=bp-1', method: 'PUT' },
     { url: 'http://neo.local/etendo/sws/neo/contacts/locationAddress/line-1?parentId=bp-1', method: 'PATCH' },
@@ -212,7 +213,7 @@ function versionedSchema() {
   versioned.entities.businessPartner.operations = ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'];
   versioned.entities.businessPartner.fields.name.direction = 'inout';
   versioned.entities.businessPartner.fields.updated = {
-    publicApi: true, direction: 'out', internalPath: 'updated', type: 'passthrough', handlerId: null,
+    publicApi: true, direction: 'out', internalPath: 'updated',
   };
   versioned.entities['contact-lines'] = {
     publicApi: true,
@@ -222,8 +223,8 @@ function versionedSchema() {
     operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'],
     parent: { resource: 'businessPartner', entityName: 'businessPartner', pathSegment: 'locations', foreignKey: 'businessPartner' },
     fields: {
-      phone: { publicApi: true, direction: 'inout', internalPath: 'phone', type: 'passthrough', handlerId: null },
-      updated: { publicApi: true, direction: 'out', internalPath: 'updated', type: 'passthrough', handlerId: null },
+      phone: { publicApi: true, direction: 'inout', internalPath: 'phone' },
+      updated: { publicApi: true, direction: 'out', internalPath: 'updated' },
     },
   };
   return versioned;
@@ -374,7 +375,7 @@ test('a code-less single "Missing required field" message is coded missing_requi
   const mapped = await statusAndErrors(controllerAnswering(400, { error: { message: 'Missing required field: name' } }).create('product', { name: 'x' }, request));
   assert.equal(mapped.errors?.[0].source?.pointer, '/data/attributes/name');
   const other = await statusAndErrors(controllerAnswering(400, { error: { message: 'Something else' } }).create('product', { name: 'x' }, request));
-  assert.equal(other.errors?.[0].code, undefined);
+  assert.equal(other.errors?.[0].code, 'bad_request', 'any other refusal still carries the code of its status');
 });
 
 test('every plain 4xx exception carries a code', () => {
@@ -395,6 +396,37 @@ test('an unknown action is a 404 coded unknown_action', async () => {
   const { status, errors } = toErrorDocument(refusal);
   assert.equal(status, 404);
   assert.equal(errors[0].code, 'unknown_action');
+});
+
+test('an inherited object name is an unknown resource: 404 without calling Etendo', async () => {
+  let calls = 0;
+  const controller = new PublicApiController(schema, 'http://neo.local/etendo', (async () => { calls += 1; throw new Error('no'); }) as any);
+  const req = { neoJwt: 'jwt' } as any;
+  const body = (type: string) => ({ data: { type, attributes: { name: 'x' } } });
+  for (const name of ['constructor', 'toString', '__proto__']) {
+    const attempts: Array<[string, () => Promise<unknown>]> = [
+      ['list', () => controller.list(name, req)],
+      ['get', () => controller.get(name, 'r1', req)],
+      ['create', () => controller.create(name, body(name), req)],
+      ['lookup', () => controller.lookup(name, 'name', req)],
+      ['listChild as parent', () => controller.listChild(name, 'p1', 'lines', req)],
+      ['listChild as child', () => controller.listChild('businessPartner', 'p1', name, req)],
+      ['getChild as child', () => controller.getChild('businessPartner', 'p1', name, 'r1', req)],
+    ];
+    for (const [label, attempt] of attempts) {
+      const error = await attempt().then(() => undefined, (refusal: unknown) => refusal);
+      assert.equal(statusOf(error), 404, `${label}(${name}) must answer 404, got ${String(error)}`);
+    }
+  }
+  assert.equal(calls, 0, 'Etendo is never called for an unknown resource');
+});
+
+test('an inherited object name in a request body is refused as a non-writable field', () => {
+  for (const key of ['constructor', 'toString', '__proto__']) {
+    const members = JSON.parse(`{"${key}": "x"}`);
+    assert.throws(() => mapAttributes(schema.entities.businessPartner, members), BadRequestException, `attribute ${key}`);
+    assert.throws(() => mapRelationships(schema.entities.businessPartner, members), BadRequestException, `relationship ${key}`);
+  }
 });
 
 test('updated stays read-only in the body; the version travels in If-Match', async () => {
@@ -480,10 +512,10 @@ const crudSchema: PublicApiSchema = {
       specName: 'product',
       operations: ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'],
       fields: {
-        name: { publicApi: true, direction: 'inout', internalPath: 'name', type: 'passthrough', handlerId: null },
-        created: { publicApi: true, direction: 'out', internalPath: 'created', type: 'passthrough', handlerId: null },
+        name: { publicApi: true, direction: 'inout', internalPath: 'name' },
+        created: { publicApi: true, direction: 'out', internalPath: 'created' },
         category: {
-          publicApi: true, direction: 'inout', internalPath: 'productCategory', type: 'passthrough', handlerId: null,
+          publicApi: true, direction: 'inout', internalPath: 'productCategory',
           relationship: { resource: 'product-category', cardinality: 'one', foreignKey: 'category' },
         } as any,
       },
@@ -569,7 +601,7 @@ test('carries Etendo structured error details (nested and flat shapes) into the 
   const nested = await statusAndErrors(
     controllerAnswering(400, { error: { message: 'Name is required', status: 400 } }).create('product', { name: 'x' }, request),
   );
-  assert.deepEqual(nested, { status: 400, errors: [{ status: '400', title: 'Bad Request', detail: 'Name is required' }] });
+  assert.deepEqual(nested, { status: 400, errors: [{ status: '400', code: 'bad_request', title: 'Bad Request', detail: 'Name is required' }] });
 
   const flat = await statusAndErrors(controllerAnswering(409, {
     status: 409, error: 'stale_record', message: 'Record changed', detail: 'Modified by someone else.', hint: 'Read it again.',
@@ -590,7 +622,9 @@ test('passes Etendo statuses 400, 401, 402, 403, 404, 409 and 422 through', asyn
     );
     assert.equal(result.status, status);
     assert.equal(result.errors?.[0].status, String(status));
-    assert.equal(result.errors?.[0].detail, `m${status}`);
+    // A blocked tenant's 402 never forwards Etendo's text: it is always tenant_blocked.
+    if (status === 402) assert.equal(result.errors?.[0].code, 'tenant_blocked');
+    else assert.equal(result.errors?.[0].detail, `m${status}`);
   }
 });
 
@@ -609,7 +643,7 @@ test('falls back to a generic detail when Etendo answers an error without a JSON
   const result = await statusAndErrors(controllerAnswering(404, null).get('product', 'p-1', request));
   assert.deepEqual(result, {
     status: 404,
-    errors: [{ status: '404', title: 'Not Found', detail: 'Etendo refused the request with status 404.' }],
+    errors: [{ status: '404', code: 'not_found', title: 'Not Found', detail: 'Etendo refused the request with status 404.' }],
   });
 });
 
@@ -673,8 +707,8 @@ const actionSchema = (): PublicApiSchema => {
   const s = structuredClone(schema) as any;
   s.entities.salesDoc = {
     publicApi: true, specName: 'sales-doc', entityName: 'header', operations: ['GET', 'LIST'],
-    fields: { id: { publicApi: true, direction: 'out', internalPath: 'id', type: 'passthrough', handlerId: null },
-      documentStatus: { publicApi: true, direction: 'out', internalPath: 'documentStatus', type: 'passthrough', handlerId: null } },
+    fields: { id: { publicApi: true, direction: 'out', internalPath: 'id' },
+      documentStatus: { publicApi: true, direction: 'out', internalPath: 'documentStatus' } },
     processes: [{ action: 'complete', method: 'POST', path: '/header/:id/action/documentAction', body: { docAction: 'CO' } }],
   };
   s.entities.salesDocLine = {
@@ -811,10 +845,10 @@ const listSchema = {
       entityName: 'businessPartner',
       operations: ['GET', 'LIST'],
       fields: {
-        id: { publicApi: true, direction: 'out', internalPath: 'id', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
-        name: { publicApi: true, direction: 'inout', internalPath: 'name', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
-        tax_id: { publicApi: true, direction: 'inout', internalPath: 'taxID', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
-        secret: { publicApi: true, direction: 'in', internalPath: 'secretCode', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
+        id: { publicApi: true, direction: 'out', internalPath: 'id', dataType: { type: 'string' } },
+        name: { publicApi: true, direction: 'inout', internalPath: 'name', dataType: { type: 'string' } },
+        tax_id: { publicApi: true, direction: 'inout', internalPath: 'taxID', dataType: { type: 'string' } },
+        secret: { publicApi: true, direction: 'in', internalPath: 'secretCode', dataType: { type: 'string' } },
       },
     },
     'contacts-contact': {
@@ -825,8 +859,8 @@ const listSchema = {
       operations: ['GET', 'LIST'],
       parent: { resource: 'contacts', entityName: 'businessPartner', pathSegment: 'contacts', foreignKey: 'businessPartner' },
       fields: {
-        id: { publicApi: true, direction: 'out', internalPath: 'id', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
-        phone: { publicApi: true, direction: 'inout', internalPath: 'phone', type: 'passthrough', dataType: { type: 'string' }, handlerId: null },
+        id: { publicApi: true, direction: 'out', internalPath: 'id', dataType: { type: 'string' } },
+        phone: { publicApi: true, direction: 'inout', internalPath: 'phone', dataType: { type: 'string' } },
       },
     },
   },
@@ -843,6 +877,27 @@ function listing(envelope: unknown) {
 
 const rows = (count: number, from = 1) => Array.from({ length: count }, (_, i) => ({ id: `c-${from + i}`, name: `N${from + i}`, taxID: `T${from + i}`, secretCode: 's' }));
 const neoParams = (url: string) => new URL(url).searchParams;
+
+test('collection lists request an exact count for totals and the last-page link', async () => {
+  for (const child of [false, true]) {
+    const urls: string[] = [];
+    const fakeFetch = async (url: string) => {
+      urls.push(url);
+      // Core skips COUNT by default; only an explicit false requests a real total.
+      assert.equal(neoParams(url).get('_noCount'), 'false');
+      return new Response(JSON.stringify({ response: { startRow: 0, totalRows: 3, data: rows(1) } }));
+    };
+    const controller = new PublicApiController(listSchema, 'http://neo.local/etendo', fakeFetch as typeof fetch);
+    const query = { page: { size: '1' } };
+    const result = await (child
+      ? controller.listChild('contacts', 'bp-1', 'contacts', request, query)
+      : controller.list('contacts', request, query)) as any;
+    assert.equal(urls.length, 1);
+    assert.deepEqual(result.meta.page, { number: 1, size: 1, total: 3 });
+    const base = child ? '/api/v1/contacts/bp-1/contacts' : '/api/v1/contacts';
+    assert.equal(result.links.last, `${base}?page[number]=3&page[size]=1`);
+  }
+});
 
 test('list forwards the validated window, sort and one criteria param to NEO', async () => {
   const { urls, controller } = listing({ status: 0, startRow: 20, endRow: 29, totalRows: 95, data: rows(10, 21) });
@@ -873,7 +928,7 @@ test('list forwards the validated window, sort and one criteria param to NEO', a
 test('list defaults to page 1 of 50 and never sends the client text anywhere but the criteria value', async () => {
   const { urls, controller } = listing({ startRow: 0, endRow: 1, totalRows: 2, data: rows(2) });
   const result = await controller.list('contacts', request, {}) as any;
-  assert.equal(urls[0], 'http://neo.local/etendo/sws/neo/contacts/businessPartner?_startRow=0&_endRow=49');
+  assert.equal(urls[0], 'http://neo.local/etendo/sws/neo/contacts/businessPartner?_startRow=0&_endRow=49&_noCount=false');
   assert.deepEqual(result.meta, { page: { number: 1, size: 50, total: 2 } });
   assert.equal(result.links.next, null);
   assert.equal(result.links.prev, null);
@@ -943,9 +998,359 @@ test('child list validates its own query, keeps parentId and builds links on the
   assert.equal(urls.length, 1);
 });
 
+test('a child record links to its nested URL, a top-level record to its own resource path', async () => {
+  const { controller } = listing({ startRow: 0, endRow: 1, totalRows: 2, data: [{ id: 'k 1', phone: '1' }, { id: 'k-2', phone: '2' }] });
+  const list = await controller.listChild('contacts', 'bp 1', 'contacts', request) as any;
+  assert.deepEqual(list.data.map((resource: any) => resource.links.self), [
+    '/api/v1/contacts/bp%201/contacts/k%201',
+    '/api/v1/contacts/bp%201/contacts/k-2',
+  ]);
+
+  const single = listing({ data: [{ id: 'k-1', phone: '1' }] }).controller;
+  const child = await single.getChild('contacts', 'bp-1', 'contacts', 'k-1', request) as any;
+  assert.equal(child.data.links.self, '/api/v1/contacts/bp-1/contacts/k-1');
+
+  const top = await listing({ startRow: 0, endRow: 0, totalRows: 1, data: rows(1) }).controller.list('contacts', request) as any;
+  assert.equal(top.data[0].links.self, '/api/v1/contacts/c-1');
+});
+
+test('creating a child answers with the nested self link', async () => {
+  const childSchema = structuredClone(listSchema) as any;
+  childSchema.entities['contacts-contact'].operations = ['GET', 'LIST', 'POST'];
+  const fakeFetch = async () => new Response(JSON.stringify({ response: { data: { id: 'k-9', phone: '5' } } }), { status: 200 });
+  const controller = new PublicApiController(childSchema, 'http://neo.local/etendo', fakeFetch as typeof fetch);
+  const created = await controller.createChild('contacts', 'bp-1', 'contacts', { phone: '5' }, request) as any;
+  assert.equal(created.data.links.self, '/api/v1/contacts/bp-1/contacts/k-9');
+});
+
 test('a single-record read is not a list and carries no pagination', async () => {
   const { controller } = listing({ data: [rows(1)[0]] });
   const single = await controller.get('contacts', 'c-1', request) as any;
   assert.equal(single.links, undefined);
   assert.equal(single.meta, undefined);
+});
+
+test('runAction evicts the cached token when Etendo answers the action with 401', async () => {
+  let evictions = 0;
+  const { calls, fn } = actionFetch(() => new Response(JSON.stringify({ error: { status: 401, message: 'Token has been revoked' } }), { status: 401 }), okRead);
+  const controller = new PublicApiController(actionSchema(), 'http://neo.local/etendo', fn);
+  await assert.rejects(
+    () => controller.runAction('salesDoc', 'd1', 'complete', { neoJwt: 'jwt', evictNeoJwt: () => { evictions += 1; } } as any),
+    (error: unknown) => error instanceof HttpException && error.getStatus() === 401,
+  );
+  assert.equal(evictions, 1);
+  assert.equal(calls.length, 1, 'no re-read after a refused action');
+});
+
+// ---- lookups (ETP-6160) ----
+
+const lookupSchema = (): PublicApiSchema => {
+  const s = actionSchema() as any;
+  s.entities.salesDoc.fields.paymentMethod = {
+    publicApi: true, direction: 'inout', internalPath: 'paymentMethod', reference: 'PaymentMethod',
+    lookup: { selector: 'paymentMethod', type: 'payment-method', context: { IsSOTrx: 'Y' } },
+  };
+  s.entities.salesDoc.fields.paymentTerms = { publicApi: true, direction: 'inout', internalPath: 'paymentTerms', reference: 'PaymentTerm' };
+  s.entities.salesDocLine.fields.uom = {
+    publicApi: true, direction: 'inout', internalPath: 'uOM', reference: 'UOM',
+    lookup: { selector: 'uOM', type: 'uom', context: {} },
+  };
+  return s;
+};
+
+const SELECTOR_ANSWER = { items: [{ id: 'pm-1', label: 'Cash' }, { id: 'pm-2', label: 'Card' }], columns: [], totalCount: 5, hasMore: true };
+
+function lookupController(status: number, body: unknown, calls: Array<{ url: string; init?: RequestInit }> = []) {
+  const fn = async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    return new Response(body === null ? null : JSON.stringify(body), { status });
+  };
+  return new PublicApiController(lookupSchema(), 'http://neo.local/etendo', fn as typeof fetch);
+}
+
+test('lookup calls the NEO selector with limit, offset, the search text and only the declared context', async () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  await lookupController(200, SELECTOR_ANSWER, calls).lookup('salesDoc', 'paymentMethod', request, { filter: { search: 'ca & co' }, page: { number: '2', size: '2' } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'http://neo.local/etendo/sws/neo/sales-doc/header/selectors/paymentMethod?limit=2&offset=2&q=ca%20%26%20co&IsSOTrx=Y');
+  assert.equal(calls[0].init?.method, 'GET');
+  assert.equal((calls[0].init?.headers as Record<string, string>).Authorization, 'Bearer jwt-abc');
+});
+
+test('lookup answers a JSON:API collection of the lookup type with id, label, meta.page.total and links', async () => {
+  const result = (await lookupController(200, SELECTOR_ANSWER).lookup('salesDoc', 'paymentMethod', request, { page: { size: '2' } })) as any;
+  assert.deepEqual(result.data, [
+    { type: 'payment-method', id: 'pm-1', attributes: { label: 'Cash' } },
+    { type: 'payment-method', id: 'pm-2', attributes: { label: 'Card' } },
+  ]);
+  assert.deepEqual(result.meta, { page: { number: 1, size: 2, total: 5 } });
+  assert.equal(result.links.self, '/api/v1/salesDoc/lookups/paymentMethod?page[number]=1&page[size]=2');
+  assert.equal(result.links.next, '/api/v1/salesDoc/lookups/paymentMethod?page[number]=2&page[size]=2');
+  assert.equal(result.links.last, '/api/v1/salesDoc/lookups/paymentMethod?page[number]=3&page[size]=2');
+});
+
+test('lookup defaults to 50 values per page, keeps filter[search] in the links and omits an implausible total', async () => {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const result = (await lookupController(200, { items: [{ id: 'pm-1', label: 'Cash' }], totalCount: -1 }, calls)
+    .lookup('salesDoc', 'paymentMethod', request, { filter: { search: 'ca' } })) as any;
+  assert.match(calls[0].url, /\?limit=50&offset=0&q=ca&IsSOTrx=Y$/);
+  assert.deepEqual(result.meta, { page: { number: 1, size: 50 } });
+  assert.equal(result.links.self, '/api/v1/salesDoc/lookups/paymentMethod?filter[search]=ca&page[number]=1&page[size]=50');
+});
+
+test('lookup answers 404 unknown_lookup, without calling Etendo, for a field without a lookup or no field at all', async () => {
+  for (const field of ['paymentTerms', 'nope', 'documentStatus', '__proto__']) {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const { status, errors } = toErrorDocument(await lookupController(200, SELECTOR_ANSWER, calls).lookup('salesDoc', field, request, {}).catch((error) => error));
+    assert.equal(status, 404, field);
+    assert.equal(errors[0].code, 'unknown_lookup', field);
+    assert.equal(calls.length, 0, field);
+  }
+});
+
+test('lookup answers 404 for a child resource and an unknown resource, without calling Etendo', async () => {
+  for (const entity of ['salesDocLine', 'nope']) {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const refusal = await lookupController(200, SELECTOR_ANSWER, calls).lookup(entity, 'uom', request, {}).catch((error) => error);
+    assert.equal(toErrorDocument(refusal).status, 404, entity);
+    assert.equal(calls.length, 0, entity);
+  }
+});
+
+test('lookup refuses any other query parameter with 400 before calling Etendo', async () => {
+  const cases: Array<[Record<string, unknown>, string]> = [
+    [{ IsSOTrx: 'N' }, 'IsSOTrx'],
+    [{ q: 'x' }, 'q'],
+    [{ sort: 'label' }, 'sort'],
+    [{ filter: { label: 'x' } }, 'filter[label]'],
+    [{ filter: { search: ['a', 'b'] } }, 'filter[search]'],
+    [{ filter: { search: 'x'.repeat(256) } }, 'filter[search]'],
+    [{ filter: 'x' }, 'filter'],
+    [{ page: { size: '101' } }, 'page[size]'],
+    [{ page: { number: '0' } }, 'page[number]'],
+  ];
+  for (const [query, parameter] of cases) {
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const { status, errors } = toErrorDocument(await lookupController(200, SELECTOR_ANSWER, calls).lookup('salesDoc', 'paymentMethod', request, query).catch((error) => error));
+    assert.equal(status, 400, parameter);
+    assert.equal(errors[0].source?.parameter, parameter);
+    assert.equal(calls.length, 0, parameter);
+  }
+});
+
+test('lookup passes a 403 through and evicts the cached token on a 401', async () => {
+  assert.equal((await statusAndErrors(lookupController(403, { error: { status: 403, message: 'No access to this window' } }).lookup('salesDoc', 'paymentMethod', request, {}))).status, 403);
+  let evictions = 0;
+  const evicting = { neoJwt: 'jwt', evictNeoJwt: () => { evictions += 1; } } as any;
+  assert.equal((await statusAndErrors(lookupController(401, { error: { status: 401, message: 'revoked' } }).lookup('salesDoc', 'paymentMethod', evicting, {}))).status, 401);
+  assert.equal(evictions, 1);
+});
+
+test('lookup answers 502 when Etendo does not know the selector, does not answer, or answers without items', async () => {
+  assert.equal((await statusAndErrors(lookupController(404, { error: { status: 404, message: 'Field not found' } }).lookup('salesDoc', 'paymentMethod', request, {}))).status, 502);
+  assert.equal((await statusAndErrors(lookupController(200, { response: { data: [] } }).lookup('salesDoc', 'paymentMethod', request, {}))).status, 502);
+  const offline = new PublicApiController(lookupSchema(), 'http://neo.local/etendo', (async () => { throw new TypeError('fetch failed'); }) as any);
+  assert.equal((await statusAndErrors(offline.lookup('salesDoc', 'paymentMethod', request, {}))).status, 502);
+});
+
+// ---- response language (Accept-Language / Content-Language / Vary) ----
+
+test('preferredNeoLanguage maps regional tags to the Etendo code, any separator or case', () => {
+  for (const header of ['es-ES', 'es_ES', 'ES-es', '  es-ES  ']) assert.equal(preferredNeoLanguage(header), 'es_ES', header);
+  assert.equal(preferredNeoLanguage('en-US'), 'en_US');
+  assert.equal(preferredNeoLanguage('pt-BR'), 'pt_BR');
+});
+
+test('preferredNeoLanguage expands only a bare es and en', () => {
+  assert.equal(preferredNeoLanguage('es'), 'es_ES');
+  assert.equal(preferredNeoLanguage('en'), 'en_US');
+  for (const header of ['fr', '*', 'es-419', 'zh-Hant-TW', '', '   ', undefined]) {
+    assert.equal(preferredNeoLanguage(header), undefined, String(header));
+  }
+});
+
+test('preferredNeoLanguage picks the highest q, keeps the first on a tie and drops q=0', () => {
+  assert.equal(preferredNeoLanguage('en-US;q=0.5, es-ES;q=0.9'), 'es_ES');
+  assert.equal(preferredNeoLanguage('en-US, es-ES'), 'en_US');
+  assert.equal(preferredNeoLanguage('es-ES;q=0, en-US;q=0.1'), 'en_US');
+  assert.equal(preferredNeoLanguage('es-ES;q=0'), undefined);
+  assert.equal(preferredNeoLanguage('*;q=0.1, es-ES;q=0.2'), 'es_ES');
+});
+
+test('preferredNeoLanguage forwards nothing when any q is invalid, wherever it sits', () => {
+  for (const header of ['es-ES;q=2', 'es-ES;q=abc', 'es-ES;q', 'es-ES, fr;q=abc', 'fr;q=1.5, es-ES']) {
+    assert.equal(preferredNeoLanguage(header), undefined, header);
+  }
+});
+
+test('preferredNeoLanguage reads an array of header values', () => {
+  assert.equal(preferredNeoLanguage(['fr;q=0.1', 'es-ES;q=0.8']), 'es_ES');
+  assert.equal(preferredNeoLanguage([]), undefined);
+});
+
+test('toBcp47 turns an Etendo code into a BCP 47 tag and refuses anything else', () => {
+  assert.equal(toBcp47('es_ES'), 'es-ES');
+  assert.equal(toBcp47(' en_US '), 'en-US');
+  for (const value of [null, undefined, '', 'garbage', 'es', 'es_ES\r\nX:1', 'es_ES, en_US']) {
+    assert.equal(toBcp47(value), undefined, String(value));
+  }
+});
+
+function languageSink(initial: Record<string, string | string[]> = {}) {
+  const headers: Record<string, string | string[]> = { ...initial };
+  return { headers, setHeader: (name: string, value: string) => { headers[name] = value; }, getHeader: (name: string) => headers[name] };
+}
+
+function languageRequest(acceptLanguage?: string | string[], sink = languageSink()) {
+  return { neoJwt: 'jwt', headers: acceptLanguage === undefined ? {} : { 'accept-language': acceptLanguage }, res: sink } as any;
+}
+
+const neoReply = (status: number, body: unknown, contentLanguage?: string) => () => new Response(
+  body === null ? null : JSON.stringify(body),
+  { status, headers: contentLanguage ? { 'Content-Language': contentLanguage } : {} },
+);
+
+function languageController(answer: () => Response, entities: PublicApiSchema = lookupSchema()) {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fn = async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    if (url.includes('/action/')) return new Response(JSON.stringify({ message: 'Done' }), { status: 200, headers: { 'Content-Language': 'es_ES' } });
+    return answer();
+  };
+  return { calls, controller: new PublicApiController(entities, 'http://neo.local/etendo', fn as typeof fetch) };
+}
+
+const sentLanguage = (call: { init?: RequestInit }) => (call.init?.headers as Record<string, string>)['Accept-Language'];
+const listOk = () => new Response(JSON.stringify({ response: { data: [{ id: 'd1', documentStatus: 'CO' }] } }), { status: 200, headers: { 'Content-Language': 'es_ES' } });
+const oneOk = listOk;
+
+const languageCalls: Array<[string, (c: PublicApiController, r: any) => Promise<unknown>]> = [
+  ['list', (c, r) => c.list('salesDoc', r)],
+  ['get', (c, r) => c.get('salesDoc', 'd1', r)],
+  ['listChild', (c, r) => c.listChild('salesDoc', 'd1', 'lines', r)],
+  ['create', (c, r) => c.create('salesDoc', {}, r)],
+  ['delete', (c, r) => c.remove('salesDoc', 'd1', r)],
+  ['lookup', (c, r) => c.lookup('salesDoc', 'paymentMethod', r)],
+  ['action', (c, r) => c.runAction('salesDoc', 'd1', 'complete', r)],
+];
+
+function writableLanguageSchema() {
+  const s = lookupSchema() as any;
+  s.entities.salesDoc.operations = ['GET', 'LIST', 'POST', 'DELETE'];
+  s.entities.salesDocLine.publicName = 'salesDocLine';
+  return s as PublicApiSchema;
+}
+
+for (const [label, call] of languageCalls) {
+  test(`${label} forwards the client's language to Etendo and relays Content-Language and Vary`, async () => {
+    const answer = label === 'lookup' ? neoReply(200, SELECTOR_ANSWER, 'es_ES') : listOk;
+    const { calls, controller } = languageController(answer, writableLanguageSchema());
+    const sink = languageSink();
+    await call(controller, languageRequest('es-ES, fr;q=0.2', sink));
+    assert.equal(sentLanguage(calls[0]), 'es_ES');
+    assert.equal(sink.headers['Content-Language'], 'es-ES');
+    assert.equal(sink.headers.Vary, 'Accept-Language');
+  });
+
+  test(`${label} sends no Accept-Language when nothing usable was asked for`, async () => {
+    const answer = label === 'lookup' ? neoReply(200, SELECTOR_ANSWER, 'en_US') : () => new Response(JSON.stringify({ response: { data: [{ id: 'd1' }] } }), { status: 200 });
+    for (const header of [undefined, '*', 'fr', 'es-ES;q=bad']) {
+      const { calls, controller } = languageController(answer, writableLanguageSchema());
+      await call(controller, languageRequest(header));
+      for (const sent of calls) assert.equal(sentLanguage(sent), undefined, `${label} ${String(header)}`);
+    }
+  });
+}
+
+test('the read-back after an action forwards the language too', async () => {
+  const { calls, controller } = languageController(listOk);
+  await controller.runAction('salesDoc', 'd1', 'complete', languageRequest('en'));
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(sentLanguage), ['en_US', 'en_US']);
+});
+
+test('write and child verbs forward the language and relay Content-Language', async () => {
+  const s = versionedSchema();
+  const attempts: Array<(c: PublicApiController, r: any) => Promise<unknown>> = [
+    (c, r) => c.update('businessPartner', 'bp-1', { name: 'x' }, r, toEtag(VERSION)),
+    (c, r) => c.patch('businessPartner', 'bp-1', { name: 'x' }, r, toEtag(VERSION)),
+    (c, r) => c.getChild('businessPartner', 'bp-1', 'locations', 'l1', r),
+    (c, r) => c.createChild('businessPartner', 'bp-1', 'locations', { phone: '1' }, r),
+    (c, r) => c.removeChild('businessPartner', 'bp-1', 'locations', 'l1', r),
+  ];
+  for (const [index, attempt] of attempts.entries()) {
+    const { calls, controller } = languageController(() => new Response(JSON.stringify({ response: { data: [{ id: 'x', updated: VERSION }] } }), { status: 200, headers: { 'Content-Language': 'en_US' } }), s);
+    const sink = languageSink();
+    await attempt(controller, languageRequest('en-US', sink));
+    assert.equal(sentLanguage(calls[0]), 'en_US', `attempt ${index}`);
+    assert.equal(sink.headers['Content-Language'], 'en-US', `attempt ${index}`);
+  }
+});
+
+test('an Etendo error carries Content-Language and Vary, including 409 to 412 and the missing-field 400', async () => {
+  const stale = { status: 409, error: 'stale_record', message: 'Changed' };
+  const missing = { error: { code: 'MISSING_REQUIRED_FIELDS', status: 400, message: 'Missing required fields', fields: ['name'] } };
+  const cases: Array<[number, unknown, PublicApiSchema, (c: PublicApiController, r: any) => Promise<unknown>, number]> = [
+    [404, { error: { message: 'Nope' } }, schema, (c, r) => c.get('businessPartner', 'b1', r), 404],
+    [500, { error: { message: 'boom' } }, schema, (c, r) => c.list('businessPartner', r), 502],
+    [409, stale, versionedSchema(), (c, r) => c.patch('businessPartner', 'bp-1', { name: 'X' }, r, toEtag(VERSION)), 412],
+    [400, missing, crudSchema, (c, r) => c.create('product', { name: 'x' }, r), 400],
+  ];
+  for (const [status, body, entities, call, expected] of cases) {
+    const { controller } = languageController(neoReply(status, body, 'es_ES'), entities);
+    const sink = languageSink();
+    const outcome = await statusAndErrors(call(controller, languageRequest('es', sink)));
+    assert.equal(outcome.status, expected);
+    assert.equal(sink.headers['Content-Language'], 'es-ES', `upstream ${status}`);
+    assert.equal(sink.headers.Vary, 'Accept-Language', `upstream ${status}`);
+  }
+});
+
+test('a lookup error relays the language; a lookup 404 and an items-less answer do not', async () => {
+  const failing = languageSink();
+  await statusAndErrors(languageController(neoReply(403, { error: { message: 'no' } }, 'es_ES')).controller.lookup('salesDoc', 'paymentMethod', languageRequest('es', failing)));
+  assert.equal(failing.headers['Content-Language'], 'es-ES');
+  for (const answer of [neoReply(404, { error: 'x' }, 'es_ES'), neoReply(200, { rows: [] }, 'es_ES')]) {
+    const sink = languageSink();
+    const outcome = await statusAndErrors(languageController(answer).controller.lookup('salesDoc', 'paymentMethod', languageRequest('es', sink)));
+    assert.equal(outcome.status, 502);
+    assert.equal(sink.headers['Content-Language'], undefined);
+    assert.equal(sink.headers.Vary, undefined);
+  }
+});
+
+test('no Content-Language or Vary on a network failure, a 204 turned 502 or a gateway-side refusal', async () => {
+  const sink = languageSink();
+  const down = new PublicApiController(schema, 'http://neo.local/etendo', (async () => { throw new Error('down'); }) as any);
+  await assert.rejects(() => down.list('businessPartner', languageRequest('es', sink)));
+  const empty = languageController(neoReply(204, null, 'es_ES'), crudSchema).controller;
+  const outcome = await statusAndErrors(empty.create('product', { name: 'x' }, languageRequest('es', sink)));
+  assert.equal(outcome.status, 502);
+  const guarded = languageController(neoReply(200, {}, 'es_ES'), crudSchema).controller;
+  await assert.rejects(() => guarded.get('nope', 'x', languageRequest('es', sink)));
+  await assert.rejects(() => guarded.get('product', '..', languageRequest('es', sink)));
+  assert.deepEqual(sink.headers, {});
+});
+
+test('an invalid Content-Language from Etendo is not relayed, but the response still varies', async () => {
+  for (const value of ['garbage', 'es']) {
+    const sink = languageSink();
+    await languageController(neoReply(200, { response: { data: [{ id: 'd1' }] } }, value)).controller.list('salesDoc', languageRequest('es', sink));
+    assert.equal(sink.headers['Content-Language'], undefined, value);
+    assert.equal(sink.headers.Vary, 'Accept-Language');
+  }
+});
+
+test('Vary is appended to an existing value, never duplicated, and left alone when it is *', async () => {
+  const expectations: Array<[string | string[] | undefined, string | string[] | undefined]> = [
+    ['Origin', 'Origin, Accept-Language'],
+    [['Origin', 'Accept-Encoding'], 'Origin, Accept-Encoding, Accept-Language'],
+    ['Origin, accept-language', 'Origin, accept-language'],
+    ['*', '*'],
+  ];
+  for (const [initial, expected] of expectations) {
+    const sink = languageSink(initial === undefined ? {} : { Vary: initial });
+    await languageController(listOk).controller.list('salesDoc', languageRequest('es', sink));
+    assert.equal(sink.headers.Vary, expected, String(initial));
+  }
 });

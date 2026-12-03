@@ -2,13 +2,21 @@
 // @covers tools/app-shell/src/lib/observability/payload.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { REDACTED, sanitizeValue } from '@etendosoftware/app-shell-core/observability/sanitize';
-import { createObservability } from '../observability/core.js';
+import { isDeepStrictEqual } from 'node:util';
+import { REDACTED, sanitizeValue } from '@etendo-ai/app-shell-core/observability/sanitize';
+import { TRUSTED_CONTEXT_KEYS, createObservability } from '../observability/core.js';
 import { OBSERVABILITY_EVENT_LIST, buildObservabilityEvent } from '../observability/events.js';
-import { SAFE_EVENT_PROPERTY_KEYS, sanitizeEventProperties } from '../observability/payload.js';
+import {
+  ENUM_EVENT_PROPERTY_VALUES,
+  SAFE_EVENT_PROPERTY_KEYS,
+  sanitizeEventProperties,
+} from '../observability/payload.js';
 import { createDatadogProvider } from '../observability/providers/datadog.js';
 import { createRumProvider } from '../rum.js';
-import { createMixpanelProvider } from '../observability/providers/mixpanel.js';
+import { FLAG_EVENTS, createMixpanelProvider } from '../observability/providers/mixpanel.js';
+
+// ETP-5466 — Mixpanel only emits from a production host.
+const PROD_HOST = 'app.etendo.software';
 
 // ETP-4578 H8 — a guard against the "N5" failure: an approved property that the gateway's
 // sensitive-key-NAME rule quietly turns into [REDACTED] (or a declared event property the
@@ -17,9 +25,10 @@ import { createMixpanelProvider } from '../observability/providers/mixpanel.js';
 const silent = { warn() {} };
 const APPROVED = [...SAFE_EVENT_PROPERTY_KEYS];
 
-/** A value the host's own payload policy accepts for `key` (numeric ranges, booleans, strings). */
+/** A value the host's own payload policy accepts for `key` (numeric ranges, booleans, strings, closed lists, enums). */
 function sampleFor(key) {
-  for (const candidate of [1, 50, true, 'sample']) {
+  const enumValues = [...(ENUM_EVENT_PROPERTY_VALUES.get(key) ?? [])];
+  for (const candidate of [1, 50, true, 'sample', ['other'], ...enumValues.slice(0, 1)]) {
     if (key in sanitizeEventProperties({ [key]: candidate })) return candidate;
   }
   throw new Error(`no value survives the host payload policy for "${key}"`);
@@ -57,6 +66,7 @@ function threeProviders() {
     logger: silent,
   });
   const mixpanel = createMixpanelProvider({
+    hostname: PROD_HOST,
     enabled: 'true',
     token: 'fake-project-token',
     storage: { getItem: () => '1', setItem() {} },
@@ -83,10 +93,18 @@ describe('approved properties survive the gateway (ETP-4578 H8, N5)', () => {
   it('no approved key is redacted or dropped by the gateway\'s key-name rule', () => {
     // One key at a time: a single object with every key would also meet the 50-key limit.
     const lost = APPROVED.filter((key) => {
-      const out = sanitizeValue({ [key]: sampleFor(key) }, { allowedKeys: APPROVED });
+      const out = sanitizeValue({ [key]: sampleFor(key) },
+        { allowedKeys: APPROVED, trustedKeys: TRUSTED_CONTEXT_KEYS });
       return !(key in out) || out[key] === REDACTED;
     });
     assert.deepEqual(lost, [], `approved keys the gateway redacts or drops: ${lost.join(', ')}`);
+  });
+
+  // ETP-6080: the key has `session` in its name and its value is a UUID; both must get through.
+  it('lets a real reportSessionId through, name and value', () => {
+    const id = crypto.randomUUID();
+    const out = sanitizeValue({ reportSessionId: id }, { allowedKeys: APPROVED, trustedKeys: TRUSTED_CONTEXT_KEYS });
+    assert.equal(out.reportSessionId, id);
   });
 
   it('keeps `$name` out of the approved set until the open decision (D6) is made', () => {
@@ -108,7 +126,9 @@ describe('every event in events.js reaches the providers whole (ETP-4578 H8)', (
   });
 
   for (const event of OBSERVABILITY_EVENT_LIST) {
-    it(`${event.name}: every declared property reaches Mixpanel and Datadog intact, with the three providers running`, async () => {
+    // ETP-6363: the feature-flag events go to Datadog only; Mixpanel drops them on purpose.
+    const mixpanelGetsIt = !FLAG_EVENTS.has(event.name);
+    it(`${event.name}: every declared property reaches ${mixpanelGetsIt ? 'Mixpanel and ' : ''}Datadog intact, with the three providers running`, async () => {
       const { seen, providers } = threeProviders();
       const observability = await facadeOver(providers);
       const samples = samplesFor(event.properties);
@@ -117,11 +137,15 @@ describe('every event in events.js reaches the providers whole (ETP-4578 H8)', (
       await observability.track(built.name, built.properties);
 
       const [sent] = seen.mixpanelTrack.filter(({ name }) => name === event.name);
-      assert.ok(sent, `${event.name} never reached Mixpanel`);
-      for (const [key, value] of Object.entries(samples)) {
-        assert.equal(sent.properties[key], value, `${event.name}.${key} did not arrive as sent (got ${JSON.stringify(sent.properties[key])})`);
+      if (mixpanelGetsIt) {
+        assert.ok(sent, `${event.name} never reached Mixpanel`);
+        for (const [key, value] of Object.entries(samples)) {
+          assert.equal(sent.properties[key], value, `${event.name}.${key} did not arrive as sent (got ${JSON.stringify(sent.properties[key])})`);
+        }
+        assert.equal(Object.values(sent.properties).includes(REDACTED), false, `${event.name} carries a [REDACTED] value`);
+      } else {
+        assert.equal(sent, undefined, `${event.name} reached Mixpanel`);
       }
-      assert.equal(Object.values(sent.properties).includes(REDACTED), false, `${event.name} carries a [REDACTED] value`);
 
       const [action] = seen.datadogActions.filter(({ name }) => name === event.name);
       assert.ok(action, `${event.name} never reached Datadog`);
@@ -144,7 +168,7 @@ describe('every event in events.js reaches the providers whole (ETP-4578 H8)', (
     assert.equal(seen.datadogErrorContext.length, batches.length);
     batches.forEach((batch, index) => {
       const samples = samplesFor(batch);
-      const lost = batch.filter((key) => seen.datadogErrorContext[index][key] !== samples[key]);
+      const lost = batch.filter((key) => !isDeepStrictEqual(seen.datadogErrorContext[index][key], samples[key]));
       assert.deepEqual(lost, [], `approved properties that did not reach Datadog as sent: ${lost.join(', ')}`);
     });
     assert.equal(seen.rumRecorded.length, batches.length, 'RUM records the error from the same call');

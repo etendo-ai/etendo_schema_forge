@@ -6,7 +6,16 @@ import { useNavigate, useSearchParams, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
 import { AddLineButton } from '@/components/ui/add-line-button.jsx';
-import { X, Check, Printer, Mail, Trash2, Loader2, Lock, Undo2 } from 'lucide-react';
+import {
+  XIcon,
+  CheckIcon,
+  PrinterIcon,
+  EnvelopeSimpleIcon,
+  TrashIcon,
+  CircleNotchIcon,
+  LockIcon,
+  ArrowUUpLeftIcon,
+} from '@phosphor-icons/react';
 import TabStripButton from './TabStripButton.jsx';
 import DetailTabStrip from './DetailTabStrip.jsx';
 import {
@@ -21,7 +30,7 @@ import { useLineGrossAmount, ORDER_LINE_CONFIG } from '@/hooks/useLineGrossAmoun
 import { useDocumentAction } from '@/hooks/useDocumentAction';
 import { useNeoAction } from '@/hooks/useNeoAction';
 import { useLabel, useMenuLabel, useUI } from '@/i18n';
-import { renderSaveActions, reportUnnavigableSave, buildSaveGate, buildUnsavedChangesSaver } from './saveActions.jsx';
+import { renderSaveActions, reportUnnavigableSave, buildSaveGate, buildUnsavedChangesSaver, isFormCalculating } from './saveActions.jsx';
 import { DetailDeleteButton } from './DetailDeleteButton.jsx';
 import { translateBackendError, translateBackendErrorResponse } from '@/lib/backendErrors.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
@@ -44,6 +53,7 @@ import { matchOcrDocType } from '@/components/copilot/ocr/ocrDocTypes';
 import { isDeleteVisibleForRecord } from '@/utils/recordActions.js';
 import { buildHeaderSelectorContext, buildLineSelectorContext } from '@/lib/selectorContext.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
+import { useSecondaryTabVisibility, useRevealedTabFetch, useActiveTabResolver, useOthersProbe } from './useSecondaryTabVisibility.js';
 import { resolveStatusPill } from '@/lib/postedStatus.js';
 import { evaluateFieldCondition } from '@/lib/evaluateFieldCondition.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
@@ -52,7 +62,7 @@ import DocumentStatusPill from './DocumentStatusPill.jsx';
 const LazyOcrInlineUploader = lazy(() => import('@/components/copilot/ocr/OcrInlineUploader.jsx'));
 
 import DocumentPrintDrawer from './DocumentPrintDrawer.jsx';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { buildChildRowDeleteFn } from '@/lib/batchDelete.js';
 import { useBatchDeleteDialog } from '@/hooks/useBatchDeleteDialog.jsx';
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -68,7 +78,7 @@ import { requestTransition } from '@/lib/unsavedChanges.js';
 import { useLineSaveConflict } from './useLineSaveConflict.js';
 import { buildLineRowUpdateHandler, resolveCompletedLineFieldGate } from './inlineLineUpdateHandlers.js';
 import {
-  CollapsibleSection, SecondaryPanelTab, hasRecordForRoute, isLoadingRecordForRoute, isRecordUnavailableForRoute, WINDOW_DELETE_ACTIONS, WINDOW_DELETE_CONFIRM_MODALS, WINDOW_HIDE_STATUS_PILL_FOR, applyCalloutFieldUpdates, applyOneComboEntry, applyProductCalloutPriceAdjustments, applyProductCurrencyConversion, buildHeaderFormData, buildBalanceFooterGridTotals, buildInitialTabs, buildLineRowClickHandler, buildCustomAddModalOnSaved, buildCustomAddModalOnParentRefresh, buildCustomAddModalSeed, buildPostCreateState, calculateLineNetAmount, calculateNetUnitPrice, canDeleteSelectedLine, computeBalanceGate, customTabKey, getCustomTabSaveFirstHint, deriveTaxRateFromGross, dispatchProcessAction, evalDisplayLogicRaw, getAddLineMenuActions, getAddLineWrapperClassName, getChildSaveButtonLabel, getCustomLinesTabClassName, getDetailContentClassName, getDocsRowClassName, getButtonClass, getDocumentIds, getBreadcrumbItems, getDocumentReadOnly, getInlineEditableShrinkClassName, getLineMenuActionsRef, getLinesContainerClassName, getLinesToolbarClassName, getNotesRowClassName, getOnAddToFavorites, getOthersTabClassName, getRecordTitle, getSaveBtnCls, getSaveButtonLabel, gateDetailTab, getSecondaryTabContentClassName, getSecondaryTabEntityKey, getSidebarSlideClassName, getSqBtnSize, getTabsBarClassName, getTabsBarStyle, getWindowTitle, hasUnsavedEdits, isCustomPrimaryTabActive, isDetailBulkBarVisible, isInitialChildrenLoading, makeCloseDialogHandler, maybeSaveBeforeProcess, mergeLineEdits, normalizePatchFieldValues, pushOthers, renderDetailBulkActionBar, renderEmbeddedStatusPill, renderExtraActionButtons, renderNotesField, renderPrimaryTabButtons, renderProcessConfirmModal, refreshRecordAfterMutation, renderTotalsBlock, resolveAddLineLabel, resolveCanAddLines, resolveDetailRows, resolveHeaderContent, resolveInitialCalloutTriggers, resolveProcessLabel, resolveSidebarContent, resolveStatusPrefix, resolveTaxIdentifier, runAddLineAction, runPrimaryAddLineFlow, runSecondaryAddLineFlow, shouldShowDetailFormSidebar, shouldShowInlineDeleteSelectionBar, sidePanelWrapperCls, useNewRouteEditingReset, panelEditing, withHeaderRefreshOnChildWrite, EXCHANGE_RATES_TAB_KEY, withExchangeRateHeaderSync, getDangerIconClass, getProcessButtonVariant, isDangerProcess,
+  CollapsibleSection, SecondaryPanelTab, hasRecordForRoute, isLoadingRecordForRoute, isRecordUnavailableForRoute, WINDOW_DELETE_ACTIONS, DELETE_ACTION_HIDDEN_STATUSES, WINDOW_DELETE_CONFIRM_MODALS, WINDOW_HIDE_STATUS_PILL_FOR, applyCalloutFieldUpdates, applyOneComboEntry, applyProductCalloutPriceAdjustments, applyProductCurrencyConversion, buildHeaderFormData, buildBalanceFooterGridTotals, buildInitialTabs, buildLineRowClickHandler, buildCustomAddModalOnSaved, buildCustomAddModalOnParentRefresh, buildCustomAddModalSeed, buildPostCreateState, calculateLineNetAmount, calculateNetUnitPrice, canDeleteSelectedLine, computeBalanceGate, customTabKey, getCustomTabSaveFirstHint, deriveTaxRateFromGross, dispatchProcessAction, evalDisplayLogicRaw, getAddLineMenuActions, getAddLineWrapperClassName, getChildSaveButtonLabel, getCustomLinesTabClassName, getDetailContentClassName, getDocsRowClassName, getButtonClass, getDocumentIds, getBreadcrumbItems, getDocumentReadOnly, getInlineEditableShrinkClassName, getLineMenuActionsRef, getLinesContainerClassName, getLinesToolbarClassName, getNotesRowClassName, getOnAddToFavorites, getOthersTabClassName, getRecordTitle, getSaveBtnCls, getSaveButtonLabel, gateDetailTab, getSecondaryTabContentClassName, getSecondaryTabEntityKey, getSidebarSlideClassName, getSqBtnSize, getTabsBarClassName, getTabsBarStyle, getWindowTitle, hasUnsavedEdits, isCustomPrimaryTabActive, isDetailBulkBarVisible, isInitialChildrenLoading, makeCloseDialogHandler, maybeSaveBeforeProcess, mergeLineEdits, normalizePatchFieldValues, pushOthers, renderDetailBulkActionBar, renderEmbeddedStatusPill, renderExtraActionButtons, renderNotesField, renderPrimaryTabButtons, renderProcessConfirmModal, refreshRecordAfterMutation, renderTotalsBlock, resolveAddLineLabel, resolveCanAddLines, resolveDetailRows, resolveHeaderContent, resolveInitialCalloutTriggers, resolveProcessLabel, resolveSidebarContent, resolveStatusPrefix, resolveTaxIdentifier, runAddLineAction, runPrimaryAddLineFlow, runSecondaryAddLineFlow, shouldShowDetailFormSidebar, shouldShowInlineDeleteSelectionBar, sidePanelWrapperCls, useNewRouteEditingReset, panelEditing, withHeaderRefreshOnChildWrite, EXCHANGE_RATES_TAB_KEY, withExchangeRateHeaderSync, isSecondaryTabVisible, getDangerIconClass, getProcessButtonVariant, isDangerProcess,
   // ETP-4731 (slice 2 of 3): the secondary-tab helpers and the remaining free module scope moved
   // to detailViewHelpers.jsx; imported here only for the symbols this component body still uses.
   formatAmount, NO_GATE_EXCLUSIONS, detailContentPadding, getTabStripBleedClassName,
@@ -76,7 +86,7 @@ import {
   getAddLineWrapperStyle, buildDeleteRowHandler, getDraftModeCompleted, shouldRenderSaveActionsRow,
   onlySaveButtonForCompletedDoc, getDetailContentContainerClassName, getLinesTabsSectionClassName,
   computeIsDirty, shouldShowLinesEmptyState, DIMENSION_MACRO_KEYS, shouldShowLineActionButtons,
-  canShowAddLineArea, executeDetailProcessImpl,
+  canShowAddLineArea, executeDetailProcessImpl, computeIsDirtyForGuard,
 } from './detailViewHelpers.jsx';
 
 // Re-exported for the suites that import these from 'DetailView.jsx'.
@@ -128,9 +138,9 @@ export function isDeleteButtonVisible({
   if (data?.pisLocked === true) return false;
   // ETP-4479 — a deleteAction-backed delete is safe at any lifecycle stage
   // (the action reactivates server-side before removing), so it ignores
-  // hideDeleteWhenComplete/isProcessed and only hides for the voided status.
+  // hideDeleteWhenComplete/isProcessed and only hides for DELETE_ACTION_HIDDEN_STATUSES.
   if (deleteAction) {
-    return !isNew && recordId && data?.[statusField] !== 'RPVOID';
+    return !isNew && recordId && !DELETE_ACTION_HIDDEN_STATUSES.has(data?.[statusField]);
   }
   return !isNew && recordId && isDeleteVisibleForRecord({
     record: data,
@@ -245,7 +255,7 @@ export function DetailView({
   hideDeleteButton = false,
   // ETP-4479 — when set, the delete (Trash2) button invokes this NEO action
   // name via `neoAction.execute(recordId, deleteAction)` instead of a raw
-  // DELETE, and is visible for any status except 'RPVOID'. Used by windows
+  // DELETE, and is hidden for DELETE_ACTION_HIDDEN_STATUSES. Used by windows
   // (e.g. payment-in/out) where a plain header DELETE fails once the record
   // has ever been referenced (FK constraints) — the action safely reactivates
   // and removes it server-side. Overrides hideDeleteWhenComplete entirely
@@ -283,7 +293,7 @@ export function DetailView({
   // the secondary/outline look instead of competing as a second primary button.
   hasExternalPrimaryAction = false, primarySave = false, // ETP-5600 primarySave: existing-record Save keeps the primary look (saveActions.jsx)
   statusFieldLabel = null,
-  statusEnumLabels = null,
+  statusEnumLabels = null, statusEnumVariants = null, statusShowIcon = true, // statusEnumVariants: per-code pill tones (the status field's enumVariants); statusShowIcon={false}: pill without the tone icon (opt-in)
   salesTheme = false,
   sidebarContent: sidebarContentProp = null,
   othersLabel = null,
@@ -306,7 +316,7 @@ export function DetailView({
   formScrollPaddingX = null, sidebarFormScrollPaddingX = null,
   contentOverflow = 'auto',
   formCardPadding = 'p-6',
-  primaryTabsVariant = 'default',
+  primaryTabsVariant = 'default', tabsActiveAccent = 'default', // tabsActiveAccent 'primary': blue active secondary tab
   refetchAfterSave = false,
   secondaryTabsPaddingY = 'py-2.5',
   secondaryTabsShowHoverLine = true,
@@ -381,6 +391,7 @@ export function DetailView({
   // preserves any existing value). Removes the need for per-window
   // `*LinesTable` wrappers that were doing the same thing manually.
   const sessionCurrencyCode = useCurrency();
+  const vis = useSecondaryTabVisibility({ hook, orgCurrencyCode: sessionCurrencyCode });
   const enrichedChildren = useMemo(() => {
     if (!Array.isArray(hook.children)) return hook.children;
     if (!sessionCurrencyCode) return hook.children;
@@ -406,11 +417,11 @@ export function DetailView({
   // NOTE: the contacts window has 5 secondary tabs (person, bank account, location,
   // customer accounting, vendor accounting) — the 5th (index 4) needs its own hook or its
   // rows never fetch. Bump this count in lockstep if a window ever exceeds 5.
-  const secondaryHook0 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 0, capabilities), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
-  const secondaryHook1 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 1, capabilities), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
-  const secondaryHook2 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 2, capabilities), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
-  const secondaryHook3 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 3, capabilities), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
-  const secondaryHook4 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 4, capabilities), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
+  const secondaryHook0 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 0, capabilities, vis), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
+  const secondaryHook1 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 1, capabilities, vis), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
+  const secondaryHook2 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 2, capabilities, vis), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
+  const secondaryHook3 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 3, capabilities, vis), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
+  const secondaryHook4 = useEntity(entity, getSecondaryTabEntityKey(secondaryTabs, 4, capabilities, vis), { token, apiBaseUrl, skipListFetch: true, specName: windowName });
   const secondaryHooks = withExchangeRateHeaderSync(withHeaderRefreshOnChildWrite([secondaryHook0, secondaryHook1, secondaryHook2, secondaryHook3, secondaryHook4], hook), secondaryTabs, hook);
   const parentRecordId = hook.selected?.id ?? recordId ?? hook.editing?.id ?? null;
   // "From" currency for secondary-tab inline add-rows. The parent document's
@@ -444,7 +455,7 @@ export function DetailView({
   // even when called from a setTimeout scheduled before the React re-render committed.
   const handleFieldBlurRef = useRef(null);
   handleFieldBlurRef.current = async () => {
-    if (!hasUnsavedEdits(hook.editing, hook.selected)) return;
+    if (isFormCalculating(hook) || !hasUnsavedEdits(hook.editing, hook.selected)) return;
     // handleSave() resolves to the saved record on success, or null on any
     // failure (validation block, non-2xx PATCH, network error) — see
     // useEntity.js. A checkbox/toggle field autosaves immediately (ETP-4670:
@@ -663,11 +674,19 @@ export function DetailView({
     _headerData ? {
       spec: windowName,
       tabTitle: _detailTabTitle,
+      // Window name ("Factura de Venta"), for the support chat: tabTitle here is the header
+      // entity's label ("Header"), which tells ValerIA nothing.
+      windowTitle: getWindowTitle(breadcrumb, tMenu, windowName),
       selectedRecords: [_headerData],
       formValues: hook.editing || null,
       isFormEditing: _isFormEditing,
+      // For the support chat (names and counts, never values): a new record is not saved yet, so
+      // its document number is only a placeholder and nothing exists in the database for it.
+      isNew: recordId === 'new',
+      missingRequired: (hook.missingRequiredFields || []).map(f => tField(f.column) || f.label || f.key).filter(Boolean),
+      lineCount: Array.isArray(hook.children) ? hook.children.length : null,
     } : null
-  ), [_headerData, windowName, _detailTabTitle, hook.editing, _isFormEditing]);
+  ), [_headerData, windowName, _detailTabTitle, hook.editing, _isFormEditing, breadcrumb, tMenu, recordId, hook.missingRequiredFields, hook.children, tField]);
   useRegisterWindowContext(_windowContextInfo);
   // Window-level read-only (GO view-only windows, e.g. Conversion Rates, OR the
   // ETP-4520 runtime 'read-only' access tier via the `window` prop): forces the
@@ -927,13 +946,13 @@ export function DetailView({
   // additionalDirtyState lets custom windows inject extra dirty sources via prop.
   const isDirty =
     computeIsDirty(hook, addingLine, addingSecondaryLine, lineEdits, additionalDirtyState);
-  // ETP-5022: publish to the global registry so a language change (which reloads the page)
-  // and F5 / tab close both warn before discarding these edits.
+  // ETP-5022: publish to the global registry so a language change (which reloads the page) and F5 / tab close warn.
   // ETP-5073 / DOC-08 adds the saver, so the in-app navigation prompt can offer "Save and leave"
   // rather than only "Discard". `silent: true` suppresses the per-save toast: the user is leaving,
   // and the prompt itself is the feedback. handleSave resolves null when validation refuses, which
   // is what stops the navigation. ETP-5199: buildUnsavedChangesSaver also runs onAfterExistingSave/onAfterCreate.
-  useUnsavedChangesGuard(isDirty, buildUnsavedChangesSaver({ hook, isNew, onAfterCreate, onAfterExistingSave, token, apiBaseUrl, ui }));
+  // ETP-5888: publishes only USER edits — an untouched new record (defaults + opening callouts) must not prompt.
+  useUnsavedChangesGuard(computeIsDirtyForGuard(hook, addingLine, addingSecondaryLine, lineEdits, additionalDirtyState), buildUnsavedChangesSaver({ hook, isNew, onAfterCreate, onAfterExistingSave, token, apiBaseUrl, ui }));
   const [savingLine, setSavingLine] = useState(false);
   const [isClosingLine, setIsClosingLine] = useState(false);
   const [editingChild, setEditingChild] = useState(null);
@@ -1200,8 +1219,8 @@ export function DetailView({
 
   // Save header first (if new → navigate with flag; if existing → save in place), then open import modal.
   // modalType ('order' | 'invoice') is forwarded in navigation state so the destination component
-  // knows which modal to auto-open via the forceOpen mechanism.
-  const handleImportClick = useCallback(async (modalType = 'order') => {
+  // knows which modal to auto-open via the forceOpen mechanism. ETP-5828: `skipSaveWhenClean` (opt-in, per caller) skips the save + re-read of an existing record with no header edits.
+  const handleImportClick = useCallback(async (modalType = 'order', { skipSaveWhenClean = false } = {}) => {
     if (isNew) {
       // Concurrent clicks share one create — see handleAddLineClick.
       const saved = await hook.handleSave();
@@ -1213,7 +1232,7 @@ export function DetailView({
       });
       return false;
     }
-    await hook.handleSave();
+    if (!skipSaveWhenClean || hook.isDirtyHeader) await hook.handleSave(); // skip only an unedited header, when asked
     return true;
   }, [isNew, hook, navigate, windowName, ui]);
 
@@ -1239,7 +1258,7 @@ export function DetailView({
   // Resolve $_identifier for default FK values.
   // NOTE: Mandatory defaults are now handled by the backend (NeoDefaultsService).
   // The frontend only ensures that if a value exists (from a default or callout),
-  // we resolve its $_identifier from the catalogs so it displays correctly.
+  // we resolve its $_identifier from the catalogs so it displays correctly. ETP-5888: not a user edit, hence the origin.
   useEffect(() => {
     if (!isNew || !hook.editing || !catalogsLoaded || !api?.selectors) return;
     for (const sel of api.selectors) {
@@ -1251,7 +1270,7 @@ export function DetailView({
       if (!Array.isArray(options) || options.length === 0) continue;
       const match = options.find(o => o.id === val);
       if (match) {
-        hook.handleChange(sel.field + '$_identifier', match.label || match.name || match._identifier);
+        hook.handleChange(sel.field + '$_identifier', match.label || match.name || match._identifier, { origin: 'callout' });
       }
     }
   }, [isNew, hook.editing, catalogsLoaded, catalogs, api]);
@@ -1370,6 +1389,8 @@ export function DetailView({
     secondaryHooks[exchangeRatesIdx]?.fetchChildren(hook.selected.id, { force: true });
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [hook.selected?.currency, hook.selected?.eTGOCurrencyRate, hook.selected?.grandTotalAmount]);
+
+  useRevealedTabFetch({ secondaryTabs, secondaryHooks, capabilities, vis, selectedId: hook.selected?.id });
 
   // Apply callout results to the form when they arrive
   useEffect(() => {
@@ -1578,7 +1599,7 @@ export function DetailView({
       // same lightweight, non-disruptive header refresh already used after
       // primary-line edits (see the exchangeRates PATCH handler above).
       hook.refreshHeaderTotals?.(currentId);
-      toast.success(ui('totalDiscountSaved'));
+      toast.success(ui(Number(pct) > 0 ? 'totalDiscountSaved' : 'totalDiscountRemoved'));
     } catch (err) {
       toast.error(err?.message || ui('networkError'));
     }
@@ -1758,11 +1779,9 @@ export function DetailView({
   const tabs = buildInitialTabs({
     secondaryTabs, secondaryHooks, panelCounts, DetailTable, detailLabel, detailEntity,
     hook, detailTabIndex, detailTabOrder, CustomLines, customLinesLabel, customLinesCount,
-    customTabsAfterBottom, tabCustomTabs, ui, customTabCounts, customTabVisibility, capabilities, isNew,
+    customTabsAfterBottom, tabCustomTabs, ui, customTabCounts, customTabVisibility, capabilities, isNew, tabRecord: vis.record, tabCtx: vis.ctx,
   });
 
-  // When primaryTabs is in use, skip auto-adding Others (handled by a primary tab)
-  const [showOthers, setShowOthers] = useState(primaryTabs ? false : null);
   const [activePrimaryTab, setActivePrimaryTab] = useState(primaryTabs?.[0]?.key ?? 'general');
   const [notesFocused, setNotesFocused] = useState(false);
   const [paramDialogProcess, setParamDialogProcess] = useState(null);
@@ -1774,14 +1793,7 @@ export function DetailView({
   // answered 403, which is what stopped every document confirm.
   const detailProcessDeps = { selectedChildRows, api, detailEntity, apiBaseUrl, token, hook, ui, setSelectedChildRows, setExecutingDetailProcess, apiFetch };
 
-  const othersRef = useRef(null);
-
-  useEffect(() => {
-    if (showOthers === null && othersRef.current) {
-      // Check if the hidden probe rendered any DOM content
-      setShowOthers(othersRef.current.childElementCount > 0);
-    }
-  });
+  const { showOthers, othersRef } = useOthersProbe(primaryTabs, capabilities);
 
   pushOthers(showOthers, tabs, othersLabel, ui);
 
@@ -1792,17 +1804,7 @@ export function DetailView({
   // different tab, leaving the tab strip with no active tab and no panel shown. Track the
   // active tab by its stable `key` (not the index, which shifts when entries are removed)
   // and redirect to the first tab whenever the previously active key is no longer present.
-  const activeTabKeyRef = useRef(null);
-  useEffect(() => {
-    const prevKey = activeTabKeyRef.current;
-    const prevKeyStillExists = prevKey == null || tabs.some(t => t.key === prevKey);
-    if (!prevKeyStillExists) {
-      setActiveTab(0);
-      activeTabKeyRef.current = tabs[0]?.key ?? null;
-    } else {
-      activeTabKeyRef.current = tabs[activeTab]?.key ?? prevKey;
-    }
-  }, [tabs, activeTab]);
+  useActiveTabResolver(tabs, activeTab, setActiveTab);
 
   const isCustomTabActive = tabCustomTabs.some(ct => tabs[activeTab]?.key === customTabKey(ct));
 
@@ -1890,7 +1892,7 @@ export function DetailView({
           token={token}
           apiBaseUrl={apiBaseUrl}
           api={api} isDocumentReadOnly={isDocumentReadOnly} accessReadOnly={menuActionsReadOnly}
-          isActive={isActive}
+          isActive={isActive} onHeaderRefresh={() => hook.refreshHeaderTotals?.(data?.id || recordId)}
           isNew={isNew}
           onSaveHeader={isNew ? saveHeaderForCustomTab : undefined}
           onGoToSavedRecord={isNew ? goToSavedRecord : undefined}
@@ -1954,7 +1956,10 @@ export function DetailView({
 
   const saveActionParams = {
     hook, isDirty, flushPendingLines, data, isNew, navigate, windowName,
-    ui, tMenu, onAfterCreate, onAfterExistingSave, onAfterSave, token, apiBaseUrl, saveBtnCls, saveBusy,
+    ui, tMenu, onAfterCreate, onAfterExistingSave, onAfterSave, token, apiBaseUrl, saveBtnCls,
+    saveBusy,
+    // ETP-6233: Save stays disabled (no spinner) while a header process runs; a save would wait on it anyway.
+    processRunning: hook.runningProcess != null,
     isDocumentReadOnly, isProcessed, draftMode, blockSaveForBalance, blockCompleteForBalance,
     setShowProcessingModal, saveGate, hasExternalPrimaryAction, primarySave, onlySaveButton: onlySaveButtonForCompletedDoc(isDraftModeCompleted, draftMode),
   };
@@ -1984,7 +1989,7 @@ export function DetailView({
       {/* Content card with rounded top-left corner */}
       <div className={`flex-1 flex flex-col ${contentBg} rounded-tl-2xl overflow-hidden min-h-0`}>
         {/* Action bar: Cancel + status | actions + save */}
-        {embedded ? renderEmbeddedStatusPill(statusField, data, statusEnumLabels) : (
+        {embedded ? renderEmbeddedStatusPill(statusField, data, statusEnumLabels, statusEnumVariants) : (
         <div className={getLinesToolbarClassName()}>
           <div className="flex items-center gap-2">
             <DetailCancelButton
@@ -1995,7 +2000,7 @@ export function DetailView({
             {statusField && data[statusField] != null && !WINDOW_HIDE_STATUS_PILL_FOR[windowName]?.has(data[statusField]) && (
               <DocumentStatusPill
                 status={data[statusField]}
-                enumLabels={statusEnumLabels}
+                enumLabels={statusEnumLabels} enumVariants={statusEnumVariants} showIcon={statusShowIcon}
                 prefix={resolveStatusPrefix(statusFieldLabel, ui)}
                 data-testid="DocumentStatusPill__fa3275" />
             )}
@@ -2030,7 +2035,7 @@ export function DetailView({
                   title={ui('sendPreview')}
                   data-testid="action-document-preview"
                 >
-                  <Mail className="h-5 w-5" data-testid="Mail__fa3275" />
+                  <EnvelopeSimpleIcon className="h-5 w-5" data-testid="Mail__fa3275" />
                 </button>
               )}
               {/* Print document — shown when documentPreview is not provided */}
@@ -2041,10 +2046,10 @@ export function DetailView({
                   title={ui('print')}
                   data-testid="action-document-print"
                 >
-                  <Printer className="h-5 w-5" data-testid="Printer__fa3275" />
+                  <PrinterIcon className="h-5 w-5" data-testid="Printer__fa3275" />
                 </button>
               )}
-              {/* Delete record — hidden unconditionally when hideDeleteButton is set; otherwise shown for a deleteAction-backed delete at any lifecycle stage (except RPVOID), or when hideDeleteWhenComplete/isProcessed rules allow it */}
+              {/* Delete record — hidden unconditionally when hideDeleteButton is set; otherwise shown for a deleteAction-backed delete at any lifecycle stage (except DELETE_ACTION_HIDDEN_STATUSES), or when hideDeleteWhenComplete/isProcessed rules allow it */}
               {isDeleteButtonVisible({
                 isNew,
                 recordId,
@@ -2108,7 +2113,7 @@ export function DetailView({
                       variant={getProcessButtonVariant(p)}
                       size="default"
                       className={`${btnClass} ${saveBtnCls}`.trim()}
-                      disabled={isRunning}
+                      disabled={isRunning || hook.isSaving}
                       onClick={async () => {
                         for (const g of (p.requiresFieldMax ?? [])) {
                           const condOk = !g.conditionalOnField || data?.[g.conditionalOnField] === g.conditionalValue;
@@ -2130,13 +2135,13 @@ export function DetailView({
                       {isRunning
                         ? (
                           <>
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__process-running" />
+                            <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__process-running" />
                             {ui('generating')}
                           </>
                         )
                         : (
                           <>
-                            {isDangerProcess(p) && <Undo2 size={16} className={getDangerIconClass(p)} data-testid="Undo2__fa3275" />}{p.style === 'positive' && <Check size={16} className="mr-1" data-testid="Check__process" />}
+                            {isDangerProcess(p) && <ArrowUUpLeftIcon size={16} className={getDangerIconClass(p)} data-testid="Undo2__fa3275" />}{p.style === 'positive' && <CheckIcon size={16} className="mr-1" data-testid="Check__process" />}
                             {tMenu(resolveProcessLabel(p, data))}
                           </>
                         )}
@@ -2209,7 +2214,7 @@ export function DetailView({
         {renderProcessConfirmModal(
           confirmProcess,
           processConfirmModal,
-          async () => { await hook.handleProcess?.(confirmProcess); setConfirmProcess(null); },
+          async () => { if ((await hook.handleProcess?.(confirmProcess)) !== false) setConfirmProcess(null); },
           () => setConfirmProcess(null),
           data,
           apiBaseUrl,
@@ -2347,7 +2352,7 @@ export function DetailView({
                                 data-testid="locked-alert"
                               >
                                 <span className="flex items-start pl-1 shrink-0">
-                                  <Lock className="h-6 w-6" style={{ color: 'hsl(var(--text-disabled))' }} data-testid="Lock__fa3275" />
+                                  <LockIcon className="h-6 w-6" style={{ color: 'hsl(var(--text-disabled))' }} data-testid="Lock__fa3275" />
                                 </span>
                                 <div className="flex flex-1 flex-row items-center min-w-0">
                                   <div className="flex flex-1 items-center gap-2 px-2 min-w-0">
@@ -2462,7 +2467,7 @@ export function DetailView({
                           getIndicatorCls={() => (linesLayout === 'inlineEditable'
                             ? 'absolute bottom-0 left-0 right-0 h-[2px] bg-foreground'
                             : 'absolute bottom-0 left-2 right-2 h-0.5 bg-foreground rounded-full')}
-                          buttonProps={{ paddingY: secondaryTabsPaddingY, showHoverLine: secondaryTabsShowHoverLine }}
+                          buttonProps={{ paddingY: secondaryTabsPaddingY, showHoverLine: secondaryTabsShowHoverLine, activeAccent: tabsActiveAccent }}
                           data-testid="DetailTabStrip__fa3275" />
                       </div>
 
@@ -2527,6 +2532,7 @@ export function DetailView({
                                   ref={inlineLinesRef}
                                   data={enrichedChildren}
                                   entity={detailEntity}
+                                  specName={windowName}
                                   token={token}
                                   apiBaseUrl={apiBaseUrl}
                                   linesLayout={linesLayout}
@@ -2743,7 +2749,7 @@ export function DetailView({
                                           aria-label={ui('delete')}
                                           className="inline-flex items-center justify-center rounded-md p-2 text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
                                         >
-                                          <Trash2 className="h-3.5 w-3.5" data-testid="Trash2__fa3275" />
+                                          <TrashIcon className="h-3.5 w-3.5" data-testid="Trash2__fa3275" />
                                         </button>
                                       </SelectionToolbar>
                                     )}
@@ -2760,7 +2766,7 @@ export function DetailView({
                                       onClick={closeLine}
                                       className="h-6 w-6 flex items-center justify-center rounded text-muted-foreground hover:text-foreground transition-colors"
                                     >
-                                      <X className="h-3.5 w-3.5" data-testid="X__fa3275" />
+                                      <XIcon className="h-3.5 w-3.5" data-testid="X__fa3275" />
                                     </button>
                                   </div>
                                   <DetailForm
@@ -2866,7 +2872,7 @@ export function DetailView({
                                           }}
                                           className="inline-flex items-center gap-1 px-3 py-1.5 text-sm font-medium rounded-md border border-destructive text-destructive hover:bg-destructive/10 disabled:opacity-50 ml-auto"
                                         >
-                                          <Trash2 className="h-4 w-4" data-testid="Trash2__fa3275" />
+                                          <TrashIcon className="h-4 w-4" data-testid="Trash2__fa3275" />
                                           {ui('delete')}
                                         </button>
                                       )}
@@ -2913,7 +2919,7 @@ export function DetailView({
                           const isActiveTab = tabs[activeTab]?.key === st.key;
                           // Panel tabs are always mounted so their onCount fires eagerly (counts appear without clicking).
                           // Non-Panel tabs stay lazy to avoid unnecessary fetches; a capability-hidden tab (ETP-5116, mirrors ETP-4520) never renders at all, Panel or not — defense-in-depth alongside buildInitialTabs already excluding it from `tabs`/the nav strip and the openSecondaryTab deep-link.
-                          if (!isCapabilityVisible(capabilities, st.visibleWhenCapability) || (!isActiveTab && !st.Panel)) return false;
+                          if (!isSecondaryTabVisible(st, capabilities, vis.record, vis.ctx) || (!isActiveTab && !st.Panel)) return false;
                           const secondaryLineHandlers = buildSecondaryLineHandlers({
                             st, stIdx, api, apiBaseUrl, token, secondaryHooks, ui,
                             extractErrorMessage, requestBatchDelete: requestLineBatchDelete, secondaryInlineLinesRefs,
@@ -3088,7 +3094,7 @@ export function DetailView({
                           token={token}
                           apiBaseUrl={apiBaseUrl}
                           api={api} isDocumentReadOnly={isDocumentReadOnly} windowReadOnly={windowReadOnly}
-                          summary={summary}
+                          summary={summary} onHeaderRefresh={() => hook.refreshHeaderTotals?.(data?.id || recordId)}
                           notesField={notesField}
                           onFieldChange={handleChangeWithCallout}
                           notesFocused={notesFocused}
@@ -3359,7 +3365,7 @@ export function DetailView({
           onInteractOutside={(e) => e.preventDefault()}
           data-testid="DialogContent__verifactu-processing">
           <div className="py-6 text-center">
-            <Loader2 className="h-8 w-8 animate-spin mx-auto text-primary" data-testid="Loader2__verifactu-processing" />
+            <CircleNotchIcon className="h-8 w-8 animate-spin mx-auto text-primary" data-testid="Loader2__verifactu-processing" />
             <p className="text-sm font-medium mt-4">
               {ui(draftMode?.processingModal?.body) || draftMode?.processingModal?.body}
             </p>

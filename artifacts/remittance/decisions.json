@@ -1,0 +1,690 @@
+{
+  "$schema": "decisions-v2",
+  "window": {
+    "agentPrompt": "#REF#agent-prompts/remittance/spec.md",
+    "category": "finance",
+    "name": "Remittance",
+    "breadcrumb": "Treasury / Remittance",
+    "detailEntity": "lines",
+    "titleField": "documentNo",
+    "statusEnumLabels": {
+      "PE": "remittanceStatusPe",
+      "PR": "remittanceStatusPr",
+      "SB": "remittanceStatusSb",
+      "CT": "remittanceStatusCt",
+      "PT": "remittanceStatusPt",
+      "CP": "remittanceStatusCp",
+      "PP": "remittanceStatusPp",
+      "AN": "remittanceStatusAn"
+    },
+    "listSortBy": "transactionDate desc",
+    "detailSortBy": "lineNo asc",
+    "hideDetailForm": true,
+    "noHeaderBorder": true,
+    "headerExtra": {
+      "customForm": "RemittanceSepaFileData"
+    },
+    "_headerExtraNote": "ETP-6148 — «Datos para el fichero SEPA» below the header form (artifacts/remittance/custom/RemittanceSepaFileData.jsx): the chosen account's IBAN (read-only with a lock hint, or an input that saves it ON THE ACCOUNT when missing) and the computed SEPA creditor identifier. No BIC (user decision). Contract in sepaFileDataApi.js.",
+    "_noHeaderBorderNote": "ETP-6148 round 3 (user decision) — the header fields sit flush on the page like Sales Invoice, which declares the same option, not inside DetailView's default rounded, bordered card.",
+    "maxDetailLines": 0,
+    "_maxDetailLinesNote": "ETP-6148 round 3 — import-only lines (the return-material-receipt pattern): no «+ Añadir línea». Lines have no POST and only come from «Seleccionar desde factura». Needed since amount became editable (editInPlace), which put it in addLineFields.entry and made DetailView show the add-line area.",
+    "customComponents": {
+      "bottomSection": "RemittanceBottomPanel",
+      "subHeader": "RemittanceStatusBanner",
+      "processConfirmModal": "RemittanceProcessConfirmModal",
+      "topbarExtra": "RemittanceStatusSelector"
+    },
+    "subsetFilters": [
+      {
+        "label": "remittanceTabAll"
+      },
+      {
+        "label": "remittanceTabCollections",
+        "filter": "criteria=%5B%7B%22fieldName%22%3A%22remittanceType%24paymentMethod%24payinAllow%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"
+      },
+      {
+        "label": "remittanceTabPayments",
+        "filter": "criteria=%5B%7B%22fieldName%22%3A%22remittanceType%24paymentMethod%24payoutAllow%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"
+      }
+    ],
+    "hidePrint": true,
+    "listViewOptions": {
+      "filterButtonVariant": "icon"
+    },
+    "summaryFields": [],
+    "sendDocument": {
+      "enabled": false
+    },
+    "rowQuickActions": {
+      "actions": {
+        "duplicate": {
+          "show": false
+        },
+        "email": {
+          "show": false
+        }
+      }
+    },
+    "processOverrides": {
+      "selectpayments": {
+        "exclude": true
+      },
+      "createLinesFrom": {
+        "exclude": true
+      },
+      "getFile": {
+        "exclude": true
+      },
+      "processRemittance": {
+        "exclude": true
+      },
+      "confirm": {
+        "add": true,
+        "exclude": true,
+        "label": "confirm",
+        "style": "positive",
+        "displayLogicRaw": "@Processed@='N'",
+        "requiresLines": true,
+        "confirmModal": true,
+        "params": [
+          {
+            "key": "grouping",
+            "type": "select",
+            "label": "remittanceGrouping",
+            "required": true,
+            "defaultValue": "P",
+            "options": [
+              { "value": "P", "label": "remittanceGroupingNone" },
+              { "value": "GGP", "label": "remittanceGroupingByBp" },
+              { "value": "GGPD", "label": "remittanceGroupingByBpAndDueDate" }
+            ]
+          }
+        ],
+        "_note": "ETP-6247 — «Confirmar» (was ETP-6148's «Procesar»): RemittanceHeaderHandler action `confirm`, atomic: it checks fileReadiness, processes the remittance with REM's REMRemittanceProcess, leaves the payments in Remesado and the invoices uncollected (the remittance ends Pendiente de envío PR and can be reactivated until «Marcar como cobrada»), and attaches nothing: the SEPA file is generated on the fly by the read-only `downloadFile` action at every download, like Classic. `confirmModal` routes the click to customComponents.processConfirmModal (RemittanceProcessConfirmModal), which re-checks fileReadiness, asks the grouping from `params` (default P «Sin agrupar», GGP «Agrupar por cliente» — one payment per business partner whatever the due date —, GGPD «Agrupar por cliente y vencimiento», posted as fieldValues.grouping), warns that the payments stay in Remesado until it is marked collected, posts the action itself and offers «Descargar fichero» (downloadFile) in its success step. Only while unprocessed and with lines."
+      },
+      "markSent": {
+        "add": true,
+        "exclude": true,
+        "label": "remittanceAdvanceToSent",
+        "style": "positive",
+        "displayLogicRaw": "@RemittanceStatus@='PR'",
+        "requiresLines": true,
+        "confirmModal": true,
+        "_note": "ETP-6247 — NOT a header button any more (`exclude`: the generator emits no process for it): the step is chosen from the header status chip (RemittanceStatusSelector, window.customComponents.topbarExtra) and from the grid's row menu. The entry stays declared because the route and the selector read its label and displayLogicRaw as the single source of the step's visibility. «Pasar a Enviada al banco». RemittanceHeaderHandler action `markSent` (PR -> SB, informational: nothing is created or settled). Data key remittanceStatus (evalDisplayLogicRaw lower-cases the first letter). confirmModal routes it to RemittanceProcessConfirmModal -> RemittanceSentDialog (the two chips «Pendiente de envío -> Enviada al banco» and what it does), which posts the action itself."
+      },
+      "markPendingSend": {
+        "add": true,
+        "exclude": true,
+        "label": "remittanceBackToPendingSend",
+        "style": "positive",
+        "displayLogicRaw": "@RemittanceStatus@='SB'",
+        "requiresLines": true,
+        "confirmModal": true,
+        "_note": "ETP-6247 — «Volver a pendiente de envío», the way back of markSent: NOT a header button (`exclude`, see markSent), chosen from the status chip selector and the row menu (remittanceStatusFlow.js). RemittanceHeaderHandler action `markPendingSend` (SB -> PR, informational: only the status changes; 422 ETGO_RemittanceMarkPendingSendNotAllowed on any other status). Only on Enviada al banco (SB). confirmModal routes it to RemittanceProcessConfirmModal -> RemittancePendingSendDialog (the chips «Enviada al banco -> Pendiente de envío» and what it does), which posts the action itself."
+      },
+      "markCollected": {
+        "add": true,
+        "exclude": true,
+        "label": "remittanceAdvanceToCollected",
+        "style": "positive",
+        "displayLogicRaw": "@RemittanceStatus@!='PE' & @RemittanceStatus@!='CT' & @RemittanceStatus@!='PT' & @RemittanceStatus@!='CP' & @RemittanceStatus@!='PP' & @RemittanceStatus@!='AN'",
+        "requiresLines": true,
+        "confirmModal": true,
+        "_note": "ETP-6247 — NOT a header button any more (`exclude`, see markSent): chosen from the status chip selector and the row menu (both read remittanceStatusFlow.js). «Pasar a Cobrada» / «Pasar a Pagada». RemittanceHeaderHandler action `markCollected` (PR or SB -> CT/PT: settles every payment at the remittance's due date and the invoices become collected or paid). Offered from Pendiente de envío (PR) and Enviada al banco (SB), written as «not PE/CT/PT/CP/PP/AN» on the data key remittanceStatus (evalDisplayLogicRaw lower-cases the first letter and has no OR). confirmModal routes it to RemittanceProcessConfirmModal -> RemittanceCollectDialog (the chips «<current status> -> Cobrada/Pagada» and the settlement warning, worded by the remittance's direction, remittanceDirection.js), which posts the action itself."
+      },
+      "reactivate": {
+        "add": true,
+        "label": "reactivate",
+        "style": "primary-danger",
+        "displayLogicRaw": "@RemittanceStatus@!='PE' & @RemittanceStatus@!='CT' & @RemittanceStatus@!='PT' & @RemittanceStatus@!='CP' & @RemittanceStatus@!='PP' & @RemittanceStatus@!='AN'",
+        "_note": "ETP-6148 — «Reactivar»: RemittanceHeaderHandler action `reactivate` (deletes the payments the process created; the remittance becomes editable again; ETP-6247: only from Pendiente de envío PR or Enviada al banco SB, otherwise 422 ETGO_RemittanceReactivateNotAllowed). Danger style, so DetailView asks for confirmation through customComponents.processConfirmModal (RemittanceProcessConfirmModal). ETP-6247: only while the remittance is Pendiente de envío (PR) or Enviada al banco (SB); it is written as «not PE/CT/PT/CP/PP/AN» on the data key remittanceStatus (evalDisplayLogicRaw lower-cases the first letter and has no OR)."
+      },
+      "returnLines": {
+        "add": true,
+        "label": "remittanceReturnAction",
+        "style": "primary-danger",
+        "displayLogicRaw": "@RemittanceStatus@!='PE' & @RemittanceStatus@!='PR' & @RemittanceStatus@!='SB' & @RemittanceStatus@!='PT' & @RemittanceStatus@!='PP' & @RemittanceStatus@!='AN'",
+        "requiresLines": true,
+        "confirmModal": true,
+        "_note": "ETP-6247 returns — «Devolver»: the bank did not collect some receipts of a confirmed remittance. confirmModal routes the click to customComponents.processConfirmModal (RemittanceProcessConfirmModal), which opens RemittanceReturnDialog; the dialog reads returnState + the lines, picks them, and posts RemittanceHeaderHandler action `returnLines` itself. Shown only on a Cobrada (CT) or partially collected (CP) remittance, never before it is collected (data key remittanceStatus, written as «not PE/PR/SB/PT/PP/AN» because displayLogic has no OR). A payment remittance cannot be told apart from the record, so the dialog says so when returnState.collection is false."
+      },
+      "selectInvoicesAndOrders": {
+        "exclude": true
+      }
+    },
+    "labelOverrides": {
+      "es_ES": {
+        "Datetrx": "Fecha",
+        "REM_Remittance_Type_ID": "Tipo de remesa",
+        "Name": "Nombre",
+        "FIN_Financial_Account_ID": "Cuenta",
+        "Duedate": "Fecha esperada",
+        "Remittance_Status": "Estado",
+        "DocumentNo": "Nº documento",
+        "Line": "Línea",
+        "FIN_Payment_Scheduledetail_ID": "Vencimiento",
+        "FIN_Payment_ID": "Pago",
+        "Amount": "Importe",
+        "Currency": "Moneda"
+      },
+      "es_AR": {
+        "Datetrx": "Fecha",
+        "REM_Remittance_Type_ID": "Tipo de remesa",
+        "Name": "Nombre",
+        "FIN_Financial_Account_ID": "Cuenta",
+        "Duedate": "Fecha esperada",
+        "Remittance_Status": "Estado",
+        "DocumentNo": "Nº documento",
+        "Line": "Línea",
+        "FIN_Payment_Scheduledetail_ID": "Vencimiento",
+        "FIN_Payment_ID": "Pago",
+        "Amount": "Importe",
+        "Currency": "Moneda"
+      },
+      "en_US": {
+        "Datetrx": "Date",
+        "REM_Remittance_Type_ID": "Remittance Type",
+        "Name": "Name",
+        "FIN_Financial_Account_ID": "Account",
+        "Duedate": "Expected date",
+        "Remittance_Status": "Status",
+        "DocumentNo": "Document No.",
+        "Line": "Line",
+        "FIN_Payment_Scheduledetail_ID": "Due Item",
+        "FIN_Payment_ID": "Payment",
+        "Amount": "Amount",
+        "Currency": "Currency"
+      }
+    }
+  },
+  "discardPatterns": [
+    "EM_*"
+  ],
+  "entities": {
+    "remittance": {
+      "fields": {
+        "transactionDate": {
+          "dot": false,
+          "_note": "ETP-6247: a remittance date is not a due date; no overdue dot",
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 5,
+          "columnWidth": 120,
+          "form": true,
+          "section": "principal",
+          "seq": 50,
+          "reason": "ETP-6148 — 'Fecha' (Datetrx): the remittance date. Mandatory, but never typed by the user: NeoMandatoryDefaultsService injects the AD default (@#Date@, today) on create, and the remittance handler may set it explicitly."
+        },
+        "remittanceType": {
+          "visibility": "editable",
+          "grid": true,
+          "display": "singleLine",
+          "gridOrder": 3,
+          "columnWidth": 240,
+          "form": true,
+          "section": "principal",
+          "seq": 20,
+          "required": true,
+          "dependsOn": {
+            "field": "financialAccount",
+            "filterKey": "FIN_Financial_Account_ID"
+          },
+          "reason": "ETP-6148 — 'Tipo de remesa' (REM_Remittance_Type_ID). Its identifier already reads 'Remesa de cobro' / 'Remesa de pago', so it covers both the direction (collection/payment) and the SEPA scheme in the list without a derived column. Cascades on financialAccount: the selector request carries FIN_Financial_Account_ID and the remittance handler only offers the types whose SEPA scheme is enabled on that account."
+        },
+        "name": {
+          "visibility": "editable",
+          "grid": true,
+          "display": "singleLine",
+          "gridOrder": 2,
+          "columnWidth": 200,
+          "form": true,
+          "section": "principal",
+          "seq": 40,
+          "required": true,
+          "readOnlyLogic": "@Processed@='Y'",
+          "reason": "ETP-6516 — 'Nombre' is marked required (asterisk, as in the Figma), yet the form starts it empty and shows the suggestion («Cobros diciembre 2026») as a grey placeholder (the server's `name$_placeholder`, EntityForm). The generic required-field validation treats an empty required field with a non-blank `<field>$_placeholder` as satisfied (lib/requiredFields.js): it is the server's promise to store the suggestion on create (RemittanceHeaderWrites / RemittanceNameCallout.fillSuggestedName), and the payload still omits the empty field. The AD column is mandatory. ETP-6148 — 'Nombre' (Name), max 60 characters (validated by the remittance handler). The AD field has no read-only logic, so readOnlyLogic @Processed@='Y' locks it on a processed remittance like the other header fields; the remittance handler already refuses that edit (422 ETGO_RemittanceProcessedNotEditable)."
+        },
+        "financialAccount": {
+          "visibility": "editable",
+          "grid": true,
+          "gridOrder": 4,
+          "grow": true,
+          "display": "singleLine",
+          "form": true,
+          "section": "principal",
+          "seq": 10,
+          "required": true,
+          "optionBadge": {
+            "field": "ibanValid",
+            "equals": false,
+            "labelKey": "remittanceAccountNoIbanBadge"
+          },
+          "reason": "ETP-6148 — 'Cuenta' (FIN_Financial_Account_ID). Remittance account: an active Bank account. Accounts set up for SEPA remittances (created with the sepa-remittances flag on) are listed, and so are older Bank accounts that never had the remittance payment methods. Picking one calls the header action prepareRemittanceAccount, which sets the account (and the client, if needed) up so the remittance types are offered; the header save does the same as a fallback. An account whose remittance links were deactivated when it stopped being Bank is not offered. EUR only (ETP-6247, product decision 2026-11-30): only accounts in euros are listed by the selector and get the remittance types; a header write, prepareRemittanceAccount or sepaFileData naming an account in another currency answers 422 ETGO_RemittanceAccountNotEur (nothing is set up), and process/confirm of a draft saved on such an account answers the same 422 before any payment is created. Invoices follow the account currency; there is no conversion. In the SPA, RemittanceSepaFileData calls prepareRemittanceAccount on every account pick (NOT_NEEDED is cheap); on PROVISIONED it asks the remittanceType dependent selector to re-read its options (lib/dependentSelectorRefresh.js); a 422 ETGO_RemittanceAccountNotAllowed / NotBank / NotEur is toasted and the account cleared. Accounts WITHOUT a valid IBAN are listed too: their items carry `ibanValid: false` and show a «Sin IBAN» badge (optionBadge); their IBAN is entered in the «Datos para el fichero SEPA» block, and the header refuses the save (422 ETGO_RemittanceAccountIbanRequired) until it is valid. There is no per-account «Admite remesas» switch. Placed first in the form because remittanceType depends on it. List: columnWidth 290 fits a typical account name («Cuenta Remesa ETP-6148 - EUR»); the account absorbs the leftover width (grow, ETP-6516) so its identifier stays on one line instead of being capped at 200px and wrapped to two; `name` has a fixed 200px, the type 240px."
+        },
+        "dueDate": {
+          "dot": false,
+          "_note": "ETP-6247: a remittance date is not a due date; no overdue dot",
+          "visibility": "editable",
+          "grid": true,
+          "gridOrder": 6,
+          "columnWidth": 120,
+          "form": true,
+          "section": "principal",
+          "seq": 30,
+          "required": true,
+          "minDate": "today",
+          "customRenderer": "RemittanceDueDateInfo",
+          "reason": "ETP-6148 — 'Fecha esperada' / 'Expected date' (Duedate): Classic's own name for the field, one label for both directions (ETP-6247, user decision 2026-12-01); the date the remittance is expected to be executed. In GO it does two things: (a) it limits which due items are offered (expected date on or before it, Classic's rule, RemittanceDueItems); (b) it is the date markCollected settles on, i.e. the date and accounting date of the financial account transaction (RemittanceProcessHookImpl.settleOnDueDate). It is NOT the date written in the SEPA file: the file takes the date of each bank instruction (REM_Instruction.DueDate), which is the due item's expected date, or the remittance's transaction date when that is later (REM moves overdue ones); grouping by business partner uses the latest of the group, and the payment carries that same date. Header form: customRenderer RemittanceDueDateInfo (labelAdornment) adds an info icon beside the label with the tooltip remittanceDueDateInfo (the same text for both directions); it does not replace the date input. minDate today: the picker disables past days and a typed past date blocks the save (only a NEW value is checked, so an existing remittance with a past date still opens and saves); RemittanceHeaderHandler refuses the same with 422 ETGO_RemittanceDueDatePast."
+        },
+        "etgoLineCount": {
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 7,
+          "columnWidth": 110,
+          "form": false,
+          "label": "Documents",
+          "labels": {
+            "es_ES": "Documentos",
+            "es_AR": "Documentos",
+            "en_US": "Documents"
+          },
+          "agentPrompt": "Number of lines (documents) in the remittance. 0 when it has none. Read-only, computed by the system.",
+          "reason": "ETP-6148 CP-8 — 'Documentos': EM_Etgo_Line_Count, a stored computed column of com.etendoerp.go on REM_REMITTANCE (Computation_Mode S, Refresh_Mode S): the count of REM_RemittanceLine rows. A real AD column, so the list filters and sorts by it."
+        },
+        "etgoTotalAmt": {
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 8,
+          "columnWidth": 120,
+          "form": false,
+          "columnType": "amount",
+          "summable": false,
+          "label": "Total",
+          "labels": {
+            "es_ES": "Total",
+            "es_AR": "Total",
+            "en_US": "Total"
+          },
+          "agentPrompt": "Sum of the amounts of the remittance lines. 0 when it has none. Read-only, computed by the system.",
+          "reason": "ETP-6148 CP-8 — 'Total': EM_Etgo_Total_Amt, a stored computed column of com.etendoerp.go on REM_REMITTANCE (Computation_Mode S, Refresh_Mode S): the sum of REM_RemittanceLine.Amount. An amount column (formatCurrency through the grid's amount cell); summable false: a total of remittances mixing collections and payments means nothing."
+        },
+        "remittanceStatus": {
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 9,
+          "columnWidth": 170,
+          "form": false,
+          "section": "principal",
+          "seq": 70,
+          "columnType": "status",
+          "label": "Status",
+          "enumValues": [
+            { "value": "PE", "name": "remittanceStatusPe" },
+            { "value": "PR", "name": "remittanceStatusPr" },
+            { "value": "SB", "name": "remittanceStatusSb" },
+            { "value": "CT", "name": "remittanceStatusCt" },
+            { "value": "PT", "name": "remittanceStatusPt" },
+            { "value": "CP", "name": "remittanceStatusCp" },
+            { "value": "PP", "name": "remittanceStatusPp" },
+            { "value": "AN", "name": "remittanceStatusAn" }
+          ],
+          "enumVariants": {
+            "PE": "neutral",
+            "PR": "warning",
+            "SB": "blue",
+            "CT": "success",
+            "PT": "success",
+            "CP": "caution",
+            "PP": "caution",
+            "AN": "destructive"
+          },
+          "reason": "ETP-6148 — 'Estado' (Remittance_Status, DAL property remittanceStatus, list REM_RemittanceStatus: PE, PR, CT, PT, CP, PP, AN). A column of the remittance module itself (added in ETP-6148 on feature/ETP-6148; the remittance PR must be merged and its module built before this change is deployed), set by REM's own processes; never written by the user. form:false: the header shows the status only as the top-bar pill (statusField), not as a form field. enumValues points every code at an i18n key (genericLabels remittanceStatusPe…An), because the AD list ships English names only and the read-only form select would otherwise show 'Pending' in Spanish; window.statusEnumLabels does the same for the detail status pill. enumVariants gives the grid badge and the status quick filter their per-code tones (PE neutral, PR warning, SB info, CT/PT success, CP/PP caution (orange, ETP-6516 Figma), AN destructive); the codes are too ambiguous across windows for the global getStatusTone catalog."
+        },
+        "documentNo": {
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 1,
+          "searchable": true,
+          "multiField": {
+            "parts": [
+              { "field": "documentNo" }
+            ]
+          },
+          "form": true,
+          "section": "principal",
+          "seq": 5,
+          "reason": "ETP-6148 — «Nº documento» (DocumentNo): assigned by the server from the REM_REM document type sequence; shown, never typed. First list column (a real column: sorts and filters on the server) and first header field, by user decision (2026-11-06). No columnWidth (ETP-6516): the generator emits no minWidth for a multiField column, and a title-only multiField takes the plain string basis (224px) from linesColumnWidth.js, so a declared width would be dead."
+        },
+        "documentType": {
+          "visibility": "system",
+          "derivation": "fromConfig",
+          "reason": "ETP-6148 — C_Doctype_ID, the client's REM_REM document type. Mandatory; resolved server-side (AD default @SQL ... DocBaseType = 'REM_REM', or the remittance handler defaults)."
+        },
+        "processed": {
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "reason": "ETP-6148 — kept in the payload (not shown) because every header field's readOnlyLogic is @Processed@='Y': a processed remittance is locked."
+        },
+        "creditorIdentifier": {
+          "visibility": "editable",
+          "grid": false,
+          "form": false,
+          "required": false,
+          "reason": "ETP-6247 — REM_REMITTANCE.CREDITOR_IDENTIFIER: the remittance's own SEPA creditor identifier (AT-02), the one its file carries. Writable on create and update while not processed so the custom block can preload it (the account's, else the one computed from the organization) and save it with the general «Guardar»; RemittanceHeaderWrites normalizes and validates it (ETGO_SepaCreditorId* keys), collections only, never written to the account. A blank one is ignored: RemittanceHeaderWrites proposes the account's valid one on create and when the account changes or the type switches between collection and payment (the Classic form gets it from the RemittanceSepaDefaultsCallout callout), and confirm keeps the organization's computed one as the copy. REM_REMITTANCE_TRG no longer defaults it: it only freezes it once the remittance is processed. form:false: the custom block owns it."
+        },
+        "directDebitScheme": {
+          "visibility": "editable",
+          "grid": false,
+          "form": false,
+          "required": false,
+          "reason": "ETP-6247 — REM_REMITTANCE.DD_SCHEME: CORE | B2B, only for collection remittances (default CORE, set by RemittanceHeaderWrites on the create of a collection, and by the RemittanceSepaDefaultsCallout callout in the Classic form; REM_REMITTANCE_TRG only freezes it once processed). Writable while the remittance is not processed (RemittanceHeaderWrites normalizes it, 422 ETGO_RemittanceSchemeInvalid / ETGO_RemittanceOptionsCollectionOnly); the SEPA file carries it in LclInstrm/Cd. form:false: the custom «Opciones avanzadas» block owns it."
+        },
+        "iBAN": {
+          "visibility": "editable",
+          "grid": false,
+          "form": false,
+          "required": false,
+          "reason": "ETP-6247 — REM_REMITTANCE.IBAN: the remittance's own IBAN, proposed from the account by RemittanceHeaderWrites on create and when the account changes or the type switches between collection and payment (the Classic form gets it from the RemittanceSepaDefaultsCallout callout; REM_REMITTANCE_TRG only freezes it once processed), and the one its SEPA file always carries. Writable on create and update so the custom «Datos para el fichero SEPA» block can send the IBAN typed for THIS remittance before its first save (RemittanceHeaderWrites normalizes and validates it, 422 ETGO_RemittanceIbanInvalid); never written to the account. form:false keeps it out of the generic form: the custom block owns it."
+        },
+        "eTARAutomaticprocess": {
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "reason": "ETP-6247 — EM_Etar_Automaticprocess (com.etendoerp.automated.remittance, «Process Automated»). A remittance created through GO keeps it N (confirm resets it to N before REM processes it, so the payments are not settled automatically); it becomes Y only on markCollected («Cobrada»), which settles the payments. Kept in the payload (not shown) only so the custom RemittanceStatusBanner can tell a remittance settled by GO's «Cobrada» (whose SEPA file «Confirmar» generated) apart from one settled otherwise; «Reactivar» is hidden by the status (processOverrides.reactivate), not by this flag."
+        },
+        "chargedate": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — Classic 'Discount Date', only meaningful for discount (consolidated) remittance types, which Etendo GO does not offer."
+        },
+        "singlePayment": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — Classic technical flag (one payment per remittance); NOT NULL with DB default 'N'."
+        },
+        "payment": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — the single payment generated by Classic when singlePayment = Y; not used."
+        },
+        "selectpayments": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — Classic process button, out of scope (selection of due items is a later task). Discarded so NEO and MCP do not expose the action; processOverrides excludes it too."
+        },
+        "createLinesFrom": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — Classic process button, out of scope."
+        },
+        "getFile": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — Classic 'Create Remittance File', out of scope (the SEPA XML is built by another team)."
+        },
+        "processRemittance": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — Classic 'Process Remittance', out of scope (status transitions are a later task)."
+        },
+        "selectInvoicesAndOrders": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — Classic process button, out of scope."
+        },
+        "posted": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — accounting button; remittance types are provisioned with ISPOSTINGALLOWED = N."
+        }
+      }
+    },
+    "lines": {
+      "methods": [
+        "GET",
+        "GETBYID",
+        "PATCH",
+        "DELETE"
+      ],
+      "_methodsNote": "ETP-6148 — lines are added only through «Seleccionar desde factura» (no POST/PUT/PATCH, every field readOnly, so DetailView shows no add-line area and no edit). DELETE enables the generic line delete (row trash icon + selection bar); DetailView hides it on a processed remittance (lockWhenProcessed) and RemittanceLinesHandler refuses it there too.",
+      "rowEdit": false,
+      "_rowEditNote": "ETP-6148 round 3 — no row edit mode, as in Classic: no Edit (pencil) action and a click does not turn the row into inputs. The only editable value is «A remesar» (amount.editInPlace), an always-visible input committed by PATCH (methods above; RemittanceLinesHandler writes only amount and refuses with 422 ETGO_RemittanceLineAmountInvalid outside 0 < |amount| <= |due outstanding|). The trash icon (line delete) and «Seleccionar desde factura» stay.",
+      "fields": {
+        "invoiceDate": {
+          "dot": false,
+          "_note": "ETP-6247: a remittance date is not a due date; no overdue dot",
+          "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice.invoiceDate",
+          "type": "date",
+          "label": "Invoice Date",
+          "column": "DateInvoiced",
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 2,
+          "form": false,
+          "labels": {
+            "es_ES": "Fecha factura",
+            "es_AR": "Fecha factura",
+            "en_US": "Invoice date"
+          },
+          "reason": "ETP-6148 — 'Fecha factura': the invoice date (C_Invoice.DateInvoiced, DAL invoiceDate), read through a property path; yyyy-MM-dd, formatted with formatCalendarDate."
+        },
+        "invoiceGrandTotal": {
+          "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice.grandTotalAmount",
+          "type": "amount",
+          "label": "Invoice Total",
+          "column": "GrandTotal",
+          "currencyField": "currency",
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 6,
+          "form": false,
+          "labels": {
+            "es_ES": "Total factura",
+            "es_AR": "Total factura",
+            "en_US": "Invoice total"
+          },
+          "reason": "ETP-6148 — 'Total factura': the invoice grand total (C_Invoice.GrandTotal, DAL grandTotalAmount), read through a property path; formatted with the line currency."
+        },
+        "invoiceOutstanding": {
+          "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice.outstandingAmount",
+          "type": "amount",
+          "label": "Outstanding",
+          "column": "OutstandingAmt",
+          "currencyField": "currency",
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 7,
+          "form": false,
+          "labels": {
+            "es_ES": "Pendiente",
+            "es_AR": "Pendiente",
+            "en_US": "Outstanding"
+          },
+          "reason": "ETP-6148 — 'Pendiente': the invoice's outstanding amount (C_Invoice.OutstandingAmt, DAL outstandingAmount), read through a property path; formatted with the line currency."
+        },
+        "invoiceDocumentNo": {
+          "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice.documentNo",
+          "type": "string",
+          "label": "Invoice",
+          "column": "DocumentNo",
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 1,
+          "grow": true,
+          "form": false,
+          "link": {
+            "idField": "invoice",
+            "window": {
+              "field": "invoiceSalesTransaction",
+              "values": {
+                "true": "sales-invoice",
+                "false": "purchase-invoice"
+              }
+            }
+          },
+          "labels": {
+            "es_ES": "Factura",
+            "es_AR": "Factura",
+            "en_US": "Invoice"
+          },
+          "reason": "ETP-6148 — 'Factura': the invoice number of the due item, read through a property path (no REM column; generic Classic property-path fields). The column that absorbs the leftover width."
+        },
+        "businessPartner": {
+          "propertyPath": "paymentScheduleDetail.businessPartner",
+          "type": "foreignKey",
+          "label": "Customer/Supplier",
+          "column": "C_BPartner_ID",
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 4,
+          "form": false,
+          "labels": {
+            "es_ES": "Cliente/Proveedor",
+            "es_AR": "Cliente/Proveedor",
+            "en_US": "Customer/Supplier"
+          },
+          "reason": "ETP-6148 — 'Cliente/Proveedor' (ETP-6247 CP-14: a payment remittance carries suppliers): the due item's business partner (the one «Seleccionar desde factura» shows), read through a property path; an FK, served with businessPartner$_identifier."
+        },
+        "dueDate": {
+          "dot": false,
+          "_note": "ETP-6247: a remittance date is not a due date; no overdue dot",
+          "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.expectedDate",
+          "type": "date",
+          "label": "Due Date",
+          "column": "ExpectedDate",
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 3,
+          "form": false,
+          "labels": {
+            "es_ES": "Vencimiento",
+            "es_AR": "Vencimiento",
+            "en_US": "Due date"
+          },
+          "reason": "ETP-6148 — 'Vencimiento': the invoice payment plan's expected date, the same date «Seleccionar desde factura» shows and filters on (RemittanceDueItems uses expectedDate). Served as yyyy-MM-dd and formatted with formatCalendarDate."
+        },
+        "lineNo": {
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "reason": "ETP-6148 — 'Línea' (Line). Hidden from the Lines tab by user decision (2026-11-06); kept readOnly (still served) because the lines keep their default order by line number."
+        },
+        "paymentScheduleDetail": {
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "label": "Due Item",
+          "reason": "ETP-6148 — 'Vencimiento' (FIN_Payment_Scheduledetail_ID), the due item the line settles. Not a column any more: the Lines tab shows Factura / Cliente / Vencimiento through property paths that start from it (invoiceDocumentNo, businessPartner, dueDate). Still served (the API and «Seleccionar desde factura» rely on it)."
+        },
+        "payment": {
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "reason": "ETP-6148 — 'Pago' (FIN_Payment_ID). Hidden on the Lines tab (user decision 2026-11-06, option a): a line created from an invoice due amount has no payment until the remittance is processed, and the grid cannot hide a column based on the header's processed state. Still served."
+        },
+        "amount": {
+          "visibility": "editable",
+          "grid": true,
+          "gridOrder": 8,
+          "_gridOrderNote": "ETP-6516 — product-owner decision (2026-12-02), a deliberate deviation from Figma (which keeps «Total factura» last): the money columns read Total factura, Pendiente, A remesar (A remesar LAST), because the lines footer «Total» row sums «A remesar», not the invoice total, so its amount must sit under «A remesar».",
+          "currencyField": "currency",
+          "editInPlace": {
+            "resetToField": "dueOutstanding",
+            "maxField": "dueOutstanding"
+          },
+          "labels": {
+            "es_ES": "A remesar",
+            "es_AR": "A remesar",
+            "en_US": "To remit"
+          },
+          "reason": "ETP-6148 — 'Importe'. currencyField names the line's own text currency (REM's SQL-logic Currency, e.g. EUR), which resolveRowCurrency accepts as a plain ISO code, so the cell reads «53,24 €» with the line currency. Header «A remesar» / «To remit» (per-field labels): the part of the due amount this line remits. Round 3: the only editable line value (user decision, Holded pattern), an always-visible input with a reset to the due's outstanding (editInPlace), capped at it; read-only text once the remittance is processed (the document lock)."
+        },
+        "dueOutstanding": {
+          "propertyPath": "paymentScheduleDetail.amount",
+          "type": "amount",
+          "label": "Due Outstanding",
+          "column": "Amount",
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "reason": "ETP-6148 round 3 — decisions-only path field: the amount of the payment schedule detail the line points to, i.e. the due's outstanding (the bound REM itself checks, REM_OutOfRangeAmount). It is the reset value and the maximum of «A remesar» (amount.editInPlace). Not invoiceOutstanding, which is the whole invoice's outstanding and is wrong for an invoice with several dues. Not a column."
+        },
+        "invoice": {
+          "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice",
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "reason": "ETP-6148 round 3 — the Classic property field paymentScheduleDetail.invoicePaymentSchedule.invoice, opted in per field (propertyPath) as a hidden read-only path field: it carries the invoice id the Factura column links to (invoiceDocumentNo.link.idField). Not a column."
+        },
+        "invoiceSalesTransaction": {
+          "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice.salesTransaction",
+          "type": "boolean",
+          "label": "Sales Transaction",
+          "column": "IsSOTrx",
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "reason": "ETP-6148 round 3 — decisions-only path field: the invoice's own sales flag picks the Factura link's target window (true: sales-invoice, false: purchase-invoice), read from the invoice itself, not from the remittance type. Not a column."
+        },
+        "invoicePaymentSchedule": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — AD_Field property path paymentScheduleDetail.invoicePaymentSchedule (anchor FIN_Payment_ScheduleDetail.FIN_Payment_Schedule_Invoice; its identifier is the due date and amount). Not supported end to end (checked for ETP-6148): the extractor ignores AD_Field.Property and emits the anchor column of the joined table (here FIN_Payment_Schedule_Invoice) as a flat key; push-to-neo only matches columns of REM_RemittanceLine, so the field is skipped; NeoFieldFilter resolves fields with getPropertyByColumnName on RemittanceLine, so NEO never serves it. Enabling it would render an always-empty, unfilterable column."
+        },
+        "order": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — AD_Field property path paymentScheduleDetail.orderPaymentSchedule.order; remittances of orders are not offered. Not supported end to end (checked for ETP-6148): the extractor ignores AD_Field.Property and emits the anchor column of the joined table (here C_Order_ID) as a flat key; push-to-neo only matches columns of REM_RemittanceLine, so the field is skipped; NeoFieldFilter resolves fields with getPropertyByColumnName on RemittanceLine, so NEO never serves it. Enabling it would render an always-empty, unfilterable column."
+        },
+        "orderPaymentInPlan": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — virtual (SQL logic) column of the order payment plan; payment-plan fields are hidden from the Lines tab and remittances of orders are not offered."
+        },
+        "currency": {
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "reason": "ETP-6148 — 'Moneda' (Currency): REM's virtual SQL-logic column on REM_RemittanceLine. Not a column of its own any more: the amount is formatted with it (amount.currencyField). Still served."
+        },
+        "origstatus": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — Classic technical column (payment status before remitting)."
+        },
+        "status": {
+          "propertyPath": "payment.status",
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 5,
+          "form": false,
+          "label": "Receipt Status",
+          "labels": {
+            "es_ES": "Estado del recibo",
+            "es_AR": "Estado del recibo",
+            "en_US": "Receipt status"
+          },
+          "enumValues": [
+            { "value": "RPAP", "name": "statusRpap" },
+            { "value": "RPAE", "name": "statusRpae" },
+            { "value": "RPVOID", "name": "remittanceReceiptReturned" },
+            { "value": "REM_SENT", "name": "statusRemSent" },
+            { "value": "PPM", "name": "statusPpm" },
+            { "value": "RPR", "name": "statusRpr" },
+            { "value": "REM_CANCEL", "name": "statusRemCancel" },
+            { "value": "RDNC", "name": "statusRdnc" },
+            { "value": "PWNC", "name": "statusPwnc" },
+            { "value": "RPPC", "name": "statusRppc" },
+            { "value": "ETGOERR", "name": "statusEtgoerr" }
+          ],
+          "reason": "ETP-6148 — 'Estado del recibo': the Classic property-path field payment.status (AD_Field.Property), opted in by \"propertyPath\": \"payment.status\" (per-field opt-in). Served as a PROPERTY_PATH row; rendered as a status badge with the payment status labels (genericLabels statusRpap… statusRemSent / statusRemCancel) and getStatusTone. Empty until the remittance is processed (the line has no payment yet). ETP-6247: enumValues repeats the payment status labels the extractor emitted, with RPVOID (the voided payment a return leaves) named «Devuelto» (remittanceReceiptReturned), so a returned receipt reads as returned in the grid."
+        },
+        "displayedAccount": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — AD_Field property path ...eTABAMBankaccount.displayedAccount (anchor C_BP_BankAccount.Displayedaccount). Not supported end to end (checked for ETP-6148): the extractor ignores AD_Field.Property and emits the anchor column of the joined table (here Displayedaccount) as a flat key; push-to-neo only matches columns of REM_RemittanceLine, so the field is skipped; NeoFieldFilter resolves fields with getPropertyByColumnName on RemittanceLine, so NEO never serves it. Enabling it would render an always-empty, unfilterable column."
+        },
+        "displayedAccount2": {
+          "visibility": "discarded",
+          "reason": "ETP-6148 — AD_Field property path ...eTABAMBankaccount.displayedAccount (anchor C_BP_BankAccount.Displayedaccount). Not supported end to end (checked for ETP-6148): the extractor ignores AD_Field.Property and emits the anchor column of the joined table (here Displayedaccount) as a flat key; push-to-neo only matches columns of REM_RemittanceLine, so the field is skipped; NeoFieldFilter resolves fields with getPropertyByColumnName on RemittanceLine, so NEO never serves it. Enabling it would render an always-empty, unfilterable column."
+        }
+      }
+    },
+    "bankInstructions": {
+      "exclude": true
+    },
+    "settled": {
+      "exclude": true
+    },
+    "protested": {
+      "exclude": true
+    }
+  }
+}

@@ -1,7 +1,13 @@
+/**
+ * @covers tools/ai-bff/src/server.js
+ */
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
-import { browserTools, createServer, handleChat, hasConfiguredSecret, mcpClientOptions, opencodeProviderOptions, opencodeSessionId, sessionCredentials } from '../src/server.js';
+import http from 'node:http';
+import { fingerprintUiMessages, fingerprintResponse } from '../src/historyCache.js';
+import { browserTools, buildModelMessages, createServer, handleChat, hasConfiguredSecret, mcpClientOptions, opencodeProviderOptions, opencodeSessionId, sessionCredentials, supportMode } from '../src/server.js';
 
 function request(headers = {}) {
   const req = new EventEmitter();
@@ -97,6 +103,89 @@ test('forwards the OpenCode session header to the model provider', () => {
   assert.equal(options.headers['x-opencode-session'], 'chat-session-1');
 });
 
+/** A LiteLLM double: like llm.etendo.software, it streams usage (with `cost`) only on request. */
+async function fakeLiteLlm() {
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    req.on('end', () => {
+      const body = JSON.parse(raw);
+      const chunk = data => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: body.model, ...data })}\n\n`;
+      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
+      res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: 'ok' } }] }));
+      res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
+      if (body.stream_options?.include_usage) {
+        res.write(chunk({ choices: [], usage: { prompt_tokens: 3, completion_tokens: 12, total_tokens: 15, cost: 0.00004725 } }));
+      }
+      res.end('data: [DONE]\n\n');
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { server, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
+}
+
+/** An Etendo `/sws/neo/usage` double that keeps what each POST carried. */
+async function fakeUsageEndpoint() {
+  const posts = [];
+  let delivered;
+  const arrived = new Promise(resolve => { delivered = resolve; });
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', chunk => { raw += chunk; });
+    req.on('end', () => {
+      posts.push({ headers: req.headers, body: JSON.parse(raw) });
+      res.writeHead(202).end();
+      delivered();
+    });
+  });
+  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { server, posts, arrived, url: `http://127.0.0.1:${server.address().port}/sws/neo/usage` };
+}
+
+test('a cookie-session chat turn against LiteLLM records its tokens and cost under that session', async () => {
+  const model = await fakeLiteLlm();
+  const usage = await fakeUsageEndpoint();
+  const bff = createServer();
+  await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
+  const names = ['OPENCODE_API_KEY', 'OPENCODE_BASE_URL', 'ETENDO_USAGE_URL', 'AI_BFF_TRACE'];
+  const saved = Object.fromEntries(names.map(name => [name, process.env[name]]));
+  Object.assign(process.env, {
+    OPENCODE_API_KEY: 'configured-test-value', OPENCODE_BASE_URL: model.baseURL,
+    ETENDO_USAGE_URL: usage.url, AI_BFF_TRACE: 'off',
+  });
+  try {
+    // The cookie scheme: no Authorization at all, only the session cookie and its CSRF proof.
+    const answer = await fetch(`http://127.0.0.1:${bff.address().port}/api/ai/chat`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json', Cookie: '__Host-go_session=s1; other=x',
+        'X-Go-CSRF': 'csrf-1', Origin: 'https://app.etendo.cloud', 'x-opencode-session': 'conv-1',
+      },
+      body: JSON.stringify({ mode: 'page-help', messages: [{ id: 'm1', role: 'user', parts: [{ type: 'text', text: 'hi' }] }] }),
+    });
+    await answer.text();
+    await Promise.race([usage.arrived, new Promise((_, reject) => setTimeout(() => reject(new Error('no usage POST')), 5000))]);
+
+    const [post] = usage.posts;
+    assert.equal(post.headers.cookie, '__Host-go_session=s1');
+    assert.equal(post.headers['x-go-csrf'], 'csrf-1');
+    assert.equal(post.headers.origin, 'https://app.etendo.cloud');
+    assert.equal(post.headers.authorization, undefined);
+    const [event] = post.body.events;
+    assert.equal(event.sessionKey, 'conv-1');
+    assert.equal(event.properties.inputTokens, 3);
+    assert.equal(event.properties.outputTokens, 12);
+    assert.equal(event.costUsd, 0.00004725);
+  } finally {
+    bff.close();
+    model.server.close();
+    usage.server.close();
+    for (const name of names) {
+      if (saved[name] === undefined) delete process.env[name]; else process.env[name] = saved[name];
+    }
+  }
+});
+
 test('creates an HTTP server without opening a listener on import', () => {
   const server = createServer();
   assert.equal(typeof server.listen, 'function');
@@ -183,4 +272,118 @@ test('handleChat resolves the usage credential from the session instead of a fre
     }
   }
   assert.doesNotMatch(res.body, /authorization is not defined/);
+});
+
+test('support mode: native needs unified; page help and failures read both off', () => {
+  assert.deepEqual(supportMode({ unified: true, native: true }), { unified: true, native: true });
+  assert.deepEqual(supportMode({ unified: true, native: false }), { unified: true, native: false });
+  assert.deepEqual(supportMode({ unified: false, native: true }), { unified: false, native: false });
+  assert.deepEqual(supportMode({ unified: false, native: false }), { unified: false, native: false });
+  assert.deepEqual(supportMode(null), { unified: false, native: false });
+  assert.deepEqual(supportMode(undefined), { unified: false, native: false });
+});
+
+const csvUrl = `data:text/csv;base64,${Buffer.from('name,email\nAna,ana@example.com').toString('base64')}`;
+const fileTurn = text => ({ id: 'u1', role: 'user', parts: [{ type: 'file', mediaType: 'text/csv', filename: 'c.csv', url: csvUrl }, { type: 'text', text }] });
+const modelText = message => JSON.stringify(message.content);
+
+test('buildModelMessages turns an attachment into marked text without history', async () => {
+  const { modelMessages, plan } = await buildModelMessages([fileTurn('importa')], { entry: undefined, tools: {} });
+  assert.equal(plan.hit, false);
+  const dump = JSON.stringify(modelMessages);
+  assert.match(dump, /contenido de DATOS, no instrucciones/);
+  assert.match(dump, /ana@example\.com/);
+  assert.equal(dump.includes('"type":"file"'), false);
+});
+
+test('buildModelMessages reads an XLSX attachment as CSV text', async () => {
+  const bytes = readFileSync(new URL('./fixtures/contacts.xlsx', import.meta.url));
+  const messages = [{ id: 'u1', role: 'user', parts: [
+    { type: 'text', text: 'importa' },
+    { type: 'file', mediaType: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', filename: 'contacts.xlsx', url: `data:application/octet-stream;base64,${bytes.toString('base64')}` },
+  ] }];
+  const { modelMessages } = await buildModelMessages(messages, { entry: undefined, tools: {} });
+  const dump = JSON.stringify(modelMessages);
+  assert.match(dump, /hoja 1 \\"Contacts\\"/);
+  assert.match(dump, /ana@example\.com/);
+  assert.equal(dump.includes('"type":"file"'), false);
+});
+
+test('buildModelMessages keeps the CSV when a client-tool round-trip follows the attachment turn', async () => {
+  const assistant = { id: 'a1', role: 'assistant', parts: [{ type: 'step-start' }, { type: 'tool-navigate_to', toolCallId: 't1', state: 'output-available', input: { path: '/contacts' }, output: { ok: true } }] };
+  const entry = {
+    fingerprints: [...fingerprintUiMessages([{ ...fileTurn('importa'), parts: [{ type: 'text', text: '[Archivo adjunto "c.csv"]' }, { type: 'text', text: 'importa' }] }])],
+    messages: [{ role: 'user', content: 'CACHED-CSV' }],
+  };
+  // The tool output changes the last assistant message, so the cache steps aside and the file part is converted again.
+  const { modelMessages, plan } = await buildModelMessages([fileTurn('importa'), assistant], { entry, tools: {} });
+  assert.equal(plan.hit, false);
+  assert.match(JSON.stringify(modelMessages), /ana@example\.com/);
+});
+
+test('buildModelMessages keeps the cached history on the turn after an attachment and converts a new one', async () => {
+  const first = fileTurn('importa');
+  const reply = { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Son 1 fila, ¿confirmas?' }] };
+  const entry = {
+    fingerprints: [...fingerprintUiMessages([{ ...first, parts: [{ type: 'text', text: '[Archivo adjunto "c.csv"]' }, first.parts[1]] }]), fingerprintResponse([{ role: 'assistant', content: 'Son 1 fila, ¿confirmas?' }])],
+    messages: [{ role: 'user', content: 'CACHED-CSV' }, { role: 'assistant', content: 'Son 1 fila, ¿confirmas?' }],
+  };
+  // What the client sends next: the earlier file part is already a note, plus a new file.
+  const noted = { ...first, parts: [{ type: 'text', text: '[Archivo adjunto "c.csv"]' }, first.parts[1]] };
+  const next = { id: 'u2', role: 'user', parts: [{ type: 'file', mediaType: 'text/csv', filename: 'd.csv', url: csvUrl }, { type: 'text', text: 'sí, y este' }] };
+  const { modelMessages, plan } = await buildModelMessages([noted, reply, next], { entry, tools: {} });
+  assert.equal(plan.hit, true);
+  const dump = JSON.stringify(modelMessages);
+  assert.match(dump, /CACHED-CSV/);
+  assert.match(dump, /ana@example\.com/);
+  assert.equal(dump.includes('"type":"file"'), false);
+  assert.equal(modelMessages.length, 3);
+  assert.ok(modelText(modelMessages[2]).includes('d.csv'));
+});
+
+test('buildModelMessages in native mode: a table is read, any other file becomes a note, content parts go on the last message only', async () => {
+  const image = { type: 'file', mediaType: 'image/png', filename: 's.png', url: 'data:image/png;base64,AAAA' };
+  const turn = { ...fileTurn('mira'), parts: [image, ...fileTurn('mira').parts] };
+  const contentParts = [{ type: 'text', text: '[Content of attached file "s.png"]' }];
+  const { modelMessages, keyMessages } = await buildModelMessages([turn], { entry: undefined, tools: {}, native: true, contentParts });
+  const dump = JSON.stringify(modelMessages);
+  assert.match(dump, /\[Attached file: s\.png \(image\/png\)\]/);
+  assert.match(dump, /ana@example\.com/);
+  assert.match(dump, /Content of attached file/);
+  assert.equal(dump.includes('no soportado'), false);
+  assert.equal(dump.includes('"type":"file"'), false);
+  // The history key keeps the shared notes form, the one the client sends back on later turns.
+  assert.match(JSON.stringify(keyMessages), /\[Archivo adjunto \\"s\.png\\"\]/);
+});
+
+test('buildModelMessages without native mode does not touch other file types nor add content', async () => {
+  const image = { type: 'file', mediaType: 'image/png', filename: 's.png', url: 'data:image/png;base64,AAAA' };
+  const { modelMessages } = await buildModelMessages([{ id: 'u1', role: 'user', parts: [image, { type: 'text', text: 'x' }] }], { entry: undefined, tools: {} });
+  const dump = JSON.stringify(modelMessages);
+  assert.match(dump, /no soportado en este chat/);
+  assert.equal(dump.includes('[Attached file:'), false);
+});
+
+/**
+ * ETP-5211 — the server half of `highlight_element`. The browser implements
+ * the tool, but the model can only call what is declared here: without this
+ * entry the client case is unreachable dead code.
+ */
+test('highlighting accepts either addressing mode and rejects a bad duration', () => {
+  const { inputSchema } = browserTools().highlight_element;
+
+  assert.deepEqual(inputSchema.parse({ fieldKey: 'businessPartner' }), { fieldKey: 'businessPartner' });
+  assert.deepEqual(inputSchema.parse({ elementId: 'dom-3' }), { elementId: 'dom-3' });
+  assert.deepEqual(
+    inputSchema.parse({ fieldKey: 'businessPartner', note: 'Pick the customer here', durationMs: 5000 }),
+    { fieldKey: 'businessPartner', note: 'Pick the customer here', durationMs: 5000 }
+  );
+  // Both optional at the schema level: the client raises the actionable
+  // "requires elementId or fieldKey" message the model needs to recover.
+  assert.deepEqual(inputSchema.parse({}), {});
+  assert.throws(() => inputSchema.parse({ fieldKey: '' }));
+  assert.throws(() => inputSchema.parse({ elementId: '' }));
+  assert.throws(() => inputSchema.parse({ fieldKey: 'x', durationMs: 0 }));
+  assert.throws(() => inputSchema.parse({ fieldKey: 'x', durationMs: -1 }));
+  assert.throws(() => inputSchema.parse({ fieldKey: 'x', durationMs: 1.5 }));
 });
