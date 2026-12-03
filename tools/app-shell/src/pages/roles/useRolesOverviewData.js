@@ -1,6 +1,8 @@
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useMemo } from 'react';
 import { GearIcon, TrendUpIcon, FileTextIcon, BankIcon, PackageIcon } from '@phosphor-icons/react';
 import { fetchRolesOverview } from '@/lib/rolesApi.js';
+import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
+import { isHiddenByCapability } from '../../lib/capabilityVisibility.js';
 import menuConfig from '../../menu.json' with { type: 'json' };
 
 /**
@@ -237,11 +239,18 @@ function adaptCards(roles) {
  * id (no collision risk with the other 3 branches) and is always unique per Informes row, so
  * one shared `Map` keeps working unchanged for both id-spaces.
  */
-export function buildMenuWindowIndex() {
+export function buildMenuWindowIndex(capabilities = null) {
   const index = new Map();
   const groups = menuConfig?.menu ?? [];
+  const alternateCapabilities = new Set(
+    groups.flatMap((g) => g.items ?? []).map((item) => item.hideWhenCapability).filter(Boolean),
+  );
   groups.forEach((group, groupOrder) => {
     group.items?.forEach((item, itemOrder) => {
+      // ETP-6388: with the live capabilities known, an alternate pair resolves to the entry the
+      // sidebar shows (window 116: Finance "Conversion Rates" while currencyConversionV2 is off).
+      const isAlternate = item.hideWhenCapability || alternateCapabilities.has(item.capability);
+      if (capabilities && isAlternate && isHiddenByCapability(item, capabilities)) return;
       const rawId = item?.windowId ?? item?.obuiappProcessId ?? item?.processId ?? item?.reportId
         ?? accessWindowIdentity(item);
       if (rawId == null) return;
@@ -462,13 +471,24 @@ export function adaptReportsMatrix(reportsMatrix, menuIndex = MENU_WINDOW_INDEX)
 }
 
 /**
+ * ETP-6388 — the menu index for the signed-in account: resolves capability alternates (window 116)
+ * the way the sidebar does. Falls back to the static index outside an AuthProvider or before the
+ * capabilities load. Exported for `UserRolesTab.jsx`, so both screens place rows identically.
+ */
+export function useMenuWindowIndex() {
+  const capabilities = useAuthOptional()?.capabilities ?? null;
+  return useMemo(() => (capabilities ? buildMenuWindowIndex(capabilities) : MENU_WINDOW_INDEX), [capabilities]);
+}
+
+/**
  * Fetches + exposes the Roles-overview cards, window access matrix, and
  * (ETP-5402) the Informes `reportsMatrix`, with loading/error state and a
  * `reload()` escape hatch. `cards` is always returned pre-sorted into
  * `ROLE_ORDER`.
  */
 export function useRolesOverviewData() {
-  const [state, setState] = useState({ loading: true, error: null, cards: [], matrix: [], reportsMatrix: [] });
+  const menuIndex = useMenuWindowIndex();
+  const [state, setState] = useState({ loading: true, error: null, cards: [], data: null });
 
   const load = useCallback(() => {
     setState((s) => ({ ...s, loading: true, error: null }));
@@ -478,8 +498,7 @@ export function useRolesOverviewData() {
           loading: false,
           error: null,
           cards: sortByRoleOrder(adaptCards(data?.roles)),
-          matrix: adaptMatrix(data?.matrix, MENU_WINDOW_INDEX),
-          reportsMatrix: adaptReportsMatrix(data?.reportsMatrix, MENU_WINDOW_INDEX),
+          data,
         });
       })
       .catch((err) => {
@@ -491,5 +510,11 @@ export function useRolesOverviewData() {
     load();
   }, [load]);
 
-  return { ...state, reload: load };
+  const { data, ...rest } = state;
+  const matrix = useMemo(() => (data ? adaptMatrix(data.matrix, menuIndex) : []), [data, menuIndex]);
+  const reportsMatrix = useMemo(
+    () => (data ? adaptReportsMatrix(data.reportsMatrix, menuIndex) : []),
+    [data, menuIndex],
+  );
+  return { ...rest, matrix, reportsMatrix, reload: load };
 }

@@ -14396,7 +14396,7 @@
       "label": "Copiar desde Pedidos P&E"
     },
     "Accounting Process": {
-      "label": "Proceso Contable"
+      "label": "Proceso contable"
     },
     "Reject Reason": {
       "label": "Motivo del rechazo"
@@ -14426,7 +14426,7 @@
       "label": "Movimiento entre almacenes reservado"
     },
     "Simple G/L Journal": {
-      "label": "Asientos Manuales"
+      "label": "Asientos manuales"
     },
     "Color Palette": {
       "label": "Paleta de Color"
@@ -23300,7 +23300,7 @@
     "currentSession": "Sesión actual",
     "user": "Usuario",
     "activeContext": "Contexto activo",
-    "balanceSheet": "Balance de Situación",
+    "balanceSheet": "Balance de situación",
     "profitLoss": "P&G",
     "profitLossTitle": "Pérdidas y ganancias",
     "agingReceivable": "Aging de cobros",
@@ -28219,7 +28219,7 @@
       "label": "Informe Control Almacén"
     },
     "Trial Balance": {
-      "label": "Balance sumas y saldos"
+      "label": "Balance de sumas y saldos"
     },
     "Create All Price Lists": {
       "label": "Actualizar tarifas"
@@ -28780,7 +28780,7 @@
       "label": "Liquidación manual"
     },
     "Manual Journals": {
-      "label": "Asientos Manuales"
+      "label": "Asientos manuales"
     },
     "G/L Item": {
       "label": "Cuenta contable"
@@ -28930,7 +28930,7 @@
       "label": "Tipo de Landed Cost"
     },
     "Accounting Process": {
-      "label": "Proceso Contable"
+      "label": "Proceso contable"
     },
     "Reject Reason": {
       "label": "Motivo del rechazo"
@@ -28951,7 +28951,7 @@
       "label": "Cierre de año"
     },
     "Simple G/L Journal": {
-      "label": "Asientos Manuales"
+      "label": "Asientos manuales"
     },
     "Cluster Services": {
       "label": "Servicios Cluster"
@@ -29138,16 +29138,16 @@
       "label": "Informe de Stock"
     },
     "Balance Sheet": {
-      "label": "Balance de Situación"
+      "label": "Balance de situación"
     },
     "Profit & Loss": {
-      "label": "Pérdidas y Ganancias"
+      "label": "Pérdidas y ganancias"
     },
     "General Ledger": {
-      "label": "Libro Mayor"
+      "label": "Libro mayor"
     },
     "Journal Entries": {
-      "label": "Diario de Asientos"
+      "label": "Diario de asientos"
     }
   },
   "statuses": {

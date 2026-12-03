@@ -4,7 +4,7 @@
 Let finance users print the full journal book for a date range — every accounting entry grouped by entry id with its date, document type, accounts, and debit/credit amounts — for reconciliation, audit, and statutory filing.
 
 ## What this report should allow
-- Browse the report from the Finance / Reports menu listed as **Diario de Asientos** (es) / **Journal Entries** (en).
+- Browse the report from the Finance / Reports menu listed as **Diario de asientos** (es) / **Journal Entries** (en).
 - Filter by date range, organization, accounting schema, account range (from/to), business partner, product, and project.
 - Render the report inline as HTML preview and download it as PDF, XLSX, or CSV in landscape orientation.
 - Group rows by `fact_acct_group_id` (one group = one accounting entry). The entry number (ETP-6513) is one sequence per client + accounting schema + fiscal year, over every entry with a non-zero line, ordered by date then entry id, and computed before any filter (organization included): the same entry keeps its number whatever is filtered, and a drill with no dates still numbers within the entry's fiscal year. It lives in the `entry_numbers` CTE (`MATERIALIZED`, bounded by the fiscal years of the matched entries), delimited by `/* entry-number:begin */` … `/* entry-number:end */` so the General Ledger (ETP-6512) can reuse it unchanged. Without `MATERIALIZED`, the entry-range filter took 4–9 s.
@@ -44,7 +44,7 @@ With the flag on, the report opens `DynamicJournalView` (contract `body: "entrie
 - Multi-currency display is not part of the current contract; debit and credit are shown in the accounting schema's base currency only.
 
 ## Manual verification
-1. Open the Reports list under Finanzas / Informes and confirm the card shows **Diario de Asientos** in Spanish locale and **Journal Entries** in English locale.
+1. Open the Reports list under Finanzas / Informes and confirm the card shows **Diario de asientos** in Spanish locale and **Journal Entries** in English locale.
 2. Click the card and confirm the report viewer header shows the same localized title.
 3. Pick General Ledger, leave the rest on defaults, and run the report.
 4. Confirm rows are grouped by entry, with the entry header showing the date and document type, and the lines listing account number, name, debit, and credit.
@@ -56,7 +56,7 @@ With the flag on, the report opens `DynamicJournalView` (contract `body: "entrie
 10. Export PDF / Excel / CSV with a search, a grouping and one entry open: the file has only the searched entries, the same grouping and order, and lines only for the open entry.
 
 ## Automated evidence
-- `artifacts/report-journal-entries/report-contract.json` declares the report id, SQL, parameters, columns, groups, and outputs (PDF / XLSX / CSV / HTML). The localized title is `{ en_US: "Journal Entries", es_ES: "Diario de Asientos" }`.
+- `artifacts/report-journal-entries/report-contract.json` declares the report id, SQL, parameters, columns, groups, and outputs (PDF / XLSX / CSV / HTML). The localized title is `{ en_US: "Journal Entries", es_ES: "Diario de asientos" }`.
 - `artifacts/report-journal-entries/template.hbs` and `artifacts/report-journal-entries/helpers.js` define the Handlebars rendering and amount-formatting helpers.
 - `artifacts/report-journal-entries/mock-data.json` provides offline preview data for dev mode (`VITE_MOCK=true`).
 - `tools/app-shell/src/pages/ReportViewerPage.jsx` (`ReportList` + `ReportCard`) renders the localized title for both list and detail views via `report.title?.[locale]`.

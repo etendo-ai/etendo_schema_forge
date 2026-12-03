@@ -66,7 +66,7 @@ describe('balance-sheet report-contract.json — identity', () => {
     assert.equal(CONTRACT.source, 'sql');
     assert.equal(CONTRACT.category, 'finance');
     assert.equal(CONTRACT.title.en_US, 'Balance Sheet');
-    assert.equal(CONTRACT.title.es_ES, 'Balance de Situación');
+    assert.equal(CONTRACT.title.es_ES, 'Balance de situación');
   });
 
   it('offers the same four outputs as profit-loss', () => {
