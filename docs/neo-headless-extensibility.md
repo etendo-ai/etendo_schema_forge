@@ -1177,7 +1177,7 @@ Anything derived from *other values in the same request* is out of its reach —
 CRUD path still runs:
 
 ```java
-@Named("contactHandler")   // ETGO_SF_ENTITY.Java_Qualifier of the contacts spec's `contact`
+@NeoExtension(spec = "contacts", entity = "contact")   // annotation-bound since ETP-6455
 public class ContactHandler implements NeoHandler {
   @Override
   public NeoResponse handle(NeoContext ctx) {
@@ -1200,7 +1200,7 @@ Two rules this recipe encodes:
   every update can silently reassign a value other systems depend on — `AD_User.Username` is
   unique and is the login identifier, so `ContactHandler` never touches it on PATCH/PUT.
 
-Real implementations (ETP-4156): `ContactHandler` (`AD_User.Name` / `AD_User.Username` for the
+Real implementations (ETP-4156): `ContactHandler` (`@NeoExtension`-bound since ETP-6455; `AD_User.Name` / `AD_User.Username` for the
 contacts spec), `BusinessPartnerHandler#deriveNameFromPerson` + its placeholder `searchKey`
 (`C_BPartner`). Both replaced hardcoded entity-name branches in the app-shell's generic
 `useEntity` hook.
