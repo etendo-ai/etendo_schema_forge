@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/pages/ApiKeysPage.jsx
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, screen, waitFor, within, cleanup } from '@testing-library/react';
+import { render, screen, waitFor, within, cleanup, act } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import enDict from '../../locales/en_US.json';
@@ -77,6 +77,13 @@ async function openRowMenu(user, label) {
   await user.click(await screen.findByRole('menuitem', { name: label }));
 }
 
+// Let any pending effect / promise continuation run so a late call would be observed.
+async function flushEffects() {
+  await act(async () => {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
 async function renderLoaded() {
   const user = userEvent.setup();
   render(<ApiKeysPage />);
@@ -102,10 +109,12 @@ describe('ApiKeysPage', () => {
       expect(screen.getByText(en.apiKeysTitle)).toBeInTheDocument();
     });
 
-    it('renders nothing when the flag is off', () => {
+    it('renders nothing when the flag is off', async () => {
       flagState.on = false;
       const { container } = render(<ApiKeysPage />);
       expect(container).toBeEmptyDOMElement();
+      await flushEffects();
+      expect(listApiKeys).not.toHaveBeenCalled();
     });
 
     it.each([
@@ -113,10 +122,36 @@ describe('ApiKeysPage', () => {
       ['no key-management capability', { isAdminOrClientAdmin: true, publicApiKeyManagement: false }],
       ['truthy but not true', { isAdminOrClientAdmin: 'yes', publicApiKeyManagement: true }],
       ['no capabilities at all', undefined],
-    ])('renders nothing when %s', (_label, capabilities) => {
+    ])('renders nothing and does not list keys when %s', async (_label, capabilities) => {
       authState.value = { token: 't', capabilities };
       const { container } = render(<ApiKeysPage />);
       expect(container).toBeEmptyDOMElement();
+      await flushEffects();
+      expect(listApiKeys).not.toHaveBeenCalled();
+    });
+
+    it('loads the list exactly once when capabilities arrive after the first render', async () => {
+      authState.value = { token: 't', capabilities: undefined };
+      const { rerender } = render(<ApiKeysPage />);
+      await flushEffects();
+      expect(listApiKeys).not.toHaveBeenCalled();
+      authState.value = { token: 't', capabilities: ADMIN };
+      rerender(<ApiKeysPage />);
+      expect(await screen.findByText(KEY.name)).toBeInTheDocument();
+      await flushEffects();
+      expect(listApiKeys).toHaveBeenCalledTimes(1);
+    });
+
+    it('loads the list exactly once when the flag turns on after the first render', async () => {
+      flagState.on = false;
+      const { rerender } = render(<ApiKeysPage />);
+      await flushEffects();
+      expect(listApiKeys).not.toHaveBeenCalled();
+      flagState.on = true;
+      rerender(<ApiKeysPage />);
+      expect(await screen.findByText(KEY.name)).toBeInTheDocument();
+      await flushEffects();
+      expect(listApiKeys).toHaveBeenCalledTimes(1);
     });
   });
 
@@ -130,6 +165,15 @@ describe('ApiKeysPage', () => {
       expect(within(activeRow).getByText(en.active)).toBeInTheDocument();
       expect(within(inactiveRow).getByText(en.inactive)).toBeInTheDocument();
       expect(listApiKeys).toHaveBeenCalledTimes(1);
+    });
+
+    it('treats a key returned without isActive as active in the list badge', async () => {
+      const { isActive: _omit, ...noFlag } = KEY;
+      listApiKeys.mockResolvedValue([noFlag]);
+      await renderLoaded();
+      const row = screen.getByText(KEY.name).closest('tr');
+      expect(within(row).getByText(en.active)).toBeInTheDocument();
+      expect(within(row).queryByText(en.inactive)).not.toBeInTheDocument();
     });
 
     it('shows the empty state when there are no keys', async () => {
@@ -212,6 +256,15 @@ describe('ApiKeysPage', () => {
       expect(updateApiKey.mock.calls[0].slice(1)).toEqual(['k1', { name: 'Renamed', isActive: false }]);
       expect(toast.success).toHaveBeenCalledWith(en.apiKeysUpdated);
       await waitFor(() => expect(listApiKeys).toHaveBeenCalledTimes(2));
+    });
+
+    it('opens Edit with the Active switch checked for a key returned without isActive', async () => {
+      const { isActive: _omit, ...noFlag } = KEY;
+      listApiKeys.mockResolvedValue([noFlag]);
+      const user = await renderLoaded();
+      await openRowMenu(user, en.edit);
+      const dialog = await screen.findByRole('dialog');
+      expect(within(dialog).getByRole('switch')).toBeChecked();
     });
 
     it('does not offer capabilities when editing', async () => {

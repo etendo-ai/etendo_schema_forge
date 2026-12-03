@@ -21,6 +21,8 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   BRANCH: 'branch',
   CATEGORY: 'category',
   CLIENT: 'client',
+  // ETP-6557: the copilot conversation's external id (a random UUID, never a user or record id).
+  CONVERSATION_ID: 'conversationId',
   COUNT: 'count',
   DURATION_MS: 'durationMs',
   ENABLED: 'enabled',
@@ -65,6 +67,8 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   STEP_ID: 'stepId',
   SUPPORT_REQUESTED: 'supportRequested',
   TYPE: 'type',
+  // ETP-6557: the copilot surface, 'agent-chat' | 'page-help' (closed list in payload.js).
+  TARGET: 'target',
   // ETP-6239: `state` is denylisted by the payload policy, so the panel state travels as `panelState`.
   PANEL_STATE: 'panelState',
   TRIGGER: 'trigger',
@@ -501,17 +505,31 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.VALUE,
     ],
   }),
+  // ETP-6557: the copilot funnel (panel opened → session started → rated). Every copilot event
+  // carries `target` ('agent-chat' | 'page-help') and `conversationId`; never the message text.
+  COPILOT_PANEL_OPENED: defineEvent('copilot_panel_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
+    ],
+  }),
   COPILOT_SESSION_STARTED: defineEvent('copilot_session_started', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
       OBSERVABILITY_PROPERTY_KEYS.TYPE,
     ],
   }),
+  // Thumbs up on a copilot reply.
   COPILOT_TASK_RESOLVED: defineEvent('copilot_task_resolved', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.COUNT,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
@@ -519,9 +537,12 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.VALUE,
     ],
   }),
+  // Thumbs down on a copilot reply.
   COPILOT_CORRECTION_NEEDED: defineEvent('copilot_correction_needed', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
       OBSERVABILITY_PROPERTY_KEYS.ATTEMPT,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.COUNT,

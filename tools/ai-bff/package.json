@@ -1,5 +1,6 @@
 {
   "name": "@schema-forge/ai-bff",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {

@@ -1,5 +1,6 @@
 import http from 'node:http';
 import { createHash, randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createMCPClient } from '@ai-sdk/mcp';
@@ -112,16 +113,38 @@ export function credentialHeaders({ authorization, cookie, csrfToken, origin, re
   return headers;
 }
 
-export function mcpClientOptions(credentials) {
+/**
+ * How the copilot names itself to the MCP endpoint (`initialize` → `clientInfo`). Etendo Go keeps
+ * it as `ETGO_MCP_USAGE.CLIENT_NAME`, which is what tells copilot calls apart from external agents.
+ */
+export const MCP_CLIENT_NAME = 'etendo-copilot';
+/** This BFF's version, read from package.json (the Docker image copies it next to `src/`). */
+export const BFF_VERSION = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8')).version;
+/**
+ * Carries the chat conversation (`ETCOP_CONVERSATION.EXTERNAL_ID`) on every MCP request of a turn,
+ * so Etendo Go can store it as `ETGO_MCP_USAGE.CONVERSATION_KEY` and join a turn to its tool calls.
+ */
+export const CONVERSATION_HEADER = 'X-Etendo-Conversation';
+
+/**
+ * @param {object} credentials the caller's credential, from {@link sessionCredentials}
+ * @param {{conversationId?: string}} [options] the conversation the browser sent as
+ *   `x-opencode-session`; omitted when it sent none (the BFF fallback id names no conversation)
+ */
+export function mcpClientOptions(credentials, { conversationId } = {}) {
+  const headers = credentialHeaders(credentials);
+  if (conversationId) headers[CONVERSATION_HEADER] = conversationId;
   return {
     transport: {
       type: 'http',
       url: mcpUrl,
-      headers: credentialHeaders(credentials),
+      headers,
     },
     // Etendo Go currently implements the legacy initialize handshake, not
     // the optional stateless server/discover probe from newer MCP clients.
     protocolVersionDiscovery: false,
+    clientName: MCP_CLIENT_NAME,
+    version: BFF_VERSION,
   };
 }
 
@@ -377,8 +400,10 @@ export async function handleChat(req, res) {
   let mcpClient;
   const isPageHelpRequest = body.mode === 'page-help';
   const opencodeSession = opencodeSessionId(req.headers['x-opencode-session']);
+  // The browser's own session id, when it sent a usable one: it is the conversation's external id.
+  const conversationId = req.headers['x-opencode-session'] === opencodeSession ? opencodeSession : undefined;
   // Without a client-provided session id there is nothing stable to key on.
-  const cacheKey = !isPageHelpRequest && req.headers['x-opencode-session'] === opencodeSession ? opencodeSession : undefined;
+  const cacheKey = isPageHelpRequest ? undefined : conversationId;
   // What this process keeps for the chat is bound to the user too (see ownerKey); `cacheKey` stays the bare
   // chat id, which is also the support case's id in the core (the core checks that case belongs to the user).
   const storeKey = chatStoreKey(credentials, cacheKey);
@@ -443,7 +468,7 @@ export async function handleChat(req, res) {
     // Page help already includes the sanitized DOM in the user message. It
     // must not wait for or depend on the Etendo MCP endpoint.
     if (!isPageHelpRequest) {
-      mcpClient = await createMCPClient(mcpClientOptions(credentials));
+      mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
     }
     const provider = createOpenAICompatible(opencodeProviderOptions(opencodeSession));
     const tools = isPageHelpRequest ? {} : {
