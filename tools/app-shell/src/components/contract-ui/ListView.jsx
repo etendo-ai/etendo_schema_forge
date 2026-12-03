@@ -173,6 +173,7 @@ function ListFilterBarSection(props) {
           onDeletePreset={props.windowName ? props.deletePreset : null}
           labelOverrides={props.labelOverrides}
           hideStatusFilter={props.hideStatusFilter}
+          filterButtonVariant={props.filterButtonVariant}
           buildDistinctQuery={props.hook.buildDistinctQuery}
           flowInParent
           data-testid="ListFilterBar__620cbc" />
@@ -1589,6 +1590,7 @@ export function ListView({
                     hideFilters={listViewOptions?.hideFilters}
                     hideListFilters={hideListFilters}
                     hideStatusFilter={listViewOptions?.hideStatusFilter}
+                    filterButtonVariant={listViewOptions?.filterButtonVariant}
                     entity={entity}
                     apiBaseUrl={apiBaseUrl}
                     columns={filterColumns}

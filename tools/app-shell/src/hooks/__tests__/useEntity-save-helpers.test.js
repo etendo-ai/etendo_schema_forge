@@ -1022,6 +1022,15 @@ describe('getSaveSuccessMessage / showSaveSuccessToast', () => {
     assert.equal(getSaveSuccessMessage(false, interpolatingUi()), 'recordSaved');
   });
 
+  // ETP-6516 — a spec words its own confirmation through a `recordCreated.<spec>` locale entry; without one the
+  // generic text is used.
+  it('a spec-specific locale entry wins over the generic text, and a missing one falls back', () => {
+    const ui = (key) => (key === 'recordCreated.remittance' ? 'Remesa creada correctamente.' : key);
+    assert.equal(getSaveSuccessMessage(true, ui, 'remittance'), 'Remesa creada correctamente.');
+    assert.equal(getSaveSuccessMessage(true, ui, 'sales-order'), 'recordCreated');
+    assert.equal(getSaveSuccessMessage(false, ui, 'remittance'), 'recordSaved');
+  });
+
   it('resolves the message only when not silent', () => {
     const ui = spy((key) => key);
     showSaveSuccessToast(true, true, ui);

@@ -1206,6 +1206,33 @@ describe('EntityForm — extended render coverage', () => {
       expect(input).toBeInTheDocument();
     });
 
+    // ETP-6516: a server-suggested placeholder (`<field>$_placeholder`) shows on an EMPTY text
+    // input, without becoming its value.
+    it('shows the server-suggested placeholder on an empty text input, never as its value', () => {
+      const fields = [{ key: 'name', label: 'Name', type: 'text', column: 'Name' }];
+      render(
+        <EntityForm
+          fields={fields}
+          data={{ name: '', 'name$_placeholder': 'Cobros diciembre 2026' }}
+          onChange={vi.fn()} />,
+      );
+      const input = screen.getByTestId('field-name');
+      expect(input).toHaveAttribute('placeholder', 'Cobros diciembre 2026');
+      expect(input).toHaveValue('');
+    });
+
+    it('does not show the suggested placeholder on a read-only text input', () => {
+      const fields = [{ key: 'name', label: 'Name', type: 'text', column: 'Name' }];
+      render(
+        <EntityForm
+          fields={fields}
+          data={{ name: 'Remesa 1', 'name$_placeholder': 'Cobros diciembre 2026' }}
+          readOnly
+          onChange={vi.fn()} />,
+      );
+      expect(screen.getByTestId('field-name')).not.toHaveAttribute('placeholder');
+    });
+
     // ETP-4984: f.maxLength is forwarded as the native HTML maxLength attribute — additive,
     // opt-in. A field that declares it renders with maxlength set on the DOM node.
     it('renders the maxLength attribute on a text input when the field declares it', () => {
@@ -2755,6 +2782,43 @@ describe('DependentSelect — requestDependentSelectorRefresh', () => {
     requestDependentSelectorRefresh('remittanceType');
     await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(2));
     await waitFor(() => expect(onChange).toHaveBeenCalledWith('remittanceType', 'type-1', 'REM_Remittance_Type_ID'));
+  });
+
+  // ETP-6516: a selector answering `autoSelect: 'single'` leaves the choice to the user when it
+  // offers several options (and clears a stale value), but still fills the only one.
+  it("autoSelect 'single': several options are not auto-selected", async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true, status: 200, headers: new Headers(),
+      json: async () => ({ autoSelect: 'single', items: [{ id: 't1', name: 'Cobro' }, { id: 't2', name: 'Pago' }] }),
+    });
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: '', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(fetchSpy).toHaveBeenCalledTimes(1));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("autoSelect 'single': a stale value is cleared when several options are offered", async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true, status: 200, headers: new Headers(),
+      json: async () => ({ autoSelect: 'single', items: [{ id: 't1', name: 'Cobro' }, { id: 't2', name: 'Pago' }] }),
+    });
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: 'old', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('remittanceType', '', 'REM_Remittance_Type_ID'));
+  });
+
+  it("autoSelect 'single': the only option is still auto-selected", async () => {
+    fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce({
+      ok: true, status: 200, headers: new Headers(),
+      json: async () => ({ autoSelect: 'single', items: [{ id: 't1', name: 'Cobro' }] }),
+    });
+    const onChange = vi.fn();
+    render(<EntityForm fields={FIELDS} data={{ remittanceType: '', financialAccount: 'acc-1' }} onChange={onChange}
+      token="tok" apiBaseUrl="/api" entity="remittance" />);
+    await waitFor(() => expect(onChange).toHaveBeenCalledWith('remittanceType', 't1', 'REM_Remittance_Type_ID'));
   });
 
   it('a request overtaken by a refresh does not write its stale options', async () => {

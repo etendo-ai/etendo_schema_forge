@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ArrowRightIcon, CircleNotchIcon, ReceiptIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowRightIcon, CheckIcon, CircleNotchIcon, ReceiptIcon, XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { MODAL_STYLES } from './modal-styles.js';
 
@@ -56,6 +56,12 @@ import { MODAL_STYLES } from './modal-styles.js';
  *
  * `cancelLabel` renames the secondary button (default `ui('cancel')`), e.g. «Cerrar» on a result step.
  *
+ * ETP-6516 — optional presentation props, all defaulting to today's rendering: `primaryTone` ('default' | 'danger' | 'primary' (the blue primary token),
+ * the destructive token), `primaryIcon` (a node, or 'check', shown instead of the arrow when not loading) and
+ * `width` (px, replaces the 720px dialog width; still capped at `100vw - 32px`), `optionTone` ('default' | 'primary':
+ * the selected choice card's border and radio in the blue primary token) and `aboveOptions` (a node rendered between the
+ * summary strip and the choice cards; `children` stay below them).
+ *
  * @param {string} [props.question] Text shown above the options (also above the static card in single-option mode; omitted there when empty).
  * @param {Array<{id: string, label: string, description: string, badge?: string, badgeTone?: 'success'|'info', testId?: string, icon?: import('react').ComponentType<{size?: number}>, actionLabel?: string}>} props.options
  *   One option renders the single-option confirmation; two or more render the choice cards.
@@ -89,6 +95,11 @@ export default function ActionChoiceModal({
   children,
   onSelectionChange,
   cancelLabel,
+  primaryTone = 'default',
+  primaryIcon,
+  width,
+  optionTone = 'default',
+  aboveOptions,
 }) {
   const ui = useUI();
   const titleId = useId();
@@ -214,6 +225,7 @@ export default function ActionChoiceModal({
               option={option}
               selected={option.id === selectedId}
               disabled={loading}
+              tone={optionTone}
               buttonRef={(el) => { optionRefs.current[option.id] = el; }}
               onSelect={() => setSelectedId(option.id)}
               data-testid="OptionCard__6f7a22" />
@@ -236,7 +248,7 @@ export default function ActionChoiceModal({
         data-testid={testId}
         onClick={(e) => e.stopPropagation()}
         onKeyDown={(e) => { if (isOwnEscape(e, dialogRef.current)) { e.stopPropagation(); cancelUnlessLoading(); } }}
-        style={dialogStyle}
+        style={width ? { ...dialogStyle, width } : dialogStyle}
       >
         <button
           type="button"
@@ -262,6 +274,8 @@ export default function ActionChoiceModal({
           )}
 
           <div style={sectionStyle}>
+            {aboveOptions}
+
             {choiceSection}
 
             {extraContent}
@@ -279,9 +293,9 @@ export default function ActionChoiceModal({
                 onClick={() => onContinue(currentId)}
                 disabled={loading || primaryBlocked}
                 className={FOCUS_RING_CLS}
-                style={getPrimaryBtnStyle(loading, Boolean(singleOption) || noOptions, primaryBlocked)}
+                style={getPrimaryBtnStyle(loading, Boolean(singleOption) || noOptions, primaryBlocked, primaryTone, Boolean(primaryIcon))}
               >
-                <PrimaryIcon loading={loading} showArrow={!singleOption && !noOptions} data-testid="PrimaryIcon__6f7a22" />
+                <PrimaryIcon loading={loading} showArrow={!singleOption && !noOptions} icon={primaryIcon} data-testid="PrimaryIcon__6f7a22" />
                 {loading
                   ? (loadingLabel ?? ui('soProcessing'))
                   : (singleOption?.actionLabel ?? primaryLabel ?? ui('continue'))}
@@ -316,11 +330,18 @@ export function isOwnEscape(event, dialog) {
 export function useDialogFocusTrap(dialogRef) {
   useEffect(() => {
     const handler = (event) => {
-      if (event.key === 'Tab') trapTab(event, dialogRef.current);
+      if (event.key === 'Tab' && !focusIsInOtherModal(dialogRef.current)) trapTab(event, dialogRef.current);
     };
     window.addEventListener('keydown', handler, true);
     return () => window.removeEventListener('keydown', handler, true);
   }, [dialogRef]);
+}
+
+// ETP-6516 — a modal stacked on top of this one (a preview drawer over a picker) owns the Tab key
+// while focus is inside it: this trap must not pull focus back into the modal underneath.
+function focusIsInOtherModal(dialog) {
+  const other = document.activeElement?.closest?.('[aria-modal="true"]');
+  return Boolean(other) && other !== dialog && !other.contains(dialog);
 }
 
 // Elements reachable with Tab. `[tabindex="-1"]` is excluded explicitly everywhere, so the
@@ -422,8 +443,17 @@ function SummaryTable({ columns, data }) {
   );
 }
 
-function OptionCard({ option, selected, disabled, onSelect, buttonRef }) {
-  const variant = selected ? CARD_VARIANTS.selected : CARD_VARIANTS.idle;
+function OptionCard({ option, selected, disabled, onSelect, buttonRef, tone = 'default' }) {
+  const base = selected ? CARD_VARIANTS.selected : CARD_VARIANTS.idle;
+  // `optionTone: 'primary'`: the selected card's border and radio use the blue primary token instead of the foreground.
+  const bluePrimary = selected && tone === 'primary';
+  const variant = bluePrimary
+    ? {
+      ...base,
+      card: { ...base.card, border: '2px solid hsl(var(--primary))' },
+      radioRing: { ...base.radioRing, border: '1.5px solid hsl(var(--primary))' },
+    }
+    : base;
   const Icon = option.icon ?? ReceiptIcon;
   return (
     <button
@@ -444,7 +474,7 @@ function OptionCard({ option, selected, disabled, onSelect, buttonRef }) {
       </span>
       <span style={{ ...radioSlotStyle, top: variant.radioInset, right: variant.radioInset }} aria-hidden="true">
         <span style={variant.radioRing}>
-          {selected && <span style={radioDotStyle} />}
+          {selected && <span style={bluePrimary ? { ...radioDotStyle, background: 'hsl(var(--primary))' } : radioDotStyle} />}
         </span>
       </span>
       <span style={optionTextStyle}>
@@ -458,18 +488,22 @@ function OptionCard({ option, selected, disabled, onSelect, buttonRef }) {
   );
 }
 
-function PrimaryIcon({ loading, showArrow }) {
+function PrimaryIcon({ loading, showArrow, icon }) {
   if (loading) {
     return <CircleNotchIcon size={24} className="animate-spin" data-testid="Loader2__6f7a22" />;
   }
+  if (icon === 'check') return <CheckIcon size={24} data-testid="Check__6f7a22" />;
+  if (icon) return icon;
   if (!showArrow) return null;
   return <ArrowRightIcon size={24} style={{ opacity: 0.9 }} data-testid="ArrowRight__6f7a22" />;
 }
 
 // Single-option mode: label-only pill (no arrow), so the padding is symmetric — except
 // while loading, when the spinner takes the arrow's place on the left.
-function getPrimaryBtnStyle(loading, labelOnly, disabled = false) {
-  const base = labelOnly && !loading ? { ...primaryBtnStyle, padding: '8px 20px' } : primaryBtnStyle;
+function getPrimaryBtnStyle(loading, labelOnly, disabled = false, tone = 'default', hasIcon = false) {
+  const tonal = PRIMARY_BTN_TONE_STYLES[tone] ?? primaryBtnStyle;
+  // A label-only pill is symmetric, unless an explicit `primaryIcon` sits on its left (ETP-6516).
+  const base = labelOnly && !loading && !hasIcon ? { ...tonal, padding: '8px 20px' } : tonal;
   if (loading || disabled) {
     return { ...base, opacity: 0.6, cursor: 'not-allowed' };
   }
@@ -657,6 +691,12 @@ const primaryBtnStyle = {
   background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
   fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: 500, lineHeight: '24px',
   cursor: 'pointer',
+};
+
+// Tone -> primary button colours; a missing/unknown tone keeps the default (foreground) pill.
+const PRIMARY_BTN_TONE_STYLES = {
+  danger: { ...primaryBtnStyle, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' },
+  primary: { ...primaryBtnStyle, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' },
 };
 
 /**

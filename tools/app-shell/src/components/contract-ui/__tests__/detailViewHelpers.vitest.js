@@ -323,6 +323,13 @@ describe('resolveCanAddLines', () => {
     expect(resolveCanAddLines(null, { a: '   ' }, ['a'])).toBe(false);
   });
 
+  // ETP-6516: an empty required header field the server promised to fill (`<field>$_placeholder`)
+  // does not block adding lines, the same rule as the save gate.
+  it('counts a non-blank server-suggested placeholder as filled', () => {
+    expect(resolveCanAddLines(null, { a: '', 'a$_placeholder': 'Suggested' }, ['a'])).toBe(true);
+    expect(resolveCanAddLines(null, { a: '', 'a$_placeholder': '  ' }, ['a'])).toBe(false);
+  });
+
   it('allows adding lines when nothing is configured', () => {
     expect(resolveCanAddLines(null, {}, [])).toBe(true);
     expect(resolveCanAddLines(null, {}, undefined)).toBe(true);

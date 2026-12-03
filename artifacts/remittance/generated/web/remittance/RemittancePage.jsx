@@ -76,7 +76,9 @@ export const api = {
       "delete": true,
       "listUrl": "/sws/neo/remittance/remittance",
       "detailUrl": "/sws/neo/remittance/remittance/{id}",
-      "supportedFilters": []
+      "supportedFilters": [
+        "documentNo"
+      ]
     },
     "lines": {
       "get": true,
@@ -324,6 +326,7 @@ export default function RemittancePage({ windowName, recordId, ...props }) {
       windowName={windowName}
       breadcrumb={breadcrumb}
       api={api}
+      listViewOptions={{"filterButtonVariant":"icon"}}
       subsetFilters={[{"label":"remittanceTabAll"},{"label":"remittanceTabCollections","filter":"criteria=%5B%7B%22fieldName%22%3A%22remittanceType%24paymentMethod%24payinAllow%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"},{"label":"remittanceTabPayments","filter":"criteria=%5B%7B%22fieldName%22%3A%22remittanceType%24paymentMethod%24payoutAllow%22%2C%22operator%22%3A%22equals%22%2C%22value%22%3Atrue%7D%5D"}]}
       hidePrint
       labelOverrides={labelOverrides}
