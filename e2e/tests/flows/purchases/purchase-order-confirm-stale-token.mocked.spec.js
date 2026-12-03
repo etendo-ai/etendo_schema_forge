@@ -1,7 +1,7 @@
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 import { orderHeader, orderLine } from '../../helpers/mocks/records.js';
-import { mockNeoEntity, fulfillJson } from '../../helpers/mocks/neoRoutes.js';
+import { mockNeoEntity, fulfillJson, neoList } from '../../helpers/mocks/neoRoutes.js';
 
 /**
  * Purchase order confirm — the retry after a failed sub-action is refused forever (mocked).
@@ -118,6 +118,14 @@ async function installPurchaseOrderMock(page) {
   };
 
   const headerHandle = async (route, { request, method, id, action }) => {
+    // `listInvoices` is a GET on an `/action/` path: the related-documents panel's invoice
+    // lookup (relatedSources.js listInvoicesSource), not a record read. Answered explicitly with
+    // an empty list; before the mock helpers it was accidentally handed the order record.
+    if (action === 'listInvoices') {
+      await fulfillJson(route, neoList([]));
+      return true;
+    }
+
     if (method === 'POST' && action) {
       const name = action;
       const serverTokenBefore = order.updated;
