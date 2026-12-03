@@ -50,13 +50,15 @@ describe('RemittanceSentDialog', () => {
   it('shows «Pendiente de envío → Enviada al banco», the effect, and names the step on the primary', async () => {
     await renderDialog();
     const change = screen.getByTestId('remittance-status-change');
+    // ETP-6516: the two chips are larger than the shared StatusTag default (important size overrides).
+    expect(change.querySelector('.\\!text-sm')).not.toBeNull();
     expect(change).toHaveAttribute('data-from', 'PR');
     expect(change).toHaveAttribute('data-to', 'SB');
     expect(change).toHaveTextContent('remittanceStatusPr');
     expect(change).toHaveTextContent('remittanceStatusSb');
     expect(screen.getByTestId('remittance-sent-effect')).toHaveTextContent('remittanceSentEffect');
     expect(screen.getByRole('dialog')).toHaveTextContent('remittanceSentTitle');
-    expect(screen.getByTestId('action-confirm-modal')).toHaveTextContent('remittanceAdvanceToSent');
+    expect(screen.getByTestId('action-confirm-modal')).toHaveTextContent('remittanceConfirmChange');
     expect(screen.queryByRole('radiogroup')).toBeNull();
   });
 
@@ -126,7 +128,7 @@ describe('RemittancePendingSendDialog', () => {
     expect(change).toHaveAttribute('data-to', 'PR');
     expect(screen.getByTestId('remittance-pending-send-effect')).toHaveTextContent('remittancePendingSendEffect');
     expect(screen.getByRole('dialog')).toHaveTextContent('remittancePendingSendTitle');
-    expect(screen.getByTestId('action-confirm-modal')).toHaveTextContent('remittanceBackToPendingSend');
+    expect(screen.getByTestId('action-confirm-modal')).toHaveTextContent('remittanceConfirmChange');
   });
 
   it('posts markPendingSend, toasts, refreshes and closes', async () => {
@@ -164,10 +166,17 @@ describe('RemittanceStatusChip', () => {
     unmount();
   });
 
+  // ETP-6516 (Figma): the chip is plain, without the tone icon.
+  it('renders no tone icon', () => {
+    render(<RemittanceStatusChip status="CT" />);
+    expect(screen.getByTestId('remittance-status-chip-CT')).toHaveAttribute('data-show-icon', 'false');
+    expect(screen.getByTestId('remittance-status-chip-CT').querySelector('svg')).toBeNull();
+  });
+
   it('is the detail\'s standard status pill (same component as every window\'s header), toned by the status field\'s variants', () => {
     const { unmount } = render(<RemittanceStatusChip status="SB" />);
     const pill = screen.getByTestId('remittance-status-chip-SB');
-    expect(pill).toHaveAttribute('data-tone', 'info');
+    expect(pill).toHaveAttribute('data-tone', 'blue');
     expect(pill).toHaveStyle({ fontSize: '14px', borderRadius: '8px', padding: '4px 8px' });
     unmount();
     render(<RemittanceStatusChip status="CT" />);

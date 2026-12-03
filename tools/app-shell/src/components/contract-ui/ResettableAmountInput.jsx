@@ -14,6 +14,13 @@ export function boundedAmountMessage(ui, errorKey, max, currency) {
   return ui(errorKey);
 }
 
+/** The input's border classes: red for an invalid amount, amber for a `warning` tone, else the default. */
+function resolveBorder(message, tone) {
+  if (message) return 'border-destructive focus-visible:ring-destructive';
+  if (tone === 'warning') return 'border-status-warning-border focus-visible:ring-status-warning-border';
+  return 'border-input';
+}
+
 /**
  * ETP-6148 — an always-visible amount input with a small reset (↻) button inside, the Holded
  * «A remesar» cell. The reset puts back `resetValue` (for a remittance line, the due's
@@ -36,6 +43,12 @@ export function boundedAmountMessage(ui, errorKey, max, currency) {
  * - live (the picker modal): `onChange(clean)` reports every keystroke and the reset, and the
  *   parent keeps the value and decides what to do with an invalid one.
  *
+ * Opt-in override (ETP-6516, all three optional, default behaviour unchanged): `onResetOverride`
+ * replaces what the ↻ does (it runs instead of restoring `resetValue`, and keeps the button active
+ * even when the value already equals it); `resetLabel` replaces its tooltip / accessible name; and
+ * `tone="warning"` paints the input with the warning border (a problem the user can fix with that
+ * button). An invalid amount's red border wins over the tone.
+ *
  * Money formatting goes through MaskedAmountInput (instance separators) and `formatCurrency`
  * (the reset tooltip and the over-the-maximum message).
  */
@@ -51,19 +64,24 @@ export function ResettableAmountInput({
   ariaLabel,
   className = '',
   pasteMaxDecimals = null,
+  onResetOverride,
+  resetLabel: resetLabelOverride,
+  tone,
   'data-testid': dataTestId = 'resettable-amount',
 }) {
   const ui = useUI();
   // The user's typed value while it is not yet accepted (null = show `value`).
   const [draft, setDraft] = useState(null);
+  const [overriding, setOverriding] = useState(false);
   const shown = draft ?? value;
   const { error } = validateBoundedAmount(shown, max);
   const message = boundedAmountMessage(ui, error, max, currency);
   // The ↻ is rendered whenever there is something to reset to (and the input is enabled); it is
   // only ACTIVE when the value differs from it, so the number never shifts between rows.
-  const showReset = !disabled && resetValue != null;
-  const canReset = showReset && !sameAmount(shown, resetValue);
-  const resetLabel = ui('resetAmountTo', { amount: formatCurrency(currency, Number(resetValue)) });
+  const showReset = !disabled && (resetValue != null || Boolean(onResetOverride));
+  const canReset = showReset && !overriding && (Boolean(onResetOverride) || !sameAmount(shown, resetValue));
+  const resetLabel = resetLabelOverride
+    ?? ui('resetAmountTo', { amount: formatCurrency(currency, Number(resetValue)) });
   const describedBy = message ? `${dataTestId}-error` : undefined;
 
   const commit = async (clean) => {
@@ -91,6 +109,11 @@ export function ResettableAmountInput({
   };
 
   const handleReset = () => {
+    if (onResetOverride) {
+      setOverriding(true);
+      Promise.resolve(onResetOverride()).catch(() => {}).finally(() => setOverriding(false));
+      return;
+    }
     const restored = String(resetValue);
     setDraft(onCommit ? restored : null);
     onChange?.(restored);
@@ -115,7 +138,7 @@ export function ResettableAmountInput({
         aria-describedby={describedBy}
         className={[
           'h-8 w-full pr-8 text-sm bg-card',
-          message ? 'border-destructive focus-visible:ring-destructive' : 'border-input',
+          resolveBorder(message, tone),
         ].join(' ')}
         data-testid={`${dataTestId}-input`} />
       {showReset && (

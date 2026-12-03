@@ -107,6 +107,10 @@ describe('RemittanceSepaFileData — loading', () => {
     renderBlock({ id: 'rem-1', financialAccount: null });
     expect(screen.getByTestId('remittance-sepa-file-data')).toHaveTextContent('remittanceSepaTitle');
     expect(screen.getByTestId('remittance-sepa-no-account')).toHaveTextContent('remittanceSepaSelectAccount');
+    // ETP-6516 (Figma): a gray frame wraps a white bordered card, and the message sits inside the card.
+    expect(screen.getByTestId('remittance-sepa-file-data').className).toContain('p-1');
+    expect(screen.getByTestId('remittance-sepa-card').className).toContain('bg-card');
+    expect(screen.getByTestId('remittance-sepa-card')).toContainElement(screen.getByTestId('remittance-sepa-no-account'));
     expect(mockApiFetch).not.toHaveBeenCalled();
   });
 

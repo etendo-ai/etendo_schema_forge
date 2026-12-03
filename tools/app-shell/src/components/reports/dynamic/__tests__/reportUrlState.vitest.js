@@ -20,7 +20,7 @@ const SYNTHETIC = {
     { name: 'acctSchemaId', type: 'search', selector: 'acctschema', hidden: true },
     { name: 'dateFrom', type: 'date' }, { name: 'dateTo', type: 'date' },
     { name: 'productId', type: 'search', selector: 'product' },
-    { name: 'warehouseId', type: 'search', selector: 'warehouse' }, // no picker for it in the panel
+    { name: 'currencyId', type: 'search', selector: 'currency' }, // no picker for it in the panel (ETP-6417: the warehouse has one now)
     { name: 'hiddenProduct', type: 'search', selector: 'product', hidden: true },
   ],
 };
@@ -42,6 +42,11 @@ describe('writeReportUrlState', () => {
   it('writes nothing for the defaults, and keeps other keys (report, category)', () => {
     expect(writeReportUrlState('', BASE, PL, DEFAULTS)).toBe('');
     expect(writeReportUrlState('?report=profit-loss&category=finance', BASE, PL, DEFAULTS)).toBe('?report=profit-loss&category=finance');
+  });
+
+  it('drops src (how the report was reached) and keeps the other foreign keys, including openingEntryAmount', () => {
+    expect(writeReportUrlState('?report=x&category=finance&src=drilldown&openingEntryAmount=true', BASE, PL, DEFAULTS))
+      .toBe('?report=x&category=finance&openingEntryAmount=true');
   });
 
   it('an untouched (or not yet known) period is absent; a changed one is written as a pair', () => {
@@ -187,6 +192,51 @@ describe('chart-tree options in the URL (ETP-6084)', () => {
   });
 });
 
+// ETP-6417: a grouped-listing report (tree: 'groups', the Stock report) persists its date, comparison, grouping and sort.
+describe('grouped listing (tree: groups)', () => {
+  const STOCK = {
+    tree: 'groups',
+    parameters: [
+      { name: 'orgId', type: 'search', selector: 'org', hidden: true },
+      { name: 'M_Warehouse_ID', type: 'search', selector: 'warehouse' },
+      { name: 'M_Product_Category_ID', type: 'search', selector: 'product-category' },
+      { name: 'M_Product_ID', type: 'search', selector: 'product' },
+      { name: 'includeZeroStock', type: 'toggle', default: false },
+      { name: 'groupBy', type: 'select', default: 'warehouse' },
+      { name: 'dateTo', type: 'date' },
+      { name: 'compareDate', type: 'date', hidden: true, compareModes: ['previous-month', 'same-last-year', 'custom'] },
+      { name: 'thenBy', type: 'select', options: [{ value: 'none' }, { value: 'category' }] },
+      { name: 'measure', type: 'select', options: [{ value: 'both' }, { value: 'units' }] },
+    ],
+  };
+  const state = { orgId: 'ORG1', dateTo: '2026-10-31', compare: 'same-last-year', compareDate: '', M_Warehouse_ID: 'W1,W2', includeZeroStock: true, groupBy: 'none', thenBy: 'none', measure: 'units', sortBy: 'qty', sortDir: 'desc' };
+
+  it('writes only what differs from the default and reads it back (the warehouse and category are pickers now)', () => {
+    const q = writeReportUrlState('', state, STOCK, { orgId: 'ORG1', dateTo: '2026-11-15' });
+    expect(Object.fromEntries(new URLSearchParams(q))).toEqual({
+      dateTo: '2026-10-31', compare: 'same-last-year', M_Warehouse_ID: 'W1,W2', includeZeroStock: 'true', groupBy: 'none', measure: 'units', sortBy: 'qty', sortDir: 'desc',
+    });
+    expect(readReportUrlState(q, STOCK, { orgIds: ORGS })).toMatchObject({ dateTo: '2026-10-31', compare: 'same-last-year', M_Warehouse_ID: 'W1,W2', includeZeroStock: true, groupBy: 'none', measure: 'units', sortBy: 'qty', sortDir: 'desc' });
+  });
+
+  it('ignores invalid values: a custom comparison with no date, an unknown sort or measure, a made-up date', () => {
+    const patch = readReportUrlState('compare=custom&sortBy=drop&measure=all&dateTo=2026-02-30&thenBy=bogus', STOCK, { orgIds: ORGS });
+    expect(patch).toEqual({});
+    expect(readReportUrlState('compare=custom&compareDate=2026-01-31', STOCK, { orgIds: ORGS })).toMatchObject({ compare: 'custom', compareDate: '2026-01-31' });
+  });
+
+  it('reads only the comparisons the contract declares', () => {
+    const only = { ...STOCK, parameters: STOCK.parameters.map((p) => (p.name === 'compareDate' ? { ...p, compareModes: ['same-last-year'] } : p)) };
+    expect(urlStateSpec(only).groups.compare).toEqual(['same-last-year']);
+    expect(readReportUrlState('compare=same-last-year', only, { orgIds: ORGS })).toMatchObject({ compare: 'same-last-year' });
+    expect(readReportUrlState('compare=previous-month', only, { orgIds: ORGS })).toEqual({});
+  });
+
+  it('adds nothing to a report that is not a grouped listing', () => {
+    expect(urlStateSpec(PL).groups).toEqual({ date: false, compare: false, thenBy: null, measure: false, sort: false });
+  });
+});
+
 // ETP-6513 — the Journal's `list` (type families) and `number` (entry range) parameters.
 describe('lists and numbers in the URL (ETP-6513)', () => {
   const OPTIONS = ['invoice', 'goods', 'payment'].map((value) => ({ value }));
@@ -236,5 +286,50 @@ describe('lists and numbers in the URL (ETP-6513)', () => {
 
   it('a report without lists ignores those keys', () => {
     expect(readReportUrlState('?entryFamily=invoice&fromEntryNo=3', PL, { orgIds: ORGS })).toEqual({});
+  });
+});
+
+describe('the General Ledger in the URL (ETP-6512)', () => {
+  const GL = {
+    body: 'ledger',
+    parameters: [
+      { name: 'dateFrom', type: 'date' }, { name: 'dateTo', type: 'date' },
+      { name: 'accountIds', type: 'search', selector: 'account', multi: true },
+      { name: 'fromAccountId', type: 'search', selector: 'account' },
+      { name: 'includeClosingEntries', type: 'toggle', default: false },
+      { name: 'includeZero', type: 'toggle', default: false },
+      { name: 'openingEntryAmount', type: 'toggle', default: false, hidden: true },
+      { name: 'groupBy', type: 'select' },
+      { name: 'bPartnerId', type: 'search', selector: 'bpartner', groupByValue: 'bpartner' },
+      { name: 'productId', type: 'search', selector: 'product', groupByValue: 'product' },
+    ],
+  };
+
+  it('a picker spec carries multi: true only for multi params', () => {
+    const { pickers } = urlStateSpec(GL);
+    expect(pickers.find((p) => p.name === 'accountIds')).toEqual({ name: 'accountIds', selector: 'account', multi: true });
+    expect(pickers.find((p) => p.name === 'fromAccountId')).toEqual({ name: 'fromAccountId', selector: 'account' });
+  });
+
+  it('a body "ledger" report persists its visible toggles and its grouping values; hidden toggles stay out', () => {
+    const { chart } = urlStateSpec(GL);
+    expect(chart.toggles.map((t) => t.name)).toEqual(['includeClosingEntries', 'includeZero']);
+    expect(chart.groupBy).toEqual(['bpartner', 'product']);
+  });
+
+  it('a toggle is written only when it differs from its default, the grouping only when set, and both read back', () => {
+    const base = { dateFrom: '2026-01-01', dateTo: '2026-02-01', includeClosingEntries: false, includeZero: false, groupBy: '' };
+    const defaults = { dateFrom: '2026-01-01', dateTo: '2026-02-01' };
+    expect(writeReportUrlState('', base, GL, defaults)).toBe('');
+    const on = writeReportUrlState('', { ...base, includeClosingEntries: true, groupBy: 'bpartner' }, GL, defaults);
+    expect(new URLSearchParams(on).get('includeClosingEntries')).toBe('true');
+    expect(new URLSearchParams(on).get('groupBy')).toBe('bpartner');
+    expect(new URLSearchParams(on).has('includeZero')).toBe(false);
+    expect(readReportUrlState(on, GL)).toMatchObject({ includeClosingEntries: true, groupBy: 'bpartner' });
+    expect(readReportUrlState('?groupBy=bogus', GL)).not.toHaveProperty('groupBy');
+  });
+
+  it('a report with neither tree "chart" nor body "ledger" adds nothing to the URL', () => {
+    expect(urlStateSpec({ ...GL, body: 'entries' }).chart).toMatchObject({ toggles: [], groupBy: null });
   });
 });

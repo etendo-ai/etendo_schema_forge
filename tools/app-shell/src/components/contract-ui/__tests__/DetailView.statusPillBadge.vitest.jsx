@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/DetailView.jsx
 /**
  * ETP-4404 — extraBadges `type: 'statusPill'` branch, one-sided pill semantics.
  *
@@ -104,8 +105,8 @@ vi.mock('../BalanceFooterPanel.jsx', () => ({ default: () => null }));
 vi.mock('../LinesSelectionBar.jsx', () => ({ default: () => null }));
 // Surface the real props so the tests can assert label/status/tone per badge.
 vi.mock('../DocumentStatusPill.jsx', () => ({
-  default: ({ label, status, tone, 'data-testid': testid }) => (
-    <span data-testid={testid || 'status-pill'} data-status={status} data-tone={tone}>
+  default: ({ label, status, tone, showIcon, 'data-testid': testid }) => (
+    <span data-testid={testid || 'status-pill'} data-status={status} data-tone={tone} data-show-icon={String(showIcon)}>
       {label ?? status}
     </span>
   ),
@@ -165,6 +166,16 @@ describe('extraBadges statusPill — one-sided pill', () => {
     expect(pill).toHaveTextContent('someKey');       // ui() mock echoes the key
     expect(pill).toHaveAttribute('data-status', 'Y');
     expect(pill).toHaveAttribute('data-tone', 'success');
+  });
+
+  // ETP-6516 — the header status pill keeps its tone icon unless the window opts out with `statusShowIcon={false}`.
+  it('the header status pill shows the icon by default and drops it with statusShowIcon={false}', () => {
+    setRecordField('documentStatus', 'CO');
+    const { unmount } = renderView();
+    expect(screen.getByTestId('DocumentStatusPill__fa3275')).toHaveAttribute('data-show-icon', 'true');
+    unmount();
+    renderView({ statusShowIcon: false });
+    expect(screen.getByTestId('DocumentStatusPill__fa3275')).toHaveAttribute('data-show-icon', 'false');
   });
 
   it('value false with falseKey "undefined" → NOTHING renders (one-sided badge)', () => {

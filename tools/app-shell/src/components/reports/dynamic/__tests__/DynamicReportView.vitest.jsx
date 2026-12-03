@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/reports/dynamic/reportChrome.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/useReportPanelCollapsed.js
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
@@ -28,15 +29,14 @@ vi.mock('@/components/ui/date-field', () => ({
     <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />
   ),
 }));
-// The old viewer's multi picker: a stub that commits one contact when clicked.
-vi.mock('@/pages/ReportViewerPage.jsx', () => ({
+// The multi picker (ETP-6417: its own module now, no longer inside the page): a stub that commits one contact when clicked.
+vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
   PopupMultiSelector: ({ label, onChange, displayNames, displayValue, 'data-testid': testId }) => (
     <>
       <button type="button" data-testid={testId} onClick={() => onChange('B1', 'Acme', ['Acme'])}>{label}</button>
       {(displayNames ?? (displayValue ? displayValue.split(', ') : [])).map((n) => <span key={n} data-testid="PickerChip">{n}</span>)}
     </>
   ),
-  buildReportFilename: (id, format) => `${id}.${format}`,
 }));
 
 import DynamicReportView from '../DynamicReportView.jsx';
@@ -2316,5 +2316,17 @@ describe('filterTypeOf — the Journal filters (ETP-6513)', () => {
     expect(filterTypeOf({ fromEntryNo: '1' })).toBe('entry_number');
     expect(filterTypeOf({ toEntryNo: '9' })).toBe('entry_number');
     expect(filterTypeOf({ somethingElse: 1 })).toBeNull();
+  });
+});
+
+describe('filterTypeOf — the General Ledger filters (ETP-6512)', () => {
+  it('maps the account list to account and "include accounts with no movements" to include_zero', () => {
+    expect(filterTypeOf({ accountIds: '700' })).toBe('account');
+    expect(filterTypeOf({ includeZero: true })).toBe('include_zero');
+  });
+
+  it('maps the closing-entries toggle to closing_entries and "show dimensions" to show_dimensions', () => {
+    expect(filterTypeOf({ includeClosingEntries: true })).toBe('closing_entries');
+    expect(filterTypeOf({ showDimensions: true })).toBe('show_dimensions');
   });
 });

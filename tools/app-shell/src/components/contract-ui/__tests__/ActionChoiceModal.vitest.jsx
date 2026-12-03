@@ -302,6 +302,24 @@ describe('ActionChoiceModal — single option', () => {
     await user.tab({ shift: true });
     expect(primary()).toHaveFocus();
   });
+
+  // ETP-6516 — a preview drawer stacked on a picker: while focus is inside another aria-modal layer
+  // the trap of the modal underneath must neither move focus nor swallow Tab.
+  it('does not pull focus back while it is inside another aria-modal layer stacked on top', () => {
+    renderSingle();
+    const layer = document.createElement('div');
+    layer.setAttribute('role', 'dialog');
+    layer.setAttribute('aria-modal', 'true');
+    const inner = document.createElement('button');
+    layer.appendChild(inner);
+    document.body.appendChild(layer);
+    inner.focus();
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(inner).toHaveFocus();
+    layer.remove();
+  });
 });
 
 // ── Multi-option mode: keyboard model of the radio group ───────────────────────────────
@@ -576,5 +594,80 @@ describe.each(MODES)('ActionChoiceModal — %s: focus when loading ends', (_, mo
     expect(screen.getByTestId('extra-body')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId(CONTINUE_TEST_ID));
     expect(props.onContinue).toHaveBeenCalledWith(undefined);
+  });
+});
+
+// ETP-6516 — optional primary-button variants (`primaryTone`, `primaryIcon`) and dialog width (`width`).
+// The defaults stay as they were: blue/dark primary, arrow when there are options, 720px.
+describe('ActionChoiceModal — primary tone, icon and width', () => {
+  const primary = () => screen.getByTestId(CONTINUE_TEST_ID);
+  const dialog = () => screen.getByRole('dialog');
+
+  it('keeps the default primary: neutral background, the arrow icon and the 720px dialog', () => {
+    renderModal();
+    expect(primary().style.background).toContain('var(--foreground)');
+    expect(within(primary()).getByTestId('ArrowRight__6f7a22')).toBeInTheDocument();
+    expect(within(primary()).queryByTestId('Check__6f7a22')).toBeNull();
+    expect(dialog().style.width).toBe('720px');
+  });
+
+  it("primaryTone 'danger' paints the primary with the destructive colours", () => {
+    renderModal({ primaryTone: 'danger' });
+    expect(primary().style.background).toContain('var(--destructive)');
+    expect(primary().style.color).toContain('var(--destructive-foreground)');
+  });
+
+  it("primaryTone 'primary' paints the primary with the blue primary token", () => {
+    renderModal({ primaryTone: 'primary' });
+    expect(primary().style.background).toContain('var(--primary)');
+    expect(primary().style.color).toContain('var(--primary-foreground)');
+  });
+
+  // ETP-6516 — `optionTone: 'primary'` (selected card border + radio in blue) and `aboveOptions` (a slot above the cards).
+  it("optionTone 'primary' paints only the selected card's border blue; the default stays dark", () => {
+    const { unmount } = renderModal({ optionTone: 'primary' });
+    const selected = screen.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true');
+    const idle = screen.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'false');
+    expect(selected.style.border).toContain('var(--primary)');
+    expect(idle.style.border).not.toContain('var(--primary)');
+    unmount();
+    renderModal({});
+    const dark = screen.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true');
+    expect(dark.style.border).toContain('var(--foreground)');
+  });
+
+  it('aboveOptions renders before the choice cards', () => {
+    renderModal({ aboveOptions: <div data-testid="above-slot">above</div> });
+    const slot = screen.getByTestId('above-slot');
+    const firstRadio = screen.getAllByRole('radio')[0];
+    expect(slot.compareDocumentPosition(firstRadio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('the default tone stays the dark foreground button', () => {
+    renderModal({});
+    expect(primary().style.background).toContain('var(--foreground)');
+  });
+
+  it("primaryTone 'danger' also applies to a label-only primary (no options)", () => {
+    renderModal({ options: [], defaultOptionId: undefined, primaryLabel: 'Go', primaryTone: 'danger' });
+    expect(primary().style.background).toContain('var(--destructive)');
+    expect(primary()).toHaveTextContent('Go');
+  });
+
+  it("primaryIcon 'check' swaps the arrow for the check icon", () => {
+    renderModal({ primaryIcon: 'check' });
+    expect(within(primary()).getByTestId('Check__6f7a22')).toBeInTheDocument();
+    expect(within(primary()).queryByTestId('ArrowRight__6f7a22')).toBeNull();
+  });
+
+  it('shows the spinner instead of the custom icon while loading', () => {
+    renderModal({ primaryIcon: 'check', loading: true });
+    expect(within(primary()).getByTestId('Loader2__6f7a22')).toBeInTheDocument();
+    expect(within(primary()).queryByTestId('Check__6f7a22')).toBeNull();
+  });
+
+  it('width replaces the dialog width', () => {
+    renderModal({ width: 600 });
+    expect(dialog().style.width).toBe('600px');
   });
 });

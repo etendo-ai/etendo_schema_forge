@@ -98,18 +98,20 @@ export function isEnterSubmitKey(event, form) {
 
 /**
  * A server wall clock in the viewer's zone, without the zone label: a summary line names the zone
- * once, at its end ({@link withFieldZone}), instead of after every datetime.
+ * once, at its end ({@link withSentenceZone}), instead of after every datetime.
  */
 function shownTime(raw, zone) {
   return formatWallClock(zone.show(raw));
 }
 
 /**
- * `text (Hora estándar de Argentina)`: the zone of the datetimes in `text`, named as the helper
- * text under the date fields names it (`zone.fieldHint`); `text` alone without a zone (QA pass 3).
+ * `text (hora estándar de Argentina)`: the zone of the datetimes in `text`, named lowercase as
+ * every sentence of the window names it (`zone.label`); `text` alone without a zone. The
+ * capitalised `zone.fieldHint` is only for the standalone helper text under the date fields
+ * (QA pass 4).
  */
-function withFieldZone(text, zone, ui) {
-  return withZone(text, zone.fieldHint, ui);
+function withSentenceZone(text, zone, ui) {
+  return withZone(text, zone.label, ui);
 }
 
 function PreviewLine({ item, zone, ui }) {
@@ -118,7 +120,7 @@ function PreviewLine({ item, zone, ui }) {
     : ui('convRatePreviewClosedRange', { from: shownTime(item.validFrom, zone), to: shownTime(item.validTo, zone) });
   return (
     <div data-testid="convrate-dialog-summary-create">
-      {`${item.fromIso} → ${item.toIso} · ${formatRate(item.rate)} · ${withFieldZone(range, zone, ui)}`}
+      {`${item.fromIso} → ${item.toIso} · ${formatRate(item.rate)} · ${withSentenceZone(range, zone, ui)}`}
     </div>
   );
 }
@@ -145,8 +147,8 @@ function PreviewSummary({ preview, mode, destIso, orgIso, zone, ui }) {
         <div className="text-muted-foreground" data-testid="convrate-dialog-summary-close">
           {ui('convRatePreviewCloses', {
             currency: destIso,
-            from: shownTime(forwardClose.validFrom, zone),
-            to: withFieldZone(shownTime(forwardClose.newValidTo, zone), zone, ui),
+            from: formatInZone(forwardClose.validFrom, zone, ui),
+            to: formatInZone(forwardClose.newValidTo, zone, ui),
           })}
         </div>
       )}
@@ -186,7 +188,7 @@ function EditSummary({ lines, destIso, orgIso, ui }) {
  * "Confirmar cambio" is the only action that saves.
  */
 function ConfirmRateChangeDialog({ open, lines, row, destIso, orgIso, saving, onBack, onConfirm, zone, ui }) {
-  const period = withFieldZone(row && !isOpenEnded(row.validToDate)
+  const period = withSentenceZone(row && !isOpenEnded(row.validToDate)
     ? ui('convRateConfirmPeriodClosed', { from: shownTime(row.validFromDate, zone), to: shownTime(validToWallClock(row), zone) })
     : ui('convRateConfirmPeriodOpen', { from: shownTime(row?.validFromDate, zone) }), zone, ui);
   return (

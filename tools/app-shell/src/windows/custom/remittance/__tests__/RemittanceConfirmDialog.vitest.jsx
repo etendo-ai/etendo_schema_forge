@@ -29,7 +29,7 @@ vi.mock('@/i18n', () => ({ useUI: () => mockUi, useLocaleSwitch: () => ({ locale
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
-import RemittanceConfirmDialog, { confirmSummary, groupingParam } from '@generated/remittance/custom/RemittanceConfirmDialog.jsx';
+import RemittanceConfirmDialog, { confirmSummary, groupingParam, schemeLabelKey } from '@generated/remittance/custom/RemittanceConfirmDialog.jsx';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 
@@ -129,6 +129,15 @@ describe('RemittanceConfirmDialog — check', () => {
     routes({ readiness: jsonResponse({}, { ok: false, status: 500 }) });
     await renderDialog();
     expect(screen.getByTestId('remittance-confirm-check-failed')).toHaveTextContent('remittanceFileReadinessLoadError');
+    expect(submit()).toBeDisabled();
+  });
+
+  // ETP-6516: a due-settled line is refreshed with the ↺ of «A remesar» in the grid, not from the dialog.
+  it('names a due-settled problem without any refresh button', async () => {
+    routes({ readiness: data({ ready: false, problems: [{ scope: 'line', lineId: 'line-1', code: 'ETGO_RemittanceFileLineDueSettled', message: 'La factura FV1 recibió un cobro.' }] }) });
+    await renderDialog();
+    expect(screen.getByTestId('remittance-confirm-problems')).toHaveTextContent('La factura FV1 recibió un cobro.');
+    expect(screen.queryByTestId('remittance-file-refresh-line')).toBeNull();
     expect(submit()).toBeDisabled();
   });
 
@@ -285,7 +294,9 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     expect(screen.getByTestId('remittance-confirmed-total').textContent).toContain(formatCurrency('EUR', 1202.3));
     expect(screen.getByTestId('remittance-confirmed-type')).toHaveTextContent('SEPA CORE');
     expect(screen.getByTestId('remittance-confirmed-due-date').textContent).toContain(formatCalendarDate('2026-12-01', 'es-ES'));
-    expect(screen.getByTestId('remittance-confirmed-account')).toHaveTextContent('Banco · ES91 •••• •••• 1332');
+    // The account cell: the account name as the value, the masked IBAN as its sub-line (Figma).
+    expect(screen.getByTestId('remittance-confirmed-account')).toHaveTextContent('Banco');
+    expect(screen.getByTestId('remittance-confirmed-account')).toHaveTextContent('ES91 •••• •••• 1332');
     expect(screen.getByTestId('remittance-confirmed-account').textContent).not.toContain('0418');
     // The file name is not shown: the button is the way to the file.
     expect(screen.queryByTestId('remittance-confirmed-file')).toBeNull();
@@ -308,15 +319,16 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     expect(plain.querySelector('svg')).not.toBeNull();
   });
 
-  it('lays the card out like the sibling pickers: rows with separators, label left and value right', async () => {
+  it('lays the summary out as a two-column grid of cells: muted label over a bold value, the remittance name spanning both', async () => {
     await confirmNow();
     const card = screen.getByTestId('remittance-confirmed-summary');
-    expect(card.className).toContain('divide-y');
-    const row = screen.getByTestId('remittance-confirmed-total');
-    expect(row.className).toContain('min-h-14');
-    expect(row.className).toContain('justify-between');
-    expect(row.children[0].className).toContain('text-[hsl(var(--muted-foreground))]');
-    expect(row.children[1].className).toContain('justify-end');
+    expect(card.className).toContain('grid-cols-2');
+    expect(screen.getByTestId('remittance-confirmed-heading')).toHaveTextContent('remittanceConfirmedSummary');
+    expect(screen.getByTestId('remittance-confirmed-name').className).toContain('col-span-2');
+    const cell = screen.getByTestId('remittance-confirmed-total');
+    expect(cell.children[0]).toHaveTextContent('remittanceConfirmTotal');
+    expect(cell.children[0].className).toContain('text-[hsl(var(--muted-foreground))]');
+    expect(cell.children[1].className).toContain('font-semibold');
   });
 
   it('the success step uses one neutral subtitle (the status is PR for collections and payments alike)', async () => {
@@ -338,6 +350,34 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     // Only the refresh made when `confirm` succeeded: downloading does not refresh again.
     expect(onRefresh).toHaveBeenCalledTimes(1);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('«Descargar fichero» is the blue primary pill with the download icon (Figma), and a spinner replaces the icon while it runs', async () => {
+    await confirmNow();
+    const button = screen.getByTestId('action-confirm-modal');
+    expect(button.style.background).toBe('hsl(var(--primary))');
+    expect(button.style.color).toBe('hsl(var(--primary-foreground))');
+    // Icon on the left: the default icon-left padding, not the symmetric label-only one.
+    expect(button.style.padding).toBe('8px 20px 8px 12px');
+    expect(screen.getByTestId('Download__confirmed')).toBeInTheDocument();
+    expect(button).toHaveTextContent('remittanceFileDownload');
+  });
+
+  it('the account name and its IBAN sub-line reveal their full text in a tooltip, only when clipped', async () => {
+    await confirmNow();
+    const clip = (el, scroll, client) => {
+      Object.defineProperty(el, 'scrollWidth', { configurable: true, value: scroll });
+      Object.defineProperty(el, 'clientWidth', { configurable: true, value: client });
+    };
+    const name = screen.getByTestId('TruncatedText__confirmed-account');
+    clip(name, 100, 100);
+    fireEvent.focus(name);
+    expect(screen.queryByTestId('TruncatedText__confirmed-account-tooltip')).toBeNull();
+    fireEvent.blur(name);
+    clip(name, 300, 100);
+    fireEvent.focus(name);
+    expect(screen.getByTestId('TruncatedText__confirmed-account-tooltip')).toHaveTextContent('Banco');
+    expect(screen.getByTestId('TruncatedText__confirmed-subline')).toHaveTextContent('ES91 •••• •••• 1332');
   });
 
   it('a failed download shows the translated error and leaves the button usable', async () => {
@@ -399,5 +439,15 @@ describe('RemittanceConfirmDialog — grouping and confirm', () => {
     fireEvent.click(screen.getByText('cancel'));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(confirmCalls()).toHaveLength(0);
+  });
+});
+
+// ETP-6516 — the type cell's sub-line names the SEPA scheme: a direct debit or a credit transfer.
+describe('schemeLabelKey', () => {
+  it.each([['CORE', 'remittanceConfirmedSchemeDebit'], ['B2B', 'remittanceConfirmedSchemeDebit'], ['SCT', 'remittanceConfirmedSchemeTransfer']])('%s -> %s', (scheme, key) => {
+    expect(schemeLabelKey(scheme)).toBe(key);
+  });
+  it.each([[null], [undefined], ['XYZ']])('%s has no sub-line', (scheme) => {
+    expect(schemeLabelKey(scheme)).toBeNull();
   });
 });

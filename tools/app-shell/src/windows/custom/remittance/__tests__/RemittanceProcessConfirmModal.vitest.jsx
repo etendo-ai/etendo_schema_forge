@@ -1,4 +1,5 @@
 // @covers artifacts/remittance/custom/RemittanceProcessConfirmModal.jsx
+// @covers artifacts/remittance/custom/RemittanceReactivateDialog.jsx
 //
 // The window's `processConfirmModal`: DetailView routes «Reactivar» (style primary-danger) here
 // because reactivating deletes the payments the process created. Rendered through the real
@@ -67,12 +68,28 @@ describe('RemittanceProcessConfirmModal', () => {
     expect(screen.getByRole('dialog')).toBeInTheDocument();
     expect(screen.getByText('remittanceReactivateConfirmTitle')).toBeInTheDocument();
     expect(screen.getByText('remittanceReactivateConfirmBody')).toBeInTheDocument();
-    expect(confirmButton('reactivate')).toBeInTheDocument();
+    expect(confirmButton('remittanceReactivateAction')).toBeInTheDocument();
     expect(confirmButton('cancel')).toBeInTheDocument();
+  });
+
+  // ETP-6516 — «Reactivar» opens RemittanceReactivateDialog (Figma «¿Reactivar esta remesa?»): a red primary.
+  it('reactivation primary is the destructive (red) one and the dialog is the 600px reactivate dialog', () => {
+    render(<RemittanceProcessConfirmModal process={REACTIVATE} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('remittance-reactivate-dialog').style.width).toBe('600px');
+    expect(confirmButton('remittanceReactivateAction').style.background).toContain('var(--destructive)');
+  });
+
+  it('a generic (non-reactivate) danger process keeps the plain confirmation and toasts a rejection', async () => {
+    const onConfirm = vi.fn(() => Promise.reject(new Error('boom')));
+    render(<RemittanceProcessConfirmModal process={{ name: 'process' }} onConfirm={onConfirm} onClose={vi.fn()} />);
+    await act(async () => { fireEvent.click(confirmButton('confirm')); });
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith('boom');
   });
 
   it('warns that the bank already has the file ONLY when the remittance is Enviada al banco (SB), keeping the base text', () => {
     const { unmount } = render(<RemittanceProcessConfirmModal process={REACTIVATE} record={{ id: 'rem-1', remittanceStatus: 'SB' }} onConfirm={vi.fn()} onClose={vi.fn()} />);
+    expect(screen.getByTestId('remittance-reactivate-sent-warning')).toHaveTextContent('remittanceReactivateSentWarningTitle');
     expect(screen.getByTestId('remittance-reactivate-sent-warning')).toHaveTextContent('remittanceReactivateSentWarning');
     expect(screen.getByText('remittanceReactivateConfirmBody')).toBeInTheDocument();
     unmount();
@@ -100,13 +117,13 @@ describe('RemittanceProcessConfirmModal', () => {
     const onClose = vi.fn();
     render(<RemittanceProcessConfirmModal process={REACTIVATE} onConfirm={onConfirm} onClose={onClose} />);
 
-    fireEvent.click(confirmButton('reactivate'));
+    fireEvent.click(confirmButton('remittanceReactivateAction'));
     expect(onConfirm).toHaveBeenCalledTimes(1);
-    expect(confirmButton('reactivate')).toBeDisabled();
+    expect(confirmButton('remittanceReactivateAction')).toBeDisabled();
     expect(confirmButton('cancel')).toBeDisabled();
 
     await act(async () => { pending.resolve(); await pending.promise; });
-    expect(confirmButton('reactivate')).not.toBeDisabled();
+    expect(confirmButton('remittanceReactivateAction')).not.toBeDisabled();
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -130,7 +147,7 @@ describe('RemittanceProcessConfirmModal', () => {
     const pending = deferred();
     const onClose = vi.fn();
     render(<RemittanceProcessConfirmModal process={REACTIVATE} onConfirm={() => pending.promise} onClose={onClose} />);
-    fireEvent.click(confirmButton('reactivate'));
+    fireEvent.click(confirmButton('remittanceReactivateAction'));
     fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -155,7 +172,7 @@ describe('RemittanceProcessConfirmModal — a rejected onConfirm', () => {
 
   async function confirmAndSettle(onConfirm) {
     render(<RemittanceProcessConfirmModal process={REACTIVATE} onConfirm={onConfirm} onClose={vi.fn()} />);
-    await act(async () => { fireEvent.click(confirmButton('reactivate')); });
+    await act(async () => { fireEvent.click(confirmButton('remittanceReactivateAction')); });
     // Give a stray rejection a macrotask to surface before asserting there was none.
     await act(async () => { await new Promise((r) => setTimeout(r, 0)); });
   }
@@ -192,9 +209,9 @@ describe('RemittanceProcessConfirmModal — a rejected onConfirm', () => {
   it('leaves the busy state, so the user can retry or cancel', async () => {
     const onConfirm = rejectWith({});
     await confirmAndSettle(onConfirm);
-    expect(confirmButton('reactivate')).not.toBeDisabled();
+    expect(confirmButton('remittanceReactivateAction')).not.toBeDisabled();
     expect(confirmButton('cancel')).not.toBeDisabled();
-    await act(async () => { fireEvent.click(confirmButton('reactivate')); });
+    await act(async () => { fireEvent.click(confirmButton('remittanceReactivateAction')); });
     expect(onConfirm).toHaveBeenCalledTimes(2);
   });
 

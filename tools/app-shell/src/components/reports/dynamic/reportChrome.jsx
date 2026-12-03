@@ -1,12 +1,14 @@
 import { CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXlsIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
-import { buildReportFilename } from '@/pages/ReportViewerPage.jsx';
+import { buildReportFilename } from '@/components/reports/reportFilename.js';
 import { writeReportUrlState } from './reportUrlState.js';
+import { matchingShortcut, matchingYear, openingPeriod, pickedYearPeriod, shortcutPeriod } from './dynamicDates.js';
 
 /**
  * ETP-6513: the pieces every dynamic report view shares (the account tree of `DynamicReportView` and the entry list of
  * `DynamicJournalView`): the top bar with its exports, the filter chips, the error line and the render download.
- * Moved here unchanged from `DynamicReportView.jsx`; test ids keep their `DynamicReportView__` prefix.
+ * Moved here unchanged from `DynamicReportView.jsx`; test ids keep their `DynamicReportView__` prefix. The Stock view
+ * (`DynamicStockView`, ETP-6417) uses the very same ones.
  */
 
 const EXPORTS = [
@@ -17,9 +19,12 @@ const EXPORTS = [
   // interactive preview; a report that offers it owns making the download self-contained.
   { format: 'html', label: 'HTML', icon: FileHtmlIcon },
 ];
+const DEFAULT_FORMATS = ['pdf', 'xlsx', 'csv'];
 
 export const ERROR_KEYS = { org_access_denied: 'reportErrorOrgAccess', report_access_denied: 'reportErrorReportAccess', report_timeout: 'reportErrorTimeout',
   period_range_too_long: 'reportErrorPeriodRangeTooLong', invalid_periods: 'reportErrorInvalidPeriods',
+  // ETP-6417: core refuses a date it cannot read, or one after today where the report forbids it.
+  invalid_date: 'reportErrorInvalidDate', future_date: 'reportErrorFutureDate',
 };
 
 /** The label in the viewer's locale, falling back to English then Spanish. */
@@ -79,7 +84,7 @@ export function syncReportUrl({ state, report, selectedOrgId, opening, current, 
 }
 
 /** The export buttons of the top bar. */
-export function ExportButtons({ formats, exporting, disabled, exportTooLong, onExport }) {
+export function ExportButtons({ formats = DEFAULT_FORMATS, exporting, disabled, exportTooLong, onExport }) {
   if (!formats.length) return null;
   return (
     <div className="flex items-center gap-1">
@@ -97,6 +102,38 @@ export function ExportButtons({ formats, exporting, disabled, exportTooLong, onE
         </Button>
       ))}
     </div>
+  );
+}
+
+/**
+ * The panel props a list body (the Journal's entries, the General Ledger's accounts) passes the same way: layout,
+ * period shortcuts and years, fold all, no level / split / comparison. The view adds its own filters and labels.
+ */
+export function listPanelProps({ tpl, chips, state, onChange, onExpandAll, onCollapseAll, onReset, defaults, today, orgs, sectionLabel, opening }) {
+  return {
+    side: tpl.side, collapsed: tpl.collapsed, onToggleCollapsed: tpl.onToggleCollapsed, collapseRef: tpl.collapseRef, expandRef: tpl.expandRef,
+    activeFilterCount: chips.filter((c) => c.clear).length,
+    state, onChange, onReset, onExpandAll, onCollapseAll,
+    onShortcut: (kind) => onChange(kind === 'year' ? openingPeriod(defaults.years, today) : shortcutPeriod(kind, today)),
+    onPickYear: (y) => y && onChange(pickedYearPeriod(y, today)),
+    onLevel: () => {},
+    offers: { columns: false, compare: false, splitBy: false },
+    shortcut: matchingShortcut(state, defaults.years, today),
+    yearId: matchingYear(state, defaults.years, today)?.id,
+    years: defaults.years, orgs, splitDimensions: [], levelOptions: [], sectionLabel,
+    noFiscalYear: Boolean(opening?.noFiscalYear),
+  };
+}
+
+/** A list body's column heads after the caret column: `[labelKey, numeric]` per column (numeric ones right-aligned). */
+export function ListTableHead({ columns, ui, cell }) {
+  return (
+    <thead>
+      <tr className="text-xs text-muted-foreground border-b border-border/40">
+        <th className={cell} aria-hidden="true" />
+        {columns.map(([key, numeric]) => <th key={key} className={`${cell} ${numeric ? 'text-right' : 'text-left'}`}>{ui(key)}</th>)}
+      </tr>
+    </thead>
   );
 }
 

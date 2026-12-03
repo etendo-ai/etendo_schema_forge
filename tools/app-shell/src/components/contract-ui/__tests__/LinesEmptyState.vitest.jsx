@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/LinesEmptyState.jsx
 // Render tests for the shared LinesEmptyState — focuses on the import-only
 // lines pattern (ETP-4462, canAddLine=false): the manual "+ add lines" primary
 // button must disappear while the secondaryAction (e.g. an import trigger) and
@@ -20,6 +21,12 @@ import LinesEmptyState from '../LinesEmptyState.jsx';
 const DRAFT = { id: 'H1', documentStatus: 'DR' };
 
 describe('LinesEmptyState (render)', () => {
+  // ETP-6516 — opt-in `title` replaces the generic «noLinesYet».
+  it('a `title` prop replaces the default title', () => {
+    render(<LinesEmptyState data={DRAFT} canAddLine={false} title="Custom title" />);
+    expect(screen.getByTestId('lines-empty-state-title')).toHaveTextContent('Custom title');
+  });
+
   describe('default mode (canAddLine omitted / true)', () => {
     it('renders title, default description and the primary add button', () => {
       render(<LinesEmptyState data={DRAFT} onAddLine={vi.fn()} />);
@@ -82,6 +89,32 @@ describe('LinesEmptyState (render)', () => {
       render(<LinesEmptyState data={DRAFT} onAddLine={vi.fn()} canAddLine={false} />);
       expect(screen.getByTestId('lines-empty-state')).toBeInTheDocument();
       expect(screen.queryByRole('button')).not.toBeInTheDocument();
+    });
+  });
+
+  describe('appearance="figma" (opt-in, ETP-6516)', () => {
+    it('drops the card and the file icon and sizes the title and description', () => {
+      render(<LinesEmptyState data={DRAFT} canAddLine={false} appearance="figma" title="T" description="D" />);
+      const root = screen.getByTestId('lines-empty-state');
+      expect(root).toHaveAttribute('data-appearance', 'figma');
+      expect(root.querySelector('svg')).toBeNull();
+      expect(root.style.background).toBe('');
+      expect(screen.getByTestId('lines-empty-state-title').className).toContain('text-xl');
+      expect(screen.getByTestId('lines-empty-state-title').className).toContain('font-semibold');
+      expect(screen.getByTestId('lines-empty-state-description').className).toContain('w-[340px]');
+      expect(screen.getByTestId('lines-empty-state-description').className).toContain('text-xs');
+    });
+
+    it('keeps the secondary action, and the default markup keeps its icon and card', () => {
+      const { unmount } = render(
+        <LinesEmptyState data={DRAFT} canAddLine={false} appearance="figma" secondaryAction={<button type="button">go</button>} />
+      );
+      expect(screen.getByRole('button', { name: 'go' })).toBeInTheDocument();
+      unmount();
+      render(<LinesEmptyState data={DRAFT} onAddLine={vi.fn()} />);
+      const root = screen.getByTestId('lines-empty-state');
+      expect(root).not.toHaveAttribute('data-appearance');
+      expect(root.querySelector('svg')).not.toBeNull();
     });
   });
 
