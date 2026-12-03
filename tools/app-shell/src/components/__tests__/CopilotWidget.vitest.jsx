@@ -2,7 +2,7 @@
  * @covers tools/app-shell/src/components/CopilotWidget.jsx
  */
 // Vitest render tests for CopilotWidget.jsx
-import { vi, describe, it, expect, beforeEach } from 'vitest';
+import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 
 // ── Mocks ────────────────────────────────────────────────────────────────────
@@ -206,6 +206,40 @@ describe('CopilotWidget', () => {
     mockIsOpen = true;
     render(<CopilotWidget />);
     expect(document.body.textContent).toContain('copilot');
+  });
+});
+
+describe('CopilotWidget — page help states', () => {
+  const pageHelp = (extra) => {
+    mockIsOpen = false;
+    Object.assign(mockState, { pageHelpSuggestion: '', pageHelpLoading: false, pageHelpError: '', ...extra });
+    mockActions.showPageHelp = vi.fn();
+    mockActions.requestPageHelp = vi.fn();
+  };
+  afterEach(() => {
+    for (const key of ['pageHelpSuggestion', 'pageHelpLoading', 'pageHelpError']) delete mockState[key];
+    delete mockActions.showPageHelp;
+    delete mockActions.requestPageHelp;
+  });
+
+  it('shows the error explicitly and a click retries the page help', () => {
+    pageHelp({ pageHelpError: 'copilotErrorTimeout' });
+    render(<CopilotWidget />);
+    const callout = screen.getByTestId('PageHelpCallout__bbc4ba');
+    expect(callout).toHaveTextContent('copilotPageHelpErrorTitle');
+    expect(callout).toHaveTextContent('copilotErrorTimeout');
+    expect(callout.disabled).toBe(false);
+    fireEvent.click(callout);
+    expect(mockActions.requestPageHelp).toHaveBeenCalledTimes(1);
+    expect(mockActions.showPageHelp).not.toHaveBeenCalled();
+  });
+
+  it('shows the loading state while it runs, disabled', () => {
+    pageHelp({ pageHelpLoading: true });
+    render(<CopilotWidget />);
+    const callout = screen.getByTestId('PageHelpCallout__bbc4ba');
+    expect(callout).toHaveTextContent('copilotPageHelpLoadingTitle');
+    expect(callout.disabled).toBe(true);
   });
 });
 

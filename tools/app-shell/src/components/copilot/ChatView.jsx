@@ -101,7 +101,7 @@ export function ChatView({
                   onClick={onRetry}
                   disabled={isSending}
                   data-testid="Button__61b427">
-                  Retry
+                  {ui('copilotRetry')}
                 </Button>
               )}
               <Button
@@ -110,7 +110,7 @@ export function ChatView({
                 variant="ghost"
                 onClick={onDismissError}
                 data-testid="Button__61b427">
-                Dismiss
+                {ui('copilotDismiss')}
               </Button>
             </div>
           </div>

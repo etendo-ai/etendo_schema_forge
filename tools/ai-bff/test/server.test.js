@@ -387,3 +387,27 @@ test('highlighting accepts either addressing mode and rejects a bad duration', (
   assert.throws(() => inputSchema.parse({ fieldKey: 'x', durationMs: -1 }));
   assert.throws(() => inputSchema.parse({ fieldKey: 'x', durationMs: 1.5 }));
 });
+
+test('an invalid JSON chat body is a logged 400 bad_request', async (t) => {
+  const lines = [];
+  t.mock.method(console, 'error', (...args) => lines.push(args));
+  const savedKey = process.env.OPENCODE_API_KEY;
+  process.env.OPENCODE_API_KEY = 'configured-test-value';
+  const bff = createServer();
+  await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
+  t.after(() => {
+    bff.close();
+    if (savedKey === undefined) delete process.env.OPENCODE_API_KEY; else process.env.OPENCODE_API_KEY = savedKey;
+  });
+  const answer = await fetch(`http://127.0.0.1:${bff.address().port}/api/ai/chat`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Authorization: 'Bearer t' },
+    body: '{not json',
+  });
+  const body = await answer.json();
+  assert.equal(answer.status, 400);
+  assert.equal(body.code, 'bad_request');
+  const failure = lines.filter(args => args[0] === '[ai-bff] chat failure');
+  assert.equal(failure.length, 1);
+  assert.equal(failure[0][1].stage, 'request');
+});

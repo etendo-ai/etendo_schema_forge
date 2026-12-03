@@ -18,7 +18,7 @@ vi.mock('@ai-sdk/react', async () => {
   });
   return {
     useChat: (options) => {
-      if (options.id === 'etendo-go-page-help') return idle();
+      if (options.id === 'etendo-go-page-help') return globalThis.__pageHelp ?? idle();
       const [messages, setMessages] = React.useState([]);
       const [status, setStatus] = React.useState('ready');
       const [error, setError] = React.useState(undefined);
@@ -245,6 +245,64 @@ describe('agent chat history', () => {
     expect(result.current.isLoadingMessages).toBe(false);
     act(() => { result.current.actions.dismissError(); });
     expect(result.current.error).toBe('');
+  });
+
+  it('shows localized text for a coded BFF failure and the generic text for anything else', async () => {
+    const { result } = setup();
+    await act(async () => { globalThis.__chat.setError(new Error('{"error":"raw upstream text","code":"provider_auth"}')); });
+    expect(result.current.error).toBe('copilotErrorProviderAuth');
+    for (const raw of ['An error occurred.', '<html>502 Bad Gateway</html>', 'Failed to fetch', '{"code":"made_up"}']) {
+      await act(async () => { globalThis.__chat.setError(new Error(raw)); });
+      expect(result.current.error).toBe('copilotErrorGeneric');
+    }
+  });
+
+  it('after a failed request the chat stops loading and keeps its messages, retry regenerates once, dismiss leaves it usable', async () => {
+    const { result } = setup();
+    await runTurn([user('u1', 'hola'), assistant('a1', 'par')], 'error');
+    await act(async () => { globalThis.__chat.setError(new Error('{"code":"timeout"}')); });
+    expect(result.current.isSending).toBe(false);
+    expect(result.current.messages).toHaveLength(2);
+    expect(result.current.error).toBe('copilotErrorTimeout');
+
+    await act(async () => { result.current.actions.retry(); });
+    expect(globalThis.__chatApi.regenerate).toHaveBeenCalledTimes(1);
+
+    await act(async () => { globalThis.__chat.setError(new Error('{"code":"timeout"}')); });
+    act(() => { result.current.actions.dismissError(); });
+    expect(result.current.error).toBe('');
+    globalThis.__chatApi.sendMessage.mockClear();
+    await act(async () => { await result.current.actions.sendMessage('otra vez'); });
+    expect(globalThis.__chatApi.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps one session header for every request of a conversation and changes it for a new one', async () => {
+    const { result } = setup();
+    const first = globalThis.__transportOptions.headers()['x-opencode-session'];
+    await runTurn([user('u1', 'uno'), assistant('a1', 'r1')]);
+    await runTurn([user('u1', 'uno'), assistant('a1', 'r1'), user('u2', 'dos'), assistant('a2', 'r2')]);
+    expect(globalThis.__transportOptions.headers()['x-opencode-session']).toBe(first);
+    act(() => { result.current.actions.startNewConversation(); });
+    expect(globalThis.__transportOptions.headers()['x-opencode-session']).not.toBe(first);
+  });
+
+  it('page help: a retry after a failure clears the error and sends again, and loading ends', async () => {
+    const clearError = vi.fn();
+    const sendMessage = vi.fn().mockResolvedValue(undefined);
+    globalThis.__pageHelp = {
+      messages: [], status: 'error', error: new Error('{"code":"provider_unavailable"}'), sendMessage,
+      addToolOutput: vi.fn(), stop: vi.fn(), setMessages: vi.fn(), clearError, regenerate: vi.fn(),
+    };
+    try {
+      const { result } = setup();
+      expect(result.current.pageHelpLoading).toBe(false);
+      expect(result.current.pageHelpError).toBe('copilotErrorProviderUnavailable');
+      await act(async () => { await result.current.actions.requestPageHelp(); });
+      expect(clearError).toHaveBeenCalledTimes(1);
+      expect(sendMessage).toHaveBeenCalledTimes(1);
+    } finally {
+      delete globalThis.__pageHelp;
+    }
   });
 
   it('a new conversation gets a fresh id, empty messages, and is created again on its first turn', async () => {

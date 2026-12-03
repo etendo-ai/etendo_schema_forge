@@ -296,6 +296,34 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   replicas, so behind a load balancer use session affinity or accept the
   fallback to the DB history on a cache miss.
 
+## Chat failures: what is logged and what the user sees
+
+Every failed request is classified once (`src/chatErrors.js`) and handled in exactly one
+place per failure path, so one failure is one log line:
+
+| Path | Where | Log `stage` | User gets |
+|---|---|---|---|
+| MCP `initialize` / `tools/list` fails, provider cannot be built | outer `catch` of `handleChat` | `mcp-init`, `mcp-tools`, `provider` | HTTP 502 `{ error, code }` |
+| Provider error, auth, rate limit, malformed response while streaming | `streamText.onError` | `stream` | stream `error` chunk whose text is `{ error, code }` |
+| Model timeout (`OPENCODE_TIMEOUT_MS`) | `timeoutAsError` (the SDK ends the stream with `abort`; it becomes an `error` chunk) | `stream` | same `error` chunk, code `timeout` |
+| Bad request body (invalid JSON, too large) | `createServer` catch | `request` | HTTP 400 `{ error, code: 'bad_request' }` |
+
+Codes: `mcp_unavailable`, `provider_auth` (401/403), `provider_rate_limited` (429),
+`provider_unavailable` (5xx), `timeout`, `malformed_response`, `bad_request`, `unknown`.
+Pre-stream upstream failures stay HTTP 502 (never 401, so they are not read as the user's own
+session failing).
+
+The log line is `[ai-bff] chat failure { stage, code, errorName, statusCode, upstream, session }`.
+`upstream` is host and path only (no query string). **Never logged or returned:**
+`error.message`, response bodies, request values (the conversation) and headers. The
+browser only receives the fixed `code` and a fixed English text.
+
+The app-shell maps `code` to a localized `copilotError*` string (`chatErrorMessage` in
+`useAiCopilotChat.js`). Anything that is not this JSON (an HTML 502 from the load balancer, a
+network `TypeError`, the SDK's bare "An error occurred.") shows `copilotErrorGeneric`. The chat
+banner offers Retry and Dismiss; page-help failures stay separate (`pageHelpError`) and clicking
+the error callout asks again.
+
 ## Tracing a conversation
 
 Both halves of the loop are traced, and both are needed: MCP tools (`etendo_list`,

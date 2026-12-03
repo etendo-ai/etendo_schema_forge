@@ -311,6 +311,32 @@ export function attachmentProblem(rejected) {
 
 // No `token` prop: under the cookie session (ETP-4576) the client holds none, and the
 // request credential is resolved per request from the active scheme instead.
+const CHAT_ERROR_KEYS = {
+  mcp_unavailable: 'copilotErrorMcpUnavailable',
+  provider_auth: 'copilotErrorProviderAuth',
+  provider_rate_limited: 'copilotErrorRateLimited',
+  provider_unavailable: 'copilotErrorProviderUnavailable',
+  timeout: 'copilotErrorTimeout',
+  malformed_response: 'copilotErrorMalformed',
+};
+
+/**
+ * Localized text for a failed chat request. The BFF answers `{ error, code }` (as the response
+ * body or as the stream error text); only the code is used. Anything else (an HTML 502 from the
+ * load balancer, a fetch TypeError, the SDK's bare "An error occurred.") gets the generic text:
+ * the raw message is never shown.
+ */
+export function chatErrorMessage(error, ui) {
+  if (!error) return '';
+  let code;
+  try {
+    code = JSON.parse(error.message)?.code;
+  } catch {
+    // Not the BFF's JSON.
+  }
+  return ui(CHAT_ERROR_KEYS[code] || 'copilotErrorGeneric');
+}
+
 export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = false, attachmentsEnabled = false }) {
   const navigate = useNavigate();
   const menuLabel = useMenuLabel();
@@ -763,8 +789,8 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     if (!pageHelpChat.error || !pageHelpPendingRef.current) return;
     pageHelpPendingRef.current = false;
     setPageHelpActive(false);
-    setPageHelpError(pageHelpChat.error.message || 'No se pudo analizar esta pantalla.');
-  }, [pageHelpChat.error]);
+    setPageHelpError(chatErrorMessage(pageHelpChat.error, ui));
+  }, [pageHelpChat.error, ui]);
 
   // When each message happened: the server's time for history, first sight for live ones. Lets the
   // replies of a person from support be placed in order among them (11-26).
@@ -949,7 +975,9 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     // ETP-4576: the missing-session case is no longer detectable from a token the client does
     // not hold. A request without a session fails and lands in the catch below, which already
     // reports it — gating here just made page help a no-op for every authenticated user.
-    if (pageHelpChat.status !== 'ready') return;
+    // After a failure the status is 'error': clear it so the retry on the error callout works.
+    if (pageHelpChat.status === 'error') pageHelpChat.clearError();
+    else if (pageHelpChat.status !== 'ready') return;
     pageHelpPendingRef.current = true;
     setPageHelpActive(true);
     setPageHelpError('');
@@ -969,9 +997,9 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     } catch (error) {
       pageHelpPendingRef.current = false;
       setPageHelpActive(false);
-      setPageHelpError(error instanceof Error ? error.message : 'No se pudo analizar esta pantalla.');
+      setPageHelpError(error instanceof Error ? chatErrorMessage(error, ui) : ui('copilotPageHelpErrorFallback'));
     }
-  }, [pageHelpChat]);
+  }, [pageHelpChat, ui]);
 
   const showPageHelp = useCallback(() => {
     const suggestion = pageHelpSuggestion.trim();
@@ -1011,7 +1039,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     input,
     files: attachmentsEnabled ? pendingFiles : files,
     isSending: chat.status === 'submitted' || chat.status === 'streaming',
-    error: fileError || attachError || chat.error?.message || loadError || history.historyError,
+    error: fileError || attachError || chatErrorMessage(chat.error, ui) || loadError || history.historyError,
     // False while the shown error is a file error: there is no turn to retry for it.
     errorRetryable: !(fileError || attachError),
     conversationId,
@@ -1021,7 +1049,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     isLoadingConversations: history.isLoadingConversations,
     isLoadingArchivedConversations: history.isLoadingArchivedConversations,
     pageHelpSuggestion,
-    pageHelpError: pageHelpError || pageHelpChat.error?.message || '',
+    pageHelpError: pageHelpError || chatErrorMessage(pageHelpChat.error, ui),
     pageHelpActive,
     pageHelpLoading: pageHelpActive || pageHelpChat.status === 'submitted' || pageHelpChat.status === 'streaming',
     actions,
