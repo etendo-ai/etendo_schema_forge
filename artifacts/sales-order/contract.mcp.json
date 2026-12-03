@@ -1,8 +1,8 @@
 {
-  "version": "0.43.0",
+  "version": "0.44.0",
   "generatedAt": "2026-05-12T16:47:39.614Z",
-  "updatedAt": "2026-11-05T13:33:53.106Z",
-  "contractChecksum": "37ae022a6302d0cd",
+  "updatedAt": "2026-12-02T18:02:39.513Z",
+  "contractChecksum": "786e21d4e8d682a3",
   "apiPrediction": {
     "specName": "sales-order",
     "baseUrl": "/sws/neo/sales-order",
@@ -120,6 +120,35 @@
         "url": "/sws/neo/sales-order/header/selectors/currency"
       },
       {
+        "entity": "header",
+        "field": "project",
+        "column": "C_Project_ID",
+        "reference": "Project",
+        "inputMode": "search",
+        "url": "/sws/neo/sales-order/header/selectors/project",
+        "context": {
+          "required": [
+            {
+              "param": "IsSOTrx",
+              "source": "windowCategory"
+            },
+            {
+              "param": "C_BPartner_ID",
+              "source": "field",
+              "field": "businessPartner"
+            }
+          ]
+        }
+      },
+      {
+        "entity": "header",
+        "field": "costcenter",
+        "column": "C_Costcenter_ID",
+        "reference": "Costcenter",
+        "inputMode": "selector",
+        "url": "/sws/neo/sales-order/header/selectors/costcenter"
+      },
+      {
         "entity": "lines",
         "field": "product",
         "column": "M_Product_ID",
@@ -156,6 +185,22 @@
         "reference": "UOM",
         "inputMode": "selector",
         "url": "/sws/neo/sales-order/lines/selectors/uOM"
+      },
+      {
+        "entity": "lines",
+        "field": "project",
+        "column": "C_Project_ID",
+        "reference": "Project",
+        "inputMode": "search",
+        "url": "/sws/neo/sales-order/lines/selectors/project"
+      },
+      {
+        "entity": "lines",
+        "field": "costcenter",
+        "column": "C_Costcenter_ID",
+        "reference": "Costcenter",
+        "inputMode": "selector",
+        "url": "/sws/neo/sales-order/lines/selectors/costcenter"
       },
       {
         "entity": "lines",
@@ -836,6 +881,12 @@
           "invoiceStatus": {
             "readOnly": true
           },
+          "project": {
+            "readOnlyLogic": "@Posted@='Y' | @Processed@='Y'"
+          },
+          "costcenter": {
+            "readOnlyLogic": "@Posted@='Y' | @Processed@='Y'"
+          },
           "etgoTotalDiscount": {
             "defaultValue": "0"
           },
@@ -892,6 +943,12 @@
           "grossUnitPrice": {
             "readOnlyLogic": "@Processed@='Y' | @GROSSPRICE@='N'",
             "defaultValue": "0"
+          },
+          "project": {
+            "readOnlyLogic": "@Posted@='Y' | @Processed@='Y'"
+          },
+          "costcenter": {
+            "readOnlyLogic": "@Posted@='Y' | @Processed@='Y'"
           },
           "currency": {
             "readOnly": true,
@@ -965,6 +1022,23 @@
             {
               "param": "IsSOTrx",
               "source": "windowCategory"
+            }
+          ]
+        }
+      },
+      {
+        "entity": "header",
+        "field": "project",
+        "context": {
+          "required": [
+            {
+              "param": "IsSOTrx",
+              "source": "windowCategory"
+            },
+            {
+              "param": "C_BPartner_ID",
+              "source": "field",
+              "field": "businessPartner"
             }
           ]
         }
@@ -1059,5 +1133,5 @@
     ],
     "agentPrompt": "Sales orders: orders from customers. Entity `header` is the order, `lines` its lines. Complete (book) one with etendo_action documentAction and parameters {\"docAction\":\"CO\"}; the documentAction field prompt lists the other values. Document tools. Several orders at once (up to 50, one result each, not atomic): etendo_action_batch (e.g. complete them all). Attachments: etendo_request_attachment_upload, etendo_list_attachments, etendo_delete_attachment; do not pass main:true here, the main file is the document's own PDF. PDF: etendo_get_document_pdf returns the document's PDF, which the server generates once the document is completed; a draft has none (complete it first; a reactivated document, complete it again), and on no_pdf or pdf_stale follow the answer's hint. Email: etendo_send_document_email (preview:true first). Editing an order with etendo_update: a required field (for example scheduledDeliveryDate or businessPartner) cannot be cleared; sending null or an empty value for it is refused with 422 validation_error, so leave it out to keep it. A draft's currency can be changed and is saved as the window does: the exchange rate (eTGOCurrencyRate) follows the new currency (1 for the company's own currency), but the price list and every amount stay as they are, so to price the order in the new currency also send a price list in that currency (priceList). The order date is also the accounting date: changing orderDate updates both."
   },
-  "checksum": "6df2e42400a2e42e"
+  "checksum": "fd479d120a7fed9f"
 }

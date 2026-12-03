@@ -63,7 +63,7 @@ Source of truth: `SFAcctProcessMonitor#triggerManualRun` javadoc (`§Why the cal
 ## Interaction model
 
 - **Route:** `/acct-process-monitor`, registered in `tools/app-shell/src/runtime-routes.jsx` via `lazyRoute('acct-process-monitor', AcctProcessMonitorPage)`. **Registered unconditionally** — see *Two gates* below.
-- **Menu entry:** `Settings` group in `tools/app-shell/src/menu.json`, item name `acct-process-monitor`, label `Accounting Process` / `Proceso contable`, icon `Cog`, `capability: "isAdminOrClientAdmin"`.
+- **Menu entry:** `Finance` group in `tools/app-shell/src/menu.json` (moved from Settings in ETP-6388), right after *Esquema contable*, item name `acct-process-monitor`, label `Accounting Process` / `Proceso contable`, `capability: "isAdminOrClientAdmin"`. The breadcrumb reads *Finanzas / Proceso contable*. The route did not change, so old favorites and links keep working. It never appears in the Roles matrix (no `AD_Window_ID`; see `app-shell-functional-flows.md` → *Admin-only and capability-only rows*).
 - **Implementation type:** synthetic app-shell page. No artifact directory, no `decisions.json`, no `contract.json`, no `ETGO_SF_SPEC`/`ETGO_SF_ENTITY` rows, no pipeline involvement. It does not appear in `tools/app-shell/src/windows/registry.js`.
 - **Page shape:** two cards — a status card (title, subtitle, Refresh + Run now, three summary tiles, cadence hint, in-flight line, trigger outcome) and a history card (a five-column table, or an empty state).
 - **Mode:** read-mostly. The only mutation is scheduling a one-shot run; nothing on this page edits any record.
@@ -287,7 +287,7 @@ The memoized filter is applied to the **Favorites** group as well. Favorites are
 
 Prerequisites: an Etendo GO instance with the accounting process installed and a recurring request active; a session whose role is admin or client-admin.
 
-1. **Menu.** Expand the sidebar, open **Configuración / Settings** and confirm an **Accounting Process** / **Proceso contable** entry sits after **Roles**. Open it; the status card and history table render.
+1. **Menu.** Expand the sidebar, open **Finanzas / Finance** and confirm a **Proceso contable** / **Accounting Process** entry sits after **Esquema contable**, and that the breadcrumb starts with *Finanzas*. Open it; the status card and history table render.
 2. **Favorites and palette.** Favourite the entry and find it in the command palette; both must offer it to an admin.
 3. **Direct route.** Navigate directly to `/acct-process-monitor` — the page loads; the backend gate is what protects the data.
 4. **A bare load fires nothing.** With the network tab open, load the page and confirm the request is `GET /sws/neo/acctprocessmonitor?Limit=20` with **no `Action` parameter**, and that no new row appears in `AD_PROCESS_RUN`.
