@@ -3599,6 +3599,26 @@ restart — but it argues for running this fix close to a restart.
   subscription-backfill` wrote a ledger row under the SHORT id, which matches no catalog `fixId`, so
   the watermark and `--list-clients` ignored it (OPT-IN stayed 0/1). Now resolved to the full
   `fix_id` exactly like `--fix`, and an unknown id is rejected.
+
+## ETP-6515 — S1 R37 retired, R60 ships the backfill as a chain fix (2026-12-02)
+
+- **Wrong assumption:** "To run R37 in production, drop `@optIn` and let the next full run apply
+  it." The watermark makes that a silent no-op: every production tenant had already processed
+  fixes dated in November, so R37 (`20261005T180000Z`) sat below every watermark and would never
+  run. Production's Jenkins job also has no `FIX=` parameter, so the opt-in route was not usable
+  there either. R37 had never run in production (67 legacy productive tenants with only the marker).
+- **Second problem:** R37 always chose `legacy-productive`. Production configured the catalog plans
+  on 2026-11-06 but set `ETGO_SubscriptionModel` to `Y` only on 2026-11-24; tenants that bought a
+  catalog plan in between also wrote only the marker, and R37 would have put them on the
+  grandfathered plan.
+- **Apply:** R37 retired in `retired.json` (`supersededBy` R60). New
+  `20261202T180000Z__R60-tenant-subscription-backfill.sql`, an ordinary chain fix with R37's check,
+  guards, status seeding and marker retirement; plan = checkout `ETGO_PLAN_ID`, else the plan whose
+  `PROVIDER_PRICE_ID` equals the checkout's `STRIPE_PRICE_ID` (active first), else
+  `legacy-productive`; `ETGO_ACCOUNT_ID` copied from the checkout. `runMain` takes an optional
+  `catalog` so the runMain tests that exercise opt-in behaviour keep using R37 un-retired in memory.
+- **Lesson:** an opt-in fix is opt-in for good. To bring the same work into the chain later, ship a
+  new fix dated after the current watermarks and retire the old one in the same change.
 - **2026-10-19 — Table name is `c_taxcategory` (no underscore before "category"), NOT `c_tax_category`.**
   `FinancialMgmtTaxCategory` (AD entity) maps to `C_TaxCategory` (AD_Table 252), confirmed via
   `information_schema.tables` — a first guess at `c_tax_category` returns "relation does not exist".
