@@ -67,6 +67,32 @@ export async function appendAgentMessages({ conversation_id, messages }) {
   return agentChatRequest(conversationPath(conversation_id, '/messages'), { method: 'POST', body: { messages } });
 }
 
+/** Longest comment the rating endpoint accepts; it answers 400 beyond it. */
+export const RATING_COMMENT_MAX = 1000;
+const RATINGS = ['up', 'down'];
+
+/**
+ * Rate one stored assistant reply (ETP-6557). `conversationId` and `messageId` are the external ids
+ * (ETCOP_CONVERSATION / ETCOP_MESSAGE.EXTERNAL_ID). A comment is only sent with `down`, trimmed, and
+ * an empty one is sent as null. Re-rating replaces the previous rating.
+ *
+ * @param {{conversationId: string, messageId: string, rating: 'up'|'down', comment?: string|null,
+ *   target?: 'agent-chat'|'page-help'}} args
+ * @returns {Promise<{rating: 'up'|'down'}>}
+ * @throws {RangeError} for an unknown rating or a comment over {@link RATING_COMMENT_MAX} characters
+ */
+export async function rateAgentMessage({ conversationId, messageId, rating, comment = null, target = 'agent-chat' }) {
+  if (!RATINGS.includes(rating)) throw new RangeError(`Unknown rating: ${rating}`);
+  const text = rating === 'down' && typeof comment === 'string' ? comment.trim() : '';
+  if (text.length > RATING_COMMENT_MAX) {
+    throw new RangeError(`The comment is longer than ${RATING_COMMENT_MAX} characters`);
+  }
+  return agentChatRequest(
+    conversationPath(conversationId, `/messages/${encodeURIComponent(messageId)}/rating`),
+    { method: 'POST', body: { rating, comment: text || null, target } },
+  );
+}
+
 export async function renameAgentConversation(conversationId, title) {
   return agentChatRequest(conversationPath(conversationId, '/rename'), { method: 'POST', body: { title } });
 }

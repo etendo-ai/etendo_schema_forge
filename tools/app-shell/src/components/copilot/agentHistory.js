@@ -70,6 +70,14 @@ function toUiRole(role) {
   return null;
 }
 
+/**
+ * Id of a stored message in the chat: its `external_id` (the UIMessage id it was saved with, and
+ * what the rating endpoint addresses), or the row id for a message saved without one.
+ */
+export function storedMessageId(msg) {
+  return msg?.external_id || msg?.id;
+}
+
 /** Backend message -> UIMessage for `chat.setMessages`. Unknown roles (error/system) are dropped. */
 /**
  * Server timestamps ("2026-11-26 15:18:07.123" from Copilot, ISO without zone from support), as
@@ -90,7 +98,28 @@ export function toUiMessages(backendMessages) {
     const text = msg.text || msg.content || msg.message || '';
     if (!uiRole || !text) continue;
     const at = parseServerTime(msg.timestamp);
-    out.push({ id: msg.id, role: uiRole, parts: [{ type: 'text', text }], ...(at ? { metadata: { at } } : {}) });
+    out.push({ id: storedMessageId(msg), role: uiRole, parts: [{ type: 'text', text }], ...(at ? { metadata: { at } } : {}) });
   }
   return out;
+}
+
+const RATING_VALUES = ['up', 'down'];
+
+/**
+ * What can be rated in a stored conversation: the assistant replies saved with an `external_id`
+ * (a reply without one cannot be addressed by the rating endpoint), and the rating each already has.
+ *
+ * @param {Array} backendMessages — the conversation's stored messages
+ * @returns {{rateableIds: Set<string>, ratings: Record<string, {value: 'up'|'down', comment: string|null}>}}
+ */
+export function storedRatings(backendMessages) {
+  const rateableIds = new Set();
+  const ratings = {};
+  for (const msg of backendMessages || []) {
+    if (toUiRole(String(msg.role || '').toLowerCase()) !== 'assistant' || !msg.external_id) continue;
+    rateableIds.add(msg.external_id);
+    const value = msg.rating?.value;
+    if (RATING_VALUES.includes(value)) ratings[msg.external_id] = { value, comment: msg.rating.comment ?? null };
+  }
+  return { rateableIds, ratings };
 }
