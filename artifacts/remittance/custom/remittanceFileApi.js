@@ -22,6 +22,15 @@
 //     → { status, fileName }   (nothing is attached: the file is downloaded with `downloadFile`)
 //     Refusals: 422 `error: { message (localized, params substituted), messageKeys: [key] }`, plus
 //     `error.problems` for ETGO_RemittanceFileNotReady only; everything is rolled back.
+//   POST <spec>/remittance/{id}/action/refreshLine       { lineId }   (ETP-6516, «Actualizar línea»)
+//     re-links a line whose detail received a payment after it was added to the free part of its due, with
+//     the amount it had capped at what is free. → { refreshed: true, amount, message }. The lines of the due
+//     are replaced (new ids, at the end of the list), so the caller reloads the lines. Refusals: 422
+//     ETGO_RemittanceLineRefreshNotFound | NoDue | NothingFree, ETGO_RemittanceProcessedNotEditable.
+//     The readiness problem it answers is `ETGO_RemittanceFileLineDueSettled` (scope 'line', lineId).
+//   POST <spec>/remittance/{id}/action/markSent | markPendingSend | markCollected   {}
+//     PR -> SB, SB -> PR (the way back), PR or SB -> CT/PT. → { status } (markCollected adds settledOn).
+//     Refusals: 422 ETGO_RemittanceMark*NotAllowed on a status the step does not leave from.
 //   POST <spec>/remittance/{id}/action/downloadFile      {}   (read-only, processed remittances)
 //     → { fileName (e.g. 1000016_Cobros_nandu_enero.xml), contentType: 'application/xml', content (the XML,
 //          UTF-8 text), returnedCount }   A file with returns is never refused (it is the one sent to the bank).
@@ -44,6 +53,16 @@ export const CREDITOR_ID_PROBLEM_CODES = new Set(['ETGO_RemittanceFileAccountNoC
 
 export function isCreditorIdProblem(problem) {
   return problem?.scope === 'account' && CREDITOR_ID_PROBLEM_CODES.has(problem.code);
+}
+
+/**
+ * ETP-6516 — the readiness problem of a line whose detail received a payment after it was added to the remittance
+ * while the invoice due still has a free part: «Actualizar línea» (`refreshLine`) re-links it.
+ */
+export const DUE_SETTLED_PROBLEM_CODE = 'ETGO_RemittanceFileLineDueSettled';
+
+export function isDueSettledProblem(problem) {
+  return problem?.scope === 'line' && problem.code === DUE_SETTLED_PROBLEM_CODE && Boolean(problem.lineId);
 }
 
 /** A remittance that was confirmed has a SEPA file to download: PR, SB, CT, PT, CP, PP (not PE, not voided AN). */
@@ -167,6 +186,25 @@ export async function fetchFileReadiness(apiFetch, remittanceId) {
 }
 
 /**
+ * «Actualizar línea» (`refreshLine`, ETP-6516): re-links the line to the free part of its invoice due. The lines of the
+ * due are replaced, so the caller reloads the lines afterwards. Refused with 422 ETGO_RemittanceLineRefreshNotFound,
+ * ETGO_RemittanceLineRefreshNoDue or ETGO_RemittanceLineRefreshNothingFree (the line can only be removed).
+ *
+ * @param {Function} apiFetch - `useApiFetch(apiBaseUrl)` of the remittance spec
+ * @param {string} remittanceId
+ * @param {string} lineId - `problem.lineId` of a DueSettled problem
+ * @returns {Promise<{ refreshed: boolean, amount: number|null }>}
+ * @throws {Error} with `status` and `body` (messageKeys) when the backend refuses
+ */
+export async function refreshRemittanceLine(apiFetch, remittanceId, lineId) {
+  const res = await apiFetch(actionPath(remittanceId, 'refreshLine'), { method: 'POST', body: JSON.stringify({ lineId }) });
+  if (!res.ok) throw await httpError(res, 'refreshLine');
+  const data = unwrap(await res.json());
+  const amount = Number(data.amount);
+  return { refreshed: data.refreshed === true, amount: data.amount == null || !Number.isFinite(amount) ? null : amount };
+}
+
+/**
  * Confirms the remittance (atomic: readiness, process). The file is not stored: see downloadRemittanceFile.
  *
  * @param {Function} apiFetch - `useApiFetch(apiBaseUrl)` of the remittance spec
@@ -246,7 +284,21 @@ export async function markRemittanceSent(apiFetch, remittanceId) {
 }
 
 /**
- * «Pasar a Cobrada» (`markCollected`): settles every payment at the remittance's due date and
+ * «Volver a pendiente de envío» (`markPendingSend`): SB -> PR, the way back of `markSent`. Informational
+ * too: only the status changes. Refused with 422 ETGO_RemittanceMarkPendingSendNotAllowed on any status
+ * but SB.
+ *
+ * @returns {Promise<{ status: string|null }>}
+ * @throws {Error} with `status` and `body` (messageKeys) when the backend refuses
+ */
+export async function markRemittancePendingSend(apiFetch, remittanceId) {
+  const res = await apiFetch(actionPath(remittanceId, 'markPendingSend'), { method: 'POST', body: JSON.stringify({}) });
+  if (!res.ok) throw await httpError(res, 'markPendingSend');
+  return { status: textOrNull(unwrap(await res.json()).status) };
+}
+
+/**
+ * «Pasar a Cobrada/Pagada» (`markCollected`, from PR or SB): settles every payment at the remittance's due date and
  * the invoices become collected; the status becomes CT (collection) or PT (payment). All or nothing.
  *
  * @returns {Promise<{ status: string|null, settledOn: string|null }>}

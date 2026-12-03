@@ -38,10 +38,10 @@ Or list internal field names at entity level (use it when the field has no entry
 "businessPartner": { "publicApi": { "readOnlyFields": ["searchKey"] } }
 ```
 
-Entity: only `GET`/`LIST`, every field `out`:
+Entity: only `GET`/`LIST`, every field `out` (as `artifacts/tax-category/decisions.json` declares it):
 
 ```json
-"costing": { "publicApi": { "readOnly": true }, "fields": { } }
+"taxCategory": { "publicApi": { "readOnly": true }, "fields": { } }
 ```
 
 The entity is the one under that key in `decisions.json`. When `decisions.json` keys the entity
@@ -70,8 +70,12 @@ Values the API accepts that are not contract fields. `readable: true` also retur
 (`inout`); otherwise they are `in`. Ignored on a resource without write endpoints.
 
 `writable: false` declares a read-only value instead (`out`, never `required`): one the entity's
-handler adds to every read, published even on a resource without write endpoints (`readable` and `required` are ignored). The handler
+handler adds to every read, or a column the window keeps as `system` (the contract leaves system fields
+out, so this is how one is published read-only). It is published even on a resource without write endpoints (`readable` and `required` are ignored). NEO
 must really return it under `internalPath`, or the attribute never appears.
+
+`description` (optional, any input field) is published as the field's OpenAPI description, with the
+same rules as a field's `publicApi.description`.
 
 ```json
 "locationAddress": {
@@ -94,6 +98,9 @@ A name that collides with a published field fails the generation.
 Real example: the headers of `sales-quotation`, `sales-order` and `purchase-order` publish the
 exchange rate, a field the form does not show (`form: false`, the rate picker edits it), as
 `{ "name": "currency_rate", "internalPath": "eTGOCurrencyRate", "dataType": "number", "readable": true }`.
+The `costing` entity of `product` publishes three system columns read-only (`is_manual`, `cost_type`,
+`currency`) with `writable: false` and a `description`, so an integrator can tell the manual rows it may
+change from the ones the costing engine generated.
 
 ## 4. Enable or disable an action
 

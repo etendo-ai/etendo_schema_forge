@@ -5,7 +5,8 @@
 // @covers tools/app-shell/src/pages/PrintableSettingsSection.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import React from 'react';
-import { render, screen, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, waitFor, fireEvent, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
 
 const api = vi.hoisted(() => ({ list: vi.fn(), save: vi.fn() }));
 const toast = vi.hoisted(() => ({ error: vi.fn(), success: vi.fn() }));
@@ -15,7 +16,11 @@ const t = vi.hoisted(() => (key) => key);
 vi.mock('@/i18n', () => ({ useUI: () => t, useMenuLabel: () => t }));
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() }));
 // Stable, like the real hook's memoized fetch: the page reloads when it changes.
-const stableFetch = vi.hoisted(() => () => null);
+const stableFetch = vi.hoisted(() => vi.fn());
+const auth = vi.hoisted(() => ({ organizationAccess: 'full' }));
+vi.mock('@/auth/AuthContext.jsx', () => ({
+  useWindowAccess: () => auth.organizationAccess,
+}));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => stableFetch }));
 vi.mock('sonner', () => ({ toast }));
 vi.mock('@/lib/neoWebhookClient.js', () => ({ NEO_BASE: '/sws/neo' }));
@@ -60,6 +65,8 @@ const settingsOf = (testId) => JSON.parse(el(testId).dataset.settings);
 
 describe('DocumentTemplatesPage', () => {
   beforeEach(() => {
+    auth.organizationAccess = 'none';
+    stableFetch.mockReset().mockResolvedValue({ ok: false });
     api.list.mockReset();
     api.save.mockReset();
     toast.error.mockReset();
@@ -100,7 +107,7 @@ describe('DocumentTemplatesPage', () => {
     expect(api.save).not.toHaveBeenCalled();
   });
 
-  it('saves the documents section for the four document types, with branding, and not the lists', async () => {
+  it('saves the documents section for the four document types with the footer and without a template logo', async () => {
     api.list.mockResolvedValue([]);
     api.save.mockResolvedValue({});
     render(<DocumentTemplatesPage />);
@@ -111,11 +118,11 @@ describe('DocumentTemplatesPage', () => {
     await waitFor(() => expect(toast.success).toHaveBeenCalledWith('documentTemplatesSaved'));
     expect(api.save.mock.calls.map((c) => c[1])).toEqual(['sales-invoice', 'sales-order', 'purchase-order', 'sales-quotation']);
     expect(api.save.mock.calls[0][2]).toMatchObject({ variant: 'compact', footerText: 'IBAN ES00' });
-    expect(api.save.mock.calls[0][3]).toEqual({ withLogo: true, withFooter: true });
+    expect(api.save.mock.calls[0][3]).toEqual({ withLogo: false, withFooter: true });
     expect(el(`${DOC}__save`).disabled).toBe(true);
   });
 
-  it('saves the lists section for the listing type only, with a logo but no footer', async () => {
+  it('saves the lists section for the listing type only, without a template logo or footer', async () => {
     api.list.mockResolvedValue([]);
     api.save.mockResolvedValue({});
     render(<DocumentTemplatesPage />);
@@ -126,9 +133,9 @@ describe('DocumentTemplatesPage', () => {
     expect(api.save).toHaveBeenCalledTimes(1);
     expect(api.save.mock.calls[0][1]).toBe('listing');
     expect(api.save.mock.calls[0][2]).toMatchObject({ rowStripes: 'on' });
-    expect(api.save.mock.calls[0][3]).toEqual({ withLogo: true, withFooter: false });
+    expect(api.save.mock.calls[0][3]).toEqual({ withLogo: false, withFooter: false });
     expect(screen.queryByTestId(`${LST}__footer`)).toBeNull();
-    expect(el(`${LST}__logo-upload`)).toBeTruthy();
+    expect(screen.queryByTestId(`${LST}__logo-upload`)).toBeNull();
   });
 
   it('offers show-logo on the lists only, and saves it', async () => {
@@ -162,14 +169,16 @@ describe('DocumentTemplatesPage', () => {
     expect([...el(`${DOC}__stripes`).querySelectorAll('option')].map((o) => o.value)).toEqual(['default', 'on', 'off']);
   });
 
-  it('lets the lists have their own logo, apart from the documents', async () => {
-    api.list.mockResolvedValue([]);
+  it('ignores old template logos in both settings sections', async () => {
+    api.list.mockResolvedValue([
+      { docType: 'sales-invoice', variant: 'modern', logo: 'data:old-document-logo' },
+      { docType: 'listing', variant: 'compact', showLogo: 'on', logo: 'data:old-list-logo' },
+    ]);
     render(<DocumentTemplatesPage />);
     await ready();
-    const file = new File(['x'], 'l.png', { type: 'image/png' });
-    fireEvent.change(el(`${LST}__logo-input`), { target: { files: [file] } });
-    await waitFor(() => expect(settingsOf('listings-preview').logo).toMatch(/^data:image\/png/));
-    expect(settingsOf('documents-preview').logo).toBeNull();
+    expect(settingsOf('documents-preview')).not.toHaveProperty('logo');
+    expect(settingsOf('listings-preview')).not.toHaveProperty('logo');
+    expect(el(`${LST}__show-logo`).checked).toBe(true);
   });
 
   it('shows one section at a time and keeps the other one\'s unsaved draft when switching', async () => {
@@ -190,11 +199,16 @@ describe('DocumentTemplatesPage', () => {
     api.list.mockResolvedValue([{ docType: 'listing', variant: 'classic', color: '#B91C1C' }]);
     render(<DocumentTemplatesPage />);
     await waitFor(() => expect(settingsOf('listings-preview').color).toBe('#B91C1C'));
+    fireEvent.click(el('DocumentTemplatesPage__tab-listings'));
     fireEvent.click(el(`${LST}__color-default`));
     expect(settingsOf('listings-preview').color).toBeNull();
     expect(el(`${LST}__save`).disabled).toBe(false);
     fireEvent.change(el(`${LST}__color-custom`), { target: { value: '#00aa55' } });
     expect(settingsOf('listings-preview').color).toBe('#00AA55');
+    const listings = within(el(`${LST}__section`));
+    const custom = listings.getByRole('img', { name: 'documentTemplatesSelectedPalette' });
+    expect(new Set([...custom.children].map((swatch) => swatch.style.backgroundColor)).size).toBe(3);
+    expect(listings.getByText('#00AA55')).toBeInTheDocument();
   });
 
   it('shows the server refusal and its real state when a save fails', async () => {
@@ -246,24 +260,43 @@ describe('DocumentTemplatesPage', () => {
       'documentTemplatesLoadFailed', { description: 'boom' }));
   });
 
-  it('refuses a logo that is not a png, jpeg or webp image, and keeps the one it had', async () => {
+  it('offers a direct link to the logo editor in each tab without fetching organization data', async () => {
     api.list.mockResolvedValue([]);
-    render(<DocumentTemplatesPage />);
+    auth.organizationAccess = 'full';
+    render(<MemoryRouter><DocumentTemplatesPage /></MemoryRouter>);
     await ready();
-    const file = new File(['<svg/>'], 'l.svg', { type: 'image/svg+xml' });
-    fireEvent.change(el(`${DOC}__logo-input`), { target: { files: [file] } });
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('documentTemplatesLogoType'));
-    expect(settingsOf('documents-preview').logo).toBeNull();
+
+    const link = { name: 'documentTemplatesChangeOrganizationLogo' };
+    expect(within(el(`${DOC}__section`)).getByRole('link', link))
+      .toHaveAttribute('href', '/organization#org-logo-upload');
+    fireEvent.click(el('DocumentTemplatesPage__tab-listings'));
+    expect(within(el(`${LST}__section`)).getByRole('link', link))
+      .toHaveAttribute('href', '/organization#org-logo-upload');
+    expect(stableFetch).not.toHaveBeenCalled();
   });
 
-  it('takes a png logo as a data URL and lets it be removed', async () => {
+  it.each(['read-only', 'none'])('hides the logo link in both tabs with %s access', async (access) => {
     api.list.mockResolvedValue([]);
+    auth.organizationAccess = access;
+    render(<MemoryRouter><DocumentTemplatesPage /></MemoryRouter>);
+    await ready();
+    const link = { name: 'documentTemplatesChangeOrganizationLogo' };
+    expect(screen.queryByRole('link', link)).toBeNull();
+    fireEvent.click(el('DocumentTemplatesPage__tab-listings'));
+    expect(screen.queryByRole('link', link)).toBeNull();
+  });
+
+  it('selects the whole palette and preserves a previously saved custom base', async () => {
+    api.list.mockResolvedValue([{ docType: 'sales-invoice', variant: 'classic', color: '#355dad' }]);
     render(<DocumentTemplatesPage />);
     await ready();
-    const file = new File(['x'], 'l.png', { type: 'image/png' });
-    fireEvent.change(el(`${DOC}__logo-input`), { target: { files: [file] } });
-    await waitFor(() => expect(settingsOf('documents-preview').logo).toMatch(/^data:image\/png;base64,/));
-    fireEvent.click(el(`${DOC}__logo-remove`));
-    expect(settingsOf('documents-preview').logo).toBeNull();
+    const documents = within(screen.getByTestId('DocumentTemplatesPage-documents__section'));
+    expect(documents.getByRole('img', { name: 'documentTemplatesSelectedPalette' })).toBeVisible();
+    const blue = documents.getByRole('button', { name: 'documentTemplatesColorBlue' });
+    expect(blue).toHaveAttribute('aria-pressed', 'false');
+    fireEvent.click(blue);
+    expect(blue).toHaveAttribute('aria-pressed', 'true');
+    expect(settingsOf('documents-preview').color).toBe('#2F5BEA');
+    expect(documents.queryByRole('img', { name: 'documentTemplatesSelectedPalette' })).toBeNull();
   });
 });

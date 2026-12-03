@@ -1,8 +1,8 @@
 {
-  "version": "0.20.0",
+  "version": "0.22.0",
   "generatedAt": "2026-09-11T00:36:11.322Z",
-  "updatedAt": "2026-11-27T13:47:57.906Z",
-  "checksum": "5f9166774e5df943",
+  "updatedAt": "2026-12-02T16:20:48.785Z",
+  "checksum": "86992dd6a94a301b",
   "frontendContract": {
     "window": {
       "id": "140",
@@ -1424,6 +1424,10 @@
               "required": true,
               "maxLength": 10
             },
+            "publicApi": {
+              "exposed": true,
+              "required": true
+            },
             "readOnlyLogic": {
               "js": "record.manual === false || record.manual === 'N'",
               "evaluable": true
@@ -1444,6 +1448,10 @@
             "validation": {
               "required": true,
               "maxLength": 10
+            },
+            "publicApi": {
+              "exposed": true,
+              "required": true
             },
             "readOnlyLogic": {
               "js": "record.manual === false || record.manual === 'N'",
@@ -1468,6 +1476,9 @@
             "validation": {
               "maxLength": 10
             },
+            "publicApi": {
+              "exposed": true
+            },
             "readOnlyLogic": {
               "js": "record.manual === false || record.manual === 'N'",
               "evaluable": true
@@ -1482,8 +1493,7 @@
               "type": "fromConfig"
             }
           }
-        ],
-        "javaQualifier": "productCostingHandler"
+        ]
       },
       "transactionAdjustments": {
         "tableName": "M_Transaction_Cost",
@@ -4713,8 +4723,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "productCostingHandler"
+        ]
       },
       "transactionAdjustments": {
         "tableName": "M_Transaction_Cost",

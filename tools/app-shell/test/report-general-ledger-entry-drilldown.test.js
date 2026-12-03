@@ -260,3 +260,70 @@ describe('report-general-ledger openingEntryAmount', () => {
     assert.doesNotMatch(contract.sql.openingQuery, /NOT IN \('R', 'C'\)/);
   });
 });
+
+// ETP-6512 — the interactive General Ledger: contract surface the view and the engine rely on.
+describe('report-general-ledger — interactive ledger contract (ETP-6512)', () => {
+  const frag = (sql) => {
+    const m = sql.match(/\/\* entry-number:begin \*\/[\s\S]*?\/\* entry-number:end \*\//);
+    assert.ok(m, 'entry-number fragment markers');
+    return m[0];
+  };
+  const param = (name) => GL_CONTRACT.parameters.find((p) => p.name === name);
+
+  it('declares the ledger body, which the engine keys the meta.ledger render on', () => {
+    assert.equal(GL_CONTRACT.body, 'ledger');
+  });
+
+  it('the entry-number fragment is byte-identical to the Journal contract (parity guard)', () => {
+    assert.equal(frag(GL_CONTRACT.sql.query), frag(JE_CONTRACT.sql.query));
+  });
+
+  it('the document_type fallback chain is the Journal\'s, step for step (entry type, then window name, then Journal)', () => {
+    const chain = (sql) => sql.match(/COALESCE\(([^()]*(?:\([^()]*\)[^()]*)*)\) AS document_type/)[1].replace(/MAX\(([^)]*)\)/g, '$1');
+    assert.equal(chain(GL_CONTRACT.sql.query), "rlt.name, rl.name, dt.name, fatlt.name, fatl.name, adwt.name, adw.name, 'Journal'");
+    assert.equal(chain(JE_CONTRACT.sql.query), chain(GL_CONTRACT.sql.query));
+  });
+
+  it('accountIds filters ev.value in both queries', () => {
+    const clause = "('__ACCOUNTIDS__' = '' OR ev.value = '__ACCOUNTIDS__')";
+    assert.ok(GL_CONTRACT.sql.query.includes(clause));
+    assert.ok(GL_CONTRACT.sql.openingQuery.includes(clause));
+  });
+
+  it('selects the columns the ledger lines need', () => {
+    const select = GL_CONTRACT.sql.query.slice(GL_CONTRACT.sql.query.lastIndexOf('SELECT je.value'));
+    for (const c of ['entry_no', 'documentno', 'document_type', 'docbasetype', 'isreturn', 'description', 'account_id', 'ad_table_id', 'record_id', 'bpartner_id']) {
+      assert.match(select, new RegExp(`\\b${c}\\b`), c);
+    }
+  });
+
+  it('opening rows carry the account id', () => {
+    assert.match(GL_CONTRACT.sql.openingQuery, /ev\.c_elementvalue_id AS account_id/);
+  });
+
+  it('accountIds is a multi account picker, dynamic only', () => {
+    const p = param('accountIds');
+    assert.equal(p.selector, 'account');
+    assert.equal(p.multi, true);
+    assert.equal(p.dynamicOnly, true);
+  });
+
+  it('includeClosingEntries is a toggle off by default; includeZero is a dynamic-only toggle off by default', () => {
+    assert.deepEqual([param('includeClosingEntries').type, param('includeClosingEntries').default], ['toggle', false]);
+    assert.deepEqual([param('includeZero').type, param('includeZero').default, param('includeZero').dynamicOnly], ['toggle', false, true]);
+  });
+
+  it('the view state params are hidden and translated', () => {
+    for (const name of ['expandedAccounts', 'ledgerSearch', 'ledgerSort', 'ledgerGroupBy']) {
+      const p = param(name);
+      assert.equal(p.hidden, true, name);
+      assert.ok(p.label.en_US && p.label.es_ES, name);
+    }
+  });
+
+  it('the labels the templates read exist in both locales', () => {
+    for (const k of ['ledgerNoValue', 'ledgerEntryNo', 'ledgerDocument']) {
+      assert.ok(GL_CONTRACT.labels[k].en_US && GL_CONTRACT.labels[k].es_ES, k);
+    }
+  });
+});

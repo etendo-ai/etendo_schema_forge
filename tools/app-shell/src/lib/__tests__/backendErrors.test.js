@@ -1592,6 +1592,8 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
   const KEYED = [
     ['ETGO_SepaRemittancesDisabled', 'backendError.sepaRemittancesDisabled'],
     ['ETGO_RemittanceAccountNotBank', 'backendError.remittanceAccountNotBank'],
+    // ETP-6247 — SEPA remittances are EUR only.
+    ['ETGO_RemittanceAccountNotEur', 'backendError.remittanceAccountNotEur'],
     ['ETGO_RemittanceAccountIbanRequired', 'backendError.remittanceAccountIbanRequired'],
     ['ETGO_RemittanceIbanInvalid', 'backendError.remittanceIbanInvalid'],
     ['ETGO_RemittanceSchemeInvalid', 'backendError.remittanceSchemeInvalid'],
@@ -1612,6 +1614,9 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
     // RemittanceHeaderHandler: a new or changed due date earlier than today (422), the safety
     // net behind the dueDate field's `minDate`.
     ['ETGO_RemittanceDueDatePast', 'backendError.remittanceDueDatePast'],
+    // ETP-6516: a create without the account / the type (422).
+    ['ETGO_RemittanceAccountRequired', 'backendError.remittanceAccountRequired'],
+    ['ETGO_RemittanceTypeRequired', 'backendError.remittanceTypeRequired'],
     // RemittanceHeaderHandler: a write on a processed remittance, and the «Seleccionar desde
     // factura» refusals (availableDueItems / selectDueItems, 422).
     ['ETGO_RemittanceProcessedNotEditable', 'backendError.remittanceProcessedNotEditable'],
@@ -1630,6 +1635,10 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
     ['ETGO_RemittanceLineAmountInvalid', 'backendError.remittanceLineAmountInvalid'],
     ['ETGO_RemittanceLineAmountNotEditable', 'backendError.remittanceLineAmountNotEditable'],
     ['ETGO_RemittanceDueItemNotIncluded', 'backendError.remittanceDueItemNotIncluded'],
+    // ETP-6516: a line whose detail received a payment, and «Actualizar línea» (refreshLine) refusals.
+    ['ETGO_RemittanceLineDueSettled', 'backendError.remittanceLineDueSettled'],
+    ['ETGO_RemittanceLineRefreshNotFound', 'backendError.remittanceLineRefreshNotFound'],
+    ['ETGO_RemittanceLineRefreshNoDue', 'backendError.remittanceLineRefreshNoDue'],
   ];
   // The *Failed refusals embed the cause (REM's own text) as `{0}` and the backend sends no
   // messageParams, so their sentences take `{detail}`: without it the key route yields and the

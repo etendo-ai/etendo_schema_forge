@@ -2,10 +2,13 @@
 /**
  * Mini CLI for the feature-flags panel (https://flags.jc.proxy.vpn.etendo.cloud).
  *
- * The panel sits behind Tinyauth (Google login). `login` opens a browser once and
- * stores only the Tinyauth session cookie in ~/.config/etendo-flags/session.json
- * (mode 600, outside the repo). Every other command calls the panel's JSON API
- * with that cookie — the same endpoints the web UI uses.
+ * The panel sits behind Tinyauth (Google login). `login` is an OAuth-style authorization
+ * code with PKCE driven by the panel itself: the browser (already signed in) approves the
+ * CLI, and the panel issues an 8 h access token plus a 30-day refresh token. They live in
+ * ~/.config/etendo-flags/session.json (dir 700, file 600, outside the repo) and renew by
+ * themselves; every other command calls the panel's JSON API with `Authorization: Bearer`
+ * — the same endpoints the web UI uses. Accounts listed in FF_READ_ONLY_USERS on the panel
+ * can read but every write answers 403.
  *
  * Rollout model (same as the UI): a flag has a stage (off|alpha|beta|ga), an
  * environment and two rings (alpha, beta) of emails and @groups. Editing the
@@ -15,22 +18,29 @@
  * Usage: node cli/src/flags-panel.js help   (or: make flags ARGS="help")
  */
 
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
+import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import readline from 'node:readline';
 
 const BASE = process.env.ETENDO_FLAGS_URL || 'https://flags.jc.proxy.vpn.etendo.cloud';
-const AUTH_BASE = BASE.replace('://flags.', '://auth.');
-const SESSION_DIR = path.join(os.homedir(), '.config', 'etendo-flags');
+const SESSION_DIR = process.env.ETENDO_FLAGS_CONFIG_DIR || path.join(os.homedir(), '.config', 'etendo-flags');
 const SESSION_FILE = path.join(SESSION_DIR, 'session.json');
 const STAGES = ['off', 'alpha', 'beta', 'ga'];
 const RINGS = ['alpha', 'beta'];
 
 const HELP = `flags-panel — read and edit the feature-flags panel
 
-  login                         Open a browser, sign in, store the session
-  whoami                        Show the signed-in user and the GitHub owner used by --mine
+  login                         Sign in: approve the CLI in your browser (the code comes back by
+                                itself, or paste it here if the browser is on another machine;
+                                the paste prompt only shows in an interactive terminal).
+                                The session renews itself; you should not need this again
+  logout                        Revoke the session in the panel and forget it locally
+  whoami                        Signed-in user, role (write | read-only), session expiry and the
+                                GitHub owner used by --mine
 
   list [filters] [--json]       List flags
       --mine                    Flags I own OR whose alpha/beta audience includes me
@@ -50,7 +60,10 @@ const HELP = `flags-panel — read and edit the feature-flags panel
                                 (--force is required when someone loses access)
   check <key> [--email a,b] [--env production]
                                 Ask Datadog's flag CDN what each ring member (and you, or
-                                --email) really gets; exit 2 when it differs from the panel
+                                --email) really gets; exit 2 when it differs from the panel.
+                                --env defaults to the flag's rollout environment, else production.
+                                check/apply read the SPA's Datadog client token with gh (GitHub
+                                Actions variables); see ETENDO_FLAGS_DD_* below
 
   comms <key> [--json]          Message versions, sends, and the testers not notified yet
   comms <key> save --subject <s> --body-file <file.md> [--channel email|release-notes]
@@ -64,83 +77,324 @@ const HELP = `flags-panel — read and edit the feature-flags panel
                                 a release-notes version is published. Without --yes it only
                                 lists the recipients. --force is needed while the stage is not
                                 applied in Datadog yet
-  notify <key> --test [email]   Send a test of the version to yourself (or to email) right
+  notify <key> --test [<email>] Send a test of the version to yourself (or to email) right
                                 away, like the panel's test button; testers are not counted
+
+  docs <key> [--json]           Pages of help.etendo.ai that document the flag, suggested pages
+                                and documentation PRs
+  docs <key> search <text>      etendo-docs pages not linked yet, by title or path
+  docs <key> link <path> --yes  Open a PR in etendo-docs that declares the flag in that page
+                                (frontmatter features); without --yes it only says what it would do
+  docs <key> draft --area <area> [--instructions <text>] [--out <file.md>]
+                                Ask the panel's AI for a new page; writes the Markdown to a file
+                                and prints the suggested path. Publishes nothing
+  docs <key> preview --file <file.md>
+                                Render a page to an HTML file
+  docs <key> propose --path <path.md> --file <file.md> --yes
+                                Open a PR in etendo-docs with that new page; nothing is published
+                                until the PR is reviewed and merged
+
+  debt [--team <team>] [--owner <github>] [--mine] [--json]
+                                Technical debt of the flags as the panel scores it, worst first:
+                                grade A-E, points, estimated hours, weeks of interest, state, TTL
+                                and signals (ttl-overdue, no-docs, ...), plus the totals
+  debt <key> [--json]           One flag: what its points come from, hours, signals, docs
 
   raw <METHOD> <path> [json]    Call any panel endpoint, e.g. raw GET /api/kpis
 
+Read-only accounts (FF_READ_ONLY_USERS in the panel) can use every reading command; commands that
+change something fail with "Read-only account". Not signed in: run login. "Cannot reach": check
+the URL (ETENDO_FLAGS_URL / ETENDO_MONITOR_URL) and that the service is up.
+
 Environment: ETENDO_FLAGS_URL (panel URL), ETENDO_FLAGS_OWNER (GitHub login for --mine;
-default: \`gh api user\`).`;
+default: \`gh api user\`), ETENDO_FLAGS_NO_BROWSER=1 (login: only print the URL),
+ETENDO_FLAGS_CONFIG_DIR (where session.json lives; default ~/.config/etendo-flags),
+ETENDO_FLAGS_DD_CLIENT_TOKEN / ETENDO_FLAGS_DD_APPLICATION_ID / ETENDO_FLAGS_DD_SITE (check/apply:
+override the Datadog client credentials otherwise read via gh; site default datadoghq.eu).`;
 
 // ---------- session & HTTP ----------
+// The session is an access token (8 h) plus a refresh token (30 days, rotated on every use) that the
+// panel issued after the browser approval in `login`. Nothing about Tinyauth is stored here.
 
-function loadSession() {
-  if (!fs.existsSync(SESSION_FILE)) fail(`No session. Run: node cli/src/flags-panel.js login`);
-  const s = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
-  if (s.expires && s.expires * 1000 < Date.now()) fail('Session expired. Run: node cli/src/flags-panel.js login');
+const REFRESH_MARGIN_MS = 5 * 60_000;
+const LOGIN_TIMEOUT_MS = 5 * 60_000;
+const LOGIN_HINT = 'Run: make flags ARGS=login';
+
+/** The stored session, or `null` (also for the cookie-based file an older CLI wrote). */
+function readSession() {
+  try {
+    const s = JSON.parse(fs.readFileSync(SESSION_FILE, 'utf8'));
+    return s.access_token && s.refresh_token ? s : null;
+  } catch (e) {
+    if (e.code === 'ENOENT' || e instanceof SyntaxError) return null;
+    throw e;
+  }
+}
+
+/** Atomic write, dir 0700, file 0600: the file holds live credentials. */
+function writeSession(s) {
+  fs.mkdirSync(SESSION_DIR, { recursive: true, mode: 0o700 });
+  const tmp = `${SESSION_FILE}.${process.pid}.tmp`;
+  fs.writeFileSync(tmp, JSON.stringify(s, null, 2) + '\n', { mode: 0o600 });
+  fs.renameSync(tmp, SESSION_FILE);
+}
+
+const clearSession = () => fs.rmSync(SESSION_FILE, { force: true });
+
+function sessionFromToken(t, base) {
+  return {
+    access_token: t.access_token,
+    refresh_token: t.refresh_token,
+    expires_at: Date.now() + t.expires_in * 1000,
+    email: t.email,
+    role: t.role,
+    base,
+  };
+}
+
+/** Why a request to `base` never got an answer: a wrong URL or a service that is down. */
+function unreachable(base, e) {
+  const why = e?.cause?.code || e?.cause?.message || e?.message || 'unknown error';
+  fail(`Cannot reach ${base} (${why}). Check the URL (ETENDO_FLAGS_URL for the panel, ETENDO_MONITOR_URL for the monitor) and that the service is up.`);
+}
+
+/** Runs `fn` while holding a lock file, so two CLI processes never rotate the same refresh token. */
+async function withSessionLock(fn) {
+  const lock = `${SESSION_FILE}.lock`;
+  fs.mkdirSync(SESSION_DIR, { recursive: true, mode: 0o700 });
+  for (let waited = 0; ; waited += 100) {
+    try {
+      fs.closeSync(fs.openSync(lock, 'wx', 0o600));
+      break;
+    } catch (e) {
+      if (e.code !== 'EEXIST') throw e;
+      let age = 0;
+      try { age = Date.now() - fs.statSync(lock).mtimeMs; } catch { /* released meanwhile */ }
+      if (age > 30_000 || waited >= 15_000) fs.rmSync(lock, { force: true }); // a crashed process left it
+      else await new Promise((r) => setTimeout(r, 100));
+    }
+  }
+  try { return await fn(); } finally { fs.rmSync(lock, { force: true }); }
+}
+
+/** POST /api/cli/token on the panel. Returns `{ status, json }`; a dead network ends the command. */
+async function tokenCall(base, body) {
+  let res;
+  try {
+    res = await fetch(`${base}/api/cli/token`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+  } catch (e) {
+    unreachable(base, e);
+  }
+  return { status: res.status, json: await res.json().catch(() => ({})) };
+}
+
+/**
+ * Trades the refresh token for a new pair and stores it. `stale` is the session that just failed
+ * (expired, or answered 401): when another process already rotated it, that newer session is used.
+ */
+async function refreshSession(stale) {
+  return withSessionLock(async () => {
+    const cur = readSession();
+    if (!cur) fail(`No session. ${LOGIN_HINT}`);
+    if (cur.access_token !== stale.access_token) return cur;
+    const { status, json } = await tokenCall(cur.base, { grant_type: 'refresh_token', refresh_token: cur.refresh_token });
+    if (status === 400 || status === 401) {
+      clearSession();
+      fail(`The panel rejected the session (${json.error || status}): it was revoked or expired. ${LOGIN_HINT}`);
+    }
+    if (status < 200 || status >= 300) fail(`Could not renew the session: ${status} ${json.error || ''}`.trim());
+    const next = sessionFromToken(json, cur.base);
+    writeSession(next);
+    return next;
+  });
+}
+
+/** The session to use now: refreshed when it expires within 5 minutes. */
+async function freshSession() {
+  let s = readSession();
+  if (!s) fail(`No session. ${LOGIN_HINT}`);
+  if (s.base !== BASE) fail(`The stored session is for ${s.base}, but ETENDO_FLAGS_URL is ${BASE}. ${LOGIN_HINT}`);
+  if (s.expires_at - Date.now() < REFRESH_MARGIN_MS) s = await refreshSession(s);
   return s;
 }
 
-/** One call to any app behind the same Tinyauth (cookie domain .jc.proxy.vpn.etendo.cloud). */
+/**
+ * One call to the panel, or to another app that accepts the panel's CLI tokens (the bot monitor).
+ * Renews the session first when needed, and once after a 401 before giving up.
+ */
 export async function request(base, method, url, data) {
-  const s = loadSession();
-  const res = await fetch(base + url, {
+  let s = await freshSession();
+  const send = () => fetch(base + url, {
     method,
-    headers: { cookie: `${s.name}=${s.value}`, ...(data ? { 'content-type': 'application/json' } : {}) },
+    headers: { authorization: `Bearer ${s.access_token}`, ...(data ? { 'content-type': 'application/json' } : {}) },
     body: data ? JSON.stringify(data) : undefined,
     redirect: 'manual',
-  });
-  if (res.status === 401 || (res.status >= 300 && res.status < 400)) {
-    fail('Session rejected (401). Run: node cli/src/flags-panel.js login');
+  }).catch((e) => unreachable(base, e));
+  let res = await send();
+  if (res.status === 401) {
+    s = await refreshSession(s);
+    res = await send();
   }
-  const json = await res.json().catch(() => ({}));
+  if (res.status === 401) fail(`The panel rejected the session (401). ${LOGIN_HINT}`);
+  if (res.status >= 300 && res.status < 400) {
+    fail(base === BASE
+      ? `${base} redirected to the web login instead of accepting the CLI token: the gateway (Caddyfile) does not let Bearer calls through yet. See etendo-feature-flags README, "Access and CLI login".`
+      : `${base} redirected to its login: that app does not accept the panel's CLI tokens (${method} ${url}).`);
+  }
+  const text = await res.text();
+  let json = {};
+  if (text) {
+    try { json = JSON.parse(text); } catch { if (res.ok) fail(`${method} ${url} → unexpected non-JSON answer from ${base}.`); }
+  }
+  if (res.status === 403 && json.error === 'read-only account') {
+    fail(`Read-only account${s.email ? ` (${s.email})` : ''}: ${method} ${url} changes data, which this account cannot do.`);
+  }
   if (!res.ok) fail(`${method} ${url} → ${res.status}: ${json.error || json.message || res.statusText}`);
   return json;
 }
 const api = (method, url, data) => request(BASE, method, url, data);
 
-async function login() {
-  let chromium;
+// ---------- login ----------
+
+const b64url = (buf) => Buffer.from(buf).toString('base64url');
+/** An error to print as a plain message (no stack trace). */
+const expected = (msg) => Object.assign(new Error(msg), { expected: true });
+
+/** A PKCE verifier and its S256 challenge (RFC 7636). */
+export function pkcePair() {
+  const verifier = b64url(crypto.randomBytes(32));
+  return { verifier, challenge: b64url(crypto.createHash('sha256').update(verifier).digest()) };
+}
+
+/**
+ * What a request to the local listener means: `{ status, body, code?, error? }`. Anything that is not
+ * a well-formed `/callback` with our `state` is refused and the login keeps waiting.
+ */
+export function callbackResult(reqUrl, state) {
+  const u = new URL(reqUrl, 'http://127.0.0.1');
+  if (u.pathname !== '/callback') return { status: 404, body: 'Not found' };
+  if (u.searchParams.get('state') !== state) return { status: 400, body: 'Invalid state. Start the login again from the terminal.' };
+  if (u.searchParams.get('error')) return { status: 400, body: 'The approval was refused.', error: u.searchParams.get('error') };
+  const code = u.searchParams.get('code');
+  if (!code) return { status: 400, body: 'Missing code.' };
+  return { status: 200, body: 'Signed in. You can close this tab and go back to the terminal.', code };
+}
+
+/** A pasted line: the bare code, or the whole callback URL (its `state` must then match). */
+export function pastedCode(line, state) {
+  const text = String(line || '').trim();
+  if (!/^https?:\/\//i.test(text)) return text || null;
   try {
-    ({ chromium } = await import('playwright'));
-  } catch {
-    fail('playwright is not installed in this checkout (npm install at the repo root).');
-  }
-  const browser = await chromium.launch({ headless: false });
-  const context = await browser.newContext();
-  const page = await context.newPage();
-  console.log('Sign in in the browser window; it closes by itself once the panel loads.');
-  const loaded = page.waitForResponse(
-    (r) => r.url() === `${BASE}/api/state` && r.status() === 200,
-    { timeout: 5 * 60_000 },
-  );
-  await page.goto(`${BASE}/#/flags`);
-  await loaded;
-  const cookie = (await context.cookies()).find((c) => c.name.startsWith('tinyauth-session'));
-  await browser.close();
-  if (!cookie) fail('Signed in, but no tinyauth-session cookie was found.');
-  fs.mkdirSync(SESSION_DIR, { recursive: true, mode: 0o700 });
-  fs.writeFileSync(SESSION_FILE, JSON.stringify({ name: cookie.name, value: cookie.value, expires: cookie.expires }), { mode: 0o600 });
-  console.log(`Session saved to ${SESSION_FILE} (expires ${new Date(cookie.expires * 1000).toISOString().slice(0, 10)}).`);
+    const u = new URL(text);
+    return u.searchParams.get('state') === state ? u.searchParams.get('code') : null;
+  } catch { return null; }
+}
+
+function openBrowser(url) {
+  if (process.env.ETENDO_FLAGS_NO_BROWSER) return;
+  const [cmd, args] = process.platform === 'darwin' ? ['open', [url]]
+    : process.platform === 'win32' ? ['cmd', ['/c', 'start', '""', url]] : ['xdg-open', [url]];
+  try {
+    const child = spawn(cmd, args, { stdio: 'ignore', detached: true });
+    child.on('error', () => {}); // no browser here: the printed URL and the pasted code still work
+    child.unref();
+  } catch { /* same */ }
+}
+
+/**
+ * One login path: the browser opens the panel's approval page, and the code comes back either through
+ * the local callback or pasted in this terminal (when stdin is a TTY). Whichever arrives first wins.
+ */
+async function login() {
+  const { verifier, challenge } = pkcePair();
+  const state = b64url(crypto.randomBytes(16));
+  const server = http.createServer();
+  await new Promise((resolve, reject) => { server.once('error', reject); server.listen(0, '127.0.0.1', resolve); });
+  const redirectUri = `http://127.0.0.1:${server.address().port}/callback`;
+  const authorizeUrl = `${BASE}/cli/authorize?${new URLSearchParams({ code_challenge: challenge, code_challenge_method: 'S256', state, redirect_uri: redirectUri })}`;
+  const paste = process.stdin.isTTY;
+
+  let rl;
+  let timer;
+  let onSigint;
+  const cleanup = () => {
+    clearTimeout(timer);
+    rl?.close();
+    process.off('SIGINT', onSigint);
+    server.close();
+    server.closeIdleConnections?.();
+    setTimeout(() => server.closeAllConnections?.(), 500).unref(); // let the browser finish reading its page
+  };
+  const code = await new Promise((resolve, reject) => {
+    onSigint = () => reject(expected('Login cancelled.'));
+    process.on('SIGINT', onSigint);
+    timer = setTimeout(() => reject(expected('Timed out after 5 minutes waiting for the approval.')), LOGIN_TIMEOUT_MS);
+    server.on('request', (req, res) => {
+      const r = callbackResult(req.url, state);
+      res.writeHead(r.status, { 'content-type': 'text/plain; charset=utf-8', 'cache-control': 'no-store' });
+      res.end(r.body);
+      if (r.error) reject(expected(`Login refused in the browser (${r.error}).`));
+      else if (r.code) resolve(r.code);
+    });
+    console.log(`Approve the login in your browser (opening it now). If it does not open, visit:\n\n  ${authorizeUrl}\n`);
+    if (paste) {
+      console.log('Browser on another machine? Approve there, press "Copy code for the terminal" and paste it here.');
+      rl = readline.createInterface({ input: process.stdin, output: process.stdout, prompt: 'code> ' });
+      rl.on('SIGINT', onSigint);
+      rl.on('line', (line) => {
+        const c = pastedCode(line, state);
+        if (c) resolve(c);
+        else { console.log('That is not a valid code. Paste the code shown by the panel.'); rl.prompt(); }
+      });
+      rl.prompt();
+    }
+    openBrowser(authorizeUrl);
+  }).finally(cleanup);
+
+  const { status, json } = await tokenCall(BASE, { grant_type: 'authorization_code', code, code_verifier: verifier, redirect_uri: redirectUri });
+  if (status !== 200) fail(`The panel refused the code (${json.error || status}). Run login again.`);
+  writeSession(sessionFromToken(json, BASE));
+  console.log(`Signed in as ${json.email} (${json.role}). Session saved to ${SESSION_FILE}; it renews itself.`);
+}
+
+/** Revokes the session on the panel (best effort) and forgets it locally. */
+async function logout() {
+  const s = readSession();
+  if (!s) return console.log('No session.');
+  let revoked = false;
+  try {
+    const res = await fetch(`${s.base}/api/cli/logout`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ refresh_token: s.refresh_token }) });
+    revoked = res.ok;
+  } catch { /* offline: the local copy is still removed */ }
+  clearSession();
+  return console.log(revoked ? 'Signed out; the session was revoked in the panel.' : 'Local session removed, but the panel could not be reached to revoke it (it still expires by itself).');
 }
 
 // ---------- identity ----------
 
-/** The Tinyauth user of the stored session: `{ email, name }`. */
+/** The signed-in user as the panel sees them: `{ email, name, role }` (name only when the gateway sent it). */
 export async function signedInUser() {
-  const user = await request(AUTH_BASE, 'GET', '/api/context/user');
-  return { email: (user.auth?.email || '').toLowerCase(), name: user.auth?.name || '' };
+  const w = await api('GET', '/api/whoami');
+  return { email: (w.email || '').toLowerCase(), name: w.name || '', role: w.role };
+}
+
+/** The GitHub login behind --mine: ETENDO_FLAGS_OWNER, else `gh api user`, else empty. */
+function githubOwner() {
+  if (process.env.ETENDO_FLAGS_OWNER) return process.env.ETENDO_FLAGS_OWNER;
+  try {
+    return execFileSync('gh', ['api', 'user', '-q', '.login'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  } catch { return ''; /* gh missing or not logged in: --mine falls back to audience only */ }
 }
 
 async function me() {
-  const user = await signedInUser();
-  let owner = process.env.ETENDO_FLAGS_OWNER || '';
-  if (!owner) {
-    try {
-      owner = execFileSync('gh', ['api', 'user', '-q', '.login'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
-    } catch { /* gh missing or not logged in: --mine falls back to audience only */ }
-  }
-  return { ...user, owner };
+  return { ...(await signedInUser()), owner: githubOwner() };
+}
+
+/** `whoami`: who the panel thinks I am, my role, the GitHub owner for --mine and the session's life. */
+async function whoami() {
+  const w = await api('GET', '/api/whoami');
+  const s = readSession();
+  return print({ ...w, owner: githubOwner(), panel: BASE, sessionExpires: s ? new Date(s.expires_at).toISOString() : null });
 }
 
 // ---------- reading ----------
@@ -418,6 +672,162 @@ async function notify(key, opts) {
   return report(await api('POST', `/api/flags/${key}/comms/notify`, { version: v.version, emails: to }));
 }
 
+// ---------- documentation ----------
+// Same endpoints as the panel's "Documentation" tab. A help.etendo.ai page documents a flag when
+// its frontmatter lists it under `features`. Linking a page or proposing a new one opens a PR in
+// etendo-docs; nothing is published until that PR is reviewed and merged.
+
+const normalizeSearch = (s) => String(s || '').normalize('NFD').replace(/\p{M}/gu, '').toLowerCase();
+
+/** etendo-docs pages not linked to the flag yet whose title or path holds every word of `query` (accents ignored). */
+export function searchDocs(docs, query) {
+  const linked = new Set((docs.pages || []).map((p) => p.path));
+  const words = normalizeSearch(query).split(/\s+/).filter(Boolean);
+  return (docs.all || [])
+    .filter((p) => !linked.has(p.path))
+    .filter((p) => {
+      const text = normalizeSearch(`${p.title || ''} ${p.path}`);
+      return words.every((w) => text.includes(w));
+    });
+}
+
+/** The page `rel` names among etendo-docs' pages, or why it cannot be linked. */
+export function linkablePage(docs, rel) {
+  if ((docs.pages || []).some((p) => p.path === rel)) return { error: `${rel} already documents this flag.` };
+  const page = (docs.all || []).find((p) => p.path === rel);
+  return page ? { page } : { error: `No etendo-docs page ${rel}. Find one with: docs <key> search <text>` };
+}
+
+function printDocs(key, d) {
+  console.log(`${key} · documentation (help.etendo.ai)`);
+  console.log('pages:');
+  if (!d.pages?.length) {
+    console.log('  - none: the flag counts as documentation debt and customer emails cannot link a guide');
+  }
+  for (const p of d.pages || []) {
+    console.log(`  - ${p.title || p.path}${p.updatedAt ? ` · updated ${String(p.updatedAt).slice(0, 10)}` : ''}`);
+    console.log(`      ${p.path}${p.url ? `  ${p.url}` : ''}`);
+  }
+  if (d.suggestions?.length) {
+    console.log('suggested:');
+    for (const s of d.suggestions) {
+      console.log(`  - ${s.title || s.path} [${s.source || '-'}]${s.reason ? ` — ${s.reason}` : ''}`);
+      console.log(`      ${s.path}`);
+    }
+  }
+  if (d.prs?.length) {
+    console.log('documentation PRs:');
+    for (const p of d.prs) console.log(`  - ${p.title}  ${p.url}  (${p.by || '-'}, ${String(p.at || '').slice(0, 10)})`);
+  }
+  console.log(`A page documents ${d.feature || key} when its frontmatter has features: [${d.feature || key}].`);
+  console.log(`Next: docs ${key} search <text> · docs ${key} link <path> --yes · docs ${key} draft --area <area>`);
+}
+
+async function docs(key, sub, rest, opts) {
+  const docsPath = `/api/flags/${key}/docs`;
+  const d = await api('GET', docsPath);
+  switch (sub) {
+    case undefined:
+      return opts.json ? print(d) : printDocs(key, d);
+    case 'search': {
+      need(rest.length, 'docs <key> search <text>');
+      const found = searchDocs(d, rest.join(' '));
+      if (!found.length) return console.log(`No unlinked page matches "${rest.join(' ')}".`);
+      for (const p of found.slice(0, 30)) console.log(`${p.path}\n    ${p.title || ''}`);
+      return found.length > 30 ? console.log(`… ${found.length - 30} more: narrow the search`) : undefined;
+    }
+    case 'link': {
+      need(rest[0], 'docs <key> link <path> --yes');
+      const { page, error } = linkablePage(d, rest[0]);
+      if (error) fail(error);
+      console.log(`Open a PR in etendo-docs that adds features: [${d.feature || key}] to ${page.path} (${page.title || '-'}).`);
+      if (!opts.yes) return console.log('\nDry run. Re-run with --yes to open the PR.');
+      const r = await api('POST', `${docsPath}/link`, { path: page.path });
+      return console.log(`PR opened: ${r.url}`);
+    }
+    case 'draft': {
+      need(opts.area, `docs <key> draft --area <area> [--instructions <text>] [--out <file.md>]\nareas: ${(d.areas || []).join(', ')}`);
+      if (!(d.areas || []).includes(opts.area)) fail(`Unknown area "${opts.area}". Areas: ${(d.areas || []).join(', ')}`);
+      const dr = await api('POST', `${docsPath}/draft`, { area: opts.area, instructions: opts.instructions || '' });
+      const file = opts.out || path.join(os.tmpdir(), `flags-${key}-doc.md`);
+      fs.writeFileSync(file, dr.markdown || '');
+      console.log(`Draft written to ${file}\nSuggested path: ${dr.path}`);
+      return console.log(`Review and edit it, then: docs ${key} preview --file ${file} · docs ${key} propose --path ${dr.path} --file ${file} --yes`);
+    }
+    case 'preview': {
+      need(opts.file, 'docs <key> preview --file <file.md>');
+      const { html } = await api('POST', '/api/docs/render', { markdown: fs.readFileSync(opts.file, 'utf8') });
+      const file = path.join(os.tmpdir(), `flags-${key}-doc.html`);
+      fs.writeFileSync(file, html);
+      return console.log(file);
+    }
+    case 'propose': {
+      need(opts.path && opts.file, 'docs <key> propose --path <path.md> --file <file.md> --yes');
+      need(opts.path.endsWith('.md'), '--path must name a Markdown page (…/page.md)');
+      if ((d.all || []).some((p) => p.path === opts.path)) fail(`${opts.path} already exists: link it with docs ${key} link ${opts.path}`);
+      const markdown = fs.readFileSync(opts.file, 'utf8');
+      console.log(`Open a PR in etendo-docs with the new page ${opts.path} (${markdown.length} characters from ${opts.file}).`);
+      if (!opts.yes) return console.log('\nDry run. Re-run with --yes to open the PR.');
+      const r = await api('POST', `${docsPath}/propose`, { path: opts.path, markdown });
+      return console.log(`PR opened: ${r.url}`);
+    }
+    default:
+      return fail(`Unknown docs action "${sub}" (search | link | draft | preview | propose).`);
+  }
+}
+
+// ---------- technical debt ----------
+// The panel's debt view (GET /api/debt): what each flag costs to keep, scored from how much code
+// it touches, its tests and coverage, its lifecycle (TTL, age), deferred decisions and docs.
+
+/** The flags' debt filtered like `list` (team; owner, or --mine as the GitHub owner), worst first. */
+export function debtRows(debt, opts = {}, who = {}) {
+  const owner = (opts.owner || (opts.mine ? who.owner : '') || '').toLowerCase();
+  return (debt.flags || [])
+    .filter((f) => !opts.team || (f.teams || []).includes(opts.team))
+    .filter((f) => !owner || (f.owner || '').toLowerCase() === owner)
+    .sort((a, b) => (b.score?.total ?? 0) - (a.score?.total ?? 0) || a.key.localeCompare(b.key));
+}
+
+/** One signal as text: its id, severity and whatever measure it carries (weeks, age, ...). */
+export function signalText(s) {
+  const extra = Object.entries(s).filter(([k]) => !['id', 'severity'].includes(k)).map(([k, v]) => `${k} ${v}`);
+  return `${s.id}${s.severity ? ` (${s.severity})` : ''}${extra.length ? `: ${extra.join(', ')}` : ''}`;
+}
+
+function printDebtFlag(f) {
+  const sc = f.score || {};
+  console.log(`${f.key} · grade ${f.grade || '-'} · ${sc.total ?? 0} points · ~${f.hours ?? '?'} h to retire${f.range ? ` (${f.range.join('-')})` : ''} · ${f.readiness || '-'}`);
+  console.log(`  owner ${f.owner || '-'} · team ${(f.teams || []).join(',') || '-'} · type ${f.type || '-'}${f.typeSource ? ` (${f.typeSource})` : ''} · jira ${f.jira || '-'}`);
+  console.log(`  born ${f.born || '-'} · ${f.age ?? '?'} days old (expected life ${f.expectedLife ?? '?'}) · ttl ${f.ttl || '-'}${f.permanent ? ' · permanent' : ''}`);
+  console.log(`  points: ${['touch', 'tests', 'coverage', 'lifecycle', 'deferred', 'docs'].map((k) => `${k} ${sc[k] ?? 0}`).join(' · ')}`);
+  if (f.interestWeeks) console.log(`  interest: ${f.interestHours ?? 0} h over ${f.interestWeeks} week(s)`);
+  console.log('  signals:');
+  if (!f.signals?.length) console.log('    - none');
+  for (const s of f.signals || []) console.log(`    - ${signalText(s)}`);
+  console.log(`  docs: ${f.docs?.length ? f.docs.length + ' page(s)' : 'none'}${f.docsRequired ? '' : ' (not required for its type)'}`);
+  if (f.transparencyMissing?.length) console.log(`  transparency ${f.transparency}% · missing: ${f.transparencyMissing.join(', ')}`);
+}
+
+async function debt(key, opts) {
+  const d = await api('GET', '/api/debt');
+  if (key) {
+    const f = (d.flags || []).find((x) => x.key === key);
+    if (!f) fail(`No debt data for ${key}: the panel scores only the flags it knows.`);
+    return opts.json ? print(f) : printDebtFlag(f);
+  }
+  const who = opts.mine ? await me() : {};
+  if (opts.mine && !who.owner) fail('GitHub login unknown: set ETENDO_FLAGS_OWNER to use --mine.');
+  const rows = debtRows(d, opts, who);
+  if (opts.json) return print({ summary: d.summary, flags: rows });
+  const s = d.summary || {};
+  console.log(`${s.flags ?? rows.length} flags · ${s.healthyPct ?? '?'}% healthy · ${s.points ?? '?'} points · ~${s.hours ?? '?'} h to retire · ${s.interestHours ?? 0} h of interest · grades ${Object.entries(s.grades || {}).map(([g, n]) => `${g}:${n}`).join(' ')}\n`);
+  return table(rows.map((f) => [
+    f.key, f.grade || '-', f.score?.total ?? '', f.hours ?? '', f.interestWeeks ? `${f.interestWeeks}w` : '',
+    f.readiness || '', f.ttl || '', f.owner || '', (f.signals || []).map((x) => x.id).join(','),
+  ]), ['KEY', 'GRADE', 'POINTS', 'HOURS', 'INTEREST', 'STATE', 'TTL', 'OWNER', 'SIGNALS']);
+}
+
 // ---------- Datadog verification ----------
 // Asks Datadog's flag CDN — the same precompute-assignments call the SPA makes —
 // what each person actually gets. Independent of the panel: it proves an apply
@@ -558,7 +968,8 @@ async function main() {
   const { pos: [cmd, ...args], opts } = parse(process.argv.slice(2));
   switch (cmd) {
     case 'login': return login();
-    case 'whoami': return print(await me());
+    case 'logout': return logout();
+    case 'whoami': return whoami();
     case 'list': case 'ls':
       need(!opts.stage || [...STAGES, 'unmanaged'].includes(opts.stage), 'list --stage off|alpha|beta|ga|unmanaged');
       return list(opts);
@@ -597,8 +1008,13 @@ async function main() {
       need(args[0], 'comms <key> [save|draft|preview]');
       return comms(args[0], args[1], opts);
     case 'notify':
-      need(args[0], 'notify <key> [--version N] [--emails a,b] [--test <email>] --yes [--force]');
+      need(args[0], 'notify <key> [--version N] [--emails a,b] [--test [<email>]] --yes [--force]');
       return notify(args[0], opts);
+    case 'docs':
+      need(args[0], 'docs <key> [search|link|draft|preview|propose]');
+      return docs(args[0], args[1], args.slice(2), opts);
+    case 'debt':
+      return debt(args[0], opts);
     case 'raw': {
       const [method, url, json] = args;
       need(method && url?.startsWith('/'), 'raw <METHOD> </path> [json]');
@@ -611,4 +1027,4 @@ async function main() {
   }
 }
 
-if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => fail(e.stack || e.message));
+if (import.meta.url === `file://${process.argv[1]}`) main().catch((e) => fail(e.expected ? e.message : e.stack || e.message));

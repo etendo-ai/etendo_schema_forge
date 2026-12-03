@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { toast } from 'sonner';
 import {
   ArrowLeftIcon,
   RobotIcon,
@@ -21,10 +22,14 @@ import { PAGE_HELP_SUGGESTIONS, useFeatureFlag } from '@/lib/flags';
 import { AssistantSelector } from './copilot/AssistantSelector.jsx';
 import { ConversationSidebar } from './copilot/ConversationSidebar.jsx';
 import { ChatView } from './copilot/ChatView.jsx';
+import { SupportCaseClosure, SupportCaseView } from './copilot/SupportCases.jsx';
+import { SupportTicketChips } from './copilot/SupportTicketChips.jsx';
+import { caseIdForChat, mergeByTime, mergeConversations, personMessagesAsUi, withClosureMarker } from './copilot/unifiedConversations.js';
+import { useSupportChatSafe } from './support/SupportChatContext.jsx';
 
 const LEFT_SIDE_ROUTES = ['/quick-sales-order', '/quick-purchase-order'];
 
-function CopilotBody({ state, maximized, showSidebar, actions, sidebarProps, chatProps, onSelectAssistant, welcomeMessage }) {
+function CopilotBody({ state, wide, unified, supportCaseId, onCloseCase, showSidebar, actions, sidebarProps, chatProps, onSelectAssistant, welcomeMessage }) {
   if (!state.selectedAssistant) {
     return (
       <AssistantSelector
@@ -38,19 +43,22 @@ function CopilotBody({ state, maximized, showSidebar, actions, sidebarProps, cha
         data-testid="AssistantSelector__bbc4ba" />
     );
   }
-  if (maximized) {
+  if (wide) {
     return (
       <div className="flex flex-1 min-h-0">
         <div className="w-64 shrink-0 border-r border-border overflow-y-auto">
           <ConversationSidebar {...sidebarProps} data-testid="ConversationSidebar__bbc4ba" />
         </div>
         <div className="flex flex-1 flex-col min-w-0">
-          <ChatView {...chatProps} data-testid="ChatView__bbc4ba" />
+          {unified && supportCaseId
+            ? <SupportCaseView caseId={supportCaseId} data-testid="SupportCaseView__bbc4ba" />
+            : <ChatView {...chatProps} data-testid="ChatView__bbc4ba" />}
         </div>
       </div>
     );
   }
   if (showSidebar) return <ConversationSidebar {...sidebarProps} data-testid="ConversationSidebar__bbc4ba" />;
+  if (unified && supportCaseId) return <SupportCaseView caseId={supportCaseId} data-testid="SupportCaseView__bbc4ba" />;
   return <ChatView {...chatProps} data-testid="ChatView__bbc4ba" />;
 }
 
@@ -107,24 +115,205 @@ function PageHelpButton({ isLoading, onClick }) {
   );
 }
 
+// When the team closes the case: "conversation ended" + satisfaction survey (11-26), shown where
+// the case was closed so that anything written afterwards appears below it.
+function withCaseClosure(merged, linkedCase, supportActions) {
+  if (linkedCase?.status !== 'closed') return merged;
+  return withClosureMarker(merged, {
+    id: 'support-case-closure',
+    role: 'closure',
+    closure: (
+      <SupportCaseClosure
+        supportConversation={linkedCase}
+        onSubmitRating={(score, comment) => supportActions.submitRating(linkedCase.id, score, comment)}
+        onDismissRating={() => supportActions.dismissRating(linkedCase.id)}
+        data-testid="SupportCaseClosure__bbc4ba" />
+    ),
+  }, linkedCase.closedAt ?? linkedCase.lastActivity);
+}
+
+// Proactive page guidance is intentionally throttled: route changes and
+// meaningful UI clicks can trigger a single DOM inspection, but typing in a
+// field or repeatedly clicking a control must not create an AI request loop.
+function usePageHelpTriggers(pageHelpEnabled, actionsRef, pageHelpCooldownRef, location) {
+  const fireThrottled = React.useCallback(() => {
+    const now = Date.now();
+    if (now < pageHelpCooldownRef.current) return;
+    pageHelpCooldownRef.current = now + 10000;
+    actionsRef.current.requestPageHelp();
+  }, [actionsRef, pageHelpCooldownRef]);
+
+  React.useEffect(() => {
+    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp || location.pathname === '/dashboard') return undefined;
+    const timer = window.setTimeout(fireThrottled, 700);
+    return () => window.clearTimeout(timer);
+  }, [location.pathname, location.search, pageHelpEnabled, actionsRef, fireThrottled]);
+
+  React.useEffect(() => {
+    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp) return undefined;
+    let timer;
+    const handleInteraction = (event) => {
+      if (event.target.closest('[data-testid="CopilotWidget__bbc4ba"], [data-testid="PageHelpButton__bbc4ba"], input, textarea, [contenteditable="true"]')) return;
+      if (!event.target.closest('button, a, [role="button"], [role="tab"], [role="menuitem"]')) return;
+      window.clearTimeout(timer);
+      timer = window.setTimeout(fireThrottled, 1000);
+    };
+    document.addEventListener('click', handleInteraction, true);
+    return () => {
+      window.clearTimeout(timer);
+      document.removeEventListener('click', handleInteraction, true);
+    };
+  }, [pageHelpEnabled, actionsRef, fireThrottled]);
+}
+
+// Escape key: un-maximize first, then close
+function useEscapeToClose(open, maximized, setMaximized, closePanel) {
+  React.useEffect(() => {
+    function handleKeyDown(event) {
+      if (event.key !== 'Escape' || !open) return;
+      if (maximized) setMaximized(false);
+      else closePanel();
+    }
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [closePanel, open, maximized, setMaximized]);
+}
+
+// The support case behind the open chat, if the Copilot already consulted support in it, and the
+// case behind what is on screen (a linked chat or a legacy case): its ticket shows in the header.
+function resolveSupportCases(unified, supportCaseId, supportConversations, chatId) {
+  if (!unified) return { linkedCase: null, headerCase: null };
+  if (supportCaseId) {
+    return { linkedCase: null, headerCase: supportConversations.find((c) => c.id === supportCaseId) || null };
+  }
+  const linkedCase = supportConversations.find((c) => String(c.id).toUpperCase() === caseIdForChat(chatId)) || null;
+  return { linkedCase, headerCase: linkedCase };
+}
+
+async function attachPickedFiles(actions, selectedFiles) {
+  if (actions.attachFiles) {
+    // Agent chat with native support: all the picked files at once, so the limits see them together.
+    await actions.attachFiles(selectedFiles);
+    return;
+  }
+  for (const file of selectedFiles) {
+    await actions.uploadFile(file);
+  }
+}
+
+function CopilotFab({ open, toggle, dockShift, ui }) {
+  return (
+    <Button
+      onClick={toggle}
+      size="icon"
+      className={cn(
+        'fixed bottom-6 left-6 z-70 h-12 w-12 rounded-full shadow-lg translate-x-[var(--copilot-shift)] transition-transform duration-300 ease-out',
+        !open && 'animate-pulse shadow-primary/25 shadow-xl'
+      )}
+      style={{ '--copilot-shift': dockShift }}
+      aria-label={open ? ui('closeCopilot') : ui('openCopilot')}
+      data-testid="Button__bbc4ba">
+      {open ? (
+        <XIcon className="h-5 w-5" data-testid="X__bbc4ba" />
+      ) : (
+        <span className="relative">
+          <RobotIcon className="h-5 w-5" data-testid="Bot__bbc4ba" />
+          <SparkleIcon
+            className="absolute -top-1 -right-1 h-3 w-3 text-status-warning-foreground animate-spin [animation-duration:3s]"
+            data-testid="Sparkles__bbc4ba" />
+        </span>
+      )}
+    </Button>
+  );
+}
+
+function PageHelpLayer({ open, state, actions }) {
+  const hasContent = state.pageHelpSuggestion || state.pageHelpLoading || state.pageHelpError;
+  const showCallout = hasContent && !open && actions.showPageHelp;
+  return (
+    <>
+      {showCallout && (
+        <PageHelpCallout state={state} actions={actions} data-testid="PageHelpCallout__bbc4ba" />
+      )}
+      {actions.requestPageHelp && (
+        <PageHelpButton
+          isLoading={state.pageHelpLoading}
+          onClick={actions.requestPageHelp}
+          data-testid="PageHelpButton__bbc4ba" />
+      )}
+    </>
+  );
+}
+
+function HeaderActions({ showHistory, maximized, toggleSidebar, toggleMaximize, closePanel, ui }) {
+  return (
+    <div className="flex items-center gap-1">
+      {showHistory && (
+        <Button
+          variant="ghost"
+          size="icon"
+          className="h-7 w-7"
+          onClick={toggleSidebar}
+          aria-label={ui('copilotConversations')}
+          data-testid="Button__bbc4ba">
+          <ClockCounterClockwiseIcon className="h-4 w-4" data-testid="History__bbc4ba" />
+        </Button>
+      )}
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7"
+        onClick={toggleMaximize}
+        aria-label={maximized ? ui('copilotMinimize') : ui('copilotMaximize')}
+        data-testid="Button__bbc4ba">
+        {maximized ? (
+          <ArrowsInIcon className="h-4 w-4" data-testid="Minimize2__bbc4ba" />
+        ) : (
+          <ArrowsOutIcon className="h-4 w-4" data-testid="Maximize2__bbc4ba" />
+        )}
+      </Button>
+      <Button
+        variant="ghost"
+        size="icon"
+        className="h-7 w-7"
+        onClick={closePanel}
+        aria-label={ui('closeCopilot')}
+        data-testid="Button__bbc4ba">
+        <XIcon className="h-4 w-4" data-testid="X__bbc4ba" />
+      </Button>
+    </div>
+  );
+}
+
 export function CopilotWidget({ hideTrigger = false }) {
-  const { isOpen: open, close: closePanel, toggle, state, actions } = useCopilot();
+  const { isOpen: open, close: closePanel, toggle, state, actions, unifiedSupport, maximized, setMaximized, pendingUnread, clearPendingUnread } = useCopilot();
+  // Unified Copilot + ValerIA (11-26): with the flag on, the Copilot is THE help & support chat,
+  // with the support cases in its conversation list and no page-help bubbles. The window is the
+  // usual Copilot one (small chat that can be expanded), as Salvador asked on 11-27.
+  const unified = Boolean(unifiedSupport);
+  // A support case opened outside the Copilot (before the unification), shown in the same list.
+  const [supportCaseId, setSupportCaseId] = React.useState(null);
+  const { state: supportState, actions: supportActions } = useSupportChatSafe();
+  const supportActionsRef = React.useRef(supportActions);
+  supportActionsRef.current = supportActions;
   const { current: currentWindow } = useCurrentWindowContext();
   const location = useLocation();
   const ui = useUI();
-  const pageHelpEnabled = useFeatureFlag(PAGE_HELP_SUGGESTIONS);
+  const pageHelpEnabled = useFeatureFlag(PAGE_HELP_SUGGESTIONS) && !unifiedSupport;
   const isLeftSide = LEFT_SIDE_ROUTES.includes(location.pathname);
   const dockShift = isLeftSide ? '0px' : 'calc(100vw - 100% - 3rem)';
 
   const [showSidebar, setShowSidebar] = React.useState(false);
-  const [maximized, setMaximized] = React.useState(false);
+  const wide = maximized;
 
   // Stable ref for actions — avoids re-render loops in effects.
   const actionsRef = React.useRef(actions);
   actionsRef.current = actions;
   const pageHelpCooldownRef = React.useRef(0);
 
-  const welcomeMessage = state.labels.ETCOP_Welcome_Message || ui('copilotWelcome');
+  const welcomeMessage = unified
+    ? ui('copilotWelcomeValeria')
+    : (state.labels.ETCOP_Welcome_Message || ui('copilotWelcome'));
   const inputPlaceholder = state.labels.ETCOP_Message_Placeholder || ui('askSomething');
 
   // Bootstrap data when panel opens + auto-attach current window context.
@@ -167,61 +356,14 @@ export function CopilotWidget({ hideTrigger = false }) {
   const assistantAppId = state.selectedAssistant?.app_id;
   const conversationId = state.conversationId;
   React.useEffect(() => {
-    if (maximized && assistantAppId) {
+    if (wide && assistantAppId) {
       actionsRef.current.loadConversations();
       actionsRef.current.loadArchivedConversations();
     }
-  }, [maximized, assistantAppId, conversationId]);
+  }, [wide, assistantAppId, conversationId]);
 
-  // Proactive page guidance is intentionally throttled: route changes and
-  // meaningful UI clicks can trigger a single DOM inspection, but typing in a
-  // field or repeatedly clicking a control must not create an AI request loop.
-  React.useEffect(() => {
-    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp || location.pathname === '/dashboard') return undefined;
-    const timer = window.setTimeout(() => {
-      const now = Date.now();
-      if (now < pageHelpCooldownRef.current) return;
-      pageHelpCooldownRef.current = now + 10000;
-      actionsRef.current.requestPageHelp();
-    }, 700);
-    return () => window.clearTimeout(timer);
-  }, [location.pathname, location.search, pageHelpEnabled]);
-
-  React.useEffect(() => {
-    if (!pageHelpEnabled || !actionsRef.current.requestPageHelp) return undefined;
-    let timer;
-    const handleInteraction = (event) => {
-      if (event.target.closest('[data-testid="CopilotWidget__bbc4ba"], [data-testid="PageHelpButton__bbc4ba"], input, textarea, [contenteditable="true"]')) return;
-      if (!event.target.closest('button, a, [role="button"], [role="tab"], [role="menuitem"]')) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        const now = Date.now();
-        if (now < pageHelpCooldownRef.current) return;
-        pageHelpCooldownRef.current = now + 10000;
-        actionsRef.current.requestPageHelp();
-      }, 1000);
-    };
-    document.addEventListener('click', handleInteraction, true);
-    return () => {
-      window.clearTimeout(timer);
-      document.removeEventListener('click', handleInteraction, true);
-    };
-  }, [pageHelpEnabled]);
-
-  // Escape key: un-maximize first, then close
-  React.useEffect(() => {
-    function handleKeyDown(event) {
-      if (event.key === 'Escape' && open) {
-        if (maximized) {
-          setMaximized(false);
-        } else {
-          closePanel();
-        }
-      }
-    }
-    document.addEventListener('keydown', handleKeyDown);
-    return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [closePanel, open, maximized]);
+  usePageHelpTriggers(pageHelpEnabled, actionsRef, pageHelpCooldownRef, location);
+  useEscapeToClose(open, maximized, setMaximized, closePanel);
 
   const handleSelectAssistant = React.useCallback((assistant) => {
     actions.selectAssistant(assistant);
@@ -241,20 +383,24 @@ export function CopilotWidget({ hideTrigger = false }) {
   }, [actions, state.input]);
 
   const handleFileChange = React.useCallback(async (event) => {
-    const selectedFiles = Array.from(event.target.files || []);
-    for (const file of selectedFiles) {
-      await actions.uploadFile(file);
-    }
+    await attachPickedFiles(actions, Array.from(event.target.files || []));
     event.target.value = '';
   }, [actions]);
 
   const handleSelectConversation = React.useCallback((conv) => {
+    if (conv?.kind === 'support') {
+      setSupportCaseId(conv.supportId);
+      setShowSidebar(false);
+      return;
+    }
+    setSupportCaseId(null);
     actions.selectConversation(conv);
     actions.setInput('');
     setShowSidebar(false);
   }, [actions]);
 
   const handleNewConversation = React.useCallback(() => {
+    setSupportCaseId(null);
     actions.startNewConversation();
     actions.setInput('');
     setShowSidebar(false);
@@ -268,6 +414,12 @@ export function CopilotWidget({ hideTrigger = false }) {
     setShowSidebar(prev => !prev);
   }, [showSidebar, actions]);
 
+  // Unified mode has a single fixed assistant: "back" means "open the conversation list".
+  const handleBackToList = React.useCallback(() => {
+    setSupportCaseId(null);
+    if (!showSidebar) toggleSidebar();
+  }, [showSidebar, toggleSidebar]);
+
   const toggleMaximize = React.useCallback(() => {
     setMaximized(prev => {
       if (!prev && state.selectedAssistant) {
@@ -276,38 +428,110 @@ export function CopilotWidget({ hideTrigger = false }) {
       }
       return !prev;
     });
-  }, [state.selectedAssistant]);
+  }, [state.selectedAssistant, setMaximized]);
+
+  // --- Unified conversations (11-26): one list; a chat and its support case are the same thing ---
+  React.useEffect(() => {
+    if (open && unified) supportActionsRef.current.loadConversations();
+  }, [open, unified]);
+  // When a Copilot answer ends, re-read the cases at once: that turn may have opened, reopened
+  // or escalated this chat's case, and the survey / "ended" line must not wait for the next poll.
+  const wasSendingRef = React.useRef(false);
+  React.useEffect(() => {
+    if (unified && wasSendingRef.current && !state.isSending) supportActionsRef.current.loadConversations();
+    wasSendingRef.current = state.isSending;
+  }, [unified, state.isSending]);
+  const supportConversations = supportState.conversations;
+  const listedConversations = React.useMemo(
+    () => (unified ? mergeConversations(state.conversations, supportConversations) : state.conversations),
+    [unified, state.conversations, supportConversations],
+  );
+  // Opened from the help menu with unread support activity: land on the newest unread chat or case
+  // (the list is sorted by last update) instead of the empty chat. Reads fresh lists first.
+  const [unreadScanReady, setUnreadScanReady] = React.useState(false);
+  React.useEffect(() => {
+    if (!open || !unified || !pendingUnread) return undefined;
+    let cancelled = false;
+    Promise.all([actions.loadConversations?.(), supportActionsRef.current.loadConversations?.()])
+      .catch(() => {})
+      .then(() => { if (!cancelled) setUnreadScanReady(true); });
+    return () => { cancelled = true; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, unified, pendingUnread]);
+  React.useEffect(() => {
+    if (!unreadScanReady) return;
+    setUnreadScanReady(false);
+    clearPendingUnread?.();
+    const target = listedConversations.find((c) => c.unread);
+    if (target) handleSelectConversation(target);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [unreadScanReady]);
+  // Support-only items (kind 'support', id `support:<caseId>`) are renamed / deleted through the
+  // support API; Copilot chats keep their own actions.
+  const supportIdOf = (id) => (typeof id === 'string' && id.startsWith('support:') ? id.slice('support:'.length) : null);
+  const handleRenameConversation = (id, title) => {
+    const caseId = supportIdOf(id);
+    if (caseId) supportActionsRef.current.renameConversation(caseId, title);
+    else actions.renameConversation(id, title);
+  };
+  const handleDeleteConversation = async (id) => {
+    const caseId = supportIdOf(id);
+    if (!caseId) { actions.deleteConversation(id); return; }
+    const result = await supportActionsRef.current.deleteConversation(caseId);
+    if (result === 'busy') toast.error(ui('supportCaseHandledByPerson'));
+    else if (result === 'ok' && supportCaseId === caseId) setSupportCaseId(null);
+  };
+  const { linkedCase, headerCase } = resolveSupportCases(unified, supportCaseId, supportConversations, state.conversationId);
+  const hideBackButton = unified && (wide || showSidebar);
+  const linkedCaseId = linkedCase?.id;
+  const linkedCaseActivity = linkedCase?.lastActivity;
+  React.useEffect(() => {
+    if (!open || !linkedCaseId) return;
+    // Loads (and marks read) the case; reloads whenever a new reply arrives (the provider polls).
+    supportActionsRef.current.selectConversation(linkedCaseId);
+    supportActionsRef.current.loadMessages(linkedCaseId, true);
+  }, [open, linkedCaseId, linkedCaseActivity]);
+  const teamLabel = ui('supportTeamLabel');
+  const personMessages = React.useMemo(
+    () => (linkedCaseId && supportState.activeConversationId === linkedCaseId
+      ? personMessagesAsUi(supportState.messages, teamLabel) : []),
+    [linkedCaseId, supportState.activeConversationId, supportState.messages, teamLabel],
+  );
 
   // --- Shared sub-component props ---
 
   const sidebarProps = {
-    conversations: state.conversations,
+    conversations: listedConversations,
     archivedConversations: state.archivedConversations,
-    activeConversationId: state.conversationId,
+    activeConversationId: supportCaseId ? `support:${supportCaseId}` : state.conversationId,
     onSelect: handleSelectConversation,
     onNew: handleNewConversation,
-    onDelete: actions.deleteConversation,
+    onDelete: handleDeleteConversation,
     onRestore: actions.restoreConversation,
     onPermanentDelete: actions.permanentDelete,
-    onRename: actions.renameConversation,
+    onRename: handleRenameConversation,
     isLoading: state.isLoadingConversations,
     isLoadingArchived: state.isLoadingConversations,
   };
 
   const chatProps = {
-    messages: state.messages,
+    // The replies of the person from support (after an escalation) show in the same chat.
+    messages: withCaseClosure(mergeByTime(state.messages, personMessages), linkedCase, supportActions),
     input: state.input,
     onInputChange: actions.setInput,
     onSubmit: handleSendMessage,
     onFileChange: handleFileChange,
     onRemoveFile: actions.removeFile,
     files: state.files,
+    accept: state.fileAccept,
+    allowFileOnlySend: Boolean(actions.attachFiles),
     attachments: state.attachments,
     onRemoveAttachment: actions.removeAttachment,
     isSending: state.isSending,
     error: state.error,
     onRetry: state.errorRetryable === false ? undefined : actions.retry,
     onDismissError: actions.dismissError,
+    onRateMessage: actions.rateMessage,
     welcomeMessage,
     inputPlaceholder,
   };
@@ -316,8 +540,10 @@ export function CopilotWidget({ hideTrigger = false }) {
     <>
       {/* Panel */}
       <div
+        data-copilot-panel=""
         className={cn(
-          'fixed z-50 transition-all duration-300 ease-out',
+          'fixed z-50',
+          'transition-all duration-300 ease-out',
           maximized
             ? 'inset-4'
             : 'bottom-6 left-6 w-full max-w-md h-[min(36rem,calc(100vh-6rem))] translate-x-[var(--copilot-shift)]',
@@ -335,60 +561,45 @@ export function CopilotWidget({ hideTrigger = false }) {
             className="flex flex-row items-center justify-between space-y-0 p-4"
             data-testid="CardHeader__bbc4ba">
             <div className="flex min-w-0 items-center gap-2">
-              {state.selectedAssistant ? (
+              {state.selectedAssistant && !hideBackButton && (
                 <Button
                   variant="ghost"
                   size="icon"
                   className="h-7 w-7"
-                  onClick={handleBackToSelection}
+                  onClick={unified ? handleBackToList : handleBackToSelection}
                   aria-label={ui('copilotBackToProfiles')}
                   data-testid="Button__bbc4ba">
                   <ArrowLeftIcon className="h-4 w-4" data-testid="ArrowLeft__bbc4ba" />
                 </Button>
-              ) : (
+              )}
+              {!state.selectedAssistant && (
                 <SparkleIcon
                   className="h-4 w-4 shrink-0 text-primary animate-pulse"
                   data-testid="Sparkles__bbc4ba" />
               )}
-              <CardTitle className="truncate text-base" data-testid="CardTitle__bbc4ba">
-                {state.selectedAssistant ? state.selectedAssistant.name : ui('copilot')}
-              </CardTitle>
-            </div>
-            <div className="flex items-center gap-1">
-              {state.selectedAssistant && !maximized && (
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  onClick={toggleSidebar}
-                  aria-label={ui('copilotConversations')}
-                  data-testid="Button__bbc4ba">
-                  <ClockCounterClockwiseIcon className="h-4 w-4" data-testid="History__bbc4ba" />
-                </Button>
+              {unified && (
+                <SparkleIcon className="h-4 w-4 shrink-0 text-primary" data-testid="UnifiedSparkles__bbc4ba" />
               )}
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={toggleMaximize}
-                aria-label={maximized ? ui('copilotMinimize') : ui('copilotMaximize')}
-                data-testid="Button__bbc4ba">
-                {maximized ? (
-                  <ArrowsInIcon className="h-4 w-4" data-testid="Minimize2__bbc4ba" />
-                ) : (
-                  <ArrowsOutIcon className="h-4 w-4" data-testid="Maximize2__bbc4ba" />
+              <div className="min-w-0">
+                <CardTitle className="truncate text-base" data-testid="CardTitle__bbc4ba">
+                  {state.selectedAssistant ? state.selectedAssistant.name : ui('copilot')}
+                </CardTitle>
+                {headerCase?.jiraTicketKey && (wide || !showSidebar) && (
+                  <div className="mt-1"><SupportTicketChips
+                    ticketKey={headerCase.jiraTicketKey}
+                    status={headerCase.status}
+                    data-testid="SupportTicketChips__bbc4ba" /></div>
                 )}
-              </Button>
-              <Button
-                variant="ghost"
-                size="icon"
-                className="h-7 w-7"
-                onClick={closePanel}
-                aria-label={ui('closeCopilot')}
-                data-testid="Button__bbc4ba">
-                <XIcon className="h-4 w-4" data-testid="X__bbc4ba" />
-              </Button>
+              </div>
             </div>
+            <HeaderActions
+              showHistory={Boolean(state.selectedAssistant) && !wide}
+              maximized={maximized}
+              toggleSidebar={toggleSidebar}
+              toggleMaximize={toggleMaximize}
+              closePanel={closePanel}
+              ui={ui}
+              data-testid="HeaderActions__bbc4ba" />
           </CardHeader>
 
           <Separator data-testid="Separator__bbc4ba" />
@@ -399,7 +610,10 @@ export function CopilotWidget({ hideTrigger = false }) {
             data-testid="CardContent__bbc4ba">
             <CopilotBody
               state={state}
-              maximized={maximized}
+              wide={wide}
+              unified={unified}
+              supportCaseId={supportCaseId}
+              onCloseCase={() => setSupportCaseId(null)}
               showSidebar={showSidebar}
               actions={actions}
               sidebarProps={sidebarProps}
@@ -410,37 +624,18 @@ export function CopilotWidget({ hideTrigger = false }) {
           </CardContent>
         </Card>
       </div>
-      {pageHelpEnabled && (state.pageHelpSuggestion || state.pageHelpLoading || state.pageHelpError) && !open && actions.showPageHelp && (
-        <PageHelpCallout state={state} actions={actions} data-testid="PageHelpCallout__bbc4ba" />
-      )}
-      {pageHelpEnabled && actions.requestPageHelp && (
-        <PageHelpButton
-          isLoading={state.pageHelpLoading}
-          onClick={actions.requestPageHelp}
-          data-testid="PageHelpButton__bbc4ba" />
-      )}
+      {pageHelpEnabled && <PageHelpLayer
+        open={open}
+        state={state}
+        actions={actions}
+        data-testid="PageHelpLayer__bbc4ba" />}
       {/* FAB button */}
-      {!hideTrigger && <Button
-        onClick={toggle}
-        size="icon"
-        className={cn(
-          'fixed bottom-6 left-6 z-70 h-12 w-12 rounded-full shadow-lg translate-x-[var(--copilot-shift)] transition-transform duration-300 ease-out',
-          !open && 'animate-pulse shadow-primary/25 shadow-xl'
-        )}
-        style={{ '--copilot-shift': dockShift }}
-        aria-label={open ? ui('closeCopilot') : ui('openCopilot')}
-        data-testid="Button__bbc4ba">
-        {open ? (
-          <XIcon className="h-5 w-5" data-testid="X__bbc4ba" />
-        ) : (
-          <span className="relative">
-            <RobotIcon className="h-5 w-5" data-testid="Bot__bbc4ba" />
-            <SparkleIcon
-              className="absolute -top-1 -right-1 h-3 w-3 text-status-warning-foreground animate-spin [animation-duration:3s]"
-              data-testid="Sparkles__bbc4ba" />
-          </span>
-        )}
-      </Button>}
+      {!hideTrigger && <CopilotFab
+        open={open}
+        toggle={toggle}
+        dockShift={dockShift}
+        ui={ui}
+        data-testid="CopilotFab__bbc4ba" />}
     </>
   );
 }

@@ -89,8 +89,61 @@ MCP endpoint uses the legacy `initialize` handshake and does not implement the
 optional `server/discover` probe introduced by newer MCP clients.
 
 Each browser conversation sends a stable `x-opencode-session` value to the BFF,
-which forwards it to OpenCode Go for request routing and prompt caching. The
-BFF generates a fallback session ID for older clients that omit the header.
+which forwards it to OpenCode Go for request routing and prompt caching, and to
+Etendo Go's MCP endpoint as `X-Etendo-Conversation` (see below). The BFF
+generates a fallback session ID for older clients that omit the header.
+
+## MCP client identity and conversation (ETP-6557)
+
+The copilot names itself to Etendo Go's MCP endpoint, so its calls can be told
+apart from external agents (Claude, ChatGPT…) that use the same `/sws/mcp`:
+
+| What | Value | Where Etendo Go keeps it |
+|---|---|---|
+| `initialize` → `clientInfo` | `{name: "etendo-copilot", version: <package.json version>}` (`MCP_CLIENT_NAME`, `BFF_VERSION` in `src/server.js`) | `ETGO_MCP_USAGE.CLIENT_NAME` |
+| `X-Etendo-Conversation` header on **every** MCP request of a chat turn (initialize, `tools/list`, each `tools/call`) | the `x-opencode-session` value the browser sent, which is the conversation's `ETCOP_CONVERSATION.EXTERNAL_ID` | `ETGO_MCP_USAGE.CONVERSATION_KEY` |
+
+The header is omitted when the browser sent no usable `x-opencode-session`: the
+fallback id the BFF generates then names no stored conversation. Page-help
+requests open no MCP connection at all, so they never send it. Etendo Go accepts
+only `[A-Za-z0-9_-]{1,60}` and stores anything else as null; the browser's ids
+(a UUID, or `etendo-<time>-<n>` without `crypto`) fit.
+
+With both, a turn's `ai.agent.message` row (`session_key` = the conversation)
+joins the MCP calls it made (`conversation_key`), and copilot usage is
+`client_name = 'etendo-copilot'` (etendo-kpis `docs/agentic-usage-plan.md`).
+`test/mcpIdentity.test.js` runs a chat turn against a fake MCP server and checks
+both on the wire.
+
+## Rating replies and the copilot funnel (app-shell, ETP-6557)
+
+Every **stored** assistant reply of the agent chat shows thumbs up/down
+(`app-shell/src/components/copilot/MessageRating.jsx`, rendered by `ChatView`
+under the reply bubble). Stored means saved through
+`POST /sws/agent-chat/conversations/{id}/messages` with `external_id` = the
+UIMessage id, which the chat already did for every finished turn; a reply
+becomes rateable once that save succeeds, and a reply of a reopened conversation
+is rateable when the history endpoint returns its `external_id`. A reply saved
+without one (older rows) shows no thumbs: the endpoint addresses it by external
+id only.
+
+- A thumb is saved as soon as it is clicked:
+  `POST /sws/agent-chat/conversations/{conversationId}/messages/{messageId}/rating`
+  with `{"rating": "up"|"down", "comment": string|null, "target": "agent-chat"}`
+  (`rateAgentMessage` in `agentChatApi.js`). Both ids are external ids.
+- After a thumbs down an optional comment box opens (max 1000 characters,
+  `RATING_COMMENT_MAX`); sending it saves the thumbs down again with the
+  comment, which replaces the previous rating. A comment is never sent with a
+  thumbs up; a blank one is sent as null.
+- Etendo Go stores the rating (and the comment) in `ETCOP_MESSAGE.METADATA` and
+  writes an `ai.agent.feedback` usage event with only up/down — never the comment.
+
+The chat sends the copilot Mixpanel funnel (`components/copilot/copilotTelemetry.js`;
+catalog in `docs/ops/app-shell-observability.md`), all with `target` and
+`conversationId` and never any message text: `copilot_panel_opened`,
+`copilot_session_started`, `copilot_task_resolved` (thumbs up) and
+`copilot_correction_needed` (thumbs down). Thumbs appear only under the agent's
+stored replies, never under a message from a person of the support team.
 
 ## Token usage recording
 
@@ -207,6 +260,7 @@ The agent chat accepts tabular files (paperclip in the copilot panel), e.g. a co
 - **BFF** (`src/attachments.js`): `tabularAttachmentsToText` replaces each file part with a text part holding the table as CSV, so the model never receives a binary part. It never trusts the client: it re-checks `maxBytes` (512 KB), caps the *uncompressed* size of an XLSX at 8 MB (decompression-bomb guard: `fflate` inflates the entries in 1 KB input steps and counts the bytes really produced, stopping at the cap, so a zip whose headers lie about its sizes is caught too; only then does `read-excel-file` parse it), reads at most 3 sheets, 500 rows per sheet and 100,000 characters per file (shared across its sheets), and appends a note when it truncates so the agent tells the user. The content is marked as DATA, not instructions.
 - **History**: the file part is resent with every request of the turn (client-tool round-trips included), so each one carries the converted CSV; when the whole send ends, the client rewrites it to the note `[Archivo adjunto "<name>"]` (the data URL is not resent on later turns). The history cache fingerprints that notes form (`attachmentNotes`), and the cached/uncached paths both go through `buildModelMessages`. Saved conversation text leaves the notes out. The rewrite also happens when the send fails, so a retry or regenerate of that turn sends only the note: the agent will ask for the file again and the user must re-attach it.
 - **Dependencies**: `read-excel-file` (XLSX parsing) and `fflate` (size check).
+- **Native support files** (backend flag `copilot-native-support`, ETP-6521): for those accounts the paperclip takes the types support can use (images, PDF, Word, Excel, CSV, text, Markdown; up to 10 MB each) with `attachFiles` instead. `src/supportAttachments.js` keeps the bytes for the support person (they go to the ticket on escalation) and `src/attachmentContent.js` shows the model images, PDF and text; a table (CSV, TSV, TXT, XLSX) of the same turn is still read by `src/attachments.js`, so contact import works the same. Every other account is unchanged.
 
 ## Conversation history cache
 

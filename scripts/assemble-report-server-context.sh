@@ -23,13 +23,19 @@
 #
 # TEMPLATE PRECEDENCE (do not reorder)
 # ------------------------------------
-# Both repos ship a `templates/reports/` tree and they are NOT identical:
-# this repo's `report-html-helpers.js` carries the ETP-4898 "-0,00" guard and
-# its `base.css` carries the tfoot padding / numeric header alignment fixes;
-# the core's copy predates both. `server.js` imports the helpers and reads
-# base.css from the assembled tree, so this repo's copy MUST land last and win.
-# Copying the core's templates/ after this repo's would silently reintroduce
-# an already-fixed rendering bug.
+# Both repos ship a `templates/reports/` tree. This repo's copy is copied LAST, so
+# on any file both ship (helpers, base.css) this repo's copy wins; do not copy the
+# core's templates/ after this repo's.
+#
+# The helper source of truth for the report server is the CORE's
+# `cli/src/report-html-helpers.js`: `server.js` registers its helpers from there,
+# and the dev engine and the templates use the same set. This repo's
+# `templates/reports/helpers/report-html-helpers.js` must stay identical to it
+# (functionally; only the relativized `report-i18n` import differs, see below).
+# Every helper a template calls must therefore exist in core. A helper that exists
+# only in this repo renders fine in a local run and fails in the image. Guards:
+# schema_forge_core `cli/test/report-stock-templates.test.js` and this repo's
+# `tools/app-shell/test/report-stock-templates-core-helpers.test.js`.
 #
 # This repo's helpers also import `report-i18n` from the PUBLISHED CLI package,
 # which the image does not install; step 2b below rewrites that single import to

@@ -3,12 +3,15 @@ import { useUI } from '@/i18n';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
+import { LABEL_GAP } from '@/components/ui/formDensity';
 import { InfoTooltipButton } from '@/components/currency-summary/InfoTooltipButton.jsx';
 
 export const SCHEME_CORE = 'CORE';
 export const SCHEME_B2B = 'B2B';
 
-const FIELD_LABEL = 'inline-flex items-center gap-1 text-sm leading-6 font-medium text-foreground';
+// ETP-6516 — the generic EntityForm field structure (LABEL_GAP container, `text-sm font-medium` label, label and
+// info icon as siblings in a `flex items-center gap-1.5` row), so the input top aligns with Nombre / Fecha.
+const FIELD_LABEL = 'text-sm text-foreground font-medium';
 
 /** The value shown: what the user chose in this session, else what the server holds (default Core). */
 export function advancedOptionValues(info, draft) {
@@ -41,21 +44,23 @@ export default function RemittanceAdvancedOptions({ info, processed, onChange, o
 
   return (
     <>
-      <div className="flex min-w-0 flex-col gap-2" data-testid="remittance-scheme-row">
-        <Label htmlFor="remittance-scheme" className={FIELD_LABEL} data-testid="Label__scheme">
-          {ui('remittanceDirectDebitScheme')}
+      <div className={`min-w-0 ${LABEL_GAP}`} data-testid="remittance-scheme-row">
+        <div className="flex items-center gap-1.5">
+          <Label htmlFor="remittance-scheme" className={FIELD_LABEL} data-testid="Label__scheme">
+            {ui('remittanceDirectDebitScheme')}
+          </Label>
           <InfoTooltipButton label={ui('remittanceDirectDebitSchemeInfo')} testId="remittance-scheme-info" contentTestId="remittance-scheme-info-tooltip" data-testid="InfoTooltipButton__scheme" />
-        </Label>
+        </div>
         {processed ? (
           <Input
             id="remittance-scheme"
             value={ui(scheme === SCHEME_B2B ? 'remittanceSchemeB2b' : 'remittanceSchemeCore')}
+            name="remittance-scheme"
             disabled
-            readOnly
             data-testid="remittance-scheme-value" />
         ) : (
           <Select value={scheme} onValueChange={chooseScheme} data-testid="Select__scheme">
-            <SelectTrigger id="remittance-scheme" className="bg-card" data-testid="remittance-scheme-trigger">
+            <SelectTrigger id="remittance-scheme" className="text-text-primary focus:ring-2 focus:ring-primary" data-testid="remittance-scheme-trigger">
               <SelectValue data-testid="SelectValue__scheme" />
             </SelectTrigger>
             <SelectContent data-testid="SelectContent__scheme">

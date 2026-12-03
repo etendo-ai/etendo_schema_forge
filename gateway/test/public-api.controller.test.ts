@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BadGatewayException, BadRequestException, ConflictException, NotAcceptableException, UnsupportedMediaTypeException, HttpException, PreconditionFailedException } from '@nestjs/common';
-import { PublicApiController, toEtag, versionFromIfMatch } from '../src/public-api/public-api.controller.ts';
+import { PublicApiController, preferredNeoLanguage, toBcp47, toEtag, versionFromIfMatch } from '../src/public-api/public-api.controller.ts';
 import { toErrorDocument } from '../src/public-api/json-api-http.ts';
 import { mapAttributes, mapRelationships } from '../src/public-api/json-api-request.ts';
 import type { PublicApiSchema } from '@etendo-ai/api-gateway-core';
@@ -1151,4 +1151,206 @@ test('lookup answers 502 when Etendo does not know the selector, does not answer
   assert.equal((await statusAndErrors(lookupController(200, { response: { data: [] } }).lookup('salesDoc', 'paymentMethod', request, {}))).status, 502);
   const offline = new PublicApiController(lookupSchema(), 'http://neo.local/etendo', (async () => { throw new TypeError('fetch failed'); }) as any);
   assert.equal((await statusAndErrors(offline.lookup('salesDoc', 'paymentMethod', request, {}))).status, 502);
+});
+
+// ---- response language (Accept-Language / Content-Language / Vary) ----
+
+test('preferredNeoLanguage maps regional tags to the Etendo code, any separator or case', () => {
+  for (const header of ['es-ES', 'es_ES', 'ES-es', '  es-ES  ']) assert.equal(preferredNeoLanguage(header), 'es_ES', header);
+  assert.equal(preferredNeoLanguage('en-US'), 'en_US');
+  assert.equal(preferredNeoLanguage('pt-BR'), 'pt_BR');
+});
+
+test('preferredNeoLanguage expands only a bare es and en', () => {
+  assert.equal(preferredNeoLanguage('es'), 'es_ES');
+  assert.equal(preferredNeoLanguage('en'), 'en_US');
+  for (const header of ['fr', '*', 'es-419', 'zh-Hant-TW', '', '   ', undefined]) {
+    assert.equal(preferredNeoLanguage(header), undefined, String(header));
+  }
+});
+
+test('preferredNeoLanguage picks the highest q, keeps the first on a tie and drops q=0', () => {
+  assert.equal(preferredNeoLanguage('en-US;q=0.5, es-ES;q=0.9'), 'es_ES');
+  assert.equal(preferredNeoLanguage('en-US, es-ES'), 'en_US');
+  assert.equal(preferredNeoLanguage('es-ES;q=0, en-US;q=0.1'), 'en_US');
+  assert.equal(preferredNeoLanguage('es-ES;q=0'), undefined);
+  assert.equal(preferredNeoLanguage('*;q=0.1, es-ES;q=0.2'), 'es_ES');
+});
+
+test('preferredNeoLanguage forwards nothing when any q is invalid, wherever it sits', () => {
+  for (const header of ['es-ES;q=2', 'es-ES;q=abc', 'es-ES;q', 'es-ES, fr;q=abc', 'fr;q=1.5, es-ES']) {
+    assert.equal(preferredNeoLanguage(header), undefined, header);
+  }
+});
+
+test('preferredNeoLanguage reads an array of header values', () => {
+  assert.equal(preferredNeoLanguage(['fr;q=0.1', 'es-ES;q=0.8']), 'es_ES');
+  assert.equal(preferredNeoLanguage([]), undefined);
+});
+
+test('toBcp47 turns an Etendo code into a BCP 47 tag and refuses anything else', () => {
+  assert.equal(toBcp47('es_ES'), 'es-ES');
+  assert.equal(toBcp47(' en_US '), 'en-US');
+  for (const value of [null, undefined, '', 'garbage', 'es', 'es_ES\r\nX:1', 'es_ES, en_US']) {
+    assert.equal(toBcp47(value), undefined, String(value));
+  }
+});
+
+function languageSink(initial: Record<string, string | string[]> = {}) {
+  const headers: Record<string, string | string[]> = { ...initial };
+  return { headers, setHeader: (name: string, value: string) => { headers[name] = value; }, getHeader: (name: string) => headers[name] };
+}
+
+function languageRequest(acceptLanguage?: string | string[], sink = languageSink()) {
+  return { neoJwt: 'jwt', headers: acceptLanguage === undefined ? {} : { 'accept-language': acceptLanguage }, res: sink } as any;
+}
+
+const neoReply = (status: number, body: unknown, contentLanguage?: string) => () => new Response(
+  body === null ? null : JSON.stringify(body),
+  { status, headers: contentLanguage ? { 'Content-Language': contentLanguage } : {} },
+);
+
+function languageController(answer: () => Response, entities: PublicApiSchema = lookupSchema()) {
+  const calls: Array<{ url: string; init?: RequestInit }> = [];
+  const fn = async (url: string, init?: RequestInit) => {
+    calls.push({ url, init });
+    if (url.includes('/action/')) return new Response(JSON.stringify({ message: 'Done' }), { status: 200, headers: { 'Content-Language': 'es_ES' } });
+    return answer();
+  };
+  return { calls, controller: new PublicApiController(entities, 'http://neo.local/etendo', fn as typeof fetch) };
+}
+
+const sentLanguage = (call: { init?: RequestInit }) => (call.init?.headers as Record<string, string>)['Accept-Language'];
+const listOk = () => new Response(JSON.stringify({ response: { data: [{ id: 'd1', documentStatus: 'CO' }] } }), { status: 200, headers: { 'Content-Language': 'es_ES' } });
+const oneOk = listOk;
+
+const languageCalls: Array<[string, (c: PublicApiController, r: any) => Promise<unknown>]> = [
+  ['list', (c, r) => c.list('salesDoc', r)],
+  ['get', (c, r) => c.get('salesDoc', 'd1', r)],
+  ['listChild', (c, r) => c.listChild('salesDoc', 'd1', 'lines', r)],
+  ['create', (c, r) => c.create('salesDoc', {}, r)],
+  ['delete', (c, r) => c.remove('salesDoc', 'd1', r)],
+  ['lookup', (c, r) => c.lookup('salesDoc', 'paymentMethod', r)],
+  ['action', (c, r) => c.runAction('salesDoc', 'd1', 'complete', r)],
+];
+
+function writableLanguageSchema() {
+  const s = lookupSchema() as any;
+  s.entities.salesDoc.operations = ['GET', 'LIST', 'POST', 'DELETE'];
+  s.entities.salesDocLine.publicName = 'salesDocLine';
+  return s as PublicApiSchema;
+}
+
+for (const [label, call] of languageCalls) {
+  test(`${label} forwards the client's language to Etendo and relays Content-Language and Vary`, async () => {
+    const answer = label === 'lookup' ? neoReply(200, SELECTOR_ANSWER, 'es_ES') : listOk;
+    const { calls, controller } = languageController(answer, writableLanguageSchema());
+    const sink = languageSink();
+    await call(controller, languageRequest('es-ES, fr;q=0.2', sink));
+    assert.equal(sentLanguage(calls[0]), 'es_ES');
+    assert.equal(sink.headers['Content-Language'], 'es-ES');
+    assert.equal(sink.headers.Vary, 'Accept-Language');
+  });
+
+  test(`${label} sends no Accept-Language when nothing usable was asked for`, async () => {
+    const answer = label === 'lookup' ? neoReply(200, SELECTOR_ANSWER, 'en_US') : () => new Response(JSON.stringify({ response: { data: [{ id: 'd1' }] } }), { status: 200 });
+    for (const header of [undefined, '*', 'fr', 'es-ES;q=bad']) {
+      const { calls, controller } = languageController(answer, writableLanguageSchema());
+      await call(controller, languageRequest(header));
+      for (const sent of calls) assert.equal(sentLanguage(sent), undefined, `${label} ${String(header)}`);
+    }
+  });
+}
+
+test('the read-back after an action forwards the language too', async () => {
+  const { calls, controller } = languageController(listOk);
+  await controller.runAction('salesDoc', 'd1', 'complete', languageRequest('en'));
+  assert.equal(calls.length, 2);
+  assert.deepEqual(calls.map(sentLanguage), ['en_US', 'en_US']);
+});
+
+test('write and child verbs forward the language and relay Content-Language', async () => {
+  const s = versionedSchema();
+  const attempts: Array<(c: PublicApiController, r: any) => Promise<unknown>> = [
+    (c, r) => c.update('businessPartner', 'bp-1', { name: 'x' }, r, toEtag(VERSION)),
+    (c, r) => c.patch('businessPartner', 'bp-1', { name: 'x' }, r, toEtag(VERSION)),
+    (c, r) => c.getChild('businessPartner', 'bp-1', 'locations', 'l1', r),
+    (c, r) => c.createChild('businessPartner', 'bp-1', 'locations', { phone: '1' }, r),
+    (c, r) => c.removeChild('businessPartner', 'bp-1', 'locations', 'l1', r),
+  ];
+  for (const [index, attempt] of attempts.entries()) {
+    const { calls, controller } = languageController(() => new Response(JSON.stringify({ response: { data: [{ id: 'x', updated: VERSION }] } }), { status: 200, headers: { 'Content-Language': 'en_US' } }), s);
+    const sink = languageSink();
+    await attempt(controller, languageRequest('en-US', sink));
+    assert.equal(sentLanguage(calls[0]), 'en_US', `attempt ${index}`);
+    assert.equal(sink.headers['Content-Language'], 'en-US', `attempt ${index}`);
+  }
+});
+
+test('an Etendo error carries Content-Language and Vary, including 409 to 412 and the missing-field 400', async () => {
+  const stale = { status: 409, error: 'stale_record', message: 'Changed' };
+  const missing = { error: { code: 'MISSING_REQUIRED_FIELDS', status: 400, message: 'Missing required fields', fields: ['name'] } };
+  const cases: Array<[number, unknown, PublicApiSchema, (c: PublicApiController, r: any) => Promise<unknown>, number]> = [
+    [404, { error: { message: 'Nope' } }, schema, (c, r) => c.get('businessPartner', 'b1', r), 404],
+    [500, { error: { message: 'boom' } }, schema, (c, r) => c.list('businessPartner', r), 502],
+    [409, stale, versionedSchema(), (c, r) => c.patch('businessPartner', 'bp-1', { name: 'X' }, r, toEtag(VERSION)), 412],
+    [400, missing, crudSchema, (c, r) => c.create('product', { name: 'x' }, r), 400],
+  ];
+  for (const [status, body, entities, call, expected] of cases) {
+    const { controller } = languageController(neoReply(status, body, 'es_ES'), entities);
+    const sink = languageSink();
+    const outcome = await statusAndErrors(call(controller, languageRequest('es', sink)));
+    assert.equal(outcome.status, expected);
+    assert.equal(sink.headers['Content-Language'], 'es-ES', `upstream ${status}`);
+    assert.equal(sink.headers.Vary, 'Accept-Language', `upstream ${status}`);
+  }
+});
+
+test('a lookup error relays the language; a lookup 404 and an items-less answer do not', async () => {
+  const failing = languageSink();
+  await statusAndErrors(languageController(neoReply(403, { error: { message: 'no' } }, 'es_ES')).controller.lookup('salesDoc', 'paymentMethod', languageRequest('es', failing)));
+  assert.equal(failing.headers['Content-Language'], 'es-ES');
+  for (const answer of [neoReply(404, { error: 'x' }, 'es_ES'), neoReply(200, { rows: [] }, 'es_ES')]) {
+    const sink = languageSink();
+    const outcome = await statusAndErrors(languageController(answer).controller.lookup('salesDoc', 'paymentMethod', languageRequest('es', sink)));
+    assert.equal(outcome.status, 502);
+    assert.equal(sink.headers['Content-Language'], undefined);
+    assert.equal(sink.headers.Vary, undefined);
+  }
+});
+
+test('no Content-Language or Vary on a network failure, a 204 turned 502 or a gateway-side refusal', async () => {
+  const sink = languageSink();
+  const down = new PublicApiController(schema, 'http://neo.local/etendo', (async () => { throw new Error('down'); }) as any);
+  await assert.rejects(() => down.list('businessPartner', languageRequest('es', sink)));
+  const empty = languageController(neoReply(204, null, 'es_ES'), crudSchema).controller;
+  const outcome = await statusAndErrors(empty.create('product', { name: 'x' }, languageRequest('es', sink)));
+  assert.equal(outcome.status, 502);
+  const guarded = languageController(neoReply(200, {}, 'es_ES'), crudSchema).controller;
+  await assert.rejects(() => guarded.get('nope', 'x', languageRequest('es', sink)));
+  await assert.rejects(() => guarded.get('product', '..', languageRequest('es', sink)));
+  assert.deepEqual(sink.headers, {});
+});
+
+test('an invalid Content-Language from Etendo is not relayed, but the response still varies', async () => {
+  for (const value of ['garbage', 'es']) {
+    const sink = languageSink();
+    await languageController(neoReply(200, { response: { data: [{ id: 'd1' }] } }, value)).controller.list('salesDoc', languageRequest('es', sink));
+    assert.equal(sink.headers['Content-Language'], undefined, value);
+    assert.equal(sink.headers.Vary, 'Accept-Language');
+  }
+});
+
+test('Vary is appended to an existing value, never duplicated, and left alone when it is *', async () => {
+  const expectations: Array<[string | string[] | undefined, string | string[] | undefined]> = [
+    ['Origin', 'Origin, Accept-Language'],
+    [['Origin', 'Accept-Encoding'], 'Origin, Accept-Encoding, Accept-Language'],
+    ['Origin, accept-language', 'Origin, accept-language'],
+    ['*', '*'],
+  ];
+  for (const [initial, expected] of expectations) {
+    const sink = languageSink(initial === undefined ? {} : { Vary: initial });
+    await languageController(listOk).controller.list('salesDoc', languageRequest('es', sink));
+    assert.equal(sink.headers.Vary, expected, String(initial));
+  }
 });

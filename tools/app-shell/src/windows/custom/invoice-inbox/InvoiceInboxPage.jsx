@@ -15,6 +15,7 @@ import { ITEM_REJECTED, ITEM_UNCONFIRMED, useInvoiceInboxUpload } from './useInv
 import { useInvoiceInboxUploadResult, useUploadLogKey } from './useInvoiceInboxUploadResult.js';
 import { discardToast, useInvoiceInboxDiscard } from './useInvoiceInboxDiscard.js';
 import { useInvoiceInboxConfirm } from './useInvoiceInboxConfirm.js';
+import { useInvoiceInboxConfirmPreview } from './useInvoiceInboxConfirmPreview.js';
 import { useProcessingRowsPoll } from './useProcessingRowsPoll.js';
 import { useInvoiceInboxReviewNav } from './useInvoiceInboxReviewNav.js';
 import { useInboxFileDrop } from './useInboxFileDrop.js';
@@ -155,18 +156,18 @@ function showConfirmToast(result, ui) {
  */
 function useInboxConfirmFlow({ apiFetch, ui, mountedRef, onDone }) {
   const { confirm, running, progress } = useInvoiceInboxConfirm(apiFetch);
-  const [targets, setTargets] = useState(null);
-  const close = useCallback(() => setTargets(null), []);
+  const { preview, open, close } = useInvoiceInboxConfirmPreview(apiFetch);
   const run = useCallback(async () => {
-    const result = await confirm(targets ?? []);
+    if (preview?.status !== 'ready') return;
+    const result = await confirm(preview.rows.filter((row) => !row.confirmationBlocked));
     if (!result) return;
     // The invoices exist whether or not the page is still here: the app-level toast needs no state.
     showConfirmToast(result, ui);
     if (!mountedRef.current) return;
-    setTargets(null);
+    close();
     onDone(result);
-  }, [confirm, targets, ui, mountedRef, onDone]);
-  return { targets, open: setTargets, close, run, running, progress };
+  }, [confirm, preview, ui, mountedRef, onDone, close]);
+  return { preview, open, close, run, running, progress };
 }
 
 /**
@@ -449,8 +450,10 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null }) {
         confirming={confirmFlow.running}
         data-testid="InvoiceInboxSelectionBar__3ab259" />
       <InvoiceInboxConfirmDialog
-        open={confirmFlow.targets !== null}
-        rows={confirmFlow.targets ?? []}
+        open={confirmFlow.preview !== null}
+        rows={confirmFlow.preview?.rows ?? []}
+        preview={confirmFlow.preview?.status}
+        onRetryPreview={() => confirmFlow.open(confirmFlow.preview.rows)}
         running={confirmFlow.running}
         progress={confirmFlow.progress}
         onConfirm={confirmFlow.run}

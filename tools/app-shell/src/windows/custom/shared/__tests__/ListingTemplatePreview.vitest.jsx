@@ -42,7 +42,7 @@ describe('ListingTemplatePreview', () => {
 
   it('carries the company logo only when the design shows it', async () => {
     jsreport.impl = async () => ({ text: async () => '<p>x</p>' });
-    const { unmount } = render(<ListingTemplatePreview settings={{ variant: 'classic', showLogo: 'on' }} />);
+    const { unmount } = render(<ListingTemplatePreview settings={{ variant: 'classic', showLogo: 'on', logo: 'data:legacy-logo' }} />);
     await waitFor(() => expect(jsreport.calls.length).toBeGreaterThan(0));
     expect(jsreport.calls[0][6].logo).toBe('data:image/png;base64,AAA=');
     unmount();

@@ -15,6 +15,7 @@ Source locations are given as file paths. Paths without a prefix belong to this 
 2. [Field selection: `publicApi` curation and window-form default](#2-field-selection-publicapi-curation-and-window-form-default)
 3. [Generation chain](#3-generation-chain)
 4. [Public resource contract (`/api/v1/*`)](#4-public-resource-contract-apiv1)
+   - [4.13 Response language: `Accept-Language` and `Content-Language`](#413-response-language-accept-language-and-content-language)
 5. [API key management contract (`/oauth2/api-keys`)](#5-api-key-management-contract-oauth2api-keys)
 6. [UI exposure](#6-ui-exposure)
 7. [OpenAPI sources and endpoint matrix](#7-openapi-sources-and-endpoint-matrix)
@@ -148,7 +149,7 @@ absent) through `publicFieldName()`:
 - Fields in `policy.excludedFields` are skipped even when `exposed` is `true` or the form shows them.
 - Two fields resolving to the same public name make the generator throw (`Public field name collision`).
 - `direction` is `inout` only when the entity has at least one `POST`, `PUT` or `PATCH` endpoint in `backendContract.endpoints` and the field's visibility is `editable`; otherwise `out`. The rule is the same for curated and derived fields, so a `readOnly` form field is always `out`. Entity-level and field-level read-only policies also force the corresponding fields to `out`.
-- API-only fields declared in `publicApi.inputFields` ([configuration guide](public-api-configuration.md#3-add-input-only-fields)) are `in`, or `inout` with `readable: true`, and only on a resource with a write endpoint. With `writable: false` the field is read-only (`out`, never `required`) and is published on any resource: a value the entity's handler adds on read.
+- API-only fields declared in `publicApi.inputFields` ([configuration guide](public-api-configuration.md#3-add-input-only-fields)) are `in`, or `inout` with `readable: true`, and only on a resource with a write endpoint. With `writable: false` the field is read-only (`out`, never `required`) and is published on any resource: a value the entity's handler adds on read, or a `system` column of the window (which the contract leaves out). An input field may carry a `description`, published like a field's.
 - `id` is always present and its internal path is always `id` (the NEO response key). When `id` is not curated it is added as a read-only (`out`) field; when it is curated, its curated direction is kept and only the internal path is forced to `id`.
 - `dataType` comes from the contract field `type`: `amount`, `decimal`, `price`, `quantity` and `number` give `{ "type": "number", "format": "double" }`; `integer` gives `{ "type": "integer", "format": "int32" }`; `boolean` gives `{ "type": "boolean" }`; `date` gives `{ "type": "string", "format": "date" }`; `dateTime` (and the older spelling `datetime`) gives `{ "type": "string", "format": "date-time" }`. Every other type (`string`, `text`, `textarea`, `enum`, `list`, `button`, `foreignKey`, `productAttribute`, `image`) gives `{ "type": "string" }`. The `dataType` is what the OpenAPI document declares for the field and decides which filter operators it accepts ([4.10](#410-list-queries-pagination-sorting-and-filtering)).
 - A string field that carries the values of an AD list (the contract field's `enumValues`, typically type `enum`) publishes them: the codes as `dataType.enum` and a label per code as `enumLabels` (`{ "<code>": "<label>" }`, the list value's name in the Application Dictionary). This is generic, it needs no decision and applies to every published resource. NEO reads and writes the **code**; the OpenAPI document lists the codes under `enum`, their labels as `x-enumDescriptions` and in the field description (`One of: \`1\` (NIF), ...`). A reference field (a foreign key) never publishes an enum, and a response attribute also accepts `null`. The manifest's `enum` documents the accepted values; NEO is what refuses an unknown code.
@@ -184,7 +185,7 @@ artifacts/<window>/contract.json
   |--------|---------------------|--------|
   | Contacts | `contacts`, `contacts-locationAddress`, `contacts-contact` | Read and write |
   | Products | `product`, `product-category` | Read and write |
-  | Product costs | `product-costing` | `GET`, `LIST` only |
+  | Product costs | `product-costing` | Read and write of manual cost rows; rows the costing engine generated are read-only (`403`) |
   | Sales orders | `sales-order`, `sales-order-lines` | Read and write; header `complete` |
   | Purchase orders | `purchase-order`, `purchase-order-lines` | Read and write; header `complete` |
   | Quotations | `sales-quotation`, `sales-quotation-quotationLine` | Read and write |
@@ -364,6 +365,7 @@ hygiene, the generator and the validator also refuse a child resource whose path
   - None of these fields is marked `required` in the manifest or the OpenAPI document, because each is required only for one kind of contact; the field descriptions state the rule and Etendo enforces it. `phone`, `email` and the other contact fields apply to both kinds.
   - `tax_id_key` is the kind of tax id in `tax_id`, one of the codes of its AD list (`1` NIF, `2` intra-community VAT number, `3` passport, ...; the OpenAPI document lists them all with their labels). When it is omitted, Etendo applies the default kind before it validates `tax_id`, and an invalid tax id is refused on create.
 - **Address country (`contacts-locationAddress`):** on a write, `country` accepts the ISO 3166-1 alpha-2 code (`ES`) or the internal country id; a code no country has returns `400`. On a read, `country` is the internal id and `country_code` (read-only) is the ISO code, `null` when the address has no country or the country has no code. The address fields (`address_line1`, `city_name`, `country`, `country_code`, ...) are added by the address handler on read and are not columns of the resource: do not use them in `filter` or `sort`. The gateway refuses them with `400 invalid_query_parameter` and the OpenAPI document lists no `filter` parameter for them.
+- **Product costs (`product-costing`, `product/{id}/costing`):** writes go through the handler of the product's Cost tab (`go: schemaforge/ProductCostingHandler.java`). `cost` and `starting_date` are required on create; an empty `ending_date` on create means in force indefinitely (stored as 31-12-9999). A created row is always a manual standard cost (`STA`, not permanent, in the organization's currency), and on create the nearest ranges before and after it are closed around it. An update of a manual row (`PATCH`, `PUT`) is validated like a create: `cost` cannot be empty or negative, and `ending_date` must be after `starting_date` (an omitted date keeps its stored value; an empty `ending_date` means in force indefinitely), otherwise `400`. After it, the nearest ranges before and after the row are closed around it, as on create. Ranges are only ever shortened, never extended: moving `starting_date` later leaves the previous range ending where it ended, and moving it before an earlier row's start ends this row where that row starts, which can leave no cost in force after the earlier row ends; close such a gap yourself if it matters. When the write closes this row's own range (it overlapped the next one), the response still shows the `ending_date` as sent and its ETag is already stale: read the row again before the next `PATCH`, or the `If-Match` answers `412`. Each row carries three read-only attributes: `is_manual` (`true` for a row entered by hand), `cost_type` (`STA` for every row the API creates) and `currency` (the id of the organization's currency). Rows the costing engine generated (`is_manual` `false`, so `filter[is_manual]=false` lists them) are listed and read like any other, but `PATCH`, `PUT` and `DELETE` on them answer `403` with code `forbidden`: only manual rows can be changed or deleted. A read-only API key also answers `403` on any write; tell the two apart by `code` and `detail`.
 - **Structured address (`contacts-locationAddress`):** `street_name`, `building_number` and `building_name` are the structured address the app's address form uses (SEPA 2025 rulebooks). They are behind the `structured-address-for-sepa` feature flag, evaluated per account:
   - **Flag on:** a create requires `street_name`, `city_name` and `country`; a missing one answers `400` with code `bad_request` and `detail` `Missing required field(s): <names>`. An omitted `building_number` is stored as `s/n`. The server composes `address_line1` and `address_line2` from the structured fields on every write and a read returns the composed value, so send the street in `street_name`, not in `address_line1`. A `PATCH` keeps the stored structured fields unless the body carries `address_line1` or `address_line2`, in which case it must also carry `street_name`. An update that does not send `name` recomputes it from the address (with the flag off the stored `name` is kept). A read returns the three fields.
   - **Flag off:** the three fields are ignored on a write, never refused, and are absent from a read; `country` is the only required address field and `address_line1` / `address_line2` are stored as sent.
@@ -534,7 +536,7 @@ Every failure is an error document, built from Etendo's answer when Etendo refus
 
 #### Running the end-to-end suite
 
-`gateway/e2e/` holds an end-to-end suite that drives a **running** gateway over HTTP (`node:test` plus global `fetch`). It is not part of `npm test` and not part of the deploy gate; the full CI pipelines run it unattended through `make public-api-e2e-ci` (below). One file per flow: `contacts` (with its location address, and the person-or-company rules: a person with a derived name, a company, the `400` for a company with `first_name`, a person without `last_name` and a person with `name`, the category lookup, `tax_id_key` and an invalid NIF), `product`, `sales-order` and `purchase-order` (header plus lines), and `errors` (the JSON:API error contract). Each flow creates a record, reads it, lists it, `PATCH`es it with the `If-Match` of the read, checks `412` for a stale ETag and `428` for a missing one, deletes it and checks `404` afterwards. The order flows (`gateway/e2e/support/orders.ts`, shared by both orders) then follow an integrator's flow with no id known beforehand: an order for the new contact (no payment method) is refused with `422` and stays `DR`, and an undeclared action answers `404 unknown_action`; the payment-method lookup of the contact (`payment_method` for sales, `purchase_payment_method` for purchases) and of the order list a value (an empty list fails with a message naming the missing tenant setup), `filter[search]` finds it by its label, and an undeclared lookup answers `404 unknown_lookup`; the value is set on the contact with `If-Match`; a new order inherits it; completing it answers `200` with `document_status` `CO`, a second call answers `meta.alreadyApplied`, and a `PATCH` and a `DELETE` on the completed order answer `422`. Further files cover the rest of the V1 scope: `sales-quotation` (header and `quotation-line`), `list-queries` (`page[number]`, `links.*`, the `page[size]` limit of 100, `sort` and every filter operator, scoped to three records the run creates), `contacts` also covers the people of a contact (`contacts/{id}/contact`), `product` also covers `product-category` and the read-only `product/{id}/costing`, and `errors` runs the `PUBLIC_API_KEY_READONLY` cases (`403` with a snake_case `code` on POST, PATCH, PUT, DELETE and `complete`, each followed by a check that nothing changed). `PUT` is exercised with the same `If-Match` rules as `PATCH`. Both order files also run the document rules (`describeOrderDocumentRules`): completing an order with no lines is `422`, changing the product of a line re-prices it (see [4.12](#412-document-currency-exchange-rate-and-line-prices); skipped only when, among the first 10 products of the tenant, fewer than two create a line with different positive catalog prices on the price list), `currency_rate` is recalculated when `currency` or `order_date` changes, and, on an order with several lines (one with a discount), every line has a tax, and a line `POST`, `PATCH` (of its quantity) and `DELETE` on the completed order are refused with `422`. It also checks that `grand_total_amount` equals the sum of the `line_gross_amount` of the lines within one cent per line, and that it does not change between `DR` and `CO`: this is a parity check with a rounding tolerance (taxes are rounded, so the two can differ by cents), not a guarantee the API documents. The header publishes no net or tax amount, so tax is checked per line and through the gross total.
+`gateway/e2e/` holds an end-to-end suite that drives a **running** gateway over HTTP (`node:test` plus global `fetch`). It is not part of `npm test` and not part of the deploy gate; the full CI pipelines run it unattended through `make public-api-e2e-ci` (below). One file per flow: `contacts` (with its location address, and the person-or-company rules: a person with a derived name, a company, the `400` for a company with `first_name`, a person without `last_name` and a person with `name`, the category lookup, `tax_id_key` and an invalid NIF), `product`, `sales-order` and `purchase-order` (header plus lines), and `errors` (the JSON:API error contract; its `error language` block checks that an Etendo error answers with the `Content-Language` asked for (`en-US`, `es-ES`) and `Vary`, and that its `detail` differs between the two (skipped when the instance has no `es_ES` translation for those messages), and that a gateway error stays in English with no `Content-Language`, [4.13](#413-response-language-accept-language-and-content-language)). Each flow creates a record, reads it, lists it, `PATCH`es it with the `If-Match` of the read, checks `412` for a stale ETag and `428` for a missing one, deletes it and checks `404` afterwards. The order flows (`gateway/e2e/support/orders.ts`, shared by both orders) then follow an integrator's flow with no id known beforehand: an order for the new contact (no payment method) is refused with `422` and stays `DR`, and an undeclared action answers `404 unknown_action`; the payment-method lookup of the contact (`payment_method` for sales, `purchase_payment_method` for purchases) and of the order list a value (an empty list fails with a message naming the missing tenant setup), `filter[search]` finds it by its label, and an undeclared lookup answers `404 unknown_lookup`; the value is set on the contact with `If-Match`; a new order inherits it; completing it answers `200` with `document_status` `CO`, a second call answers `meta.alreadyApplied`, and a `PATCH` and a `DELETE` on the completed order answer `422`. Further files cover the rest of the V1 scope: `sales-quotation` (header and `quotation-line`), `list-queries` (`page[number]`, `links.*`, the `page[size]` limit of 100, `sort` and every filter operator, scoped to three records the run creates), `contacts` also covers the people of a contact (`contacts/{id}/contact`), `product` also covers `product-category` and `product/{id}/costing` (create, update and delete of a manual cost row, which reads back with `is_manual` `true` and `cost_type` `STA`; `400` on a `PATCH` with an `ending_date` before the `starting_date` or a negative `cost` (row unchanged), `ending_date: null` reading back as the far-future default, a new or moved start that shortens the previous range and never extends it; `403` on a row the costing engine generated, found with `filter[is_manual]=false` and skipped when the tenant has none), `reference-data` covers the read-only `tax`, `tax-category` and `conversion-rates` (list, read, `404` on `POST`, `PATCH` and `DELETE` with the record unchanged, and the tax-to-tax-category relationship) and the response language ([4.13](#413-response-language-accept-language-and-content-language)): a lookup labelled in `en-US` and `es-ES` with the matching `Content-Language` and `Vary` (skipped when no payment method has an `es_ES` translation), an inactive language (`xx-XX`) answering `200` in the key owner's language, and a `tax` list answering `Content-Language: es-ES`, and `errors` runs the `PUBLIC_API_KEY_READONLY` cases (`403` with a snake_case `code` on POST, PATCH, PUT, DELETE and `complete`, each followed by a check that nothing changed). `PUT` is exercised with the same `If-Match` rules as `PATCH`. Both order files also run the document rules (`describeOrderDocumentRules`): completing an order with no lines is `422`, changing the product of a line re-prices it (see [4.12](#412-document-currency-exchange-rate-and-line-prices); skipped only when, among the first 10 products of the tenant, fewer than two create a line with different positive catalog prices on the price list), `currency_rate` is recalculated when `currency` or `order_date` changes, and, on an order with several lines (one with a discount), every line has a tax, and a line `POST`, `PATCH` (of its quantity) and `DELETE` on the completed order are refused with `422`. It also checks that `grand_total_amount` equals the sum of the `line_gross_amount` of the lines within one cent per line, and that it does not change between `DR` and `CO`: this is a parity check with a rounding tolerance (taxes are rounded, so the two can differ by cents), not a guarantee the API documents. The header publishes no net or tax amount, so tax is checked per line and through the gross total.
 
 Every successful response body is also validated with Ajv against the schema of its operation in the gateway's own `/api/openapi.json`, so a drift between the document and the real answers fails the run with the path and the schema error.
 
@@ -614,7 +616,7 @@ A list (`GET /api/v1/{resource}` and `GET /api/v1/{parent}/{parentId}/{child}`) 
 | `filter[<field>]=<value>` | Equals | up to 20 filters in total (each `field`+operator counts one) |
 | `filter[<field>][<operator>]=<value>` | `eq`, `ne`, `gt`, `gte`, `lt`, `lte`, `contains`, `in` | see the table below |
 
-Field names are the public names of the manifest (not internal paths) and only fields with direction `out` or `inout` can be filtered or sorted, and not those the manifest marks `queryable: false` (values an entity handler adds on read, the `inputFields`): they answer `400 invalid_query_parameter`. Send each parameter once: a repeated parameter (`filter[name]=a&filter[name]=b`) is a `400`; use `in` for a list of values.
+Field names are the public names of the manifest (not internal paths) and only fields with direction `out` or `inout` can be filtered or sorted, and not those the manifest marks `queryable: false` (`inputFields` not backed by a column of the entity, values its handler adds on read): they answer `400 invalid_query_parameter`. Send each parameter once: a repeated parameter (`filter[name]=a&filter[name]=b`) is a `400`; use `in` for a list of values.
 
 Values are parsed against the field's data type before anything is forwarded:
 
@@ -745,6 +747,66 @@ Changing the
 header's `currency` or `currency_rate` later does not re-price existing lines (neither does the
 application); delete and re-create a line to price it at the new rate.
 
+### 4.13 Response language: `Accept-Language` and `Content-Language`
+
+A client chooses the language of the answer with the standard `Accept-Language` request header
+(RFC 9110). It is optional on every operation and the OpenAPI document declares it on each one,
+together with `Content-Language` and `Vary` on every response except `406`, `415`, `428` and `429`,
+which the gateway answers itself. Without it, Etendo answers in the language of the user who owns the API key, as before.
+
+**Normalization.** The gateway (`preferredNeoLanguage` in `public-api.controller.ts`) takes the tag
+with the highest `q` weight (ties: the first one listed; `q=0` means "not this one") and turns it
+into an Etendo language code before forwarding it to Etendo. One malformed `q` anywhere in the
+header (`es-ES, en;q=2`) discards the whole header: nothing is forwarded and the fallback below
+applies.
+
+| Client sends (top choice) | Forwarded to Etendo |
+|---------------------------|---------------------|
+| `es-ES`, `es_ES`, `ES-es` | `es_ES` (language lowercase, region uppercase) |
+| `es` | `es_ES` |
+| `en` | `en_US` |
+| another bare tag (`fr`, `de`) | nothing |
+| `*`, a malformed header or value (`es-419`, `zh-Hant-TW`, `q=2`), missing header | nothing |
+
+**Fallback.** Etendo uses the code only when it is an active language of the instance; an
+unknown or inactive one is ignored and the answer comes in the key owner's language. Only the top
+choice is forwarded: `Accept-Language: fr-FR, es-ES;q=0.8` on an instance without French answers in
+the key owner's language, **not** in Spanish. Send the language you want first.
+
+**What is translated.** Everything Etendo resolves from its translation tables: names of
+referenced records that have translations (countries, units of measure, document types, payment
+terms, ...), the `label` of lookup values ([4.2.2](#422-lookups)), list values and their labels,
+and the text of Etendo's errors (`detail`, `meta.detail`, `meta.hint`). Record data typed by users
+(a contact's name, a product's description) is never translated. Field names, `code` values, enum
+codes and the OpenAPI document are not translated either. **Errors raised by the gateway itself**
+(unknown resource, invalid query parameter, `401 Missing API key`, `406`, `415`, `428`, `429`,
+`502` for an Etendo that did not answer) are always in English.
+
+**`Content-Language`.** Every answer built from an Etendo response, success or Etendo error
+(including a `502` that relays Etendo's `meta.hint`), carries the language Etendo used, as a BCP 47
+tag (`Content-Language: es-ES`; Etendo answers `es_ES` and the gateway converts it). An error the
+gateway raises before Etendo answers (validation, authentication, rate limit, no answer) carries no
+`Content-Language`, and neither does a `502` whose text the gateway writes because Etendo's answer
+was unusable (a lookup Etendo does not serve, a success answer without the record). Etendo's own
+`401` (a revoked or expired key) carries `Vary` but no `Content-Language`: Etendo refuses it before
+it knows the user, so it has no language to name. Compare `Content-Language` with what you asked for
+to detect a fallback.
+
+**`Vary`.** The same answers also carry `Vary: Accept-Language` (added to any `Vary` already
+present), so a shared cache never serves one language's answer, or its `ETag`, to a client that
+asked for another.
+
+```http
+GET /api/v1/contacts/lookups/category HTTP/1.1
+Authorization: Bearer etgo-0123456789abcdef:<secret>
+Accept-Language: es-ES, en;q=0.5
+
+HTTP/1.1 200 OK
+Content-Type: application/vnd.api+json
+Content-Language: es-ES
+Vary: Accept-Language
+```
+
 ## 5. API key management contract (`/oauth2/api-keys`)
 
 Implemented in `go: oauth2/OAuth2Servlet.java` (inner class `PublicApiKeyHandlers`) with the
@@ -863,8 +925,9 @@ Create response (201). `clientSecret` is present only on create and rotate:
 | Nature | Frontend-only visual gate; not an authorization boundary. No backend feature-flag entry exists for this key. |
 | Value management | Provided by the feature-flag provider (OpenFeature with ConfigCat as the remote control plane; local override through `VITE_FEATURE_FLAGS`). The flag is managed in ConfigCat. |
 | Route | `/api-keys`, registered unconditionally (`tools/app-shell/src/runtime-routes.jsx`), so a deep link always loads the page component |
-| Page self-gate | `ApiKeysPage` renders nothing unless the flag is on, `capabilities.isAdminOrClientAdmin === true` and `capabilities.publicApiKeyManagement === true` |
-| Menu item | `api-keys`, label "Public API Keys", with `featureFlag: "public-api-keys"` and `capability: "isAdminOrClientAdmin"` (`tools/app-shell/src/menu.json`) |
+| Page self-gate | `ApiKeysPage` renders nothing unless the flag is on, `capabilities.isAdminOrClientAdmin === true` and `capabilities.publicApiKeyManagement === true`, and makes no request (no `GET /oauth2/api-keys`) while that gate is closed |
+| Menu item | `api-keys`, label "Public API Keys", with `featureFlag: "public-api-keys"` and `capability: "isAdminOrClientAdmin"` (`tools/app-shell/src/menu.json`). The label is translated through `menus["Public API Keys"]` in the locale files ("Claves de API públicas" in Spanish) |
+| Create and edit form | Create asks for the name and the capabilities and always stores an active key (`POST` takes no `isActive`); the **Active** switch appears only when editing, where `PUT` sends it |
 | Command palette | The item is filtered by `featureFlag` and by `capabilities[capability] === true` (`tools/app-shell/src/components/CommandPalette.jsx`) |
 | Capability `publicApiKeyManagement` | Returned as `true` by the `SFWindowAccessMap` webhook whenever the request's role resolves, whatever that role is. When no role resolves, `capabilities` is an empty object (`go: schemaforge/webhooks/SFWindowAccessMap.java`) |
 | Capability `isAdminOrClientAdmin` | `true` only for admin and client-admin roles (same webhook) |
@@ -979,7 +1042,7 @@ Testable statements derived from this document, each linked to its section.
 ### Field selection and generation ([2](#2-field-selection-publicapi-curation-and-window-form-default), [3](#3-generation-chain))
 - [ ] A curated entity publishes only its fields with `publicApi.exposed === true` ([2](#2-field-selection-publicapi-curation-and-window-form-default))
 - [ ] A non-curated entity publishes its window form fields (`form` not `false`, visibility not `system` or `discarded`) and no grid-only field ([2](#default-exposure-window-form))
-- [ ] The manifest publishes exactly the sixteen V1 resources listed in `policy.allowedResources`, including only address/contact-person children of contacts and read-only product costs, taxes, tax categories and conversion rates ([3](#manifest-generate-base-public-api-manifestmjs-to-basev1json))
+- [ ] The manifest publishes exactly the sixteen V1 resources listed in `policy.allowedResources`, including only address/contact-person children of contacts, product costs (manual rows writable), and read-only taxes, tax categories and conversion rates ([3](#manifest-generate-base-public-api-manifestmjs-to-basev1json))
 - [ ] An allowlisted window is published whatever its category; a window outside the allowlist is not, whatever its category ([3](#manifest-generate-base-public-api-manifestmjs-to-basev1json))
 - [ ] A window renamed in `publicResourceNames` is published under its public name and keeps its `specName` for NEO; relationships and lookup types that point to it use the public name ([3](#manifest-generate-base-public-api-manifestmjs-to-basev1json))
 - [ ] No field in `policy.excludedFields` appears in the manifest, curated or derived ([2](#default-exposure-window-form))
@@ -1037,6 +1100,9 @@ Testable statements derived from this document, each linked to its section.
 - [ ] `publicApi.lookup` on a child resource, on an unpublished field or on a field without a reference makes the generator throw; a child path segment `lookups` is refused ([4.2.2](#422-lookups))
 - [ ] A published string field holding an AD list carries `dataType.enum` and `enumLabels`, and the OpenAPI document lists the codes under `enum`, with their labels as `x-enumDescriptions` and in the description ([Field rules](#field-rules-applied-by-the-manifest-generator))
 - [ ] `contacts` publishes `is_person`, `first_name`, `last_name`, `tax_id_key` (enum) and `category` (lookup); no person-or-company field is `required`, and their descriptions state the rule ([4.3](#43-fields-and-fail-closed-filtering))
+- [ ] `Accept-Language: es-ES` (or `es_ES`, or `es`) reaches Etendo as `es_ES`; `en` as `en_US`; the highest-`q` tag wins and ties keep the first; `*`, a malformed header, another bare tag or no header forward nothing ([4.13](#413-response-language-accept-language-and-content-language))
+- [ ] A response built from Etendo's answer (CRUD, list, lookup, action, Etendo error) carries `Content-Language` in BCP 47 (`es-ES`) and `Vary: Accept-Language`; a gateway-originated error carries neither ([4.13](#413-response-language-accept-language-and-content-language))
+- [ ] Every OpenAPI operation declares the optional `Accept-Language` header, and its responses (except the gateway-only `406`, `415`, `428` and `429`) the `Content-Language` and `Vary` headers ([4.13](#413-response-language-accept-language-and-content-language))
 - [ ] `contacts` publishes `is_customer` and `is_vendor` as writable booleans, so a contact created through the API can be used on a purchase order ([4.3](#43-fields-and-fail-closed-filtering))
 
 ### Key management ([5](#5-api-key-management-contract-oauth2api-keys))

@@ -1,6 +1,26 @@
 # Dynamic (interactive) reports — engine notes
 
-`DynamicReportView` (`tools/app-shell/src/components/reports/dynamic/`) is the shared interactive view of every report in `DYNAMIC_REPORT_IDS`, behind a flag: Profit & Loss on `dynamic-reports`, Balance Sheet and Trial Balance on `dynamic-balance-reports` (`REPORT_FLAG` in `dynamicReports.js`, ETP-6083). Report-specific behaviour is documented per window (`docs/generated-custom-windows/<report>.md`); what is true for all of them lives here.
+`DynamicReportView` (`tools/app-shell/src/components/reports/dynamic/`) is the shared interactive view of every report in `DYNAMIC_REPORT_IDS`, behind a flag: Profit & Loss on `dynamic-reports`, Balance Sheet and Trial Balance on `dynamic-balance-reports` (`REPORT_FLAG` in `dynamicReports.js`, ETP-6083), the Stock report on `dynamic-reports` (ETP-6417). Report-specific behaviour is documented per window (`docs/generated-custom-windows/<report>.md`); what is true for all of them lives here.
+
+## Base layout and contract opt-outs (ETP-6511)
+
+Every dynamic report renders in one layout, so a design change is made once. Three pieces:
+
+- **`DynamicReportLayout.jsx`**: render only; it drops the panel (`filters: 'none'`) and the sheets (`drill: false`) from the resolved `layout`. Zones: `toolbar` (Cancelar + exports), `filters` ("Personalizar informe"), `report` (the sheet: title, chips, balance/KPIs, table) and `overlays` (the drill-down and result sheets, always on the right). It knows nothing about reports or data.
+- **`useReportLayout(report, { emit, restored })`**: the template state for any view: the resolved opt-outs, the panel (`collapsed`, `collapsible`, focus, `report_panel_toggled`), `togglePanel`, `onToggleCollapsed` (undefined unless collapsible, so the panel draws no collapse button), `autoCollapse(key)` and `side`. A future view with its own body (Stock, Aging, …) calls the same hook and renders the same layout. How a non-tree body plugs in is designed by the first such report, not here.
+- **`reportLayout.js`**: `REPORT_LAYOUT.filtersSide` (`'left'` by default) is the one place that decides the arrangement for **every** report. `'right'` reverses the row visually: the DOM order stays filters → report, so tab and screen-reader order do not change. The panel's border and both carets (open panel and collapsed strip) follow it. It is a code constant, not a user or tenant setting. On a phone the panel is always on top.
+
+**Mobile default.** With nothing saved, a screen narrower than Tailwind's `md` (768 px) opens with the panel collapsed (the bar on top), so the report gets the screen. A saved choice always wins (`useReportPanelCollapsed` `read()`), and the default is never written.
+
+**Opt-outs: the contract's `layout` key.** Core's `buildReportDescriptor` forwards it (the dev engine too), so nothing in the view names a report. Every key defaults to today's behaviour: a contract without `layout`, or a core too old to forward it, renders the full template. Unknown keys and invalid values are ignored (`resolveReportLayout`).
+
+| Key | Values | Default | Effect |
+|-----|--------|---------|--------|
+| `filters` | `"collapsible"` \| `"fixed"` \| `"none"` | `"collapsible"` | `fixed`: always open, no collapse button, ignores the saved state, `autoCollapseOn` and the mobile default (on a phone it keeps taking up to 60 vh). `none`: no panel at all; only for a report whose query parameters all have defaults (org = the selected org, dates = the opening period), since nothing can change them |
+| `chips` | boolean | `true` | `false` hides the whole context line under the title: the period, the organization and the active-filter chips. With a collapsible panel the chips are the only trace of the active filters while it is collapsed: a poor combination |
+| `exports` | subset of `["pdf","xlsx","csv","html"]` | `["pdf","xlsx","csv"]` | The export buttons, in that fixed order, limited to the contract's `outputs`; `[]` hides them. **`html` limit:** today `format: 'html'` renders the interactive **preview** (`report-api.js`, drill `postMessage` links), and the old viewer hides it from downloads on purpose (ETP-5013). A report that offers `html` must make its download self-contained first |
+| `autoCollapseOn` | subset of `["columns","compare"]` | `["columns"]` | What folds the panel by itself, for the session only: `columns` = picking Mes/Trimestre, `compare` = turning a comparison on. A link restored with that state folds it silently. The event is `report_panel_toggled { trigger: 'auto_<key>' }`. The key names state the **body's view** owns: `DynamicReportView` implements both; another view must call `autoCollapse(key)` itself |
+| `drill` | boolean | `true` | `false`: no row opens the ledger or the result explanation, and the sheets are not mounted. The view nulls the row handlers; the layout cannot stop a click inside the body |
 
 ## How a report joins the engine (ETP-6084)
 
@@ -24,6 +44,39 @@ Two shapes exist. The period engine (P&L and, since ETP-6083, the balance sheet)
 
 **Descriptor forwarding.** The report descriptor (core `buildReportDescriptor`, dev engine `report-api.js` `listReports`, only when the loaded core has the chart path) forwards `tree` and `amountColumns`; if a descriptor drops them the report silently renders as a P&L.
 
+## A non-tree body: the entry list (ETP-6513)
+
+The Journal (`report-journal-entries`) is not an account tree. It declares **`body: 'entries'`** in the contract, and `ReportViewerPage` opens `DynamicJournalView` instead of `DynamicReportView` (both share `reportChrome.jsx` for the top bar, chips, error line and render download, and `useReportState.js` for the defaults, the state and the URL sync; the Stock view, `DynamicStockView`, uses the same `reportChrome.jsx` pieces). The descriptor forwards `body` only when the contract declares it (`buildReportDescriptor`; `NEEDS_DESCRIPTOR` in `dynamicReports.js` keeps the report on the old viewer while the loaded descriptor lacks it).
+
+- **Rows.** `/query` returns the contract's plain rows (one per journal line). The client folds them into entries with core `toJournalEntries` (`cli/src/report-grouping.js`): key `fact_acct_group_id|day`, entry number, document type, document number, family, contact, description, lines, debit, credit and `balanced` (within `BALANCE_TOLERANCE`). Search (`searchJournalEntries`, over the document type as shown: the view relabels it with `docTypeLabel` first, so a search for what the row says finds it), sort (`sortJournalEntries`, stable, `date` or `entry`, asc/desc) and grouping (`groupJournalEntries`: none, `day`, `month`, `family`) run on the client; the list pages 100 entries at a time.
+- **New parameter types.** A visible **`list`** parameter with `multi: true` becomes a checkbox group (value: the checked option values in option order, comma-joined; `applyPlaceholders` turns `= 'a,b'` into `IN (...)`). A visible **`number`** parameter becomes a numeric input. Both are persisted in the URL (`spec.lists` keeps only known options; `spec.numbers` accepts 1 to 9 digits) and both count as filter types for the telemetry (`FILTER_TYPES`).
+- **Export.** `/render` builds `meta.journal` (`buildRenderJournal`) only when `body === 'entries'` and the hidden `expandedEntries` parameter is sent (`'all'`, `'none'` or the comma-joined open entry keys). `entryKeys` restricts the entries to the searched ones (`'none'` when the search matches nothing; absent means all), `entrySort` is `date|entry[:desc]` and `entryGroupBy` is a grouping. `meta.journal` is `{ by, groups: [{ key, label, entries, debit, credit }], totals: { debit, credit, entries, unbalanced } }`. Without `expandedEntries` the templates render exactly as before (the old viewer's path).
+- **Drill.** The drill panel opens at the entry (`startEntry = { id, display }`); a line's account opens that account's ledger in the same panel (`canOpenLedger`), with crumbs report › entry › account.
+- **Document type.** The screen labels the type with core `docTypeLabel` (`cli/src/report-i18n.js`), the same rule the templates' `translateDocType` applies, so the screen and the export say the same thing.
+
+Functional reference: `docs/generated-custom-windows/report-journal-entries.md`.
+
+## A non-tree body: the account blocks (ETP-6512)
+
+The General Ledger (`report-general-ledger`) declares **`body: 'ledger'`**, and `ReportViewerPage` opens `DynamicLedgerView` (`DYNAMIC_BODY_VIEWS`). Same chrome and state hooks as the Journal; `NEEDS_DESCRIPTOR` keeps it on the old viewer until the descriptor carries `body`.
+
+- **Rows.** `/query` returns one row per line plus `openingRows` (`openingQuery`, the balance before `dateFrom`), both for the whole period (no limit; a year of the biggest client is ~1,300 lines). Core `toLedgerAccounts` (`cli/src/report-grouping.js`) folds them into one block per account in code order: `opening` (`foldOpeningBalance`), the lines with their `runningBalance`, `debit`, `credit`, `movement`, `closing`. Each line carries the entry number, the document type as printed (`docTypeLabel`), the document number, and `document` / `detail` (the two printed cells). `includeZero` adds the accounts with an opening balance and no line.
+- **On screen.** `shapeLedger` applies the search, the order and the grouping, and returns `{ by, sort, accounts: [{ ...account, groups }], totals }`.
+  - The search hides lines; the running balance and the sums stay the real ones. An account whose code or name matches keeps all its lines. Amounts match plain, fixed or grouped either way, with no locale formatter, so the screen and the export match the same lines.
+  - `sort: 'amount'` orders by |debit − credit| and blanks the running balance.
+  - `groupBy` (`bpartner`, `product`, `project`, `costcenter`, the contract's `groupByValue`s) groups the lines within each account. Each group gets its own opening and running balance, as the old grouped export did. A contact / product / … with an opening balance and no line in the period still gets its group (opening = closing), so the groups add up to the account.
+  - Accounts start open. The list pages 300 lines at a time (a closed account costs none).
+- **Parameters.**
+  - `accountIds`: an `account` picker, `multi`, `dynamicOnly`, on `ev.value` in both queries. The selector id is the code; the chips show codes only. The panel lets a `multi` account picker take a list; a range bound stays one account.
+  - `includeClosingEntries`: the Trial Balance's clause and default (false), in `query` only. The TB's opening has no R/C filter either, so the GL equals the TB for the same filters.
+  - `includeZero`: `dynamicOnly`, screen and export only.
+  - The toggles and `groupBy` are persisted in the URL like a chart-tree report's (`chartSpec`).
+- **Export.** `/render` builds `meta.ledger` (`buildRenderLedger`) only when `body === 'ledger'` and the hidden `expandedAccounts` is sent (`'all'`, `'none'` or the comma-joined open codes). The other hidden parameters are `ledgerSearch`, `ledgerSort` (`date` | `amount`) and `ledgerGroupBy`, plus `includeZero`. Each account carries `expanded` and `showLines` (what a flat xlsx / csv row set prints: the lines, or one row with the period sums). Without `expandedAccounts` the templates render byte for byte as before.
+- **Drill.** A line's entry number opens the drill panel at the entry (`startEntry = { id, display, accountValue }`; `accountValue` highlights that account's lines). The ledger step of every drill panel offers **"Abrir mayor completo"** (`canOpenFullLedger`, `ledgerReportUrl`). It opens the full General Ledger in a new tab with the same account, period, org, dimensions, closing-entries toggle and, when on, the Trial Balance's `openingEntryAmount` (a hidden param the ledger view keeps as the link set it and sends with its query and export, so its opening is the row's). It also adds `src=drilldown`: `ReportViewerPage` reads it once when the report opens (telemetry `source: 'drilldown'`) and the first URL write (`writeReportUrlState`) drops it, so a reload counts as a deep link. `ledgerParams` carries the TB's `includeClosingEntries` and forces it on for a balance at a date (Balance Sheet), so the drill's numbers match the clicked cell.
+- **SQL.** The query reuses the Journal's delimited entry-number CTE verbatim (so both reports number an entry the same) plus its `entry_docs` and document-type expressions.
+
+Functional reference: `docs/generated-custom-windows/report-general-ledger.md`.
+
 ## A report that is a balance at a date (ETP-6083)
 
 The period engine has a second consumer, the Balance Sheet, which is read **at a date** instead of over a period. Nothing in the view or in core names the report: it opts in through contract keys, and a contract without them answers and renders exactly as before.
@@ -36,6 +89,14 @@ The period engine has a second consumer, the Balance Sheet, which is read **at a
 | `dateTo.shortcuts: ['today','lastMonthEnd','lastQuarterEnd','lastFiscalYearEnd']` | `dateTo` parameter | the panel offers these end-date buttons instead of Mes / Trimestre / Año; the fiscal year comes from the org calendar (`dynamicDates.js` `endShortcutDate`) |
 | `dateFrom.role: 'ledgerStart'` | `dateFrom` parameter | Desde never changes the amounts: the query always sends the start of the fiscal year of Hasta (no refetch on a Desde edit), and Desde only moves where the ledger drill starts, clamped to that year (`ledgerStartFor`) |
 | `compareTo.compareModes: { sly, prev }` | `compareTo` parameter | `sameDateLastYear` / `previousFiscalYearClose`: each comparison is a **one-day range** (`comparedRanges(period, grain, rules)`); the panel and column headers name the date. Absent (P&L): the period-shaped comparisons |
+| `compareDate.compareModes: ['previous-month','same-last-year','custom']` | `compareDate` parameter of a `tree: 'groups'` report (Stock) | the comparisons the panel offers and the URL accepts, in that order (`stockReport.js` `stockCompareModes`; the code can compute these three). Absent: none |
+| `noFuture: true` | a `type: 'date'` parameter | core answers a 400 `FUTURE_DATE` for a day after tomorrow (a day of slack for a client ahead of the server clock); every declared `type: 'date'` parameter a request fills must be a real `yyyy-MM-dd` day or core answers 400 `INVALID_DATE` (`/query` and `/render`, `invalidDateParam`) |
+| `dynamicLabel` | a parameter | the interactive Stock panel and chips name the control with it (plural scope names); the old viewer keeps `label` |
+| `showInSummary: true` | a **hidden** parameter | a hidden control that is still something the report says about itself prints in the PDF/HTML filter grid like a visible filter. Stock: `compareDate`, driven by the compare select and never a field of its own (core `report-filters.js`) |
+| `summaryLabel` | a parameter | the label the filter grid prints instead of `label` (`compareDate` prints "Comparado con") |
+| `noneLabel` | a `groupBy` parameter | how the filter grid names the "no grouping" value (`none`): "Sin agrupar" instead of the raw `none` |
+| `localeDates: true` | the contract | every date the export prints, headers and filter grid included, follows the language: `MM/DD/YYYY` in `en_US`, `DD/MM/YYYY` otherwise |
+| `accessReportId` | the contract (a drill contract) | the report id the **access check** runs against instead of the contract's own id. See *Drill contracts inherit access* below |
 | `maxIndent` | an `accountLevel` option | the fold cuts by the indent of the **listed** rows (`reportTree.js` `expansionForIndent`) instead of the E/C/D/S rank, so a tree can fold by its own shape (the Balance: Masa = 0, Grupo = 1, Epígrafe = 2) |
 | `dynamicOnly` / `legacyOnly` | an `accountLevel` **option** (the parameter and section forms are described above) | `dynamicOnly`: hidden from the old viewer (`ReportViewerPage.jsx`); `legacyOnly`: hidden from the interactive view (`useContractReportConfig`) |
 | `excludeFromSummary: true` | a **parameter** (section-level already existed, ETP-5128) | the control stays live in the viewer but is not printed in the PDF/HTML filter grid (core `report-filters.js`) |
@@ -57,15 +118,17 @@ F5, a bookmark or a shared link restore what the panel had. Nothing in this mech
 | `columns` | a `columns` parameter (Mes / Trimestre; own marker since ETP-6084) |
 | `compare` | `compareTo` (the comparison; the Trial Balance declares it without `columns`) |
 | `splitBy` | `splitBy` |
-| `groupBy` | a chart-tree report (`tree: 'chart'`) with a `groupBy` parameter; only its declared option values are restored (ETP-6084) |
-| each visible option toggle (e.g. `openingEntryAmount`, `showOnlyAccountsWithValue`) | a chart-tree report; written as `true`/`false` only when different from the parameter's default (`compareTo` excluded) |
+| `groupBy` | a chart-tree report (`tree: 'chart'`) or the General Ledger (`body: 'ledger'`, ETP-6512) with a `groupBy` parameter; only its declared option values are restored (ETP-6084) |
+| each visible option toggle (e.g. `openingEntryAmount`, `showOnlyAccountsWithValue`, `includeClosingEntries`, `includeZero`) | a chart-tree report or the General Ledger; written as `true`/`false` only when different from the parameter's default (`compareTo` excluded) |
 | `compareMovements` | a chart-tree report with an `amountColumns` entry `compare: 'optional'`; written only when `true` |
+| each visible multi `list` (e.g. `entryFamily`) | a visible `list` parameter with `multi: true`; option values comma-joined, unknown values dropped on restore (ETP-6513) |
+| each visible `number` (e.g. `fromEntryNo`, `toEntryNo`) | a visible `number` parameter; 1 to 9 digits, anything else dropped on restore (ETP-6513) |
 
 `reportUrlKeys(report)` returns the keys a report owns; it is what a write clears and what the restore reads. Add a key by declaring the parameter, not by editing the helper.
 
 - **Only what differs from the default is written.** An untouched period stays out of the URL, so tomorrow it still opens on its default. A clean `/report-viewer?report=<id>` opens the defaults. A shortcut range (e.g. "Mes a la fecha") is stored as literal dates, so after a day it is no longer "to date".
 - **Replace, through the router.** Every change calls the router's `setSearchParams(next, { replace: true })` (the page hands the view `search` and `onSearchChange`; on its own the view uses `history.replaceState`), so filter tweaks do not fill the back history and the router never disagrees with the address bar. While the defaults reload (an org change) nothing is written, or the not-yet-known defaults would be frozen into the URL.
-- **Scope.** The keys belong to the report: `ReportViewerPage` keeps only `category` when leaving a report and starts a picked report with only `category` + `report`, so nothing leaks to the catalog or to another report. Not persisted: the account level and folded rows, the drill-down panel, the panel-collapsed flag (its own per-user storage).
+- **Scope.** The keys belong to the report: `ReportViewerPage` keeps only `category` when leaving a report and starts a picked report with only `category` + `report`, so nothing leaks to the catalog or to another report. Not persisted: the account level and folded rows, the Journal's search, sort and open entries, the General Ledger's search, sort and open accounts, the drill-down panel, the panel-collapsed flag (its own per-user storage, see *Base layout*).
 - **The URL is user input.** Dates must be real `yyyy-MM-dd` days (date-only utilities), in order (a half or reversed period is ignored whole); enums are checked against their allowed values (`total` is never restored); ids are `[A-Za-z0-9_-]` strings (64 characters, 100 per list). An invalid value is ignored and its default stays. A restored `orgId` must be in the list the org picker offers (the role's orgs without `0` / `*`), otherwise it is ignored and the default org is used.
 - **Names are not in the URL.** `_display_*` is neither written nor read (it would be unchecked text shown as a label and printed in the export header). A picker restored from ids resolves exactly those ids with one `GET /sws/report-selectors/<bpartner|product>?ids=a,b` lookup (`useRestoredPickerNames`), so it works beyond the selector's first page. The endpoint ignores `q`/paging/`isactive` in that mode, caps at 100 and keeps the client/role scoping (com.etendoerp.go `docs/neo-headless.md` §4.18; the dev engine mirrors it in `vite-plugins/report-api.js`). Names travel as an array (`_names_*`), so a name containing a comma stays one chip; `_display_*` is only the joined text (`', '`) for the export header. The query never waits for the lookup.
 - **Stale ids.** An id the lookup answers without (deleted, out of the role's reach) is dropped from the selection and the URL, but only when at least one other id resolves. Nothing is dropped when: the lookup fails; the answer holds an id nobody asked for (a backend without `ids` answers its first page: the answer is not an `ids` answer, so it is ignored whole); or no id resolves at all. The rule is that a report is never silently widened by a restore. A deactivated contact or product still resolves. A URL id that passes the format check but is not a valid record id (the endpoint only accepts hex and hyphens) resolves to nothing and is treated as stale.
@@ -81,3 +144,87 @@ The panel's *Columnas* (Total / Mes / Trimestre) shows the last **12 months or 8
 ## Horizontal scroll (ETP-6239)
 
 A wide table scrolls inside its own box, so a tall one would push that scrollbar below the fold. `StickyHScroll` wraps the table and adds a proxy scrollbar after it: `sticky bottom-0`, `print:hidden`, `aria-hidden`, rendered only when the table overflows (measured with a `ResizeObserver`), and kept in step with the box in both directions through `registerLinesScroller` (`linesScrollSync`). While the proxy shows, the box's own bar is hidden (`scrollbarWidth: none`); keyboard, trackpad and shift-wheel still scroll the box. Known limit: macOS overlay scrollbars may hide the proxy while idle.
+
+## The Stock report on the engine (ETP-6417)
+
+`inventory-stock-report` is the first **grouped listing** on the engine: units and value per warehouse x product, at a date, grouped on screen by the user. It is neither an account tree nor a period tree, so it has its own contract shape (`tree: 'groups'`), its own core builder (`report-groups.js`, see `docs/report-query.md` in `schema_forge_core`) and its own view components (`DynamicStockView`, `DynamicStockPanel`, `DynamicStockTable`, `DynamicStockKpis`, `DynamicStockDrillPanel`; the pure helpers are in `stockReport.js`). Flag: `dynamic-reports`, the same as P&L (turning it on shows the dynamic Stock report to everyone who already has the dynamic P&L).
+
+The contract keeps `source: "neo"` and its endpoint: the classic viewer and the MCP tool still read `InventoryStockReportHandler` and see the report as before. The interactive view reads the new `sql.query` of the same contract. The two **differ on purpose** (stock at a date vs current stock, org scope, zero-stock counting, cost at a date); the divergence is declared in `modules/com.etendoerp.go/docs/neo-headless.md` §4.12.9.
+
+### `tree: 'groups'` and its answer
+
+`sql.query` returns **leaf rows**, one per warehouse x product, and core builds the groups for the `groupBy` / `thenBy` the screen sends (`warehouse`, `category`, `product`, `none`). Nothing about the grouping is in the SQL, so changing it never refetches the data of a different query.
+
+Leaf columns the contract's SQL must return: `warehouse_id, warehouse_name, category_id, category_name, product_id, product_value, product_name, uom, qty, unit_cost, value`; with a comparison also `qty_ref, unit_cost_ref, value_ref`; plus the two optional columns below. `value` and `unit_cost` are null for a product with no cost.
+
+| Column | Meaning |
+|---|---|
+| `in_report` | `false` marks a zero-stock leaf the request leaves out of the table (`includeZeroStock` off). Core keeps it out of the tree and the totals and counts it **only** in the KPIs ("Productos sin stock", "de N"), so the count needs no second request. Its cost is not computed. Absent = in the report |
+| `currency` | ISO code of the stock value (`ad_client.c_currency_id`); it travels as `kpis.currency` and the KPI formats with it |
+
+`/query` answers:
+
+```json
+{
+  "kind": "tree", "shape": "groups",
+  "groupBy": "warehouse", "thenBy": "category", "compare": true,
+  "rows": [
+    { "node_id": "warehouse:W1", "parentId": null, "indent": 0, "type": "group", "name": "Main warehouse",
+      "childCount": 3, "qty": 120, "value": 5400, "qty_ref": 100, "value_ref": 5000,
+      "qtyVariation": 20, "qtyVariationPct": 20, "valueVariation": 400, "valueVariationPct": 8, "soldOut": false },
+    { "node_id": "warehouse:W1|item:W1:P7", "parentId": "warehouse:W1", "indent": 1, "type": "item",
+      "name": "Widget", "product_value": "WID-1", "uom": "Unit", "qty": 0, "unit_cost": 12.5, "value": 0, "qty_ref": 8, "soldOut": true }
+  ],
+  "totals": { "qty": 120, "value": 5400, "itemCount": 31 },
+  "kpis": { "stockValue": 5400, "units": 120, "productCount": 40, "productsWithStock": 31, "productsWithoutStock": 9,
+            "productsWithStockRef": 29, "soldOutCount": 2, "currency": "EUR" }
+}
+```
+
+- A group carries the sums and `childCount`; **unit cost only on items** (it is not additive). Grouped by category alone, core merges the leaves of one product across warehouses into one item (units and value summed, cost = value / units, no warehouse of its own: the drill then uses the Almacenes filter). Any other grouping keeps one item per warehouse x product; "Sin agrupar" items carry `showWarehouse` and read "Producto · Almacén".
+- **KPIs** (`kpis`): a product counts once, summed over its warehouses. **With stock** = quantity different from zero (a negative stock is stock: the table lists it). **Without stock** = exactly zero. **Sold out** (`soldOut`, `soldOutCount`, the "Agotado" badge) = compared quantity greater than zero **and** current quantity exactly zero; a negative stock now is not sold out, it shows as an ordinary change. The KPI definition for telemetry is still open (D4, see *Debt* below).
+- Variations: `...Variation` is current minus compared, `...VariationPct` is against the absolute compared value and is null when the base is nil (the screen then reads "nuevo" if there is a figure now). The row cap does not apply: a cap would drop leaves, only the statement timeout bounds the query.
+
+### Contract keys that drive the panel
+
+The panel is built from the contract, not from the report id (same rule as `dateTo.shortcuts`):
+
+| Key | Where | Effect |
+|---|---|---|
+| `tree: 'groups'` | contract | shape above; offers the grouping selects, the zero-stock toggle and `measure` |
+| `compareDate.compareModes` | `compareDate` | the comparisons offered, in order: `previous-month` (close of the previous month), `same-last-year` (same date last year, 29/02 becomes 28/02) and `custom` ("Otra fecha", default end of the previous month, never after the stock date: it is clamped with a hint). The compared **value** uses the cost at the compared date |
+| `noFuture: true` | `dateTo`, `compareDate` | no future dates in the picker, the URL or the request (core answers `FUTURE_DATE`) |
+| `shortcuts` | `dateTo` | Hoy / Fin mes ant. / Fin trim. ant. / Fin año ant. |
+| `measure` | select | `both` / `units` / `value`; the sort moves to the visible measure when the chosen one hides it; the same state drives the exports |
+| `thenBy` | select | second level, always visible with "Nada"; ignored when equal to the first |
+| `dynamicLabel` | scope parameters | plural names in the panel and chips (Almacenes, Categorías, Productos) |
+| `noneLabel` | `groupBy` | "Sin agrupar" in the PDF filter grid |
+| `showInSummary` / `summaryLabel` / `localeDates` | `compareDate`, contract | the export prints "Comparado con dd/mm/yyyy" and every date in the language's order |
+
+The product picker is scoped to the selected categories (`categoryIds` on the selectors endpoint; products already picked outside the new categories are pruned, silently: debt item below). The Reset button ("Limpiar filtros") and the defaults emit no `report_filter_applied`.
+
+### Exports
+
+`/render` takes the groups path when the view sends `expandedNodeIds` or `visibleNodeIds` (any other request, the classic viewer's included, keeps the NEO path). It reads the contract's SQL, so the export equals the screen, and uses its own template set (`template-groups.hbs`, `template-groups-excel.hbs`, `template-groups-csv.hbs`), not the report's NEO-row templates.
+
+- **PDF** reads like the screen: filter grid, the **KPI strip**, the collapsed or expanded groups the user sees, the compared date in the header, average cost dropped when comparing, "nuevo" / arrows for the variations (no arrow at 0,0 %), and the **valuation note** under the table.
+- **CSV and XLSX** export the **visible state**, as the Profit & Loss export does: columns `Grupo, Profundidad, Tipo, Código, Nombre`, then the stock columns following `measure` (and the compared columns, with their dates in the header, when comparing), one line per row on screen (a collapsed group contributes only its subtotal), and a last Total line. Numbers are machine format (dot decimal), Var. % as in the Profit & Loss export (`round2`, two decimals at most), empty where there is no base. Every CSV text cell, comparison headers included, goes through `csvField` (CWE-1236).
+
+### Drill contracts
+
+Both are SQL contracts consumed by `/query` (no new endpoint type) and governed by the Stock report's access (`accessReportId`).
+
+| Contract | Answer | Used for |
+|---|---|---|
+| `inventory-stock-movements` | `kind: 'rows'` + `openingRows` | the movements of a product (and warehouse) between the compare date, or 1 Jan of the stock date's year, and the stock date: opening balance, in/out, running balance, unit cost, document type, document number, business partner, and the source (`sourceTable`, `docId`). Newest first, the whole row opens the document |
+| `inventory-stock-document` | `kind: 'rows'` | every line of the source document of a movement: status, partner, warehouses, the first related invoice and whether the document has accounting entries. `sourceTable` is one of `M_InOut`, `M_Movement`, `M_Inventory`, `M_Internal_Consumption`. A production (`M_Production`) has no document contract yet: the drill shows the movement's own line |
+
+The drill reads Stock > product - warehouse > document; the last step offers "Abrir en Etendo" for the window of the source.
+
+### Drill contracts inherit access (`accessReportId`)
+
+A drill contract is not a report the Informes access catalog lists, so checked by its own id it would pass as "a report open by design": a role without access to the Stock report could read stock movements. A contract may therefore declare `"accessReportId": "<report id>"`; core runs `assertReportAccess` against that id for `/query` and `/render` (`reportAccessId` in `report-query.js`). Without the key, or with an unreadable contract, the requested id is used. This is a **security rule for every drill contract**: declare it on any new one. Release note: publish and bump `schema_forge_core` **before** the artifacts and the SPA reach an environment; with an older core `accessReportId` is ignored (drill contracts readable without Stock access) and the dynamic view breaks.
+
+### Debt and open points
+
+Recorded under the `dynamic-reports` flag in `flags-registry.json` (proposed, not accepted): D4 KPI definition pending with QA; the MCP / Java handler has no date; the dev SPA's selector twin must be kept in sync by hand; `make sync-report-helpers-check` is broken; the production-document drill is untested (no data); BUG-13 silent pruning of products; the environment picker lists orgs the role cannot enter (out of scope). Telemetry: `docs/ops/app-shell-observability.md`.

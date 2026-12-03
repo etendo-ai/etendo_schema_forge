@@ -242,7 +242,8 @@ export function buildMenuWindowIndex() {
   const groups = menuConfig?.menu ?? [];
   groups.forEach((group, groupOrder) => {
     group.items?.forEach((item, itemOrder) => {
-      const rawId = item?.windowId ?? item?.obuiappProcessId ?? item?.processId ?? item?.reportId;
+      const rawId = item?.windowId ?? item?.obuiappProcessId ?? item?.processId ?? item?.reportId
+        ?? accessWindowIdentity(item);
       if (rawId == null) return;
       const windowId = String(rawId);
       const candidate = {
@@ -263,6 +264,20 @@ export function buildMenuWindowIndex() {
     });
   });
   return index;
+}
+
+/**
+ * ETP-6247 (CP-27) — an item whose window is gated through `accessWindowId` (Remittance) declares
+ * no `windowId`, so without this fallback its backend row fell into the raw AD category
+ * ("Gestión Financiera") instead of its sidebar group. Used only as the LAST identity key, and only
+ * for an item that is a window entry of its own: a `path` item (the report viewers) points at a
+ * shared anchor window already handled by the reports matrix, and a sidebar-hidden item must not
+ * drop its window from the matrix through the hidden-exclusion rule. The sidebar access check
+ * (`filterMenuGroupsByAccess` in `windows/registry.js`) is untouched.
+ */
+function accessWindowIdentity(item) {
+  if (!item?.accessWindowId || item.path || item.hidden) return null;
+  return item.accessWindowId;
 }
 
 const MENU_WINDOW_INDEX = buildMenuWindowIndex();

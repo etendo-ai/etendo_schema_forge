@@ -45,6 +45,38 @@ describe('useReportPanelCollapsed', () => {
     expect(localStorage.getItem(`${KEY}ana`)).toBeNull();
   });
 
+  describe('phone-width default (ETP-6511)', () => {
+    // jsdom has no matchMedia: each test stubs it, and it goes away afterwards.
+    const mockViewport = (matches) => {
+      const fn = vi.fn((query) => ({ matches, media: query }));
+      vi.stubGlobal('matchMedia', fn);
+      return fn;
+    };
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('with nothing saved, a phone-width screen starts collapsed and a wide one expanded', () => {
+      mockViewport(true);
+      expect(renderHook(() => useReportPanelCollapsed()).result.current.collapsed).toBe(true);
+      mockViewport(false);
+      expect(renderHook(() => useReportPanelCollapsed()).result.current.collapsed).toBe(false);
+    });
+
+    it('a saved choice wins over the viewport, and the default is not written', () => {
+      mockViewport(true);
+      localStorage.setItem(`${KEY}ana`, '0');
+      expect(renderHook(() => useReportPanelCollapsed()).result.current.collapsed).toBe(false);
+      localStorage.clear();
+      renderHook(() => useReportPanelCollapsed());
+      expect(localStorage.getItem(`${KEY}ana`)).toBeNull();
+    });
+
+    it('asks for the md breakpoint, the one where the panel turns into a side column', () => {
+      const spy = mockViewport(false);
+      renderHook(() => useReportPanelCollapsed());
+      expect(spy).toHaveBeenCalledWith('(max-width: 767px)');
+    });
+  });
+
   it('tolerates a throwing localStorage (read and write) and still toggles', () => {
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
     vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });

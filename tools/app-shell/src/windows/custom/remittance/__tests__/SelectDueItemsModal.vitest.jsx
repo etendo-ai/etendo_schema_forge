@@ -8,7 +8,7 @@
 const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 
-vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn(), custom: vi.fn(), dismiss: vi.fn() } }));
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async (importOriginal) => ({ ...(await importOriginal()), useNavigate: () => mockNavigate }));
@@ -27,7 +27,9 @@ vi.mock('@/i18n', () => ({ useUI: () => mockUi, useLocaleSwitch: () => ({ locale
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { toast } from 'sonner';
 import SelectDueItemsModal from '@generated/remittance/custom/SelectDueItemsModal.jsx';
+import { RecordPreviewContext } from '@/components/contract-ui/RecordPreviewContext.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
+import { setNotificationStyle, PENDING_NOTIFICATIONS_KEY } from '@/lib/notify.jsx';
 
 const API = '/sws/neo/remittance';
 
@@ -70,11 +72,12 @@ function installRoutes() {
 
 const flush = (ms = 0) => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 
-async function renderModal(props = {}) {
+async function renderModal(props = {}, wrapper = undefined) {
   const onClose = vi.fn();
   const onSuccess = vi.fn();
   const utils = render(
     <SelectDueItemsModal remittanceId="rem-1" apiBaseUrl={API} onClose={onClose} onSuccess={onSuccess} {...props} />,
+    { wrapper },
   );
   await flush();
   return { ...utils, onClose, onSuccess };
@@ -241,9 +244,14 @@ describe('SelectDueItemsModal — dues already in the remittance', () => {
     expect(row('psd-1')).toHaveAttribute('aria-selected', 'true');
     expect(amountInput('psd-1').value).toMatch(/^30(,00)?$/);
     expect(row('psd-2')).toHaveAttribute('aria-selected', 'false');
-    expect(screen.getByTestId('document-picker-status').textContent)
-      .toBe(`remittanceDueItemsFooter:${JSON.stringify({ count: 1, total: formatCurrency('EUR', 30) })}`);
+    // ETP-6516 (Figma): check-circle + bold count (the singular key for exactly one: «1 seleccionada»), then
+    // « · <total>» in regular weight (a middle dot, not a hyphen that reads as a minus sign).
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('remittanceDueItemsFooterCountOne:{"count":1}');
+    expect(screen.getByTestId('document-picker-status-total').textContent).toBe(`· ${formatCurrency('EUR', 30)}`);
+    expect(screen.getByTestId('document-picker-status').textContent).not.toContain('- ');
     expect(confirm()).toBeDisabled();
+    fireEvent.click(row('psd-2'));
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('remittanceDueItemsFooterCount:{"count":2}');
   });
 });
 
@@ -254,9 +262,9 @@ describe('SelectDueItemsModal — confirm (syncDueItems)', () => {
     due(3, { alreadyInRemittance: true, lineAmount: 300 }),
   ];
 
-  async function pickChanges() {
+  async function pickChanges(props = {}) {
     availableAnswers.push(page(LOADED, 3));
-    const utils = await renderModal();
+    const utils = await renderModal(props);
     fireEvent.click(row('psd-2'));
     setAmount('psd-1', '45');
     fireEvent.click(row('psd-3'));
@@ -277,11 +285,43 @@ describe('SelectDueItemsModal — confirm (syncDueItems)', () => {
   it('toasts what changed and hands the result to onSuccess', async () => {
     syncAnswers.push(jsonResponse({ response: { data: { created: 1, updated: 1, removed: 1, message: 'ok' } } }));
     const { onSuccess, onClose } = await pickChanges();
-    await act(async () => { fireEvent.click(confirm()); });
+    // The remittance route opts in to the centred style; here it is set by hand.
+    setNotificationStyle('centered');
+    try {
+      await act(async () => { fireEvent.click(confirm()); });
+    } finally {
+      setNotificationStyle('default');
+    }
     const result = { created: 1, updated: 1, removed: 1, message: 'ok' };
-    expect(toast.success).toHaveBeenCalledWith(`remittanceDueItemsSynced:${JSON.stringify(result)}`);
+    // Title + content: the AppToast draws them on one line (the title is the bold part, the counts the regular one).
+    const [render_] = vi.mocked(toast.custom).mock.calls.at(-1);
+    const { tone, message, content } = render_('toast-id').props;
+    expect({ tone, message, content }).toEqual({
+      tone: 'success',
+      message: 'remittanceDueItemsSyncedTitle',
+      content: `remittanceDueItemsSyncedContent:${JSON.stringify(result)}`,
+    });
     expect(onSuccess).toHaveBeenCalledWith(result);
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  // The detail's bottom panel reloads the page right after onSuccess: the toast would die with the document, so it
+  // is parked in sessionStorage (same title / content / params) and shown by the reloaded page.
+  it('with reloadsAfterSuccess the success toast is parked for the reloaded page, not shown now', async () => {
+    syncAnswers.push(jsonResponse({ response: { data: { created: 1, updated: 1, removed: 1, message: 'ok' } } }));
+    const { onSuccess } = await pickChanges({ reloadsAfterSuccess: true });
+    window.sessionStorage.removeItem(PENDING_NOTIFICATIONS_KEY);
+    await act(async () => { fireEvent.click(confirm()); });
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.custom).not.toHaveBeenCalled();
+    const [entry] = JSON.parse(window.sessionStorage.getItem(PENDING_NOTIFICATIONS_KEY));
+    expect(entry).toMatchObject({
+      tone: 'success',
+      message: 'remittanceDueItemsSyncedTitle',
+      content: `remittanceDueItemsSyncedContent:${JSON.stringify({ created: 1, updated: 1, removed: 1, message: 'ok' })}`,
+    });
+    expect(onSuccess).toHaveBeenCalledTimes(1);
+    window.sessionStorage.removeItem(PENDING_NOTIFICATIONS_KEY);
   });
 
   it.each([
@@ -322,6 +362,28 @@ describe('SelectDueItemsModal — Documento link', () => {
     expect(mockNavigate).toHaveBeenCalledWith(route);
     // The link click does not toggle the row.
     expect(row('psd-1')).toHaveAttribute('aria-selected', 'false');
+  });
+
+  // ETP-6516 — under the remittance route (RecordPreviewContext) the link opens the invoice preview drawer
+  // above the modal: the modal stays open, keeps its selection and nothing navigates.
+  it.each([
+    [true, '/sales-invoice/INV-1'],
+    [false, '/purchase-invoice/INV-1'],
+  ])('under a preview host (salesTransaction %s) opens the preview for %s and keeps the modal and its selection', async (salesTransaction, route) => {
+    availableAnswers.push(page([due(1, { salesTransaction })], 1));
+    const open = vi.fn(() => true);
+    const { onClose } = await renderModal({}, ({ children }) => (
+      <RecordPreviewContext.Provider value={{ open }}>{children}</RecordPreviewContext.Provider>
+    ));
+    fireEvent.click(row('psd-1'));
+    expect(row('psd-1')).toHaveAttribute('aria-selected', 'true');
+    fireEvent.click(screen.getByTestId('remittance-due-item-link-psd-1'));
+    expect(open).toHaveBeenCalledWith(route);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(mockNavigate).not.toHaveBeenCalled();
+    expect(screen.getByTestId('document-picker-modal')).toBeInTheDocument();
+    // the link click did not toggle the row: it is still selected
+    expect(row('psd-1')).toHaveAttribute('aria-selected', 'true');
   });
 
   // User decision (round 3 live test): the Documento cell is the invoice number with its link

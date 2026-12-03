@@ -407,6 +407,11 @@ describe('buildOp', () => {
     assert.deepEqual(buildOp.newProduct(3, { categoryId: 'C', uomId: undefined }), { op: 'newProduct', index: 3, categoryId: 'C' });
     assert.deepEqual(buildOp.newProduct(3), { op: 'newProduct', index: 3 });
   });
+  it('setHeader carries newPaymentTermDays alone, and keeps a 0 value', () => {
+    assert.deepEqual(buildOp.setHeader({ newPaymentTermDays: 45 }), { op: 'setHeader', newPaymentTermDays: 45 });
+    assert.deepEqual(buildOp.setHeader({ newPaymentTermDays: 45, paymentTermId: undefined }), { op: 'setHeader', newPaymentTermDays: 45 });
+    assert.deepEqual(buildOp.setHeader({ newPaymentTermDays: 0 }), { op: 'setHeader', newPaymentTermDays: 0 });
+  });
   it('newVendor carries fields only when there are some', () => {
     assert.deepEqual(buildOp.newVendor(), { op: 'newVendor' });
     assert.deepEqual(buildOp.newVendor({}), { op: 'newVendor' });
@@ -435,6 +440,32 @@ describe('applyOperationLocally', () => {
     assert.equal(next.header.documentNo, 'Y');
     assert.equal('invoiceDate' in next.header, false);
     assert.equal(applyOperationLocally(doc(), buildOp.setHeader({ invoiceDate: '2026-02-02' })).header.invoiceDate, '2026-02-02');
+  });
+  it('setHeader: a typed due date is remembered and the previous shift explanation is dropped until the server answers', () => {
+    const d = doc();
+    d.header.dueDateShifted = true;
+    d.header.requestedDueDate = '2026-01-10';
+    const typed = applyOperationLocally(d, buildOp.setHeader({ dueDate: '2026-01-20' })).header;
+    assert.equal(typed.dueDate, '2026-01-20');
+    assert.equal(typed.requestedDueDate, '2026-01-20');
+    assert.equal(typed.dueDateShifted, false);
+    assert.equal(typed.paymentError, null);
+    const picked = applyOperationLocally(d, buildOp.setHeader({ paymentTermId: 'PT1' }), { name: 'Net 1' }).header;
+    assert.equal(picked.requestedDueDate, null);
+    assert.equal(picked.dueDateShifted, false);
+    const redated = applyOperationLocally(d, buildOp.setHeader({ invoiceDate: '2026-02-02' })).header;
+    assert.equal(redated.requestedDueDate, null);
+    assert.equal(redated.dueDateShifted, false);
+    const untouched = applyOperationLocally(d, buildOp.setHeader({ documentNo: 'Z' })).header;
+    assert.equal(untouched.dueDateShifted, true);
+    assert.equal(untouched.requestedDueDate, '2026-01-10');
+  });
+  it('setHeader: an explicit due date or term edit ends the "printed date could not be used" notice (D22)', () => {
+    const d = doc();
+    d.header.printedDueUnreachable = true;
+    assert.equal(applyOperationLocally(d, buildOp.setHeader({ dueDate: '2026-01-20' })).header.printedDueUnreachable, false);
+    assert.equal(applyOperationLocally(d, buildOp.setHeader({ paymentTermId: 'PT1' }), { name: 'Net 1' }).header.printedDueUnreachable, false);
+    assert.equal(applyOperationLocally(d, buildOp.setHeader({ documentNo: 'Z' })).header.printedDueUnreachable, true);
   });
   it('setLine addresses the line by its stable index, not its position', () => {
     const next = applyOperationLocally(doc(), buildOp.setLine(4, { quantity: 7, description: 'Z', unitPrice: 1 }));
@@ -613,6 +644,9 @@ describe('saveErrorKey / isReloadCode / canMarkReviewed', () => {
   it('maps every known code to its label key and falls back to the generic one', () => {
     for (const [code, key] of Object.entries(SAVE_ERROR_LABEL_KEYS)) assert.equal(saveErrorKey(code), key, code);
     assert.equal(saveErrorKey('stale_document'), 'invoiceInboxSaveErrorStale');
+    assert.equal(saveErrorKey('due_date_unreachable'), 'invoiceInboxSaveErrorDueDateUnreachable');
+    assert.equal(saveErrorKey('payment_term_installments'), 'invoiceInboxSaveErrorPaymentTermInstallments');
+    assert.equal(saveErrorKey('payment_term_out_of_org'), 'invoiceInboxSaveErrorPaymentTermOutOfOrg');
     assert.equal(saveErrorKey('request_too_large'), 'invoiceInboxSaveErrorTooLarge');
     assert.equal(saveErrorKey('missing_updated'), 'invoiceInboxSaveErrorGeneric');
     assert.equal(saveErrorKey('something_else'), 'invoiceInboxSaveErrorGeneric');

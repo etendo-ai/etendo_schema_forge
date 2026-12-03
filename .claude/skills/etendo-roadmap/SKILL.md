@@ -1,14 +1,14 @@
 ---
 name: etendo-roadmap
 description: >
-  File, triage and audit public GitHub issues on the Etendo Roadmap (etendosoftware org project
-  #12): pick the target repo (Etendo product issues go to etendosoftware/etendo-ai, Classic ones
+  File, triage and audit public GitHub issues on the Etendo AI Roadmap (etendo-ai org project
+  #1): pick the target repo (Etendo product issues go to etendo-ai/etendo-ai, Classic ones
   to their own repo), search for duplicates, create the issue, add it to the project and set
-  Product / Team / Status, cross-link Jira, turn a Datadog finding (or the Jira task it backs)
+  Teams / Status, cross-link Jira, turn a Datadog finding (or the Jira task it backs)
   into a Roadmap issue, mark the Datadog case it came from, or produce the read-only Roadmap hygiene report. Use before running `gh
   issue create` for an idea, bug or feature, and whenever a Roadmap item needs a field read or
   written. Triggers on: "roadmap", "Etendo Roadmap", "crear issue", "issue de GitHub", "GitHub
-  issue", "etendo-ai", "Product field", "triage", "higiene del roadmap", "roadmap hygiene",
+  issue", "etendo-ai", "Teams field", "triage", "higiene del roadmap", "roadmap hygiene",
   "datadog", "lo vi en datadog", "alerta", "monitor", "error en producción", "datadog case",
   "work item", "errores conocidos", "PLATFORM-".
 ---
@@ -30,9 +30,9 @@ lives in Jira alone. Unsure whether something is public → ask the coordinator 
 - **GitHub → Jira, required on acceptance.** Once an issue is accepted as a feature or bug, it gets
   one or more Jira tasks implementing it, created inside the current epic. Cross-link both ways
   (recipe below). The implementing PR references the issue by its full
-  form when the issue lives in another repo (`Fixes etendosoftware/etendo-ai#N`), or `Fixes #N`
+  form when the issue lives in another repo (`Fixes etendo-ai/etendo-ai#N`), or `Fixes #N`
   when it is in the same repo as the PR. Our PRs target `develop`, not the default branch, so a
-  cross-repo `Fixes etendosoftware/etendo-ai#N` does **not** auto-close the issue: once the fix is
+  cross-repo `Fixes etendo-ai/etendo-ai#N` does **not** auto-close the issue: once the fix is
   merged, the issue is closed (or its Status set to `Done`) by hand, and only with the user's
   authorization.
 - **An idea may stay on GitHub** with no Jira task until it is accepted.
@@ -53,7 +53,7 @@ PUT → read back. Use REST, not `jira issue edit`: its markdown conversion mang
 `$JIRA_API_TOKEN`:
 
 ```bash
-KEY=ETP-1234; ISSUE_URL=https://github.com/etendosoftware/etendo-ai/issues/N
+KEY=ETP-1234; ISSUE_URL=https://github.com/etendo-ai/etendo-ai/issues/N
 AUTH="$(awk '/^login:/{print $2}' ~/.config/.jira/.config.yml):$JIRA_API_TOKEN"
 API=https://etendoproject.atlassian.net/rest/api/2/issue/$KEY
 D=$(mktemp -d)
@@ -99,11 +99,11 @@ has seen the diagnosis.
     ```
     (`etendo-ai` issue types on 2026-10-30: `Bug 🐛` `IT_kwDOBlBfO84BBJNZ`, `Feature 🔌`
     `IT_kwDOBlBfO84BBJNb`, `Idea 💡` `IT_kwDOBlBfO84B3plA`, `Pre-ticket` `IT_kwDOBlBfO842374s`;
-    re-read with `gh api graphql -f query='{repository(owner:"etendosoftware",name:"etendo-ai"){issueTypes(first:20){nodes{id name}}}}'`.)
+    re-read with `gh api graphql -f query='{repository(owner:"etendo-ai",name:"etendo-ai"){issueTypes(first:20){nodes{id name}}}}'`.)
   - Add the `bug` label (§2).
   - Jira type `Tarea` → `Error` (Bug), through REST v2: the edit screen does not offer `Error`, the
     REST update is accepted. `jq -n '{fields:{issuetype:{name:"Error"}}}' | curl -s -u "$AUTH" -X PUT -H 'Content-Type: application/json' --data @- "$API"`, then read `fields.issuetype.name` back.
-  - Add the issue to the Roadmap with Product, Team and Status (§4); Team follows the `Celula*`
+  - Add the issue to the Roadmap with Teams and Status (§4); Teams follows the `Celula*`
     label the bot set.
 - **Only improvements** → issue type `Feature 🔌` and label `Mejora`; Jira type `Historia`. Not Bug.
 - **Nothing real** (every finding ruled out or already fixed) → close the issue with a comment that
@@ -120,11 +120,11 @@ has seen the diagnosis.
 
 The target repo is a rule, not a choice:
 
-| The issue is about | Product | File it in |
+| The issue is about | File it in | Roadmap |
 |---|---|---|
-| The Etendo product — the SPA / Etendo GO stack: `etendo_schema_forge`, `etendo_schema_forge_core` (`schema_forge_core`), `com.etendoerp.go` | `Etendo` | **`etendosoftware/etendo-ai`** — never the code repo |
-| Classic — `etendo_core` and every other module or bundle | `Classic` | that module's / bundle's own repo, as before (bug format per `/etendo-workflow-manager`: `[ETP-XXXX] <summary>`, label `bug`) |
-| Both, or a repo you cannot place | — | ask before creating; pick neither on your own |
+| The Etendo product — the SPA / Etendo GO stack: `etendo_schema_forge`, `etendo_schema_forge_core` (`schema_forge_core`), `com.etendoerp.go` | **`etendo-ai/etendo-ai`** — never the code repo | Etendo AI Roadmap (§4) |
+| Classic — `etendo_core` and every other module or bundle | that module's / bundle's own repo, as before (bug format per `/etendo-workflow-manager`: `[ETP-XXXX] <summary>`, label `bug`) | not on the Etendo AI Roadmap |
+| Both, or a repo you cannot place | ask before creating; pick neither on your own | — |
 
 Product issues are filed centrally in `etendo-ai` so they all land on the Roadmap; the code repo is
 named inside the body (an `Affected components` / `Repo:` line), not by where the issue lives.
@@ -132,7 +132,7 @@ named inside the body (an `Affected components` / `Repo:` line), not by where th
 `etendo-ai` labels: `bug` for a bug, **`Mejora`** for a feature or improvement, `idea` for an
 idea, plus a `Celula*` team label when the user names a team. The repo also carries GitHub's
 default `enhancement`; leave it unused, since the team tags improvements as `Mejora` (14 issues
-vs 0 on 2026-10-09). Read the current set with `gh label list -R etendosoftware/etendo-ai`.
+vs 0 on 2026-10-09). Read the current set with `gh label list -R etendo-ai/etendo-ai`.
 
 ## 3. Search for duplicates
 
@@ -145,8 +145,8 @@ the code repos — with 2–3 keyword variants, each run through both commands:
 3. the **protocol or feature term** (`MCP`).
 
 ```bash
-gh issue list -R etendosoftware/etendo-ai --state all --search "<keywords>" --limit 20
-gh search issues --owner etendosoftware "<keywords>" --limit 20      # open and closed
+gh issue list -R etendo-ai/etendo-ai --state all --search "<keywords>" --limit 20
+gh search issues --owner etendo-ai "<keywords>" --limit 20      # open and closed
 ```
 
 Pair a generic term with a distinctive one: on its own, "MCP spec" pulls in every NEO "spec"
@@ -163,26 +163,24 @@ either linked or ruled out with a one-line reason (`#41 — NEO spec loader, unr
 stop BEFORE `gh issue create` and hand the user the fix in §7. Creating the issue and then failing
 on `item-add` leaves a half-done state.
 
-Title, body and labels come from the coordinator or the user; never invent them. Every idea, bug or
-feature issue **must** end up on the Roadmap with **Product** set. Also set Team, and Status
-(`Todo` by default), when known; set Quarter / Start date / Target date / Score only when the user
-gives them.
+Title, body and labels come from the coordinator or the user; never invent them. Every Etendo idea,
+bug or feature issue **must** end up on the Roadmap. Set Teams and Status (`Todo` by default) when
+known; set Quarter / Start date / Beta date / Target date / Score only when the user gives them.
+The project has no Product field: everything on it is the Etendo product.
 
 ```bash
-gh issue create -R etendosoftware/etendo-ai --title "<title>" --body-file <file> --label <bug|Mejora|idea>
-gh project item-add 12 --owner etendosoftware --url <issue-url> --format json      # → .id = ITEM_ID
+gh issue create -R etendo-ai/etendo-ai --title "<title>" --body-file <file> --label <bug|Mejora|idea>
+gh project item-add 1 --owner etendo-ai --url <issue-url> --format json      # → .id = ITEM_ID
 
-# Product (GraphQL only — see the gotcha below). Etendo = 4d19f0bf, Classic = 0a7608fb
+# Teams (multi-select: GraphQL only — see the gotcha below). The list REPLACES the current set.
 gh api graphql -f query='mutation($item:ID!){updateProjectV2ItemFieldValue(input:{
-  projectId:"PVT_kwDOBlBfO84BPs5X", itemId:$item, fieldId:"PVTMSF_lADOBlBfO84BPs5Xzhj9Ib0",
-  value:{multiSelectOptionIds:["4d19f0bf"]}}){projectV2Item{id}}}' -f item=<ITEM_ID>
+  projectId:"PVT_kwDOFQIYo84BrdR4", itemId:$item, fieldId:"PVTMSF_lADOFQIYo84BrdR4zhpv-mU",
+  value:{multiSelectOptionIds:["<team-option>"]}}){projectV2Item{id}}}' -f item=<ITEM_ID>
 
-gh project item-edit --project-id PVT_kwDOBlBfO84BPs5X --id <ITEM_ID> \
-  --field-id PVTSSF_lADOBlBfO84BPs5Xzg-CQWI --single-select-option-id <team-option>   # Team
-gh project item-edit --project-id PVT_kwDOBlBfO84BPs5X --id <ITEM_ID> \
-  --field-id PVTSSF_lADOBlBfO84BPs5Xzg-CQJ0 --single-select-option-id f75ad846        # Status=Todo
-gh project item-edit --project-id PVT_kwDOBlBfO84BPs5X --id <ITEM_ID> \
-  --field-id PVTIF_lADOBlBfO84BPs5Xzg-CQWQ --iteration-id <quarter-id>              # Quarter
+gh project item-edit --project-id PVT_kwDOFQIYo84BrdR4 --id <ITEM_ID> \
+  --field-id PVTSSF_lADOFQIYo84BrdR4zhpv7wY --single-select-option-id f75ad846        # Status=Todo
+gh project item-edit --project-id PVT_kwDOFQIYo84BrdR4 --id <ITEM_ID> \
+  --field-id PVTIF_lADOFQIYo84BrdR4zhpv7xQ --iteration-id <quarter-id>              # Quarter
 # Dates: --date YYYY-MM-DD; Score: --number N
 ```
 
@@ -191,22 +189,21 @@ gh project item-edit --project-id PVT_kwDOBlBfO84BPs5X --id <ITEM_ID> \
 ```bash
 gh issue view <issue-url> --json title,labels,projectItems
 gh api graphql -f query='query($item:ID!){node(id:$item){... on ProjectV2Item{
-  p:fieldValueByName(name:"Product"){... on ProjectV2ItemFieldMultiSelectValue{options{id name}}}
-  t:fieldValueByName(name:"Team"){... on ProjectV2ItemFieldSingleSelectValue{optionId name}}
+  t:fieldValueByName(name:"Teams"){... on ProjectV2ItemFieldMultiSelectValue{options{id name}}}
   s:fieldValueByName(name:"Status"){... on ProjectV2ItemFieldSingleSelectValue{optionId name}}}}}' \
   -f item=<ITEM_ID>
 ```
 
-`projectItems` shows only the project title and Status, never Product or Team: it confirms the
+`projectItems` shows only the project title and Status, never Teams: it confirms the
 add, and the GraphQL read is still what proves the fields.
 
-Done when title, labels, Product, Team and Status read back as intended, and the report lists the
+Done when title, labels, Teams and Status read back as intended, and the report lists the
 issue URL, the item ID and every field set. A call that failed is reported as pending, never as
 done.
 
 **A scope error mid-way** (the issue exists, a `gh project` call failed): keep going with the steps
 that need no project scope — the cross-link comment and the Jira link (§1) — and report each
-project step (item-add, Product, Team, Status) as pending with the §7 fix. Re-run only those steps
+project step (item-add, Teams, Status) as pending with the §7 fix. Re-run only those steps
 once the scope is granted, against the issue that already exists; the issue is created once.
 
 ## 5. From a Datadog finding (Etendo GO, optional)
@@ -250,9 +247,9 @@ tax IDs, tokens) from every pasted log line.
 Pick the one that matches what already exists:
 
 - **(a) Datadog → issue → Jira.** Nothing is tracked yet. Run the duplicate search (§3) with the
-  error signature, file the issue in `etendosoftware/etendo-ai` with the evidence under
-  `## Datadog evidence` and add it to the Roadmap with Product = `Etendo`, Status `Todo` and the
-  Team when known (§4). Then create the Jira task inside the current epic and cross-link both ways
+  error signature, file the issue in `etendo-ai/etendo-ai` with the evidence under
+  `## Datadog evidence` and add it to the Roadmap with Status `Todo` and the
+  Teams when known (§4). Then create the Jira task inside the current epic and cross-link both ways
   (§1).
 - **(b) Jira first.** The Jira task already exists. Find its Datadog evidence — the task
   description or its analysis doc usually names the log line — gather it as above, then file the
@@ -322,40 +319,38 @@ optionally triage its Error Tracking Issue; nothing is written there.
 
 ## 6. Project and field IDs
 
-Etendo Roadmap = `etendosoftware` org project **#12**,
-https://github.com/orgs/etendosoftware/projects/12, node ID `PVT_kwDOBlBfO84BPs5X`.
+Etendo AI Roadmap = `etendo-ai` org project **#1**,
+https://github.com/orgs/etendo-ai/projects/1, node ID `PVT_kwDOFQIYo84BrdR4`. It replaced the
+`etendosoftware` org project #12 when the repos moved to the `etendo-ai` org; do not add items there.
 
 | Field | Type | Field ID | Options (option ID) |
 |---|---|---|---|
-| Product | MULTI_SELECT | `PVTMSF_lADOBlBfO84BPs5Xzhj9Ib0` | Classic `0a7608fb`, Etendo `4d19f0bf` |
-| Status | SINGLE_SELECT | `PVTSSF_lADOBlBfO84BPs5Xzg-CQJ0` | Todo `f75ad846`, In progress `47fc9ee4`, Done `98236657`, Dropped / Archived `e9b20cd1` |
-| Team | SINGLE_SELECT | `PVTSSF_lADOBlBfO84BPs5Xzg-CQWI` | Functional 💻 `9282166a`, Plataforma 🛠️ `8a5d08e5`, Localización Española 🇪🇸 `478d0b17`, Contabilidad 🧮 `c06c28c0`, Finanzas 💶 `74a3bfba`, Compras 🛒 `ff4826cc`, Ventas 🛍️ `ffd51d66`, Almacenes 🏬 `9cda8e9e`, Roles y Usuarios `b3638232` |
-| Quarter | ITERATION | `PVTIF_lADOBlBfO84BPs5Xzg-CQWQ` | Q4 2026 `82e2a43e`, Q1 2027 `18fcf7e4` |
-| Start date | DATE | `PVTF_lADOBlBfO84BPs5Xzg-CQWU` | `YYYY-MM-DD` |
-| Target date | DATE | `PVTF_lADOBlBfO84BPs5Xzg-CQWY` | `YYYY-MM-DD` |
-| Score | NUMBER | `PVTF_lADOBlBfO84BPs5Xzg-CZ40` | number |
+| Status | SINGLE_SELECT | `PVTSSF_lADOFQIYo84BrdR4zhpv7wY` | Todo `f75ad846`, In progress `47fc9ee4`, Beta `b073267b`, Done `98236657`, Dropped / Archived `e9b20cd1` |
+| Teams | MULTI_SELECT | `PVTMSF_lADOFQIYo84BrdR4zhpv-mU` | Funcional `4ecf4a30`, Plataforma `41047d5b`, Compras `04e43126`, Ventas `2ac309c7`, Almacenes `ce7602c8`, Finanzas `8ac27573`, Contabilidad `9e46413d`, Localización Española `409c109c` |
+| Quarter | ITERATION | `PVTIF_lADOFQIYo84BrdR4zhpv7xQ` | Q4 2026 `82e2a43e`, Q1 2027 `18fcf7e4` |
+| Start date | DATE | `PVTF_lADOFQIYo84BrdR4zhpv7xU` | `YYYY-MM-DD` |
+| Beta date | DATE | `PVTF_lADOFQIYo84BrdR4zhpwMSM` | `YYYY-MM-DD` |
+| Target date | DATE | `PVTF_lADOFQIYo84BrdR4zhpv7xY` | `YYYY-MM-DD` |
+| Score | NUMBER | `PVTF_lADOFQIYo84BrdR4zhpv7xc` | number |
 
-IDs verified 2026-10-09. Quarters roll: a past quarter leaves the active list (Q3 2026 `a0844f8e`
-already has). For the current set, or after any "unknown ID" error, re-read rather than guess:
+IDs verified 2026-12-02. Quarters roll: a past quarter leaves the active list. For the current set,
+or after any "unknown ID" error, re-read rather than guess:
 
 ```bash
-gh project field-list 12 --owner etendosoftware --format json
-gh api graphql -f query='{node(id:"PVT_kwDOBlBfO84BPs5X"){... on ProjectV2{fields(first:40){nodes{
+gh project field-list 1 --owner etendo-ai --format json
+gh api graphql -f query='{node(id:"PVT_kwDOFQIYo84BrdR4"){... on ProjectV2{fields(first:40){nodes{
+  ... on ProjectV2SingleSelectField{id name options{id name}}
   ... on ProjectV2MultiSelectField{id name multiSelectOptions{id name}}
   ... on ProjectV2IterationField{id name configuration{iterations{id title}}}}}}}}'
 ```
 
-### Product gotcha
+### Teams gotcha
 
-`gh project field-list` prints Product with an **empty** id and name, `gh project item-list` omits it
-from its JSON entirely, and `gh project item-edit` has no flag for multi-select values. Product is
-read and written through GraphQL only. The write takes `multiSelectOptionIds: [String!]` — the
-**full** set, it replaces, so writing `["4d19f0bf"]` on an item tagged Classic drops Classic.
-Read an item's value back with the combined query in §4.
-
-The mutation's input shape was confirmed by schema introspection
-(`__type(name:"ProjectV2FieldValue")`), not by mutating a real item, so the read-back in §4 is
-what proves a write.
+`gh project field-list` omits Teams, `gh project item-list` omits it from its JSON entirely, and
+`gh project item-edit` has no flag for multi-select values. Teams is read and written through
+GraphQL only. The write takes `multiSelectOptionIds: [String!]` — the **full** set, it replaces, so
+writing one team on an item tagged with two drops the other. Read an item's value back with the
+combined query in §4.
 
 ## 7. Auth
 
@@ -367,23 +362,22 @@ needs no project scope.
 
 ## 8. Roadmap hygiene (read-only report)
 
-When asked to review the Roadmap, pull every item plus Product (which item-list omits):
+When asked to review the Roadmap, pull every item plus Teams (which item-list omits):
 
 ```bash
-gh project item-list 12 --owner etendosoftware --limit 500 --format json
-gh api graphql --paginate -f query='query($endCursor:String){node(id:"PVT_kwDOBlBfO84BPs5X"){
+gh project item-list 1 --owner etendo-ai --limit 500 --format json
+gh api graphql --paginate -f query='query($endCursor:String){node(id:"PVT_kwDOFQIYo84BrdR4"){
   ... on ProjectV2{items(first:100, after:$endCursor){pageInfo{hasNextPage endCursor} nodes{id
-  fieldValueByName(name:"Product"){... on ProjectV2ItemFieldMultiSelectValue{options{name}}}}}}}}'
+  fieldValueByName(name:"Teams"){... on ProjectV2ItemFieldMultiSelectValue{options{name}}}}}}}}'
 ```
 
 Report, per item (title, repo, URL), every item that has:
 
 - a Target date in the past while Status is `Todo` or `In progress`;
-- no Product, or no Team;
+- no Teams;
 - no Status;
 - a closed issue while Status is neither `Done` nor `Dropped / Archived`;
-- an Etendo-product issue still filed in a code repo instead of `etendo-ai` (informational — it
-  predates the routing rule; moving it is a user decision).
+- an issue whose repo is not `etendo-ai/etendo-ai` (informational — moving it is a user decision).
 
 Done when every item has been checked against every criterion and the report gives a count per
 criterion.
