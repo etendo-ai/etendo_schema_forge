@@ -159,9 +159,13 @@ describe('every event in events.js reaches the providers whole (ETP-4578 H8)', (
     const { seen, providers } = threeProviders();
     const observability = await facadeOver(providers);
     const keys = APPROVED.filter((key) => key !== 'tags');
-    // In batches: one payload with all 54 keys would meet the sanitizer's 50-key limit, which no
-    // real event comes near.
-    const batches = [keys.slice(0, 40), keys.slice(40)];
+    // In batches: one payload with every approved key would meet the sanitizer's 50-key limit,
+    // which no real event comes near. The approved set keeps growing (91 keys by ETP-6557), so the
+    // batches are chunked by size instead of split in two: a fixed split pushed the second half past
+    // 50 and silently dropped its last key (`windowName`).
+    const BATCH_SIZE = 40;
+    const batches = [];
+    for (let start = 0; start < keys.length; start += BATCH_SIZE) batches.push(keys.slice(start, start + BATCH_SIZE));
 
     for (const batch of batches) await observability.captureException(new Error('boom'), samplesFor(batch));
 
