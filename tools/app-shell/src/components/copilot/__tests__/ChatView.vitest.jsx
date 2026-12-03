@@ -155,10 +155,17 @@ describe('ChatView', () => {
       />,
     );
     expect(screen.getByRole('alert')).toHaveTextContent('The AI service is unavailable');
-    await user.click(screen.getByRole('button', { name: 'Retry' }));
-    await user.click(screen.getByRole('button', { name: 'Dismiss' }));
+    await user.click(screen.getByRole('button', { name: 'copilotRetry' }));
+    await user.click(screen.getByRole('button', { name: 'copilotDismiss' }));
     expect(onRetry).toHaveBeenCalledTimes(1);
     expect(onDismissError).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows only Dismiss when there is no turn to retry', () => {
+    render(<ChatView messages={[]} error="File error" onDismissError={vi.fn()} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('File error');
+    expect(screen.queryByRole('button', { name: 'copilotRetry' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'copilotDismiss' })).toBeInTheDocument();
   });
 
   it('renders AttachmentChips and forwards onRemoveAttachment', async () => {

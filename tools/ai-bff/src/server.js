@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createMCPClient } from '@ai-sdk/mcp';
+import { chatErrorBody, classifyChatError, logChatFailure } from './chatErrors.js';
 import { convertToModelMessages, createUIMessageStream, pipeUIMessageStreamToResponse, stepCountIs, streamText, tool } from 'ai';
 import { z } from 'zod';
 import { TURN_ABORTED_MESSAGE, createTurnWatchdog } from './turnWatchdog.js';
@@ -467,12 +468,12 @@ export async function handleChat(req, res) {
   try {
     // Page help already includes the sanitized DOM in the user message. It
     // must not wait for or depend on the Etendo MCP endpoint.
-    if (!isPageHelpRequest) {
-      mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
-    }
     const provider = createOpenAICompatible(opencodeProviderOptions(opencodeSession));
+    const mcp = isPageHelpRequest ? { mcpTools: {} } : await connectMcpTools(credentials, conversationId);
+    mcpClient = mcp.mcpClient;
+    const { mcpTools } = mcp;
     const tools = isPageHelpRequest ? {} : {
-      ...(await mcpClient.tools()),
+      ...mcpTools,
       ...browserTools(),
       // Native support: the Copilot answers doubts itself from the manual.
       ...(nativeSupport ? manualTools() : {}),
@@ -581,16 +582,9 @@ export async function handleChat(req, res) {
         });
       },
       onError: ({ error }) => {
-        console.error('[ai-bff] model stream error:', error instanceof Error ? error.stack : error);
-        // An AI_APICallError wraps the upstream status in a generic "Provider
-        // returned error". Log only the URL and status code: the response body
-        // can echo conversation content, so it is deliberately never written.
-        if (error && typeof error === 'object' && 'responseBody' in error) {
-          console.error('[ai-bff] provider response:', {
-            url: error.url,
-            statusCode: error.statusCode,
-          });
-        }
+        // The only stream-failure log line: stage, code, status and host+path, never the
+        // message or the response body (it can echo conversation content or credentials).
+        logChatFailure({ stage: 'stream', code: classifyChatError(error, 'stream').code, error, session: opencodeSession });
         usage.fail();
       },
       onAbort: event => usage.abort(event),
@@ -602,7 +596,12 @@ export async function handleChat(req, res) {
         await mcpClient?.close();
       },
     });
-    const uiStream = watchdog ? withAbortMessage(result.toUIMessageStream(), watchdog) : result.toUIMessageStream();
+    // The SDK default would send the generic "An error occurred."; map to a fixed, safe text instead.
+    const uiOptions = { onError: streamError => chatErrorBody(classifyChatError(streamError, 'stream')) };
+    // A model timeout is an `abort` chunk (a quiet stop in the browser): make it an error chunk on both paths.
+    // The watchdog's own abort reason is a plain Error, so it never matches and keeps its own message.
+    const events = result.toUIMessageStream(uiOptions).pipeThrough(timeoutAsError(opencodeSession));
+    const uiStream = watchdog ? withAbortMessage(events, watchdog) : events;
     // Native support only: the answer is cleaned (links, credentials, "no date" talk) before the user sees it.
     await pipeUIMessageStreamToResponse({
       response: res,
@@ -610,8 +609,43 @@ export async function handleChat(req, res) {
     });
   } catch (error) {
     if (mcpClient) await mcpClient.close().catch(() => {});
-    json(res, 502, { error: error instanceof Error ? error.message : 'AI request failed' });
+    const stage = error?.chatStage ?? 'provider';
+    const failure = classifyChatError(error, stage);
+    logChatFailure({ stage, code: failure.code, error, session: opencodeSession });
+    json(res, failure.status, { error: failure.message, code: failure.code });
   }
+}
+
+/** Connect the MCP client and list its tools; a failure carries the step that failed as `chatStage`. */
+async function connectMcpTools(credentials, conversationId) {
+  let mcpClient;
+  let step = 'mcp-init';
+  try {
+    mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
+    step = 'mcp-tools';
+    return { mcpClient, mcpTools: await mcpClient.tools() };
+  } catch (error) {
+    await mcpClient?.close().catch(() => {});
+    if (error && typeof error === 'object') error.chatStage = step;
+    throw error;
+  }
+}
+
+/**
+ * A model timeout ends the UI stream with an `abort` chunk, which the browser treats as a quiet
+ * stop (and never reaches `streamText.onError`). Turn it into an `error` chunk so the chat shows
+ * the failure with Retry, and log it here: this is the single log line of a timed-out turn.
+ */
+export function timeoutAsError(session) {
+  return new TransformStream({
+    transform(chunk, controller) {
+      const timedOut = chunk?.type === 'abort' && /^TimeoutError/.test(String(chunk.reason ?? ''));
+      if (!timedOut) return controller.enqueue(chunk);
+      const timeout = { name: 'TimeoutError' };
+      logChatFailure({ stage: 'stream', code: 'timeout', error: timeout, session });
+      controller.enqueue({ type: 'error', errorText: chatErrorBody(classifyChatError(timeout, 'stream')) });
+    },
+  });
 }
 
 /**
@@ -674,7 +708,9 @@ export function createServer() {
   if (req.method === 'GET' && req.url === '/health') return json(res, 200, { ok: true });
   if (req.method === 'POST' && req.url === '/api/ai/chat') {
     try { return await handleChat(req, res); } catch (error) {
-      return json(res, 400, { error: error instanceof Error ? error.message : 'Request failed' });
+      const failure = classifyChatError(error, 'request');
+      logChatFailure({ stage: 'request', code: failure.code, error });
+      return json(res, failure.status, { error: failure.message, code: failure.code });
     }
   }
   json(res, 404, { error: 'Not found' });

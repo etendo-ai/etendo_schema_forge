@@ -62,27 +62,28 @@ function CopilotBody({ state, wide, unified, supportCaseId, onCloseCase, showSid
   return <ChatView {...chatProps} data-testid="ChatView__bbc4ba" />;
 }
 
-function pageHelpCopy(state) {
+function pageHelpCopy(state, ui) {
   if (state.pageHelpError) {
     return {
-      heading: 'No pude analizar esta pantalla',
+      heading: ui('copilotPageHelpErrorTitle'),
       detail: state.pageHelpError,
     };
   }
   if (state.pageHelpLoading) {
     return {
-      heading: 'Analizando esta pantalla…',
-      detail: 'Revisando la información visible para encontrar algo útil.',
+      heading: ui('copilotPageHelpLoadingTitle'),
+      detail: ui('copilotPageHelpLoadingDetail'),
     };
   }
   return {
-    heading: 'Ayuda con esta página',
+    heading: ui('copilotPageHelpTitle'),
     detail: state.pageHelpSuggestion,
   };
 }
 
 function PageHelpCallout({ state, actions }) {
-  const copy = pageHelpCopy(state);
+  const ui = useUI();
+  const copy = pageHelpCopy(state, ui);
   const handleClick = state.pageHelpError ? actions.requestPageHelp : actions.showPageHelp;
   return (
     <button

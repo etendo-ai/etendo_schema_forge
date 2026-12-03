@@ -1,0 +1,61 @@
+/**
+ * @covers tools/ai-bff/src/chatErrors.js
+ */
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { classifyChatError, logChatFailure, CHAT_ERROR_MESSAGES } from '../src/chatErrors.js';
+
+const apiError = statusCode => Object.assign(new Error('Provider returned error'), { name: 'AI_APICallError', statusCode });
+const named = name => Object.assign(new Error('x'), { name });
+
+test('classifies by status, name and stage', () => {
+  const cases = [
+    [apiError(401), 'provider', 'provider_auth'],
+    [apiError(403), 'stream', 'provider_auth'],
+    [apiError(429), 'provider', 'provider_rate_limited'],
+    [apiError(500), 'stream', 'provider_unavailable'],
+    [apiError(502), 'stream', 'provider_unavailable'],
+    [named('TimeoutError'), 'stream', 'timeout'],
+    [named('AbortError'), 'provider', 'timeout'],
+    [named('AI_JSONParseError'), 'stream', 'malformed_response'],
+    [named('TypeValidationError'), 'stream', 'malformed_response'],
+    [new Error('boom'), 'mcp-init', 'mcp_unavailable'],
+    [new Error('boom'), 'mcp-tools', 'mcp_unavailable'],
+    [new Error('boom'), 'request', 'bad_request'],
+    [new Error('boom'), 'stream', 'unknown'],
+    [undefined, 'stream', 'unknown'],
+  ];
+  for (const [error, stage, code] of cases) {
+    const result = classifyChatError(error, stage);
+    assert.equal(result.code, code, `${error?.name} @ ${stage}`);
+    assert.equal(result.message, CHAT_ERROR_MESSAGES[code]);
+  }
+});
+
+test('finds the status and timeout in the cause chain and keeps upstream failures at 502', () => {
+  assert.equal(classifyChatError(Object.assign(new Error('wrap'), { cause: apiError(401) }), 'stream').code, 'provider_auth');
+  assert.equal(classifyChatError(Object.assign(new Error('wrap'), { cause: named('TimeoutError') }), 'mcp-init').code, 'timeout');
+  assert.equal(classifyChatError(apiError(401), 'provider').status, 502);
+  assert.equal(classifyChatError(new Error('x'), 'request').status, 400);
+});
+
+test('logChatFailure writes the cause without message, body, request values or query string', (t) => {
+  const lines = [];
+  t.mock.method(console, 'error', (...args) => lines.push(args));
+  const error = Object.assign(apiError(401), {
+    message: 'Bearer secret-token rejected',
+    url: 'https://opencode.ai/zen/go/v1/chat/completions?key=secret-token',
+    responseBody: '{"echo":"Bearer secret-token"}',
+    requestBodyValues: { messages: [{ content: 'private prompt' }] },
+    responseHeaders: { authorization: 'Bearer secret-token' },
+  });
+  logChatFailure({ stage: 'stream', code: 'provider_auth', error, session: 'conv-1' });
+
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0][0], '[ai-bff] chat failure');
+  assert.deepEqual(lines[0][1], {
+    stage: 'stream', code: 'provider_auth', errorName: 'AI_APICallError', statusCode: 401,
+    upstream: 'opencode.ai/zen/go/v1/chat/completions', session: 'conv-1',
+  });
+  assert.doesNotMatch(JSON.stringify(lines), /secret-token|private prompt/);
+});
