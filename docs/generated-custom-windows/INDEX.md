@@ -87,7 +87,7 @@ Menu group "Tesorería" (ETP-6389): Cobro, Pago, Remesas (moved from Finanzas in
 | [assets.md](assets.md) | Generated assets flow with custom setup, sidebar, and amortization surfaces |
 | [asset-group.md](asset-group.md) | Generated asset-category master/detail flow — header with conditional depreciation-policy fields (`displayLogicJs`), inline-editable accounting accounts subtab |
 | [amortization.md](amortization.md) | Generated amortization master/detail flow (MVP read+draft, sidebar metrics, linked assets) |
-| [manual-journals.md](manual-journals.md) | Generated manual-journal (Asientos Manuales) master/detail flow with a debit/credit balance footer that blocks save until Σ debit = Σ credit (posting deferred) |
+| [manual-journals.md](manual-journals.md) | Generated manual-journal (Asientos manuales) master/detail flow with a debit/credit balance footer that blocks save until Σ debit = Σ credit (posting deferred) |
 | [recurring-invoice.md](recurring-invoice.md) | Hidden route-only recurring-invoice template window |
 | [conversion-rates.md](conversion-rates.md) | Currency Conversion (Conversión de divisas): rates in force per currency, grouped history, manual rates (new currency, new rate, edit, delete); USD/GBP downloaded automatically; feeds the invoice completion guard |
 | [general-ledger-configuration.md](general-ledger-configuration.md) | Custom 4-tab accounting schema setup window aligned to the Figma-first ETP-4246 scope |

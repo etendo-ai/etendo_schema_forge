@@ -61,6 +61,32 @@ describe('ETP-5116 — fiscal-config menu.json windowId (roles matrix override)'
     expect(entry.alternate).toBeUndefined();
   });
 
+  // ETP-6388 — with the live capabilities known, window 116 follows the sidebar's alternate.
+  it('resolves window 116 to Finance/"Conversion Rates" when currencyConversionV2 is false or missing', () => {
+    for (const caps of [{ currencyConversionV2: false }, {}]) {
+      const entry = buildMenuWindowIndex(caps).get('116');
+      expect(entry.group).toBe('Finance');
+      expect(entry.label).toBe('Conversion Rates');
+    }
+  });
+
+  it('resolves window 116 to Settings/"Currency Conversion" when currencyConversionV2 is true', () => {
+    const entry = buildMenuWindowIndex({ currencyConversionV2: true }).get('116');
+    expect(entry.group).toBe('Settings');
+    expect(entry.label).toBe('Currency Conversion');
+  });
+
+  it('keeps the static result for null capabilities and for no argument', () => {
+    expect(buildMenuWindowIndex(null).get('116')).toEqual(buildMenuWindowIndex().get('116'));
+    expect(buildMenuWindowIndex().get('116').group).toBe('Settings');
+  });
+
+  it('does not drop non-alternate capability-gated items when capabilities are passed', () => {
+    const index = buildMenuWindowIndex({ currencyConversionV2: false, sepaRemittances: false });
+    expect(index.get('FF8080812E71F7C7012E71FD0499001B')?.label).toBe('Remittance');
+    expect(index.get('81AC659E93504927B459E0CAE80CE923')?.label).toBe('Invoice Inbox');
+  });
+
   it('indexes invoice-inbox by its real windowId, resolving to Purchases/"Invoice Inbox" (not the backend-category fallback)', () => {
     const index = buildMenuWindowIndex();
     const entry = index.get('81AC659E93504927B459E0CAE80CE923');

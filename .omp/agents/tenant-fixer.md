@@ -165,7 +165,10 @@ fixes, FAILED or not, do not block); a tenant behind it is reported `BLOCKED_CHA
 from FAILED in the summary), gets no ledger row and makes the run exit non-zero. An opt-in fix must
 carry a timestamp prefix. `--mark-fixed` resolves a short `@id` to the full `fix_id`. `--list-clients` shows
 opt-in fixes in an `OPT-IN` column, never as `PENDING`. A retired fix stays un-forceable. Worked
-example: `R37-tenant-subscription-backfill`. Full detail:
+example: `R37-tenant-subscription-backfill` (retired by ETP-6515: removing `@optIn` cannot
+bring an opt-in fix into the chain, because the watermark already passed its stamp, so its successor
+`R60-tenant-subscription-backfill` ships as a new, newer chain fix; no opt-in fix is active today).
+Full detail:
 `docs/etendo-ad/onboarding-and-datafixes-map.md` §3 item 7.
 </data_fixes_framework>
 
