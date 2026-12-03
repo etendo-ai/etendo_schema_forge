@@ -25,7 +25,11 @@ skipped with no ledger row, no error and no report line. So:
   renaming is allowed while the fix is unapplied (rule 3 below forbids it only once applied).
   ETP-5046's `R37-tenant-subscription-backfill` was authored as `20260918T120000Z` — the same stamp
   as `R38-org-legalentity-pointer` — and had to be re-dated to `20260924T150000Z`, then again to
-  `20261005T180000Z` when develop had moved past that.
+  `20261005T180000Z` when develop had moved past that. The watermark also decides whether
+  removing `@optIn` later can turn an opt-in fix into a chain one: it cannot. Every environment
+  that already ran the chain has a watermark above the fix's stamp, so it would skip it silently.
+  ETP-6515 hit exactly that with R37 (stamp `20261005T180000Z`, production watermarks already in
+  December) and had to ship the same backfill as a new fix, R60 (`20261202T180000Z`), retiring R37.
 
 `cli/test/data-fixes-catalog-ordering.test.js` fails the build when two fixes share a timestamp
 prefix (seven already-applied pairs are frozen by exact file name; do not extend that allowlist,
@@ -120,6 +124,13 @@ checks: every tenant `APPLIED`/`SKIPPED_NOT_NEEDED` in `etgo_data_fix_history` f
 `ETGO_SubscriptionModel` list-property row whose trimmed value is `Y` (filtered like the go reader,
 which takes the newest such row — not on the value).
 
+**R37 is retired (ETP-6515, 2026-12-02).** It was never run in production, and its plan choice
+(always `legacy-productive`) mislabels the tenants that bought a catalog plan while the switch was
+still OFF. Its successor `20261202T180000Z__R60-tenant-subscription-backfill.sql` is an ordinary
+chain fix: a full `make data-fixes` applies it, and it resolves the plan from the tenant's latest
+paid checkout (checkout plan, else the plan of its Stripe price, else `legacy-productive`). No
+opt-in fix is active in the catalog today.
+
 ## Mandatory rules
 
 1. **Tenant scope is `:client_id` — non-negotiable.** Every statement in both
@@ -148,28 +159,27 @@ which takes the newest such row — not on the value).
    `20260730T180000Z__R17-rectificativa-doctype-sequence.sql` (steps 0a/0b, ETP-4799) for a
    worked example.
 4. **Decide "paying or free" from `etgo_subscription`, never from the `ETGO_TenantPlan`
-   preference.** Since ETP-5046's R37 backfill the preference is retired for every tenant that has
-   any subscription row (active or not, open or closed), and R37 backfills a row only for a tenant
-   that has none. A tenant paid after ETP-5046 carries the marker in exactly two cases: develop's
-   R42 re-inserted it (R37 then retires it), or the paid upgrade's subscription write failed and
+   preference.** Since the subscription backfill (ETP-5046's R37, superseded by ETP-6515's R60)
+   the preference is retired for every tenant that has any subscription row (active or not, open
+   or closed), and the backfill opens a row only for a tenant that has none. A tenant paid after
+   ETP-5046 carries the marker in exactly two cases: develop's R42 re-inserted it (the backfill then
+   retires it), or the paid upgrade's subscription write failed and
    `EtendoGoJwtServlet#applyPaidUpgradeSideEffects` fell back to `TenantPlanService#markProductive`
-   as its safety net — the marker is then that tenant's only record of payment, and only R37 turns
-   it into a row. Since R37 is opt-in (2026-10-14) that happens **only when an operator runs it**
-   with `FIX=` (whole environment or `CLIENT=<id>`); a full run never does, and the watermark plays
-   no part beyond the chain-current gate (`optInChainGate`). A targeted run ignores R37's own
-   earlier ledger row, so it can be repeated for a tenant at any time; until it is, the
-   transitional fallback alone answers for that marker. "No productive
-   preference" therefore no longer means "a free tenant" — increasingly it means "a paying tenant
-   that has already been migrated". A fix keyed on the preference inverts its own intent, silently,
-   on exactly the tenants that pay; for a fix that forces test mode (as R31 does) that routes real
-   SII / TicketBAI / VeriFactu submissions to the tax authority's test endpoints. A tenant is paying
-   when it has a row with `environment_client_id = :client_id`, `end_date IS NULL`,
-   `isactive = 'Y'` and `status IN ('active', 'past_due')` — the same rule as
+   as its safety net — the marker is then that tenant's only record of payment, and only the
+   backfill turns it into a row. R60 is a chain fix, so it runs once per tenant in a full run; a
+   marker written after that is turned into a row only by an explicit
+   `make data-fixes FIX=R60-tenant-subscription-backfill CLIENT=<id>` (a targeted run ignores the
+   fix's own earlier ledger row), and until then the transitional fallback alone answers for it.
+   "No productive preference" therefore no longer means "a free tenant" — increasingly it means
+   "a paying tenant that has already been migrated". A fix keyed on the preference inverts its own
+   intent, silently, on exactly the tenants that pay; for a fix that forces test mode (as R31 does)
+   that routes real SII / TicketBAI / VeriFactu submissions to the tax authority's test endpoints.
+   A tenant is paying when it has a row with `environment_client_id = :client_id`,
+   `end_date IS NULL`, `isactive = 'Y'` and `status IN ('active', 'past_due')` — the same rule as
    `TenantPlanService.resolvePlan`. The row itself is client `0`, so filter on
-   `environment_client_id`, never `ad_client_id` (R37's header explains how that still meets
-   rule 1). R31/R32 predate this and stay
-   safe only because the watermark keeps them from ever running after R37, and new tenants start
-   past them (`ONBOARDING_PROVISIONED_THROUGH`).
+   `environment_client_id`, never `ad_client_id` (R37's header, which R60 defers to, explains
+   how that still meets rule 1). R31/R32 predate this and stay safe only because the watermark keeps them from ever
+   running after the backfill, and new tenants start past them (`ONBOARDING_PROVISIONED_THROUGH`).
 
 ## Fixes that target the System pseudo-tenant (`--client 0`)
 
