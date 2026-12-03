@@ -17706,7 +17706,7 @@
     "statusDraft": "Draft",
     "processMovements": "Process",
     "goodsMovementsLockedTitle": "This document is locked.",
-    "goodsMovementsLockedMessage": "The products have already been moved between bins. To correct it, create a new movement.",
+    "goodsMovementsLockedMessage": "The products have already been moved between warehouses. To correct it, create a new movement.",
     "goodsMovementsLockedAction": "Create new movement",
     "physicalInventoryLockedTitle": "This document is locked.",
     "physicalInventoryLockedMessage": "Stock has already been adjusted. To correct it, create a new inventory.",
