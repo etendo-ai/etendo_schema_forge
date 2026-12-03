@@ -2129,6 +2129,11 @@ export function useEntity(entity, childEntity, {
         // ETP-5024: same as handleSelect — a fresh/new record starts with no blocking banner.
         setBlockingCondition(null);
         setSelected(null);
+        // The record route and `/new` share one mounted component, so the record shown before
+        // (e.g. reached through the locked banner's "create new" link) would otherwise leave
+        // its lines on the creation form. A new record has none.
+        setChildren([]);
+        setChildrenLoading(false);
         setEditing({ ...seed }); // Start with just the seed so UI is responsive
 
         // ETP-4741 — the defaults GET races the user, who can already be typing
