@@ -49,6 +49,8 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   POSITION: 'position',
   PROVIDER: 'provider',
   FEEDBACK: 'feedback',
+  // ETP-5646: stable key of an actionable menu entry (`window.sales-order`), never a record id.
+  FEATURE_KEY: 'featureKey',
   REASON: 'reason',
   UPGRADE_ACTION: 'upgradeAction',
   SCORE: 'score',
@@ -373,6 +375,19 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+    ],
+  }),
+  // ETP-5646: THE canonical "a feature was opened" event: one per actual open of a menu entry
+  // (menu click, in-app link or direct URL), never per re-render or per record within the entry.
+  // `source` is `direct_url` for the first route of a page load, else `navigation`. Adoption =
+  // distinct users of this event over distinct users of `session_started`. The user and tenant ids
+  // are added by the common identity context (ETP-6228), not here.
+  FEATURE_OPENED: defineEvent('feature_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+      OBSERVABILITY_PROPERTY_KEYS.FEATURE_KEY,
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
     ],
   }),
   TIME_TO_CREATE: defineEvent('time_to_create', {
@@ -890,6 +905,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   // "Limpiar filtros" or an aborted request. `type`: 'period' | 'organization' | 'account_level' |
   // 'business_partner' | 'product' | 'comparison' | 'columns' (and the ones `reportTelemetry.js`
   // FILTER_TYPES adds per report, e.g. ETP-6512's 'account', 'include_zero', 'closing_entries' and 'show_dimensions').
+  // The Stock report (ETP-6417, `specName: 'stock_report'`):
+  // 'date' | 'warehouse' | 'category' | 'product' | 'include_zero' | 'grouping' | 'measure' | 'comparison'.
   REPORT_FILTER_APPLIED: defineEvent('report_filter_applied', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
     properties: [
@@ -916,7 +933,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   }),
   // ETP-6239 D8/D9: the "Personalizar informe" panel hidden or shown. `panelState`: 'collapsed' |
   // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre) |
-  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`).
+  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`), or 'auto_comparison' (the Stock report's own
+  // fold: a comparison with both measures on a narrow screen, ETP-6417).
   REPORT_PANEL_TOGGLED: defineEvent('report_panel_toggled', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
@@ -928,6 +946,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
     ],
   }),
+  // Stock report (ETP-6417): 'movements' (a product's movements open, with `durationMs`) | 'document' (a movement's document view: with `durationMs` from the click to the answer of its query, `success`/`error`; at once without one when its source has no document query).
   // `type`: 'ledger' | 'entry' (with `durationMs`, click to detail visible) | 'result' (ETP-6083: the income-summary
   // row's explanation opens, no duration) | 'document' (when the tab opens, no duration). `outcome`: 'success' | 'error' | 'no_document'.
   REPORT_DRILLDOWN: defineEvent('report_drilldown', {

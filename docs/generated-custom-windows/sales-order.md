@@ -148,6 +148,7 @@ See [Shared validation & UX changes — ETP-4005](app-shell-functional-flows.md#
 
 ## Automated evidence
 
+- **ETP-6528 — mocked Playwright coverage:** `e2e/tests/flows/sales/sales-order-pricelist-change.mocked.spec.js` covers price-list changes and currency editability on drafts with saved lines. The sale cases in `e2e/tests/flows/sales/sales-order-totals-rounding.mocked.spec.js` cover displayed totals and confirm-modal rounding.
 - `tools/app-shell/src/windows/custom/sales-order/index.jsx` proves the custom list/detail wrapper, clone modal, inline contact creation wiring, and `pendingDelivery` quick filter.
 - `origin/develop:artifacts/sales-order/generated/web/sales-order/HeaderForm.jsx` at merge commit `36f10538` proves that `paymentTerms` is now a visible principal-section selector in the generated header form.
 - `artifacts/sales-order/generated/web/sales-order/HeaderPage.jsx`, `LinesForm.jsx`, and `LinesTable.jsx` prove the master-child structure, visible header fields, visible line fields, and related-documents tab. The header totals (`grandTotalAmount`, `summedLineAmount`) are not header form or summary fields since ETP-5771 (`readOnly`, `form: false` in `decisions.json`); they are shown by `DocumentTotalsPanel` in the bottom section and in the list grid.

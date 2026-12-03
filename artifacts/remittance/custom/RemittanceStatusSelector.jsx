@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { CaretDownIcon } from '@phosphor-icons/react';
+import { useEffect, useRef, useState } from 'react';
+import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/lib/utils';
@@ -9,6 +9,7 @@ import decisions from '../decisions.json';
 import { RemittanceStatusChip } from './RemittanceStatusChange.jsx';
 import { REMITTANCE_STATUS_STEPS, isStepAllowed, stepChipStatus } from './remittanceStatusFlow.js';
 import { useRemittanceDirection } from './remittanceDirection.js';
+import { registerRecordRefresh } from './dueSettledLinesStore.js';
 
 // The flow's statuses and the step that moves a remittance there live in remittanceStatusFlow.js, shared
 // with the grid's row menu: PR -> SB (markSent), SB -> PR (markPendingSend, the way back) and PR or SB ->
@@ -65,6 +66,13 @@ function ConfirmHost({ data, apiBaseUrl, onRefresh }) {
 
 /** The topbarExtra slot: the confirm dialog host and the status selector. */
 export default function RemittanceStatusSelector(props) {
+  // ETP-6516 — DetailView's own record + lines refetch (the `onRefresh` it hands to this slot) is shared through
+  // dueSettledLinesStore, so the ↺ of a flagged line in the grid refreshes the lines in place instead of reloading
+  // the page. The latest callback is read through a ref: DetailView passes a new arrow on every render.
+  const remittanceId = props.data?.id;
+  const onRefreshRef = useRef(props.onRefresh);
+  onRefreshRef.current = props.onRefresh;
+  useEffect(() => (remittanceId ? registerRecordRefresh(remittanceId, () => onRefreshRef.current?.()) : undefined), [remittanceId]);
   return (
     <>
       <ConfirmHost data={props.data} apiBaseUrl={props.apiBaseUrl} onRefresh={props.onRefresh} data-testid="ConfirmHost__selector" />
@@ -108,18 +116,19 @@ function StatusChipSelector({ data, apiBaseUrl, onRefresh }) {
                 <button
                   key={status}
                   type="button"
-                  role="menuitem"
+                  role="menuitemradio"
+                  aria-checked={isCurrent}
                   disabled={!allowed}
                   aria-current={isCurrent ? 'true' : undefined}
                   data-current={isCurrent ? 'true' : undefined}
                   data-testid={`remittance-status-option-${status}`}
-                  onClick={() => { setOpen(false); setStep({ Dialog }); }}
+                  onClick={() => { if (isCurrent) return; setOpen(false); setStep({ Dialog }); }}
                   className={cn(
-                    'flex items-center rounded-lg px-2 py-1.5 text-left transition-colors',
-                    allowed ? 'cursor-pointer hover:bg-secondary' : 'cursor-not-allowed opacity-50',
-                    isCurrent && 'bg-muted/60',
+                    'flex items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left transition-colors',
+                    isCurrent ? 'cursor-default bg-muted/60' : allowed ? 'cursor-pointer hover:bg-secondary' : 'cursor-not-allowed opacity-50',
                   )}>
                   <RemittanceStatusChip status={stepChipStatus(flowStep, direction)} data-testid="RemittanceStatusChip__option" />
+                  {isCurrent && <CheckIcon className="h-4 w-4 shrink-0 text-foreground" weight="bold" aria-hidden="true" data-testid="remittance-status-option-check" />}
                 </button>
               );
             })}

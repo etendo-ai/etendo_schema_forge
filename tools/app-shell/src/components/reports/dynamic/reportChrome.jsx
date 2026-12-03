@@ -1,13 +1,14 @@
 import { CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXlsIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
-import { buildReportFilename } from '@/pages/ReportViewerPage.jsx';
+import { buildReportFilename } from '@/components/reports/reportFilename.js';
 import { writeReportUrlState } from './reportUrlState.js';
 import { matchingShortcut, matchingYear, openingPeriod, pickedYearPeriod, shortcutPeriod } from './dynamicDates.js';
 
 /**
  * ETP-6513: the pieces every dynamic report view shares (the account tree of `DynamicReportView` and the entry list of
  * `DynamicJournalView`): the top bar with its exports, the filter chips, the error line and the render download.
- * Moved here unchanged from `DynamicReportView.jsx`; test ids keep their `DynamicReportView__` prefix.
+ * Moved here unchanged from `DynamicReportView.jsx`; test ids keep their `DynamicReportView__` prefix. The Stock view
+ * (`DynamicStockView`, ETP-6417) uses the very same ones.
  */
 
 const EXPORTS = [
@@ -18,9 +19,12 @@ const EXPORTS = [
   // interactive preview; a report that offers it owns making the download self-contained.
   { format: 'html', label: 'HTML', icon: FileHtmlIcon },
 ];
+const DEFAULT_FORMATS = ['pdf', 'xlsx', 'csv'];
 
 export const ERROR_KEYS = { org_access_denied: 'reportErrorOrgAccess', report_access_denied: 'reportErrorReportAccess', report_timeout: 'reportErrorTimeout',
   period_range_too_long: 'reportErrorPeriodRangeTooLong', invalid_periods: 'reportErrorInvalidPeriods',
+  // ETP-6417: core refuses a date it cannot read, or one after today where the report forbids it.
+  invalid_date: 'reportErrorInvalidDate', future_date: 'reportErrorFutureDate',
 };
 
 /** The label in the viewer's locale, falling back to English then Spanish. */
@@ -80,7 +84,7 @@ export function syncReportUrl({ state, report, selectedOrgId, opening, current, 
 }
 
 /** The export buttons of the top bar. */
-export function ExportButtons({ formats, exporting, disabled, exportTooLong, onExport }) {
+export function ExportButtons({ formats = DEFAULT_FORMATS, exporting, disabled, exportTooLong, onExport }) {
   if (!formats.length) return null;
   return (
     <div className="flex items-center gap-1">

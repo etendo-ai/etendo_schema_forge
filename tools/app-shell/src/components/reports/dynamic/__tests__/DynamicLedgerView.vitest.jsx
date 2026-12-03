@@ -18,8 +18,10 @@ vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() 
 vi.mock('@/components/ui/date-field', () => ({
   DateField: ({ value, onChange, 'data-testid': testId }) => <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
-vi.mock('@/pages/ReportViewerPage.jsx', () => ({
+vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
   PopupMultiSelector: ({ label, maxItems, 'data-testid': testId }) => <button type="button" data-testid={testId} data-max={maxItems}>{label}</button>,
+}));
+vi.mock('@/components/reports/reportFilename.js', () => ({
   buildReportFilename: (id, format) => `${id}.${format}`,
 }));
 

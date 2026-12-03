@@ -31,9 +31,10 @@ vi.mock('@generated/remittance/custom/RemittancePendingSendDialog.jsx', () => ({
 const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
 
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import RemittanceStatusSelector, { SELECTABLE_STATUSES } from '@generated/remittance/custom/RemittanceStatusSelector.jsx';
 import { REMITTANCE_STATUS_STEPS, isStepAllowed } from '@generated/remittance/custom/remittanceStatusFlow.js';
+import { refreshRemittanceInPlace } from '@generated/remittance/custom/dueSettledLinesStore.js';
 
 const renderSelector = (status, extra = {}) => {
   const onRefresh = vi.fn();
@@ -74,6 +75,18 @@ describe('RemittanceStatusSelector', () => {
     expect(option('SB')).not.toHaveAttribute('data-current');
     expect(option('SB')).toHaveTextContent('remittanceStatusSb');
     expect(option('CT')).toHaveTextContent('remittanceStatusCt');
+  });
+
+  // ETP-6516 — the current status is shown normally, checked (✓ + aria-checked), and is not actionable.
+  it('the current option is a checked menuitemradio with a ✓, the others are unchecked', () => {
+    renderSelector('PR');
+    open();
+    expect(option('PR')).toHaveAttribute('role', 'menuitemradio');
+    expect(option('PR')).toHaveAttribute('aria-checked', 'true');
+    expect(within(option('PR')).getByTestId('remittance-status-option-check')).toBeInTheDocument();
+    expect(option('SB')).toHaveAttribute('aria-checked', 'false');
+    expect(within(option('SB')).queryByTestId('remittance-status-option-check')).toBeNull();
+    expect(option('PR').className).not.toContain('opacity-50');
   });
 
   it('on SB «Pendiente de envío» (the way back) and «Cobrada» are clickable, SB is current', () => {
@@ -210,5 +223,26 @@ describe('isStepAllowed (remittanceStatusFlow.js)', () => {
   it('an unknown process is never allowed', () => {
     expect(isStepAllowed('nope', { remittanceStatus: 'PR' })).toBe(false);
     expect(isStepAllowed(null, { remittanceStatus: 'PR' })).toBe(false);
+  });
+});
+
+// ETP-6516 — the slot's `onRefresh` (DetailView's record + lines refetch) is shared with the grid's ↺ of a flagged line.
+describe('RemittanceStatusSelector — shares DetailView\'s refresh', () => {
+  it('registers onRefresh for the record (latest callback) and unregisters on unmount', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender, unmount } = render(<RemittanceStatusSelector data={{ id: 'rem-1', remittanceStatus: 'PE' }} apiBaseUrl="/sws/neo/remittance" onRefresh={first} />);
+    rerender(<RemittanceStatusSelector data={{ id: 'rem-1', remittanceStatus: 'PE' }} apiBaseUrl="/sws/neo/remittance" onRefresh={second} />);
+    expect(refreshRemittanceInPlace('rem-1')).toBe(true);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    unmount();
+    expect(refreshRemittanceInPlace('rem-1')).toBe(false);
+  });
+
+  it('registers nothing without a record id', () => {
+    const { unmount } = render(<RemittanceStatusSelector data={{}} apiBaseUrl="/sws/neo/remittance" onRefresh={vi.fn()} />);
+    expect(refreshRemittanceInPlace(undefined)).toBe(false);
+    unmount();
   });
 });

@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/reports/dynamic/reportChrome.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/useReportPanelCollapsed.js
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
@@ -28,15 +29,14 @@ vi.mock('@/components/ui/date-field', () => ({
     <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />
   ),
 }));
-// The old viewer's multi picker: a stub that commits one contact when clicked.
-vi.mock('@/pages/ReportViewerPage.jsx', () => ({
+// The multi picker (ETP-6417: its own module now, no longer inside the page): a stub that commits one contact when clicked.
+vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
   PopupMultiSelector: ({ label, onChange, displayNames, displayValue, 'data-testid': testId }) => (
     <>
       <button type="button" data-testid={testId} onClick={() => onChange('B1', 'Acme', ['Acme'])}>{label}</button>
       {(displayNames ?? (displayValue ? displayValue.split(', ') : [])).map((n) => <span key={n} data-testid="PickerChip">{n}</span>)}
     </>
   ),
-  buildReportFilename: (id, format) => `${id}.${format}`,
 }));
 
 import DynamicReportView from '../DynamicReportView.jsx';

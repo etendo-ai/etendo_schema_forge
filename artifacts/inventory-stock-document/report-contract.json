@@ -1,0 +1,122 @@
+{
+  "version": 1,
+  "reportId": "inventory-stock-document",
+  "category": "inventory",
+  "type": "custom",
+  "source": "sql",
+  "accessReportId": "inventory-stock-report",
+  "title": {
+    "en_US": "Stock source document",
+    "es_ES": "Documento origen del stock"
+  },
+  "orientation": "landscape",
+  "sql": {
+    "query": "SELECT d.*, COALESCE(rlt.name, rl.name, d.status_code) AS status_name FROM ( SELECT 'M_InOut' AS doc_kind, COALESCE(dtt.name, dt.name) AS doc_type_name, io.documentno AS document_no, to_char(io.movementdate, 'YYYY-MM-DD') AS document_date, io.description AS description, io.docstatus AS status_code, (io.issotrx = 'Y') AS is_sales, bp.name AS bpartner_name, wh.name AS warehouse_name, NULL::varchar AS warehouse_to_name, iol.line AS line_no, p.m_product_id AS product_id, p.value AS product_value, p.name AS product_name, iol.movementqty::float8 AS qty, etgo_product_cost_at(p.m_product_id, io.movementdate)::float8 AS unit_cost, inv.documentno AS invoice_no, inv.doctype_name AS invoice_doctype, EXISTS (SELECT 1 FROM fact_acct f WHERE f.ad_table_id = (SELECT t.ad_table_id FROM ad_table t WHERE t.tablename = 'M_InOut') AND f.record_id = io.m_inout_id) AS has_accounting FROM m_inout io JOIN m_inoutline iol ON iol.m_inout_id = io.m_inout_id JOIN m_product p ON p.m_product_id = iol.m_product_id LEFT JOIN m_warehouse wh ON wh.m_warehouse_id = io.m_warehouse_id LEFT JOIN c_bpartner bp ON bp.c_bpartner_id = io.c_bpartner_id LEFT JOIN c_doctype dt ON dt.c_doctype_id = io.c_doctype_id LEFT JOIN c_doctype_trl dtt ON dtt.c_doctype_id = dt.c_doctype_id AND dtt.ad_language = '__REPORT_LOCALE__' LEFT JOIN LATERAL (SELECT i.documentno, COALESCE(idtt.name, idt.name) AS doctype_name FROM c_invoiceline il JOIN m_inoutline x ON x.m_inoutline_id = il.m_inoutline_id JOIN c_invoice i ON i.c_invoice_id = il.c_invoice_id LEFT JOIN c_doctype idt ON idt.c_doctype_id = i.c_doctypetarget_id LEFT JOIN c_doctype_trl idtt ON idtt.c_doctype_id = idt.c_doctype_id AND idtt.ad_language = '__REPORT_LOCALE__' WHERE x.m_inout_id = io.m_inout_id ORDER BY i.dateinvoiced, i.documentno LIMIT 1) inv ON true WHERE '__SOURCETABLE__' = 'M_InOut' AND io.m_inout_id = '__DOCID__' AND io.ad_client_id IN ('__CLIENT_ID__') AND ('__ORGID__' = '' OR io.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND (ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1 OR ad_isorgincluded('__ORGID__', o.ad_org_id, '__CLIENT_ID__') <> -1))) UNION ALL SELECT 'M_Movement' AS doc_kind, NULL::varchar AS doc_type_name, mv.documentno AS document_no, to_char(mv.movementdate, 'YYYY-MM-DD') AS document_date, mv.description AS description, CASE WHEN mv.processed = 'Y' THEN 'CO' ELSE 'DR' END AS status_code, FALSE AS is_sales, NULL::varchar AS bpartner_name, wh.name AS warehouse_name, wht.name AS warehouse_to_name, mvl.line AS line_no, p.m_product_id AS product_id, p.value AS product_value, p.name AS product_name, mvl.movementqty::float8 AS qty, etgo_product_cost_at(p.m_product_id, mv.movementdate)::float8 AS unit_cost, NULL::varchar AS invoice_no, NULL::varchar AS invoice_doctype, EXISTS (SELECT 1 FROM fact_acct f WHERE f.ad_table_id = (SELECT t.ad_table_id FROM ad_table t WHERE t.tablename = 'M_Movement') AND f.record_id = mv.m_movement_id) AS has_accounting FROM m_movement mv JOIN m_movementline mvl ON mvl.m_movement_id = mv.m_movement_id JOIN m_product p ON p.m_product_id = mvl.m_product_id LEFT JOIN m_locator l ON l.m_locator_id = mvl.m_locator_id LEFT JOIN m_warehouse wh ON wh.m_warehouse_id = l.m_warehouse_id LEFT JOIN m_locator lt ON lt.m_locator_id = mvl.m_locatorto_id LEFT JOIN m_warehouse wht ON wht.m_warehouse_id = lt.m_warehouse_id WHERE '__SOURCETABLE__' = 'M_Movement' AND mv.m_movement_id = '__DOCID__' AND mv.ad_client_id IN ('__CLIENT_ID__') AND ('__ORGID__' = '' OR mv.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND (ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1 OR ad_isorgincluded('__ORGID__', o.ad_org_id, '__CLIENT_ID__') <> -1))) UNION ALL SELECT 'M_Inventory' AS doc_kind, NULL::varchar AS doc_type_name, inv.name AS document_no, to_char(inv.movementdate, 'YYYY-MM-DD') AS document_date, inv.description AS description, CASE WHEN inv.processed = 'Y' THEN 'CO' ELSE 'DR' END AS status_code, FALSE AS is_sales, NULL::varchar AS bpartner_name, wh.name AS warehouse_name, NULL::varchar AS warehouse_to_name, il.line AS line_no, p.m_product_id AS product_id, p.value AS product_value, p.name AS product_name, (il.qtycount - il.qtybook)::float8 AS qty, etgo_product_cost_at(p.m_product_id, inv.movementdate)::float8 AS unit_cost, NULL::varchar AS invoice_no, NULL::varchar AS invoice_doctype, EXISTS (SELECT 1 FROM fact_acct f WHERE f.ad_table_id = (SELECT t.ad_table_id FROM ad_table t WHERE t.tablename = 'M_Inventory') AND f.record_id = inv.m_inventory_id) AS has_accounting FROM m_inventory inv JOIN m_inventoryline il ON il.m_inventory_id = inv.m_inventory_id JOIN m_product p ON p.m_product_id = il.m_product_id LEFT JOIN m_locator l ON l.m_locator_id = il.m_locator_id LEFT JOIN m_warehouse wh ON wh.m_warehouse_id = COALESCE(inv.m_warehouse_id, l.m_warehouse_id) WHERE '__SOURCETABLE__' = 'M_Inventory' AND inv.m_inventory_id = '__DOCID__' AND inv.ad_client_id IN ('__CLIENT_ID__') AND ('__ORGID__' = '' OR inv.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND (ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1 OR ad_isorgincluded('__ORGID__', o.ad_org_id, '__CLIENT_ID__') <> -1))) UNION ALL SELECT 'M_Internal_Consumption' AS doc_kind, NULL::varchar AS doc_type_name, ic.name AS document_no, to_char(ic.movementdate, 'YYYY-MM-DD') AS document_date, ic.description AS description, CASE WHEN ic.processed = 'Y' THEN 'CO' ELSE 'DR' END AS status_code, FALSE AS is_sales, NULL::varchar AS bpartner_name, wh.name AS warehouse_name, NULL::varchar AS warehouse_to_name, icl.line AS line_no, p.m_product_id AS product_id, p.value AS product_value, p.name AS product_name, icl.movementqty::float8 AS qty, etgo_product_cost_at(p.m_product_id, ic.movementdate)::float8 AS unit_cost, NULL::varchar AS invoice_no, NULL::varchar AS invoice_doctype, EXISTS (SELECT 1 FROM fact_acct f WHERE f.ad_table_id = (SELECT t.ad_table_id FROM ad_table t WHERE t.tablename = 'M_Internal_Consumption') AND f.record_id = ic.m_internal_consumption_id) AS has_accounting FROM m_internal_consumption ic JOIN m_internal_consumptionline icl ON icl.m_internal_consumption_id = ic.m_internal_consumption_id JOIN m_product p ON p.m_product_id = icl.m_product_id LEFT JOIN m_locator l ON l.m_locator_id = icl.m_locator_id LEFT JOIN m_warehouse wh ON wh.m_warehouse_id = l.m_warehouse_id WHERE '__SOURCETABLE__' = 'M_Internal_Consumption' AND ic.m_internal_consumption_id = '__DOCID__' AND ic.ad_client_id IN ('__CLIENT_ID__') AND ('__ORGID__' = '' OR ic.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND (ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1 OR ad_isorgincluded('__ORGID__', o.ad_org_id, '__CLIENT_ID__') <> -1))) ) d LEFT JOIN ad_ref_list rl ON rl.ad_reference_id = '131' AND rl.value = d.status_code LEFT JOIN ad_ref_list_trl rlt ON rlt.ad_ref_list_id = rl.ad_ref_list_id AND rlt.ad_language = '__REPORT_LOCALE__' ORDER BY d.line_no, d.product_value"
+  },
+  "columns": [
+    {
+      "field": "document_no",
+      "label": {
+        "en_US": "Document No.",
+        "es_ES": "Nº documento"
+      },
+      "type": "string",
+      "width": "10%",
+      "sortable": false
+    },
+    {
+      "field": "document_date",
+      "label": {
+        "en_US": "Date",
+        "es_ES": "Fecha"
+      },
+      "type": "date",
+      "width": "10%",
+      "sortable": false
+    },
+    {
+      "field": "product_value",
+      "label": {
+        "en_US": "Reference",
+        "es_ES": "Referencia"
+      },
+      "type": "string",
+      "width": "10%",
+      "sortable": false
+    },
+    {
+      "field": "product_name",
+      "label": {
+        "en_US": "Product",
+        "es_ES": "Producto"
+      },
+      "type": "string",
+      "width": "10%",
+      "sortable": false
+    },
+    {
+      "field": "qty",
+      "label": {
+        "en_US": "Quantity",
+        "es_ES": "Cantidad"
+      },
+      "type": "amount",
+      "width": "10%",
+      "sortable": false
+    },
+    {
+      "field": "unit_cost",
+      "label": {
+        "en_US": "Unit cost",
+        "es_ES": "Coste unitario"
+      },
+      "type": "amount",
+      "width": "10%",
+      "sortable": false
+    }
+  ],
+  "groups": [],
+  "filters": [],
+  "parameters": [
+    {
+      "name": "orgId",
+      "label": {
+        "en_US": "Organization",
+        "es_ES": "Organización"
+      },
+      "type": "search",
+      "selector": "org",
+      "inputStyle": "popup-single",
+      "required": true,
+      "hidden": true
+    },
+    {
+      "name": "sourceTable",
+      "label": {
+        "en_US": "Source table",
+        "es_ES": "Tabla origen"
+      },
+      "type": "string",
+      "required": true,
+      "hidden": true
+    },
+    {
+      "name": "docId",
+      "label": {
+        "en_US": "Document",
+        "es_ES": "Documento"
+      },
+      "type": "string",
+      "required": true,
+      "hidden": true
+    }
+  ],
+  "defaultSort": {
+    "field": "document_no",
+    "direction": "asc"
+  },
+  "outputs": [],
+  "summary": {
+    "totalRows": false
+  }
+}

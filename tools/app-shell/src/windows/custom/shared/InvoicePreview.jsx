@@ -60,8 +60,11 @@ function addPaymentBlockedTitle({ addPaymentBlockedByRemittance, addPaymentBlock
   return undefined;
 }
 
-function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey = 'sendToSifLabelSii', onOpenSif, canAddPayment, addPaymentBlockedByDraft, addPaymentBlockedByRemittance = false, onAddPayment, isSalesInvoice, onDownloadPdf, hasPdf, readOnly = false }) {
+function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey = 'sendToSifLabelSii', onOpenSif, canAddPayment, addPaymentBlockedByDraft, addPaymentBlockedByRemittance = false, onAddPayment, isSalesInvoice, onDownloadPdf, hasPdf, readOnly = false, editAction = null }) {
   const ui = useUI();
+  // ETP-6516 — a host that opens the invoice somewhere else than the edit form (the remittance
+  // preview: «Abrir factura») renames the last button; the default is the «Editar» pencil.
+  const EditActionIcon = editAction?.icon ?? PencilSimpleIcon;
   return (
     <>
       {onEmail && (
@@ -115,8 +118,8 @@ function InvoiceActionButtons({ triggerEdit, onEmail, canSendToSif, sifLabelKey 
         className="gap-1 px-2 py-1 h-8 rounded-lg text-sm font-medium bg-card border-border shadow-sm text-foreground [&_svg]:size-5"
         onClick={triggerEdit}
         data-testid="Button__cf88e6">
-        <PencilSimpleIcon className="text-muted-foreground" data-testid="Edit2__cf88e6" />
-        {ui('invoicePreviewEdit')}
+        <EditActionIcon className="text-muted-foreground" data-testid="Edit2__cf88e6" />
+        {ui(editAction?.labelKey ?? 'invoicePreviewEdit')}
       </Button>
     </>
   );
@@ -268,7 +271,7 @@ function invoiceSendDocumentType(specName, invoice, { tMenu, ui }) {
  * callers pass SALES_RELATED_DOCS['sales-invoice'] so the preview lists exactly what the
  * sales-invoice form lists. Without it the card keeps its legacy specs (purchase invoice).
  */
-export default function InvoicePreview({ invoice, token, apiBaseUrl, windowName, specName = 'purchase-invoice', onClose, onEdit, onInvoiceUpdated = null, relatedDocs = null, readOnly = false }) {
+export default function InvoicePreview({ invoice, token, apiBaseUrl, windowName, specName = 'purchase-invoice', onClose, onEdit, onInvoiceUpdated = null, relatedDocs = null, readOnly = false, editAction = null }) {
   const ui = useUI();
   const tMenu = useMenuLabel();
   const modalRef = useRef(null);
@@ -464,6 +467,7 @@ export default function InvoicePreview({ invoice, token, apiBaseUrl, windowName,
       onDownloadPdf={isDownloadable ? handleDownloadPdf : undefined}
       hasPdf={hasPdf}
       readOnly={readOnly}
+      editAction={editAction}
       data-testid="InvoiceActionButtons__cf88e6" />
   );
 
