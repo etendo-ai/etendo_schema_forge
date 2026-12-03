@@ -150,3 +150,23 @@ describe('InlineLinesPanel inline edit — shared core validator (ETP-4557)', ()
     expect(within(row).getByTestId('field-etgoEmail')).toHaveAttribute('aria-invalid', 'true');
   });
 });
+
+describe('InlineLinesPanel inline edit — phone is saved normalised (ETP-4557)', () => {
+  it('sends "+34 910 56 54 00" to onUpdateRow as "+34910565400"', async () => {
+    const onUpdateRow = vi.fn().mockResolvedValue();
+    const phoneColumns = [{ key: 'etgoPhone', column: 'EM_Etgo_Phone', label: 'Phone', type: 'string', maxLength: 15, validation: { maxLength: 15 } }];
+    renderPanel(phoneColumns, onUpdateRow);
+    const row = screen.getByTestId('line-row-L1');
+    await enterEditMode(row);
+    const input = within(row).getByTestId('field-etgoPhone');
+    await act(async () => {
+      input.focus();
+      await userEvent.clear(input);
+      await userEvent.type(input, '+34 910 56 54 00');
+      input.blur();
+    });
+    expect(onUpdateRow).toHaveBeenCalledTimes(1);
+    expect(onUpdateRow.mock.calls[0][1]).toBe('etgoPhone');
+    expect(onUpdateRow.mock.calls[0][2]).toBe('+34910565400');
+  });
+});

@@ -8,7 +8,7 @@ import { PillToggle } from '@/components/PillToggle';
 import { ArrowUpRightIcon, CircleNotchIcon, MagnifyingGlassIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useLabel, useLocaleSwitch, useMenuLabel, useUI } from '@/i18n';
-import { getFieldError, getNativeInputProps } from '@/lib/coreValidation.js';
+import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { clampNumericFieldMax, getNumericFieldError, numericFieldToastId, trackSaveBlockToast } from '@/lib/numericValidation.js';
 import { dateFieldToastId, getDateFieldError } from '@/lib/dateFieldValidation.js';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
@@ -752,6 +752,8 @@ function DeferredInput({ f, committedValue, onCommit, onFieldBlur, onValidateBlu
     // correction, not a validation — it never blocks the commit or shows a toast, unlike
     // getNumericFieldError which only handles `min`/`integer`. ETP-4887.
     v = clampNumericFieldMax(f, v);
+    // ETP-4557: a phone shows (and commits) the value that will be stored, whitespace removed.
+    v = normalizeFieldValue(f, v);
     // Re-sync the displayed buffer to the (possibly coerced) committed value.
     setBuffer(v);
     // Only COMMIT (fires the callout via onChange) when the value differs from the value the USER
@@ -857,7 +859,7 @@ function useLoadedMinDateValues(data, fields) {
 // check keeps its own stable toast id), so blur, save, grid and import agree. Compatibility policy:
 // on an existing record an UNCHANGED value (equal to the loaded one) is not re-validated, so tabbing
 // through a legacy-invalid field does not flag it. Returns true when the value was flagged.
-function applyCoreBlurValidation(f, value, loadedData, ui, onFieldError, trackSaveBlockToast, data) {
+function applyCoreBlurValidation(f, value, loadedData, ui, onFieldError, data) {
   // Without the loaded record the legacy baseline is unknown: for an existing record do not flag on blur
   // (the save gate still validates), so an untouched legacy-invalid value never raises a toast.
   if (!loadedData && data?.id) return false;
@@ -1398,7 +1400,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
       trackSaveBlockToast(toastId);
       return;
     }
-    if (applyCoreBlurValidation(f, value, loadedData, ui, onFieldError, trackSaveBlockToast, data)) return;
+    if (applyCoreBlurValidation(f, value, loadedData, ui, onFieldError, data)) return;
     // ETP-5031: Contacts-only text-field validation (length + unsafe chars). A
     // no-op for every other window — getContactsTextFieldError gates on
     // windowName === 'contacts' as its first check.
@@ -1527,7 +1529,10 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
         onChange={(e) => onChange?.(f.key, filterContactsInputValue(windowName, f, e.target.value), f.column)}
         onBlur={(e) => {
           if (!isReadOnly) {
-            validateNumericOnBlur(f, e.target.value);
+            // ETP-4557: a phone shows the value that will be stored (whitespace removed).
+            const stored = normalizeFieldValue(f, e.target.value);
+            if (stored !== e.target.value) onChange?.(f.key, stored, f.column);
+            validateNumericOnBlur(f, stored);
           }
           onFieldBlur?.(f.key);
         }}

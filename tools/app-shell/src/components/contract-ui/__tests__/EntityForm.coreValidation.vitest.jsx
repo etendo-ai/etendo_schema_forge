@@ -1,5 +1,6 @@
 // @covers tools/app-shell/src/components/contract-ui/EntityForm.jsx
 // @covers tools/app-shell/src/lib/coreValidation.js
+import React from 'react';
 import { render, screen, fireEvent } from '@testing-library/react';
 
 // Mock i18n hooks. useUI resolves a tiny dictionary and interpolates `{param}`
@@ -98,6 +99,20 @@ describe('EntityForm — shared core validator (ETP-4557)', () => {
     const describedBy = input.getAttribute('aria-describedby');
     expect(document.getElementById(describedBy)).toHaveTextContent('Enter a valid email address');
     expect(screen.getByTestId('field-code')).not.toHaveAttribute('aria-invalid');
+  });
+
+  it('blur replaces a typed phone with the normalised value that will be stored', () => {
+    const phone = { key: 'etgoPhone', label: 'Phone', type: 'text', column: 'EM_Etgo_Phone', validation: { maxLength: 15 } };
+    const Harness = () => {
+      const [data, setData] = React.useState({ etgoPhone: '' });
+      return <EntityForm fields={[phone]} data={data} onChange={(k, v) => setData((d) => ({ ...d, [k]: v }))} />;
+    };
+    render(<Harness />);
+    const input = screen.getByTestId('field-etgoPhone');
+    fireEvent.change(input, { target: { value: '+34 910 56 54 00' } });
+    expect(screen.getByTestId('field-etgoPhone')).toHaveValue('+34 910 56 54 00');
+    fireEvent.blur(screen.getByTestId('field-etgoPhone'));
+    expect(screen.getByTestId('field-etgoPhone')).toHaveValue('+34910565400');
   });
 
   it('blur with an invalid value sets the inline error through onFieldError', () => {

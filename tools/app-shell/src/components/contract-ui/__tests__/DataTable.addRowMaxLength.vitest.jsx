@@ -115,4 +115,16 @@ describe('DataTable inline add-row — shared core validator (ETP-4557)', () => 
     fireEvent.keyDown(fresh, { key: 'Enter' });
     await waitFor(() => expect(onAdd).toHaveBeenCalled());
   });
+
+  it('sends a changed phone normalised: "+34 910 56 54 00" reaches onAdd as "+34910565400"', async () => {
+    const onAdd = vi.fn(() => Promise.resolve(true));
+    renderAddRow([
+      { key: 'etgoPhone', column: 'EM_Etgo_Phone', label: 'Phone', type: 'string', maxLength: 15, validation: { maxLength: 15 } },
+    ], onAdd);
+    const input = screen.getByTestId('inline-add-field-etgoPhone');
+    fireEvent.change(input, { target: { value: '+34 910 56 54 00' } });
+    fireEvent.keyDown(input, { key: 'Enter' });
+    await waitFor(() => expect(onAdd).toHaveBeenCalled());
+    expect(onAdd.mock.calls[0][0].etgoPhone).toBe('+34910565400');
+  });
 });

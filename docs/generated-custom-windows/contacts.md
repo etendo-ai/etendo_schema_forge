@@ -2017,7 +2017,7 @@ in com.etendoerp.go), so an exported file re-imports unchanged.
 
 The form, the inline grid and the import validate Contacts through the shared core validator (`docs/shared-field-validation.md`).
 
-- **Phone limit is 15 everywhere.** `etgoPhone` declares `maxLength: 15` in `decisions.json`; the form input, the inline grid cell and the import review queue all enforce it,. The phone length is measured on the normalised value (spaces stripped) in all three flows, and no native `maxLength` is emitted for it, so a pasted spaced number is not truncated.
+- **Phone limit is 15 everywhere.** `etgoPhone` declares `maxLength: 15` in `decisions.json`; the form input, the inline grid cell and the import review queue all enforce it. The phone length is measured on the normalised value (spaces stripped) in all three flows, and no native `maxLength` is emitted for it, so a pasted spaced number is not truncated.
 - **Phone is stored normalised.** A changed phone is sent without spaces from the form (create and edit), the grid add-row and the inline edit, like import, so `+34 910 56 54 00` is stored as `+34910565400`. An untouched legacy value is not rewritten.
 - **Length comes from the contract.** Every flow reads the contract's declared `maxLength`, not a field-name heuristic.
 - **Text-length table scope.** The Contacts text-length table only covers fields whose contract declares no length. The unsafe-character check and the tax-ID checks are unchanged.

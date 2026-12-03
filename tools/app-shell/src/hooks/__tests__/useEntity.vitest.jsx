@@ -1559,6 +1559,71 @@ describe('useEntity — save gate uses the core validator (ETP-4557)', () => {
   });
 });
 
+describe('useEntity — phone is saved normalised, defaults still save (ETP-4557)', () => {
+  beforeEach(() => { globalThis.fetch = vi.fn(); vi.clearAllMocks(); });
+  afterEach(() => vi.restoreAllMocks());
+
+  const phone = { key: 'etgoPhone', column: 'EM_Etgo_Phone', type: 'text', maxLength: 15, validation: { maxLength: 15 } };
+  const name = { key: 'name', column: 'Name', type: 'text', maxLength: 5 };
+  const record = { id: 'rec-1', name: 'abc', etgoPhone: '', updated: 'v1' };
+
+  function setup(defaults = {}) {
+    const bodies = [];
+    globalThis.fetch.mockImplementation(async (url, opts) => {
+      if (url.includes('/defaults')) return { ok: true, json: async () => ({ defaults }) };
+      if (['PATCH', 'PUT', 'POST'].includes(opts?.method)) {
+        bodies.push({ method: opts.method, body: JSON.parse(opts.body) });
+        return { ok: true, json: async () => ({ response: { data: [{ ...record }] } }) };
+      }
+      return { ok: true, json: async () => ({ response: { data: [] } }) };
+    });
+    return { hook: renderHook(() => useEntity('header', null, { ...baseOpts, skipListFetch: true })), bodies };
+  }
+
+  it('create: the POST body carries "+34910565400" for "+34 910 56 54 00"', async () => {
+    const { hook, bodies } = setup();
+    await act(async () => { await hook.result.current.handleNew(); });
+    act(() => { hook.result.current.registerFields([phone], 'form-1'); });
+    act(() => { hook.result.current.handleChange('etgoPhone', '+34 910 56 54 00'); });
+    await act(async () => { await hook.result.current.handleSave({ silent: true }); });
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].method).toBe('POST');
+    expect(JSON.stringify(bodies[0].body)).toContain('+34910565400');
+    expect(JSON.stringify(bodies[0].body)).not.toContain('+34 910');
+  });
+
+  it('edit: the PATCH body carries the normalised phone', async () => {
+    const { hook, bodies } = setup();
+    act(() => { hook.result.current.registerFields([phone], 'form-1'); });
+    act(() => { hook.result.current.handleSelect(record); });
+    act(() => { hook.result.current.handleChange('etgoPhone', '+34 910 56 54 00'); });
+    await act(async () => { await hook.result.current.handleSave({ silent: true }); });
+    expect(bodies).toHaveLength(1);
+    expect(JSON.stringify(bodies[0].body)).toContain('+34910565400');
+    expect(JSON.stringify(bodies[0].body)).not.toContain('+34 910');
+  });
+
+  it('an untouched spaced legacy phone is not rewritten on an unrelated edit', async () => {
+    const { hook, bodies } = setup();
+    act(() => { hook.result.current.registerFields([phone, name], 'form-1'); });
+    act(() => { hook.result.current.handleSelect({ ...record, etgoPhone: '+34 910 56 54 00' }); });
+    act(() => { hook.result.current.handleChange('name', 'abcd'); });
+    await act(async () => { await hook.result.current.handleSave({ silent: true }); });
+    expect(bodies).toHaveLength(1);
+    expect(JSON.stringify(bodies[0].body)).not.toContain('+34910565400');
+  });
+
+  it('a create whose backend defaults are valid still saves (full validation of a new record)', async () => {
+    const { hook, bodies } = setup({ name: 'abc', etgoPhone: '+34910565400' });
+    await act(async () => { await hook.result.current.handleNew(); });
+    act(() => { hook.result.current.registerFields([phone, name], 'form-1'); });
+    await act(async () => { await hook.result.current.handleSave({ silent: true }); });
+    expect(hook.result.current.fieldErrors).toEqual({});
+    expect(bodies).toHaveLength(1);
+    expect(bodies[0].method).toBe('POST');
+  });
+});
+
 const coreGateFields = [
   { key: 'name', type: 'text', maxLength: 5 },
   { key: 'etgoEmail', column: 'EM_Etgo_Email', type: 'text' },
