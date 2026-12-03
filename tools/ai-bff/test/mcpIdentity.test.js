@@ -1,4 +1,6 @@
 /**
+ * @covers tools/ai-bff/src/server.js
+ *
  * ETP-6557 — the copilot names itself to the MCP endpoint (`clientInfo.name = etendo-copilot`) and
  * carries the conversation on every MCP request (`X-Etendo-Conversation`), so Etendo Go can tell
  * copilot calls apart from external agents and join a chat turn to its tool calls.
