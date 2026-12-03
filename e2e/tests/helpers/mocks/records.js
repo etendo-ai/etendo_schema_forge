@@ -1,7 +1,7 @@
 /**
  * Pure data builders for mocked NEO records (no Playwright import, so they unit-test under
- * `node --test`). Every builder returns a complete, DRAFT record; a spec passes only the
- * fields its test is about. Overrides are a SHALLOW spread: pass the `$_identifier` sibling
+ * `node --test`). Each builder returns a complete record (the header builders a DRAFT one);
+ * a spec passes only the fields its test is about. Overrides are a SHALLOW spread: pass the `$_identifier` sibling
  * together with the id it describes.
  *
  * Required header fields are populated on purpose: `buildSaveGate` disables Confirm when a

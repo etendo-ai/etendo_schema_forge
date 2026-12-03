@@ -143,7 +143,7 @@ async function installPurchaseOrderMock(page) {
       // `docAction: 'CO'` flips documentStatus and recalculates the totals — the row really is
       // rewritten, so `updated` really does advance. Nothing tells the client.
       if (name === 'documentAction') {
-        order = { ...order, documentStatus: 'CO' };
+        order = { ...order, documentStatus: 'CO', 'documentStatus$_identifier': 'Completado' };
       }
       const serverTokenAfter = advance();
       journal.actions.push({ name, status: 200, serverTokenBefore, serverTokenAfter, at: Date.now() });

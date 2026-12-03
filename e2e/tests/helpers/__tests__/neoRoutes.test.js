@@ -137,6 +137,24 @@ describe('mockNeoEntity', () => {
     assert.equal((await call(without, 'PATCH', `${BASE}/b`)).fellBack, true);
   });
 
+  it('falls back on a detail GET or echoed write when there is no row to serve', async () => {
+    const page = fakePage();
+    await mockNeoEntity(page, { spec: 'sales-order', entity: 'header', echoWrites: true });
+    for (const method of ['GET', 'PATCH']) {
+      const out = await call(page, method, `${BASE}/a`);
+      assert.equal(out.fellBack, true, method);
+      assert.equal(out.fulfilled, null, method);
+    }
+    assert.deepEqual((await call(page, 'GET', BASE)).fulfilled.body, neoList([]));
+  });
+
+  it('treats regex characters in spec and entity literally', async () => {
+    const page = fakePage();
+    await mockNeoEntity(page, { spec: 'a.b', entity: 'header', rows: ROWS });
+    assert.equal((await call(page, 'GET', 'http://x/sws/neo/axb/header')).fellBack, true);
+    assert.deepEqual((await call(page, 'GET', 'http://x/sws/neo/a.b/header')).fulfilled.body, neoList(ROWS));
+  });
+
   it('scopes matching to its own spec and entity', async () => {
     const page = fakePage();
     await mockNeoEntity(page, { spec: 'sales-order', entity: 'lines', rows: ROWS });

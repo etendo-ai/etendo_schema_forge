@@ -37,11 +37,13 @@ export function fulfillJson(route, body, status = 200) {
  *   backend does — keeps a save-before-confirm refetch consistent.
  */
 export async function mockNeoEntity(page, { spec, entity, rows = [], handle, echoWrites = false }) {
+  const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const base = `/sws/neo/${spec}/${entity}`;
-  const subRoute = new RegExp(`${base}/(callout|defaults|selectors)\\b`);
-  const exactUrl = new RegExp(`${base}(?:/([^/]+))?/?$`); // the list, or one record
-  const idUrl = new RegExp(`${base}/([^/]+)`);
-  const actionUrl = new RegExp(`${base}/[^/]+/action/([^/]+)`);
+  const rx = `/sws/neo/${escape(spec)}/${escape(entity)}`;
+  const subRoute = new RegExp(`${rx}/(callout|defaults|selectors)\\b`);
+  const exactUrl = new RegExp(`${rx}(?:/([^/]+))?/?$`); // the list, or one record
+  const idUrl = new RegExp(`${rx}/([^/]+)`);
+  const actionUrl = new RegExp(`${rx}/[^/]+/action/([^/]+)`);
 
   const handler = async (route) => {
     const request = route.request();
@@ -63,12 +65,13 @@ export async function mockNeoEntity(page, { spec, entity, rows = [], handle, ech
     if (handle && (await handle(route, ctx))) return undefined;
 
     const current = typeof rows === 'function' ? rows(ctx) : rows;
-    const row = () => current.find((r) => r.id === id) ?? current[0];
+    // Unknown id -> first row; no row at all -> fall back rather than serve `data: [undefined]`.
+    const row = current.find((r) => r.id === id) ?? current[0];
     if (ctx.method === 'GET' && exact) {
-      return fulfillJson(route, ctx.isDetail ? neoOne(row()) : neoList(current));
-    }
-    if (echoWrites && ctx.isDetail && (ctx.method === 'PATCH' || ctx.method === 'PUT')) {
-      return fulfillJson(route, neoOne({ ...row() }));
+      if (!ctx.isDetail) return fulfillJson(route, neoList(current));
+      if (row) return fulfillJson(route, neoOne(row));
+    } else if (echoWrites && ctx.isDetail && row && (ctx.method === 'PATCH' || ctx.method === 'PUT')) {
+      return fulfillJson(route, neoOne({ ...row }));
     }
     return route.fallback();
   };
