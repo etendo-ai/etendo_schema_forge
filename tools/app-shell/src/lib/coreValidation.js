@@ -81,13 +81,10 @@ export function getFieldErrors(field, value, { hasPrevious = false, previous } =
   // The format is checked on the prefixed value; the length on the STORED value (the suffix a
   // prefixed field keeps), so a host that fits the column is never rejected for the prefix.
   const { maxLength, ...rest } = descriptor.validation;
-  const errors = {
-    [descriptor.name]: [
-      ...run(rest, (v) => normalise(withInputPrefix(field, v))),
-      ...(maxLength != null ? run({ maxLength }, normalise) : []),
-    ],
-  };
-  return [...(errors[descriptor.name] || [])];
+  return [
+    ...run(rest, (v) => normalise(withInputPrefix(field, v))),
+    ...(maxLength != null ? run({ maxLength }, normalise) : []),
+  ];
 }
 
 /**

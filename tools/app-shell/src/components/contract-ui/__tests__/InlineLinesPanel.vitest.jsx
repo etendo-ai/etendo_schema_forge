@@ -1965,8 +1965,9 @@ describe('InlineLinesPanel', () => {
         await userEvent.type(phoneInput, '600 111 222');
         phoneInput.blur();
       });
+      // ETP-4557: the stored value is the normalised phone (whitespace removed).
       expect(onUpdateRow).toHaveBeenCalledWith(
-        PHONE_ROWS[0], 'phone', '600 111 222', expect.objectContaining({ column: 'Phone' }),
+        PHONE_ROWS[0], 'phone', '600111222', expect.objectContaining({ column: 'Phone' }),
       );
     });
 

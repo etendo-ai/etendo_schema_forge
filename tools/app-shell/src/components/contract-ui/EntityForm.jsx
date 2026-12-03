@@ -754,7 +754,7 @@ function DeferredInput({ f, committedValue, onCommit, onFieldBlur, onValidateBlu
     v = clampNumericFieldMax(f, v);
     // ETP-4557: a phone shows (and commits) the value that will be stored, whitespace removed.
     // Only when the user changed it: an untouched legacy value is left as loaded.
-    if (!sameAsLast(v)) v = normalizeFieldValue(f, v);
+    v = storedValueOnBlur(f, v, lastUserValueRef.current);
     // Re-sync the displayed buffer to the (possibly coerced) committed value.
     setBuffer(v);
     // Only COMMIT (fires the callout via onChange) when the value differs from the value the USER
@@ -854,6 +854,18 @@ function useLoadedMinDateValues(data, fields) {
     ref.current = { id, values };
   }
   return ref.current.values;
+}
+
+// ETP-4557: the value a text input commits on blur. A phone shows the value that will be stored
+// (whitespace removed), but only when the user changed it: a value equal to `baseline` (the loaded
+// record's value, or the last committed one) is an untouched legacy value and is left as is.
+function storedValueOnBlur(f, raw, baseline) {
+  return String(raw) === String(baseline ?? '') ? raw : normalizeFieldValue(f, raw);
+}
+
+// Loaded value of an existing record, or undefined when there is no baseline (new record).
+function loadedBaseline(data, loadedData, key) {
+  return data?.id && loadedData ? loadedData[key] : undefined;
 }
 
 // ETP-4557: the shared core validator decides length/max/enum/format on blur (the numeric min/integer
@@ -1530,10 +1542,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
         onChange={(e) => onChange?.(f.key, filterContactsInputValue(windowName, f, e.target.value), f.column)}
         onBlur={(e) => {
           if (!isReadOnly) {
-            // ETP-4557: a phone shows the value that will be stored (whitespace removed).
-            // Only when it differs from the loaded value: an untouched legacy value is left as is.
-            const untouched = Boolean(data?.id) && loadedData && String(loadedData[f.key] ?? '') === e.target.value;
-            const stored = untouched ? e.target.value : normalizeFieldValue(f, e.target.value);
+            const stored = storedValueOnBlur(f, e.target.value, loadedBaseline(data, loadedData, f.key));
             if (stored !== e.target.value) onChange?.(f.key, stored, f.column);
             validateNumericOnBlur(f, stored);
           }

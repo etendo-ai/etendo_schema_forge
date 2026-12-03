@@ -72,6 +72,13 @@ const TOKENS = {
   cellFontWeight: 400,
 };
 
+// A failed inline commit: toast it unless the save handler already told the user (its own toast,
+// or the concurrency-conflict dialog), and (ETP-4557) mark the cell a structured backend code names.
+function reportCommitFailure(err, row, setInvalidCell, ui) {
+  if (!err?.userNotified) toast.error(err?.message || ui('networkError'));
+  if (err?.invalidField) setInvalidCell({ rowId: row.id, colKey: err.invalidField });
+}
+
 // Personal widths apply to every flex track, including the aligned totals row.
 // Unconfigured columns retain the existing content/default sizing policy.
 function lineColumnFlex(column, index) {
@@ -1664,12 +1671,7 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
       // when an id repeats, instead of stacking a fresh toast for every blur.
       toast.success(ui('recordSaved'), { id: `inline-save-${row.id}` });
     } catch (err) {
-      // `userNotified` means the save handler already told the user (its own toast, or the
-      // concurrency-conflict dialog). Toasting again would stack a duplicate on top of the toast,
-      // or a redundant one behind the dialog. Errors from anywhere else still land here.
-      if (!err?.userNotified) toast.error(err?.message || ui('networkError'));
-      // ETP-4557: a structured backend code marks the cell it names.
-      if (err?.invalidField) setInvalidCell({ rowId: row.id, colKey: err.invalidField });
+      reportCommitFailure(err, row, setInvalidCell, ui);
     } finally {
       pendingEditRef.current = null;
     }
