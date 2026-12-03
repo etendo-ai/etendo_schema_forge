@@ -1,8 +1,8 @@
 import {
-  SquaresFourIcon,
   ArrowLineLeftIcon,
   ArrowLineRightIcon,
   CaretRightIcon,
+  DotsThreeIcon,
   FilesIcon,
   FileTextIcon,
   HouseSimpleIcon,
@@ -12,7 +12,7 @@ import {
   ShoppingCartSimpleIcon,
   UserIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useRef, useState } from 'react';
+import { useState } from 'react';
 
 // The main screen's glyphs are the design's own Phosphor icons (spec of 2026-11-17), imported with
 // the library's `*Icon` names like the rest of the app (`pages/first-steps/firstStepsIcons.js`).
@@ -24,9 +24,12 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { LanguageMenuSection } from '@/components/LanguageMenuSection.jsx';
-import { PortalTag, usePortalClientId, usePortalEtendoClick } from './PortalBits.jsx';
+import {
+  PortalEtendoBand, PortalTag, usePortalClientId, usePortalEtendoClick,
+} from './PortalBits.jsx';
 import { etendoLinkFor } from './portalMarketingLinks.js';
 import { PORTAL_HIGHLIGHTS, PORTAL_KIND_META } from './portalPresentation.js';
+import PortalMoreSheet from './PortalMoreSheet.jsx';
 
 
 /**
@@ -74,8 +77,13 @@ function initialsOf(name) {
  * instead of being squeezed into a strip; with no logo the tile shows the company's initials, the
  * way the app's avatars fall back. `round`: the rail header's round avatar (40×40, fully rounded).
  * `decorative`: the company's name is already written beside it, so the image stays silent.
+ * `fill`: the mobile Inicio avatar (light redesign, 2026-12-03): no border and no padding; the logo
+ * is contained (never cropped: wide logotypes are common) on white, as the Figma draws it; the
+ * initials fallback sits on a subtle #F3F5F9 instead of the card.
  */
-export function PortalLogoTile({ identity, logoUrl, size = 'sm', round = false, decorative = false }) {
+export function PortalLogoTile({
+  identity, logoUrl, size = 'sm', round = false, decorative = false, fill = false,
+}) {
   const large = size === 'lg';
   const sizes = {
     xs: 'h-6 w-6 rounded-md',
@@ -85,7 +93,8 @@ export function PortalLogoTile({ identity, logoUrl, size = 'sm', round = false, 
   return (
     <span
       className={cn(
-        'flex shrink-0 items-center justify-center overflow-hidden border border-border bg-card',
+        'flex shrink-0 items-center justify-center overflow-hidden',
+        fill ? (logoUrl ? 'bg-white' : 'bg-[#F3F5F9]') : 'border border-border bg-card',
         sizes[size] ?? sizes.sm,
         round ? 'rounded-full' : '',
       )}
@@ -97,7 +106,7 @@ export function PortalLogoTile({ identity, logoUrl, size = 'sm', round = false, 
           // The tenant name, not "logo": a screen reader should say the company; with no name the
           // empty alt correctly marks the image as decorative.
           alt={decorative ? '' : (identity?.tenantName ?? '')}
-          className="h-full w-full object-contain p-0.5"
+          className={cn('h-full w-full', fill ? 'object-contain' : 'object-contain p-0.5')}
           data-testid="portal-logo"
         />
       ) : (
@@ -365,9 +374,10 @@ function RailExpandedMenu({ kinds, tiles, isActive, onNavigate }) {
  * user menu (the language). Collapsed
  * (56 px): the company's round logo, then icons only — Inicio, and "Mis documentos" with the total
  * count, which expands the rail
- * to choose a kind. The choice is remembered per browser. Mobile: the view's own top bar (each
- * view draws it) and the bottom navigation (Inicio, Presupuestos, Facturas, Más). The user menu
- * holds only the language: the portal has no login.
+ * to choose a kind. The choice is remembered per browser. Mobile: the Etendo band fixed at the top
+ * (light redesign, 2026-12-03), then the view's own top bar (each view draws it), and the bottom
+ * navigation (Inicio, Presupuestos, Facturas, Más). The user menu holds only the language: the
+ * portal has no login.
  */
 export default function PortalShell({ identity, logoUrl, current, tiles, onNavigate, children }) {
   const ui = useUI();
@@ -433,6 +443,8 @@ export default function PortalShell({ identity, logoUrl, current, tiles, onNavig
       </nav>
 
       <div className="flex min-h-0 min-w-0 flex-1 flex-col md:p-2 md:pl-0">
+        {/* Mobile only: the Etendo band, fixed above every view (each view scrolls below it). */}
+        <PortalEtendoBand data-testid="PortalEtendoBand__a5d12f" />
         {children}
       </div>
 
@@ -527,55 +539,17 @@ function PortalPromo() {
 }
 
 /**
- * The customer's entry in the mobile "Más" sheet: the user popup's content (name, email and the
- * language) shown inline. The redesign (2026-11-25) dropped the header avatar that opened it, and
- * the language must stay reachable (PO decision), so it lives here.
- */
-function MoreMenuUser({ identity }) {
-  const { locale, setLocale } = useLocaleSwitch();
-  const name = identity?.businessPartnerName;
-  const email = identity?.email;
-  return (
-    <div className="border-t border-border" data-testid="portal-more-user">
-      {name || email ? (
-        <div className="px-4 py-3" data-testid="portal-user-menu-header">
-          <p className="truncate text-sm font-semibold" title={name ?? undefined}>{name || '—'}</p>
-          {email ? (
-            <p className="mt-1 truncate text-xs text-muted-foreground" title={email} data-testid="portal-user-menu-email">{email}</p>
-          ) : null}
-        </div>
-      ) : null}
-      {setLocale ? (
-        <LanguageMenuSection
-          locale={locale}
-          setLocale={setLocale}
-          testIdFor={(code) => `portal-language-${code.slice(0, 2).toLowerCase()}`}
-          data-testid="LanguageMenuSection__a5d12f" />
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * The mobile bottom navigation (redesign, 2026-11-25): Inicio, Presupuestos, Facturas, and "Más"
- * for the other kinds and the customer's menu (name, email, language). The active item is #325CFF
- * with a 4px dot under its label.
+ * The mobile bottom navigation (redesign, 2026-11-25; values checked against the light redesign of
+ * 2026-12-03): Inicio, Presupuestos, Facturas, and "Más" (DotsThree), which opens the "Más" bottom
+ * sheet (`PortalMoreSheet`: the other kinds, the customer's account, the language). White, a 1px #E3E7EC top rule, padding 8px 0 24px; each
+ * item a 24px icon over its Inter 500 12/16 label, 4px apart. Active: icon #325CFF, label #2F55E8 and
+ * a 4px #325CFF dot below; inactive: icon #81848F, label #6B7280.
  */
 function PortalBottomNav({ identity, onNavigate, isActive }) {
   const ui = useUI();
   const [moreOpen, setMoreOpen] = useState(false);
-  const moreRef = useRef(null);
   const secondary = PORTAL_DOCUMENT_KINDS.filter((kind) => !MOBILE_PRIMARY_KINDS.includes(kind));
   const moreActive = secondary.some((kind) => isActive('list', kind) || isActive('doc', kind));
-
-  useEffect(() => {
-    if (!moreOpen) return undefined;
-    const close = (event) => {
-      if (moreRef.current && !moreRef.current.contains(event.target)) setMoreOpen(false);
-    };
-    document.addEventListener('pointerdown', close);
-    return () => document.removeEventListener('pointerdown', close);
-  }, [moreOpen]);
 
   const go = (target) => {
     setMoreOpen(false);
@@ -592,41 +566,17 @@ function PortalBottomNav({ identity, onNavigate, isActive }) {
       onClick: () => go({ view: 'list', kind }),
     })),
     {
-      key: 'more', Icon: SquaresFourIcon, label: ui('portalMore'), active: moreActive,
+      key: 'more', Icon: DotsThreeIcon, label: ui('portalMore'), active: moreActive,
       onClick: () => setMoreOpen((open) => !open), expanded: moreOpen,
     },
   ];
 
   return (
     <nav
-      ref={moreRef}
       aria-label={ui('portalMainNavigation')}
-      className="fixed inset-x-0 bottom-0 z-20 grid h-[72px] grid-cols-4 border-t border-[#E3E7EC] bg-white px-3 py-2 md:hidden"
+      className="fixed inset-x-0 bottom-0 z-20 grid grid-cols-4 border-t border-[#E3E7EC] bg-white pb-6 pt-2 md:hidden"
       data-testid="portal-bottom-nav"
     >
-      {moreOpen ? (
-        <div
-          className="absolute bottom-full right-3 mb-2 flex max-h-[70vh] min-w-56 flex-col overflow-y-auto rounded-xl border border-border bg-card py-1.5 shadow-lg"
-          data-testid="portal-more-menu"
-        >
-          {secondary.map((kind) => {
-            const Icon = PORTAL_KIND_ICONS[kind];
-            return (
-              <button
-                key={kind}
-                type="button"
-                onClick={() => go({ view: 'list', kind })}
-                className="flex items-center gap-3 px-4 py-3 text-left text-base hover:bg-muted"
-                data-testid={`portal-bottom-nav-${kind.toLowerCase()}`}
-              >
-                <Icon size={20} aria-hidden="true" data-testid="Icon__a5d12f" />
-                {ui(PORTAL_KIND_META[kind].pluralKey)}
-              </button>
-            );
-          })}
-          <MoreMenuUser identity={identity} data-testid="MoreMenuUser__a5d12f" />
-        </div>
-      ) : null}
       {items.map(({ key, Icon, label, active, onClick, expanded }) => (
         <button
           key={key}
@@ -635,13 +585,18 @@ function PortalBottomNav({ identity, onNavigate, isActive }) {
           aria-expanded={expanded}
           onClick={onClick}
           className={cn(
-            'flex flex-col items-center justify-center gap-0.5 text-xs leading-4',
-            active ? 'font-medium text-[#325CFF]' : 'text-[#6B7280]',
+            'flex min-w-0 flex-col items-center justify-center gap-1 py-2 text-xs font-medium leading-4 tracking-[-0.005em]',
+            active ? 'text-[#2F55E8]' : 'text-[#6B7280]',
           )}
           data-testid={`portal-bottom-nav-${key}`}
         >
-          <Icon size={20} weight={active ? 'fill' : 'regular'} aria-hidden="true" data-testid="Icon__a5d12f" />
-          {label}
+          <Icon
+            size={24}
+            weight={active ? 'fill' : 'regular'}
+            className={active ? 'text-[#325CFF]' : 'text-[#81848F]'}
+            aria-hidden="true"
+            data-testid="Icon__a5d12f" />
+          <span className="max-w-full truncate">{label}</span>
           <span
             className={cn('h-1 w-1 rounded-full', active ? 'bg-[#325CFF]' : 'bg-transparent')}
             aria-hidden="true"
@@ -649,6 +604,13 @@ function PortalBottomNav({ identity, onNavigate, isActive }) {
           />
         </button>
       ))}
+      <PortalMoreSheet
+        open={moreOpen}
+        onOpenChange={setMoreOpen}
+        kinds={secondary.map((kind) => ({ kind, Icon: PORTAL_KIND_ICONS[kind], label: ui(PORTAL_KIND_META[kind].pluralKey) }))}
+        identity={identity}
+        onKind={(kind) => go({ view: 'list', kind })}
+        data-testid="PortalMoreSheet__a5d12f" />
     </nav>
   );
 }
