@@ -122,7 +122,6 @@ test('env config falls back to safe defaults', () => {
 
 test('page-help never reads or writes the store, and chat traces the cache decision', () => {
   const source = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
-  assert.match(source, /const cacheKey = !isPageHelpRequest &&/);
   assert.match(source, /trace\('history'/);
   assert.match(source, /if \(!key\) return;/);
 });

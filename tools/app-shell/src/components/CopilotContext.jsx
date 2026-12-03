@@ -1,6 +1,7 @@
-import { createContext, useContext, useState, useCallback, useMemo } from 'react';
+import { createContext, useContext, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { useCopilotChat } from './copilot/useCopilotChat.js';
 import { useAiCopilotChat } from './copilot/useAiCopilotChat.js';
+import { COPILOT_EVENTS, COPILOT_TARGETS, trackCopilotEvent } from './copilot/copilotTelemetry.js';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { COPILOT_NATIVE_SUPPORT_CAPABILITY, isCapabilityVisible, isUnifiedSupportEnabled } from '@/lib/capabilityVisibility.js';
@@ -22,8 +23,21 @@ export function CopilotProvider({ children, menuGroups }) {
   const [pendingUnread, setPendingUnread] = useState(false);
   const { token } = useAuth();
   const legacy = useCopilotChat({ token });
-  const open = useCallback(() => setIsOpen(true), []);
-  const openAtUnread = useCallback(() => { setPendingUnread(true); setIsOpen(true); }, []);
+  // ETP-6557 — the surface that opened the panel: the floating page-help suggestion passes
+  // `{ target: 'page-help' }`; every other caller (buttons, the help menu, the agent's open_copilot
+  // tool) is the chat.
+  const openTargetRef = useRef(COPILOT_TARGETS.AGENT_CHAT);
+  const open = useCallback((options) => {
+    openTargetRef.current = options?.target === COPILOT_TARGETS.PAGE_HELP
+      ? COPILOT_TARGETS.PAGE_HELP
+      : COPILOT_TARGETS.AGENT_CHAT;
+    setIsOpen(true);
+  }, []);
+  const openAtUnread = useCallback(() => {
+    openTargetRef.current = COPILOT_TARGETS.AGENT_CHAT;
+    setPendingUnread(true);
+    setIsOpen(true);
+  }, []);
   const clearPendingUnread = useCallback(() => setPendingUnread(false), []);
   // Unified help and support (Epic ETP-3504): the backend's per-account verdict (the agent chat is always on).
   const capabilities = useCapabilitiesSafe();
@@ -31,6 +45,16 @@ export function CopilotProvider({ children, menuGroups }) {
   // Native support (F4): the user's files go to the support person, so the chat can take any support file.
   const attachmentsEnabled = unifiedSupport && isCapabilityVisible(capabilities, COPILOT_NATIVE_SUPPORT_CAPABILITY);
   const ai = useAiCopilotChat({ onOpenCopilot: open, menuGroups, unifiedSupport, attachmentsEnabled });
+
+  // copilot_panel_opened: once per closed → open transition of the panel.
+  const wasOpenRef = useRef(false);
+  useEffect(() => {
+    const wasOpen = wasOpenRef.current;
+    wasOpenRef.current = isOpen;
+    if (!isOpen || wasOpen) return;
+    trackCopilotEvent(COPILOT_EVENTS.PANEL_OPENED, { target: openTargetRef.current, conversationId: ai.conversationId });
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- fires on the open transition only
+  }, [isOpen]);
   const state = useMemo(() => ({
     ...legacy.state,
     conversations: ai.conversations,
@@ -80,6 +104,8 @@ export function CopilotProvider({ children, menuGroups }) {
     showPageHelp: ai.actions.showPageHelp,
     // Native support only: all the picked files at once, so the limits see them together.
     ...(attachmentsEnabled ? { attachFiles: ai.actions.attachFiles } : {}),
+    // ETP-6557: thumbs up/down on a stored reply.
+    rateMessage: ai.actions.rateMessage,
   }), [attachmentsEnabled, ai.actions, legacy.actions]);
 
   const close = useCallback(() => {
@@ -88,6 +114,7 @@ export function CopilotProvider({ children, menuGroups }) {
     actions.clearAttachments();
   }, [actions]);
   const toggle = useCallback(() => {
+    openTargetRef.current = COPILOT_TARGETS.AGENT_CHAT;
     setIsOpen(prev => {
       const next = !prev;
       if (!next) {

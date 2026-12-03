@@ -6,8 +6,9 @@ import { buildWriteHeaders } from '@/auth/api.js';
 import { getStoredLocale, useMenuLabel, useUI } from '@/i18n';
 import { useCurrentWindowContext } from '@/components/CurrentWindowContext';
 import { buildSupportContext } from '@/lib/supportContext.js';
-import { createAgentConversation, appendAgentMessages, getAgentConversationMessages } from './agentChatApi.js';
-import { ATTACHED_NOTE, attachedNote, conversationTitle, hasPendingTool, toUiMessages, unsavedMessages } from './agentHistory.js';
+import { createAgentConversation, appendAgentMessages, getAgentConversationMessages, rateAgentMessage } from './agentChatApi.js';
+import { ATTACHED_NOTE, attachedNote, conversationTitle, hasPendingTool, storedMessageId, storedRatings, toUiMessages, unsavedMessages } from './agentHistory.js';
+import { COPILOT_EVENTS, COPILOT_TARGETS, trackCopilotEvent } from './copilotTelemetry.js';
 import { useAgentConversations } from './useAgentConversations.js';
 import { readAttachment, selectAttachable, toFilePart, withoutEarlierFileData } from './chatAttachments.js';
 import { AmbiguousWindowError, UnknownWindowError, assertInternalPath, buildWindowRouteIndex, knownWindowSlugs, normalizeWindowKey } from './windowRoutes.js';
@@ -365,6 +366,17 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   // retrying every turn. The chat itself is unaffected.
   const historyRefusedRef = useRef(false);
   const selectSeqRef = useRef(0);
+  // ETP-6557 — assistant replies stored with an external_id (the only ones the rating endpoint can
+  // address) and the rating each has, keyed by UIMessage id (= external_id).
+  const [rateableIds, setRateableIds] = useState(() => new Set());
+  const [ratings, setRatings] = useState({});
+  const ratingsRef = useRef(ratings);
+  const replaceRatings = useCallback(next => {
+    ratingsRef.current = next;
+    setRatings(next);
+  }, []);
+  // The conversation copilot_session_started was already sent for: once per conversation.
+  const sessionStartedRef = useRef(null);
   const statusRef = useRef('ready');
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [loadError, setLoadError] = useState('');
@@ -597,14 +609,15 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     conversationIdRef.current = id;
     setConversationId(id);
     conversationCreatedRef.current = false;
-    savedIdsRef.current = new Set();
     turnAbortedRef.current = false;
+    setRateableIds(new Set());
+    replaceRatings({});
     setLoadError('');
     setFileError('');
     setFiles([]);
     setIsLoadingMessages(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- isBusy only reads a ref
-  }, [chat.setMessages, chat.stop, chat.clearError]);
+  }, [chat.setMessages, chat.stop, chat.clearError, replaceRatings]);
 
   const history = useAgentConversations({ activeId: conversationId, onActiveRemoved: startNewConversation });
   const { upsertConversation } = history;
@@ -630,7 +643,12 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
           conversation_id: id,
           messages: batch.map(({ role, text, external_id }) => ({ role, text, external_id })),
         });
-        if (conversationIdRef.current === id) batch.forEach(m => savedIdsRef.current.add(m.id));
+        if (conversationIdRef.current === id) {
+          batch.forEach(m => savedIdsRef.current.add(m.id));
+          // Saved with external_id = UIMessage id: from now on these replies can be rated.
+          const replies = batch.filter(m => m.role === 'assistant').map(m => m.id);
+          if (replies.length > 0) setRateableIds(previous => new Set([...previous, ...replies]));
+        }
       } catch (error) {
         // 401/403: not allowed; 404: the history endpoints are not installed on this server.
         if ([401, 403, 404].includes(error?.status)) historyRefusedRef.current = true;
@@ -687,12 +705,17 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     conversationCreatedRef.current = true;
     savedIdsRef.current = new Set();
     turnAbortedRef.current = false;
+    setRateableIds(new Set());
+    replaceRatings({});
     setLoadError('');
     setIsLoadingMessages(true);
     try {
       const stored = await getAgentConversationMessages(id);
       if (sequence !== selectSeqRef.current) return;
-      savedIdsRef.current = new Set(stored.map(m => m.id));
+      savedIdsRef.current = new Set(stored.map(storedMessageId));
+      const rated = storedRatings(stored);
+      setRateableIds(rated.rateableIds);
+      replaceRatings(rated.ratings);
       chat.setMessages(toUiMessages(stored));
     } catch (error) {
       if (sequence === selectSeqRef.current) setLoadError(error instanceof Error ? error.message : '');
@@ -700,7 +723,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       if (sequence === selectSeqRef.current) setIsLoadingMessages(false);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- isBusy only reads a ref
-  }, [chat.setMessages, chat.stop, chat.clearError]);
+  }, [chat.setMessages, chat.stop, chat.clearError, replaceRatings]);
 
   const stop = useCallback(() => {
     if (isBusy()) turnAbortedRef.current = true;
@@ -760,8 +783,19 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       text: attached.length ? messageText({ ...message, parts: textParts }) : messageText(message),
       ...(attached.length ? { files: attached } : {}),
       at: message.metadata?.at ?? firstSeenRef.current.get(message.id),
+      // ETP-6557: a reply can be rated once it is stored (its external_id is this id).
+      ...(message.role === 'user' ? {} : { rateable: rateableIds.has(message.id), rating: ratings[message.id] ?? null }),
     };
-  }).filter(message => message.text || message.role === 'user'), [chat.messages]);
+  }).filter(message => message.text || message.role === 'user'), [chat.messages, rateableIds, ratings]);
+
+  // copilot_session_started: the first user message of a conversation, sent once. A resumed
+  // conversation already has user messages, so continuing it starts no session.
+  const trackSessionStart = useCallback(target => {
+    const id = conversationIdRef.current;
+    if (sessionStartedRef.current === id || messagesRef.current.some(m => m.role === 'user')) return;
+    sessionStartedRef.current = id;
+    trackCopilotEvent(COPILOT_EVENTS.SESSION_STARTED, { target, conversationId: id });
+  }, []);
 
   // ETP-4576: no `token` in this gate. Under the cookie session the client holds none, so
   // gating on it would swallow every message silently. authHeaders() already resolves the
@@ -780,6 +814,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       const restore = () => {
         if (filesEpochRef.current === epoch) commitPendingFiles([...sentFiles, ...pendingFilesRef.current]);
       };
+      trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);
       try {
         await chat.sendMessage(value ? { text: value, files: nativeFiles } : { files: nativeFiles });
       } catch (error) {
@@ -794,6 +829,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     const pending = files;
     if (!pending.length) {
       setInput('');
+      trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);
       await chat.sendMessage({ text: value });
       return;
     }
@@ -819,6 +855,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     }
     setInput('');
     setFiles([]);
+    trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);
     try {
       await chat.sendMessage({ text: value, files: parts });
     } finally {
@@ -827,7 +864,26 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     }
 
 
-  }, [attachmentsEnabled, chat, commitPendingFiles, files, ui]);
+  }, [attachmentsEnabled, chat, commitPendingFiles, files, trackSessionStart, ui]);
+
+  /**
+   * Thumbs up/down on a stored reply (ETP-6557). Throws when the rating is not saved, so the
+   * caller can say so; the Mixpanel event is sent only when the saved value changes (adding a
+   * comment to a thumbs down is not a second correction).
+   */
+  const rateMessage = useCallback(async (messageId, rating, comment = null) => {
+    const id = conversationIdRef.current;
+    await rateAgentMessage({ conversationId: id, messageId, rating, comment, target: COPILOT_TARGETS.AGENT_CHAT });
+    if (conversationIdRef.current !== id) return;
+    const previous = ratingsRef.current[messageId]?.value;
+    const savedComment = rating === 'down' && typeof comment === 'string' ? comment.trim() || null : null;
+    replaceRatings({ ...ratingsRef.current, [messageId]: { value: rating, comment: savedComment } });
+    if (previous === rating) return;
+    trackCopilotEvent(
+      rating === 'up' ? COPILOT_EVENTS.TASK_RESOLVED : COPILOT_EVENTS.CORRECTION_NEEDED,
+      { target: COPILOT_TARGETS.AGENT_CHAT, conversationId: id },
+    );
+  }, [replaceRatings]);
 
   // Native support (F4): attach files to the next message. What cannot be attached is said, never silently dropped.
   const attachFiles = useCallback(async (picked) => {
@@ -920,9 +976,11 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   const showPageHelp = useCallback(() => {
     const suggestion = pageHelpSuggestion.trim();
     setPageHelpSuggestion('');
-    onOpenCopilot?.();
-    if (suggestion) chat.sendMessage({ text: suggestion });
-  }, [chat, onOpenCopilot, pageHelpSuggestion]);
+    onOpenCopilot?.({ target: COPILOT_TARGETS.PAGE_HELP });
+    if (!suggestion) return;
+    trackSessionStart(COPILOT_TARGETS.PAGE_HELP);
+    chat.sendMessage({ text: suggestion });
+  }, [chat, onOpenCopilot, pageHelpSuggestion, trackSessionStart]);
 
   const actions = useMemo(() => ({
     sendMessage,
@@ -945,7 +1003,8 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     addToolResult: chat.addToolOutput,
     requestPageHelp,
     showPageHelp,
-  }), [attachFiles, uploadFile, removeFile, chat.addToolOutput, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, requestPageHelp, retry, selectConversation, sendMessage, showPageHelp, startNewConversation, stop]);
+    rateMessage,
+  }), [attachFiles, uploadFile, removeFile, chat.addToolOutput, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, rateMessage, requestPageHelp, retry, selectConversation, sendMessage, showPageHelp, startNewConversation, stop]);
 
   return {
     messages,

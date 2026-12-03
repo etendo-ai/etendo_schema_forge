@@ -925,7 +925,7 @@ Create response (201). `clientSecret` is present only on create and rotate:
 | Nature | Frontend-only visual gate; not an authorization boundary. No backend feature-flag entry exists for this key. |
 | Value management | Provided by the feature-flag provider (OpenFeature with ConfigCat as the remote control plane; local override through `VITE_FEATURE_FLAGS`). The flag is managed in ConfigCat. |
 | Route | `/api-keys`, registered unconditionally (`tools/app-shell/src/runtime-routes.jsx`), so a deep link always loads the page component |
-| Page self-gate | `ApiKeysPage` renders nothing unless the flag is on, `capabilities.isAdminOrClientAdmin === true` and `capabilities.publicApiKeyManagement === true` |
+| Page self-gate | `ApiKeysPage` renders nothing unless the flag is on, `capabilities.isAdminOrClientAdmin === true` and `capabilities.publicApiKeyManagement === true`, and makes no request (no `GET /oauth2/api-keys`) while that gate is closed |
 | Menu item | `api-keys`, label "Public API Keys", with `featureFlag: "public-api-keys"` and `capability: "isAdminOrClientAdmin"` (`tools/app-shell/src/menu.json`). The label is translated through `menus["Public API Keys"]` in the locale files ("Claves de API públicas" in Spanish) |
 | Create and edit form | Create asks for the name and the capabilities and always stores an active key (`POST` takes no `isActive`); the **Active** switch appears only when editing, where `PUT` sends it |
 | Command palette | The item is filtered by `featureFlag` and by `capabilities[capability] === true` (`tools/app-shell/src/components/CommandPalette.jsx`) |

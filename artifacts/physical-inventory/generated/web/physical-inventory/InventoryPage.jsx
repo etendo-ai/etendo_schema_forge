@@ -214,6 +214,10 @@ export const api = {
     "es_ES": {
       "Processed": "Estado",
       "C_UOM_ID": "Unidad"
+    },
+    "es_AR": {
+      "Processed": "Estado",
+      "C_UOM_ID": "Unidad"
     }
   }
 };
