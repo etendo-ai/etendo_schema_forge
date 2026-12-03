@@ -1610,7 +1610,9 @@ describe('useEntity — phone is saved normalised, defaults still save (ETP-4557
     act(() => { hook.result.current.handleChange('name', 'abcd'); });
     await act(async () => { await hook.result.current.handleSave({ silent: true }); });
     expect(bodies).toHaveLength(1);
-    expect(JSON.stringify(bodies[0].body)).not.toContain('+34910565400');
+    expect(JSON.stringify(bodies[0].body)).toContain('abcd');
+    // The phone is either not sent or sent as loaded; it is never normalised.
+    expect(bodies[0].body.etgoPhone ?? '+34 910 56 54 00').toBe('+34 910 56 54 00');
   });
 
   it('a create whose backend defaults are valid still saves (full validation of a new record)', async () => {

@@ -753,7 +753,8 @@ function DeferredInput({ f, committedValue, onCommit, onFieldBlur, onValidateBlu
     // getNumericFieldError which only handles `min`/`integer`. ETP-4887.
     v = clampNumericFieldMax(f, v);
     // ETP-4557: a phone shows (and commits) the value that will be stored, whitespace removed.
-    v = normalizeFieldValue(f, v);
+    // Only when the user changed it: an untouched legacy value is left as loaded.
+    if (!sameAsLast(v)) v = normalizeFieldValue(f, v);
     // Re-sync the displayed buffer to the (possibly coerced) committed value.
     setBuffer(v);
     // Only COMMIT (fires the callout via onChange) when the value differs from the value the USER
@@ -1530,7 +1531,9 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
         onBlur={(e) => {
           if (!isReadOnly) {
             // ETP-4557: a phone shows the value that will be stored (whitespace removed).
-            const stored = normalizeFieldValue(f, e.target.value);
+            // Only when it differs from the loaded value: an untouched legacy value is left as is.
+            const untouched = Boolean(data?.id) && loadedData && String(loadedData[f.key] ?? '') === e.target.value;
+            const stored = untouched ? e.target.value : normalizeFieldValue(f, e.target.value);
             if (stored !== e.target.value) onChange?.(f.key, stored, f.column);
             validateNumericOnBlur(f, stored);
           }

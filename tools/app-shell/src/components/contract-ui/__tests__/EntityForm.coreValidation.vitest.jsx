@@ -115,6 +115,16 @@ describe('EntityForm — shared core validator (ETP-4557)', () => {
     expect(screen.getByTestId('field-etgoPhone')).toHaveValue('+34910565400');
   });
 
+  it('blur on an untouched spaced legacy phone of an existing record does not rewrite it', () => {
+    const phone = { key: 'etgoPhone', label: 'Phone', type: 'text', column: 'EM_Etgo_Phone', validation: { maxLength: 15 } };
+    const onChange = vi.fn();
+    const legacy = { id: 'R1', etgoPhone: '+34 910 56 54 00' };
+    render(<EntityForm fields={[phone]} data={legacy} loadedData={legacy} onChange={onChange} />);
+    fireEvent.blur(screen.getByTestId('field-etgoPhone'));
+    expect(onChange).not.toHaveBeenCalled();
+    expect(screen.getByTestId('field-etgoPhone')).toHaveValue('+34 910 56 54 00');
+  });
+
   it('blur with an invalid value sets the inline error through onFieldError', () => {
     const onFieldError = vi.fn();
     render(<EntityForm fields={[email]} data={{ etgoEmail: 'nope' }} onChange={vi.fn()} onFieldError={onFieldError} />);
