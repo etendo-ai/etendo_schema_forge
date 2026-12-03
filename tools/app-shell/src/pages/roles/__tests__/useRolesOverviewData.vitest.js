@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/pages/roles/useRolesOverviewData.js
 // Vitest coverage for ETP-4907's Roles-overview data-shaping helpers and the
 // `useRolesOverviewData()` hook itself. Follow-up update: the hook now wires
 // the REAL `fetchRolesOverview()` (`lib/rolesApi.js`, ETP-4513) instead of an

@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/windows/custom/user/UserRolesTab.jsx
+// @covers tools/app-shell/src/pages/roles/useRolesOverviewData.js
 /**
  * Tests for UserRolesTab — ETP-4906 "Roles del usuario" live permission-preview
  * matrix. See the component's own doc comment for the cross-task coupling with
