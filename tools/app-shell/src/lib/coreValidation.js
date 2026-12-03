@@ -12,7 +12,7 @@
 //   - the native-control attributes (`maxLength`, `min`, `max`, `inputMode`).
 // It never mutates data and contains no window-specific branch.
 import {
-  validateRecord, ERROR_CODES, inferFormatConstraints, describeValidationError,
+  validateRecord, ERROR_CODES, inferFormatConstraints, describeValidationError, normalizePhone,
 } from '@etendo-ai/app-shell-core/lib/validation/index.js';
 
 export { ERROR_CODES };
@@ -71,7 +71,7 @@ export function getFieldErrors(field, value, { hasPrevious = false, previous } =
   // A phone is measured like import does: separators stripped, so a spaced value that is valid
   // once normalised is not rejected here (and the native maxLength never truncates it).
   const isPhone = descriptor.validation.format === 'phone';
-  const prepare = (v) => { const withPrefix = withInputPrefix(field, v); return isPhone && typeof withPrefix === 'string' ? withPrefix.replace(/\s+/g, '') : withPrefix; };
+  const prepare = (v) => { const withPrefix = withInputPrefix(field, v); return isPhone && typeof withPrefix === 'string' ? normalizePhone(withPrefix) : withPrefix; };
   const effective = prepare(value);
   const { errors } = validateRecord({
     fields: [descriptor],
@@ -231,4 +231,33 @@ export function safeBackendMessage(msg, ui) {
   if (typeof msg !== 'string' || msg.trim() === '') return msg;
   if (!(INTERNAL_DETAIL_RE.test(msg) || SERVER_TEXT_RE.test(msg) || JAVA_CLASS_RE.test(msg))) return msg;
   return typeof ui === 'function' ? ui('backendGenericError') : 'backendGenericError';
+}
+
+/**
+ * Value as it is stored: a phone-format field loses its whitespace (the engine's `normalizePhone`,
+ * the same one import uses), so the length that is checked is the length that is sent. Any other
+ * field, or a non-string value, is returned unchanged.
+ * @param {object} field runtime field config.
+ * @param {*} value value about to be sent.
+ * @returns {*} the value to send.
+ */
+export function normalizeFieldValue(field, value) {
+  if (typeof value !== 'string' || toDescriptor(field).validation.format !== 'phone') return value;
+  return normalizePhone(value);
+}
+
+/**
+ * Copy of a save/PATCH payload with every phone field the user changed normalised.
+ * An untouched (legacy) phone is not rewritten.
+ * @param {object} payload request body keyed by field key.
+ * @param {Array<object>} fields registered form field configs.
+ * @param {Set<string>} changedKeys keys the user edited this session.
+ * @returns {object} payload to send.
+ */
+export function normalizePhonePayload(payload, fields, changedKeys) {
+  const next = { ...payload };
+  for (const f of fields || []) {
+    if (f?.key in next && changedKeys?.has?.(f.key)) next[f.key] = normalizeFieldValue(f, next[f.key]);
+  }
+  return next;
 }

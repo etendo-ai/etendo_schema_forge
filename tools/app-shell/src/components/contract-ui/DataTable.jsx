@@ -36,7 +36,7 @@ import { CELL_RENDERERS, renderNeutralTagCell } from './DataTable.cellRenderers.
 import { gridHeaderProps, gridReorderHandle, gridResizeHandle } from './GridColumnHeaderControls.jsx';
 import { tagColumnsFromAux } from '@/lib/auxReference.js';
 import { resolveColumnLink, resolveFkNavigation } from './fkNavigation.js';
-import { getFieldError, getNativeInputProps } from '@/lib/coreValidation.js';
+import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { getContactsTextFieldError, filterContactsInputValue } from './contactsFieldValidation.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
@@ -1563,7 +1563,8 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
           return false;
         }
         // Read from ref (always current) instead of the stale `values` closure.
-        const coercedValues = coerceFieldValues(valuesRef, fields);
+        const coercedValues = Object.fromEntries(Object.entries(coerceFieldValues(valuesRef, fields))
+          .map(([k, v]) => [k, normalizeFieldValue(fields.find(f => f.key === k), v)]));
 
         const result = await onAdd(coercedValues);
         if (result === false || result == null) {

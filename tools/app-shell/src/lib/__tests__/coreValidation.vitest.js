@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/lib/coreValidation.js
 import { describe, it, expect } from 'vitest';
 import {
-  getFieldError, getFieldErrors, getFirstViolation, getNativeInputProps, mapBackendFieldErrors, structuredBackendError, safeBackendMessage, ERROR_CODES,
+  getFieldError, getFieldErrors, getFirstViolation, normalizeFieldValue, normalizePhonePayload, getNativeInputProps, mapBackendFieldErrors, structuredBackendError, safeBackendMessage, ERROR_CODES,
 } from '../coreValidation.js';
 import { validateRow } from '@etendo-ai/app-shell-core/lib/import/validateRows.js';
 
@@ -120,6 +120,16 @@ describe('coreValidation — same code across form, grid and import (ETP-4557)',
     expect(validateRow({ etgoPhone: value }, { phoneTargets: ['etgoPhone'] }).valid).toBe(true);
     expect(getNativeInputProps(phone)).not.toHaveProperty('maxLength');
     expect(getFieldError(phone, '1234 5678 9012 3456').code).toBe('MAX_LENGTH');
+  });
+  it('a changed phone is sent normalised: the checked value is the stored value (ETP-4557 r8)', () => {
+    const phone = { key: 'etgoPhone', column: 'EM_Etgo_Phone', type: 'text', maxLength: 15, validation: { maxLength: 15 } };
+    const other = { key: 'name', type: 'text' };
+    expect(normalizeFieldValue(phone, '+34 910 56 54 00')).toBe('+34910565400');
+    expect(normalizeFieldValue(other, 'a b')).toBe('a b');
+    const body = { etgoPhone: '+34 910 56 54 00', name: 'a b' };
+    expect(normalizePhonePayload(body, [phone, other], new Set(['etgoPhone', 'name']))).toEqual({ etgoPhone: '+34910565400', name: 'a b' });
+    // an untouched legacy phone is not rewritten
+    expect(normalizePhonePayload(body, [phone, other], new Set(['name'])).etgoPhone).toBe('+34 910 56 54 00');
   });
   it('valid values pass everywhere', () => {
     const ok = { website: 'https://acme.com', phone: '+34 910', etgoEmail: 'a@b.co' };

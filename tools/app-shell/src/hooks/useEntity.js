@@ -24,7 +24,7 @@ import {
     CONTACTS_TAX_ID_FIELD,
     CONTACTS_TAX_ID_KEY_FIELD,
 } from '@/components/contract-ui/contactsFieldValidation.js';
-import { getFirstViolation, mapBackendFieldErrors, safeBackendMessage } from '@/lib/coreValidation.js';
+import { getFirstViolation, mapBackendFieldErrors, safeBackendMessage, normalizePhonePayload } from '@/lib/coreValidation.js';
 import { clampNumericFieldMax, getNumericFieldError, numericFieldToastId, trackSaveBlockToast, dismissSaveBlockToasts } from '@/lib/numericValidation.js';
 import { dateFieldToastId, getDateFieldError } from '@/lib/dateFieldValidation.js';
 import { getReadOnly, getVisible, getMissingRequiredFields, mergeValidationFields } from '@/lib/requiredFields.js';
@@ -2481,7 +2481,7 @@ export function useEntity(entity, childEntity, {
         const url = getUrl(isNew, apiBaseUrl, entity, clampedEditing);
         // Use PATCH for existing records (partial update), POST for new
         const method = getMethod(isNew);
-        const payload = buildSavePayload({
+        const rawPayload = buildSavePayload({
             isNew,
             selected,
             editing: clampedEditing,
@@ -2494,6 +2494,8 @@ export function useEntity(entity, childEntity, {
             contractFields,
             calloutTouchedKeysRef,
         });
+        // ETP-4557: a changed phone is sent without whitespace, so the length checked is the length stored.
+        const payload = normalizePhonePayload(rawPayload, allFormFields, userChangedKeysRef.current);
         // ETP-5840 CP-B1: the callout-touched keys this body actually carries, snapshotted NOW.
         // Only these are forgotten on success — see the res.ok branch.
         const travelledCalloutTouchedKeys = Object.keys(payload).filter(k => calloutTouchedKeysRef.current.has(k));

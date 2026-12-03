@@ -38,7 +38,7 @@ import { GridViewControls } from './GridViewControls.jsx';
 import { gridHeaderProps, gridReorderHandle, gridResizeHandle } from './GridColumnHeaderControls.jsx';
 import { ACTION_SLOT_WIDTH_PX, resolveTrailingColumn } from '@/lib/linesActionSlot.js';
 import { registerLinesScrollHost, unregisterLinesScrollHost, useLinesAddRowDraft } from '@/lib/linesScrollHost.js';
-import { getFieldError, getNativeInputProps } from '@/lib/coreValidation.js';
+import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { getContactsTextFieldError } from './contactsFieldValidation.js';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { NUMERIC_FIELD_TYPES, TWO_DECIMAL_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
@@ -1646,7 +1646,7 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
       toast.error(ui(contactsError.key, contactsError.params));
       return;
     }
-    const effectiveValue = clampToMax(col, value);
+    const effectiveValue = normalizeFieldValue(col, clampToMax(col, value));
     pendingEditRef.current = { rowId: row.id, key: col.key };
     try {
       await onUpdateRow?.(row, col.key, effectiveValue, {

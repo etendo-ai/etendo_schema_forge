@@ -44,6 +44,7 @@ contract through `EntityForm.getInputType`.
   `etgoPhone.validation.maxLength: 15` (set in `decisions.json`), so a 16-character phone fails
   with `MAX_LENGTH` in the form, the grid and import. Phone length is measured on the normalised value (separators stripped) in every flow, and the native
   `maxLength` is not emitted for a phone, so a pasted spaced number is never truncated.
+  The value that is checked is also the value that is stored: form (create and edit), grid add-row and inline edit send a changed phone through the engine's `normalizePhone` (whitespace removed, the same function import uses), so `+34 910 56 54 00` is stored as `+34910565400` and fits the 15-character column. An untouched legacy phone is not rewritten. Declared exception to the native `maxLength` rule: phone fields.
 - Failed responses: structured codes map to localized inline/field messages; any other message that
   looks like SQL, a stack trace or another internal detail is replaced by `backendGenericError`
   (`extractErrorMessage` wraps every caller). Ordinary business messages keep their translation path.
