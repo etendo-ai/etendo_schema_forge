@@ -69,6 +69,40 @@ information, neutral and destructive roles for business state. This keeps the
 window consistent when the active theme changes.
 - Submit calls `createAccount(payload)` from `useAccountMutations`. On 409 the duplicate-name error shows as an inline validation message (not a toast).
 
+## Edit modal layout (Figma «Editar Cuenta», ETP-6516)
+
+Visual restyle of `EditAccountModal.jsx` to the Figma frames «Editar Cuenta Ventana Contactos» (no bank
+connection) and «Editar Cuenta» (with connection). **No functional change**: same saves, same
+bank-connection flows, same validation, same `data-testid`s. The bank block, the footer and the tolerance
+steppers moved out of the 2,200-line file into `EditAccountBankConnection.jsx`, `EditAccountFooter.jsx`
+and `ToleranceStepper.jsx`.
+
+- **Header:** the title is followed by two small neutral chips, Type («Banco») and Currency («EUR»), once
+  the account is locked (`edit-account-status-chips`; while still editable they stay form fields).
+- **Tabs:** «General | Contabilidad» is a full-width segmented pill switch (gray track, active segment
+  raised on white, no icons) built from the same `Tabs` primitives (role/`aria-selected` unchanged).
+- **IBAN:** the copy button (`edit-account-iban-copy`) sits inside the input, on the right.
+- **Conexión bancaria** (`edit-account-connection-header`): title row with the status chip («✓ Conectada»,
+  «Desactivada», «Sin conectar») and the action on the right, all outline buttons. Without a link the row is a
+  gray card with «Conectar banco» (disabled plus the Spain-only hint when ineligible). With a link the sub line
+  reads «<banco> · Última sincronización: hace X» (`financeAccountsEditLastSyncAgo`) and the
+  «Sincronizar movimientos bancarios» button (same label, icon, syncing animation and disabled rule of ETP-6154)
+  is on the right; the gray card (`bank-connection-panel`) below holds only the import settings and the
+  re-authorization notice.
+- **Conciliación | Remesas:** one two-column row (`reconciliation-remittances-row`), «Configuración de
+  conciliación» left and «Remesas» («Identificador del acreedor») right; when Remesas is hidden conciliación
+  takes the row alone. The two tolerances are small steppers (`ToleranceStepper`: input − +, unit in muted text,
+  same min/max/step, raw-string state and validation as before; the −/+ buttons are `<testId>-decrease/-increase`).
+- **Footer:** blue primary «Guardar» (was «Guardar cambios», key `financeAccountsEditSave`, `bg-primary`) with a
+  save icon, plain «Cancelar». The left side is ONE outline «Más acciones ▾» menu (`edit-account-more-actions`,
+  opens upward) in every state; the old «Archivar cuenta ▾» split button and the standalone red button are gone.
+  Items, each only where it applied before: «Desconectar banco» (`bank-connection-disconnect`, live connection),
+  «Eliminar conexión» (`bank-connection-delete-only`, live or deactivated link), a divider (only if the connection
+  group is not empty), then archive / «Desarchivar» (`edit-account-more-actions-archive|unarchive`) and «Eliminar
+  cuenta» for a deletable, non-archived account (`edit-account-more-actions-delete`). Destructive items are red.
+  Same handlers and confirm dialogs.
+- Modal width is unchanged (1080px: the Contabilidad tab needs the 3-column grid; Figma's frame is ~680px).
+
 ## Edit Account Modal (unified, ETP-4097 / T3; tabs added ETP-4530)
 
 `EditAccountModal.jsx` — rendered from the row kebab "Edit account" action, the row-hover pencil,
@@ -1150,8 +1184,8 @@ Disconnecting mirrors Etendo Classic's "Permanent deletion" checkbox, as two dis
 | **Desconectar** | `false` | Deactivates the connection on Salt Edge and locally. The account keeps its Salt Edge link, so it stays reconnectable and no history is lost. | `ConfirmDialog` with an explanatory body |
 | **Borrar conexión** | `true` | Deletes the connection at the provider and unlinks the account. Irreversible. | `BankConnectionDeleteConfirmModal` — the full warning cartel (consequence list + yellow warning box), carrying Classic's irreversibility text |
 
-Both are reachable from the Edit modal footer (a split button: primary "Desconectar" plus a
-chevron revealing "Borrar conexión") and from the row kebab.
+Both are reachable from the Edit modal footer — since ETP-6516 inside the «Más acciones» menu
+(«Desconectar banco» and «Eliminar conexión»; see "Edit modal layout (Figma, ETP-6516)") — and from the row kebab.
 
 **Three connection states.** A soft disconnect leaves the account neither connected nor
 unconnected, so `bankConnected` alone is no longer enough. The backend also emits
@@ -1315,16 +1349,10 @@ and is independent of Archive/Unarchive — a deletable, still-active account ca
 *instead of* deleted, so both menu items can appear together. Confirm calls `deleteAccount(id)`
 (`DELETE`); a 409 (a dependency appeared after the row was loaded) surfaces the backend's
 human-readable message verbatim as a toast, same defense-in-depth shape as the archive dialog's
-open-reconciliations guard. `EditAccountModal`'s destructive footer slot renders one of three
-shapes depending on `isDeleteMode(account)` (exported from `EditAccountModal.jsx`, alongside
-`isUnarchiveMode`): **archived** → a plain button, *Desarchivar* (no chevron — nothing to
-reveal); **not archived and deletable** → a `FooterSplitButton`, mirroring the bank-connection
-"Desconectar banco ▾" pattern in the row below — *Archivar cuenta* stays the always-visible
-primary action, with a chevron revealing *Eliminar cuenta* as the one item in its dropdown, so
-both actions stay reachable from this single slot instead of one hiding the other; **not
-archived and not deletable** → a plain button, *Archivar cuenta* (no chevron, nothing else to
-offer). The split-button chevron therefore only appears when the account genuinely has both
-options available.
+open-reconciliations guard. Since ETP-6516 `EditAccountModal` offers these actions as items of the single
+«Más acciones» footer menu, chosen by `isDeleteMode(account)` (exported from `EditAccountModal.jsx`, alongside
+`isUnarchiveMode`): **archived** → *Desarchivar*; **not archived** → *Archivar cuenta*, plus *Eliminar cuenta*
+when the account is deletable.
 
 ## Backend endpoint — `financial-account` spec (W, generic CRUD + hook)
 

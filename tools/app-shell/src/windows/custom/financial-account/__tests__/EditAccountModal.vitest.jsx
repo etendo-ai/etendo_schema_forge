@@ -1,6 +1,10 @@
 // @covers tools/app-shell/src/windows/custom/financial-account/EditAccountModal.jsx
 // @covers tools/app-shell/src/windows/custom/financial-account/useAccountCreditorId.js
 // @covers tools/app-shell/src/windows/custom/financial-account/SepaCreditorIdSection.jsx
+// @covers tools/app-shell/src/windows/custom/financial-account/EditAccountBankConnection.jsx
+// @covers tools/app-shell/src/windows/custom/financial-account/EditAccountFooter.jsx
+// @covers tools/app-shell/src/windows/custom/financial-account/EditAccountChip.jsx
+// @covers tools/app-shell/src/windows/custom/financial-account/ToleranceStepper.jsx
 import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -121,6 +125,7 @@ vi.mock('@/hooks/useMovementLookups.js', () => ({
 }));
 
 import { EditAccountModal, initialEditTab, isDeleteMode } from '../EditAccountModal.jsx';
+import { splitUnitLabel, nextStepValue } from '../ToleranceStepper.jsx';
 import {
   BankSyncProvider, useBankSync, useBankSyncDone, useBankSyncStatus,
 } from '../BankSyncContext.jsx';
@@ -206,6 +211,11 @@ async function typeImportDate(user, testId, digits) {
   // Blur commits the typed text; without it the parent form never sees the new value.
   await user.tab();
   return input;
+}
+
+/** ETP-6516 — with a live connection the footer folds its actions into the «Más acciones» menu. */
+async function openMoreActions(user) {
+  await user.click(await screen.findByTestId('edit-account-more-actions'));
 }
 
 async function openConnectedModal(props = {}) {
@@ -488,7 +498,7 @@ describe('EditAccountModal', () => {
       fetchStatus.mockResolvedValue({ ...BASE_STATUS, lastSyncDate: '2020-01-01T10:00:00Z' });
       renderModal({ account: CONNECTED_ACCOUNT });
       const line = await screen.findByTestId('bank-connection-last-sync');
-      expect(line).toHaveTextContent('financeAccountsLastSyncAgo');
+      expect(line).toHaveTextContent('financeAccountsEditLastSyncAgo');
     });
 
     it('shows "never synced" in the panel when the connection has no lastSyncDate', async () => {
@@ -700,7 +710,8 @@ describe('EditAccountModal', () => {
       renderModal({ account: CONNECTED_ACCOUNT, onSaved, onClose });
       await screen.findByTestId('bank-connection-edit-sync');
       // Footer button opens the styled confirm dialog; its action button performs the disconnect.
-      await user.click(screen.getByText('financeAccountsMenuDisconnect'));
+      await openMoreActions(user);
+      await user.click(screen.getByTestId('bank-connection-disconnect'));
       await user.click(await screen.findByText('financeAccountsBankConnectionDisconnectAction'));
       // The plain action is the SOFT disconnect: it deactivates the connection but keeps the link.
       await waitFor(() => expect(disconnect).toHaveBeenCalledWith('acc-9', { permanentDeletion: false }));
@@ -709,7 +720,7 @@ describe('EditAccountModal', () => {
       expect(toastSuccess).toHaveBeenCalledWith('financeAccountsBankConnectionDisconnectDone');
     });
 
-    it('deletes the connection permanently from the split button menu', async () => {
+    it('deletes the connection permanently from the «Más acciones» menu', async () => {
       const user = userEvent.setup();
       const onSaved = vi.fn();
       const onClose = vi.fn();
@@ -717,8 +728,8 @@ describe('EditAccountModal', () => {
       renderModal({ account: CONNECTED_ACCOUNT, onSaved, onClose });
       await screen.findByTestId('bank-connection-edit-sync');
 
-      await user.click(screen.getByTestId('bank-connection-disconnect-split'));
-      await user.click(await screen.findByTestId('bank-connection-disconnect-menu-item'));
+      await openMoreActions(user);
+      await user.click(await screen.findByTestId('bank-connection-delete-only'));
       // The permanent action gets the richer warning cartel, not the plain confirm dialog.
       await user.click(await screen.findByTestId('bank-connection-delete-confirm-accept'));
 
@@ -733,8 +744,8 @@ describe('EditAccountModal', () => {
       renderModal({ account: CONNECTED_ACCOUNT });
       await screen.findByTestId('bank-connection-edit-sync');
 
-      await user.click(screen.getByTestId('bank-connection-disconnect-split'));
-      await user.click(await screen.findByTestId('bank-connection-disconnect-menu-item'));
+      await openMoreActions(user);
+      await user.click(await screen.findByTestId('bank-connection-delete-only'));
       await screen.findByTestId('bank-connection-delete-confirm-modal');
       expect(disconnect).not.toHaveBeenCalled();
     });
@@ -748,8 +759,8 @@ describe('EditAccountModal', () => {
       renderModal({ account: CONNECTED_ACCOUNT, onClose });
       await screen.findByTestId('bank-connection-edit-sync');
 
-      await user.click(screen.getByTestId('bank-connection-disconnect-split'));
-      await user.click(await screen.findByTestId('bank-connection-disconnect-menu-item'));
+      await openMoreActions(user);
+      await user.click(await screen.findByTestId('bank-connection-delete-only'));
       await user.click(await screen.findByTestId('bank-connection-delete-confirm-cancel'));
 
       await waitFor(() => expect(screen.queryByTestId('bank-connection-delete-confirm-modal')).toBeNull());
@@ -764,8 +775,8 @@ describe('EditAccountModal', () => {
       renderModal({ account: CONNECTED_ACCOUNT, onClose });
       await screen.findByTestId('bank-connection-edit-sync');
 
-      await user.click(screen.getByTestId('bank-connection-disconnect-split'));
-      await user.click(await screen.findByTestId('bank-connection-disconnect-menu-item'));
+      await openMoreActions(user);
+      await user.click(await screen.findByTestId('bank-connection-delete-only'));
       await user.click(await screen.findByTestId('bank-connection-delete-confirm-close'));
 
       await waitFor(() => expect(screen.queryByTestId('bank-connection-delete-confirm-modal')).toBeNull());
@@ -779,8 +790,8 @@ describe('EditAccountModal', () => {
       const { rerender } = renderModal({ account: CONNECTED_ACCOUNT });
       await screen.findByTestId('bank-connection-edit-sync');
 
-      await user.click(screen.getByTestId('bank-connection-disconnect-split'));
-      await user.click(await screen.findByTestId('bank-connection-disconnect-menu-item'));
+      await openMoreActions(user);
+      await user.click(await screen.findByTestId('bank-connection-delete-only'));
       await screen.findByTestId('bank-connection-delete-confirm-modal');
 
       rerender(<EditAccountModal open={false} account={CONNECTED_ACCOUNT} onClose={() => {}} />);
@@ -812,7 +823,8 @@ describe('EditAccountModal', () => {
       disconnect.mockResolvedValue({ disconnected: true, permanent: true, reconnectable: false });
       renderModal({ account: CONNECTED_ACCOUNT });
       await screen.findByTestId('bank-connection-edit-sync');
-      await user.click(screen.getByText('financeAccountsMenuDisconnect'));
+      await openMoreActions(user);
+      await user.click(screen.getByTestId('bank-connection-disconnect'));
       await user.click(await screen.findByText('financeAccountsBankConnectionDisconnectAction'));
       await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('financeAccountsBankConnectionDeleteDone'));
     });
@@ -821,7 +833,8 @@ describe('EditAccountModal', () => {
       const user = userEvent.setup();
       renderModal({ account: CONNECTED_ACCOUNT });
       await screen.findByTestId('bank-connection-edit-sync');
-      await user.click(screen.getByText('financeAccountsMenuDisconnect'));
+      await openMoreActions(user);
+      await user.click(screen.getByTestId('bank-connection-disconnect'));
       // The styled confirm dialog is shown; disconnect must not run until its action is confirmed.
       await screen.findByText('financeAccountsBankConnectionDisconnectAction');
       expect(disconnect).not.toHaveBeenCalled();
@@ -832,7 +845,8 @@ describe('EditAccountModal', () => {
       disconnect.mockRejectedValue(new Error('disc-fail'));
       renderModal({ account: CONNECTED_ACCOUNT });
       await screen.findByTestId('bank-connection-edit-sync');
-      await user.click(screen.getByText('financeAccountsMenuDisconnect'));
+      await openMoreActions(user);
+      await user.click(screen.getByTestId('bank-connection-disconnect'));
       await user.click(await screen.findByText('financeAccountsBankConnectionDisconnectAction'));
       await waitFor(() => expect(toastError).toHaveBeenCalledWith('disc-fail'));
     });
@@ -926,6 +940,8 @@ describe('EditAccountModal', () => {
       disconnect.mockResolvedValue({ disconnected: true, permanent: true, reconnectable: false });
       renderModal({ account: DEACTIVATED_ACCOUNT });
       // The soft disconnect no longer applies here, so only the permanent action is offered.
+      await openMoreActions(user);
+      expect(screen.queryByTestId('bank-connection-disconnect')).toBeNull();
       await user.click(await screen.findByTestId('bank-connection-delete-only'));
       await user.click(await screen.findByTestId('bank-connection-delete-confirm-accept'));
       await waitFor(() => expect(disconnect).toHaveBeenCalledWith('acc-9', { permanentDeletion: true }));
@@ -1205,6 +1221,7 @@ describe('EditAccountModal', () => {
       const user = userEvent.setup();
       const onArchive = vi.fn();
       renderModal({ onArchive });
+      await openMoreActions(user);
       await user.click(screen.getByText('financeAccountsBankConnectionEditArchive'));
       expect(onArchive).toHaveBeenCalledWith(BANK_ACCOUNT);
     });
@@ -1252,6 +1269,7 @@ describe('EditAccountModal', () => {
       const onArchive = vi.fn();
       const onDelete = vi.fn();
       renderModal({ account, onArchive, onDelete });
+      await openMoreActions(user);
 
       const otherLabels = [
         'financeAccountsBankConnectionEditArchive',
@@ -1270,41 +1288,35 @@ describe('EditAccountModal', () => {
       expect(other).not.toHaveBeenCalled();
     });
 
-    it('deletable, still-active account → split button: Archivar primary + Eliminar in dropdown, independently wired', async () => {
+    it('deletable, still-active account → menu: Archivar + Eliminar, independently wired', async () => {
       const user = userEvent.setup();
       const onArchive = vi.fn();
       const onDelete = vi.fn();
       const account = { ...BANK_ACCOUNT, active: true, deletable: true };
       renderModal({ account, onArchive, onDelete });
 
-      // Archivar is the always-visible primary action; Eliminar is not in the DOM yet — the
-      // dropdown starts closed.
-      const primary = screen.getByTestId('archive-account-split');
-      expect(primary).toHaveTextContent('financeAccountsBankConnectionEditArchive');
+      // Nothing destructive is in the DOM until the «Más acciones» menu opens.
       expect(screen.queryByText('financeAccountsMenuDelete')).not.toBeInTheDocument();
+      await openMoreActions(user);
+      expect(screen.getByTestId('edit-account-more-actions-archive')).toHaveTextContent('financeAccountsBankConnectionEditArchive');
 
-      // Clicking the primary action fires onArchive only — not aliased to onDelete.
-      await user.click(primary);
+      await user.click(screen.getByTestId('edit-account-more-actions-archive'));
       expect(onArchive).toHaveBeenCalledWith(account);
       expect(onDelete).not.toHaveBeenCalled();
       onArchive.mockClear();
 
-      // Opening the chevron reveals Eliminar in the dropdown.
-      await user.click(screen.getByTestId('archive-account-split-split'));
-      const menuItem = screen.getByTestId('archive-account-split-menu-item');
-      expect(menuItem).toHaveTextContent('financeAccountsMenuDelete');
-
-      // Clicking the dropdown item fires onDelete only — not aliased to onArchive.
-      await user.click(menuItem);
+      await openMoreActions(user);
+      await user.click(screen.getByTestId('edit-account-more-actions-delete'));
       expect(onDelete).toHaveBeenCalledWith(account);
       expect(onArchive).not.toHaveBeenCalled();
     });
 
-    it('an archived-and-deletable account is not reachable as delete mode (archived always wins)', () => {
+    it('an archived-and-deletable account is not reachable as delete mode (archived always wins)', async () => {
       // isDeleteMode returns false whenever account.active === false, so this combination
       // can never render "Eliminar" — documented here as a regression guard in case that
       // precedence is ever inverted.
       renderModal({ account: { ...BANK_ACCOUNT, active: false, deletable: true } });
+      await openMoreActions(userEvent.setup());
       expect(screen.queryByText('financeAccountsMenuDelete')).not.toBeInTheDocument();
       expect(screen.getByText('financeAccountsMenuUnarchive')).toBeInTheDocument();
     });
@@ -3794,5 +3806,118 @@ describe('EditAccountModal — shared bank-sync state', () => {
 
     expect(onSaved).not.toHaveBeenCalled();
     expect(onListen).toHaveBeenCalledWith('acc-9', { status: 'OK' });
+  });
+});
+
+// ETP-6516 — Figma «Editar Cuenta» restyle: layout only, the behaviour above is unchanged.
+describe('EditAccountModal — Figma layout (ETP-6516)', () => {
+  beforeEach(() => {
+    fetchDefaults.mockResolvedValue({ currencies: [{ id: '102', iso: 'EUR' }] });
+    fetchStatus.mockResolvedValue({ connected: true, providerName: 'BBVA', importFromDate: '2026-01-01', statementGrouping: '1BD' });
+  });
+
+  it('shows Type and Currency as two chips next to the title once the account is locked', async () => {
+    renderModal({ account: CONNECTED_ACCOUNT });
+    const chips = await screen.findByTestId('edit-account-status-chips');
+    expect(within(chips).getByTestId('edit-account-type-info')).toBeInTheDocument();
+    expect(within(chips).getByTestId('edit-account-currency-info')).toHaveTextContent('EUR');
+  });
+
+  it('renders the connected title row with provider, last sync and the sync button, outside the gray card', async () => {
+    renderModal({ account: CONNECTED_ACCOUNT });
+    const header = await screen.findByTestId('edit-account-connection-header');
+    expect(within(header).getByTestId('edit-account-connection-provider')).toHaveTextContent('BBVA');
+    expect(within(header).getByTestId('bank-connection-last-sync')).toBeInTheDocument();
+    expect(within(header).getByTestId('edit-account-connection-status-badge')).toHaveTextContent('financeAccountsBankConnectionStatusConnected');
+    expect(within(header).getByTestId('bank-connection-edit-sync')).toHaveTextContent('financeAccountsMenuSyncNow');
+    expect(within(screen.getByTestId('bank-connection-panel')).queryByTestId('bank-connection-edit-sync')).not.toBeInTheDocument();
+  });
+
+  it('shows the "not connected" chip and the connect button in a gray card for an unconnected account', async () => {
+    renderModal();
+    const header = await screen.findByTestId('edit-account-connection-header');
+    expect(within(header).getByTestId('edit-account-connection-status-badge')).toHaveTextContent('financeAccountsBankConnectionStatusDisconnected');
+    expect(within(header).getByTestId('edit-account-connect-bank')).toBeEnabled();
+  });
+
+  it('folds disconnect, delete-connection and archive into the «Más acciones» menu when connected', async () => {
+    const user = userEvent.setup();
+    const onArchive = vi.fn();
+    renderModal({ account: CONNECTED_ACCOUNT, onArchive });
+    await screen.findByTestId('bank-connection-edit-sync');
+    expect(screen.queryByTestId('bank-connection-disconnect')).not.toBeInTheDocument();
+    await openMoreActions(user);
+    const menu = screen.getByTestId('edit-account-more-actions-menu');
+    expect(within(menu).getByTestId('bank-connection-disconnect')).toBeInTheDocument();
+    expect(within(menu).getByTestId('bank-connection-delete-only')).toBeInTheDocument();
+    expect(within(menu).queryByTestId('edit-account-more-actions-delete')).not.toBeInTheDocument();
+    await user.click(within(menu).getByTestId('edit-account-more-actions-archive'));
+    expect(onArchive).toHaveBeenCalledWith(CONNECTED_ACCOUNT);
+    expect(screen.queryByTestId('edit-account-more-actions-menu')).not.toBeInTheDocument();
+  });
+
+  it('offers Eliminar and Desarchivar in the menu for a deletable / archived connected account', async () => {
+    const user = userEvent.setup();
+    const onDelete = vi.fn();
+    const { unmount } = renderModal({ account: { ...CONNECTED_ACCOUNT, deletable: true }, onDelete });
+    await screen.findByTestId('bank-connection-edit-sync');
+    await openMoreActions(user);
+    await user.click(screen.getByTestId('edit-account-more-actions-delete'));
+    expect(onDelete).toHaveBeenCalled();
+    unmount();
+    renderModal({ account: { ...CONNECTED_ACCOUNT, active: false } });
+    await screen.findByTestId('bank-connection-edit-sync');
+    await openMoreActions(user);
+    expect(screen.getByTestId('edit-account-more-actions-unarchive')).toBeInTheDocument();
+    expect(screen.queryByTestId('edit-account-more-actions-archive')).not.toBeInTheDocument();
+  });
+
+  it('steps the date tolerance with the − / + buttons and floors it at 0', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    const input = await screen.findByTestId('recon-date-tolerance-input');
+    await user.click(screen.getByTestId('recon-date-tolerance-input-increase'));
+    expect(input).toHaveValue(4);
+    await user.click(screen.getByTestId('recon-date-tolerance-input-decrease'));
+    await user.click(screen.getByTestId('recon-date-tolerance-input-decrease'));
+    await user.click(screen.getByTestId('recon-date-tolerance-input-decrease'));
+    await user.click(screen.getByTestId('recon-date-tolerance-input-decrease'));
+    expect(input).toHaveValue(0);
+    expect(screen.getByTestId('edit-account-save')).toBeEnabled();
+  });
+
+  it('steps the amount tolerance by 0.1 without float noise and caps it at 100', async () => {
+    const user = userEvent.setup();
+    renderModal();
+    const input = await screen.findByTestId('recon-amount-tolerance-input');
+    await user.click(screen.getByTestId('recon-amount-tolerance-input-increase'));
+    await user.click(screen.getByTestId('recon-amount-tolerance-input-increase'));
+    await user.click(screen.getByTestId('recon-amount-tolerance-input-increase'));
+    expect(input).toHaveValue(0.3);
+    await user.clear(input);
+    await user.type(input, '100');
+    await user.click(screen.getByTestId('recon-amount-tolerance-input-increase'));
+    expect(input).toHaveValue(100);
+  });
+
+  it('puts the IBAN copy button inside the field for a bank-linked account', async () => {
+    renderModal({ account: CONNECTED_ACCOUNT });
+    const copy = await screen.findByTestId('edit-account-iban-copy');
+    expect(copy.parentElement).toContainElement(screen.getByTestId('edit-account-iban'));
+  });
+
+  it('lays conciliación out alone on the row when Remesas is hidden', async () => {
+    renderModal();
+    const row = await screen.findByTestId('reconciliation-remittances-row');
+    expect(row.className).not.toContain('sm:grid-cols-2');
+    expect(within(row).getByTestId('reconciliation-settings-section')).toBeInTheDocument();
+  });
+
+  it('splits «Tolerancia de fechas (días)» into name and unit, and steps within bounds', () => {
+    expect(splitUnitLabel('Tolerancia de fechas (días)')).toEqual({ name: 'Tolerancia de fechas', unit: '(días)' });
+    expect(splitUnitLabel('Sin unidad')).toEqual({ name: 'Sin unidad', unit: '' });
+    expect(nextStepValue('', 1, { min: 0, max: 100, step: 0.1 })).toBe(0.1);
+    expect(nextStepValue('0.2', 1, { min: 0, max: 100, step: 0.1 })).toBe(0.3);
+    expect(nextStepValue('abc', -1, { min: 0, max: 5, step: 1 })).toBe(0);
   });
 });

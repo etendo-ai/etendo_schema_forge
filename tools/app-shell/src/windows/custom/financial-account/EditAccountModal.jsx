@@ -1,18 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import {
-  CopyIcon,
-  ArrowsClockwiseIcon,
-  LinkBreakIcon,
-  ArchiveIcon,
-  WarningIcon,
-  InfoIcon,
-  PlugIcon,
-  SlidersHorizontalIcon,
-  CalculatorIcon,
-  ArrowCounterClockwiseIcon,
-  CaretDownIcon,
-  TrashIcon,
-} from '@phosphor-icons/react';
+import { CopyIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import {
   Dialog,
@@ -32,20 +19,12 @@ import { useAccountMutations } from '@/hooks/useAccountMutations.js';
 import { useBankConnectionActions, launchSaltEdgePopup } from '@/hooks/useBankConnectionActions';
 import { useFinancialAccountAccounting } from '@/hooks/useFinancialAccountAccounting.js';
 import { getApiBase } from '@/hooks/useNeoResource.js';
-import { DateInput, Field, ChipSelect } from '@/components/forms/fields';
+import { Field, ChipSelect } from '@/components/forms/fields';
 import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchSelect';
 import { AccountSelect } from '@/components/contract-ui/AccountSelect.jsx';
 import { useGLItemLookup } from '@/hooks/useMovementLookups.js';
 import { ACCOUNT_TYPE } from '@/components/financial-accounts/tokens';
 import { canConnectToSaltEdge } from '@/components/financial-accounts/saltEdgeEligibility.js';
-import { LastSyncLabel } from '@/components/financial-accounts/LastSyncLabel.jsx';
-import { BankSyncIcon } from '@/components/financial-accounts/BankSyncIcon.jsx';
-import {
-  Tooltip,
-  TooltipContent,
-  TooltipProvider,
-  TooltipTrigger,
-} from '@/components/ui/tooltip';
 import { normalizeIban } from '@/lib/validateIban.js';
 import {
   stripTrailingPeriods,
@@ -57,14 +36,15 @@ import {
 } from '@/lib/backendErrors.js';
 import { validateIbanForCountry, countryLacksIbanConfig } from '@/lib/countryIban.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
-import { useSplitButtonDropdown } from './useSplitButtonDropdown';
 import BankConnectionDeleteConfirmModal from './BankConnectionDeleteConfirmModal';
-import { BankImportSettingsFields, importSettingsIncomplete } from './BankImportSettingsFields.jsx';
+import { importSettingsIncomplete } from './BankImportSettingsFields.jsx';
 import { importFromBeyondFetchInterval } from './bankImportSettingsShared.js';
-import { LegacyBankImportSettings } from './LegacyBankImportSettings.jsx';
+import { BankConnectionSection } from './EditAccountBankConnection.jsx';
+import { EditFooter } from './EditAccountFooter.jsx';
+import { EditAccountChip } from './EditAccountChip.jsx';
+import { ToleranceStepper } from './ToleranceStepper.jsx';
 import { usePsd2ImportSettingsFlag } from '@/hooks/usePsd2ImportSettingsFlag.js';
 import { useBankSync } from './BankSyncContext.jsx';
-import { BankSyncBanner } from './BankSyncBanner.jsx';
 
 const EDIT_TAB_GENERAL = 'general';
 const EDIT_TAB_ACCOUNTING = 'accounting';
@@ -133,6 +113,9 @@ function accountingFieldsForType(accountType) {
   return accountType === ACCOUNT_TYPE.BANK ? ACCOUNTING_FIELDS : ACCOUNTING_FIELDS_ALL_TYPES;
 }
 
+// ETP-6516 — one segment of the General | Contabilidad switch. `border-0` and the explicit colours win
+// over the underline classes `TabsTrigger` ships with (class merge), the active one gets the raised card.
+const SEGMENT_TAB_CLASS = 'flex-1 justify-center rounded-lg border-0 px-3 py-1.5 text-[hsl(var(--foreground))] [&[aria-selected=true]]:bg-card [&[aria-selected=true]]:shadow-sm [&[aria-selected=false]]:text-[hsl(var(--muted-foreground))]';
 const FIELD_INPUT = 'bg-card shadow-[0_1px_2px_hsl(var(--foreground) / 0.05)]';
 
 // ETP-4896 — Country field. `CreatableSearchSelect` over the live `C_Country_ID` selector (239
@@ -283,16 +266,6 @@ function buildReauthTone(status) {
   if (typeof days !== 'number') return 'info';
   return days <= REAUTH_WARNING_DAYS ? 'warning' : 'info';
 }
-
-/**
- * Background/foreground tokens for the two banners inside the bank connection panel. Spelled out as
- * whole class strings rather than composed at runtime: Tailwind's scanner only sees literals, so a
- * `bg-[var(--status-${tone}-bg)]` template would produce no CSS at all.
- */
-const BANNER_TONE_CLASSES = {
-  warning: { bg: 'bg-[var(--status-warning-bg)]', fg: 'text-[var(--status-warning-fg)]' },
-  info: { bg: 'bg-[var(--status-info-bg)]', fg: 'text-[var(--status-info-fg)]' },
-};
 
 async function copyIbanToClipboard(account, ui) {
   try {
@@ -891,43 +864,39 @@ const SHOW_WRITEOFF_LIMIT_FIELD = false;
 
 function ReconciliationSettingsSection({ ui, recon }) {
   return (
-    <div className="mt-6 border-b border-[hsl(var(--border-subtle))] pb-4" data-testid="reconciliation-settings-section">
+    <div data-testid="reconciliation-settings-section">
       <p className="text-sm font-medium text-[hsl(var(--foreground))] mb-3">
         {ui('financeAccountsReconciliationSection')}
       </p>
-      <div className="grid grid-cols-2 gap-4">
-        <Field
+      {/* ETP-6516 — Figma: two small steppers (input − +) side by side, the unit in muted text after
+          the label. Same min/max/step, same raw-string state and same validation as before. */}
+      <div className="flex items-start gap-4">
+        <ToleranceStepper
           label={ui('financeAccountsReconciliationDateTolerance')}
-          data-testid="Field__73027d">
-          <Input
-            type="number"
-            min={0}
-            step={1}
-            value={recon.dateTolerance}
-            onChange={(e) => recon.setDateTolerance(e.target.value)}
-            className={FIELD_INPUT}
-            data-testid="recon-date-tolerance-input"
-          />
-        </Field>
-        <Field
+          value={recon.dateTolerance}
+          onChange={recon.setDateTolerance}
+          min={0}
+          step={1}
+          testId="recon-date-tolerance-input"
+          decreaseLabel={ui('financeAccountsToleranceDecrease')}
+          increaseLabel={ui('financeAccountsToleranceIncrease')}
+          data-testid="ToleranceStepper__date" />
+        <ToleranceStepper
           label={ui('financeAccountsReconciliationAmountTolerance')}
-          data-testid="Field__73027d">
-          <Input
-            type="number"
-            min={0}
-            max={MAX_AMOUNT_TOLERANCE_PCT}
-            step={0.1}
-            value={recon.amountTolerance}
-            onChange={(e) => recon.setAmountTolerance(e.target.value)}
-            className={FIELD_INPUT}
-            data-testid="recon-amount-tolerance-input"
-          />
-          {recon.amountToleranceInvalid ? (
+          value={recon.amountTolerance}
+          onChange={recon.setAmountTolerance}
+          min={0}
+          max={MAX_AMOUNT_TOLERANCE_PCT}
+          step={0.1}
+          testId="recon-amount-tolerance-input"
+          decreaseLabel={ui('financeAccountsToleranceDecrease')}
+          increaseLabel={ui('financeAccountsToleranceIncrease')}
+          error={recon.amountToleranceInvalid ? (
             <p className="text-xs text-destructive" data-testid="recon-amount-tolerance-error">
               {ui('financeAccountsReconciliationAmountToleranceInvalid')}
             </p>
           ) : null}
-        </Field>
+          data-testid="ToleranceStepper__amount" />
         {SHOW_WRITEOFF_LIMIT_FIELD && (
           <Field
             label={ui('writeoffAccountLimitLabel')}
@@ -986,11 +955,14 @@ function useGlItemDifference(open, account) {
 function GlItemDifferenceSection({ ui, glItemDifference, first = false }) {
   return (
     <div
-      className={`${first ? '' : 'mt-6 '}border-b border-[hsl(var(--border-subtle))] pb-4`}
+      className={`${first ? '' : 'mt-6 '}pb-2`}
       data-testid="gl-item-difference-section">
       <p className="text-sm font-medium text-[hsl(var(--foreground))] mb-3">
         {ui('financeAccountsGlItemDifferenceSection')}
       </p>
+      {/* ETP-6516 — Figma: the select takes the left half of the row only (same width as the Name
+          column); any further difference account would flow into the same two-column grid. */}
+      <div className="grid grid-cols-1 gap-x-6 gap-y-4 sm:grid-cols-2" data-testid="gl-item-difference-grid">
       <Field
         label={ui('financeAccountsGlItemDifferenceLabel')}
         data-testid="Field__gid73027d">
@@ -1002,6 +974,7 @@ function GlItemDifferenceSection({ ui, glItemDifference, first = false }) {
           testId="gl-item-difference"
           data-testid="ChipSelect__73027d" />
       </Field>
+      </div>
     </div>
   );
 }
@@ -1136,7 +1109,9 @@ function AccountingConfigurationSection({ ui, accounting, accountType }) {
     <div className="flex flex-col gap-6" data-testid="accounting-configuration-section">
       {groups.map((group) => (
         <div key={group.titleKey} className="flex flex-col gap-3">
-          <h4 className="text-sm font-medium text-foreground">{ui(group.titleKey)}</h4>
+          {/* ETP-6516 — same element and classes as the General tab's section titles. It was an `<h4>`, which
+              a global heading rule renders in regular weight whatever the utility says. */}
+          <p className="text-sm font-medium text-[hsl(var(--foreground))]" data-testid="accounting-group-title">{ui(group.titleKey)}</p>
           {/* ETP-4872 — each group's column count matches its own field count (see
               ACCOUNTING_FIELD_GROUPS), so the row fills exactly instead of leaving an orphaned gap
               under a fixed sm:grid-cols-3. "General" still has 3 fields; paymentIn/paymentOut
@@ -1438,11 +1413,10 @@ export function EditAccountModal({
         }}
         data-testid="edit-account-modal">
         <DialogHeader className="px-6 pt-6" data-testid="DialogHeader__73027d">
-          <div className="flex items-center justify-between gap-6 pr-8">
+          <div className="flex items-center gap-3 pr-8">
             <DialogTitle data-testid="DialogTitle__73027d">{ui('financeAccountsEditTitle')}</DialogTitle>
             {!fields.typeEditable ? (
               <AccountStatusInfo
-                ui={ui}
                 account={account}
                 typeLabel={typeLabel}
                 data-testid="AccountStatusInfo__73027d" />
@@ -1463,24 +1437,27 @@ export function EditAccountModal({
             token={token}
             data-testid="AccountFieldsGrid__73027d" />
 
-          <Tabs value={editTab} onValueChange={setEditTab} className="-mt-3" data-testid="EditAccountTabs__73027d">
-            <TabsList className="w-full border-b border-border-subtle" data-testid="EditAccountTabsList__73027d">
+          <Tabs value={editTab} onValueChange={setEditTab} className="mt-1" data-testid="EditAccountTabs__73027d">
+            {/* ETP-6516 — Figma: a full-width segmented pill switch (gray track, active segment raised on
+                white), no icons. Still the shared Tabs primitives, so role/aria-selected and the
+                testids are unchanged; only the classes override the underline look. */}
+            <TabsList className="w-full items-center gap-1 rounded-xl bg-[hsl(var(--muted))] p-1" data-testid="EditAccountTabsList__73027d">
               {/* ETP-4795: the General tab always renders now — a cash account has no bank
                   connection and no amount/date tolerances (see below), but it DOES have the GL
                   Item Difference concept used to close the difference of a cash-close. */}
-              <TabsTrigger value={EDIT_TAB_GENERAL} icon={SlidersHorizontalIcon} data-testid="edit-account-tab-general">
+              <TabsTrigger value={EDIT_TAB_GENERAL} className={SEGMENT_TAB_CLASS} data-testid="edit-account-tab-general">
                 {ui('financeAccountsEditTabGeneral')}
               </TabsTrigger>
               {/* ETP-4530 — the Accounting tab trigger itself must not render at all for a role
                   without the showAccountingFields capability (not just disabled/hidden via CSS). */}
               {canSeeAccounting ? (
-                <TabsTrigger value={EDIT_TAB_ACCOUNTING} icon={CalculatorIcon} data-testid="edit-account-tab-accounting">
+                <TabsTrigger value={EDIT_TAB_ACCOUNTING} className={SEGMENT_TAB_CLASS} data-testid="edit-account-tab-accounting">
                   {ui('financeAccountsEditTabAccounting')}
                 </TabsTrigger>
               ) : null}
             </TabsList>
 
-            <TabsContent value={EDIT_TAB_GENERAL} className="pt-4" data-testid="edit-account-tabpanel-general">
+            <TabsContent value={EDIT_TAB_GENERAL} className="pt-5" data-testid="edit-account-tabpanel-general">
               {!isCash ? (
                 <>
                   <BankConnectionSection
@@ -1494,14 +1471,24 @@ export function EditAccountModal({
                     connectEligible={canConnectToSaltEdge(account)}
                     data-testid="BankConnectionSection__73027d" />
 
-                  <ReconciliationSettingsSection
-                    ui={ui}
-                    recon={recon}
-                    data-testid="ReconciliationSettingsSection__73027d" />
                 </>
               ) : null}
 
-              <SepaCreditorIdSection ui={ui} creditorId={creditorId} disabled={busy} data-testid="SepaCreditorIdSection__73027d" />
+              {/* ETP-6516 — Figma: «Configuración de conciliación» on the left half, «Remesas» on the
+                  right half of one row. When Remesas is hidden, conciliación takes the row alone. */}
+              {!isCash || creditorId.visible ? (
+                <div
+                  className={`mt-6 grid grid-cols-1 gap-x-6 gap-y-4 border-b border-[hsl(var(--border-subtle))] pb-4 ${creditorId.visible ? 'sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}`}
+                  data-testid="reconciliation-remittances-row">
+                  {!isCash ? (
+                    <ReconciliationSettingsSection
+                      ui={ui}
+                      recon={recon}
+                      data-testid="ReconciliationSettingsSection__73027d" />
+                  ) : null}
+                  <SepaCreditorIdSection ui={ui} creditorId={creditorId} disabled={busy} data-testid="SepaCreditorIdSection__73027d" />
+                </div>
+              ) : null}
 
               <GlItemDifferenceSection
                 ui={ui}
@@ -1513,7 +1500,7 @@ export function EditAccountModal({
             {/* ETP-4530 — panel is gated the same as its trigger, so it's never mounted for a
                 role without the showAccountingFields capability. */}
             {canSeeAccounting ? (
-              <TabsContent value={EDIT_TAB_ACCOUNTING} className="pt-4" data-testid="edit-account-tabpanel-accounting">
+              <TabsContent value={EDIT_TAB_ACCOUNTING} className="pt-5" data-testid="edit-account-tabpanel-accounting">
                 <AccountingConfigurationSection
                   ui={ui}
                   accounting={accounting}
@@ -1637,7 +1624,7 @@ function AccountFieldsGrid({ ui, account, isCash, hasBankLink, fields, token }) 
           {/* ETP-4896 follow-up: editable even while bank-linked (see useAccountFields' own doc
               comment) — the copy button is kept alongside it for a connected/linked account so
               that existing convenience isn't lost just because the field became editable. */}
-          <div className="flex items-center gap-2">
+          <div className="relative">
             <Input
               value={fields.iban}
               onChange={(e) => fields.setIban(e.target.value)}
@@ -1645,14 +1632,15 @@ function AccountFieldsGrid({ ui, account, isCash, hasBankLink, fields, token }) 
               placeholder={ui('financeAccountsNewFieldIbanPlaceholder')}
               maxLength={42}
               data-testid="edit-account-iban"
-              className={FIELD_INPUT}
+              className={`${FIELD_INPUT} ${hasBankLink && account.iban ? 'pr-10' : ''}`}
             />
             {hasBankLink && account.iban ? (
               <button
                 type="button"
                 onClick={() => copyIbanToClipboard(account, ui)}
                 aria-label={ui('financeAccountsCopyIban')}
-                className="shrink-0 text-[hsl(var(--text-disabled))] hover:text-[hsl(var(--foreground))]">
+                data-testid="edit-account-iban-copy"
+                className="absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--text-disabled))] hover:text-[hsl(var(--foreground))]">
                 <CopyIcon className="h-4 w-4" data-testid="Copy__73027d" />
               </button>
             ) : null}
@@ -1721,521 +1709,31 @@ function AccountFieldsGrid({ ui, account, isCash, hasBankLink, fields, token }) 
 }
 
 /**
- * Type and Currency shown as read-only account info beside the modal title (ETP-4581), used only
- * once the account is locked (has transactions or is bank-connected). While they are still editable
- * they live in the form grid instead (AccountFieldsGrid) — the caller renders this only then.
+ * Type and Currency shown as two small neutral chips right after the modal title (Figma «Editar
+ * Cuenta», ETP-6516; before it was a labelled column pair on the right), used only once the account
+ * is locked (has transactions or is bank-connected). While they are still editable they live in the
+ * form grid instead (AccountFieldsGrid) — the caller renders this only then.
  */
-function AccountStatusInfo({ ui, account, typeLabel }) {
+function AccountStatusInfo({ account, typeLabel }) {
   return (
-    <div className="flex shrink-0 items-start gap-6">
-      <StatusItem
-        label={ui('financeAccountsBankConnectionFieldType')}
-        data-testid="StatusItem__73027d">
-        <span className="text-sm font-semibold leading-6 text-foreground" data-testid="edit-account-type-info">
-          {typeLabel || '—'}
-        </span>
-      </StatusItem>
-      <StatusItem
-        label={ui('financeAccountsBankConnectionFieldCurrency')}
-        data-testid="StatusItem__73027d">
-        <span
-          className="inline-flex h-6 w-fit items-center rounded-md bg-muted px-2 text-sm font-medium text-foreground"
-          data-testid="edit-account-currency-info">
-          {account.currencyIso || '—'}
-        </span>
-      </StatusItem>
+    <div className="flex shrink-0 items-center gap-1" data-testid="edit-account-status-chips">
+      <EditAccountChip tone="gray" shape="rounded" testId="edit-account-type-info" data-testid="EditAccountChip__type">
+        {typeLabel || '—'}
+      </EditAccountChip>
+      <EditAccountChip tone="gray" shape="rounded" testId="edit-account-currency-info" data-testid="EditAccountChip__currency">
+        {account.currencyIso || '—'}
+      </EditAccountChip>
     </div>
   );
 }
 
-/** Compact label-over-value block used by the header status strip (Type / Currency). */
-function StatusItem({ label, children }) {
-  return (
-    <div className="flex flex-col gap-1">
-      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
-      {children}
-    </div>
-  );
-}
 
-/**
- * Status pill shown beside the auto-sync subtitle, in the same three states as the section that
- * owns it. Extracted so the label picks its wording through a plain if-chain: inline it was a
- * ternary nested inside another ternary inside the JSX, which is both a Sonar finding (S3358) and
- * most of what pushed `BankConnectionSection` over the cognitive-complexity limit (S3776).
- */
-function BankConnectionStatusBadge({ ui, connected, deactivated }) {
-  let label;
-  if (connected) {
-    label = `✓ ${ui('financeAccountsBankConnectionStatusConnected')}`;
-  } else if (deactivated) {
-    label = ui('financeAccountsBankConnectionStatusDeactivated');
-  } else {
-    label = ui('financeAccountsBankConnectionStatusDisconnected');
-  }
-  return (
-    <span
-      className={`rounded-full px-2 py-0.5 text-xs font-normal ${
-        connected
-          ? 'bg-[var(--status-success-bg)] text-[var(--status-success-fg)]'
-          : 'bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]'
-      }`}
-      data-testid="edit-account-connection-status-badge"
-    >
-      {label}
-    </span>
-  );
-}
-
-/**
- * Bank connection block, in one of three states (ETP-4764):
- *
- * - **connected** — the live panel with sync, import settings and the re-auth banner.
- * - **deactivated** (soft-disconnected) — the same panel, but with a "Reconectar" call to action
- *   instead of sync. The account still holds its bank link, so offering a from-scratch "Conectar
- *   banco" here would create a second connection and orphan the existing one.
- * - **unconnected** — just the "Conectar banco" button, and only when the account's country makes
- *   it eligible (ETP-4896, see `saltEdgeEligibility.js`); otherwise a disabled button plus the
- *   reason, since this is the one surface where the Country field that causes it is on screen.
- */
-function BankConnectionSection({
-  ui, bankConnection, busy, reauthMessage, reauthTone, onConnect, onReconnect, connectEligible,
-}) {
-  // All three states come from the connection hook's live view, never from the account record the
-  // modal was opened with — reconnecting from inside the modal changes the state under it.
-  const connected = bankConnection.connected;
-  const deactivated = !connected && bankConnection.reconnectable;
-  const hasBankLink = bankConnection.hasBankLink;
-  return (
-    <div className="flex flex-col gap-3">
-      <div className="flex items-start justify-between gap-3">
-        <div>
-          <p className="text-sm font-semibold leading-5 text-[hsl(var(--foreground))]">{ui('financeAccountsEditConnectionSection')}</p>
-          <div className="mt-1 flex items-center gap-2">
-            <span className="text-xs text-[hsl(var(--foreground))]">{ui('financeAccountsBankConnectionAutoSyncSubtitle')}</span>
-            {hasBankLink ? (
-              <BankConnectionStatusBadge
-                ui={ui}
-                connected={connected}
-                deactivated={deactivated}
-                data-testid="BankConnectionStatusBadge__73027d" />
-            ) : null}
-          </div>
-        </div>
-        {!hasBankLink ? (
-          <button
-            type="button"
-            onClick={onConnect}
-            disabled={!connectEligible}
-            data-testid="edit-account-connect-bank"
-            className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[hsl(var(--foreground))] px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-[hsl(var(--accent-highlight))] hover:text-[hsl(var(--accent-highlight-foreground))] disabled:bg-[hsl(var(--border-control))] disabled:text-primary-foreground disabled:hover:bg-[hsl(var(--border-control))] disabled:hover:text-primary-foreground"
-          >
-            <PlugIcon className="h-4 w-4" data-testid="Plug__73027d" />
-            {ui('financeAccountsMenuConnect')}
-          </button>
-        ) : null}
-        {deactivated ? (
-          <button
-            type="button"
-            onClick={onReconnect}
-            disabled={busy}
-            data-testid="edit-account-reconnect-bank"
-            className="inline-flex shrink-0 items-center gap-2 rounded-full bg-[hsl(var(--foreground))] px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-[hsl(var(--accent-highlight))] hover:text-[hsl(var(--accent-highlight-foreground))] disabled:opacity-50"
-          >
-            <ArrowsClockwiseIcon className="h-4 w-4" data-testid="ReconnectIcon__73027d" />
-            {ui('financeAccountsBankConnectionReconnect')}
-          </button>
-        ) : null}
-      </div>
-      {hasBankLink && bankConnection.loading ? (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]">{ui('financeAccountsBankConnectionLoading')}</p>
-      ) : null}
-      {/* ETP-4896: the reason the button above is disabled. Spelled out only here — the list row
-          and the row kebab hide their connect affordance outright, since neither has room to
-          explain it, and this is the surface where the Country field that decides it is visible. */}
-      {!hasBankLink && !connectEligible ? (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]" data-testid="edit-account-connect-country-hint">
-          {ui('financeAccountsBankConnectionSpainOnly')}
-        </p>
-      ) : null}
-      {deactivated && !bankConnection.loading ? (
-        <p className="text-xs text-[hsl(var(--muted-foreground))]" data-testid="edit-account-deactivated-hint">
-          {ui('financeAccountsBankConnectionDeactivatedHint')}
-        </p>
-      ) : null}
-      {/* The panel also covers the "linked but not live" case (status still says disconnected, or
-          its fetch failed): it renders with Sincronizar ahora disabled rather than vanishing, so
-          the import settings stay reachable. Only the explicitly deactivated state replaces it
-          with the Reconectar call to action. */}
-      {hasBankLink && !deactivated && !bankConnection.loading ? (
-        <BankConnectionPanel
-          ui={ui}
-          bankConnection={bankConnection}
-          busy={busy}
-          reauthMessage={reauthMessage}
-          reauthTone={reauthTone}
-          data-testid="BankConnectionPanel__73027d" />
-      ) : null}
-    </div>
-  );
-}
-
-/**
- * "Sincronizar ahora" inside the bank connection panel.
- *
- * ETP-6154: disabled, with its icon bobbing, while a fetch of this account runs — `bankConnection.syncing`
- * is the window's shared bank-sync state, so a sync started from the list row or the statements
- * tab counts too. The tooltip trigger is a wrapper span because a disabled button fires no pointer
- * events, which would hide the "in progress" tooltip exactly when it matters.
- */
-// ETP-6154 — while fetching the button must read BUSY, not merely disabled: info-tinted, full
-// opacity, a progress cursor, the bobbing icon and "Trayendo extractos…". Two whole class strings rather
-// than overrides, so no two utilities compete for the same property.
-const SYNC_BTN_BASE = 'inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-sm font-medium shadow-[0_1px_2px_hsl(var(--foreground) / 0.05)]';
-const SYNC_BTN_IDLE = `${SYNC_BTN_BASE} border-[hsl(var(--border-control))] bg-card text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))] disabled:opacity-50`;
-const SYNC_BTN_SYNCING = `${SYNC_BTN_BASE} border-status-info-border bg-status-info text-status-info-foreground cursor-progress`;
-
-function BankSyncButton({ ui, bankConnection, busy }) {
-  const { syncing } = bankConnection;
-  const tooltip = ui(syncing ? 'financeAccountsBankSyncInProgress' : 'financeAccountsBankSyncTooltip');
-  return (
-    <TooltipProvider data-testid="TooltipProvider__73027d">
-      <Tooltip delayDuration={0} data-testid="Tooltip__73027d">
-        <TooltipTrigger asChild data-testid="TooltipTrigger__73027d">
-          <span className="inline-flex shrink-0" data-testid="bank-connection-edit-sync-wrap">
-            <button
-              type="button"
-              disabled={busy || syncing || !bankConnection.connected}
-              aria-busy={syncing}
-              onClick={bankConnection.handleSync}
-              data-testid="bank-connection-edit-sync"
-              className={syncing ? SYNC_BTN_SYNCING : SYNC_BTN_IDLE}
-            >
-              <BankSyncIcon
-                spinning={syncing}
-                className={syncing ? 'h-4 w-4' : 'h-4 w-4 text-[hsl(var(--text-disabled))]'}
-                data-testid="bank-connection-edit-sync-icon" />
-              {ui(syncing ? 'financeAccountsBankSyncBadge' : 'financeAccountsMenuSyncNow')}
-            </button>
-          </span>
-        </TooltipTrigger>
-        <TooltipContent data-testid="TooltipContent__73027d">{tooltip}</TooltipContent>
-      </Tooltip>
-    </TooltipProvider>
-  );
-}
-
-function BankConnectionPanel({ ui, bankConnection, busy, reauthMessage, reauthTone = 'info' }) {
-  const reauthToneClasses = BANNER_TONE_CLASSES[reauthTone] ?? BANNER_TONE_CLASSES.info;
-  // `AlertTriangle` on a blue banner reads as a mismatch — same call BlockingBpBanner.jsx made when
-  // product moved the credit-limit notice to info: the icon follows the tone, not the component.
-  const ReauthIcon = reauthTone === 'warning' ? WarningIcon : InfoIcon;
-  return (
-    <div className="flex flex-col gap-3 rounded-lg bg-[hsl(var(--muted))] p-3">
-      <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 flex-col gap-0.5">
-          <span className="text-sm font-semibold text-[hsl(var(--foreground))]">
-            {bankConnection.status?.providerName || ui('financeAccountsBankConnectionStatusConnected')}
-          </span>
-          {/* ETP-6154 — hidden while a sync runs: the age is about to change, and the banner
-              below already says what is happening. */}
-          {bankConnection.connected && !bankConnection.syncing ? (
-            <LastSyncLabel
-              date={bankConnection.status?.lastSyncDate}
-              prefixKey="financeAccountsLastSyncAgo"
-              className="text-xs text-[hsl(var(--muted-foreground))]"
-              data-testid="bank-connection-last-sync"
-            />
-          ) : null}
-        </div>
-        <BankSyncButton ui={ui} bankConnection={bankConnection} busy={busy} data-testid="BankSyncButton__73027d" />
-      </div>
-
-      {/* ETP-6154 — the list's banner sits behind this modal's overlay, so the panel shows its
-          own, scoped to this account. */}
-      <BankSyncBanner
-        accounts={bankConnection.syncingAccounts}
-        data-testid="bank-connection-edit-sync-banner" />
-
-      {bankConnection.importSettingsEnabled ? (
-        <>
-        {/* ETP-6151 — date + grouping come from the component the connect flow's account picker
-            also renders, so both ask for them in the same words. "Importar hasta" is edit-only and
-            sits between them, as it always has. The range error rides in the `footer` slot so it
-            still reads right under the dates; the ETP-5181 fetch-interval notice follows it, first of
-            the panel's two standing notices (it is the one the date box above can fix), with the
-            re-authorization banner below. */}
-        <BankImportSettingsFields
-          importFromDate={bankConnection.form.importFromDate}
-          statementGrouping={bankConnection.form.statementGrouping}
-          onChange={(patch) => bankConnection.setForm((f) => ({ ...f, ...patch }))}
-          maxFetchInterval={bankConnection.status?.maxFetchInterval}
-          showRequiredErrors={bankConnection.settingsDirty}
-          testIdPrefix="bank-connection"
-          gridClassName="sm:grid-cols-3"
-          footer={bankConnection.rangeInvalid ? (
-            // ETP-5104. The error belongs to the PAIR of dates, so it sits under the whole grid.
-            <p className="text-xs text-destructive" data-testid="bank-connection-import-range-error">
-              {ui('financeAccountsBankConnectionImportRangeInvalid')}
-            </p>
-          ) : null}
-          data-testid="BankImportSettingsFields__73027d">
-          <DateInput
-            label={ui('financeAccountsBankConnectionImportTo')}
-            name="bank-connection-import-to"
-            value={bankConnection.form.importToDate || ''}
-            onChange={(v) => bankConnection.setForm((f) => ({ ...f, importToDate: v }))}
-            data-testid="DateInput__73027d" />
-        </BankImportSettingsFields>
-        </>
-      ) : (
-        <LegacyBankImportSettings
-          bankConnection={bankConnection}
-          warningTone={BANNER_TONE_CLASSES.warning}
-          data-testid="LegacyBankImportSettings__73027d" />
-      )}
-
-      {/* Amber only inside the last week before the consent lapses (see `buildReauthTone`);
-          informational blue for the ~83 days before that, so the two banners above and below are
-          never both shouting and the amber one means something when it appears. */}
-      {reauthMessage ? (
-        <div
-          className={`flex items-center justify-between gap-2 rounded-lg px-3 py-3 ${reauthToneClasses.bg}`}
-          data-testid="bank-connection-edit-reauth-banner"
-          data-tone={reauthTone}
-        >
-          <span className={`flex items-center gap-2 text-sm font-medium ${reauthToneClasses.fg}`}>
-            {/* Tone-neutral testid: this slot is an AlertTriangle or an Info depending on urgency,
-                so naming it after either one would go stale on the other. */}
-            <ReauthIcon
-              className={`h-4 w-4 shrink-0 ${reauthToneClasses.fg}`}
-              data-testid="bank-connection-edit-reauth-icon" />
-            {reauthMessage}
-          </span>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={bankConnection.handleReconnect}
-            data-testid="bank-connection-edit-reauth-link"
-            className={`shrink-0 text-sm font-medium underline disabled:opacity-50 ${reauthToneClasses.fg}`}
-          >
-            {ui('financeAccountsBankConnectionReauth')}
-          </button>
-        </div>
-      ) : null}
-    </div>
-  );
-}
-
-function EditFooter({
-  ui, account, connected, reconnectable, busy, canSave, deleteMode,
-  onArchive, onDelete, onDisconnect, onDeleteConnection, onCancel, onSave,
-}) {
-  const archived = account?.active === false;
-  // Three reachable states for this one footer slot (ETP-4871):
-  //   - archived           → the row kebab's inverse action, "Desarchivar" (not destructive).
-  //                          Nothing to reveal here (an archived account isn't offered Eliminar
-  //                          until it's unarchived, per `isDeleteMode`), so this stays a single
-  //                          plain button, no chevron.
-  //   - !archived+deletable → both Archivar AND Eliminar are genuinely available for this
-  //                          account, so — mirroring the bank connection split button one row
-  //                          down in this same footer — Archivar stays the always-visible
-  //                          primary action, with Eliminar reachable via the chevron instead of
-  //                          swapping it out.
-  //   - !archived+!deletable→ only Archivar applies; a plain button (no chevron) is correct
-  //                          since there's nothing else to reveal.
-  function renderArchiveOrDeleteButton() {
-    if (archived) {
-      return (
-        <FooterButton
-          icon={ArrowCounterClockwiseIcon}
-          label={ui('financeAccountsMenuUnarchive')}
-          onClick={() => onArchive?.(account)}
-          disabled={busy}
-          danger={false}
-          data-testid="FooterButton__73027d" />
-      );
-    }
-    if (deleteMode) {
-      return (
-        <FooterSplitButton
-          icon={ArchiveIcon}
-          label={ui('financeAccountsBankConnectionEditArchive')}
-          onClick={() => onArchive?.(account)}
-          disabled={busy}
-          menuIcon={TrashIcon}
-          menuLabel={ui('financeAccountsMenuDelete')}
-          onMenuClick={() => onDelete?.(account)}
-          testId="archive-account-split"
-          data-testid="FooterSplitButton__73027d" />
-      );
-    }
-    return (
-      <FooterButton
-        icon={ArchiveIcon}
-        label={ui('financeAccountsBankConnectionEditArchive')}
-        onClick={() => onArchive?.(account)}
-        disabled={busy}
-        danger
-        data-testid="FooterButton__73027d" />
-    );
-  }
-  return (
-    // ETP-4872 — px-6/pb-6 replace the padding `DialogContent` used to provide on every side
-    // (now `p-0`, see the modal's own className comment); the top gap to the scrollable body
-    // above comes from DialogContent's own `gap-4` flex spacing instead of the old `mt-2`.
-    <div className="flex items-center justify-between gap-2 px-6 pb-6">
-      <div className="flex items-center gap-3">
-        {renderArchiveOrDeleteButton()}
-        {connected ? (
-          <FooterSplitButton
-            icon={LinkBreakIcon}
-            label={ui('financeAccountsMenuDisconnect')}
-            onClick={onDisconnect}
-            disabled={busy}
-            menuIcon={TrashIcon}
-            menuLabel={ui('financeAccountsBankConnectionDeleteAction')}
-            onMenuClick={onDeleteConnection}
-            testId="bank-connection-disconnect"
-            data-testid="FooterSplitButton__73027d" />
-        ) : null}
-        {/* Already deactivated: the soft disconnect no longer applies, but the user must still be
-            able to release the surviving Salt Edge link without reconnecting first. */}
-        {!connected && reconnectable ? (
-          <FooterButton
-            icon={TrashIcon}
-            label={ui('financeAccountsBankConnectionDeleteAction')}
-            onClick={onDeleteConnection}
-            disabled={busy}
-            danger
-            testId="bank-connection-delete-only"
-            data-testid="FooterButton__73027d" />
-        ) : null}
-      </div>
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          onClick={onCancel}
-          data-testid="edit-account-cancel"
-          className="rounded-full border border-[hsl(var(--border-control))] bg-card px-4 py-2 text-sm font-medium text-[hsl(var(--foreground))] shadow-[0_1px_2px_hsl(var(--foreground) / 0.05)] hover:bg-[hsl(var(--muted))]"
-        >
-          {ui('cancel')}
-        </button>
-        <button
-          type="button"
-          disabled={!canSave}
-          onClick={onSave}
-          data-testid="edit-account-save"
-          className="rounded-full bg-[hsl(var(--foreground))] px-4 py-2 text-sm font-medium text-primary-foreground transition-colors hover:bg-[hsl(var(--accent-highlight))] hover:text-[hsl(var(--accent-highlight-foreground))] disabled:bg-[hsl(var(--border-control))] disabled:text-primary-foreground disabled:hover:bg-[hsl(var(--border-control))] disabled:hover:text-primary-foreground"
-        >
-          {ui('financeAccountsEditSave')}
-        </button>
-      </div>
-    </div>
-  );
-}
 
 function EditField({ label, children }) {
   return (
     <div className="flex flex-col gap-2">
       <span className="text-sm font-medium leading-6 text-[hsl(var(--foreground))]">{label}</span>
       {children}
-    </div>
-  );
-}
-
-function FooterButton({ icon: Icon, label, onClick, disabled, danger, testId }) {
-  return (
-    <button
-      type="button"
-      onClick={onClick}
-      disabled={disabled}
-      data-testid={testId}
-      className={`inline-flex items-center gap-2 rounded-full border bg-card px-3 py-2 text-sm font-medium shadow-[0_1px_2px_hsl(var(--foreground) / 0.05)] disabled:opacity-50 ${
-        danger ? 'border-[hsl(var(--destructive) / 0.3)] text-[hsl(var(--destructive))] hover:bg-[var(--status-destructive-bg)]' : 'border-[hsl(var(--border-control))] text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]'
-      }`}
-    >
-      <Icon
-        className={`h-5 w-5 ${danger ? 'text-[hsl(var(--destructive))]' : 'text-[hsl(var(--text-disabled))]'}`}
-        data-testid="Icon__73027d" />
-      {label}
-    </button>
-  );
-}
-
-/**
- * Footer pill split into a primary action plus a chevron that reveals one extra, more destructive
- * action — the same shape as the toolbars' `ImportSplitButton` / `MovementsSplitButton`, restyled
- * as an outline pill to match `FooterButton`.
- *
- * The menu drops downward like those variants, just left-aligned to this button. It extends past
- * the modal's bottom edge, which is fine: `DialogContent` gained a `max-h-[90vh]` cap in ETP-4872
- * but deliberately no `overflow-hidden`, so this non-portaled popover is never clipped.
- */
-function FooterSplitButton({
-  icon: Icon, label, onClick, disabled, menuIcon: MenuIcon, menuLabel, onMenuClick, testId,
-}) {
-  const { open, setOpen, ref } = useSplitButtonDropdown();
-  const base = 'inline-flex items-center gap-2 border bg-card py-2 text-sm font-medium shadow-[0_1px_2px_hsl(var(--foreground) / 0.05)] disabled:opacity-50 border-[hsl(var(--border-control))] text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]';
-  return (
-    <div ref={ref} className="relative flex items-stretch">
-      <button
-        type="button"
-        onClick={onClick}
-        disabled={disabled}
-        data-testid={testId}
-        className={`${base} rounded-l-full pl-3 pr-2.5`}
-      >
-        <Icon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="SplitIcon__73027d" />
-        {label}
-      </button>
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={menuLabel}
-        onClick={() => setOpen((o) => !o)}
-        disabled={disabled}
-        data-testid={`${testId}-split`}
-        className={`${base} w-9 justify-center rounded-r-full border-l-0 px-0`}
-      >
-        <CaretDownIcon
-          className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`}
-          data-testid="SplitChevron__73027d" />
-      </button>
-      {open ? (
-        // Pill-shaped and padding-free, unlike the toolbars' square `rounded-lg` panels: this menu
-        // hangs off a pill trigger and holds a single action, so panel and item are effectively
-        // one control. `w-full` matches the trigger's own width (the wrapper is `relative`)
-        // instead of the toolbars' fixed 229px, which made the menu noticeably wider than the
-        // button it belongs to. The item fills the panel edge to edge and the panel's
-        // `overflow-hidden` clips the hover to the rounded shape — inset padding would leave a
-        // white frame around the highlight instead of covering the whole button.
-        (<div
-          role="menu"
-          className="absolute left-0 top-full z-50 mt-1 w-full overflow-hidden rounded-full border border-[hsl(var(--border-subtle))] bg-card shadow-lg"
-        >
-          {/* `py-2` and `px-3`, i.e. the trigger's own padding, so both halves of the control end
-              up exactly the same height and the labels line up vertically. */}
-          <button
-            type="button"
-            role="menuitem"
-            onClick={() => { setOpen(false); onMenuClick?.(); }}
-            data-testid={`${testId}-menu-item`}
-            className="flex w-full items-center gap-2 px-3 py-2 text-left text-sm font-medium text-[hsl(var(--destructive))] hover:bg-[var(--status-destructive-bg)]"
-          >
-            {/* The glyph is h-4 rather than the trigger's h-5 because the trash carries more ink
-                than the unlink icon and read as the larger of the two at equal box sizes. It
-                still occupies a w-5 slot so that both labels start at exactly the same x — the
-                icon box, not the glyph, is what sets the text offset — and is centred inside it
-                so the smaller glyph sits on the same optical axis as the one above. */}
-            <span className="flex w-5 shrink-0 justify-center">
-              <MenuIcon className="h-4 w-4 text-[hsl(var(--destructive))]" data-testid="SplitMenuIcon__73027d" />
-            </span>
-            {menuLabel}
-          </button>
-        </div>)
-      ) : null}
     </div>
   );
 }
