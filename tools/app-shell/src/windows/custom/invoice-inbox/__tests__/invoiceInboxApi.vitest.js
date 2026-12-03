@@ -309,7 +309,15 @@ describe('applyOperations / markReviewed (ETP-6050 S2)', () => {
     const body = { error: { code: 'invalid_value', field: 'quantity', index: 2, status: 422 } };
     const apiFetch = vi.fn(async () => json(body, { ok: false, status: 422 }));
     expect(await applyOperations(apiFetch, 'D1', 'u', ops)).toEqual({
-      status: 'failed', code: 'invalid_value', httpStatus: 422, field: 'quantity', index: 2, missing: null, documentStatus: null, updated: null,
+      status: 'failed', code: 'invalid_value', httpStatus: 422, field: 'quantity', index: 2, params: null, missing: null, documentStatus: null, updated: null,
+    });
+  });
+
+  it('payment_term_out_of_org carries the name of the term and of its organization as params', async () => {
+    const body = { error: { code: 'payment_term_out_of_org', field: 'dueDate', termName: '5 Días', orgName: 'Org B', status: 422 } };
+    const apiFetch = vi.fn(async () => json(body, { ok: false, status: 422 }));
+    expect(await applyOperations(apiFetch, 'D1', 'u', ops)).toMatchObject({
+      code: 'payment_term_out_of_org', field: 'dueDate', params: { name: '5 Días', org: 'Org B' },
     });
   });
 

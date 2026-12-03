@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxConfirmPreview.js
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/index.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxToolbar.jsx
@@ -89,6 +90,23 @@ async function installInboxMock(page, state) {
       await route.fulfill({
         status: 200, contentType: 'application/json',
         body: JSON.stringify({ id, status: 'DISCARDED', discardedAt: '2026-08-10T09:30:00Z', alreadyDiscarded: false }),
+      });
+      return;
+    }
+    const review = url.pathname.match(/\/header\/([^/]+)\/action\/review$/);
+    if (req.method() === 'GET' && review) {
+      const id = decodeURIComponent(review[1]);
+      const target = state.rows.find((r) => r.id === id);
+      if (!target || state.reviewGone?.has(id)) {
+        await route.fulfill({ status: 404, json: { error: { code: 'not_found' } } });
+        return;
+      }
+      await route.fulfill({
+        status: 200,
+        json: {
+          id, status: target.status, errorCode: target.errorCode, editable: true,
+          document: { header: {}, validation: { missing: [] } },
+        },
       });
       return;
     }
@@ -426,6 +444,17 @@ test.describe('Invoice Inbox — batch confirm', () => {
     await page.getByTestId('invoice-inbox-confirm-confirm').click();
     await expect(toasts(page).filter({ hasText: 'Factura registrada en Etendo' })).toBeVisible();
     expect(state.confirms).toEqual(['cf1']);
+  });
+
+  test('a row whose live review 404s (confirmed by someone else) is skipped; the other row still confirms', async ({ page }) => {
+    state.reviewGone = new Set(['ready1']);
+    await openInbox(page, state);
+    await pick(page, 'ready1', 'review1');
+    await openConfirm(page);
+    await expect(page.getByTestId('invoice-inbox-confirm-skipped')).toBeVisible();
+    await page.getByTestId('invoice-inbox-confirm-confirm').click();
+    await expect(toasts(page).filter({ hasText: 'Factura registrada en Etendo' })).toBeVisible();
+    expect(state.confirms).toEqual(['review1']);
   });
 
   test('new products and a printed-total mismatch are announced in the dialog and in the toast', async ({ page }) => {

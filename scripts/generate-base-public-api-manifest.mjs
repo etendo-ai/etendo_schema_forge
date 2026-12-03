@@ -332,6 +332,7 @@ function buildProcesses({ source, entityName, actions }) {
 // `entities.<entity>.publicApi.inputFields: [{ name, internalPath, dataType, required?, readable? }]`.
 // `readable: true` means a GET returns the value, so the field is `inout`; otherwise `in`.
 // `writable: false` makes it read-only (`out`): a value the handler adds on read, never sent.
+// `description` is published as the field's OpenAPI description (same rules as publicDescriptionOf).
 // A resource with no write endpoint publishes only the read-only ones.
 export function inputFieldsOf(decisions, entityName) {
   const list = decisionsEntityOf(decisions, entityName)?.publicApi?.inputFields;
@@ -512,6 +513,7 @@ export function buildEntity({
       // An input field the handler adds (not a column): filter and sort would hit a missing property.
       ...(rawFieldNames.has(input.internalPath) ? {} : { queryable: false }),
       ...(!outputOnly && input.required === true ? { required: true } : {}),
+      ...(input.description !== undefined ? { description: publicDescriptionOf({ publicApi: input }, `${entityName}.${input.name}`) } : {}),
     };
   }
 

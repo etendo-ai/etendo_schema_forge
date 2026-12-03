@@ -1,0 +1,27 @@
+/*
+ * ETP-6516 — Figma type scale of the remittance LINES grid. Remittance-owned and opt-in: every rule
+ * is scoped under `.remittance-lines-figma` (the wrapper index.jsx puts around the window), so the
+ * generic InlineLinesPanel — shared by every other window — keeps its own output untouched.
+ *
+ * Figma (Inter, text gray/900): header cells 12/16, weight 600, letter-spacing -0.5%; body cells
+ * 14/20, weight 400. The panel sets sizes and weights inline but no line-height or letter-spacing, so
+ * the page's 24px line-height leaked into both. Row and header heights are fixed by the panel
+ * (41px min-height / 41px), so a tighter line-height changes the text, not the row metrics.
+ * The invoice number is an underlined link (in the text colour) followed by a gray ↗.
+ */
+.remittance-lines-figma [data-testid="inline-lines-panel"] [data-testid^="column-header-"] {
+  line-height: 16px;
+  letter-spacing: -0.005em;
+}
+
+.remittance-lines-figma [data-testid="inline-lines-panel"] [data-testid^="line-row-"] {
+  line-height: 20px;
+}
+
+.remittance-lines-figma [data-testid="inline-lines-panel"] [data-testid^="line-link-"] {
+  text-decoration-color: currentColor;
+}
+
+.remittance-lines-figma [data-testid="inline-lines-panel"] [data-testid^="line-link-"] svg {
+  color: hsl(var(--sf-icon-outline-secondary));
+}

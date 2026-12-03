@@ -577,7 +577,11 @@ export function FinancialAccountDetail({ recordId }) {
         <SyncStatusInline account={account} syncing={false} data-testid="SyncStatusInline__f7dbb3" />
       ) : null,
       // ETP-6389 — Cuentas lives under Tesorería: same label as the sidebar group.
-      breadcrumb: `${ui('treasury')} / ${ui('financeAccountsPageTitle')} / ${accountName}`,
+      breadcrumb: [
+        { label: ui('treasury') },
+        { label: ui('financeAccountsPageTitle'), href: '/financial-account' },
+        { label: accountName },
+      ],
     },
     [accountName, account?.type, account?.bankConnected, account?.bankConnectionPending, account?.lastSyncDate],
   );

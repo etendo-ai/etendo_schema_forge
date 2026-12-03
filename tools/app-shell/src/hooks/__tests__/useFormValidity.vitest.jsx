@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/hooks/useFormValidity.js
+// @covers tools/app-shell/src/lib/requiredFields.js
 import { describe, it, expect } from 'vitest';
 import { renderHook } from '@testing-library/react';
 import { useFormValidity, getBlockingRequiredFields, fieldsSignature } from '../useFormValidity.js';
@@ -73,6 +75,22 @@ describe('getBlockingRequiredFields — new record (skipUnchangedInvalid: false)
       changedKeys: new Set(['confirmationDate']),
     });
     expect(blocking.map(f => f.key)).toEqual(['confirmationNote']);
+  });
+});
+
+// ETP-6516: a required field left empty is valid when the server carries a non-blank
+// `<field>$_placeholder` for it (it stores that suggestion), so Save/Confirm stay enabled.
+describe('getBlockingRequiredFields — server-suggested placeholder (ETP-6516)', () => {
+  const fields = [{ key: 'name', required: true }];
+
+  it('does not block an empty required field that has a suggestion', () => {
+    const values = { name: '', 'name$_placeholder': 'Cobros diciembre 2026' };
+    expect(getBlockingRequiredFields({ fields, values, changedKeys: new Set() })).toEqual([]);
+  });
+
+  it('blocks it with no suggestion or a blank one', () => {
+    expect(getBlockingRequiredFields({ fields, values: { name: '' }, changedKeys: new Set() }).map(f => f.key)).toEqual(['name']);
+    expect(getBlockingRequiredFields({ fields, values: { name: '', 'name$_placeholder': ' ' }, changedKeys: new Set() }).map(f => f.key)).toEqual(['name']);
   });
 });
 

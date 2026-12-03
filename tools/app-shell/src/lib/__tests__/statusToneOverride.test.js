@@ -6,7 +6,7 @@ import { getStatusTone } from '../statusBadge.js';
 
 describe('resolveStatusTone', () => {
   it('passes a declared StatusTag tone through', () => {
-    for (const tone of ['success', 'warning', 'destructive', 'caution', 'info', 'neutral']) {
+    for (const tone of ['success', 'warning', 'destructive', 'caution', 'info', 'blue', 'neutral']) {
       assert.equal(resolveStatusTone('PR', { PR: tone }), tone, tone);
     }
   });
@@ -14,7 +14,7 @@ describe('resolveStatusTone', () => {
   it('maps a declared Tag variant to the tone of its colour family', () => {
     const cases = {
       green: 'success', teal: 'success', yellow: 'warning', red: 'destructive',
-      orange: 'caution', blue: 'info', neutral: 'neutral',
+      orange: 'caution', blue: 'blue', neutral: 'neutral',
     };
     for (const [variant, tone] of Object.entries(cases)) {
       assert.equal(resolveStatusTone('XX', { XX: variant }), tone, variant);

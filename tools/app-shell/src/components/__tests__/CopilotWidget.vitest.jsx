@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/components/CopilotWidget.jsx
+ */
 // Vitest render tests for CopilotWidget.jsx
 import { vi, describe, it, expect, beforeEach } from 'vitest';
 import React from 'react';
@@ -52,18 +55,40 @@ const mockState = {
   error: null,
 };
 
+let mockUnified = false;
+let mockSending = false;
+const mockSupportLoad = vi.fn();
+let mockSupportConvs = [];
+let mockPendingUnread = false;
+const mockClearPending = vi.fn();
+vi.mock('../support/SupportChatContext.jsx', () => ({
+  useSupportChatSafe: () => ({
+    state: { conversations: mockSupportConvs, messages: [], activeConversationId: null },
+    actions: { loadConversations: mockSupportLoad, selectConversation: vi.fn(), loadMessages: vi.fn() },
+  }),
+}));
+
 let mockIsOpen = false;
 let mockCloseFn = vi.fn();
 let mockToggleFn = vi.fn();
 
 vi.mock('../CopilotContext', () => ({
-  useCopilot: () => ({
+  useCopilot: () => {
+    // maximized lives in the provider; a hook-local state stands in for it here.
+    const [maximized, setMaximized] = React.useState(false);
+    return {
+    maximized,
+    setMaximized,
+    pendingUnread: mockPendingUnread,
+    clearPendingUnread: mockClearPending,
     isOpen: mockIsOpen,
     close: mockCloseFn,
     toggle: mockToggleFn,
-    state: { ...mockState },
+    state: { ...mockState, isSending: mockSending },
     actions: mockActions,
-  }),
+    unifiedSupport: mockUnified,
+    };
+  },
 }));
 
 vi.mock('../CurrentWindowContext', () => ({
@@ -110,7 +135,7 @@ vi.mock('../copilot/ConversationSidebar.jsx', () => ({
 }));
 
 vi.mock('../copilot/ChatView.jsx', () => ({
-  ChatView: (props) => <div data-testid="chat-view">ChatView</div>,
+  ChatView: (props) => <div data-testid="chat-view" data-welcome={props.welcomeMessage}>ChatView</div>,
 }));
 
 // ── Import under test ───────────────────────────────────────────────────────
@@ -181,5 +206,158 @@ describe('CopilotWidget', () => {
     mockIsOpen = true;
     render(<CopilotWidget />);
     expect(document.body.textContent).toContain('copilot');
+  });
+});
+
+describe('CopilotWidget — unified support (Epic ETP-3504)', () => {
+  it('re-reads the support cases as soon as a Copilot answer ends', async () => {
+    const { render } = await import('@testing-library/react');
+    const { CopilotWidget } = await import('../CopilotWidget.jsx');
+    mockUnified = true;
+    mockIsOpen = true;
+    mockSending = true;
+    const view = render(<CopilotWidget />);
+    mockSupportLoad.mockClear();
+    mockSending = false;
+    view.rerender(<CopilotWidget />);
+    expect(mockSupportLoad).toHaveBeenCalledTimes(1);
+    view.unmount();
+    mockUnified = false;
+    mockIsOpen = false;
+  });
+
+  it.each([
+    [true, 'copilotWelcomeValeria'],
+    [false, 'copilotWelcome'],
+  ])('unified=%s: welcome message key is %s; Sparkles next to the title only when unified', (unified, key) => {
+    mockUnified = unified;
+    mockIsOpen = true;
+    mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: unified ? 'ValerIA' : 'Etendo AI' };
+    try {
+      render(<CopilotWidget />);
+      expect(screen.getByTestId('chat-view').getAttribute('data-welcome')).toBe(key);
+      expect(screen.queryByTestId('UnifiedSparkles__bbc4ba') !== null).toBe(unified);
+      if (unified) {
+        expect(screen.getByTestId('UnifiedSparkles__bbc4ba').nextElementSibling.textContent).toBe('ValerIA');
+      }
+    } finally {
+      mockState.selectedAssistant = null;
+      mockUnified = false;
+      mockIsOpen = false;
+    }
+  });
+
+  describe('back arrow', () => {
+    const setup = (unified) => {
+      mockUnified = unified;
+      mockIsOpen = true;
+      mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'X' };
+    };
+    afterEach(() => {
+      mockState.selectedAssistant = null;
+      mockUnified = false;
+      mockIsOpen = false;
+    });
+
+    it('unified + small + chat: the arrow opens the conversation list', () => {
+      setup(true);
+      render(<CopilotWidget />);
+      expect(screen.getByTestId('chat-view')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'copilotBackToProfiles' }));
+      expect(mockActions.loadConversations).toHaveBeenCalled();
+      expect(mockActions.selectAssistant).not.toHaveBeenCalled();
+      expect(screen.getByTestId('conversation-sidebar')).toBeTruthy();
+      // While the list is shown there is no arrow.
+      expect(screen.queryByRole('button', { name: 'copilotBackToProfiles' })).toBeNull();
+    });
+
+    it('unified + maximized: no arrow', () => {
+      setup(true);
+      render(<CopilotWidget />);
+      fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
+      expect(screen.queryByRole('button', { name: 'copilotBackToProfiles' })).toBeNull();
+    });
+
+    it('flag off: the arrow still goes back to the assistant selection', () => {
+      setup(false);
+      mockActions.selectAssistant.mockClear();
+      render(<CopilotWidget />);
+      fireEvent.click(screen.getByRole('button', { name: 'copilotBackToProfiles' }));
+      expect(mockActions.selectAssistant).toHaveBeenCalledWith(null);
+    });
+  });
+
+  it('opened from the help menu with unread support activity: lands on the newest unread case', async () => {
+    mockUnified = true;
+    mockIsOpen = true;
+    mockPendingUnread = true;
+    mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'ValerIA' };
+    mockSupportConvs = [
+      { id: 'OLD1', subject: 'Viejo', unread: true, lastActivity: '2026-11-01T10:00:00Z' },
+      { id: 'NEW1', subject: 'Nuevo', unread: true, lastActivity: '2026-11-30T10:00:00Z' },
+      { id: 'READ', subject: 'Leido', unread: false, lastActivity: '2026-11-30T12:00:00Z' },
+    ];
+    try {
+      render(<CopilotWidget />);
+      expect(await screen.findByTestId('SupportCaseView')).toBeTruthy();
+      expect(mockClearPending).toHaveBeenCalled();
+      expect(screen.queryByTestId('conversation-sidebar')).toBeNull();
+    } finally {
+      mockUnified = false;
+      mockIsOpen = false;
+      mockPendingUnread = false;
+      mockState.selectedAssistant = null;
+      mockSupportConvs = [];
+    }
+  });
+
+  it.each([
+    ['a ticket', { jiraTicketKey: 'EGS-627', status: 'open' }, true],
+    ['no ticket', {}, false],
+  ])('header chips for a linked chat with %s', (_name, extra, expected) => {
+    mockUnified = true;
+    mockIsOpen = true;
+    mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'ValerIA' };
+    mockState.conversationId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    mockSupportConvs = [{ id: '0F8FAD5BD9CB469FA16570867728950E', subject: 'x', ...extra }];
+    try {
+      render(<CopilotWidget />);
+      expect(screen.queryByTestId('SupportTicketChips') !== null).toBe(expected);
+      if (expected) expect(screen.getByTestId('SupportTicketChips').textContent).toContain('EGS-627');
+    } finally {
+      mockUnified = false;
+      mockIsOpen = false;
+      mockState.selectedAssistant = null;
+      mockState.conversationId = null;
+      mockSupportConvs = [];
+    }
+  });
+
+  describe('header chips only while a conversation is displayed', () => {
+    const setup = () => {
+      mockUnified = true;
+      mockIsOpen = true;
+      mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'ValerIA' };
+      mockState.conversationId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+      mockSupportConvs = [{ id: '0F8FAD5BD9CB469FA16570867728950E', subject: 'x', jiraTicketKey: 'EGS-1', status: 'open' }];
+    };
+    afterEach(() => {
+      mockUnified = false;
+      mockIsOpen = false;
+      mockState.selectedAssistant = null;
+      mockState.conversationId = null;
+      mockSupportConvs = [];
+    });
+
+    it('small + chat: chips; small + list shown: none; wide: chips', () => {
+      setup();
+      render(<CopilotWidget />);
+      expect(screen.queryByTestId('SupportTicketChips')).not.toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'copilotConversations' }));
+      expect(screen.queryByTestId('conversation-sidebar')).not.toBeNull();
+      expect(screen.queryByTestId('SupportTicketChips')).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
+      expect(screen.queryByTestId('SupportTicketChips')).not.toBeNull();
+    });
   });
 });

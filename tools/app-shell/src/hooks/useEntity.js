@@ -2,7 +2,7 @@ import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { resolveBackendSort, buildBackendFilter } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode } from '@/lib/backendErrors.js';
 import { extractQuotaExceeded, isQuotaCheckFailed } from '@/lib/planQuotas.js';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
 import { trackDocumentCreated, trackTransactionPosted } from '@/lib/observability/health-events.js';
 import { OBSERVABILITY_EVENTS } from '@/lib/observability/events.js';
@@ -42,6 +42,7 @@ import { rememberRecordVersion, forgetRecordVersion } from '@etendo-ai/app-shell
 // ETP-5073 / DOC-04: the conflict prompt is a dialog, not a toast — it is a blocking decision
 // with a destructive option. See lib/saveConflict.js for why the toast was abandoned.
 import { openSaveConflict, dismissSaveConflict } from '@/lib/saveConflict.js';
+import { isPlaceholderCompanionKey } from '@/lib/fieldPlaceholder.js';
 // Re-exported for back-compat: isEmailField lives in recipientEdits.js (the
 // dependency-light email util) so the grid components can reuse it without
 // importing this heavy hook module.
@@ -578,7 +579,9 @@ export function isSequencePlaceholder(value) {
 export function shouldSkipPayloadField(key, value, backendDefaultKeysRef, userChangedKeysRef, requiredFormKeys, isFieldExcluded, editing) {
     // Always skip ID fields, identifier companions, and legacy FK keys (e.g. ad_org_id)
     // managed by the backend — these should never be sent by the client on create/update.
-    if (key === 'id' || key.includes('$_identifier') || /^[a-zA-Z]+_[A-Z]{2,4}$/.test(key)) {
+    // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
+    if (key === 'id' || key.includes('$_identifier') || isPlaceholderCompanionKey(key)
+        || /^[a-zA-Z]+_[A-Z]{2,4}$/.test(key)) {
         return true;
     }
     if (value === '' || value == null) {
@@ -840,6 +843,30 @@ export function getMethod(isNew) {
 }
 
 /**
+ * True for a key the PATCH diff never ships, whatever its value: the id, an FK's display
+ * companions, a sequence placeholder, and a field the form marks read-only (rule 2 only).
+ */
+function shouldSkipPatchKey(key, value, isFieldExcluded, userChangedKeysRef, calloutAppliedKeysRef) {
+    if (key === 'id') return true;
+    // ETP-5537 — an FK's `$_identifier` companion is the DISPLAY LABEL the backend sends
+    // alongside the id ("Tarifa de compra principal" next to the price-list id). It is not a
+    // writable column, and the create path has always known that: `shouldSkipPayloadField`
+    // drops it there, with a comment that says "on create/update". The PATCH diff never got
+    // the same skip, so every PATCH touching an FK shipped its label too — harmless while the
+    // backend discarded unknown fields, and a hard failure since ETP-5347 began rejecting
+    // them: `PATCH /contacts/businessPartner` answered 422 read_only_field for
+    // `purchasePricelist$_identifier`. Generic — any window with an FK field hits it.
+    if (key.includes('$_identifier')) return true;
+    // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
+    if (isPlaceholderCompanionKey(key)) return true;
+    // A sequence placeholder is a display hint, never a user-authored value: the backend
+    // strips it as read-only anyway, and sending it makes the server read the field as
+    // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).
+    if (isSequencePlaceholder(value)) return true;
+    return Boolean(isFieldExcluded?.(key, userChangedKeysRef, calloutAppliedKeysRef));
+}
+
+/**
  * ETP-5537 — read-only filter for the PATCH (existing-record) payload.
  *
  * Same trigger as the create-side exclusion below: com.etendoerp.go PR 1220 (ETP-5347) made
@@ -885,21 +912,7 @@ export function buildPatchPayload(editing, selected, formFieldsRef, userChangedK
         : null;
     const payload = {};
     for (const [key, value] of Object.entries(editing)) {
-        if (key === 'id') continue;
-        // ETP-5537 — an FK's `$_identifier` companion is the DISPLAY LABEL the backend sends
-        // alongside the id ("Tarifa de compra principal" next to the price-list id). It is not a
-        // writable column, and the create path has always known that: `shouldSkipPayloadField`
-        // drops it there, with a comment that says "on create/update". The PATCH diff never got
-        // the same skip, so every PATCH touching an FK shipped its label too — harmless while the
-        // backend discarded unknown fields, and a hard failure since ETP-5347 began rejecting
-        // them: `PATCH /contacts/businessPartner` answered 422 read_only_field for
-        // `purchasePricelist$_identifier`. Generic — any window with an FK field hits it.
-        if (key.includes('$_identifier')) continue;
-        // A sequence placeholder is a display hint, never a user-authored value: the backend
-        // strips it as read-only anyway, and sending it makes the server read the field as
-        // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).
-        if (isSequencePlaceholder(value)) continue;
-        if (isFieldExcluded && isFieldExcluded(key, userChangedKeysRef, calloutAppliedKeysRef)) continue;
+        if (shouldSkipPatchKey(key, value, isFieldExcluded, userChangedKeysRef, calloutAppliedKeysRef)) continue;
         if (value !== selected[key] || isRetypedAfterCallout(key, userChangedKeysRef, calloutAppliedKeysRef, calloutTouchedKeysRef)) {
             payload[key] = value;
         }
@@ -1219,8 +1232,15 @@ export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveEr
     else toast.error(msg);
 }
 
-export function getSaveSuccessMessage(isNew, ui) {
-    return isNew ? ui('recordCreated') : ui('recordSaved');
+// A spec can word its own save confirmation without window code: a `recordCreated.<spec>` / `recordSaved.<spec>`
+// entry in the locale files (ETP-6516, the remittance «Remesa creada correctamente.») wins over the generic text.
+export function getSaveSuccessMessage(isNew, ui, specName) {
+    const base = isNew ? 'recordCreated' : 'recordSaved';
+    if (specName) {
+        const override = ui(`${base}.${specName}`);
+        if (override && override !== `${base}.${specName}`) return override;
+    }
+    return ui(base);
 }
 
 export function buildCreatePayload(editing, backendDefaultKeysRef, userChangedKeysRef, requiredFormKeys, isFieldExcluded, payload) {
@@ -1280,7 +1300,7 @@ export async function resolveSavedRecordAfterSave(saved, {
 // atomic update — no race window at all.
 export const RECORD_SAVE_TOAST_ID = 'record-save-toast';
 
-export function showSaveSuccessToast(silent, isNew, ui) {
+export function showSaveSuccessToast(silent, isNew, ui, specName) {
     if (silent) return;
     // ETP-5002: retire the save-blocking error toasts this success supersedes BEFORE
     // showing the confirmation. RECORD_SAVE_TOAST_ID's in-place update (ETP-4830) does
@@ -1309,7 +1329,7 @@ export function showSaveSuccessToast(silent, isNew, ui) {
     // undefined` here IS a key present in `data`, so the merge above does overwrite it.
     // This stays a single atomic id-based `toast.success()` call — it does not
     // reintroduce the dismiss()-then-create() race documented above RECORD_SAVE_TOAST_ID.
-    toast.success(getSaveSuccessMessage(isNew, ui), { id: RECORD_SAVE_TOAST_ID, action: undefined });
+    toast.success(getSaveSuccessMessage(isNew, ui, specName), { id: RECORD_SAVE_TOAST_ID, action: undefined });
 }
 
 function afterSaveNotifications(data, { silent, isNew, entity, specName, ui }) {
@@ -1325,7 +1345,7 @@ function afterSaveNotifications(data, { silent, isNew, entity, specName, ui }) {
             else if (title) toast.info(title, { description });
         }
     } else {
-        showSaveSuccessToast(silent, isNew, ui);
+        showSaveSuccessToast(silent, isNew, ui, specName);
     }
     if (isNew) {
         trackDocumentCreated();

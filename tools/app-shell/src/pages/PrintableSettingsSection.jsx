@@ -1,10 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { useUI } from '@/i18n';
 import {
   DEFAULT_SETTINGS, FONTS, FONT_SIZES, ROW_STRIPES, VARIANTS, currentSettings, saveDocTemplateSettings,
 } from '@/lib/docTemplateConfigApi.js';
-import { isHexColor } from '@/windows/custom/shared/printableStyle.js';
+import { isHexColor, readableInk, softTint } from '@/windows/custom/shared/printableStyle.js';
 import { Card, CardContent } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
@@ -19,19 +20,16 @@ const FONT_LABEL_KEYS = { sans: 'documentTemplatesFontSans', serif: 'documentTem
 const FONT_SIZE_LABEL_KEYS = { small: 'documentTemplatesSizeSmall', normal: 'documentTemplatesSizeNormal', large: 'documentTemplatesSizeLarge' };
 const STRIPES_LABEL_KEYS = { on: 'documentTemplatesStripesOn', off: 'documentTemplatesStripesOff' };
 
-// A short palette: enough to pick a brand color in one click, plus the native picker for any other.
-const PALETTE = ['#2F5BEA', '#0F766E', '#B91C1C', '#C2410C', '#6D28D9', '#111827'];
+const PALETTE_BASES = {
+  documentTemplatesColorBlue: '#2F5BEA',
+  documentTemplatesColorTeal: '#0F766E',
+  documentTemplatesColorRed: '#B91C1C',
+  documentTemplatesColorOrange: '#C2410C',
+  documentTemplatesColorViolet: '#6D28D9',
+  documentTemplatesColorNeutral: '#111827',
+};
 const UNSET = 'default';
-const MAX_LOGO_CHARS = 512 * 1024;
-const LOGO_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_FOOTER = 500;
-
-const readAsDataUrl = (file) => new Promise((resolve, reject) => {
-  const reader = new FileReader();
-  reader.onload = () => resolve(reader.result);
-  reader.onerror = () => reject(reader.error);
-  reader.readAsDataURL(file);
-});
 
 /** A select whose first option is "the design's own" (null). */
 function ChoiceSelect({ id, value, onChange, options, labelKeys, unsetLabel, disabled, testId }) {
@@ -64,7 +62,7 @@ function ChoiceSelect({ id, value, onChange, options, labelKeys, unsetLabel, dis
  * @param {string} props.description
  * @param {string[]} props.docTypes    the document types this section saves together
  * @param {Array} props.configs        the organization's saved configurations
- * @param {boolean} [props.withLogo]   offer a logo upload
+ * @param {boolean} [props.canEditOrganizationLogo] offer a shortcut to the logo upload field
  * @param {boolean} [props.withFooter] offer the footer text (documents only)
  * @param {boolean} [props.stripesOptIn] alternating rows are off unless chosen (the list print)
  * @param {boolean} [props.withShowLogo] offer "show the company logo" (the list print only)
@@ -74,13 +72,12 @@ function ChoiceSelect({ id, value, onChange, options, labelKeys, unsetLabel, dis
  * @param {boolean} props.loading
  */
 export default function PrintableSettingsSection({
-  id, title, description, docTypes, configs, withLogo = false, withFooter = false, withShowLogo = false, stripesOptIn = false, Preview, apiFetch, onReload, loading,
+  id, title, description, docTypes, configs, canEditOrganizationLogo = false, withFooter = false, withShowLogo = false, stripesOptIn = false, Preview, apiFetch, onReload, loading,
 }) {
   const ui = useUI();
   const [saved, setSaved] = useState(DEFAULT_SETTINGS);
   const [draft, setDraft] = useState(DEFAULT_SETTINGS);
   const [saving, setSaving] = useState(false);
-  const fileRef = useRef(null);
 
   // Keyed by what the server holds for THIS section's types, not by the `configs` array: the page
   // reloads it after any failed save, and a new array for the other tab's save must not wipe this
@@ -99,7 +96,7 @@ export default function PrintableSettingsSection({
   const save = async () => {
     setSaving(true);
     const results = await Promise.allSettled(
-      docTypes.map((docType) => saveDocTemplateSettings(apiFetch, docType, draft, { withLogo, withFooter })));
+      docTypes.map((docType) => saveDocTemplateSettings(apiFetch, docType, draft, { withLogo: false, withFooter })));
     const failed = results.find((r) => r.status === 'rejected');
     if (failed) {
       // Some types may have been saved and others not: show the server's state, not ours.
@@ -112,33 +109,23 @@ export default function PrintableSettingsSection({
     setSaving(false);
   };
 
-  const pickLogo = async (event) => {
-    const file = event.target.files?.[0];
-    event.target.value = '';
-    if (!file) return;
-    if (!LOGO_TYPES.includes(file.type)) {
-      toast.error(ui('documentTemplatesLogoType'));
-      return;
-    }
-    try {
-      const dataUrl = await readAsDataUrl(file);
-      if (dataUrl.length > MAX_LOGO_CHARS) {
-        toast.error(ui('documentTemplatesLogoTooBig'));
-        return;
-      }
-      set('logo')(dataUrl);
-    } catch (error) {
-      toast.error(ui('documentTemplatesLogoType'), { description: error.message });
-    }
-  };
-
-  const color = isHexColor(draft.color) ? draft.color : null;
+  const color = isHexColor(draft.color) ? draft.color.toUpperCase() : null;
+  const customColor = color !== null && !Object.values(PALETTE_BASES).includes(color);
 
   return (
     <section className="space-y-3" data-testid={`${id}__section`}>
       <div>
         <h2 className="text-base font-semibold">{title}</h2>
         <p className="text-sm text-muted-foreground">{description}</p>
+        {canEditOrganizationLogo && (
+          <Link
+            to="/organization#org-logo-upload"
+            data-testid={`${id}__organization-logo`}
+            className="mt-1 inline-flex text-sm font-medium text-primary underline-offset-4 hover:underline"
+          >
+            {ui('documentTemplatesChangeOrganizationLogo')}
+          </Link>
+        )}
       </div>
       <div className="grid gap-6 lg:grid-cols-[minmax(0,22rem)_minmax(0,1fr)]">
         <Card className="self-start" data-testid="Card__3f9ff6">
@@ -174,29 +161,53 @@ export default function PrintableSettingsSection({
                 >
                   {ui('documentTemplatesColorDefault')}
                 </button>
-                {PALETTE.map((swatch) => (
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                {Object.entries(PALETTE_BASES).map(([labelKey, base]) => (
                   <button
-                    key={swatch}
+                    key={labelKey}
                     type="button"
-                    aria-label={swatch}
-                    aria-pressed={color === swatch}
-                    className={`h-7 w-7 rounded-full border ${color === swatch ? 'ring-2 ring-primary ring-offset-2' : ''}`}
-                    style={{ backgroundColor: swatch }}
-                    onClick={() => set('color')(swatch)}
+                    aria-pressed={color === base}
+                    className="flex flex-col gap-1 rounded-md border p-2 text-left text-xs aria-pressed:ring-2 aria-pressed:ring-primary disabled:opacity-50"
+                    onClick={() => set('color')(base)}
                     disabled={busy}
-                    data-testid={`${id}__color-${swatch.slice(1)}`}
-                  />
+                    data-testid={`${id}__color-${base.slice(1)}`}>
+                    {ui(labelKey)}
+                    <span aria-hidden="true" className="flex h-5 overflow-hidden rounded border">
+                      {Object.entries({ tint: softTint(base), base: base, ink: readableInk(base) }).map(([role, tone]) => (
+                        <span key={role} className="flex-1" style={{ backgroundColor: tone }} />
+                      ))}
+                    </span>
+                  </button>
                 ))}
-                <input
-                  type="color"
-                  aria-label={ui('documentTemplatesColorCustom')}
-                  title={ui('documentTemplatesColorCustom')}
-                  className="h-7 w-9 cursor-pointer rounded-md border bg-transparent p-0"
-                  value={color ?? '#2F5BEA'}
-                  onChange={(e) => set('color')(e.target.value.toUpperCase())}
-                  disabled={busy}
-                  data-testid={`${id}__color-custom`}
-                />
+              </div>
+              <div className={`space-y-2 rounded-md border p-2 ${customColor ? 'ring-2 ring-primary' : ''}`}>
+                <label htmlFor={`${id}-custom-color`} className="flex cursor-pointer items-center justify-between gap-2 text-xs">
+                  {ui('documentTemplatesColorCustom')}
+                  <input
+                    id={`${id}-custom-color`}
+                    type="color"
+                    className="h-7 w-9 shrink-0 cursor-pointer rounded-md border bg-transparent p-0"
+                    value={(color ?? '#2F5BEA').toLowerCase()}
+                    onChange={(e) => set('color')(e.currentTarget.value.toUpperCase())}
+                    disabled={busy}
+                    data-testid={`${id}__color-custom`}
+                  />
+                </label>
+                {customColor && (
+                  <div className="flex items-center gap-2">
+                    <span
+                      className="flex h-5 flex-1 overflow-hidden rounded border"
+                      aria-label={ui('documentTemplatesSelectedPalette')}
+                      role="img"
+                      data-testid={`${id}__custom-palette`}>
+                      {Object.entries({ tint: softTint(color), base: color, ink: readableInk(color) }).map(([role, tone]) => (
+                        <span key={role} className="flex-1" style={{ backgroundColor: tone }} />
+                      ))}
+                    </span>
+                    <span className="font-mono text-xs text-muted-foreground">{color}</span>
+                  </div>
+                )}
               </div>
             </div>
 
@@ -260,27 +271,6 @@ export default function PrintableSettingsSection({
               </label>
             )}
 
-            {withLogo && (
-                <div className="flex flex-col gap-2">
-                  <Label data-testid="Label__3f9ff6">{ui('documentTemplatesLogo')}</Label>
-                  <div className="flex items-center gap-3">
-                    {draft.logo && (
-                      <img src={draft.logo} alt="" className="h-10 max-w-[8rem] rounded border object-contain" data-testid={`${id}__logo-image`} />
-                    )}
-                    <input ref={fileRef} type="file" accept={LOGO_TYPES.join(',')} className="hidden" onChange={pickLogo} data-testid={`${id}__logo-input`} />
-                    <Button type="button" variant="outline" size="sm" onClick={() => fileRef.current?.click()} disabled={busy} data-testid={`${id}__logo-upload`}>
-                      {ui('documentTemplatesLogoUpload')}
-                    </Button>
-                    {draft.logo && (
-                      <Button type="button" variant="ghost" size="sm" onClick={() => set('logo')(null)} disabled={busy} data-testid={`${id}__logo-remove`}>
-                        {ui('documentTemplatesLogoRemove')}
-                      </Button>
-                    )}
-                  </div>
-                  <p className="text-xs text-muted-foreground">{ui(withShowLogo ? 'documentTemplatesLogoHintList' : 'documentTemplatesLogoHint')}</p>
-                </div>
-            )}
-
             {withFooter && (
                 <div className="flex flex-col gap-2">
                   <Label htmlFor={`${id}-footer`} data-testid="Label__3f9ff6">{ui('documentTemplatesFooter')}</Label>
@@ -302,7 +292,7 @@ export default function PrintableSettingsSection({
             </Button>
           </CardContent>
         </Card>
-        <div className="space-y-2" data-testid={`${id}__preview`}>
+        <div className="min-w-0 space-y-2" data-testid={`${id}__preview`}>
           <p className="text-sm font-medium">{ui('documentTemplatesPreviewTitle')}</p>
           <p className="text-xs text-muted-foreground">{ui('documentTemplatesPreviewHint')}</p>
           <Preview settings={draft} data-testid="Preview__3f9ff6" />

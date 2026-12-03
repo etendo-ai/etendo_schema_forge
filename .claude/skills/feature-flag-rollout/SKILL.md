@@ -125,6 +125,9 @@ make flags ARGS="notify <key> --yes"
       "quiero desactivarla" left unanswered.
 - [ ] Usage seen during alpha (table below): someone used it and it worked.
 - [ ] Help page in help.etendo.ai exists, or the human accepts its absence (the beta email links it).
+      `docs <key>` shows it. Without one: `docs <key> search <text>` and `link <path> --yes` for an
+      existing page, or `draft`, review it with the human, `preview`, then `propose --yes`. Both
+      open a PR in etendo-docs and need the human's OK.
 - [ ] Beta ring defined with groups (`@etendo-ai`, a customer group). Beta always includes alpha.
 - [ ] Email: **Beta invitation** template. Alpha testers already notified are not emailed again.
 
@@ -156,6 +159,47 @@ where the feature runs; decide it at Off → Alpha.
 | An MCP tool | Nothing to add: every call is a row of `ETGO_MCP_USAGE` (`tool_name`) | `scripts/mcp-usage-dump.sh --include-reviewed --since <date> production` (skill `mcp-audit`) |
 | A backend process or service | `com.etendoerp.go` `usageevents/UsageEventRecorder` (`ETGO_USAGE_EVENT`), or the business table it writes | Read-only SQL on the host (`scripts/lib/remote-etendo-psql.sh`) |
 | A kill switch or an operational lever | Not usage: watch that it stays at its normal value | `check <key>` |
+
+## Writing in place of the panel's AI
+
+The panel drafts emails and help pages with `claude -p` (`comms <key> draft`, `docs <key> draft`).
+When that fails, or the human asks you to write, follow the same prompts, except where this skill
+decides otherwise (emails, below). Their source is the private repo
+`etendo-ai/etendo-feature-flags`: `comms.cjs` (`VOICE`, `AUDIENCE`, `buildPrompt`) and `docs.cjs`
+(`draft`). Read them before writing (`gh api repos/etendo-ai/etendo-feature-flags/contents/comms.cjs -q .content | base64 -d`);
+where this summary and the code differ, the code wins.
+
+**Context the AI gets, and you should gather** (`aiContext` in `server.cjs`): the registry's
+technical description (`show <key> --json`), the public title and summary, up to 8 PR titles, and
+the flag's help pages with an excerpt (`docs <key> --json`). The technical description is for
+developers: translate it into what changes for the user.
+
+**Voice (both channels).** Spanish from Spain, tú (never usted or voseo), peninsular words. Close,
+clear, evidence-based: a colleague who knows management, not a brochure. Short affirmative
+action-oriented sentences, one fact each. No emoji, no hype ("revolucionario", "disruptivo",
+"el primero"). The product is always «Etendo», never «Etendo Go»; "etendo.ai" in lowercase; dates
+24/09/2026, amounts 4.501,00 €. Do not invent features or data. **Never name internal things**:
+not the flag key, tickets (ETP-…), PRs or code paths. An MCP tool's name is the exception in an
+invitation: the tester uses it to check that their agent sees the tool.
+
+**Emails follow this skill's templates, not the panel's length and structure** (decided with the
+owner on 2026-12-01). The panel's prompt caps an email at 180 words and sends the how-to to a help
+page; ours are self-contained: every invitation teaches how to use the feature (see Rules and the
+templates below), so they are longer and work for flags without a help page. From the panel's
+prompt keep the voice, the audience by stage (alpha: internal testers who want detail on what to
+test and how to report; beta: pilot customers who need what changes in their work and what we
+ask), the «Dar mi opinión» feedback line and the signature. When the flag has a help page, also
+say the guide is in the email's «Aprende a usarla» link (do not paste the URL). Release notes
+(GA) follow the panel: one benefit paragraph, a short list of what changes, and a
+`[Cómo usarla](url)` link when there is a help page.
+
+**Help pages** (help.etendo.ai, MkDocs Material). Same voice, short imperative sentences. Follow
+a real page of the same area (`gh api 'repos/etendo-ai/etendo-docs/contents/<path>?ref=main' -q .content | base64 -d`,
+a non-index page under `docs/<area>/`): frontmatter with `tags`, one `# ` title, `## ` sections,
+numbered steps, menu paths in bold. Do not invent screens or fields; where information is missing
+leave `<!-- TODO: … -->`. The frontmatter must include `features: [<key>]`. Path
+`docs/<area>/<slug>/<slug>.md` with a `como-…` slug. Show the page to the human, then
+`docs <key> preview --file` and `docs <key> propose --path … --file … --yes` after their OK.
 
 ## Email templates
 
@@ -295,6 +339,9 @@ Equipo Etendo
   2026-11-26). Until it is fixed, a beta flag cannot be edited from the panel. The workaround
   (beta → alpha, apply, back to beta, apply) briefly removes access from every beta tester: ask
   the human first.
+- The panel's AI writer (`comms <key> draft`, `docs <key> draft`) fails with
+  `Command failed: claude -p …` (seen 2026-12-01). Write the text yourself from the templates and
+  save it (`comms <key> save`, or `docs <key> propose --file`).
 - Rings take emails and `@groups` only, not domains; `apply` deletes Datadog rules the panel does
   not manage (shown as `rules removed` in `plan`).
 

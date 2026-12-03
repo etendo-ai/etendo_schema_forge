@@ -27,7 +27,7 @@ export const LISTING_DOC_TYPES = ['listing'];
 
 /** What the page edits for a section; every option unset is the current printable. */
 export const DEFAULT_SETTINGS = Object.freeze({
-  variant: DEFAULT_VARIANT, color: null, font: null, fontSize: null, rowStripes: null, showLogo: null, logo: null,
+  variant: DEFAULT_VARIANT, color: null, font: null, fontSize: null, rowStripes: null, showLogo: null,
   footerText: null,
 });
 
@@ -76,7 +76,6 @@ export function currentSettings(configs, docTypes) {
         fontSize: pick(saved.fontSize, FONT_SIZES),
         rowStripes: pick(saved.rowStripes, ROW_STRIPES),
         showLogo: pick(saved.showLogo, ROW_STRIPES),
-        logo: typeof saved.logo === 'string' ? saved.logo : null,
         footerText: typeof saved.footerText === 'string' ? saved.footerText : null,
       };
     }

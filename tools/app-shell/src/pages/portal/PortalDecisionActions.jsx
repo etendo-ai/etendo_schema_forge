@@ -6,7 +6,7 @@ import {
   EnvelopeSimpleIcon,
   XIcon,
 } from '@phosphor-icons/react';
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 
@@ -47,32 +47,10 @@ const SILENT_BLOCKED_REASONS = Object.freeze([
   PORTAL_DECISION_ERROR.notRecipient,
 ]);
 
-/**
- * How a headless flow (the list card's menu) starts: the popup to open, or — when the quotation
- * cannot be answered, or Aceptar is not available — no popup and the message to end with. Pure, so
- * the component keeps a flat body.
- */
-function headlessStartOf({ offered, blockedReason, initialStep, acceptAvailable }) {
-  if (!offered) {
-    const silent = SILENT_BLOCKED_REASONS.includes(blockedReason)
-      && blockedReason !== PORTAL_DECISION_ERROR.notRecipient;
-    return { step: null, error: silent ? null : (ERROR_KEYS[blockedReason] ?? null) };
-  }
-  if (initialStep === 'reject') return { step: STEP.rejectReasons, error: null };
-  if (!acceptAvailable) return { step: null, error: ERROR_KEYS[PORTAL_DECISION_ERROR.acceptUnavailable] };
-  return { step: STEP.acceptConfirm, error: null };
-}
-
 /** Where the confirmation goes: every To recipient of the original send (never the CC), in full. */
 function confirmationRecipientsOf(decision) {
   return decision.confirmationRecipients?.length
     ? decision.confirmationRecipients : [decision.email].filter(Boolean);
-}
-
-/** What a headless flow ends with: the refusal's message key, or null. */
-function headlessDoneMessage(error, notRecipient) {
-  if (error) return error;
-  return notRecipient ? 'portalDecisionBlockedNotRecipient' : null;
 }
 
 /** The popup open at each step of a decision (Figma "Confirmar Presupuesto" … "Validacion"). */
@@ -104,22 +82,17 @@ const STEP = Object.freeze({
  * Its answer opens "Revisa tu correo electrónico"; once closed ("Entendido") the panel keeps saying
  * where the email went. A refused request closes the popup and says why next to the buttons.
  *
- * @param {'panel'|'bar'|'inline'|'headless'} variant the panel's button row, the mobile bottom
- *   bar, `inline`: the desktop side panel — Aceptar, Rechazar as the Figma's 32px buttons, laid out
- *   as items of the caller's own wrapping row (the caller adds "Descargar PDF" after them); notices
- *   and errors take a full line at the end of that row — or `headless`: no buttons at all, the
- *   popups only, opened on `initialStep` ('accept' | 'reject'), for the mobile list card's options
- *   menu (redesign 2026-11-25). When the flow ends, `onDone(messageKey|null)` is called with the
- *   i18n key of what to tell the customer (a refusal), or null.
+ * @param {'panel'|'bar'|'inline'} variant the panel's button row, the mobile bottom bar, or
+ *   `inline`: the desktop side panel — Aceptar, Rechazar as the Figma's 32px buttons, laid out as
+ *   items of the caller's own wrapping row (the caller adds "Descargar PDF" after them); notices and
+ *   errors take a full line at the end of that row. (The mobile list card no longer offers the
+ *   decision — user decision 2026-12-03 — so there is no popups-only variant.)
  */
 export default function PortalDecisionActions({
-  apiFetch, token, document, tenantName, onInvalid, variant = 'panel', initialStep = null, onDone,
+  apiFetch, token, document, tenantName, onInvalid, variant = 'panel',
 }) {
   const ui = useUI();
-  const headless = variant === 'headless';
   const [step, setStep] = useState(null);
-  // Headless: whether the flow has started (its first popup opened, or it ended at once).
-  const [started, setStarted] = useState(false);
   const [reason, setReason] = useState(null);
   const [reasonText, setReasonText] = useState('');
   const [busy, setBusy] = useState(false);
@@ -129,25 +102,7 @@ export default function PortalDecisionActions({
 
   const decision = document?.decision;
   const offered = Boolean(decision) && canOfferDecision(document);
-
-  // Headless: the first popup opens only once the quotation can be answered (no one-frame flash of
-  // a popup that would close at once) and, for Aceptar, only when accepting is available; otherwise
-  // the flow ends at once with the reason.
   const acceptAvailable = PORTAL_ACCEPT_ENABLED && decision?.acceptAvailable === true;
-  useEffect(() => {
-    if (!headless || started) return;
-    setStarted(true);
-    const start = headlessStartOf({
-      offered, blockedReason: decision?.blockedReason, initialStep, acceptAvailable,
-    });
-    setError(start.error);
-    setStep(start.step);
-  }, [headless, started, offered, decision?.blockedReason, initialStep, acceptAvailable]);
-  // Headless: the flow is over once no popup is open (closed, sent and acknowledged, or refused).
-  useEffect(() => {
-    if (!headless || !started || step !== null) return;
-    onDone?.(headlessDoneMessage(error, notRecipient));
-  }, [headless, started, step, error, notRecipient, onDone]);
 
   if (!decision) return null;
 
@@ -230,7 +185,6 @@ export default function PortalDecisionActions({
     </>
   );
 
-  if (headless) return dialogs;
   if (sentTo != null) {
     return (
       <>
@@ -259,16 +213,26 @@ export default function PortalDecisionActions({
   const openReject = () => { setError(null); setStep(STEP.rejectReasons); };
   const openAccept = () => { setError(null); setStep(STEP.acceptConfirm); };
 
+  if (bar) {
+    return (
+      <MobileDecisionBar
+        acceptShown={acceptShown}
+        busy={busy}
+        tenantName={tenantName}
+        error={error}
+        onReject={openReject}
+        onAccept={openAccept}
+        data-testid="MobileDecisionBar__a48dad">
+        {dialogs}
+      </MobileDecisionBar>
+    );
+  }
+
   return (
     <div
-      className={cn(inline ? 'contents' : 'flex flex-col gap-2.5', bar ? 'rounded-xl bg-white p-4' : '')}
-      data-testid={bar ? 'portal-decision-bar' : 'portal-decision-panel'}
+      className={inline ? 'contents' : 'flex flex-col gap-2.5'}
+      data-testid="portal-decision-panel"
     >
-      {bar && acceptShown ? (
-        <span className="text-center text-xs leading-4 text-[#6B7280]" data-testid="portal-decision-accept-hint">
-          {ui('portalDecisionAcceptHint', { tenantName: tenantName ?? '' })}
-        </span>
-      ) : null}
       {inline ? (
         <InlineDecisionButtons
           acceptShown={acceptShown}
@@ -278,7 +242,6 @@ export default function PortalDecisionActions({
           data-testid="InlineDecisionButtons__a48dad" />
       ) : (
         <DecisionButtons
-          bar={bar}
           acceptShown={acceptShown}
           busy={busy}
           onReject={openReject}
@@ -344,39 +307,69 @@ function InlineDecisionButtons({ acceptShown, busy, onReject, onAccept }) {
   );
 }
 
-/** Rechazar, and Aceptar when the PO enabled it (the panel row and the mobile bar). */
-function DecisionButtons({ bar, acceptShown, busy, onReject, onAccept }) {
+/** The mobile bar's 40px full-width pill buttons (padding 8px 12px, label 14/24 500 with 0 8px). */
+const BAR_BUTTON = 'inline-flex h-10 w-full items-center justify-center rounded-full px-3 py-2 text-sm font-medium leading-6 disabled:opacity-50';
+
+/**
+ * The mobile detail's bottom action bar (light redesign, 2026-12-03): fixed to the bottom of the
+ * screen over the shell's bottom navigation (it replaces it while the quotation can be answered),
+ * white with a 1px #E3E7EC top rule. When Aceptar is offered, the note above the buttons (11/16,
+ * centred; the current copy, which never promises an order), then "Aceptar presupuesto" (#325CFF,
+ * Check) over "Rechazar" (transparent, X #81848F), 12px apart, padding 8px 16px 40px. An in-flow
+ * spacer keeps the end of the page reachable above the bar (the page already pads 112px for the
+ * bottom navigation; the bar is ~173px).
+ */
+function MobileDecisionBar({
+  acceptShown, busy, tenantName, error, onReject, onAccept, children,
+}) {
   const ui = useUI();
-  if (bar) {
-    // Mobile detail (redesign 2026-11-25): "Aceptar presupuesto" (primary, #325CFF) over
-    // "Rechazar" (secondary), both full width.
-    return (
-      <div className="flex flex-col gap-2">
+  return (
+    <>
+      <div className="h-16 shrink-0" aria-hidden="true" />
+      <div className="fixed inset-x-0 bottom-0 z-30 flex flex-col border-t border-[#E3E7EC] bg-white" data-testid="portal-decision-bar">
         {acceptShown ? (
+          <span className="px-4 pb-1 pt-3 text-center text-[11px] leading-4 tracking-[-0.005em] text-[#6B7280]" data-testid="portal-decision-accept-hint">
+            {ui('portalDecisionAcceptHint', { tenantName: tenantName ?? '' })}
+          </span>
+        ) : null}
+        <div className="flex flex-col gap-3 px-4 pb-10 pt-2">
+          {acceptShown ? (
+            <button
+              type="button"
+              className={`${BAR_BUTTON} bg-[#325CFF] text-white hover:bg-[#2849CC]`}
+              onClick={onAccept}
+              disabled={busy}
+              data-testid="portal-decision-accept"
+            >
+              <CheckIcon size={20} aria-hidden="true" data-testid="Check__a48dad" />
+              <span className="px-2">{ui('portalDecisionAcceptQuotation')}</span>
+            </button>
+          ) : null}
           <button
             type="button"
-            className="inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg bg-[#325CFF] text-sm font-medium leading-6 text-white disabled:opacity-50"
-            onClick={onAccept}
+            className={`${BAR_BUTTON} bg-transparent text-[#1B1A1F] hover:bg-[#F3F5F9]`}
+            onClick={onReject}
             disabled={busy}
-            data-testid="portal-decision-accept"
+            data-testid="portal-decision-reject"
           >
-            <CheckIcon size={20} aria-hidden="true" data-testid="Check__a48dad" />
-            {ui('portalDecisionAcceptQuotation')}
+            <XIcon size={20} className="text-[#81848F]" aria-hidden="true" data-testid="X__a48dad" />
+            <span className="px-2">{ui('portalDecisionReject')}</span>
           </button>
-        ) : null}
-        <button
-          type="button"
-          className={`inline-flex h-10 w-full items-center justify-center gap-1.5 rounded-lg border border-[#C7CBD3] bg-white text-sm font-medium leading-6 text-[#1B1A1F] disabled:opacity-50 ${PORTAL_FIGMA_SHADOW}`}
-          onClick={onReject}
-          disabled={busy}
-          data-testid="portal-decision-reject"
-        >
-          <XIcon size={20} className="text-[#81848F]" aria-hidden="true" data-testid="X__a48dad" />
-          {ui('portalDecisionReject')}
-        </button>
+          {error ? (
+            <p className="text-center text-sm text-destructive" role="alert" data-testid="portal-decision-error">
+              {ui(error, { tenantName: tenantName ?? '' })}
+            </p>
+          ) : null}
+        </div>
+        {children}
       </div>
-    );
-  }
+    </>
+  );
+}
+
+/** Rechazar, and Aceptar when the PO enabled it (the panel row). */
+function DecisionButtons({ acceptShown, busy, onReject, onAccept }) {
+  const ui = useUI();
   return (
     <div className="flex flex-wrap gap-2">
       <Button

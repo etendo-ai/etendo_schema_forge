@@ -21,6 +21,8 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   BRANCH: 'branch',
   CATEGORY: 'category',
   CLIENT: 'client',
+  // ETP-6557: the copilot conversation's external id (a random UUID, never a user or record id).
+  CONVERSATION_ID: 'conversationId',
   COUNT: 'count',
   DURATION_MS: 'durationMs',
   ENABLED: 'enabled',
@@ -49,6 +51,8 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   POSITION: 'position',
   PROVIDER: 'provider',
   FEEDBACK: 'feedback',
+  // ETP-5646: stable key of an actionable menu entry (`window.sales-order`), never a record id.
+  FEATURE_KEY: 'featureKey',
   REASON: 'reason',
   UPGRADE_ACTION: 'upgradeAction',
   SCORE: 'score',
@@ -63,6 +67,8 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   STEP_ID: 'stepId',
   SUPPORT_REQUESTED: 'supportRequested',
   TYPE: 'type',
+  // ETP-6557: the copilot surface, 'agent-chat' | 'page-help' (closed list in payload.js).
+  TARGET: 'target',
   // ETP-6239: `state` is denylisted by the payload policy, so the panel state travels as `panelState`.
   PANEL_STATE: 'panelState',
   TRIGGER: 'trigger',
@@ -375,6 +381,19 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
     ],
   }),
+  // ETP-5646: THE canonical "a feature was opened" event: one per actual open of a menu entry
+  // (menu click, in-app link or direct URL), never per re-render or per record within the entry.
+  // `source` is `direct_url` for the first route of a page load, else `navigation`. Adoption =
+  // distinct users of this event over distinct users of `session_started`. The user and tenant ids
+  // are added by the common identity context (ETP-6228), not here.
+  FEATURE_OPENED: defineEvent('feature_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+      OBSERVABILITY_PROPERTY_KEYS.FEATURE_KEY,
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+    ],
+  }),
   TIME_TO_CREATE: defineEvent('time_to_create', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
     properties: [
@@ -486,17 +505,31 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.VALUE,
     ],
   }),
+  // ETP-6557: the copilot funnel (panel opened → session started → rated). Every copilot event
+  // carries `target` ('agent-chat' | 'page-help') and `conversationId`; never the message text.
+  COPILOT_PANEL_OPENED: defineEvent('copilot_panel_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
+    ],
+  }),
   COPILOT_SESSION_STARTED: defineEvent('copilot_session_started', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
       OBSERVABILITY_PROPERTY_KEYS.TYPE,
     ],
   }),
+  // Thumbs up on a copilot reply.
   COPILOT_TASK_RESOLVED: defineEvent('copilot_task_resolved', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.COUNT,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
@@ -504,9 +537,12 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.VALUE,
     ],
   }),
+  // Thumbs down on a copilot reply.
   COPILOT_CORRECTION_NEEDED: defineEvent('copilot_correction_needed', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
       OBSERVABILITY_PROPERTY_KEYS.ATTEMPT,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.COUNT,
@@ -872,7 +908,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   // --- interactive reports (ETP-6080, flag `dynamic-reports`; KPI analysis PR #25) -----------
   // Every event carries `specName` (the report id) and `reportSessionId`. `errorCode` is a class
   // (`network`, `http_500`, `org_access_denied`), never a message.
-  // Once per report session, when the first result is visible. `source`: 'menu' | 'deep_link'.
+  // Once per report session, when the first result is visible. `source`: 'menu' | 'deep_link' |
+  // 'drilldown' (ETP-6512: the full General Ledger opened from another report's drill-down).
   REPORT_OPENED: defineEvent('report_opened', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
     properties: [
@@ -887,7 +924,10 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   }),
   // One per user change, once its result is visible or its request failed; never for the defaults,
   // "Limpiar filtros" or an aborted request. `type`: 'period' | 'organization' | 'account_level' |
-  // 'business_partner' | 'product' | 'comparison' | 'columns'.
+  // 'business_partner' | 'product' | 'comparison' | 'columns' (and the ones `reportTelemetry.js`
+  // FILTER_TYPES adds per report, e.g. ETP-6512's 'account', 'include_zero', 'closing_entries' and 'show_dimensions').
+  // The Stock report (ETP-6417, `specName: 'stock_report'`):
+  // 'date' | 'warehouse' | 'category' | 'product' | 'include_zero' | 'grouping' | 'measure' | 'comparison'.
   REPORT_FILTER_APPLIED: defineEvent('report_filter_applied', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
     properties: [
@@ -913,7 +953,9 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
     ],
   }),
   // ETP-6239 D8/D9: the "Personalizar informe" panel hidden or shown. `panelState`: 'collapsed' |
-  // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre).
+  // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre) |
+  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`), or 'auto_comparison' (the Stock report's own
+  // fold: a comparison with both measures on a narrow screen, ETP-6417).
   REPORT_PANEL_TOGGLED: defineEvent('report_panel_toggled', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
@@ -925,6 +967,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
     ],
   }),
+  // Stock report (ETP-6417): 'movements' (a product's movements open, with `durationMs`) | 'document' (a movement's document view: with `durationMs` from the click to the answer of its query, `success`/`error`; at once without one when its source has no document query).
   // `type`: 'ledger' | 'entry' (with `durationMs`, click to detail visible) | 'result' (ETP-6083: the income-summary
   // row's explanation opens, no duration) | 'document' (when the tab opens, no duration). `outcome`: 'success' | 'error' | 'no_document'.
   REPORT_DRILLDOWN: defineEvent('report_drilldown', {

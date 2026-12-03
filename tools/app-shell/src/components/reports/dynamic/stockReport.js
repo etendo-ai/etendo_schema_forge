@@ -1,0 +1,295 @@
+/**
+ * ETP-6417 — the pure parts of the interactive Stock report (`tree: 'groups'`): the comparison dates, the
+ * request the view sends, the drill-down targets and the movements summary. No React and no report name:
+ * what the report offers (labels, options, defaults) comes from its contract; the names below are the
+ * answer's own (`/query` of a `tree: 'groups'` report, core `report-groups.js`).
+ *
+ * Every date is a local calendar day `yyyy-MM-dd` built through `dateOnly.js` (never `new Date(string)`).
+ */
+import { parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
+
+/** `report.tree` of a grouped-listing report: the groups view opens it, not the account-tree view. */
+export const isGroupsReport = (report) => report?.tree === 'groups';
+
+/** "Mostrar": which measures the table shows. */
+export const STOCK_MEASURES = Object.freeze(['both', 'units', 'value']);
+
+/** The comparisons the code can compute (`compareDateOf`): the end of the previous month, the same date one year back, or a date picked by hand. */
+export const STOCK_COMPARE_MODES = Object.freeze(['previous-month', 'same-last-year', 'custom']);
+
+/**
+ * The comparisons a report offers: the ones its contract declares on `compareDate` (`compareModes`, in the contract's order, like
+ * the Balance's `compareTo.compareModes`), limited to the ones `compareDateOf` can compute. None declared, none offered.
+ */
+export function stockCompareModes(params) {
+  const declared = (params || []).find((p) => p.name === 'compareDate')?.compareModes;
+  return Array.isArray(declared) ? declared.filter((m) => STOCK_COMPARE_MODES.includes(m)) : [];
+}
+
+/** The columns the table can be sorted by, as core's `sortBy` names them. */
+export const STOCK_SORT_FIELDS = Object.freeze(['name', 'qty', 'value']);
+
+const iso = (y, m, d) => todayCalendarISO(new Date(y, m, d));
+const parts = (day) => {
+  const d = parseCalendarDate(day);
+  return [d.getFullYear(), d.getMonth(), d.getDate()];
+};
+
+/** `day` moved by `n` calendar days (negative = back), through the local-time constructor, so DST never skips a day. */
+export function addDays(day, n) {
+  const [y, m, d] = parts(day);
+  return iso(y, m, d + n);
+}
+
+/** The last day of the month before the one `day` is in: 15/11/2026 → 31/10/2026. */
+export function previousMonthEnd(day) {
+  const [y, m] = parts(day);
+  return iso(y, m, 0);
+}
+
+/** The same date one year back; a day the earlier year does not have falls on its last day (29/02/2028 → 28/02/2027). */
+export function sameDateLastYear(day) {
+  const [y, m, d] = parts(day);
+  const monthLength = new Date(y - 1, m + 1, 0).getDate();
+  return iso(y - 1, m, Math.min(d, monthLength));
+}
+
+/** The date a comparison `mode` stands for, '' for none (or for a custom mode with no valid date yet). */
+export function compareDateOf(mode, dateTo, custom = '') {
+  if (!dateTo) return '';
+  if (mode === 'previous-month') return previousMonthEnd(dateTo);
+  if (mode === 'same-last-year') return sameDateLastYear(dateTo);
+  // A compared date is never after the stock date (nor in the future): then there is no comparison.
+  if (mode === 'custom') return custom && custom <= dateTo && custom <= todayCalendarISO() ? custom : '';
+  return '';
+}
+
+/**
+ * The compared date a custom comparison keeps once `patch` is applied over `state`: never after the stock date. `clamped` is the
+ * date it was brought back to (for the inline hint), '' when nothing changed.
+ */
+export function clampCompareDate({ compare, compareDate, dateTo }, patch = {}) {
+  const nextDateTo = patch.dateTo ?? dateTo;
+  const nextCompare = patch.compare ?? compare;
+  const nextDate = 'compareDate' in patch ? patch.compareDate : compareDate;
+  if (nextCompare !== 'custom' || !nextDate || !nextDateTo || nextDate <= nextDateTo) return { compareDate: nextDate, clamped: '' };
+  return { compareDate: nextDateTo, clamped: nextDateTo };
+}
+
+/** The stock date is never in the future: an empty or later day is today. */
+export function clampStockDate(day, today) {
+  if (!day || day > today) return today;
+  return day;
+}
+
+/**
+ * The movements period of a product's drill-down: from the day after the compared date when comparing (so the opening
+ * stock is the compared column and the closing stock the current one), otherwise from 1 January of the stock date's year,
+ * to the stock date. A compared date that is not before the stock date has nothing between them: the year then.
+ */
+export function drillPeriod({ dateTo, compareDate }) {
+  if (compareDate && compareDate < dateTo) return { dateFrom: addDays(compareDate, 1), dateTo, sinceCompare: true };
+  return { dateFrom: `${dateTo.slice(0, 4)}-01-01`, dateTo, sinceCompare: false };
+}
+
+/** What a product is called in a crumb or an aria-label: "reference name". The screen shows the reference apart (`stockRowLabel`). */
+export const productLabel = (row) => (row?.product_value ? `${row.product_value} ${row.product_name ?? row.name ?? ''}` : (row?.product_name ?? row?.name ?? ''));
+
+/**
+ * What a row of the table shows, as `{ sku, name }`: a product (an item, or a product group) as its reference and its name
+ * apart, any other group by its name alone. An item that is named by its product but sits under no warehouse group
+ * (`showWarehouse`: "Sin agrupar", or grouped by category only) carries its warehouse: "Producto · Almacén".
+ */
+export function stockRowLabel(row) {
+  if (row.type === 'item') {
+    // An item named by something other than its product (product is a group level) shows that name.
+    if (row.name !== row.product_name && row.name !== '') return { sku: '', name: row.name };
+    const name = row.showWarehouse && row.warehouse_name ? `${row.product_name ?? ''} · ${row.warehouse_name}` : (row.product_name ?? '');
+    return { sku: row.product_value ?? '', name };
+  }
+  return row.groupType === 'product' ? { sku: row.product_value ?? '', name: row.name } : { sku: '', name: row.name };
+}
+
+/** The same label as one string ("reference name"): the aria-label of a row's toggle. */
+export function stockRowName(row) {
+  const { sku, name } = stockRowLabel(row);
+  return sku ? `${sku} ${name}` : name;
+}
+
+/** How many group levels a grouping has: `groupBy` (none = 0) and a `thenBy` that is not the same dimension. */
+export function stockGroupDepth({ groupBy, thenBy }) {
+  if (!groupBy || groupBy === 'none') return 0;
+  return thenBy && thenBy !== 'none' && thenBy !== groupBy ? 2 : 1;
+}
+
+/** The levels the "Nivel" control offers: one per group level plus the items. */
+export const stockLevelCount = (grouping) => stockGroupDepth(grouping) + 1;
+
+/** The level a grouping opens on: the first group level open (two levels shown), or the only one there is. */
+export const defaultStockLevel = (grouping) => Math.min(2, stockLevelCount(grouping));
+
+/**
+ * The open groups of a fold `{ level, flipped }` over the answer's `rows` (each with `level`, `parentId`): level k opens every
+ * group above the k-th level (level 1 = only the top groups, the last level = everything); `flipped` are the rows the user
+ * opened or closed by hand since. A row with nothing under it is never "open".
+ */
+export function stockExpansion(rows, { level, flipped }) {
+  const parents = new Set((rows || []).filter((r) => r.parentId != null).map((r) => r.parentId));
+  const open = new Set((rows || []).filter((r) => r.type === 'group' && parents.has(r.node_id) && r.level < level - 1).map((r) => r.node_id));
+  for (const id of flipped || []) {
+    if (!parents.has(id)) continue;
+    if (open.has(id)) open.delete(id); else open.add(id);
+  }
+  return open;
+}
+
+/** The telemetry type of a change to `level` of `levels`. */
+export function levelToggleType(level, levels) {
+  if (level === 1) return 'collapse_all';
+  return level === levels ? 'expand_all' : 'expand';
+}
+
+/** The sort a measure keeps: hiding the column the table is sorted by moves the sort to the one that stays (`sortBy` '' = the name). */
+export function sortForMeasure(sortBy, measure) {
+  if (measure === 'units' && sortBy === 'value') return 'qty';
+  if (measure === 'value' && sortBy === 'qty') return 'value';
+  return sortBy;
+}
+
+/** "Otra fecha…" starts on the end of the month before the stock date. */
+export const defaultCustomCompareDate = (dateTo) => (dateTo ? previousMonthEnd(dateTo) : '');
+
+/** The kind of a movement, for its badge: a transfer or a physical inventory by source, a receipt or an issue by direction. */
+export function movementKind(movement) {
+  if (movement?.source_table === 'M_Movement') return 'transfer';
+  if (movement?.source_table === 'M_Inventory') return 'inventory';
+  // `|| 0` keeps the old `!(qty_in > 0)` for a missing value (NaN counts as "no quantity in").
+  const noQtyIn = (Number(movement?.qty_in) || 0) <= 0;
+  return Number(movement?.qty) < 0 || (Number(movement?.qty_out) > 0 && noQtyIn) ? 'out' : 'in';
+}
+
+/** The name of the nearest category group above `row` (walking up the parents), or undefined. */
+function categoryAbove(row, byId) {
+  let p = row.parentId ? byId.get(row.parentId) : null;
+  while (p && p.groupType !== 'category') {
+    p = p.parentId ? byId.get(p.parentId) : null;
+  }
+  return p?.name;
+}
+
+/**
+ * What a row's drill-down opens: the product (and warehouse) behind it, or null when the row is no single product.
+ * An item is one warehouse × product; a product group takes its warehouse from the warehouse group above it, if any.
+ * `scopeWarehouses` (the comma-joined ids of the Almacenes filter, '' for none) applies when no row pins a warehouse.
+ */
+export function drillTarget(row, rows, scopeWarehouses = '') {
+  if (!row) return null;
+  if (row.type === 'item') {
+    return {
+      productId: row.product_id, productName: productLabel(row), productValue: row.product_value ?? '', productTitle: row.product_name ?? '',
+      categoryName: row.category_name ?? '', warehouseId: row.warehouse_id ?? '', warehouseName: row.warehouse_name ?? '', unitCost: row.unit_cost ?? null,
+    };
+  }
+  if (row.groupType !== 'product') return null;
+  const byId = new Map((rows || []).map((r) => [r.node_id, r]));
+  let warehouse = null;
+  for (let p = row.parentId ? byId.get(row.parentId) : null; p && !warehouse; p = p.parentId ? byId.get(p.parentId) : null) {
+    if (p.groupType === 'warehouse') warehouse = p;
+  }
+  const unitCost = row.qty && row.value != null ? row.value / row.qty : null;
+  // The category: the first item under the product, else the category group above it.
+  const category = (rows || []).find((r) => r.parentId === row.node_id && r.type === 'item')?.category_name
+    ?? categoryAbove(row, byId) ?? '';
+  return {
+    productId: row.id, productName: productLabel(row), productValue: row.product_value ?? '', productTitle: row.name, categoryName: category, unitCost,
+    warehouseId: warehouse ? String(warehouse.id) : scopeWarehouses, warehouseName: warehouse?.name ?? '',
+  };
+}
+
+/**
+ * The request the view sends to `/query` (and the export, which adds its own keys). Optional filters are sent as
+ * '' when empty, the toggle as 'true' / 'false'. `measure` is not here: it only changes which columns show.
+ */
+export function stockQueryParams({ state, orgId, compareDate }) {
+  return {
+    orgId,
+    dateTo: state.dateTo,
+    compareDate: compareDate || '',
+    groupBy: state.groupBy,
+    thenBy: state.thenBy,
+    sortBy: state.sortBy || '',
+    sortDir: state.sortBy ? state.sortDir : '',
+    includeZeroStock: String(Boolean(state.includeZeroStock)),
+    M_Warehouse_ID: state.M_Warehouse_ID || '',
+    M_Product_Category_ID: state.M_Product_Category_ID || '',
+    M_Product_ID: state.M_Product_ID || '',
+  };
+}
+
+/** The next sort after a click on the header of `field`: a new column starts ascending (a figure, descending: biggest first). */
+export function nextSort(current, field) {
+  if (current.sortBy === field) return { sortBy: field, sortDir: current.sortDir === 'asc' ? 'desc' : 'asc' };
+  return { sortBy: field, sortDir: field === 'name' ? 'asc' : 'desc' };
+}
+
+const num = (v) => Number(v) || 0;
+const round = (v) => Math.round(v * 1e6) / 1e6;
+
+/**
+ * The summary of a product's movements: opening stock (`openingRows[0].opening_qty`), what came in, what went out and
+ * the closing stock. The closing stock is the last line's own balance when there are lines (the SQL's running balance
+ * starts at the very first movement), else the opening stock.
+ */
+export function movementsSummary(rows, openingRows) {
+  const opening = num(openingRows?.[0]?.opening_qty);
+  const ins = (rows || []).reduce((s, r) => s + num(r.qty_in), 0);
+  const outs = (rows || []).reduce((s, r) => s + num(r.qty_out), 0);
+  const last = rows?.length ? rows[rows.length - 1] : null;
+  return { opening: round(opening), ins: round(ins), outs: round(outs), closing: round(last ? num(last.running_qty) : opening) };
+}
+
+const norm = (s) => String(s ?? '').toLowerCase();
+
+/** The movements that match the search box (document, partner, detail, type) and the type filter ('' = every kind: in, out, transfer, inventory). */
+export function filterMovements(rows, { search = '', type = '' } = {}) {
+  const needle = norm(search).trim();
+  return (rows || []).filter((r) => {
+    if (type && movementKind(r) !== type) return false;
+    if (!needle) return true;
+    return [r.document_no, r.bpartner_name, r.detail, r.doc_type_name, r.warehouse_name].some((v) => norm(v).includes(needle));
+  });
+}
+
+const MOVEMENT_KINDS = Object.freeze(['in', 'out', 'transfer', 'inventory']);
+
+/** The kinds of movement `rows` has, in a fixed order: the options of the type filter (the same ones the row badges say). */
+export const movementTypes = (rows) => {
+  const present = new Set((rows || []).map(movementKind));
+  return MOVEMENT_KINDS.filter((k) => present.has(k));
+};
+
+// The i18n key that names a document whose source has no document type of its own: the movement's own `doc_type_name` is the AD
+// name of its movement type ("Mover desde"), never something to show.
+const DOC_NAME_KEY_BY_SOURCE = Object.freeze({ M_Movement: 'stockReportDocKindMovement', M_Inventory: 'stockReportDocKindInventory', M_Internal_Consumption: 'stockReportDocKindConsumption', M_Production: 'stockReportDocKindProduction' });
+
+/** The i18n key of a movement's document name when its source dictates one (a transfer, an inventory, an internal consumption), else null. */
+export const movementDocNameKey = (movement) => DOC_NAME_KEY_BY_SOURCE[movement?.source_table] ?? null;
+
+// `doc_kind` of a movement is the GO window of its document; the source table covers a movement that has none.
+const KNOWN_DOC_WINDOWS = new Set(['goods-receipt', 'goods-shipment', 'return-material-receipt', 'return-to-vendor-shipment', 'goods-movements', 'physical-inventory', 'internal-consumption', 'bom-production']);
+const WINDOW_BY_SOURCE_TABLE = Object.freeze({ M_Movement: 'goods-movements', M_Inventory: 'physical-inventory', M_Internal_Consumption: 'internal-consumption', M_Production: 'bom-production' });
+
+/** `{ docWindow, recordId }` for the document a movement came from (the `reportDocumentUrl` input), or null when none can open. */
+export function movementDocument(movement) {
+  const docWindow = KNOWN_DOC_WINDOWS.has(movement?.doc_kind) ? movement.doc_kind : WINDOW_BY_SOURCE_TABLE[movement?.source_table];
+  return docWindow && movement?.source_doc_id ? { docWindow, recordId: movement.source_doc_id } : null;
+}
+
+// The sources whose document `inventory-stock-document` can read in full (a production has plan lines of its own: not yet).
+const DOCUMENT_SOURCES = new Set(['M_InOut', 'M_Movement', 'M_Inventory', 'M_Internal_Consumption']);
+
+/** The request of the source document of a movement, or null when its source cannot be read in full. */
+export function documentParams({ orgId, movement }) {
+  if (!DOCUMENT_SOURCES.has(movement?.source_table) || !movement?.source_doc_id) return null;
+  return { orgId, sourceTable: movement.source_table, docId: movement.source_doc_id };
+}

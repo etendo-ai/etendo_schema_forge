@@ -1933,8 +1933,9 @@ A customer's SEPA direct-debit mandate is edited in the **Financial** tab, in a 
 
 - *Flag on, create of a customer:* an empty mandate ID stores the contact's tax ID (`TaxID`, the CIF, cut to 35); an empty signature date stores today. `IsCustomer` defaults to `Y` in AD, so a create that does not send `customer` counts as a customer. The new form already receives the date from `GET /contacts/businessPartner/defaults`; the ID stays empty until the save.
 - *Flag on, any later save of a customer:* each mandate field that is empty in the database AND not sent in the body is filled: the ID with the current tax ID (the one the body sends, else the stored one), the date with the contact's creation date (`Created`). So a customer created before the feature, or while the flag was off, gets its mandate on its next save.
-- A value that is sent always wins.
-- A field sent empty is a clear for that save only. Nothing remembers it, so the next save that does not send the key fills it again. A mandate cannot be cleared for good.
+- A non-empty value that is sent always wins.
+- *Mandate ID sent empty (CP-7, ETP-6148):* a customer with a tax ID gets the tax ID back in that same save (the current one, as above), exactly as a create does, so a customer with a CIF never keeps an empty mandate reference. Without a tax ID the empty value is saved.
+- *Signature date sent empty:* a clear for that save only. Nothing remembers it, so the next save that does not send the key fills it again with the creation date.
 - A stored value is never overwritten, so a change of the tax ID never moves a stored mandate ID.
 - A non-customer is never filled. A create of a non-customer drops the two keys (only the form's DEFAULTS put them there); an update of a non-customer keeps what it carries. On an instance without OBSEPAD (the DAL model has no `obsepadMandateIdentifier`) the rule is a no-op.
 - *Flag off:* both keys are dropped from the write body, silently: never persisted, never rejected. Same contract as `structured-address-for-sepa` on the address (`BpLocationHandler`), chosen over a 403 because the MCP schema still advertises the two fields while the flag is off, and a 403 would refuse the whole contact save for two stray keys.
@@ -1945,7 +1946,7 @@ A customer's SEPA direct-debit mandate is edited in the **Financial** tab, in a 
 1. Flag off for the account: the section does not appear; a `PATCH /sws/neo/contacts/businessPartner/{id}` carrying `obsepadMandateIdentifier` saves the rest and leaves the mandate untouched.
 2. Flag on: create a customer with a tax ID and no mandate: the saved record has mandate ID = tax ID and signature date = today. Type another ID and date: they are kept.
 3. Flag on, an existing customer with an empty mandate: edit any other field and save: the mandate takes the tax ID and the creation date.
-4. Flag on: clear the mandate ID and save: it is saved empty. Edit any other field and save again: it is filled with the tax ID.
+4. Flag on: clear the mandate ID of a customer with a tax ID and save: it is saved with the tax ID (CP-7). Without a tax ID it is saved empty.
 5. Flag on: change the tax ID of a customer with a mandate ID: the mandate ID does not change.
 6. A vendor-only contact: no section, and nothing is filled.
 

@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/layout/AppLayout.jsx
 // @covers tools/app-shell/src/components/access/SessionConflictNotice.jsx
 // @covers tools/app-shell/src/hooks/useEnvironmentListFreshness.js
-import { render, screen } from '@testing-library/react';
+import { fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 import enUS from '@/locales/en_US.json';
@@ -191,9 +191,10 @@ vi.mock('@/lib/rolesApi.js', () => ({
 // assert on what AppLayout actually passed down after filtering, not just
 // that SideMenu rendered.
 vi.mock('@/components/layout/SideMenu', () => ({
-  default: ({ expanded, menuGroups }) => (
+  default: ({ expanded, menuGroups, onHelpClick }) => (
     <div data-testid="side-menu" data-expanded={String(expanded)}>
       SideMenu
+      <button type="button" data-testid="side-menu-help" onClick={onHelpClick}>help</button>
       <div data-testid="side-menu-groups">{JSON.stringify(menuGroups)}</div>
     </div>
   ),
@@ -231,8 +232,11 @@ vi.mock('@/components/CommandPalette.jsx', () => ({
   CommandPalette: () => <div data-testid="command-palette">CommandPalette</div>,
 }));
 
+// Unified Copilot + ValerIA (11-26): null = BFF agent off (legacy help chat); tests flip it.
+const mockCopilot = { value: null };
 vi.mock('@/components/CopilotContext', () => ({
   CopilotProvider: ({ children }) => <div data-testid="copilot-provider">{children}</div>,
+  useCopilotOptional: () => mockCopilot.value,
 }));
 
 vi.mock('@/components/CopilotWidget', () => ({
@@ -1790,5 +1794,42 @@ describe('AppLayout — environment-list freshness (ETP-5051)', () => {
 
     window.dispatchEvent(new Event(QUOTA_REFUSED_EVENT));
     expect(refreshes).toBe(0);
+  });
+});
+
+describe('AppLayout — unified Copilot + support (11-26)', () => {
+  afterEach(() => { mockCopilot.value = null; });
+
+  it('with unified-support-copilot on, there is no support bubble and "Ayuda y soporte" opens the Copilot', () => {
+    const open = vi.fn();
+    mockCopilot.value = { unifiedSupport: true, isOpen: false, open, close: vi.fn() };
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    expect(screen.queryByTestId('support-chat-widget')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByTestId('side-menu-help'));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('from the help menu it opens the Copilot on the unread activity when the context offers it', () => {
+    const open = vi.fn();
+    const openAtUnread = vi.fn();
+    mockCopilot.value = { unifiedSupport: true, isOpen: false, open, openAtUnread, close: vi.fn() };
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    fireEvent.click(screen.getByTestId('side-menu-help'));
+    expect(openAtUnread).toHaveBeenCalledTimes(1);
+    expect(open).not.toHaveBeenCalled();
+  });
+
+  it('with it on, "Ayuda de esta página" opens the Copilot on every screen', () => {
+    const open = vi.fn();
+    mockCopilot.value = { unifiedSupport: true, isOpen: false, open, close: vi.fn() };
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    fireEvent.click(screen.getByTestId('top-bar-help'));
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('with unified-support-copilot off, the legacy support chat stays', () => {
+    mockCopilot.value = { unifiedSupport: false, isOpen: false, open: vi.fn(), close: vi.fn() };
+    render(<AppLayout menuGroups={[{ label: 'Sales', items: [] }]} />);
+    expect(screen.getByTestId('support-chat-widget')).toBeInTheDocument();
   });
 });

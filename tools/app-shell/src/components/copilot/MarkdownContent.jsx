@@ -1,13 +1,30 @@
 import * as React from 'react';
 import { Link } from 'react-router-dom';
+import { ArrowSquareOutIcon } from '@phosphor-icons/react';
+import { useUI } from '@/i18n';
 import { assertInternalPath } from './windowRoutes.js';
 
 const HEADING_RE = /^(#{1,3})\s+(\S.*)$/;
 const BULLET_RE = /^[-*]\s+(\S.*)$/;
 const ORDERED_RE = /^\d+\.\s+(\S.*)$/;
-const INLINE_RE = /\*\*([^*\n]{1,500})\*\*|\*([^*\n]{1,500})\*|`([^`\n]{1,500})`|\[([^\]\n]{1,200})\]\(([^\s)]{1,2000})\)/g;
+const INLINE_RE = new RegExp([
+  String.raw`\*\*([^*\n]{1,500})\*\*`,
+  String.raw`\*([^*\n]{1,500})\*`,
+  String.raw`\`([^\`\n]{1,500})\``,
+  String.raw`\[([^\]\n]{1,200})\]\(([^\s)]{1,2000})\)`,
+  String.raw`(https?:\/\/help\.etendo\.ai(?:[/?#][^\s<>)\]]*)?)`,
+].join('|'), 'g');
 // Only http(s) is opened in a new tab; every other absolute scheme is refused.
 const EXTERNAL_HREF_RE = /^https?:\/\//i;
+// Links to the manual (help.etendo.ai) are shown short; only that host is linkified when bare.
+const MANUAL_URL_RE = /^https?:\/\/help\.etendo\.ai(?:[/?#]|$)/i;
+const TRAILING_PUNCTUATION = '.,;:!?';
+function stripTrailingPunctuation(text) {
+  let end = text.length;
+  while (end > 0 && TRAILING_PUNCTUATION.includes(text[end - 1])) end--;
+  return text.slice(0, end);
+}
+const sameUrl = (a, b) => a.trim().replace(/\/$/, '') === b.trim().replace(/\/$/, '');
 const LINK_CLASS = 'underline underline-offset-2 font-medium hover:opacity-80';
 
 // Table cells are split on "|", so an escaped pipe is parked on a character
@@ -22,7 +39,26 @@ const SEPARATOR_CELL_RE = /^:?-+:?$/;
  * anything else (javascript:, data:, protocol-relative //host, …) degrades to
  * the literal markdown text so a rejected link can never become a live anchor.
  */
+function ManualLink({ href }) {
+  const ui = useUI();
+  return (
+    <a
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      className={`${LINK_CLASS} inline-flex items-center gap-1 break-words`}
+      data-testid="ManualLink">
+      {ui('openInManual')}
+      <ArrowSquareOutIcon
+        className="h-3 w-3 shrink-0"
+        aria-hidden="true"
+        data-testid="ArrowSquareOutIcon__e0b411" />
+    </a>
+  );
+}
+
 function renderLinkNode(raw, label, href, key) {
+  if (MANUAL_URL_RE.test(href) && sameUrl(label, href)) return <ManualLink key={key} href={href} data-testid="ManualLink__e0b411" />;
   if (EXTERNAL_HREF_RE.test(href)) {
     return (
       <a
@@ -30,7 +66,7 @@ function renderLinkNode(raw, label, href, key) {
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        className={LINK_CLASS}
+        className={`${LINK_CLASS} break-words`}
         data-testid="MarkdownLink__e0b411">{label}</a>
     );
   }
@@ -58,7 +94,14 @@ function renderInline(text) {
     if (match[1] !== undefined) nodes.push(<strong key={nodes.length}>{match[1]}</strong>);
     else if (match[2] !== undefined) nodes.push(<em key={nodes.length}>{match[2]}</em>);
     else if (match[3] !== undefined) nodes.push(<code key={nodes.length}>{match[3]}</code>);
-    else nodes.push(renderLinkNode(match[0], match[4], match[5], nodes.length));
+    else if (match[6] !== undefined) {
+      // Bare help.etendo.ai URL: drop trailing sentence punctuation, which is not part of it.
+      const url = stripTrailingPunctuation(match[6]);
+      nodes.push(<ManualLink key={nodes.length} href={url} data-testid="ManualLink__e0b411" />);
+      lastIndex = match.index + url.length;
+      INLINE_RE.lastIndex = lastIndex;
+      continue;
+    } else nodes.push(renderLinkNode(match[0], match[4], match[5], nodes.length));
     lastIndex = INLINE_RE.lastIndex;
   }
   if (lastIndex < text.length) nodes.push(text.slice(lastIndex));

@@ -582,12 +582,18 @@ const BACKEND_ERROR_KEY_MAP = {
   // they are created, and that create answers 409 ETGO_RemittanceProvisioningConflict on a race
   // (retry).
   ETGO_RemittanceAccountNotBank: 'backendError.remittanceAccountNotBank',
+  // ETP-6247 — SEPA remittances are EUR only: an account in another currency is refused by the header
+  // write, prepareRemittanceAccount, sepaFileData, process and confirm.
+  ETGO_RemittanceAccountNotEur: 'backendError.remittanceAccountNotEur',
   ETGO_RemittanceAccountIbanRequired: 'backendError.remittanceAccountIbanRequired',
   // The remittance's own IBAN (REM_REMITTANCE.IBAN, written with the header): length 15-34 or mod 97 failed.
   ETGO_RemittanceIbanInvalid: 'backendError.remittanceIbanInvalid',
   // Collection-only option of the remittance header (direct debit scheme CORE|B2B).
   ETGO_RemittanceSchemeInvalid: 'backendError.remittanceSchemeInvalid',
   ETGO_RemittanceOptionsCollectionOnly: 'backendError.remittanceOptionsCollectionOnly',
+  // ETP-6148 CP-16 — the account cannot be set up for remittances (prepareRemittanceAccount, or the
+  // header save that provisions as a fallback): provisioning failed, or its links were deactivated when
+  // it stopped being Bank. Nothing is kept.
   ETGO_RemittanceAccountNotAllowed: 'backendError.remittanceAccountNotAllowed',
   ETGO_RemittanceProvisioningConflict: 'backendError.remittanceProvisioningConflict',
   // ETP-6148 — the SEPA creditor identifier saved on the financial account (saveCreditorId, 422). The SPA
@@ -620,9 +626,13 @@ const BACKEND_ERROR_KEY_MAP = {
   // reactivated on, a non-Bank account (financial-account paymentMethod tab, MCP etendo_create /
   // etendo_update, or Classic). 422 business_rule.
   ETGO_RemittanceMethodAccountNotAllowed: 'backendError.remittanceMethodAccountNotAllowed',
-  // ETP-6148 — RemittanceHeaderHandler: a new or changed «Fecha de cargo/abono» earlier than
+  // ETP-6148 — RemittanceHeaderHandler: a new or changed «Fecha esperada» (Duedate) earlier than
   // today (422). The SPA blocks it first through the field's `minDate`; this is the safety net.
   ETGO_RemittanceDueDatePast: 'backendError.remittanceDueDatePast',
+  // ETP-6516 — RemittanceHeaderWrites: a create without the account / the type (422). The form
+  // requires both, so this is the safety net for API clients.
+  ETGO_RemittanceAccountRequired: 'backendError.remittanceAccountRequired',
+  ETGO_RemittanceTypeRequired: 'backendError.remittanceTypeRequired',
   // ETP-6148 — «Seleccionar desde factura» refusals (RemittanceHeaderHandler availableDueItems /
   // selectDueItems / syncDueItems, 422). ETGO_RemittanceDueItemsSelectionFailed embeds the cause as `{0}` and the
   // backend sends no `messageParams`, so its sentence takes a `{detail}` param: while the param is
@@ -639,6 +649,13 @@ const BACKEND_ERROR_KEY_MAP = {
   ETGO_RemittanceLineAmountInvalid: 'backendError.remittanceLineAmountInvalid',
   ETGO_RemittanceLineAmountNotEditable: 'backendError.remittanceLineAmountNotEditable',
   ETGO_RemittanceDueItemNotIncluded: 'backendError.remittanceDueItemNotIncluded',
+  // ETP-6516 — a payment registered on the invoice after its line was added: the «A remesar» edit is refused
+  // until «Actualizar línea» (refreshLine) re-links the line, and refreshLine's own refusals. ETGO_RemittanceLineRefreshNothingFree
+  // and the readiness problem ETGO_RemittanceFileLineDueSettled embed the invoice / amount as `{0}`..`{2}` with no
+  // `messageParams`, so their localized backend text is shown as is.
+  ETGO_RemittanceLineDueSettled: 'backendError.remittanceLineDueSettled',
+  ETGO_RemittanceLineRefreshNotFound: 'backendError.remittanceLineRefreshNotFound',
+  ETGO_RemittanceLineRefreshNoDue: 'backendError.remittanceLineRefreshNoDue',
   // ETP-6148 — «Procesar» / «Reactivar» (RemittanceHeaderHandler process / reactivate, 422). The
   // two *Failed keys carry REM's own text as `{0}` with no `messageParams`, so their sentences
   // take `{detail}`: without the param the key route yields and REM's text, already in the
@@ -655,6 +672,13 @@ const BACKEND_ERROR_KEY_MAP = {
   ETGO_RemittanceMarkCollectedNotAllowed: 'backendError.remittanceMarkCollectedNotAllowed',
   ETGO_RemittanceMarkCollectedFailed: 'backendError.remittanceMarkCollectedFailed',
   ETGO_RemittanceReactivateNotAllowed: 'backendError.remittanceReactivateNotAllowed',
+  // ETP-6247 — «Volver a pendiente de envío» (markPendingSend, SB -> PR) on any status but SB.
+  ETGO_RemittanceMarkPendingSendNotAllowed: 'backendError.remittanceMarkPendingSendNotAllowed',
+  // ETP-6247 CP-16 — selectDueItems / syncDueItems: a due detail is already in another remittance or
+  // already paid, so nothing was saved. The backend embeds the invoice numbers as `{0}` and sends no
+  // `messageParams`, so the sentence takes `{invoices}`: while the param is absent the key route yields
+  // (UNFILLED_PARAM) and the backend's own text, already in the request language, is shown.
+  ETGO_RemittanceDueDetailAlreadyTaken: 'backendError.remittanceDueDetailAlreadyTaken',
   // ETP-6247 — the invoice side of a confirmed remittance (InvoiceRemittance, 422).
   // ETGO_InvoiceInRemittance: a payment registered from the invoice over its free part (the rest is
   // in remittance `{0}`; only `{1}` can be registered). ETGO_PaymentInRemittance: a reactivation or

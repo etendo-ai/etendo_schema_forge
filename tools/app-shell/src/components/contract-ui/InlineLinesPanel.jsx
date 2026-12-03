@@ -1,6 +1,7 @@
 import React, {
   forwardRef,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -10,7 +11,7 @@ import React, {
 } from 'react';
 import { StackIcon, MagnifyingGlassIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { QUICK_ACTIONS_PILL_CLASS } from './quickActionsStyle.js';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -26,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { resolveLookupDrawer } from './lookupDrawers.js';
 import { resolveColumnLink } from './fkNavigation.js';
 import { ResettableAmountInput } from './ResettableAmountInput.jsx';
+import { InPlaceAmountOverrideContext } from './InPlaceAmountOverrideContext.js';
 import { RecordLink } from './RecordLink.jsx';
 import { committedItemFromRow } from './selectorSelection.js';
 import { renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
@@ -644,8 +646,17 @@ function computeLineCellStyle({ editable, isNumeric, col, idx }) {
  * edit; a refused value is toasted and stays on screen.
  */
 function renderInPlaceAmountCell({ col, row, locale, t, onCommit }) {
+  return <InPlaceAmountCell col={col} row={row} locale={locale} t={t} onCommit={onCommit} data-testid="InPlaceAmountCell__6516" />;
+}
+
+// A component (not a plain function) only so it can read InPlaceAmountOverrideContext: a window route may
+// swap the ↺ of some rows (opt-in, null by default → the normal reset).
+function InPlaceAmountCell({ col, row, locale, t, onCommit }) {
+  const overrideFor = useContext(InPlaceAmountOverrideContext);
   const { resetToField, maxField } = col.editInPlace;
   const currency = col.currencyField ? resolveRowCurrency(row, col, undefined) : undefined;
+  const override = overrideFor?.(row, { currency }) ?? null;
+  // ETP-6247 CP-20 — an `amount` column is money with 2 decimals: a pasted value is rounded to them.
   return (
     <ResettableAmountInput
       value={row[col.key]}
@@ -655,6 +666,10 @@ function renderInPlaceAmountCell({ col, row, locale, t, onCommit }) {
       onCommit={(value) => onCommit(row, col, String(value))}
       onInvalid={(message) => toast.error(message)}
       ariaLabel={resolveColumnLabel(col, locale, t)}
+      pasteMaxDecimals={col.type === 'amount' ? 2 : null}
+      onResetOverride={override?.onReset}
+      resetLabel={override?.label}
+      tone={override?.tone}
       data-testid={`line-in-place-${col.key}-${row.id}`} />
   );
 }

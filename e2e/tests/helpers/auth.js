@@ -278,7 +278,10 @@ export async function login(page, {
       const windowAccess = new Proxy({}, {
         get: (_target, key) => (typeof key === 'string' && overrides[key]) || "full",
       });
-      const capabilities = new Proxy({}, { get: () => true });
+      // ETP-3504: the unified help+support Copilot is a per-account opt-in, OFF by default; an
+      // all-true map would turn it on and replace the legacy help bubble every mocked spec expects.
+      const OPT_IN_OFF = new Set(['unifiedSupportCopilot', 'copilotNativeSupport']);
+      const capabilities = new Proxy({}, { get: (_target, key) => !OPT_IN_OFF.has(key) });
       window.fetch = (input, init) => {
         const url = typeof input === 'string' ? input : input?.url;
         if (url && url.includes('/sws/neo/windowaccessmap')) {
