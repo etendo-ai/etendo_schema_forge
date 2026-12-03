@@ -75,7 +75,7 @@ describe('report-trial-balance — dimension row drill-down (ETP-5013 follow-up)
       assert.match(
         html,
         new RegExp(
-          `<span class="account-link" onclick="window\\.parent\\.postMessage\\(\\{type:'trial-balance-drilldown',accountId:'ACC-1',accountValue:'35000000',accountName:'Productos terminados A',dimensionGroupBy:'${groupBy}',dimensionId:'${dimensionId}',dimensionValue:'${escapedValue}'\\},'\\*'\\)">${escapedValue}<\\/span>`
+          `<span class="account-link" data-report-action="trial-balance-drilldown" data-account-id="ACC-1" data-account-value="35000000" data-account-name="Productos terminados A" data-dimension-group-by="${groupBy}" data-dimension-id="${dimensionId}" data-dimension-value="${escapedValue}">${escapedValue}<\\/span>`
         )
       );
     });
@@ -106,7 +106,7 @@ describe('report-trial-balance — dimension row drill-down (ETP-5013 follow-up)
         ],
       },
     ]);
-    const dimensionLinks = [...html.matchAll(/dimensionGroupBy:'[^']+'/g)];
+    const dimensionLinks = [...html.matchAll(/data-dimension-group-by="[^"]+"/g)];
     assert.equal(dimensionLinks.length, 2);
   });
 });

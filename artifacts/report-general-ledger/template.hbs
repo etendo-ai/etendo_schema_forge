@@ -181,7 +181,7 @@
               </tr>
               {{#each this.rows}}
               <tr>
-                <td><span class="gl-date-link" onclick="window.parent.postMessage({type:'gl-entry-drilldown',factAcctGroupId:'{{lookup this 'fact_acct_group_id'}}',dateDisplay:'{{formatDate (lookup this 'dateacct')}}'},'*')">{{formatDate (lookup this 'dateacct')}}</span></td>
+                <td><span class="gl-date-link" data-report-action="gl-entry-drilldown" data-fact-acct-group-id="{{lookup this 'fact_acct_group_id'}}" data-date-display="{{formatDate (lookup this 'dateacct')}}">{{formatDate (lookup this 'dateacct')}}</span></td>
                 <td class="cell-amount">{{formatCurrency (lookup this 'amtacctdr')}}</td>
                 <td class="cell-amount">{{formatCurrency (lookup this 'amtacctcr')}}</td>
                 <td class="cell-amount">{{formatCurrency (lookup this 'runningBalance')}}</td>
@@ -260,7 +260,7 @@
             </tr>
             {{#each this.rows}}
             <tr>
-              <td><span class="gl-date-link" onclick="window.parent.postMessage({type:'gl-entry-drilldown',factAcctGroupId:'{{lookup this 'fact_acct_group_id'}}',dateDisplay:'{{formatDate (lookup this 'dateacct')}}'},'*')">{{formatDate (lookup this 'dateacct')}}</span></td>
+              <td><span class="gl-date-link" data-report-action="gl-entry-drilldown" data-fact-acct-group-id="{{lookup this 'fact_acct_group_id'}}" data-date-display="{{formatDate (lookup this 'dateacct')}}">{{formatDate (lookup this 'dateacct')}}</span></td>
               <td class="cell-amount">{{formatCurrency (lookup this 'amtacctdr')}}</td>
               <td class="cell-amount">{{formatCurrency (lookup this 'amtacctcr')}}</td>
               <td class="cell-amount">{{formatCurrency (lookup this 'runningBalance')}}</td>

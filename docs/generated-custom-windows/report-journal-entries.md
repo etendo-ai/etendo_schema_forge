@@ -63,3 +63,7 @@ With the flag on, the report opens `DynamicJournalView` (contract `body: "entrie
 - `tools/app-shell/vite-plugins/report-api.js` `listReports()` reads `report-contract.json` at request time, so title changes appear after a browser refresh without rebuilding.
 - Interactive view (ETP-6513): `tools/app-shell/src/components/reports/dynamic/__tests__/DynamicJournalView.vitest.jsx` (list, fold, grouping, search, sort, paging, filters, export params, drill), `tools/app-shell/test/report-journal-entries-interactive-export.test.js` (the `meta.journal` branch of the three templates, legacy output unchanged), `tools/app-shell/test/report-journal-entries-doc-link.test.js` (the `entry-number` fragment markers), `e2e/tests/flows/accounting/dynamic-journal-entries.mocked.spec.js` (flag-on flow; needs the server started with the flag), and core `cli/test/report-grouping.test.js` / `report-i18n.test.js` (`buildRenderJournal`, `docTypeLabel`).
 - `cli/src/generate-reports-manifest.js` mirrors the same listing logic for the production static manifest at `tools/app-shell/dist/api/reports`.
+
+## Template links and the CSP (ETP-6558)
+
+The classic (template) preview of this report renders in an iframe that inherits the app CSP, so its drill/document links carry no inline `on*` handler: each link is a `data-report-action` attribute plus kebab-case `data-*` values, turned into the viewer's message by `tools/app-shell/src/components/reports/reportActionBridge.js`.

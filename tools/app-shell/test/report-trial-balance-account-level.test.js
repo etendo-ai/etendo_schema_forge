@@ -296,16 +296,16 @@ describe('report-trial-balance — template drill-down link vs accountLevel (ETP
     it(`renders the clickable account-link span at level 'S' — ${branch.name} branch`, () => {
       const html = renderTemplate({ accountLevel: 'S', groupBy: branch.groupBy });
       assert.match(html, /<span class="account-link"/);
-      assert.match(html, /trial-balance-drilldown/);
-      assert.match(html, /accountId:'ACC-1'/);
-      assert.match(html, /accountValue:'4300'/);
+      assert.match(html, /data-report-action="trial-balance-drilldown"/);
+      assert.match(html, /data-account-id="ACC-1"/);
+      assert.match(html, /data-account-value="4300"/);
     });
 
     for (const level of ['D', 'C', 'E']) {
       it(`renders the account code as plain text at level '${level}' — ${branch.name} branch`, () => {
         const html = renderTemplate({ accountLevel: level, groupBy: branch.groupBy });
         assert.doesNotMatch(html, /<span class="account-link"/);
-        assert.doesNotMatch(html, /trial-balance-drilldown/);
+        assert.doesNotMatch(html, /data-report-action="trial-balance-drilldown"/);
         // The code itself is still shown.
         assert.match(html, /<td>4300<\/td>/);
       });
@@ -329,8 +329,8 @@ describe('report-trial-balance — template drill-down link vs accountLevel (ETP
     assert.notEqual(start, -1, 'expected an acct-total closing row per account block');
     const totalRow = html.slice(start, html.indexOf('</tr>', start));
     assert.match(totalRow, /<span class="account-link"/, 'the drill-down link must live on the account total row');
-    assert.match(totalRow, /accountId:'ACC-1'/);
-    assert.match(totalRow, /accountValue:'4300'/);
+    assert.match(totalRow, /data-account-id="ACC-1"/);
+    assert.match(totalRow, /data-account-value="4300"/);
     assert.match(totalRow, /<td>Clientes<\/td>/, 'the total row also carries the account name');
     // ...and nowhere else: exactly one link per account block.
     assert.equal((html.match(/<span class="account-link"/g) || []).length, 1);
