@@ -3916,6 +3916,11 @@ describe('EditAccountModal — Figma layout (ETP-6516)', () => {
   it('splits «Tolerancia de fechas (días)» into name and unit, and steps within bounds', () => {
     expect(splitUnitLabel('Tolerancia de fechas (días)')).toEqual({ name: 'Tolerancia de fechas', unit: '(días)' });
     expect(splitUnitLabel('Sin unidad')).toEqual({ name: 'Sin unidad', unit: '' });
+    expect(splitUnitLabel('Importe (%)  ')).toEqual({ name: 'Importe', unit: '(%)' });
+    expect(splitUnitLabel('A (x) (y)')).toEqual({ name: 'A (x)', unit: '(y)' });
+    expect(splitUnitLabel('A (b (c))')).toEqual({ name: 'A (b (c))', unit: '' });
+    expect(splitUnitLabel('(solo)')).toEqual({ name: '', unit: '(solo)' });
+    expect(splitUnitLabel('')).toEqual({ name: '', unit: '' });
     expect(nextStepValue('', 1, { min: 0, max: 100, step: 0.1 })).toBe(0.1);
     expect(nextStepValue('0.2', 1, { min: 0, max: 100, step: 0.1 })).toBe(0.3);
     expect(nextStepValue('abc', -1, { min: 0, max: 5, step: 1 })).toBe(0);

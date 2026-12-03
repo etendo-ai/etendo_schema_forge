@@ -14,8 +14,14 @@ const NO_SPINNER = '[appearance:textfield] [&::-webkit-inner-spin-button]:appear
  * @returns {{ name: string, unit: string }}
  */
 export function splitUnitLabel(label) {
-  const match = /^(.*?)\s*(\([^()]*\))\s*$/.exec(String(label ?? ''));
-  return match ? { name: match[1], unit: match[2] } : { name: String(label ?? ''), unit: '' };
+  const whole = String(label ?? '');
+  const text = whole.trimEnd();
+  const open = text.lastIndexOf('(');
+  if (!text.endsWith(')') || open < 0) return { name: whole, unit: '' };
+  const unit = text.slice(open);
+  // The unit must be a single, innermost pair: no ')' before the closing one.
+  if (unit.indexOf(')') !== unit.length - 1) return { name: whole, unit: '' };
+  return { name: text.slice(0, open).trimEnd(), unit };
 }
 
 /** Next stepper value, kept inside [min, max] and free of float noise (0.1 + 0.2). */

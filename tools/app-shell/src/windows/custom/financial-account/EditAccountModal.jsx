@@ -1147,6 +1147,40 @@ function AccountingConfigurationSection({ ui, accounting, accountType }) {
 // Modal
 // ---------------------------------------------------------------------------
 
+/** Maps a failed save onto the inline error or the toast the user should see (see the notes inside). */
+function reportEditSaveError(err, ui, setError) {
+  // 409 stopped meaning one single thing when ETP-5073 added optimistic locking: a concurrent
+  // edit answers 409 too, with `error: "stale_record"`. Branching on the status alone told a user
+  // whose only problem was a stale record that the account NAME was taken — a message about a
+  // field they had not touched, and no hint that reloading is the way out. The code is the
+  // discriminator; the status is not.
+  if (err.code === 'stale_record' || err.body?.error === 'stale_record') {
+    setError(ui('financeAccountsEditStaleRecord'));
+  } else if (err.creditorIdMessage) {
+    // ETP-6247: the creditor identifier was refused; its message is already translated (it can name
+    // the check digits the server expects), so the generic backend-error mapping must not touch it.
+    toast.error(err.creditorIdMessage);
+  } else if (isDuplicateConflict(err.status, err.code) && !hasMappedMessageKey(extractBackendMessageKeys(err.body))) {
+    // ETP-6148: a code-less 409 that names a translated message (ETGO_RemittanceProvisioningConflict)
+    // is not a duplicate name; it falls through to the translated toast below.
+    // ETP-5782: only `duplicate_key` (or a legacy code-less 409) means "name taken"; any other
+    // 409 (record in use, retryable conflict) falls through to the server's own message.
+    setError(ui('financeAccountsNewNameExists'));
+  } else {
+    // The shared mechanism (`@/lib/backendErrors.js`), not a local table: it already covers
+    // this window's whole 400 family — including the String.format-interpolated country/IBAN
+    // messages that an exact-match table structurally cannot reach (ETP-4896 QA follow-up).
+    // useAccountFields' own pre-check is meant to catch these BEFORE the request fires; this
+    // stays the safety net for what slips past (a stale/empty countryIbanRules, a race with
+    // another tab, an API/MCP-shaped body).
+    toast.error(translateBackendError(err.message, ui, {
+      code: err.code,
+      messageKeys: extractBackendMessageKeys(err.body),
+      messageParams: extractBackendMessageParams(err.body),
+    }) || ui('financeAccountsEditError'));
+  }
+}
+
 /**
  * Unified "Edit account" modal (ETP-4097 / T3, tabs added in ETP-4530). A single entry point that
  * replaced the former separate "Edit account" and "Edit bank connection" modals, since both
@@ -1309,38 +1343,7 @@ export function EditAccountModal({
     }
   };
 
-  const reportSaveError = (err) => {
-    // 409 stopped meaning one single thing when ETP-5073 added optimistic locking: a concurrent
-    // edit answers 409 too, with `error: "stale_record"`. Branching on the status alone told a user
-    // whose only problem was a stale record that the account NAME was taken — a message about a
-    // field they had not touched, and no hint that reloading is the way out. The code is the
-    // discriminator; the status is not.
-    if (err.code === 'stale_record' || err.body?.error === 'stale_record') {
-      setError(ui('financeAccountsEditStaleRecord'));
-    } else if (err.creditorIdMessage) {
-      // ETP-6247: the creditor identifier was refused; its message is already translated (it can name
-      // the check digits the server expects), so the generic backend-error mapping must not touch it.
-      toast.error(err.creditorIdMessage);
-    } else if (isDuplicateConflict(err.status, err.code) && !hasMappedMessageKey(extractBackendMessageKeys(err.body))) {
-      // ETP-6148: a code-less 409 that names a translated message (ETGO_RemittanceProvisioningConflict)
-      // is not a duplicate name; it falls through to the translated toast below.
-      // ETP-5782: only `duplicate_key` (or a legacy code-less 409) means "name taken"; any other
-      // 409 (record in use, retryable conflict) falls through to the server's own message.
-      setError(ui('financeAccountsNewNameExists'));
-    } else {
-      // The shared mechanism (`@/lib/backendErrors.js`), not a local table: it already covers
-      // this window's whole 400 family — including the String.format-interpolated country/IBAN
-      // messages that an exact-match table structurally cannot reach (ETP-4896 QA follow-up).
-      // useAccountFields' own pre-check is meant to catch these BEFORE the request fires; this
-      // stays the safety net for what slips past (a stale/empty countryIbanRules, a race with
-      // another tab, an API/MCP-shaped body).
-      toast.error(translateBackendError(err.message, ui, {
-        code: err.code,
-        messageKeys: extractBackendMessageKeys(err.body),
-        messageParams: extractBackendMessageParams(err.body),
-      }) || ui('financeAccountsEditError'));
-    }
-  };
+  const reportSaveError = (err) => reportEditSaveError(err, ui, setError);
 
   const handleSave = async () => {
     try {
