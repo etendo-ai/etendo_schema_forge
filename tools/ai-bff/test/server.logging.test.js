@@ -37,15 +37,14 @@ async function captured(fn) {
   process.stderr.write = through(se, process.stderr);
   let result;
   try { result = await fn(); } finally { process.stdout.write = so; process.stderr.write = se; }
-  // Let the 'finish' listener of the last response run before the capture ends.
-  // The test runner may write its own reports meanwhile: keep only our JSON lines.
-  const text = raw.filter(chunk => chunk.startsWith('{"time"')).join('');
+  const text = raw.join('');
   return { result, raw: text, lines: text.split('\n').filter(Boolean).map(l => JSON.parse(l)) };
 }
 
 async function call(path, init) {
   const res = await fetch(`${base}${path}`, init);
   await res.text();
+  // Let the 'finish' listener of the response run before the capture ends.
   await new Promise(resolve => setTimeout(resolve, 20));
   return res;
 }
@@ -73,6 +72,12 @@ test('an unknown path is logged as unmatched, without its query string', async (
   assert.equal(lines[0].route, 'unmatched');
   assert.equal(lines[0].status, 404);
   assert.equal(raw.includes('secret-query'), false);
+});
+
+test('a chat POST with a query string is answered 404 and labelled unmatched', async () => {
+  const { result, lines } = await captured(() => call('/api/ai/chat?x=1', { method: 'POST', body: '{}' }));
+  assert.equal(result.status, 404);
+  assert.equal(lines[0].route, 'unmatched');
 });
 
 test('the health check writes no line', async () => {

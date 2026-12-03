@@ -44,7 +44,7 @@ async function captured<T>(fn: () => Promise<T>): Promise<{ result: T; raw: stri
   process.stderr.write = through(se, process.stderr);
   let result: T;
   try { result = await fn(); } finally { process.stdout.write = so; process.stderr.write = se; }
-  const raw = chunks.filter((chunk) => chunk.startsWith('{"time"')).join('');
+  const raw = chunks.join('');
   return { result, raw, lines: raw.split('\n').filter(Boolean).map((line) => JSON.parse(line)) };
 }
 

@@ -44,7 +44,7 @@ export function requestId(req) {
  * Gives the request its id (also returned as X-Request-Id) and, unless `silent`,
  * writes one `request` line when the response finishes or the connection closes.
  * `routes` maps "METHOD /path" to the route label; anything else is `unmatched`.
- * The URL and its query string are never logged.
+ * The route label uses the exact URL, as the dispatcher does; the URL itself is never logged.
  */
 export function attachRequestLog(req, res, routes, silent = false) {
   const start = process.hrtime.bigint();
@@ -59,7 +59,7 @@ export function attachRequestLog(req, res, routes, silent = false) {
     const status = res.statusCode;
     log(status >= 500 ? 'error' : 'info', 'request', {
       method: req.method,
-      route: routes[`${req.method} ${(req.url || '').split('?')[0]}`] ?? 'unmatched',
+      route: routes[`${req.method} ${req.url}`] ?? 'unmatched',
       status,
       duration_ms: Math.round(Number(process.hrtime.bigint() - start) / 1e6),
       request_id: id,

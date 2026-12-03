@@ -68,8 +68,16 @@ export class JsonLogger implements LoggerService {
     const [first, second] = optional;
     // With one extra string Nest cannot tell stack from context: a stack has "    at " lines.
     const oneStack = optional.length === 1 && typeof first === 'string' && first.includes('\n    at ');
-    const stack = oneStack || (optional.length >= 2 && typeof first === 'string' && first.length > 0) ? (first as string) : undefined;
-    const context = oneStack ? undefined : optional.length >= 2 ? second : first;
+    let stack: string | undefined;
+    let context: unknown;
+    if (oneStack) {
+      stack = first as string;
+    } else if (optional.length >= 2) {
+      if (typeof first === 'string' && first.length > 0) stack = first;
+      context = second;
+    } else {
+      context = first;
+    }
     this.emit('error', message, typeof context === 'string' ? [context] : [], stack ? { stack } : {});
   }
 }
