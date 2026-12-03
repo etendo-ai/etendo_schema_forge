@@ -4,7 +4,7 @@ import { DataTable, InlineLinesPanel } from '@/components/contract-ui';
 // @sf-generated-start columns:remittance
 const columns = [
   { key: 'documentNo', column: 'DocumentNo', type: 'multiField', title: 'documentNo', parts: [{"key":"documentNo","column":"DocumentNo","type":"string","label":"Document No."}] },
-  { key: 'name', column: 'Name', type: 'string', label: 'Name', display: 'singleLine', maxLength: 60, minWidth: 200 },
+  { key: 'name', column: 'Name', type: 'string', label: 'Name', display: 'singleLine', required: true, maxLength: 60, minWidth: 200 },
   { key: 'remittanceType', column: 'REM_Remittance_Type_ID', type: 'selector', label: 'Remittance Type', display: 'singleLine', required: true, minWidth: 240 },
   { key: 'financialAccount', column: 'FIN_Financial_Account_ID', type: 'selector', label: 'Financial Account', display: 'singleLine', required: true, grow: true },
   { key: 'transactionDate', column: 'Datetrx', type: 'date', label: 'Transaction Date', required: true, minWidth: 120, dot: false },

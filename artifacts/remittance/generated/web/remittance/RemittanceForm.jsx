@@ -7,7 +7,7 @@ const fields = [
   { key: 'financialAccount', column: 'FIN_Financial_Account_ID', type: 'selector', label: 'Financial Account', required: true, section: 'principal', reference: 'Financial_Account', inputMode: 'selector', readOnlyLogic: (record) => (record['processed'] === true || record['processed'] === 'Y'), optionBadge: {"field":"ibanValid","equals":false,"labelKey":"remittanceAccountNoIbanBadge"} },
   { key: 'remittanceType', column: 'REM_Remittance_Type_ID', type: 'dependent', label: 'Remittance Type', required: true, section: 'principal', reference: 'REM_Remittance_Type', inputMode: 'dependent', dependsOn: { field: 'financialAccount', filterKey: 'FIN_Financial_Account_ID' }, readOnlyLogic: (record) => (record['processed'] === true || record['processed'] === 'Y') },
   { key: 'dueDate', column: 'Duedate', type: 'date', label: 'Expected Date', required: true, section: 'principal', readOnlyLogic: (record) => (record['processed'] === true || record['processed'] === 'Y'), customRenderer: RemittanceDueDateInfo, minDate: 'today' },
-  { key: 'name', column: 'Name', type: 'text', label: 'Name', section: 'principal', maxLength: 60, readOnlyLogic: (record) => (record['processed'] === true || record['processed'] === 'Y') },
+  { key: 'name', column: 'Name', type: 'text', label: 'Name', required: true, section: 'principal', maxLength: 60, readOnlyLogic: (record) => (record['processed'] === true || record['processed'] === 'Y') },
   { key: 'transactionDate', column: 'Datetrx', type: 'date', label: 'Transaction Date', required: true, readOnly: true, section: 'principal', readOnlyLogic: (record) => (record['processed'] === true || record['processed'] === 'Y') },
 ];
 // @sf-generated-end fields:remittance

@@ -7,6 +7,11 @@
  * placeholder. It is display-only: the companion key is never part of a save payload (the same
  * rule as `$_identifier`), so an empty field stays empty and the server decides what to store.
  *
+ * On a REQUIRED field the companion is also the server's promise that it stores the suggestion
+ * when the field is left empty, so the required-field validation (lib/requiredFields.js) treats
+ * an empty required field carrying a non-blank companion as satisfied. The value itself is
+ * never filled in from it: the saved payload is unchanged and the server decides.
+ *
  * Plain module (no JSX, no `@/` imports): loadable by `node --test` and by the hooks.
  */
 

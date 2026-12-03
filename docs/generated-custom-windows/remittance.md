@@ -159,7 +159,7 @@ sit flush on the page between the blue status banner and the Líneas tab. The ba
 | `financialAccount` | editable, required | first editable field (after `documentNo`). The handler's selector offers active Bank accounts **in euros** (ETP-6247: SEPA remittances are EUR only) with the remittance payment methods linked (Bank accounts in euros get them when created; there is no «Admite remesas» switch). Accounts without a valid IBAN are offered too, with a «Sin IBAN» badge (`optionBadge`); their IBAN is entered in «Datos para el fichero SEPA». A header write with another account is refused with 422: `ETGO_RemittanceAccountNotBank`, `ETGO_RemittanceAccountNotEur` (not in euros), `ETGO_RemittanceAccountIbanRequired` or `ETGO_RemittanceAccountNotAllowed` (no remittance methods: an account created before the feature or with the flag off; no backfill), mapped in `backendErrors.js` |
 | `remittanceType` | editable, required | `dependsOn: { field: "financialAccount", filterKey: "FIN_Financial_Account_ID" }`. The selector request carries the chosen account, and the handler only offers the types whose payment method is linked to it |
 | `dueDate` | editable, required | the date the bank charges or credits the remittance. `"minDate": "today"`: the picker disables past days, and a typed past date is refused with «La fecha no puede ser anterior a hoy.» (`fieldMinDateError`); the save is blocked too. Only a new value is checked, so a saved remittance with a past date still opens. The backend refuses the same with 422 `ETGO_RemittanceDueDatePast`, translated through `backendErrors.js` (`backendError.remittanceDueDatePast`) |
-| `name` | editable, NOT required in the form (ETP-6516) | starts empty; the suggestion («Cobros diciembre 2026») is the grey placeholder (see «New remittance defaults»); left empty, the server stores the suggestion on create. At most 60 characters, checked by the handler. The AD field has no read-only logic, so `decisions.json` adds `readOnlyLogic: "@Processed@='Y'"`, the same lock as the other header fields; the handler already refuses the edit (422 `ETGO_RemittanceProcessedNotEditable`) |
+| `name` | editable, required (asterisk, ETP-6516) | starts empty; the suggestion («Cobros diciembre 2026») is the grey placeholder (see «New remittance defaults»); left empty it still counts as filled, because the server stores the suggestion on create. At most 60 characters, checked by the handler. The AD field has no read-only logic, so `decisions.json` adds `readOnlyLogic: "@Processed@='Y'"`, the same lock as the other header fields; the handler already refuses the edit (422 `ETGO_RemittanceProcessedNotEditable`) |
 | `transactionDate` | readOnly | mandatory. `NeoMandatoryDefaultsService` injects the AD default `@#Date@` on create |
 | `documentNo` | readOnly, first field | «Nº documento», from the `REM_REM` document type sequence |
 | `remittanceStatus` | readOnly, `form: false` | set by REM's processes, never written by the user. Not a form field: the header shows it only as the top-bar status pill (`statusField`, auto-detected by the generator from the entity fields, so it does not need the form). It is still served by NEO and shown as the list column |
@@ -1063,9 +1063,13 @@ wording, no type yet: «Remesa diciembre 2026») and in the answer to the `dueDa
 callouts (`updates["name$_placeholder"] = {value}`: «Cobros / Pagos diciembre 2026»). `EntityForm` shows
 `data["<field>$_placeholder"]` as the placeholder of a plain text input (generic, opt-in by data;
 `lib/fieldPlaceholder.js`), and `useEntity` never sends that key (`shouldSkipPayloadField`,
-`buildPatchPayload`, like `$_identifier`). `decisions.json` sets `name.required: false` so the empty
-name does not block the save; on create the server stores the suggestion when the body has a
-`dueDate` and no name (`RemittanceNameCallout.fillSuggestedName`), so a remittance never has no name.
+`buildPatchPayload`, like `$_identifier`). `decisions.json` keeps `name.required: true` (the AD column
+is NOT NULL; the form shows the asterisk): the generic required-field validation
+(`lib/requiredFields.js`, also the «Añadir líneas» guard) treats an EMPTY required field that carries a
+non-blank `<field>$_placeholder` as satisfied, because that companion is the server's promise to store
+the suggestion. The suggestion is never copied into the value, so the payload still omits the empty name;
+on create the server stores the suggestion when the body has a `dueDate` and no name
+(`RemittanceNameCallout.fillSuggestedName`), so a remittance never has no name.
 A name the user typed is never overwritten (the callout never writes the value of `name`).
 
 ## Selectors and callout

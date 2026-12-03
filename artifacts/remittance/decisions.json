@@ -240,9 +240,9 @@
           "form": true,
           "section": "principal",
           "seq": 40,
-          "required": false,
+          "required": true,
           "readOnlyLogic": "@Processed@='Y'",
-          "reason": "ETP-6516 — the form does not mark 'Nombre' required: it starts empty and shows the suggestion («Cobros diciembre 2026») as a grey placeholder (the server's `name$_placeholder`, EntityForm). Left empty, the server stores the suggestion on create (RemittanceHeaderWrites / RemittanceNameCallout.fillSuggestedName), so a remittance never has no name; the AD column stays mandatory. ETP-6148 — 'Nombre' (Name). Mandatory, max 60 characters (validated by the remittance handler). The AD field has no read-only logic, so readOnlyLogic @Processed@='Y' locks it on a processed remittance like the other header fields; the remittance handler already refuses that edit (422 ETGO_RemittanceProcessedNotEditable)."
+          "reason": "ETP-6516 — 'Nombre' is marked required (asterisk, as in the Figma), yet the form starts it empty and shows the suggestion («Cobros diciembre 2026») as a grey placeholder (the server's `name$_placeholder`, EntityForm). The generic required-field validation treats an empty required field with a non-blank `<field>$_placeholder` as satisfied (lib/requiredFields.js): it is the server's promise to store the suggestion on create (RemittanceHeaderWrites / RemittanceNameCallout.fillSuggestedName), and the payload still omits the empty field. The AD column is mandatory. ETP-6148 — 'Nombre' (Name), max 60 characters (validated by the remittance handler). The AD field has no read-only logic, so readOnlyLogic @Processed@='Y' locks it on a processed remittance like the other header fields; the remittance handler already refuses that edit (422 ETGO_RemittanceProcessedNotEditable)."
         },
         "financialAccount": {
           "visibility": "editable",

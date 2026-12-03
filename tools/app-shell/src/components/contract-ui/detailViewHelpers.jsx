@@ -26,6 +26,7 @@ import {apiFetch} from '@/auth/api.js';
 import {AddLineButton} from '@/components/ui/add-line-button.jsx';
 import {evalTabReadOnly} from './evalTabReadOnly.js';
 import { isCompletedStatus } from '../../lib/docStatus.js';
+import { isRequiredKeyMissing } from '@/lib/requiredFields.js';
 // Re-exported (not defined here) so this file's own React-component-heavy import
 // graph (PaymentLifecycleConfirmModal et al.) doesn't get pulled into callers —
 // like DataTable.jsx's inline-toggle error handling — that only need this one
@@ -937,10 +938,8 @@ export function resolveCanAddLines(addLineGuard, data, requiredHeaderFields, chi
   if (addLineGuard) {
     return addLineGuard(data, children);
   } else if (Array.isArray(requiredHeaderFields) && requiredHeaderFields.length > 0) {
-    return requiredHeaderFields.every((k) => {
-      const v = data?.[k];
-      return v != null && v !== '' && !(typeof v === 'string' && v.trim() === '');
-    });
+    // Same emptiness rule as the save gate, incl. a server-suggested `<field>$_placeholder` (ETP-6516).
+    return requiredHeaderFields.every((k) => !isRequiredKeyMissing(data, k));
   } else {
     return true;
   }

@@ -1,8 +1,8 @@
 {
-  "version": "0.53.0",
+  "version": "0.54.0",
   "generatedAt": "2026-11-05T18:53:39.346Z",
-  "updatedAt": "2026-12-02T14:30:38.378Z",
-  "checksum": "3a30153494a84799",
+  "updatedAt": "2026-12-03T01:52:43.437Z",
+  "checksum": "8342bf944047d8b9",
   "frontendContract": {
     "window": {
       "id": "FF8080812E71F7C7012E71FD0499001B",
@@ -361,7 +361,7 @@
             "type": "string",
             "tsType": "string",
             "visibility": "editable",
-            "required": false,
+            "required": true,
             "grid": true,
             "form": true,
             "sourceRequired": true,
@@ -371,6 +371,7 @@
             "gridOrder": 2,
             "columnWidth": 200,
             "validation": {
+              "required": true,
               "maxLength": 60
             },
             "readOnlyLogic": {
@@ -1390,7 +1391,7 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": true
           },
           {
             "name": "financialAccount",
