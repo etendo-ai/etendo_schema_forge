@@ -269,6 +269,16 @@ describe('verify — nothing may still declare or evaluate the flag', () => {
     assert.deepEqual(codes(items), ['flag-object-present', 'go-flagkey-present']);
   });
 
+  it('v3 kill: flat header paths are checked in schema_forge and contribution paths in the go module', () => {
+    write(sfRoot, 'src/Page.jsx');
+    write(goRoot, 'src/com/X.java');
+    const feature = { id: 'f', paths: ['src/Page.jsx'], retirement: { branch: 'kill', key: 'my-flag' } };
+    const items = checkVerify(feature, { id: 'f', contribution: true, paths: ['src/com/X.java'] },
+      { rootDirs: { frontend: sfRoot, backend: goRoot }, frameworkPaths: [], grep: noGrep });
+    assert.deepEqual(items.filter((item) => item.code === 'owned-path-present').map((item) => item.message),
+      ['kill: owned path still on disk: frontend: src/Page.jsx', 'kill: owned path still on disk: backend: src/com/X.java']);
+  });
+
   it('ship: greps only the flag identifiers; kill also greps every symbol and requires owned paths gone', () => {
     const seen = [];
     const grep = (dir, terms) => { seen.push(terms); return []; };
@@ -352,6 +362,21 @@ describe('runCheck — both registries, end to end', () => {
     write(sfRoot, 'flags-registry.json', { roots: {}, features: [{ id: 'f', flag: { key: 'f' }, paths: { backend: ['src/X.java'] }, retirement: cleanRetirement() }] });
     rmSync(join(base, 'modules'), { recursive: true });
     assert.ok(codes(run('f').items).includes('backend-unavailable'));
+  });
+
+  it('v3: a backend-scoped flag blocks when the go checkout cannot be found', () => {
+    write(sfRoot, 'flags-registry.json', { version: 3, features: [{ id: 'f', flag: { key: 'f', scope: 'backend' }, paths: ['src/Page.jsx'], retirement: cleanRetirement() }] });
+    rmSync(join(base, 'modules'), { recursive: true });
+    assert.ok(codes(run('f').items).includes('backend-unavailable'));
+  });
+
+  it('v3: a retired feature (no flag object) blocks without the go checkout; an explicit frontend scope only warns', () => {
+    write(sfRoot, 'flags-registry.json', { version: 3, features: [{ id: 'f', paths: [], retirement: cleanRetirement() }] });
+    rmSync(join(base, 'modules'), { recursive: true });
+    assert.ok(codes(run('f').items).includes('backend-unavailable'));
+    write(sfRoot, 'flags-registry.json', { version: 3, features: [{ id: 'f', flag: { key: 'f', scope: 'frontend' }, paths: [], retirement: cleanRetirement() }] });
+    assert.ok(!codes(run('f').items).includes('backend-unavailable'));
+    assert.ok(codes(run('f').items, 'warn').includes('backend-unavailable'));
   });
 
   it('an unknown name is a usage error', () => {

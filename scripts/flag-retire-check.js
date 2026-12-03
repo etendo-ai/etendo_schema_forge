@@ -330,9 +330,20 @@ export function gitGrep(dir, terms) {
   });
 }
 
-function checkOwnedPaths(feature, rootDirs) {
+/**
+ * Owned paths per root. Format v3 keeps a flat list relative to its own repo: the header's
+ * against schema_forge, the contribution's against com.etendoerp.go. The older map form
+ * (`{ frontend: [...], backend: [...] }`) is still read.
+ */
+function ownedPathGroups(feature, contribution) {
+  const groups = Array.isArray(feature.paths) ? [['frontend', feature.paths]] : Object.entries(feature.paths || {});
+  if (Array.isArray(contribution?.paths)) groups.push(['backend', contribution.paths]);
+  return groups;
+}
+
+function checkOwnedPaths(feature, contribution, rootDirs) {
   const results = [];
-  for (const [root, list] of Object.entries(feature.paths || {})) {
+  for (const [root, list] of ownedPathGroups(feature, contribution)) {
     const dir = rootDirs[root];
     for (const owned of dir ? list || [] : []) {
       if (existsSync(join(dir, owned))) {
@@ -377,7 +388,7 @@ export function checkVerify(feature, contribution, { rootDirs, frameworkPaths, g
     results.push(block('flag-object-present', 'ship: the `flag` object is still in flags-registry.json',
       'delete it (never the entry), after copying key and symbols into the retirement record'));
   }
-  if (branch === 'kill') results.push(...checkOwnedPaths(feature, rootDirs));
+  if (branch === 'kill') results.push(...checkOwnedPaths(feature, contribution, rootDirs));
   results.push(...checkContributionMarker(contribution, branch));
   const symbols = feature.flag?.symbols || retirement.symbols || [];
   const terms = [...new Set(branch === 'kill' ? [...flagIdentifiers(key), ...symbols] : flagIdentifiers(key))];
@@ -452,8 +463,13 @@ function flagStateItems(feature, now) {
 }
 
 function goModuleItems(feature, { go, goRegistry, goRegistryPath, contribution }) {
+  // Without the module the gate cannot tell whether a v3 feature has backend parts, so it
+  // assumes it does unless the header says `flag.scope: "frontend"` (or only the map form's
+  // frontend paths exist).
   const declaresBackend = (feature.paths?.backend || []).length > 0
-    || specList(feature.testSpecs).some((spec) => spec.root === 'backend');
+    || specList(feature.testSpecs).some((spec) => spec.root === 'backend')
+    || feature.flag?.scope === 'backend'
+    || (feature.flag?.scope !== 'frontend' && Boolean(contribution || !go.dir));
   if (!go.dir) {
     const message = `com.etendoerp.go checkout not found (looked in: ${go.candidates.join(', ')})`;
     return [declaresBackend
