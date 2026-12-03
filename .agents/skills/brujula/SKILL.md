@@ -52,6 +52,30 @@ mismatches with a proposed action each. Never close, transition or comment from 
 propose, and on OK delegate Jira transitions and issue creation to Clerk (`workflow`). Every
 closing comment starts with "Se cierra porque".
 
+## Review one pair: what is missing
+
+After the report, walk the `etendo-ai` pairs **oldest issue first**, one at a time, and read
+both sides before saying anything about the pair. The issue holds the ask (the problem, the
+reporter, the acceptance a user expects). The Jira task holds the delivery (scope, PRs, QA
+notes, status).
+
+1. **Issue:** body and comments. Note what was asked, by whom, and any `jira-mirror`
+   comment (it lists the PRs and their state).
+2. **Jira task:** description (scope, acceptance criteria, out of scope) and all comments
+   (`jira issue view <KEY> --plain --comments 20`).
+3. **Code:** every PR merged? Is the change in `main` (`git grep <new symbol> origin/main` in
+   the repo)? `develop` only means it has not shipped yet.
+4. **Live:** when the change is visible through the Etendo MCP or Datadog (`pup`), check it in
+   production instead of assuming. Example: `etendo_discover --spec price-list` returning
+   `windowName` proves ETP-6421 is live.
+5. **Verdict**, one of:
+   - *Close both*: in `main`, acceptance met, no pending QA → "Se cierra porque…" on each.
+   - *Waiting for a person*: QA, a review, a decision → name the person and what they owe.
+   - *Work left*: list the unmet acceptance criteria; out-of-scope leftovers become new tasks.
+   - *Drift*: links or states disagree → fix the link or the state.
+
+Show the user the verdict with the evidence, then act only on their OK.
+
 ## Limits
 
 - Only items **assigned to me**; a sibling assigned to someone else is shown by key only.
