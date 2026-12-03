@@ -1,0 +1,134 @@
+{{!-- Inventory Stock Report — the interactive view's export (ETP-6417). Used ONLY by the groups render
+      (`tree: 'groups'` + the view's expanded nodes, core `isGroupsTreeRender`); the old viewer keeps
+      template.hbs. `rows` are the tree rows the screen shows (group rows with their sums, item rows with
+      their cost), indented by `indent`; `meta.groupsTotals` is the whole answer. `meta.groupsMeasure`
+      (both | units | value) picks the columns, `meta.groupsCompare` adds the compared date's. Units are
+      `formatNumber` (grouped, no forced decimals); money and the variation percentages go through
+      `formatCurrency`, the canonical two-decimal grouped formatter. --}}
+<!DOCTYPE html>
+<html><head><meta charset="UTF-8">
+<style>
+{{{css}}}
+.report-table thead th { white-space: normal; line-height: 1.2; }
+.stock-tree .tree-row.group td { font-weight: 700; background: #f8fafc; }
+.stock-tree .tree-row.item td { font-weight: 400; }
+.stock-tree .cell-amount { white-space: nowrap; }
+.stock-tree .sold-out { display: inline-block; margin-left: 2mm; padding: 0 2mm; font-size: 7.5pt; font-weight: 600; color: #b91c1c; border: 1px solid #fecaca; border-radius: 2mm; }
+.stock-tree .var-down { color: #b91c1c; }
+.stock-tree .var-zero, .stock-tree .var-none { color: #64748b; }
+/* Headline cards, like the on-screen strip and the P&L PDF (ETP-6239): one row of four. */
+.kpi-row { display: flex; gap: 4mm; margin: 0 0 5mm; }
+.kpi-card { flex: 1 1 0; min-width: 0; border: 1px solid #e2e8f0; border-radius: 2mm; padding: 3mm 4mm; page-break-inside: avoid; }
+.kpi-label { font-size: 7pt; font-weight: 600; text-transform: uppercase; letter-spacing: .05em; color: var(--color-text-muted); }
+.kpi-value { font-size: 14pt; font-weight: 600; margin-top: 1mm; white-space: nowrap; }
+.kpi-of { font-size: 8pt; font-weight: 500; color: var(--color-text-muted); }
+.kpi-sub { margin-top: 1mm; font-size: 7.5pt; color: var(--color-text-muted); white-space: nowrap; }
+.stock-note { margin-top: 3mm; font-size: 8pt; color: #64748b; }
+.stock-tree .total-row td { font-weight: 700; background: #f1f5f9; border-top: 1px solid #cbd5e1 !important; }
+</style>
+</head>
+<body><div class="report-container">
+  <div class="report-header">
+    <div><div class="report-title">{{meta.title}}</div>
+</div>
+    {{> document-branding}}
+  </div>
+  {{#if meta.filters.length}}
+  <div class="report-filters-grid">
+    {{#each meta.filters}}
+    <div><span>{{this.label}}: </span><strong>{{this.value}}</strong></div>
+    {{/each}}
+  </div>
+  {{/if}}
+
+  {{#with meta.groupsKpis as |k|}}
+  {{!-- Headline cards, the very figures of the on-screen strip (core `kpis` of the same rows): stock value, units, products with
+        stock (of N) and without; with a comparison each shows the compared figure ("vs"). --}}
+  <div class="kpi-row">
+    <div class="kpi-card">
+      <div class="kpi-label">{{@root.meta.labels.groupsKpiValue}}</div>
+      <div class="kpi-value">{{#if (eq k.stockValue null)}}&mdash;{{else}}{{formatCurrency k.stockValue}}{{#if @root.meta.groupsCurrencySymbol}} {{@root.meta.groupsCurrencySymbol}}{{/if}}{{/if}}</div>
+      {{#if @root.meta.groupsCompare}}<div class="kpi-sub">{{@root.meta.labels.groupsKpiVs}} {{#if (eq k.stockValueRef null)}}&mdash;{{else}}{{formatCurrency k.stockValueRef}}{{#if @root.meta.groupsCurrencySymbol}} {{@root.meta.groupsCurrencySymbol}}{{/if}}{{/if}}</div>{{/if}}
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">{{@root.meta.labels.groupsKpiUnits}}</div>
+      <div class="kpi-value">{{formatNumber k.units}}</div>
+      {{#if @root.meta.groupsCompare}}<div class="kpi-sub">{{@root.meta.labels.groupsKpiVs}} {{formatNumber k.unitsRef}}</div>{{/if}}
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">{{@root.meta.labels.groupsKpiWithStock}}</div>
+      <div class="kpi-value">{{formatNumber k.productsWithStock}} <span class="kpi-of">{{@root.meta.labels.groupsKpiOf}} {{formatNumber k.productCount}}</span></div>
+      {{#if @root.meta.groupsCompare}}<div class="kpi-sub">{{@root.meta.labels.groupsKpiVs}} {{formatNumber k.productsWithStockRef}}</div>{{/if}}
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">{{@root.meta.labels.groupsKpiWithoutStock}}</div>
+      <div class="kpi-value">{{formatNumber k.productsWithoutStock}}</div>
+    </div>
+  </div>
+  {{/with}}
+
+  {{!-- Headers read like the screen: with a comparison, a two-row header whose second row carries the dates; the average
+        cost is a figure of the day, so it is left out; units has a % only when it is the only measure shown. --}}
+  <table class="report-table stock-tree" style="table-layout: auto;">
+    <thead>
+      {{#if meta.groupsCompare}}
+      <tr>
+        <th rowspan="2">{{meta.labels.groupsConcept}}</th>
+        {{#unless (eq meta.groupsMeasure 'value')}}<th class="cell-amount" colspan="{{#if (eq meta.groupsMeasure 'units')}}4{{else}}3{{/if}}">{{meta.labels.groupsUnits}}</th>{{/unless}}
+        {{#unless (eq meta.groupsMeasure 'units')}}<th class="cell-amount" colspan="4">{{meta.labels.groupsValue}}{{#if meta.groupsCurrencySymbol}} ({{meta.groupsCurrencySymbol}}){{/if}}</th>{{/unless}}
+      </tr>
+      <tr>
+        {{#unless (eq meta.groupsMeasure 'value')}}
+        <th class="cell-amount">{{formatDateLocale meta.params.dateTo meta.locale}}</th><th class="cell-amount">{{formatDateLocale meta.params.compareDate meta.locale}}</th><th class="cell-amount">{{meta.labels.groupsVar}}</th>{{#if (eq meta.groupsMeasure 'units')}}<th class="cell-amount">{{meta.labels.groupsVarPct}}</th>{{/if}}
+        {{/unless}}
+        {{#unless (eq meta.groupsMeasure 'units')}}
+        <th class="cell-amount">{{formatDateLocale meta.params.dateTo meta.locale}}</th><th class="cell-amount">{{formatDateLocale meta.params.compareDate meta.locale}}</th><th class="cell-amount">{{meta.labels.groupsVar}}{{#if meta.groupsCurrencySymbol}} {{meta.groupsCurrencySymbol}}{{/if}}</th><th class="cell-amount">{{meta.labels.groupsVarPct}}</th>
+        {{/unless}}
+      </tr>
+      {{else}}
+      <tr>
+        <th>{{meta.labels.groupsConcept}}</th>
+        {{#unless (eq meta.groupsMeasure 'value')}}<th class="cell-amount">{{meta.labels.groupsUnits}}</th>{{/unless}}
+        {{#if (eq meta.groupsMeasure 'both')}}<th class="cell-amount">{{meta.labels.groupsAvgCost}}</th>{{/if}}
+        {{#unless (eq meta.groupsMeasure 'units')}}<th class="cell-amount">{{meta.labels.groupsValue}}{{#if meta.groupsCurrencySymbol}} ({{meta.groupsCurrencySymbol}}){{/if}}</th>{{/unless}}
+      </tr>
+      {{/if}}
+    </thead>
+    <tbody>
+      {{#each rows}}
+      <tr class="tree-row {{this.type}}">
+        <td style="padding-left: calc(4px + {{this.indent}} * 12px);">{{#if (eq this.type 'item')}}{{#unless (eq @root.meta.groupsGroupBy 'product')}}{{#unless (eq @root.meta.groupsThenBy 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/unless}}{{/unless}}{{else}}{{#if (eq this.groupType 'product')}}{{#if this.product_value}}{{this.product_value}} {{/if}}{{/if}}{{/if}}{{#if this.name}}{{this.name}}{{else}}{{@root.meta.labels.groupsNoCategory}}{{/if}}{{#if this.soldOut}}<span class="sold-out">{{@root.meta.labels.groupsSoldOut}}</span>{{/if}}</td>
+        {{#unless (eq @root.meta.groupsMeasure 'value')}}
+        <td class="cell-amount">{{formatNumber this.qty}}</td>
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{formatNumber this.qty_ref}}</td><td class="cell-amount var-{{this.qtyVarKind}}">{{#if (eq this.qtyVarKind 'up')}}+{{formatNumber this.qtyVariation}}{{else if (eq this.qtyVarKind 'down')}}{{formatNumber this.qtyVariation}}{{else}}—{{/if}}</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">{{#if this.qtyVariationPct}}{{formatCurrency this.qtyVariationPct}} %{{else}}{{#ifCond this.qtyVariationPct '===' 0}}{{formatCurrency this.qtyVariationPct}} %{{/ifCond}}{{/if}}</td>{{/if}}{{/if}}
+        {{/unless}}
+        {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.type 'item')}}{{#unless (eq this.qty 0)}}{{#if (eq this.unit_cost null)}}—{{else}}{{formatCurrency this.unit_cost}}{{/if}}{{/unless}}{{/if}}</td>{{/unless}}{{/if}}
+        {{#unless (eq @root.meta.groupsMeasure 'units')}}
+        <td class="cell-amount">{{#if (eq this.value null)}}—{{else}}{{formatCurrency this.value}}{{/if}}</td>
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.value_ref null)}}—{{else}}{{formatCurrency this.value_ref}}{{/if}}</td><td class="cell-amount var-{{this.valueVarKind}}">{{#if (eq this.valueVarKind 'up')}}+{{formatCurrency this.valueVariation}}{{else if (eq this.valueVarKind 'down')}}{{formatCurrency this.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if this.valueVariationPct}}{{formatCurrency this.valueVariationPct}} %{{else}}{{#ifCond this.valueVariationPct '===' 0}}{{formatCurrency this.valueVariationPct}} %{{/ifCond}}{{/if}}</td>{{/if}}
+        {{/unless}}
+      </tr>
+      {{/each}}
+      {{#with meta.groupsTotals as |t|}}
+      <tr class="total-row">
+        <td>{{@root.meta.labels.groupsTotal}}</td>
+        {{#unless (eq @root.meta.groupsMeasure 'value')}}
+        <td class="cell-amount">{{formatNumber t.qty}}</td>
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{formatNumber t.qty_ref}}</td><td class="cell-amount var-{{t.qtyVarKind}}">{{#if (eq t.qtyVarKind 'up')}}+{{formatNumber t.qtyVariation}}{{else if (eq t.qtyVarKind 'down')}}{{formatNumber t.qtyVariation}}{{else}}—{{/if}}</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">{{#if t.qtyVariationPct}}{{formatCurrency t.qtyVariationPct}} %{{else}}{{#ifCond t.qtyVariationPct '===' 0}}{{formatCurrency t.qtyVariationPct}} %{{/ifCond}}{{/if}}</td>{{/if}}{{/if}}
+        {{/unless}}
+        {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount"></td>{{/unless}}{{/if}}
+        {{#unless (eq @root.meta.groupsMeasure 'units')}}
+        <td class="cell-amount">{{#if (eq t.value null)}}—{{else}}{{formatCurrency t.value}}{{/if}}</td>
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq t.value_ref null)}}—{{else}}{{formatCurrency t.value_ref}}{{/if}}</td><td class="cell-amount var-{{t.valueVarKind}}">{{#if (eq t.valueVarKind 'up')}}+{{formatCurrency t.valueVariation}}{{else if (eq t.valueVarKind 'down')}}{{formatCurrency t.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if t.valueVariationPct}}{{formatCurrency t.valueVariationPct}} %{{else}}{{#ifCond t.valueVariationPct '===' 0}}{{formatCurrency t.valueVariationPct}} %{{/ifCond}}{{/if}}</td>{{/if}}
+        {{/unless}}
+      </tr>
+      {{/with}}
+    </tbody>
+  </table>
+
+  <div class="stock-note">{{meta.labels.groupsValuationNote}}{{#if meta.groupsCompare}}{{meta.labels.groupsValuationNoteCompared}}{{/if}}.</div>
+
+  {{#if meta.isInteractive}}
+  <div class="print-only-footer-note">{{meta.ui.printedOn}} {{formatDate meta.generatedAt}}</div>
+  {{/if}}
+</div></body></html>

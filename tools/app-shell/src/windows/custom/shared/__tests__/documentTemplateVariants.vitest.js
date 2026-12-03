@@ -61,11 +61,11 @@ describe('applyTemplateConfigData', () => {
     expect(applyTemplateConfigData(data, null)).toBe(data);
   });
 
-  it('copies the data with the configured logo and footer; the caller object is untouched', () => {
+  it('applies the configured footer while preserving the organization logo', () => {
     const data = { companyLogoDataUrl: 'data:company', documentNo: 'X' };
     const out = applyTemplateConfigData(data, { logo: 'https://cdn.example.com/l.png', footerText: 'Hi' });
     expect(out).not.toBe(data);
-    expect(out.companyLogoDataUrl).toBe('https://cdn.example.com/l.png');
+    expect(out.companyLogoDataUrl).toBe('data:company');
     expect(out.customFooter).toBe('Hi');
     expect(out.documentNo).toBe('X');
     expect(data.companyLogoDataUrl).toBe('data:company');

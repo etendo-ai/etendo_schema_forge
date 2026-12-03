@@ -520,6 +520,22 @@ describe('renderDefaultCell', () => {
     expect(truncated).not.toHaveAttribute('title');
     expect(truncated).toHaveTextContent(long);
   });
+
+  // ETP-6516 — opt-in `display: 'singleLine'`: one line, no 2-line clamp; the full text stays in the DOM
+  // (TruncatedText opens its tooltip with it only when clipped).
+  it('singleLine keeps a long non-first string on one line, with the full text', () => {
+    const long = 'CaixaBank-EUR cuenta corriente de la empresa principal';
+    const { container } = renderCell(renderDefaultCell({
+      row: { id: '1', note: long },
+      display: long,
+      rawValue: long,
+      col: { key: 'note', type: 'string', display: 'singleLine' },
+      visibleColumns: [{ key: 'name', type: 'string' }, { key: 'note', type: 'string', display: 'singleLine' }],
+    }));
+    expect(container.querySelector('span.break-words')).toBeNull();
+    expect(container.querySelector('[style*="line-clamp"]')).toBeNull();
+    expect(container).toHaveTextContent(long);
+  });
 });
 
 describe('renderMultiFieldCell', () => {

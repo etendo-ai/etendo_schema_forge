@@ -2,7 +2,7 @@ import { NetworkError } from '@etendo-ai/app-shell-core/auth';
 
 // Real Etendo Go documentation, fetched from the published MkDocs Material search
 // index. No mocked/hardcoded articles — always reflects the current published site.
-const DOCS_BASE_URL = 'https://help.etendo.ai';
+export const DOCS_BASE_URL = 'https://help.etendo.ai';
 const SEARCH_INDEX_URL = `${DOCS_BASE_URL}/search/search_index.json`;
 const MKDOCS_YML_URL = 'https://raw.githubusercontent.com/etendosoftware/etendo-docs/main/mkdocs.yml';
 
@@ -75,9 +75,10 @@ export function docUrl(location) {
 }
 
 function stripHtml(html) {
-  const div = document.createElement('div');
-  div.innerHTML = html || '';
-  return div.textContent || '';
+  // ETP-4561 — DOMParser builds an inert document: unlike `div.innerHTML` on a detached
+  // element it never fetches <img src> nor fires onerror handlers from the doc content.
+  const doc = new DOMParser().parseFromString(html || '', 'text/html');
+  return doc.body.textContent || '';
 }
 
 function titleCase(segment) {

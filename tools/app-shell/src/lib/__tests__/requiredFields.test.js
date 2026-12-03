@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/lib/requiredFields.js
+// @covers tools/app-shell/src/lib/fieldPlaceholder.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
@@ -172,6 +174,36 @@ describe('getMissingRequiredDescriptors — emptiness rules', () => {
   it('treats false as filled (a falsy-but-present value)', () => {
     const boolField = { key: 'someFlag', required: true };
     assert.deepEqual(getMissingRequiredFields([boolField], { someFlag: false }), []);
+  });
+});
+
+// ETP-6516: a `<field>$_placeholder` companion on a required field is the server's promise to
+// store that suggestion when the field is left empty, so it satisfies the required check.
+describe('getMissingRequiredDescriptors — server-suggested placeholder (ETP-6516)', () => {
+  const name = { key: 'name', required: true };
+
+  it('an empty required field with a non-blank suggestion is satisfied', () => {
+    const data = { name: '', 'name$_placeholder': 'Cobros diciembre 2026' };
+    assert.deepEqual(getMissingRequiredFields([name], data), []);
+  });
+
+  it('a missing (undefined) value with a suggestion is satisfied too', () => {
+    assert.deepEqual(getMissingRequiredFields([name], { 'name$_placeholder': 'Cobros diciembre 2026' }), []);
+  });
+
+  it('an empty required field with no suggestion is still missing', () => {
+    assert.deepEqual(getMissingRequiredFields([name], { name: '' }), ['name']);
+  });
+
+  it('a blank or whitespace-only suggestion does not satisfy the field', () => {
+    assert.deepEqual(getMissingRequiredFields([name], { name: '', 'name$_placeholder': '' }), ['name']);
+    assert.deepEqual(getMissingRequiredFields([name], { name: '', 'name$_placeholder': '   ' }), ['name']);
+  });
+
+  it('the suggestion only covers its own field', () => {
+    const fields = [name, { key: 'type', required: true }];
+    const data = { name: '', type: '', 'name$_placeholder': 'Cobros diciembre 2026' };
+    assert.deepEqual(getMissingRequiredFields(fields, data), ['type']);
   });
 });
 

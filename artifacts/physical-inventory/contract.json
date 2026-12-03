@@ -1,8 +1,8 @@
 {
   "version": "0.40.0",
   "generatedAt": "2026-07-29T14:51:09.380Z",
-  "updatedAt": "2026-10-15T19:36:08.726Z",
-  "checksum": "a0049898586eb0f6",
+  "updatedAt": "2026-12-01T12:42:20.616Z",
+  "checksum": "c642dff0b2ccf1c7",
   "frontendContract": {
     "window": {
       "id": "168",
@@ -62,9 +62,9 @@
         "false": "statusDraft"
       },
       "lockedAlert": {
-        "title": "goodsMovementsLockedTitle",
-        "message": "goodsMovementsLockedMessage",
-        "actionLabel": "goodsMovementsLockedAction",
+        "title": "physicalInventoryLockedTitle",
+        "message": "physicalInventoryLockedMessage",
+        "actionLabel": "physicalInventoryLockedAction",
         "navigateTo": "/physical-inventory/new"
       },
       "noHeaderBorder": true,
@@ -768,9 +768,9 @@
         "false": "statusDraft"
       },
       "lockedAlert": {
-        "title": "goodsMovementsLockedTitle",
-        "message": "goodsMovementsLockedMessage",
-        "actionLabel": "goodsMovementsLockedAction",
+        "title": "physicalInventoryLockedTitle",
+        "message": "physicalInventoryLockedMessage",
+        "actionLabel": "physicalInventoryLockedAction",
         "navigateTo": "/physical-inventory/new"
       },
       "noHeaderBorder": true,

@@ -448,6 +448,14 @@
           "routeOnly": true
         },
         {
+          "name": "conversion-rates-legacy",
+          "label": "Conversion Rates",
+          "favname": "Conversion Rates",
+          "path": "conversion-rates",
+          "windowId": "116",
+          "hideWhenCapability": "currencyConversionV2"
+        },
+        {
           "name": "report-viewer-finance",
           "label": "Reports",
           "favname": "Finance Reports",
@@ -637,26 +645,8 @@
           "name": "conversion-rates",
           "label": "Currency Conversion",
           "favname": "Currency Conversion",
-          "windowId": "116"
-        }
-      ]
-    },
-    {
-      "group": "Proof of Concept",
-      "icon": "FlaskConical",
-      "section": "System",
-      "items": [
-        {
-          "name": "quick-sales-order",
-          "label": "Quick Sales Order",
-          "favname": "Quick Sales Order",
-          "featureFlag": "proof-of-concept-menu"
-        },
-        {
-          "name": "quick-purchase-order",
-          "label": "Quick Purchase Order",
-          "favname": "Quick Purchase Order",
-          "featureFlag": "proof-of-concept-menu"
+          "windowId": "116",
+          "capability": "currencyConversionV2"
         }
       ]
     },

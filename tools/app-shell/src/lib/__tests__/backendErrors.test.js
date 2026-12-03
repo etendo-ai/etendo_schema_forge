@@ -710,12 +710,18 @@ describe('translateBackendError — exchange-rate refusals rendered from their i
 
   const rendered = [
     ['save / order date / es_ES', es, onSave('ETGO_RateRefDateOrder'),
-      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento o agregue el rango de conversión en Finanzas → Rangos de conversión.'],
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento o agregue la tasa de conversión en Sistema → Configuración → Conversión de divisas.'],
     ['save / accounting date / en_US', en, onSave('ETGO_RateRefDateAccounting'),
-      'There is no exchange rate from EUR to USD for 15/01/2026 (Accounting date). Enter the Exchange rate on the document or add the conversion rate range in Finance → Conversion Rates.'],
+      'There is no exchange rate from EUR to USD for 15/01/2026 (Accounting date). Enter the Exchange rate on the document or add the conversion rate in System → Settings → Currency Conversion.'],
     ['save / unknown referenceDate param falls back to the key list (quotation date)', es,
       onSave('ETGO_RateRefDateQuotation', { referenceDate: 'ETGO_RateRefDateFuture' }),
-      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de presupuesto). Indique la Tasa de cambio en el documento o agregue el rango de conversión en Finanzas → Rangos de conversión.'],
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de presupuesto). Indique la Tasa de cambio en el documento o agregue la tasa de conversión en Sistema → Configuración → Conversión de divisas.'],
+    ['save / flag on (manualRates true) / es_ES', es, onSave('ETGO_RateRefDateOrder', { manualRates: true }),
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento o agregue la tasa de conversión en Sistema → Configuración → Conversión de divisas.'],
+    ['save / flag off (manualRates false): no window named / es_ES', es, onSave('ETGO_RateRefDateOrder', { manualRates: false }),
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento.'],
+    ['save / flag off (manualRates false): no window named / en_US', en, onSave('ETGO_RateRefDateAccounting', { manualRates: false }),
+      'There is no exchange rate from EUR to USD for 15/01/2026 (Accounting date). Enter the Exchange rate on the document.'],
     ['complete / es_ES', es, onComplete,
       'No se puede confirmar el documento: falta la Tasa de cambio de EUR a USD.'],
     ['complete / en_US', en, onComplete,
@@ -1586,6 +1592,8 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
   const KEYED = [
     ['ETGO_SepaRemittancesDisabled', 'backendError.sepaRemittancesDisabled'],
     ['ETGO_RemittanceAccountNotBank', 'backendError.remittanceAccountNotBank'],
+    // ETP-6247 — SEPA remittances are EUR only.
+    ['ETGO_RemittanceAccountNotEur', 'backendError.remittanceAccountNotEur'],
     ['ETGO_RemittanceAccountIbanRequired', 'backendError.remittanceAccountIbanRequired'],
     ['ETGO_RemittanceIbanInvalid', 'backendError.remittanceIbanInvalid'],
     ['ETGO_RemittanceSchemeInvalid', 'backendError.remittanceSchemeInvalid'],
@@ -1606,6 +1614,9 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
     // RemittanceHeaderHandler: a new or changed due date earlier than today (422), the safety
     // net behind the dueDate field's `minDate`.
     ['ETGO_RemittanceDueDatePast', 'backendError.remittanceDueDatePast'],
+    // ETP-6516: a create without the account / the type (422).
+    ['ETGO_RemittanceAccountRequired', 'backendError.remittanceAccountRequired'],
+    ['ETGO_RemittanceTypeRequired', 'backendError.remittanceTypeRequired'],
     // RemittanceHeaderHandler: a write on a processed remittance, and the «Seleccionar desde
     // factura» refusals (availableDueItems / selectDueItems, 422).
     ['ETGO_RemittanceProcessedNotEditable', 'backendError.remittanceProcessedNotEditable'],
@@ -1624,6 +1635,10 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
     ['ETGO_RemittanceLineAmountInvalid', 'backendError.remittanceLineAmountInvalid'],
     ['ETGO_RemittanceLineAmountNotEditable', 'backendError.remittanceLineAmountNotEditable'],
     ['ETGO_RemittanceDueItemNotIncluded', 'backendError.remittanceDueItemNotIncluded'],
+    // ETP-6516: a line whose detail received a payment, and «Actualizar línea» (refreshLine) refusals.
+    ['ETGO_RemittanceLineDueSettled', 'backendError.remittanceLineDueSettled'],
+    ['ETGO_RemittanceLineRefreshNotFound', 'backendError.remittanceLineRefreshNotFound'],
+    ['ETGO_RemittanceLineRefreshNoDue', 'backendError.remittanceLineRefreshNoDue'],
   ];
   // The *Failed refusals embed the cause (REM's own text) as `{0}` and the backend sends no
   // messageParams, so their sentences take `{detail}`: without it the key route yields and the
@@ -3887,9 +3902,9 @@ describe('translateBackendError — invoice post/unpost refusals by identity (ET
     ['ETGO_InvoiceFieldsLockedSiiSent', 'backendError.invoiceSiiSentReferenceLocked',
       "This purchase invoice has already been sent to the SII, so orderReference (the supplier's invoice number) can no longer be changed."],
     ['PostedDocument', 'backendError.documentAlreadyPosted', 'Document already Posted.'],
-    // ETP-5714: costing is stalled, so retrying will not help (the retryable 409 is NotCalculatedCost).
+    // ETP-5714 / ETP-6406: cost pending for over 10 minutes (409 flagged stalled, not retried automatically).
     ['ETGO_CostCalculationStalled', 'backendError.costCalculationStalled',
-      'Cost calculation looks stalled: transactions have been waiting for their cost for a long time, so repeating the post will not help. An administrator must check the Costing Background process and the pending transactions.'],
+      'Cost has been pending for more than 10 minutes, usually because a product has no cost set. Fix the missing costs and post the document again.'],
     ['NotCalculatedCost', 'backendError.costNotCalculated',
       'Cost has not yet been calculated for all products in the document.'],
     // ETP-5591: a disabled document, generic or with its certain reason.
@@ -3935,9 +3950,12 @@ describe('translateBackendError — invoice post/unpost refusals by identity (ET
   });
 
   it('tells the user a stalled costing is not worth retrying, and who to ask', () => {
-    assert.match(es('backendError.costCalculationStalled'), /administrador/);
-    assert.match(en('backendError.costCalculationStalled'), /administrator/);
+    assert.match(es('backendError.costCalculationStalled'), /Regularice los costos/);
+    assert.match(en('backendError.costCalculationStalled'), /Fix the missing costs/);
     assert.doesNotMatch(es('backendError.costCalculationStalled'), /unos minutos/);
+    // ETP-6406: the wait is long but the post is not hopeless — never say it "will not help".
+    assert.doesNotMatch(es('backendError.costCalculationStalled'), /no servirá/);
+    assert.doesNotMatch(en('backendError.costCalculationStalled'), /will not help/);
   });
 
   it('keeps the backend prose when the locale has no entry (never the raw key)', () => {

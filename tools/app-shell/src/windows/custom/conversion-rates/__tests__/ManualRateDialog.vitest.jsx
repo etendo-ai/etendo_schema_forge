@@ -271,15 +271,22 @@ describe('ManualRateDialog — Modificar tasa confirmation', () => {
 
 describe('ManualRateDialog — times in the viewer zone', () => {
   // Server in UTC, browser in Buenos Aires (GMT-3): the server's 10:00 is the viewer's 07:00.
-  const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires');
+  // Spanish names, so the lowercase sentence label and the capitalised field hint differ.
+  const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires', new Date('2026-11-20T10:00:00Z'), 'es_ES');
+  const sentenceUi = (key, params) => {
+    if (key === 'convRateWithZone') return `${params.text} (${params.zone})`;
+    return params ? `${key}${JSON.stringify(params)}` : key;
+  };
 
   it('starts at the server minute shown in the viewer zone and sends it back as server wall clock', async () => {
     const user = userEvent.setup();
     const { onSaved } = renderDialog(DIALOG_MODES.NEW_RATE, { zone });
     const start = screen.getByTestId('convrate-dialog-valid-from-input');
     await waitFor(() => expect(start).toHaveValue('2026-11-20T07:00:00'));
-    // The zone sits inside the field, not in its label (which must fit one line).
-    expect(screen.getByTestId('convrate-dialog-valid-from-input-suffix')).toHaveTextContent('GMT-3');
+    // The field holds date and time only; the zone is named below it, never as a GMT offset.
+    expect(screen.queryByTestId('convrate-dialog-valid-from-input-suffix')).toBeNull();
+    expect(screen.getByTestId('convrate-dialog-valid-from-zone')).toHaveTextContent(zone.fieldHint);
+    expect(screen.getByTestId('convrate-dialog-valid-from-zone')).not.toHaveTextContent('GMT');
     expect(screen.getByText(/^convRateValidFromDateTime/, { selector: 'label' })).not.toHaveTextContent('GMT');
     await typeRate(user, '1,3');
     // The debounced preview asks the server with its own wall clock.
@@ -292,19 +299,52 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     expect(api.createManualRate.mock.calls[0][1]).toMatchObject({ validFromDate: '2026-11-20T10:00:00' });
   });
 
-  it('the preview line shows the time in the viewer zone without the zone label', async () => {
+  // QA pass 3: only the forward rate is listed (the server still writes the inverse). QA pass 4:
+  // inside a sentence the zone is lowercase (`label`, never the capitalised `fieldHint`); the
+  // create line names it once at its end, the closing line after each of its two datetimes.
+  it('the preview shows only the forward rate, its time in the viewer zone and that zone named', async () => {
     const user = userEvent.setup();
     api.previewManualRate.mockResolvedValue({
-      creates: [{ fromIso: 'EUR', toIso: 'USD', rate: 1.3, validFrom: '2026-11-20T10:00:00', validTo: null }],
-      closes: [],
+      creates: [
+        { fromIso: 'EUR', toIso: 'USD', rate: 1.3, validFrom: '2026-11-20T10:00:00', validTo: null },
+        { fromIso: 'USD', toIso: 'EUR', rate: 0.769231, validFrom: '2026-11-20T10:00:00', validTo: null },
+      ],
+      closes: [{ id: 'old', fromIso: 'EUR', toIso: 'USD', validFrom: '2026-11-01T10:00:00', newValidTo: '2026-11-20T09:59:00' }],
     });
-    renderDialog(DIALOG_MODES.NEW_RATE, { zone, ui: (key, params) => (params ? `${key}${JSON.stringify(params)}` : key) });
+    renderDialog(DIALOG_MODES.NEW_RATE, { zone, ui: sentenceUi });
     await waitFor(() => expect(screen.getByTestId('convrate-dialog-valid-from-input')).toHaveValue('2026-11-20T07:00:00'));
     await typeRate(user, '1,3');
 
     const summary = await screen.findByTestId('convrate-dialog-summary');
-    expect(summary).toHaveTextContent('20/11/2026 07:00');
-    expect(summary).not.toHaveTextContent('convRateWithZone');
+    expect(screen.getAllByTestId('convrate-dialog-summary-create')).toHaveLength(1);
+    expect(summary).toHaveTextContent('EUR → USD');
+    expect(summary).not.toHaveTextContent('USD → EUR');
+    expect(screen.getByTestId('convrate-dialog-summary-create')).toHaveTextContent('20/11/2026 07:00');
+    expect(zone.label).not.toBe(zone.fieldHint);
+    const create = screen.getByTestId('convrate-dialog-summary-create');
+    expect(create).toHaveTextContent('20/11/2026 07:00');
+    expect(create).toHaveTextContent(new RegExp(`\\(${zone.label}\\)$`));
+    expect(create).not.toHaveTextContent(zone.fieldHint);
+    const close = screen.getByTestId('convrate-dialog-summary-close');
+    expect(close).toHaveTextContent(JSON.stringify({
+      currency: 'USD',
+      from: `01/11/2026 07:00 (${zone.label})`,
+      to: `20/11/2026 06:59 (${zone.label})`,
+    }));
+    expect(close).not.toHaveTextContent(zone.fieldHint);
+    expect(summary).not.toHaveTextContent('GMT');
+  });
+
+  it('the confirmation of Modificar names the zone of its period', async () => {
+    const user = userEvent.setup();
+    renderDialog(DIALOG_MODES.EDIT, { zone, ui: sentenceUi });
+    await fillValid(user, DIALOG_MODES.EDIT);
+    await user.click(screen.getByTestId('convrate-dialog-submit'));
+
+    const period = await screen.findByTestId('convrate-confirm-period');
+    expect(period).toHaveTextContent(`(${zone.label})`);
+    expect(period).not.toHaveTextContent(zone.fieldHint);
+    expect(period).not.toHaveTextContent('GMT');
   });
 
   it('a start after the server minute in the viewer zone is refused, though earlier than its server wall clock', async () => {
@@ -318,6 +358,54 @@ describe('ManualRateDialog — times in the viewer zone', () => {
 
     expect(await screen.findByTestId('convrate-dialog-date-error')).toHaveTextContent('convRateValidFromFuture');
     expect(screen.getByTestId('convrate-dialog-submit')).toBeDisabled();
+  });
+});
+
+describe('ManualRateDialog — the overlap refusal in the viewer zone (QA CP-13)', () => {
+  // Server in UTC, browser in Buenos Aires: the server's 12:00 is the viewer's 09:00.
+  const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires', new Date('2026-11-26T15:00:00Z'), 'es_ES');
+  const ui = (key, params) => {
+    if (key === 'convRateWithZone') return `${params.text} (${params.zone})`;
+    return params ? `${key}${JSON.stringify(params)}` : key;
+  };
+  const DETAILS = {
+    conflictFrom: '2026-11-26T12:00:00', conflictTo: null, conflictOpen: true,
+    // The earliest valid start: one minute after the open range's start (QA pass 3).
+    suggestedFrom: '2026-11-26T12:01:00', timeZone: 'UTC',
+  };
+  const SERVER_TEXT = 'Ya existe … a partir del 26/11/2026 12:01. Las horas están en la zona horaria del servidor (UTC).';
+
+  it('a refused preview is worded from its instants, converted and with the viewer zone', async () => {
+    const user = userEvent.setup();
+    api.previewManualRate.mockResolvedValue({
+      creates: [], closes: [], error: SERVER_TEXT, errorKey: 'ETGO_ConvRateOverlap', errorField: 'validFromDate', errorDetails: DETAILS,
+    });
+    renderDialog(DIALOG_MODES.NEW_RATE, { zone, ui });
+    await waitFor(() => expect(screen.getByTestId('convrate-dialog-valid-from-input')).toHaveValue('2026-11-20T07:00:00'));
+    await typeRate(user, '1,3');
+
+    const box = await screen.findByTestId('convrate-dialog-error');
+    expect(box).toHaveTextContent('convRateOverlapError');
+    expect(box).toHaveTextContent(`26/11/2026 09:01 (${zone.label})`);
+    expect(box).not.toHaveTextContent('12:00');
+  });
+
+  it('a write refused with the overlap is worded the same way', async () => {
+    const user = userEvent.setup();
+    const body = { error: { message: SERVER_TEXT, messageKeys: ['ETGO_ConvRateOverlap'], field: 'validFromDate', details: DETAILS } };
+    api.createManualRate.mockResolvedValue({
+      res: { ok: false, status: 409, clone: () => ({ json: async () => body }) }, data: null,
+    });
+    renderDialog(DIALOG_MODES.NEW_RATE, { zone, ui });
+    await waitFor(() => expect(screen.getByTestId('convrate-dialog-valid-from-input')).toHaveValue('2026-11-20T07:00:00'));
+    await typeRate(user, '1,3');
+    await waitFor(() => expect(screen.getByTestId('convrate-dialog-submit')).toBeEnabled());
+
+    await user.click(screen.getByTestId('convrate-dialog-submit'));
+
+    const box = await screen.findByTestId('convrate-dialog-error');
+    expect(box).toHaveTextContent(`26/11/2026 09:01 (${zone.label})`);
+    expect(box).not.toHaveTextContent('12:00');
   });
 });
 

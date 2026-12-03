@@ -52,7 +52,7 @@
       "title": "goodsMovementsLockedTitle",
       "message": "goodsMovementsLockedMessage",
       "actionLabel": "goodsMovementsLockedAction",
-      "navigateTo": "/physical-inventory/new"
+      "navigateTo": "/goods-movements/new"
     },
     "whiteFormBackground": true,
     "tablePaddingX": "px-2",

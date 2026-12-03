@@ -1,8 +1,8 @@
 {
-  "version": "0.20.0",
+  "version": "0.22.0",
   "generatedAt": "2026-09-11T00:36:11.322Z",
-  "updatedAt": "2026-11-27T13:22:22.679Z",
-  "checksum": "1ce43ff4ad9f95ba",
+  "updatedAt": "2026-12-02T16:20:48.785Z",
+  "checksum": "86992dd6a94a301b",
   "frontendContract": {
     "window": {
       "id": "140",
@@ -52,7 +52,8 @@
           "M_Product_Category_ID": "Category",
           "ProductType": "Type",
           "DateFrom": "Start Date",
-          "DateTo": "Expiry Date"
+          "DateTo": "Expiry Date",
+          "AD_Image_ID": "Product image"
         },
         "es_ES": {
           "M_Product_Category_ID": "Categoría",
@@ -60,12 +61,14 @@
           "Value": "Código",
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         },
         "es_AR": {
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         }
       },
       "noHeaderBorder": true,
@@ -1427,6 +1430,10 @@
               "required": true,
               "maxLength": 10
             },
+            "publicApi": {
+              "exposed": true,
+              "required": true
+            },
             "readOnlyLogic": {
               "js": "record.manual === false || record.manual === 'N'",
               "evaluable": true
@@ -1447,6 +1454,10 @@
             "validation": {
               "required": true,
               "maxLength": 10
+            },
+            "publicApi": {
+              "exposed": true,
+              "required": true
             },
             "readOnlyLogic": {
               "js": "record.manual === false || record.manual === 'N'",
@@ -1471,6 +1482,9 @@
             "validation": {
               "maxLength": 10
             },
+            "publicApi": {
+              "exposed": true
+            },
             "readOnlyLogic": {
               "js": "record.manual === false || record.manual === 'N'",
               "evaluable": true
@@ -1485,8 +1499,7 @@
               "type": "fromConfig"
             }
           }
-        ],
-        "javaQualifier": "productCostingHandler"
+        ]
       },
       "transactionAdjustments": {
         "tableName": "M_Transaction_Cost",
@@ -2310,8 +2323,7 @@
               "source": "0"
             }
           }
-        ],
-        "javaQualifier": "productStockWarehouseHandler"
+        ]
       },
       "categoryPriceRuleVersion": {
         "tableName": "M_ServicePriceRule_Version",
@@ -2669,7 +2681,8 @@
           "M_Product_Category_ID": "Category",
           "ProductType": "Type",
           "DateFrom": "Start Date",
-          "DateTo": "Expiry Date"
+          "DateTo": "Expiry Date",
+          "AD_Image_ID": "Product image"
         },
         "es_ES": {
           "M_Product_Category_ID": "Categoría",
@@ -2677,12 +2690,14 @@
           "Value": "Código",
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         },
         "es_AR": {
           "IsStocked": "Almacenable",
           "DateFrom": "Fecha de inicio",
-          "DateTo": "Fecha de expiración"
+          "DateTo": "Fecha de expiración",
+          "AD_Image_ID": "Imagen del producto"
         }
       },
       "noHeaderBorder": true,
@@ -4720,8 +4735,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "productCostingHandler"
+        ]
       },
       "transactionAdjustments": {
         "tableName": "M_Transaction_Cost",
@@ -5493,8 +5507,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "productStockWarehouseHandler"
+        ]
       },
       "categoryPriceRuleVersion": {
         "tableName": "M_ServicePriceRule_Version",
@@ -6569,7 +6582,8 @@
         "M_Product_Category_ID": "Category",
         "ProductType": "Type",
         "DateFrom": "Start Date",
-        "DateTo": "Expiry Date"
+        "DateTo": "Expiry Date",
+        "AD_Image_ID": "Product image"
       },
       "es_ES": {
         "M_Product_Category_ID": "Categoría",
@@ -6577,12 +6591,14 @@
         "Value": "Código",
         "IsStocked": "Almacenable",
         "DateFrom": "Fecha de inicio",
-        "DateTo": "Fecha de expiración"
+        "DateTo": "Fecha de expiración",
+        "AD_Image_ID": "Imagen del producto"
       },
       "es_AR": {
         "IsStocked": "Almacenable",
         "DateFrom": "Fecha de inicio",
-        "DateTo": "Fecha de expiración"
+        "DateTo": "Fecha de expiración",
+        "AD_Image_ID": "Imagen del producto"
       }
     }
   },

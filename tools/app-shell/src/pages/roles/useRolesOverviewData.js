@@ -242,21 +242,42 @@ export function buildMenuWindowIndex() {
   const groups = menuConfig?.menu ?? [];
   groups.forEach((group, groupOrder) => {
     group.items?.forEach((item, itemOrder) => {
-      const rawId = item?.windowId ?? item?.obuiappProcessId ?? item?.processId ?? item?.reportId;
+      const rawId = item?.windowId ?? item?.obuiappProcessId ?? item?.processId ?? item?.reportId
+        ?? accessWindowIdentity(item);
       if (rawId == null) return;
       const windowId = String(rawId);
-      const candidate = { group: group.group, label: item.label, groupOrder, itemOrder, hidden: !!item.hidden };
+      const candidate = {
+        group: group.group, label: item.label, groupOrder, itemOrder, hidden: !!item.hidden,
+        ...(item.hideWhenCapability ? { alternate: true } : {}),
+      };
       const existing = index.get(windowId);
       // Prefer this candidate when there's no existing entry yet, or when the
       // first-seen entry for this id was hidden but this one isn't. Any other
       // combination (existing already visible, or both hidden) keeps the
-      // first-encountered entry.
-      if (!existing || (existing.hidden && !candidate.hidden)) {
+      // first-encountered entry. ETP-6365: a `hideWhenCapability` alternate (the legacy
+      // "Conversion Rates" entry of window 116) yields to the visible entry it alternates with,
+      // so the matrix keeps one row for the window, under its current group and label.
+      const replacesAlternate = existing?.alternate && !candidate.alternate && !candidate.hidden;
+      if (!existing || (existing.hidden && !candidate.hidden) || replacesAlternate) {
         index.set(windowId, candidate);
       }
     });
   });
   return index;
+}
+
+/**
+ * ETP-6247 (CP-27) — an item whose window is gated through `accessWindowId` (Remittance) declares
+ * no `windowId`, so without this fallback its backend row fell into the raw AD category
+ * ("Gestión Financiera") instead of its sidebar group. Used only as the LAST identity key, and only
+ * for an item that is a window entry of its own: a `path` item (the report viewers) points at a
+ * shared anchor window already handled by the reports matrix, and a sidebar-hidden item must not
+ * drop its window from the matrix through the hidden-exclusion rule. The sidebar access check
+ * (`filterMenuGroupsByAccess` in `windows/registry.js`) is untouched.
+ */
+function accessWindowIdentity(item) {
+  if (!item?.accessWindowId || item.path || item.hidden) return null;
+  return item.accessWindowId;
 }
 
 const MENU_WINDOW_INDEX = buildMenuWindowIndex();

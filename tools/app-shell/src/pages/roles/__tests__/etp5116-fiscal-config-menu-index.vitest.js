@@ -51,11 +51,40 @@ describe('ETP-5116 — fiscal-config menu.json windowId (roles matrix override)'
     expect(entry.label).toBe('Fiscal Configuration');
   });
 
+  // ETP-6365 — window 116 has two alternate entries (Settings «Currency Conversion», capability
+  // currencyConversionV2; Finance «Conversion Rates», hideWhenCapability). The matrix keeps one row:
+  // the current one, never the legacy alternate listed earlier.
+  it('indexes window 116 under the current Settings entry, not its legacy alternate', () => {
+    const entry = buildMenuWindowIndex().get('116');
+    expect(entry.group).toBe('Settings');
+    expect(entry.label).toBe('Currency Conversion');
+    expect(entry.alternate).toBeUndefined();
+  });
+
   it('indexes invoice-inbox by its real windowId, resolving to Purchases/"Invoice Inbox" (not the backend-category fallback)', () => {
     const index = buildMenuWindowIndex();
     const entry = index.get('81AC659E93504927B459E0CAE80CE923');
     expect(entry, 'invoice-inbox windowId must be indexed').toBeTruthy();
     expect(entry.group).toBe('Purchases');
     expect(entry.label).toBe('Invoice Inbox');
+  });
+
+  // ETP-6247 (CP-27) — Remittance is gated by `accessWindowId` and declares no `windowId`; its
+  // matrix row must still resolve to its sidebar group instead of the raw AD category.
+  it('indexes remittance by its accessWindowId, resolving to Treasury/"Remittance"', () => {
+    const entry = buildMenuWindowIndex().get('FF8080812E71F7C7012E71FD0499001B');
+    expect(entry, 'remittance accessWindowId must be indexed').toBeTruthy();
+    expect(entry.group).toBe('Treasury');
+    expect(entry.label).toBe('Remittance');
+    expect(entry.hidden).toBe(false);
+  });
+
+  it('does not index the report-viewer anchors or a sidebar-hidden accessWindowId item', () => {
+    const index = buildMenuWindowIndex();
+    // Shared "Informes" anchors of the report-viewer entries (`path` items).
+    expect(index.has('D647D118F5014D00AF47A636B2CD0DD3')).toBe(false);
+    expect(index.has('6346B88619F948F9A42224BDB0B239FA')).toBe(false);
+    // smart-scan is hidden: indexing it would drop its window from the matrix.
+    expect(index.has('33705E0F52874D91B0BB2FF8BB648B8E')).toBe(false);
   });
 });

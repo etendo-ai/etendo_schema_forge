@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils';
 import { useUI } from '@/i18n';
 import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
+import { ValerIATile } from '@/components/support/ValerIATile.jsx';
 
 /**
  * ChatView — scrollable message area + file upload bar + input form.
@@ -20,7 +21,9 @@ import { MarkdownContent } from './MarkdownContent.jsx';
  *   onFilePick        {Function} triggers the hidden file input
  *   onFileChange      {Function} called with the file input change event
  *   onRemoveFile      {Function} called with file index to remove
- *   files             {Array}    pending File objects
+ *   files             {Array}    pending files (File objects, or anything with a `name`)
+ *   accept            {string}   optional `accept` of the file input (agent chat: the types support can use)
+ *   allowFileOnlySend {boolean}  the send button works with files and no text (agent chat)
  *   isSending         {boolean}
  *   welcomeMessage    {string}
  *   inputPlaceholder  {string}
@@ -34,6 +37,8 @@ export function ChatView({
   onFileChange,
   onRemoveFile,
   files = [],
+  accept,
+  allowFileOnlySend = false,
   attachments = [],
   onRemoveAttachment,
   isSending = false,
@@ -42,6 +47,7 @@ export function ChatView({
   onDismissError,
   welcomeMessage,
   inputPlaceholder,
+  footer = null,
 }) {
   const ui = useUI();
   const inputRef = React.useRef(null);
@@ -84,14 +90,16 @@ export function ChatView({
             data-testid="ChatError__61b427">
             <p>{error}</p>
             <div className="mt-2 flex gap-2">
-              <Button
-                type="button"
-                size="sm"
-                onClick={onRetry}
-                disabled={isSending}
-                data-testid="Button__61b427">
-                Retry
-              </Button>
+              {onRetry && (
+                <Button
+                  type="button"
+                  size="sm"
+                  onClick={onRetry}
+                  disabled={isSending}
+                  data-testid="Button__61b427">
+                  Retry
+                </Button>
+              )}
               <Button
                 type="button"
                 size="sm"
@@ -109,45 +117,58 @@ export function ChatView({
           </div>
         )}
 
-        {messages.map((message) => (
-          <div
-            key={message.id}
-            className={cn(
-              'flex gap-2 max-w-[88%]',
-              message.role === 'user' ? 'ml-auto flex-row-reverse' : 'mr-auto',
-            )}
-          >
-            {message.role !== 'user' && (
-              <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
-                <RobotIcon className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
-              </div>
-            )}
+        {messages.map((message) => {
+          if (message.closure) return <div key={message.id} data-testid="ChatView__closure">{message.closure}</div>;
+          // An assistant turn with nothing to show (e.g. a support hand-off) never draws an empty bubble.
+          const hasFiles = Array.isArray(message.files) && message.files.length > 0;
+          if (message.role !== 'user' && !String(message.text ?? '').trim() && !hasFiles) return null;
+          return (
             <div
+              key={message.id}
               className={cn(
-                'rounded-lg px-3 py-2 text-sm',
-                message.role === 'user' && 'bg-primary text-primary-foreground',
-                message.role === 'copilot' && 'bg-muted text-foreground',
-                message.role === 'error' &&
-                  'bg-destructive/10 text-destructive',
+                'flex gap-2 max-w-[88%]',
+                message.role === 'user' ? 'ml-auto flex-row-reverse' : 'mr-auto',
               )}
             >
-              <MarkdownContent data-testid="MarkdownContent__61b427">{message.text}</MarkdownContent>
-              {Array.isArray(message.files) && message.files.length > 0 && (
-                <div className="mt-2 flex flex-wrap gap-1">
-                  {message.files.map((file, index) => (
-                    <Badge
-                      key={`${file.name}-${index}`}
-                      variant="secondary"
-                      className="max-w-full truncate"
-                      data-testid="Badge__61b427">
-                      {file.name}
-                    </Badge>
-                  ))}
-                </div>
+              {message.role !== 'user' && (
+                message.fromSupport ? (
+                  // A person from the support team: the Etendo logo tile, as in the old support chat.
+                  <div className="shrink-0" data-testid="SupportAvatar">
+                    <ValerIATile size={28} radius={999} data-testid="ValerIATile__61b427" />
+                  </div>
+                ) : (
+                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
+                    <RobotIcon className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
+                  </div>
+                )
               )}
+              <div
+                className={cn(
+                  'rounded-lg px-3 py-2 text-sm',
+                  message.role === 'user' && 'bg-primary text-primary-foreground',
+                  message.role === 'copilot' && 'bg-muted text-foreground',
+                  message.role === 'error' &&
+                    'bg-destructive/10 text-destructive',
+                )}
+              >
+                <MarkdownContent data-testid="MarkdownContent__61b427">{message.text}</MarkdownContent>
+                {Array.isArray(message.files) && message.files.length > 0 && (
+                  <div className="mt-2 flex flex-wrap gap-1">
+                    {message.files.map((file, index) => (
+                      <Badge
+                        key={`${file.name}-${index}`}
+                        variant="secondary"
+                        className="max-w-full truncate"
+                        data-testid="Badge__61b427">
+                        {file.name}
+                      </Badge>
+                    ))}
+                  </div>
+                )}
+              </div>
             </div>
-          </div>
-        ))}
+          );
+        })}
 
         {/* Typing indicator */}
         {isSending && (
@@ -203,6 +224,8 @@ export function ChatView({
           </div>
         </>
       )}
+      {/* Above the input: e.g. "your case was resolved" + the satisfaction survey (11-26). */}
+      {footer}
       <Separator data-testid="Separator__61b427" />
       {/* Input form */}
       <form onSubmit={handleSubmit} className="flex items-center gap-2 p-3">
@@ -211,6 +234,7 @@ export function ChatView({
           ref={fileInputRef}
           type="file"
           multiple
+          accept={accept}
           className="hidden"
           onChange={onFileChange}
         />
@@ -240,7 +264,7 @@ export function ChatView({
           type="submit"
           size="icon"
           className="h-9 w-9 shrink-0"
-          disabled={!input.trim() || isSending}
+          disabled={(!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending}
           aria-label={ui('send')}
           data-testid="Button__61b427">
           <PaperPlaneRightIcon className="h-4 w-4" data-testid="Send__61b427" />

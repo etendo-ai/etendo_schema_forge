@@ -572,12 +572,26 @@ export function applyOperationLocally(document, op, hint = {}) {
 
 const linesOf = (doc) => (Array.isArray(doc.lines) ? doc.lines : []);
 
-function localSetHeader(doc, op) {
+function localSetHeader(doc, op, hint) {
   const next = { ...doc.header };
   if ('documentNo' in op) next.documentNo = op.documentNo;
   if ('invoiceDate' in op) {
     if (op.invoiceDate) next.invoiceDate = op.invoiceDate;
     else delete next.invoiceDate;
+  }
+  if ('dueDate' in op) next.dueDate = op.dueDate;
+  if ('paymentTermId' in op) {
+    next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
+    next.proposedPaymentTerms = null;
+  }
+  // An explicit payment edit ends the "the printed date could not be used" notice of initialization.
+  if ('dueDate' in op || 'paymentTermId' in op) next.printedDueUnreachable = false;
+  // The server decides why a date moved; until it answers, the explanation of the previous value
+  // must not stay on a value the user just changed.
+  if ('dueDate' in op || 'paymentTermId' in op || 'invoiceDate' in op) {
+    next.requestedDueDate = 'dueDate' in op ? (op.dueDate || null) : null;
+    next.dueDateShifted = false;
+    next.paymentError = null;
   }
   return { ...doc, header: next };
 }
@@ -700,6 +714,9 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   not_valid: 'invoiceInboxSaveErrorNotValid',
   unknown_tax: 'invoiceInboxSaveErrorUnknownTax',
   invalid_value: 'invoiceInboxSaveErrorInvalidValue',
+  due_date_unreachable: 'invoiceInboxSaveErrorDueDateUnreachable',
+  payment_term_installments: 'invoiceInboxSaveErrorPaymentTermInstallments',
+  payment_term_out_of_org: 'invoiceInboxSaveErrorPaymentTermOutOfOrg',
   invalid_request: 'invoiceInboxSaveErrorInvalidValue',
   too_many_lines: 'invoiceInboxSaveErrorTooManyLines',
   line_not_found: 'invoiceInboxSaveErrorLineNotFound',

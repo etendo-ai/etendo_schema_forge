@@ -258,7 +258,7 @@ export default function MovementPage({ windowName, recordId, ...props }) {
         draftMode={draftMode}
         requiredHeaderFields={requiredHeaderFields}
         statusEnumLabels={{"true":"statusProcessed","false":"statusDraft"}}
-        lockedAlert={{"title":"goodsMovementsLockedTitle","message":"goodsMovementsLockedMessage","actionLabel":"goodsMovementsLockedAction","navigateTo":"/physical-inventory/new"}}
+        lockedAlert={{"title":"goodsMovementsLockedTitle","message":"goodsMovementsLockedMessage","actionLabel":"goodsMovementsLockedAction","navigateTo":"/goods-movements/new"}}
         labelOverrides={labelOverrides}
         sendDocument={{"enabled":false}}
         {...props} window={effectiveWindow}

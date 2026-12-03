@@ -362,6 +362,10 @@ export function renderDefaultCell({ row, col, display, visibleColumns }) {
     );
   }
   const val = display;
+  // ETP-6516 — opt-in `display: 'singleLine'`: one line, ellipsis, tooltip only when clipped (no 2-line wrap).
+  if (col.display === 'singleLine' && typeof val === 'string') {
+    return <TruncatedText text={val} className={capClass} data-testid="TruncatedText__singleLine" />;
+  }
   if (typeof val === 'string' && val.length > 30) {
     // ETP-5510 — up to 2 lines then ellipsis (tooltip only when actually clipped).
     return <TruncatedText text={val} lines={2} className={capClass} data-testid="TruncatedText__a91437" />;

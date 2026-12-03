@@ -1294,3 +1294,7 @@
   flex-shrink: 0;
 }
 .sc-audio-play:hover { opacity: 1; background: hsl(var(--background) / 0.25); }
+
+/* Unified Copilot (11-26): a support case shown inside the Copilot window uses the window's own
+   maximize/close controls, so the thread's expand/close buttons are hidden there. */
+.sc-embedded .sc-conv-actions { display: none; }

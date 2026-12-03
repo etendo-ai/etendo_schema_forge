@@ -21,6 +21,7 @@ const PRE_SAVE_BILLING_PREF_FIELDS = [
   'pOPaymentMethod',
   'pOPaymentTerms',
   'pOFinancialAccount',
+  'taxCategory',
   'vendorBlocking',
 ];
 
@@ -343,6 +344,9 @@ export default function BillingPreferencesForm(props) {
       inputMode: 'selector',
       ...PAYMENT_TERM_CREATE_FIELD_PROPS,
     },
+    // ETP-6428: vendor BP tax category — C_GETTAX reads it to propose the purchase withholding
+    // tax. Label comes from `window.labelOverrides.PO_BP_TaxCategory_ID` in decisions.json.
+    { key: 'taxCategory', column: 'PO_BP_TaxCategory_ID', type: 'selector', section: 'principal', inputMode: 'selector' },
   ];
 
   return (

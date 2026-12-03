@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/reports/dynamic/reportChrome.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/useReportPanelCollapsed.js
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
@@ -8,6 +9,8 @@
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicResultPanel.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportBalance.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/reportTelemetry.js
+// @covers tools/app-shell/src/components/reports/dynamic/useReportLayout.js
+// @covers tools/app-shell/src/components/reports/dynamic/DynamicReportLayout.jsx
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { clearSessionIdentity, setSessionIdentity } from '@/lib/sessionIdentity.js';
 
@@ -26,21 +29,21 @@ vi.mock('@/components/ui/date-field', () => ({
     <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />
   ),
 }));
-// The old viewer's multi picker: a stub that commits one contact when clicked.
-vi.mock('@/pages/ReportViewerPage.jsx', () => ({
+// The multi picker (ETP-6417: its own module now, no longer inside the page): a stub that commits one contact when clicked.
+vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
   PopupMultiSelector: ({ label, onChange, displayNames, displayValue, 'data-testid': testId }) => (
     <>
       <button type="button" data-testid={testId} onClick={() => onChange('B1', 'Acme', ['Acme'])}>{label}</button>
       {(displayNames ?? (displayValue ? displayValue.split(', ') : [])).map((n) => <span key={n} data-testid="PickerChip">{n}</span>)}
     </>
   ),
-  buildReportFilename: (id, format) => `${id}.${format}`,
 }));
 
 import DynamicReportView from '../DynamicReportView.jsx';
 import DynamicReportBalance from '../DynamicReportBalance.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { LEDGER_LINE_CAP } from '../drillDown.js';
+import { filterTypeOf } from '../reportTelemetry.js';
 
 const REPORT = {
   id: 'profit-loss',
@@ -291,6 +294,13 @@ describe('DynamicReportView — comparison and chips', () => {
     fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-bp'));
     await waitFor(() => expect(queries().at(-1).bPartnerId).toBe(''));
     expect(screen.queryByTestId('DynamicReportView__chip-bp')).not.toBeInTheDocument();
+  });
+
+  it('wraps each picker in DynamicReportPanel__picker-<name>, the hook the report-adjust benchmark uses', async () => {
+    renderView();
+    await waitFor(() => expect(queries()).toHaveLength(1));
+    expect(screen.getByTestId('DynamicReportPanel__picker-bPartnerId')).toContainElement(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    expect(screen.getByTestId('DynamicReportPanel__picker-productId')).toBeInTheDocument();
   });
 
   it('the org picker shows only when the role reaches more than one org (0 not counted)', async () => {
@@ -700,6 +710,14 @@ describe('DynamicReportView — telemetry (F10, T9)', () => {
     fireEvent.click((await screen.findAllByTestId('DynamicDrillPanel__openEntry'))[1]);
     await screen.findByTestId('DynamicDrillPanel__noDocument');
     await waitFor(() => expect(sent('report_drilldown').map((e) => [e.type, e.outcome])).toContainEqual(['document', 'no_document']));
+    expect(screen.queryByTestId('DynamicDrillPanel__manualEntry')).toBeNull();
+
+    // A manual journal entry (QA CP-18): the panel says so and the button opens the journal, not "the document".
+    entryAnswer = { kind: 'rows', rows: ENTRY.rows.map((r) => ({ ...r, doc_window: 'manual-journals', doc_record_id: 'GLJ1' })) };
+    fireEvent.click(screen.getByTestId('DynamicDrillPanel__crumb-account'));
+    fireEvent.click((await screen.findAllByTestId('DynamicDrillPanel__openEntry'))[0]);
+    expect(await screen.findByTestId('DynamicDrillPanel__manualEntry')).toHaveTextContent('dynamicReportManualEntry');
+    expect(screen.getByTestId('DynamicDrillPanel__openDocument')).toHaveTextContent('dynamicReportOpenManualEntry');
     open.mockRestore();
   });
 
@@ -1810,12 +1828,16 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       click('lastMonthEnd');
       await waitFor(() => expect(bsQueries().at(-1)).toMatchObject({ dateFrom: '2026-07-01', dateTo: '2026-10-31' }));
       expect(screen.getByTestId('DynamicReportPanel__shortcut-lastMonthEnd')).toHaveAttribute('aria-pressed', 'true');
+      // Ejercicio names the fiscal year holding Hasta, not "Seleccionar…" (ETP-6083 QA observation).
+      expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('Y26');
       click('lastQuarterEnd');
       await waitFor(() => expect(bsQueries().at(-1).dateTo).toBe('2026-09-30'));
+      expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('Y26');
       // The last COMPLETED fiscal year ends 30 June 2026 (never "31 December"): Desde moves to that year's start.
       click('lastFiscalYearEnd');
       await waitFor(() => expect(bsQueries().at(-1)).toMatchObject({ dateFrom: '2025-07-01', dateTo: '2026-06-30' }));
       expect(screen.getByTestId('DynamicReportPanel__dateFrom')).toHaveValue('2025-07-01');
+      expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('Y25');
       click('today');
       await waitFor(() => expect(bsQueries().at(-1)).toMatchObject({ dateFrom: '2026-07-01', dateTo: '2026-11-03' }));
     });
@@ -1938,6 +1960,16 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       expect(screen.queryByTestId('DynamicReportBalance__error')).toBeNull();
       fireEvent.click(screen.getByTestId('DynamicReportPanel__productId'));
       await waitFor(() => expect(screen.getByTestId('DynamicReportBalance__partial')).toHaveTextContent('dynamicReportSheetProductNote'));
+    });
+
+    it('with a contact filter a balanced sheet is still a partial note, never the success line (ETP-6083 QA CP-8)', async () => {
+      renderBs();
+      await screen.findByTestId('DynamicReportBalance__ok');
+      fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+      const note = await screen.findByTestId('DynamicReportBalance__partial');
+      expect(note).toHaveTextContent('dynamicReportSheetPartial');
+      expect(note).toHaveTextContent('dynamicReportSheetDiff:700,00,700,00,0,00');
+      expect(screen.queryByTestId('DynamicReportBalance__ok')).toBeNull();
     });
 
     it('no balance in the answer (a core without balanceCheck): no line at all', async () => {
@@ -2169,6 +2201,87 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
   });
 });
 
+describe('DynamicReportView — base layout and contract opt-outs (ETP-6511)', () => {
+  const KEY = 'etendo.reports.panel.collapsed:anonymous';
+  const sent = (name) => trackMock.mock.calls.filter(([event]) => event === name).map(([, props]) => props);
+  const withLayout = (layout, extra = {}) => ({ ...REPORT, outputs: ['pdf', 'xlsx', 'csv', 'html'], layout, ...extra });
+  const ready = async (props) => {
+    const view = renderView(props);
+    await waitFor(() => expect(rowIds()).toEqual(['E1', 'C1']));
+    return view;
+  };
+  const exportsShown = () => ['pdf', 'xlsx', 'csv', 'html'].filter((f) => screen.queryByTestId(`DynamicReportView__export-${f}`));
+  beforeEach(() => localStorage.clear());
+
+  it('without `layout` the template is as before: collapsible panel on the left, chips, PDF/Excel/CSV but no HTML', async () => {
+    await ready({ report: { ...REPORT, outputs: ['pdf', 'xlsx', 'csv', 'html'] } });
+    expect(screen.getByTestId('DynamicReportView')).toBeInTheDocument();
+    expect(screen.getByTestId('DynamicReportLayout__body')).toHaveClass('md:flex-row');
+    expect(screen.getByTestId('DynamicReportPanel')).toHaveClass('md:border-r');
+    expect(screen.getByTestId('DynamicReportPanel__collapse')).toBeInTheDocument();
+    expect(screen.getByTestId('DynamicReportView__chips')).toBeInTheDocument();
+    expect(exportsShown()).toEqual(['pdf', 'xlsx', 'csv']);
+  });
+
+  it('`exports` picks the buttons in the template order, only among the contract outputs; [] hides them', async () => {
+    const { unmount } = await ready({ report: withLayout({ exports: ['html', 'pdf'] }) });
+    expect(exportsShown()).toEqual(['pdf', 'html']);
+    unmount();
+    const second = await ready({ report: withLayout({ exports: ['pdf', 'html'] }, { outputs: ['pdf'] }) });
+    expect(exportsShown()).toEqual(['pdf']);
+    second.unmount();
+    await ready({ report: withLayout({ exports: [] }) });
+    expect(exportsShown()).toEqual([]);
+  });
+
+  it('`chips: false` hides the active-filter chips', async () => {
+    await ready({ report: withLayout({ chips: false }) });
+    expect(screen.queryByTestId('DynamicReportView__chips')).toBeNull();
+  });
+
+  it('`filters: none` renders no panel and no strip, and still queries', async () => {
+    await ready({ report: withLayout({ filters: 'none' }) });
+    expect(screen.queryByTestId('DynamicReportPanel')).toBeNull();
+    expect(screen.queryByTestId('DynamicReportPanel__strip')).toBeNull();
+    expect(queries()).toHaveLength(1);
+  });
+
+  it('`filters: fixed` has no collapse button, ignores the saved state and Mes does not hide it', async () => {
+    localStorage.setItem(KEY, '1');
+    await ready({ report: withLayout({ filters: 'fixed' }) });
+    expect(screen.getByTestId('DynamicReportPanel')).toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicReportPanel__collapse')).toBeNull();
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: 'month' } });
+    expect(screen.getByTestId('DynamicReportPanel')).toBeInTheDocument();
+    expect(sent('report_panel_toggled')).toHaveLength(0);
+  });
+
+  it('`autoCollapseOn: [compare]` hides the panel on a comparison (auto_compare, nothing saved), not on Mes', async () => {
+    await ready({ report: withLayout({ autoCollapseOn: ['compare'] }) });
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__columns'), { target: { value: 'month' } });
+    expect(screen.getByTestId('DynamicReportPanel')).toBeInTheDocument();
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous' } });
+    expect(screen.queryByTestId('DynamicReportPanel')).toBeNull();
+    expect(sent('report_panel_toggled')).toEqual([expect.objectContaining({ panelState: 'collapsed', trigger: 'auto_compare' })]);
+    expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it('a link restored with a comparison hides the panel silently when the report auto-collapses on it', async () => {
+    window.history.replaceState(null, '', '/?report=profit-loss&compare=previous');
+    renderView({ report: withLayout({ autoCollapseOn: ['compare'] }) });
+    await waitFor(() => expect(screen.getByTestId('DynamicReportPanel__expand')).toBeInTheDocument());
+    expect(sent('report_panel_toggled')).toHaveLength(0);
+  });
+
+  it('`drill: false` makes no row open the ledger, even with General Ledger access', async () => {
+    renderView({ report: withLayout({ drill: false }) });
+    fireEvent.click(await screen.findByTestId('DynamicReportPanel__expandAll'));
+    await waitFor(() => expect(rowIds()).toContain('S1'));
+    expect(screen.queryByTestId('DynamicReportTable__ledger')).toBeNull();
+    expect(screen.getByText('700 - Ventas nacionales')).toBeInTheDocument();
+  });
+});
+
 describe('DynamicReportBalance — both balance shapes (ETP-6083, ETP-6084)', () => {
   it('Trial Balance shape: balanced, out of balance (alert) and partial (note) with its two differences', () => {
     const { rerender } = render(<DynamicReportBalance balance={{ balanced: true, debitCreditDiff: 0, closingDiff: 0 }} />);
@@ -2194,5 +2307,26 @@ describe('DynamicReportBalance — both balance shapes (ETP-6083, ETP-6084)', ()
     expect(screen.getByTestId('DynamicReportBalance__partial')).toHaveTextContent('dynamicReportSheetProductNote');
     rerender(<DynamicReportBalance balance={{ balanced: true, activo: 5, pnPasivo: 5, diff: 0 }} />);
     expect(screen.getByTestId('DynamicReportBalance__ok')).toHaveTextContent('dynamicReportSheetBalanced');
+  });
+});
+
+describe('filterTypeOf — the Journal filters (ETP-6513)', () => {
+  it('maps the type family to document_type and both entry-range bounds to entry_number', () => {
+    expect(filterTypeOf({ entryFamily: 'invoice' })).toBe('document_type');
+    expect(filterTypeOf({ fromEntryNo: '1' })).toBe('entry_number');
+    expect(filterTypeOf({ toEntryNo: '9' })).toBe('entry_number');
+    expect(filterTypeOf({ somethingElse: 1 })).toBeNull();
+  });
+});
+
+describe('filterTypeOf — the General Ledger filters (ETP-6512)', () => {
+  it('maps the account list to account and "include accounts with no movements" to include_zero', () => {
+    expect(filterTypeOf({ accountIds: '700' })).toBe('account');
+    expect(filterTypeOf({ includeZero: true })).toBe('include_zero');
+  });
+
+  it('maps the closing-entries toggle to closing_entries and "show dimensions" to show_dimensions', () => {
+    expect(filterTypeOf({ includeClosingEntries: true })).toBe('closing_entries');
+    expect(filterTypeOf({ showDimensions: true })).toBe('show_dimensions');
   });
 });

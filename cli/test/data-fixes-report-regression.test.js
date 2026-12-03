@@ -214,6 +214,10 @@ const FIXES_WITH_REPORT = new Set([
   // R58 (ETP-5837) sets STARTNO 1000000 on the Quotation sequence only where it is still the
   // dataset's 10000; its @report lists a Quotation sequence left on a STARTNO someone chose.
   '20261112T120000Z__R58-quotation-sequence-startno',
+  // R59 (ETP-6428) moves BP tax categories to System; the tenant remap's @report lists the
+  // tenant's own active categories (names that are not one of the 23 System ones), left untouched.
+  // Its System twin R59-bp-taxcategory-system has no @report.
+  '20261130T120100Z__R59-bp-taxcategory-tenant-remap',
 ]);
 
 async function loadCatalogFiles() {

@@ -48,7 +48,7 @@ const draftMode = null;
 // @sf-generated-end draftMode:businessPartner
 
 // @sf-generated-start requiredHeaderFields:businessPartner
-const requiredHeaderFields = ['name', 'businessPartnerCategory', 'etgoFirstname', 'etgoLastname', 'oBTIKTaxIDKey', 'setNewCurrency', 'creditLimit'];
+const requiredHeaderFields = ['name', 'etgoFirstname', 'etgoLastname', 'businessPartnerCategory', 'oBTIKTaxIDKey', 'setNewCurrency', 'creditLimit'];
 // @sf-generated-end requiredHeaderFields:businessPartner
 
 
@@ -303,6 +303,14 @@ export const api = {
       "reference": "PriceList",
       "inputMode": "selector",
       "url": "/sws/neo/contacts/businessPartner/selectors/priceList"
+    },
+    {
+      "entity": "businessPartner",
+      "field": "taxCategory",
+      "column": "PO_BP_TaxCategory_ID",
+      "reference": "BP_TaxCategory",
+      "inputMode": "selector",
+      "url": "/sws/neo/contacts/businessPartner/selectors/taxCategory"
     },
     {
       "entity": "businessPartner",
@@ -648,6 +656,7 @@ export const api = {
       "Name": "Legal Name",
       "FIN_Financial_Account_ID": "Account",
       "PO_Financial_Account_ID": "Account",
+      "PO_BP_TaxCategory_ID": "Vendor Tax Category",
       "EM_Etgo_Web": "Website",
       "EM_Etgo_Firstname": "First Name",
       "EM_Etgo_Lastname": "Last Name",
@@ -658,6 +667,7 @@ export const api = {
       "EM_Etgo_Identifier": "Identificador",
       "FIN_Financial_Account_ID": "Cuenta",
       "PO_Financial_Account_ID": "Cuenta",
+      "PO_BP_TaxCategory_ID": "Categoría de impuestos de proveedor",
       "EM_Etgo_Web": "Página web",
       "EM_Etgo_Firstname": "Nombre",
       "EM_Etgo_Lastname": "Apellidos",
