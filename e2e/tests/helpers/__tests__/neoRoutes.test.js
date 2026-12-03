@@ -1,7 +1,7 @@
 // @covers e2e/tests/helpers/mocks/neoRoutes.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { mockNeoEntity, neoList, neoOne, fulfillJson } from '../mocks/neoRoutes.js';
+import { mockNeoEntity, neoList, neoOne, fulfillJson, fulfillStaleRecord } from '../mocks/neoRoutes.js';
 
 function fakePage() {
   const routes = [];
@@ -35,6 +35,18 @@ describe('envelopes', () => {
     assert.deepEqual(seen, { status: 200, contentType: 'application/json', body: '{"ok":1}' });
     await fulfillJson({ fulfill: async (o) => Object.assign(seen, o) }, {}, 409);
     assert.equal(seen.status, 409);
+  });
+});
+
+describe('fulfillStaleRecord', () => {
+  it('answers 409 with error as the STRING stale_record', async () => {
+    const seen = {};
+    await fulfillStaleRecord({ fulfill: async (o) => Object.assign(seen, o) });
+    const body = JSON.parse(seen.body);
+    assert.equal(seen.status, 409);
+    assert.equal(body.status, 409);
+    assert.equal(body.error, 'stale_record');
+    assert.equal(typeof body.message, 'string');
   });
 });
 

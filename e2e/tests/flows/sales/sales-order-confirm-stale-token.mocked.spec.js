@@ -1,7 +1,7 @@
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 import { orderHeader, orderLine } from '../../helpers/mocks/records.js';
-import { mockNeoEntity, fulfillJson } from '../../helpers/mocks/neoRoutes.js';
+import { mockNeoEntity, fulfillJson, fulfillStaleRecord } from '../../helpers/mocks/neoRoutes.js';
 
 /**
  * Sales order confirm — the retry after a failed sub-action is refused forever (mocked).
@@ -175,18 +175,8 @@ async function installSalesOrderMock(page) {
         journal.writes.push({
           sentUpdated, serverTokenAtArrival, status: 409, accepted: false, fields, at: Date.now(),
         });
-        // The real shape from NeoCrudHandler#buildStaleRecordResponse — the client keys the
-        // conflict dialog off `body.error === 'stale_record'` (a STRING), never off the 409
-        // status alone, because a duplicate-key rejection is also a 409 with the opposite
-        // remedy. A `{error:{message:'stale_record'}}` body would silently degrade to a plain
-        // error toast and the dialog assertion would pass for the wrong reason.
-        await fulfillJson(route, {
-          status: 409,
-          error: 'stale_record',
-          message: 'The record you are saving has already been changed by another user',
-          detail: 'This record was modified by someone else after you read it.',
-          hint: "Re-read the record to get the current values and the fresh 'updated'.",
-        }, 409);
+        // The 409 `stale_record` body the real backend sends (shape documented in the helper).
+        await fulfillStaleRecord(route);
         return true;
       }
 

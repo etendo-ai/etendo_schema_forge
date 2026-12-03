@@ -1545,7 +1545,8 @@ callout/defaults/selectors fallback, a complete draft record) lives in two helpe
   fell back or aborted the route, falsy to let the defaults run (per-test logic such as
   optimistic locking or a call journal stays in the spec). `echoWrites: true` answers a
   PATCH/PUT of a known row with that row, as a backend does, so a save-before-confirm
-  refetch stays consistent.
+  refetch stays consistent. `fulfillStaleRecord(route)` answers a write with the real 409
+  `stale_record` body.
 
 The mocked `GET /sws/go/session` body is built in one place: `mockSessionPayload({ csrfToken, ...overrides })`
 in `e2e/tests/helpers/auth.js`, used by both `login()` and `declareCookieSession()`. Without

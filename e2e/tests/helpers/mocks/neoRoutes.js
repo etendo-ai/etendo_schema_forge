@@ -16,6 +16,23 @@ export function fulfillJson(route, body, status = 200) {
 }
 
 /**
+ * Fulfill a write with the 409 the backend answers for a stale `updated` token. The shape is
+ * the real one from NeoCrudHandler#buildStaleRecordResponse: the client keys the conflict
+ * dialog off `body.error === 'stale_record'` (a STRING), never off the 409 status alone,
+ * because a duplicate-key rejection is also a 409 with the opposite remedy. A
+ * `{error:{message:'stale_record'}}` body would silently degrade to a plain error toast.
+ */
+export function fulfillStaleRecord(route) {
+  return fulfillJson(route, {
+    status: 409,
+    error: 'stale_record',
+    message: 'The record you are saving has already been changed by another user',
+    detail: 'This record was modified by someone else after you read it.',
+    hint: "Re-read the record to get the current values and the fresh 'updated'.",
+  }, 409);
+}
+
+/**
  * Mock one NEO entity (`/sws/neo/<spec>/<entity>`).
  *
  * Registers ONE RegExp route matching `/sws/neo/<spec>/<entity>` followed by `/`, `?` or the end
