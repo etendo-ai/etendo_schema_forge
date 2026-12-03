@@ -27524,6 +27524,7 @@
     "journalUnbalanced": "Unbalanced",
     "journalUnbalancedWarning": "{count} entries in the period are unbalanced (debit and credit differ).",
     "journalUnbalancedWarningOne": "1 entry in the period is unbalanced (debit and credit differ).",
+    "journalPartialNote": "Only the lines that match the filter are shown; debit and credit may not balance.",
     "journalShowMore": "Show more ({shown} of {total})",
     "journalExpandEntry": "Expand entry {entry}",
     "journalCollapseEntry": "Collapse entry {entry}",
