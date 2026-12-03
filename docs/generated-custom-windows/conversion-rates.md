@@ -37,7 +37,8 @@ entry `custom/conversion-rates/index.jsx` → `CurrencyConversionRoute.jsx` choo
   its original place, after *Asientos manuales* (`conversion-rates-legacy`, `path: "conversion-rates"`,
   `hideWhenCapability: "currencyConversionV2"`). Exactly one is visible, in the sidebar and the
   command palette; a favorite of the route takes the label of the visible one; the Roles matrix
-  lists window 116 once, under Settings. See `docs/feature-flags.md` → *Menu entries gated by a
+  lists window 116 once, under the group of the visible entry (ETP-6388; Settings until the capability
+  map loads). See `docs/feature-flags.md` → *Menu entries gated by a
   capability*.
 
 ## What this window should allow

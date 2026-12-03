@@ -4,7 +4,7 @@
   "category": "finance",
   "type": "grouped-listing",
   "source": "sql",
-  "title": { "en_US": "Journal Entries", "es_ES": "Diario de Asientos" },
+  "title": { "en_US": "Journal Entries", "es_ES": "Diario de asientos" },
   "orientation": "landscape",
   "body": "entries",
   "sql": {

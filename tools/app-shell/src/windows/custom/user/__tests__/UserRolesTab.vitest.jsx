@@ -62,8 +62,17 @@ vi.mock('../../../../menu.json', () => ({
           { name: 'not-posted-documents', label: 'Not Posted Documents', obuiappProcessId: 'D6AB95CE52D34E1599590526115E26C6' },
         ],
       },
+      // ETP-6388 — capability-alternate pair (the window 116 shape).
+      { group: 'AltCurrent', items: [{ name: 'alt-current', label: 'Alt Current', windowId: 'm-alt', capability: 'altV2' }] },
+      { group: 'AltLegacy', items: [{ name: 'alt-legacy', label: 'Alt Legacy', windowId: 'm-alt', hideWhenCapability: 'altV2' }] },
     ],
   },
+}));
+
+const authState = vi.hoisted(() => ({ value: null }));
+vi.mock('@etendo-ai/app-shell-core/auth', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useAuthOptional: () => authState.value,
 }));
 
 import { fetchRolesOverview, fetchTemplateRoles } from '@/lib/rolesApi.js';
@@ -354,6 +363,33 @@ describe('UserRolesTab', () => {
       const wrapper = await screen.findByTestId('UserRolesTab');
       expect(wrapper.className).not.toContain('max-h-[60vh]');
       expect(wrapper.className).not.toContain('overflow-auto');
+    });
+  });
+
+  // ETP-6388 — rows bucket by the same capability-aware index as the Roles page.
+  describe('capability alternates (ETP-6388)', () => {
+    beforeEach(() => {
+      fetchRolesOverview.mockResolvedValue(ROLES_OVERVIEW);
+      fetchTemplateRoles.mockResolvedValue(templatesPayload([
+        { category: 'Raw', id: 'm-alt', name: 'Raw', access: { 'role-fin': 'full', 'role-sales': 'none' } },
+      ]));
+    });
+    afterEach(() => { authState.value = null; });
+
+    it('places the row under the current group with no capabilities loaded', async () => {
+      renderTab({ selectedRoleIds: ['role-fin'] });
+      const row = await screen.findByTestId('UserRolesTab__row-m-alt');
+      expect(row).toHaveTextContent('Alt Current');
+      expect(screen.getByTestId('UserRolesTab__category-AltCurrent')).toBeInTheDocument();
+    });
+
+    it('places the row under the legacy group when the capability is false', async () => {
+      authState.value = { capabilities: { altV2: false } };
+      renderTab({ selectedRoleIds: ['role-fin'] });
+      const row = await screen.findByTestId('UserRolesTab__row-m-alt');
+      expect(row).toHaveTextContent('Alt Legacy');
+      expect(screen.getByTestId('UserRolesTab__category-AltLegacy')).toBeInTheDocument();
+      expect(screen.queryByTestId('UserRolesTab__category-AltCurrent')).not.toBeInTheDocument();
     });
   });
 

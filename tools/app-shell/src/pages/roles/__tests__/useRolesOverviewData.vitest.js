@@ -100,8 +100,27 @@ vi.mock('../../../menu.json', () => ({
         // against a fixture that didn't match production menu.json.
         items: [{ name: 'tax-report', label: 'Tax Report', reportId: 'tax-report', hidden: true }],
       },
+      {
+        // ETP-6388 — capability-alternate pair (the window 116 shape): the current entry is gated by
+        // `altV2`, the legacy one by `hideWhenCapability: 'altV2'`; 'ALT2' is a plain gated item.
+        group: 'AltCurrent',
+        items: [
+          { name: 'alt-current', label: 'Alt Current', windowId: 'ALT1', capability: 'altV2' },
+          { name: 'plain-gated', label: 'Plain Gated', windowId: 'ALT2', capability: 'other' },
+        ],
+      },
+      {
+        group: 'AltLegacy',
+        items: [{ name: 'alt-legacy', label: 'Alt Legacy', windowId: 'ALT1', hideWhenCapability: 'altV2' }],
+      },
     ],
   },
+}));
+
+const authState = vi.hoisted(() => ({ value: null }));
+vi.mock('@etendo-ai/app-shell-core/auth', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useAuthOptional: () => authState.value,
 }));
 
 import { fetchRolesOverview } from '@/lib/rolesApi.js';
@@ -827,5 +846,65 @@ describe('adaptMatrix (via useRolesOverviewData) — ETP-5071 menu.json resoluti
         { category: 'ProcessIds', rows: [{ windowId: '802', windowName: 'Process Only', access: {} }] },
       ]);
     });
+  });
+});
+
+// ETP-6388 — the hook re-buckets the matrix by the signed-in account's capabilities.
+describe('useRolesOverviewData — capability-aware menu index (ETP-6388)', () => {
+  const PAYLOAD = {
+    roles: [],
+    matrix: {
+      categories: [
+        { name: 'Raw', windows: [
+          { id: 'ALT1', name: 'Raw Name', access: {} },
+          { id: 'ALT2', name: 'Raw Gated', access: {} },
+        ] },
+      ],
+    },
+  };
+  const bucketOf = (matrix, id) => matrix.find((c) => c.rows.some((r) => r.windowId === id));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    authState.value = null;
+    fetchRolesOverview.mockResolvedValue(PAYLOAD);
+  });
+
+  async function mount() {
+    const React = await import('react');
+    const { render, waitFor } = await import('@testing-library/react');
+    let result;
+    function Probe() {
+      result = useRolesOverviewData();
+      return null;
+    }
+    const view = render(React.createElement(Probe));
+    return { getResult: () => result, waitFor, view, Probe, React };
+  }
+
+  it('keeps the static bucket (current entry) with no provider / null capabilities', async () => {
+    const { getResult, waitFor } = await mount();
+    await waitFor(() => expect(getResult().loading).toBe(false));
+    expect(bucketOf(getResult().matrix, 'ALT1').category).toBe('AltCurrent');
+  });
+
+  it('buckets the alternate under the legacy group when its capability is false, without dropping other gated rows', async () => {
+    authState.value = { capabilities: { altV2: false } };
+    const { getResult, waitFor } = await mount();
+    await waitFor(() => expect(getResult().loading).toBe(false));
+    const alt = bucketOf(getResult().matrix, 'ALT1');
+    expect(alt.category).toBe('AltLegacy');
+    expect(alt.rows.find((r) => r.windowId === 'ALT1').windowName).toBe('Alt Legacy');
+    expect(bucketOf(getResult().matrix, 'ALT2').category).toBe('AltCurrent');
+  });
+
+  it('re-adapts the already-loaded matrix when capabilities arrive later, without refetching', async () => {
+    const { getResult, waitFor, view, Probe, React } = await mount();
+    await waitFor(() => expect(getResult().loading).toBe(false));
+    expect(bucketOf(getResult().matrix, 'ALT1').category).toBe('AltCurrent');
+    authState.value = { capabilities: { altV2: false } };
+    view.rerender(React.createElement(Probe));
+    expect(bucketOf(getResult().matrix, 'ALT1').category).toBe('AltLegacy');
+    expect(fetchRolesOverview).toHaveBeenCalledTimes(1);
   });
 });
