@@ -1451,7 +1451,7 @@ The glob-crossing bug described above is not a permanent Playwright limitation �
 
 `e2e/package.json` was pinned to `"1.50.0"` (no caret) by an unrelated commit that was only trying to bump the `schema_forge_core` preview pin (`7c38d5cf2`, ETP-4763) — the Playwright downgrade from `"^1.50.0"` was accidental collateral. Because `e2e/` has **no committed lockfile**, this silently forced every fresh `npm install` onto that exact old version from then on, with no warning. It also explains why the 55-test failure wasn't reproducible for everyone on the team: anyone who ran `npm install` before that commit landed, or who had a stale `node_modules` with a newer resolved version already on disk, never hit it.
 
-**Current pin:** exact `"1.58.2"` (still no caret, deliberately — see reasoning below). If you ever need to bump this again, pin exactly and verify the new version doesn't reintroduce glob-matching regressions before merging; don't switch to a caret range, since a caret + no lockfile is what let this drift happen unnoticed in the first place. Do not remove the two-route fixes above when bumping — they're correct regardless of Playwright version and are cheap insurance against this exact class of regression recurring silently.
+**Current pin:** exact `"1.58.2"` (still no caret, deliberately — see reasoning below). If you ever need to bump this again, pin exactly and verify the new version doesn't reintroduce glob-matching regressions before merging; don't switch to a caret range, since a caret + no lockfile is what let this drift happen unnoticed in the first place. When bumping, re-check the glob behaviour described in the gotcha above; the single RegExp route used by `mockNeoEntity` does not depend on Playwright's glob matcher at all.
 
 ### Canonical reference
 
@@ -1538,9 +1538,20 @@ callout/defaults/selectors fallback, a complete draft record) lives in two helpe
 - `neoRoutes.js` — `mockNeoEntity(page, { spec, entity, rows, handle, echoWrites })` plus
   `neoList`, `neoOne`, `fulfillJson`. It registers one RegExp route (the entity and its sub-paths, not `<entity>X`), falls back
   `callout|defaults|selectors` to `login()`'s stub, serves the list and `/<entity>/<id>`
-  details from `rows` (an array, or a function for stateful specs) and falls back for the
-  rest. `handle(route, ctx)` runs first; return `true` when it answered the route
-  (per-test logic such as optimistic locking or a call journal stays in the spec).
+  details from `rows` (the row with that id, else the first) and falls back for the
+  rest. `rows` is an array, or a function `(ctx) => rows` re-evaluated on every request for
+  stateful specs. `handle(route, ctx)` runs first, with
+  `ctx = { request, url, method, id, action, isDetail }`; return `true` when it fulfilled,
+  fell back or aborted the route, falsy to let the defaults run (per-test logic such as
+  optimistic locking or a call journal stays in the spec). `echoWrites: true` answers a
+  PATCH/PUT of a known row with that row, as a backend does, so a save-before-confirm
+  refetch stays consistent.
+
+The mocked `GET /sws/go/session` body is built in one place: `mockSessionPayload({ csrfToken, ...overrides })`
+in `e2e/tests/helpers/auth.js`, used by both `login()` and `declareCookieSession()`. Without
+`csrfToken` the session resolves to the bearer scheme; passing one makes it a cookie session.
+A spec that must answer `/sws/go/session` itself builds its body from it instead of copying
+the shape.
 
 ```js
 await login(page);
