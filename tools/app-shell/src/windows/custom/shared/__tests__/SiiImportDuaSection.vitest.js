@@ -33,7 +33,9 @@ describe('isDuaDateAfterAccountingDate — DUA date vs accounting register date 
 
 describe('LC number prefix hint (Tipo factura LC)', () => {
   it('declares the accepted prefixes per tax type, frozen', () => {
-    expect(LC_PREFIXES).toEqual({ IVA: ['LC', 'A01', 'A02'], IGIC: ['CLC', '599'] });
+    expect(LC_PREFIXES).toEqual({
+      IVA: ['LC', 'A01', 'A02', 'QZC', 'QRC', 'QCL', 'Q7C'], IGIC: ['CLC', '599'],
+    });
     expect(Object.isFrozen(LC_PREFIXES)).toBe(true);
   });
 
@@ -42,6 +44,18 @@ describe('LC number prefix hint (Tipo factura LC)', () => {
     expect(isLcNumberPrefixOff('A02XYZ', 'IVA')).toBe(false);
     expect(isLcNumberPrefixOff('599123', 'IVA')).toBe(true);
     expect(isLcNumberPrefixOff('X123', 'IVA')).toBe(true);
+  });
+
+  it('IVA accepts the QZC/QRC/QCL/Q7C liquidation numbers the AEAT accepts (QA CP-30)', () => {
+    expect(isLcNumberPrefixOff('QZC766148759194413', 'IVA')).toBe(false);
+    for (const v of ['QRC123', 'qcl123', ' Q7C123 ']) expect(isLcNumberPrefixOff(v, 'IVA')).toBe(false);
+    expect(isLcNumberPrefixOff('QZC1', null)).toBe(false);
+    expect(isLcNumberPrefixOff('QZC1', 'IGIC')).toBe(true);
+  });
+
+  it('still warns on an invoice number entered as the LC number (QA CP-9)', () => {
+    expect(isLcNumberPrefixOff('FC1000093', 'IVA')).toBe(true);
+    expect(isLcNumberPrefixOff('Q123', 'IVA')).toBe(true);
   });
 
   it('IGIC accepts CLC/599 only', () => {

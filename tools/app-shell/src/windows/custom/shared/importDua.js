@@ -10,6 +10,8 @@
  * Plain module (no React, no `@/` imports) so `node --test` and Vitest can both load it.
  */
 
+import { isDraftStatus } from '../../../lib/docStatus.js';
+
 /** SII invoice types of an import with DUA (purchase `aeatsiiClaveTipoFc`). */
 export const IMPORT_DUA_TYPE_KEYS = Object.freeze(['F5', 'LC']);
 
@@ -19,6 +21,26 @@ export const IMPORT_DUA_DEFAULT_TYPE = 'F5';
 /** Whether a Y/N header value reads as yes: a boolean `true` or the stored `'Y'`. */
 export function isYes(value) {
   return value === true || value === 'Y';
+}
+
+/**
+ * Whether the import tax rows are read-only — the SPA form of com.etendoerp.go's
+ * `PurchaseInvoiceTaxExtension.areTaxRowsLocked`: a read-only document or role, a processed or
+ * non-draft invoice, or one sent to SII (`aeatsiiIssent`) that is not flagged "Modificada error
+ * registral" (`aeatsiiErrorRegistral`). With the flag, a reactivated F5 is the registral-error
+ * correction flow: its rows are corrected and resent as a modification of the same F5 (QA CP-27).
+ * The header DUA fields stay locked on a sent invoice either way: they identify the F5.
+ *
+ * @param {object} args
+ * @param {object} args.record the live header record
+ * @param {boolean} [args.isDocumentReadOnly]
+ * @param {boolean} [args.windowReadOnly]
+ * @returns {boolean}
+ */
+export function importTaxRowsReadOnly({ record, isDocumentReadOnly = false, windowReadOnly = false }) {
+  if (isDocumentReadOnly || windowReadOnly || isYes(record?.processed)) return true;
+  if (!isDraftStatus(record?.documentStatus)) return true;
+  return isYes(record?.aeatsiiIssent) && !isYes(record?.aeatsiiErrorRegistral);
 }
 
 /** Whether the SII invoice type is F5 / LC: such an invoice is an import whatever the check says. */

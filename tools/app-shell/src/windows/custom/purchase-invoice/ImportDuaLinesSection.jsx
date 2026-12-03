@@ -15,8 +15,8 @@ import SiiImportTaxesSection, { useSiiDeferredVat } from '@/windows/custom/share
 import { getInvoiceFiscalTargets, isSifEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
 import { resolveInvoiceOrgId } from '@/windows/custom/shared/resolveInvoiceOrgId.js';
 import {
-  importDuaUncheckPatch, importTaxesAwaitHeaderSave, isImportDuaChecked, isImportDuaLockedOn,
-  isImportDuaTypeKey, isYes, needsUncheckConfirmation, shouldShowImportDuaCards,
+  importDuaUncheckPatch, importTaxesAwaitHeaderSave, importTaxRowsReadOnly, isImportDuaChecked,
+  isImportDuaLockedOn, isImportDuaTypeKey, isYes, needsUncheckConfirmation, shouldShowImportDuaCards,
 } from '@/windows/custom/shared/importDua.js';
 
 /* eslint-disable react/prop-types */
@@ -132,6 +132,9 @@ export default function ImportDuaLinesSection({
 
   const readOnly = isDocumentReadOnly || windowReadOnly || isYes(data?.aeatsiiIssent)
     || data?.processed === true;
+  // The tax rows also open on a reactivated draft flagged with registral error (QA CP-27); the
+  // header DUA fields and the switch keep `readOnly`, since they identify the F5 already sent.
+  const taxRowsReadOnly = importTaxRowsReadOnly({ record: data, isDocumentReadOnly, windowReadOnly });
   const lockedOn = isImportDuaLockedOn(data);
   const uncheck = () => {
     const patch = importDuaUncheckPatch({
@@ -193,7 +196,7 @@ export default function ImportDuaLinesSection({
             data={data}
             apiBaseUrl={apiBaseUrl}
             token={token}
-            readOnly={readOnly || !isDraftStatus(data?.documentStatus)}
+            readOnly={taxRowsReadOnly}
             saveHeaderFirst={saveHeaderFirst}
             onHeaderRefresh={onHeaderRefresh}
             deferredVat={deferredVat}

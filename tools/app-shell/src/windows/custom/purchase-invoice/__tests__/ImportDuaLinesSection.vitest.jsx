@@ -20,9 +20,9 @@ vi.mock('@/windows/custom/fiscal-config/useFiscalConfig.js', () => ({
 vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step, dateReference, children }) => createElement('section', {
+    default: ({ duaRequired, step, dateReference, readOnly, children }) => createElement('section', {
       'data-testid': 'stub-dua-block', 'data-required': String(duaRequired), 'data-step': String(step),
-      'data-date-field': dateReference?.field,
+      'data-date-field': dateReference?.field, 'data-read-only': String(readOnly),
     }, children),
     useSiiImportDuaEnabled: () => caps.importDua,
     duaDateReference: sii => (sii
@@ -33,10 +33,10 @@ vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', async () => {
 vi.mock('@/windows/custom/shared/SiiImportTaxesSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step, accountingRegisterDate, dateHintKey, saveHeaderFirst }) => createElement('div', {
+    default: ({ duaRequired, step, accountingRegisterDate, dateHintKey, saveHeaderFirst, readOnly }) => createElement('div', {
       'data-testid': 'stub-import-taxes', 'data-required': String(duaRequired), 'data-step': String(step),
       'data-reference-date': accountingRegisterDate, 'data-hint-key': dateHintKey,
-      'data-save-header-first': String(saveHeaderFirst),
+      'data-save-header-first': String(saveHeaderFirst), 'data-read-only': String(readOnly),
     }),
     useSiiDeferredVat: () => false,
   };
@@ -166,6 +166,32 @@ describe('ImportDuaLinesSection — check on, availability and read-only', () =>
     expect(switchEl).toBeDisabled();
     fireEvent.click(switchEl);
     expect(onFieldChange).not.toHaveBeenCalled();
+  });
+});
+
+describe('ImportDuaLinesSection — registral-error correction (QA CP-27)', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; caps.importDua = true; });
+
+  it('lets a reactivated draft flagged with registral error edit its tax rows, header DUA stays locked', () => {
+    const { switchEl } = renderSection({
+      ...draft, etgoImportDua: true, aeatsiiIssent: 'Y', aeatsiiErrorRegistral: true,
+    });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-read-only', 'false');
+    expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-read-only', 'true');
+    expect(switchEl).toBeDisabled();
+  });
+
+  it('keeps the tax rows locked on a sent draft without the registral-error flag', () => {
+    renderSection({ ...draft, etgoImportDua: true, aeatsiiIssent: 'Y', aeatsiiErrorRegistral: false });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-read-only', 'true');
+  });
+
+  it('keeps the tax rows locked on a completed invoice flagged with registral error', () => {
+    renderSection({
+      ...draft, etgoImportDua: true, documentStatus: 'CO', processed: true, aeatsiiIssent: 'Y',
+      aeatsiiErrorRegistral: 'Y',
+    }, vi.fn(), { isDocumentReadOnly: true });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-read-only', 'true');
   });
 });
 

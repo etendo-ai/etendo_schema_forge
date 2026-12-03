@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import {
   isImportDuaChecked, shouldShowImportDuaCards, importDuaInvoiceTypeToSet, needsUncheckConfirmation,
   isImportDuaLockedOn, importDuaUncheckPatch, isYes, importTaxesAwaitHeaderSave,
+  importTaxRowsReadOnly,
 } from '../importDua.js';
 
 describe('isYes — a Y/N header value', () => {
@@ -152,5 +153,37 @@ describe('importTaxesAwaitHeaderSave — tax rows wait for the saved check (FC10
     assert.equal(importTaxesAwaitHeaderSave({ record: on, savedRecord: off, recordId: null }), false);
     assert.equal(importTaxesAwaitHeaderSave({ record: off, savedRecord: off, recordId: 'i' }), false);
     assert.equal(importTaxesAwaitHeaderSave({ record: on, savedRecord: undefined, recordId: 'i' }), false);
+  });
+});
+
+describe('importTaxRowsReadOnly — the import tax rows follow the backend lock (QA CP-27)', () => {
+  const draft = { documentStatus: 'DR', processed: false };
+
+  it('lets an unsent draft edit its rows', () => {
+    assert.equal(importTaxRowsReadOnly({ record: draft }), false);
+  });
+
+  it('locks a sent draft unless it is flagged with registral error', () => {
+    assert.equal(importTaxRowsReadOnly({ record: { ...draft, aeatsiiIssent: 'Y' } }), true);
+    assert.equal(importTaxRowsReadOnly({
+      record: { ...draft, aeatsiiIssent: true, aeatsiiErrorRegistral: false },
+    }), true);
+    assert.equal(importTaxRowsReadOnly({
+      record: { ...draft, aeatsiiIssent: 'Y', aeatsiiErrorRegistral: 'Y' },
+    }), false);
+    assert.equal(importTaxRowsReadOnly({
+      record: { ...draft, aeatsiiIssent: true, aeatsiiErrorRegistral: true },
+    }), false);
+  });
+
+  it('locks a completed or processed invoice even with the registral-error flag', () => {
+    const flagged = { aeatsiiIssent: 'Y', aeatsiiErrorRegistral: 'Y' };
+    assert.equal(importTaxRowsReadOnly({ record: { ...draft, ...flagged, documentStatus: 'CO' } }), true);
+    assert.equal(importTaxRowsReadOnly({ record: { ...draft, ...flagged, processed: true } }), true);
+  });
+
+  it('locks a read-only document or role', () => {
+    assert.equal(importTaxRowsReadOnly({ record: draft, isDocumentReadOnly: true }), true);
+    assert.equal(importTaxRowsReadOnly({ record: draft, windowReadOnly: true }), true);
   });
 });

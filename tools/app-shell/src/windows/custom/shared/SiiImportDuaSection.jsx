@@ -59,9 +59,14 @@ function isChecked(value) {
 }
 
 // Prefixes of a customs complementary-liquidation number (Tipo factura LC). AEAT SII for IVA
-// rejects others with error 1271; Classic's IGIC validation
-// (SII2025ReceivedInvoicesValidations.evaluateDocNoForF5OrLCInvoices) requires CLC or 599.
-export const LC_PREFIXES = Object.freeze({ IVA: ['LC', 'A01', 'A02'], IGIC: ['CLC', '599'] });
+// rejects others with error 1271: LC, A01 and A02, plus the QZC, QRC, QCL and Q7C liquidations
+// the AEAT accepts too (QA CP-30: QZC766148759194413 came back Correcto). Classic's IGIC
+// validation (SII2025ReceivedInvoicesValidations.evaluateDocNoForF5OrLCInvoices) requires CLC or
+// 599.
+export const LC_PREFIXES = Object.freeze({
+  IVA: ['LC', 'A01', 'A02', 'QZC', 'QRC', 'QCL', 'Q7C'],
+  IGIC: ['CLC', '599'],
+});
 
 /**
  * True when a non-empty LC number does not start with an accepted prefix (hint only, never
