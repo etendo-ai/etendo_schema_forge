@@ -40,7 +40,7 @@ With the flag on, the report opens `DynamicJournalView` (contract `body: "entrie
 ## Gap assessment
 - The report keeps `Journal Entries` as the English title — the IFRS/accounting standard equivalent is also "General Journal" but the contract uses the shorter form already used in the codebase.
 - The literal `Journal` fallback remains only for a posting with no document type, no table-based mapping, a regular entry type and a source table with no window; none exists in the local databases (ETP-6512). The MCP tool keeps its own fallback (`JournalEntriesReportHandler` is not changed).
-- The Java handler (`JournalEntriesReportHandler`, used by the MCP tool) is a hand-kept copy of this contract's SQL; no test enforces parity, so a mapping change must be applied to both. Since ETP-6513 they diverge on purpose: the MCP tool keeps the old per-date entry number and has no family or entry-range filter.
+- The Java handler (`JournalEntriesReportHandler`, used by the MCP tool) is a hand-kept copy of this contract's SQL; no test enforces parity, so a mapping change must be applied to both. Since ETP-6513 they diverge on purpose: the MCP tool keeps the old per-date entry number, has no family or entry-range filter, and returns no `entry_balanced` / `entry_partial` (it has no balance concept).
 - Multi-currency display is not part of the current contract; debit and credit are shown in the accounting schema's base currency only.
 
 ## Manual verification
