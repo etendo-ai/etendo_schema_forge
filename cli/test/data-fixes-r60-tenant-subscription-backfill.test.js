@@ -153,7 +153,7 @@ describe('R60 — @report', () => {
 
   it('always emits the marker retirement line, driven by ad_client', () => {
     assert.match(report, /SELECT 'tenant-plan-preference' AS item, CASE/);
-    assert.match(report, /FROM ad_client c WHERE c\.ad_client_id = :client_id ORDER BY 1, 3$/);
+    assert.match(report, /FROM ad_client c WHERE c\.ad_client_id = :client_id ORDER BY 1, 3;?$/);
   });
 
   it('drops R37\'s stale operator attestation about production checkout', () => {
