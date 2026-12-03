@@ -511,6 +511,9 @@ const BACKEND_ERROR_KEY_MAP = {
   ETGO_InvoiceFieldsLockedStatus: 'backendError.invoiceStatusDimensionsLocked',
   ETGO_InvoiceFieldsLockedSiiSent: 'backendError.invoiceSiiSentReferenceLocked',
   ETGO_InvoiceReactivateFiscalRectified: 'backendError.invoiceReactivateFiscalRectified',
+  // ETP-6413 — com.etendoerp.go ProcessedOrderDimensionFence: project / cost center of a processed
+  // sales order (header or line). Same stale-screen-only, generic-sentence rationale as above.
+  ETGO_ProcessedOrderDimensionsLocked: 'backendError.processedOrderDimensionsLocked',
   // ETP-5745 CP-9 — com.etendoerp.go RectificationTotalGuard: completing a rectificativa whose
   // total, added to every other COMPLETED rectificativa of the same origin, would exceed the
   // origin invoice's own total. `messageParams.originTotal`/`rectifiedTotal` are dropped here —
