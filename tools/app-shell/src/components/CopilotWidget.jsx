@@ -66,7 +66,7 @@ function pageHelpCopy(state, ui) {
   if (state.pageHelpError) {
     return {
       heading: ui('copilotPageHelpErrorTitle'),
-      detail: state.pageHelpError || ui('copilotPageHelpErrorFallback'),
+      detail: state.pageHelpError,
     };
   }
   if (state.pageHelpLoading) {

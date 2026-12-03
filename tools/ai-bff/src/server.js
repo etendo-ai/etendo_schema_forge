@@ -399,7 +399,6 @@ export async function handleChat(req, res) {
   const mayBeLarge = declaredBytes > maxBodyBytes && supportMode(await accountCapabilities(credentials)).native;
   const body = await readBody(req, mayBeLarge ? maxChatBodyBytes : maxBodyBytes);
   let mcpClient;
-  let stage = 'provider';
   const isPageHelpRequest = body.mode === 'page-help';
   const opencodeSession = opencodeSessionId(req.headers['x-opencode-session']);
   // The browser's own session id, when it sent a usable one: it is the conversation's external id.
@@ -469,14 +468,10 @@ export async function handleChat(req, res) {
   try {
     // Page help already includes the sanitized DOM in the user message. It
     // must not wait for or depend on the Etendo MCP endpoint.
-    if (!isPageHelpRequest) {
-      stage = 'mcp-init';
-      mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
-    }
     const provider = createOpenAICompatible(opencodeProviderOptions(opencodeSession));
-    if (!isPageHelpRequest) stage = 'mcp-tools';
-    const mcpTools = isPageHelpRequest ? {} : await mcpClient.tools();
-    stage = 'provider';
+    const mcp = isPageHelpRequest ? { mcpTools: {} } : await connectMcpTools(credentials, conversationId);
+    mcpClient = mcp.mcpClient;
+    const { mcpTools } = mcp;
     const tools = isPageHelpRequest ? {} : {
       ...mcpTools,
       ...browserTools(),
@@ -613,9 +608,25 @@ export async function handleChat(req, res) {
     });
   } catch (error) {
     if (mcpClient) await mcpClient.close().catch(() => {});
+    const stage = error?.chatStage ?? 'provider';
     const failure = classifyChatError(error, stage);
     logChatFailure({ stage, code: failure.code, error, session: opencodeSession });
     json(res, failure.status, { error: failure.message, code: failure.code });
+  }
+}
+
+/** Connect the MCP client and list its tools; a failure carries the step that failed as `chatStage`. */
+async function connectMcpTools(credentials, conversationId) {
+  let mcpClient;
+  let step = 'mcp-init';
+  try {
+    mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
+    step = 'mcp-tools';
+    return { mcpClient, mcpTools: await mcpClient.tools() };
+  } catch (error) {
+    await mcpClient?.close().catch(() => {});
+    if (error && typeof error === 'object') error.chatStage = step;
+    throw error;
   }
 }
 
@@ -698,7 +709,7 @@ export function createServer() {
     try { return await handleChat(req, res); } catch (error) {
       const failure = classifyChatError(error, 'request');
       logChatFailure({ stage: 'request', code: failure.code, error });
-      return json(res, failure.status, { error: error instanceof Error ? error.message : failure.message, code: failure.code });
+      return json(res, failure.status, { error: failure.message, code: failure.code });
     }
   }
   json(res, 404, { error: 'Not found' });

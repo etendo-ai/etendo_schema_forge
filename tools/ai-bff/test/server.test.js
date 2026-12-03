@@ -6,6 +6,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { EventEmitter } from 'node:events';
 import http from 'node:http';
+import { CHAT_ERROR_MESSAGES } from '../src/chatErrors.js';
 import { fingerprintUiMessages, fingerprintResponse } from '../src/historyCache.js';
 import { browserTools, buildModelMessages, createServer, handleChat, hasConfiguredSecret, mcpClientOptions, opencodeProviderOptions, opencodeSessionId, sessionCredentials, supportMode } from '../src/server.js';
 
@@ -407,6 +408,7 @@ test('an invalid JSON chat body is a logged 400 bad_request', async (t) => {
   const body = await answer.json();
   assert.equal(answer.status, 400);
   assert.equal(body.code, 'bad_request');
+  assert.equal(body.error, CHAT_ERROR_MESSAGES.bad_request);
   const failure = lines.filter(args => args[0] === '[ai-bff] chat failure');
   assert.equal(failure.length, 1);
   assert.equal(failure[0][1].stage, 'request');

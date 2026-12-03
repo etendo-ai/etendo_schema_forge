@@ -332,8 +332,8 @@ test('unified-only chat and page help never call /diagnostics', async () => {
 test('the handler asks for diagnostics in native mode only, in parallel with the MCP connection, and skips page help', () => {
   const source = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
   assert.match(source, /nativeSupport && !isPageHelpRequest\s*\?\s*fetchDiagnostics\(/);
-  assert.ok(source.indexOf('fetchDiagnostics({') < source.indexOf('await createMCPClient('), 'started before the MCP connect is awaited');
-  assert.ok(source.indexOf('await diagnosticsPending') > source.indexOf('await createMCPClient('), 'awaited after it');
+  assert.ok(source.indexOf('fetchDiagnostics({') < source.indexOf('await connectMcpTools('), 'started before the MCP connect is awaited');
+  assert.ok(source.indexOf('await diagnosticsPending') > source.indexOf('await connectMcpTools('), 'awaited after it');
   assert.match(source, /buildSystemPrompt\(\{[\s\S]*diagnostics,[\s\S]*\}\)/);
 });
 
