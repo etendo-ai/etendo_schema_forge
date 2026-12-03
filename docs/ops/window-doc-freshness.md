@@ -11,7 +11,7 @@ That gap was easy to miss during artifact regeneration or custom window edits: a
 
 ## Decision
 
-Add a dedicated GitHub Actions gate in `.github/workflows/window-doc-freshness.yml` backed by a zero-dependency CLI script in `scripts/check-window-docs.js`.
+Add a dedicated GitHub Actions gate in the `window-doc-freshness` job of `.github/workflows/pr-guards.yml`, backed by a zero-dependency CLI script in `scripts/check-window-docs.js`.
 
 The workflow runs on pull requests only and takes the PR base and head as the diff range, then checks whether a diff changes a specific window without also changing `docs/generated-custom-windows/<window>.md` in the same range.
 
@@ -44,7 +44,7 @@ If the script finds a window without an existing doc file, it fails with a `Crea
 
 ## Files involved
 
-- `.github/workflows/window-doc-freshness.yml`
+- `.github/workflows/pr-guards.yml` (`window-doc-freshness` job)
 - `scripts/check-window-docs.js`
 - `scripts/__tests__/check-window-docs.test.js`
 - `docs/generated-custom-windows/INDEX.md`

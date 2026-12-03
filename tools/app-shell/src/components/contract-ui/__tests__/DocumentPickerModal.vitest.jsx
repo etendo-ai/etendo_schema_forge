@@ -261,6 +261,45 @@ describe('DocumentPickerModal — select all, footer and paging', () => {
     expect(onConfirm).toHaveBeenCalledWith({ add: [], update: [], remove: ['d1'] });
   });
 
+  // ETP-6516 — opt-in `selectAllPlacement: 'header'`: the select-all is a checkbox in the header row (mixed when
+  // some rows are selected), no toolbar button; `footerCountKey` draws icon + bold count + « - total».
+  it("selectAllPlacement 'header' puts a mixed-state checkbox in the header and no toolbar button", () => {
+    renderPicker({ selectAllPlacement: 'header' });
+    const header = screen.getByTestId('document-picker-header');
+    const box = within(header).getByRole('checkbox');
+    expect(box.indeterminate).toBe(true);
+    expect(header).toContainElement(screen.getByTestId('document-picker-select-all'));
+    fireEvent.click(box);
+    for (const id of ['d1', 'd2', 'd3']) expect(row(id)).toHaveAttribute('aria-selected', 'true');
+    expect(within(header).getByRole('checkbox').checked).toBe(true);
+    fireEvent.click(within(header).getByRole('checkbox'));
+    for (const id of ['d1', 'd2', 'd3']) expect(row(id)).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('footerCountKey renders the bold count and the formatted total', () => {
+    renderPicker({ footerCountKey: 'pickCount' });
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('pickCount:{"count":1}');
+    // A middle dot, not a hyphen (it would read as a minus sign), in a regular-weight run apart from the bold count.
+    expect(screen.getByTestId('document-picker-status-total').textContent).toBe(`· ${formatCurrency('EUR', 30)}`);
+    expect(screen.getByTestId('document-picker-status-total').className).toContain('font-normal');
+    expect(status()).not.toContain('- ');
+  });
+
+  it('footerCountOneKey is used for exactly one selected row, footerCountKey otherwise', () => {
+    renderPicker({ footerCountKey: 'pickCount', footerCountOneKey: 'pickCountOne' });
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('pickCountOne:{"count":1}');
+    fireEvent.click(row('d2'));
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('pickCount:{"count":2}');
+    fireEvent.click(row('d1'));
+    fireEvent.click(row('d2'));
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('pickCount:{"count":0}');
+  });
+
+  it('without footerCountOneKey the plural key is used for one row too (unchanged default)', () => {
+    renderPicker({ footerCountKey: 'pickCount' });
+    expect(screen.getByTestId('document-picker-status-count').textContent).toBe('pickCount:{"count":1}');
+  });
+
   it('counts the selected rows and totals their amounts in the footer and the confirm label', () => {
     renderPicker();
     expect(status()).toBe(footerText(1, 30));

@@ -54,9 +54,10 @@ vi.mock('@/auth/AuthContext.jsx', () => ({
   useAuth: () => ({ token: 'ctx-token' }),
 }));
 
-// Page meta is a no-op side effect in tests.
+// Page meta is a spy so the published title/breadcrumb can be asserted.
+const setPageMetaMock = vi.fn();
 vi.mock('@/components/layout/PageMetaContext', () => ({
-  useSetPageMeta: () => {},
+  useSetPageMeta: (...args) => setPageMetaMock(...args),
 }));
 
 // Backend error translation: the real module (useEntity's extractErrorMessage reads
@@ -197,6 +198,7 @@ function rowCount() {
 }
 
 beforeEach(() => {
+  setPageMetaMock.mockClear();
   gridColumnViewsEnabled = false;
   neoState.data = [];
   neoState.loading = false;
@@ -328,6 +330,24 @@ describe('ListModalWindow — back button', () => {
     renderWindow({ config: { backTo: '/cuentas' } });
     fireEvent.click(screen.getByTestId('list-modal-back'));
     expect(navigateMock).toHaveBeenCalledWith('/cuentas');
+  });
+});
+
+describe('ListModalWindow — breadcrumb', () => {
+  const lastMeta = () => setPageMetaMock.mock.calls.at(-1)[0];
+
+  it('publishes a linked breadcrumb when backTo is configured', () => {
+    renderWindow({ breadcrumb: 'Treasury / Accounts / Match Rule', config: { backTo: '/financial-account' } });
+    expect(lastMeta().breadcrumb).toEqual([
+      { label: 'Treasury' },
+      { label: 'Accounts', href: '/financial-account' },
+      { label: 'Match Rule' },
+    ]);
+  });
+
+  it('still publishes the plain string when backTo is absent', () => {
+    renderWindow({ breadcrumb: 'Treasury / Accounts / Match Rule' });
+    expect(lastMeta().breadcrumb).toBe('Treasury / Accounts / Match Rule');
   });
 });
 

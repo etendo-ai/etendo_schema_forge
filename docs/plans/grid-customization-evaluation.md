@@ -1,6 +1,6 @@
 # Grid customization and saved views — technical evaluation (ETP-5834)
 
-**Date:** 2026-10-20 · **Status:** evaluation closed, **decision PENDING human approval** (see §8). This document pre-approves no library and no persistence policy. Implementation (ETP-5835) stays blocked until §8 is signed off.
+**Date:** 2026-10-20 · **Status:** evaluation closed. The committee beta scope was approved on 2026-11-30 (see §8).
 
 **Evidence limits.** Source inspection of `origin/develop` on 2026-10-20 plus vendor pages fetched the same day. No running-system reproduction, no PoC (§6). Vendor claims not confirmed on a vendor page are marked *unverified*.
 
@@ -19,7 +19,7 @@
 | `DataTable` has ~15 custom consumers (per-window `*HeaderTable.jsx`, `AttachmentsTable`, module pages). | `windows/custom/*`, `artifacts/*/custom/*HeaderTable.jsx` |
 | Ownership: the table components are in this functional repo; `ui/table.jsx` and the filter builder are in `schema_forge_core` (`app-shell-core`). Anything that moves to core follows `docs/repo-topology.md`. | paths above |
 
-ETP-5833 (default width policy per field type) is independent and not in the tree. **Precedence rule proposed (pending §8): stored user width > ETP-5833 type default > fallback.** No widths are prescribed here.
+ETP-5833 (default width policy per field type) is independent and not in the tree. **Width precedence (confirmed for beta in §8): stored user width > ETP-5833 type default > fallback.** No widths are prescribed here.
 
 ## 2. Options compared
 
@@ -72,17 +72,11 @@ A PoC is **not justified**: the uncertainties that decide the choice (permission
 
 ## 8. Decision record
 
-**Status: PENDING — no human approval recorded.** ETP-5835 stays blocked even though this evaluation is closed.
+**Status:** Sebastián Barrozo approved the committee beta scope on 2026-11-30. See the [ETP-6499 decision](https://etendoproject.atlassian.net/browse/ETP-6499?focusedCommentId=151029).
 
-| Question | Proposed answer | Decision / approver / date |
-|---|---|---|
-| Surfaces | lists, then lines; custom opt-in | — |
-| One view or several | one personal view in v1 | — |
-| View content | order, widths, hidden; no filters/sort | — |
-| Identity | user + window + entity | — |
-| Persistence | explicit save, server-side, drop unknown keys | — |
-| Approach | A shaped after B's state model | — |
-| Storage | `AD_Preference` key like the presets vs a dedicated table (§5.7) | — |
-| Width precedence vs ETP-5833 | stored user width > type default > fallback | — |
+- One personal view per table on supported lists, line tables and custom grids. See the [custom-grid inventory](../bespoke-grid-views.md) for exclusions.
+- Save column order, visibility and widths explicitly. Filters and row sort are outside the saved view.
+- Saved user widths take precedence over type defaults, then fallback widths.
+- Turning off the flag restores the default layout and retains stored preferences.
 
-Comment text for Jira, to be posted by a human or by the pipeline if it is authorised: "ETP-5834 evaluation ready in `docs/plans/grid-customization-evaluation.md` (PR). Needs a decision on §5 and §8 before ETP-5835 can start."
+The implementation uses TanStack Table to manage column state and stores a server-side preference scoped to the user, spec and entity. See [UI customization](../ui-customization.md) for current behavior. Authenticated validation and production activation for the committee are tracked in ETP-6499.

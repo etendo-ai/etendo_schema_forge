@@ -126,7 +126,7 @@ const FULL_ALERT = {
   title: 'lockedAlertTitle',
   message: 'lockedAlertMessage',
   actionLabel: 'lockedAlertAction',
-  navigateTo: '/physical-inventory/new',
+  navigateTo: '/goods-movements/new',
 };
 
 function renderDetailView(props = {}) {
@@ -184,7 +184,7 @@ describe('DetailView lockedAlert banner', () => {
     renderDetailView({ lockedAlert: FULL_ALERT });
 
     await user.click(screen.getByTestId('locked-alert-action'));
-    expect(navigateMock).toHaveBeenCalledWith('/physical-inventory/new');
+    expect(navigateMock).toHaveBeenCalledWith('/goods-movements/new');
   });
 
   it('does NOT render the banner when lockedAlert is set but the record is not processed', () => {
@@ -220,7 +220,7 @@ describe('DetailView lockedAlert banner', () => {
 
   it('renders the banner WITHOUT the action button when only navigateTo is provided (no actionLabel)', () => {
     renderDetailView({
-      lockedAlert: { title: 'lockedAlertTitle', message: 'lockedAlertMessage', navigateTo: '/physical-inventory/new' },
+      lockedAlert: { title: 'lockedAlertTitle', message: 'lockedAlertMessage', navigateTo: '/goods-movements/new' },
     });
 
     expect(screen.getByTestId('locked-alert')).toBeInTheDocument();

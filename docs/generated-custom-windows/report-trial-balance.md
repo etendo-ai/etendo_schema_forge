@@ -4,7 +4,7 @@
 One row per account with opening balance, period debit, period credit and closing balance, so accountants can check that the books balance and inspect activity before issuing financial statements. Since ETP-6084 the report also runs on the dynamic report engine (flag `dynamic-balance-reports` since ETP-6083, shared with the Balance Sheet; it was `dynamic-reports` until then), where the user explores it without re-running: level, folding, grouping by dimension, comparison and drill-down.
 
 ## What this report should allow
-- Browse it from Finance / Reports as **Balance de Sumas y Saldos** (es) / **Trial Balance** (en).
+- Browse it from Finance / Reports as **Balance de sumas y saldos** (es) / **Trial Balance** (en).
 - Download PDF, XLSX or CSV from either viewer.
 - Two viewers, same contract (`artifacts/report-trial-balance/report-contract.json`):
 
@@ -27,6 +27,7 @@ One row per account with opening balance, period debit, period credit and closin
 | `accountLevel` | `C` / `D` / `E` / `S`, default `S` (initial level) |
 | `groupBy` | dimension grouping: contact, product, project, cost centre |
 | `openingEntryAmount` | "Opening Entry Amount to Initial Balance", default on |
+| `includeClosingEntries` | "Include opening, regularization and closing entries", default off (ETP-6065) |
 | `showOnlyAccountsWithValue` | default on; off also lists accounts with postings up to `dateTo` but all-zero amounts |
 | `compareTo` | comparison marker (see below) |
 | `expandedNodeIds` | hidden; its presence on `/render` selects the tree shape |
@@ -49,14 +50,14 @@ Selections (org, period, pickers, `groupBy`, the toggles, `compareMovements`) pe
 ## Declared divergences
 - The new queries (`treeQuery`, `periodQuery`) **include child organisations** (`ad_isorgincluded`, as Classic, P&L and General Ledger). The old `sql.query` and the MCP `TrialBalanceReportHandler.java` filter the exact organisation, so the two viewers and the MCP can differ for an org with children.
 - Leaves with no ancestor at the chosen level are shown and counted (the old query dropped them at a coarser level).
-- **ETP-6059 is still open:** the opening balance can double-count after a year-end close (R/C entries). Not fixed here; the General Ledger drill keeps R/C entries in its opening.
+- **Classic semantics after a year close (ETP-6065, resolves ETP-6059).** Opening = everything before `dateFrom`; the movements exclude O/R/C entries, except that with `openingEntryAmount` off the O entry dated on `dateFrom` counts as a movement; closing = opening + debit - credit, so a closed year is no longer double-counted. With `includeClosingEntries` on, O/R/C entries inside the range count as movements (an R/C dated on or after `dateTo` still does not). Applies to the old viewer and exports, the interactive view (`treeQuery`/`periodQuery`) and the MCP `generate_report_trial_balance` (`includeClosingEntries`). The es_ES entry-type labels ("Asiento de cierre / apertura / regularización") live in the translation module, a separate repo.
 
 ## Gap assessment
 - Single-currency (schema base currency) only.
 - Accounts without activity are excluded unless `showOnlyAccountsWithValue` is off; for a specific zero account use the General Ledger.
 
 ## Manual verification
-1. Reports list: card titled **Balance de Sumas y Saldos** (es) / **Trial Balance** (en).
+1. Reports list: card titled **Balance de sumas y saldos** (es) / **Trial Balance** (en).
 2. Flag on: the view renders at once with the fiscal-year period; set level to Heading and Subaccount, and confirm totals do not change.
 3. Group by Contact: subaccounts expand to contact rows; their sum equals the subaccount.
 4. Turn on comparison: Closing shows compared value and variation; Debit/Credit only after the movements toggle.

@@ -22,15 +22,19 @@ import { loadReportCli } from './report-cli.js';
 // every static import here always has. See report-cli.js / design id 455
 // ("Local verification of the plugin") and tasks id 458 (WU3.1/WU3.2).
 const { REPORT_UI_STRINGS, pickLabel, buildContractLabels } = await loadReportCli('report-i18n');
-const { resolveGrouping, buildNestedGroups, buildAccountReportTree, buildRenderAccountTree, buildRenderChartTree, foldOpeningBalance, foldAggregateRows } =
+// buildRenderJournal / buildRenderLedger default to null (old export) until the published core carries ETP-6513 / ETP-6512.
+const { resolveGrouping, buildNestedGroups, buildAccountReportTree, buildRenderAccountTree, buildRenderChartTree, foldOpeningBalance, foldAggregateRows, buildRenderJournal = () => null, buildRenderLedger = () => null } =
   await loadReportCli('report-grouping');
 const { applyPlaceholders } = await loadReportCli('report-sql');
 const { filterAndTransformParams } = await loadReportCli('report-filters');
 const { hydrateDocumentBranding, resolveCompanyLogoDataUrl } = await loadReportCli('report-branding');
 const { resolveReportSession, reportAuthErrorBody, assertReportOrgAccess, assertReportAccess } = await loadReportCli('report-auth');
 // isChartTreeRender defaults off until the published core carries ETP-6084.
-const { handleReportQuery, runReportSql, isChartTreeRender = () => false } = await loadReportCli('report-query');
+// ETP-6417: the same for the grouped listing (`tree: 'groups'`, the Stock report) and the access id a contract may borrow.
+const { handleReportQuery, runReportSql, isChartTreeRender = () => false, isGroupsTreeRender = () => false, reportAccessId = (_dir, id) => id, invalidDateParam = () => null } = await loadReportCli('report-query');
 const CHART_TREE_SUPPORTED = typeof buildRenderChartTree === 'function';
+const { buildRenderGroupsTree, groupsTemplateFile } = await loadReportCli('report-groups').catch(() => ({}));
+const GROUPS_TREE_SUPPORTED = typeof buildRenderGroupsTree === 'function';
 const { buildPeriodMeta, normalizeCompareMode, maxPeriodBucketsFor } = await loadReportCli('report-periods');
 
 const ARTIFACTS_DIR = resolve(import.meta.dirname, '../../../artifacts');
@@ -144,8 +148,13 @@ function listReports() {
             // ETP-6084: the dynamic view's chart-tree contract (mirrors core's buildReportDescriptor).
             // Only when the loaded core can serve the chart path: with the published core (no
             // buildRenderChartTree) forwarding `tree` would open a dynamic view that cannot work.
-            ...(CHART_TREE_SUPPORTED && contract.tree !== undefined ? { tree: contract.tree } : {}),
+            // A `tree: 'groups'` contract needs the loaded core to carry the groups builder (ETP-6417).
+            ...(CHART_TREE_SUPPORTED && contract.tree !== undefined && (contract.tree !== 'groups' || GROUPS_TREE_SUPPORTED) ? { tree: contract.tree } : {}),
             ...(CHART_TREE_SUPPORTED && contract.amountColumns !== undefined ? { amountColumns: contract.amountColumns } : {}),
+            // ETP-6511: the template opt-outs (mirrors core). A plain key, safe with any core: not gated.
+            ...(contract.layout !== undefined ? { layout: contract.layout } : {}),
+            // ETP-6513: the non-tree body (mirrors core). Not gated: the view it opens needs the core bump anyway.
+            ...(contract.body !== undefined ? { body: contract.body } : {}),
           });
         }
       } catch { /* skip malformed */ }
@@ -180,8 +189,9 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
     throw new Error(`Mock data file not found for report '${reportId}'`);
   }
 
-  // Real mode: NEO API (calls Etendo backend via NeoHandler)
-  if (contract.neo?.endpoint) {
+  // Real mode: NEO API (calls Etendo backend via NeoHandler). ETP-6417: the interactive view's grouped export
+  // (`tree: 'groups'` + its expanded nodes) reads the contract's SQL instead; the old viewer keeps this path.
+  if (contract.neo?.endpoint && !isGroupsTreeRender(contract, params)) {
     const neoUrl = `${etendoUrl}${contract.neo.endpoint}`;
     const neoBody = { ...(contract.neo.body || {}), ...params };
 
@@ -404,7 +414,8 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
       }
     }
 
-    if (limit) sql = sql.replace(/;\s*$/, '') + ` LIMIT ${parseInt(limit, 10)}`;
+    // A row cap would drop leaves of a grouped tree: the render statement timeout is its only bound.
+    if (limit && !isGroupsTreeRender(contract, params)) sql = sql.replace(/;\s*$/, '') + ` LIMIT ${parseInt(limit, 10)}`;
 
     // Main query plus Libro Mayor's openingQuery (ETP-4898) and Profit & Loss's
     // operandsQuery (ETP-4899): core's runner, shared with `/query` and the report-server.
@@ -457,6 +468,11 @@ async function checkRenderOrgAccess(reportId, session, params) {
   if (!existsSync(contractPath)) return;
   const contract = JSON.parse(readFileSync(contractPath, 'utf8'));
   if (!contract.sql) return;
+  // A `source: 'neo'` contract that also declares SQL (ETP-6417) only reads it for the groups render.
+  if (contract.neo?.endpoint && !isGroupsTreeRender(contract, params)) return;
+  // A date the SQL cannot read is the caller's mistake (400), as on /query, not a failed query.
+  const badDate = invalidDateParam(contract, params);
+  if (badDate) throw Object.assign(new Error(badDate.body.error), { name: 'ReportParamError', status: badDate.status, body: badDate.body });
   const pool = createReportPool();
   try {
     await assertReportOrgAccess(pool, session, { contract, params });
@@ -492,10 +508,13 @@ export default function reportApiPlugin(options = {}) {
             .split(',')
             .map(s => s.trim())
             .filter(Boolean);
-          const roleOrgIds = (url.searchParams.get('roleOrgIds') || '')
+          // ETP-6417: the Stock report narrows its product picker to the chosen categories (mirrors the servlet's `categoryIds`).
+          const selectedCategoryIds = (url.searchParams.get('categoryIds') || '')
             .split(',')
             .map(s => s.trim())
             .filter(Boolean);
+          // The role's organizations are NEVER read from the request (a client-supplied `roleOrgIds` is ignored, so a role limited to
+          // org A cannot be widened to org B by a query string): they come from the session below, like the servlet's readable orgs.
 
           // ETP-5460: resolve identity from the session cookie BEFORE any DB
           // access — a missing/invalid/CSRF-rejected session must reach the
@@ -526,6 +545,14 @@ export default function reportApiPlugin(options = {}) {
               // silently return every client's rows.
               const clientId = session.clientId;
               const byClient = (col) => `AND ${col} = '${clientId}'`;
+              // The orgs the session's role can read (ETP-6417), exactly the servlet's `OBContext.getReadableOrganizations()`: the
+              // natural tree of each org AD_Role_OrgAccess grants it (`session.roleOrgIds`, from the session body, the very list
+              // the report org check uses), that is the org, everything below it AND its parents up to org '0' (the onboarding
+              // warehouses and locators live there), never its siblings. None granted, none readable: the pickers answer empty.
+              const roleOrgIds = (session.roleOrgIds || []).length === 0 ? [] : (await pool.query(
+                `SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ($2, '0') AND EXISTS (SELECT 1 FROM unnest($1::varchar[]) r(id) WHERE ad_isorgincluded(o.ad_org_id, r.id, $2) <> -1 OR ad_isorgincluded(r.id, o.ad_org_id, $2) <> -1)`,
+                [session.roleOrgIds, clientId],
+              )).rows.map((row) => row.ad_org_id);
               const productQuery = {
                   // ETP-4967: excludes products under a category flagged EM_Etgo_IsSystemCategory='Y'
                   // (e.g. ETGO_DTO, category "Discounts") — mirrors ReportSelectorsServlet.buildProductQuery
@@ -543,8 +570,7 @@ export default function reportApiPlugin(options = {}) {
                 },
                 'product': productQuery,
                 // ETP-6080: same query without the stock clause below (mirrors the servlet's stockScoped=false).
-                // The servlet also scopes it by the session's role orgs; this mock only gets `roleOrgIds` as a
-                // query param, which the SPA never sends for products, so that scoping is skipped here.
+                // Scoped by the product's own org and the session's role orgs below, like the servlet.
                 'product-all': productQuery,
                 'warehouse': {
                   fromWhere: `FROM m_warehouse WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`,
@@ -636,15 +662,20 @@ export default function reportApiPlugin(options = {}) {
                   select: `SELECT c_tax_id AS id, name, name AS label`
                 },
               };
+              // The id column each `ids`-capable selector resolves by (the servlet's IDS_LOOKUP_TYPES).
+              const IDS_LOOKUP_COLUMNS = { 'bpartner': 'c_bpartner_id', 'product': 'm_product_id', 'product-all': 'm_product_id', 'warehouse': 'm_warehouse_id', 'product-category': 'm_product_category_id' };
+              const PRODUCT_SELECTORS = ['product', 'product-all'];
+              const UNSTOCKED_PRODUCT_SELECTOR = PRODUCT_SELECTORS[1]; // the one with no stock clause, scoped by the product's own org
               const queryCfg = queries[type];
               if (!queryCfg) throw new Error(`Unknown selector type: ${type}`);
-              // ETP-6239: `ids` resolves exactly those rows (bpartner/product/product-all only; q/limit/offset ignored,
-              // blank or invalid = empty, capped at 100). Mirrors ReportSelectorsServlet's `ids`; keep both in sync.
+              // ETP-6239: `ids` resolves exactly those rows (bpartner/product/product-all, and ETP-6417 warehouse and
+              // product-category; q/limit/offset ignored, blank or invalid = empty, capped at 100). Mirrors
+              // ReportSelectorsServlet's `ids`; keep both in sync.
               const idsRaw = url.searchParams.get('ids');
               const byIds = idsRaw !== null;
               let idList = [];
               if (byIds) {
-                if (type !== 'bpartner' && type !== 'product' && type !== 'product-all') {
+                if (!IDS_LOOKUP_COLUMNS[type]) {
                   res.statusCode = 400;
                   res.setHeader('Content-Type', 'application/json');
                   res.end(JSON.stringify({ error: `ids is not supported for ${type}` }));
@@ -684,10 +715,14 @@ export default function reportApiPlugin(options = {}) {
                   whereFragments.push(`AND m_warehouse.ad_org_id IN ($${values.length}, '0')`);
                 }
 
-                if (roleOrgIds.length > 0) {
-                  values.push(roleOrgIds);
-                  whereFragments.push(`AND m_warehouse.ad_org_id = ANY($${values.length})`);
-                }
+                values.push(roleOrgIds);
+                whereFragments.push(`AND m_warehouse.ad_org_id = ANY($${values.length})`);
+              }
+
+              // ETP-6417: both product selectors narrow to the chosen categories, as the servlet does.
+              if (PRODUCT_SELECTORS.includes(type) && selectedCategoryIds.length > 0) {
+                values.push(selectedCategoryIds);
+                whereFragments.push(`AND m_product.m_product_category_id = ANY($${values.length})`);
               }
 
               if (type === 'product') {
@@ -701,16 +736,22 @@ export default function reportApiPlugin(options = {}) {
                 if (selectedOrgId) {
                   values.push(selectedOrgId);
                   whereFragments.push(
-                    `AND EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND ad_isorgincluded(l.ad_org_id, $${values.length}, m_product.ad_client_id) <> -1)`
+                    // ETP-6417: the org's natural tree (descendants AND parents, org '0' included), like the servlet:
+                    // GO onboarding locators live in '0', a parent of the user's org.
+                    `AND EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND (ad_isorgincluded(l.ad_org_id, $${values.length}, m_product.ad_client_id) <> -1 OR ad_isorgincluded($${values.length}, l.ad_org_id, m_product.ad_client_id) <> -1))`
                   );
                 }
 
-                if (roleOrgIds.length > 0) {
-                  values.push(roleOrgIds);
-                  whereFragments.push(
-                    `AND EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.ad_org_id = ANY($${values.length}))`
-                  );
-                }
+                values.push(roleOrgIds);
+                whereFragments.push(
+                  `AND EXISTS (SELECT 1 FROM m_storage_detail sd JOIN m_locator l ON l.m_locator_id = sd.m_locator_id WHERE sd.m_product_id = m_product.m_product_id AND l.ad_org_id = ANY($${values.length}))`
+                );
+              }
+
+              // product-all is scoped by the product's own org (the servlet's `m_product.ad_org_id IN (:roleOrgIds)`).
+              if (type === UNSTOCKED_PRODUCT_SELECTOR) {
+                values.push(roleOrgIds);
+                whereFragments.push(`AND m_product.ad_org_id = ANY($${values.length})`);
               }
 
               if (type === 'account' && selectedAcctSchemaId) {
@@ -720,7 +761,7 @@ export default function reportApiPlugin(options = {}) {
 
               if (byIds) {
                 values.push(idList);
-                whereFragments.push(`AND ${type === 'bpartner' ? 'c_bpartner_id' : 'm_product_id'} = ANY($${values.length})`);
+                whereFragments.push(`AND ${IDS_LOOKUP_COLUMNS[type]} = ANY($${values.length})`);
               }
               const fullFromWhere = whereFragments.join(' ');
               const countSql = `SELECT COUNT(*)::int AS total ${fullFromWhere}`;
@@ -798,7 +839,7 @@ export default function reportApiPlugin(options = {}) {
           try {
             session = await resolveReportSession(req.headers, { method: req.method, etendoBase: etendoUrl });
             // ETP-6080: the role must be allowed to open this report, as on /query.
-            await assertReportAccess(session, reportId, { etendoBase: etendoUrl });
+            await assertReportAccess(session, reportAccessId(ARTIFACTS_DIR, reportId), { etendoBase: etendoUrl });
           } catch (e) {
             const { status, body: errorBody } = reportAuthErrorBody(e);
             res.statusCode = status;
@@ -813,7 +854,9 @@ export default function reportApiPlugin(options = {}) {
           } catch (e) {
             const { status, body: errorBody } = e?.name === 'ReportAuthError'
               ? reportAuthErrorBody(e)
-              : { status: 500, body: { error: 'ORG_CHECK_FAILED', code: 'ORG_CHECK_FAILED' } };
+              : e?.name === 'ReportParamError'
+                ? { status: e.status, body: e.body }
+                : { status: 500, body: { error: 'ORG_CHECK_FAILED', code: 'ORG_CHECK_FAILED' } };
             if (status === 500) console.error(`[report-api] org check ${reportId}:`, e?.message);
             res.statusCode = status;
             res.setHeader('Content-Type', 'application/json');
@@ -838,6 +881,12 @@ export default function reportApiPlugin(options = {}) {
               rows = chart.rows;
               chartMeta = chart.meta;
               chartGrouping = resolveGrouping(contract, { ...params, groupBy: '' }, null, locale);
+            } else if (GROUPS_TREE_SUPPORTED && isGroupsTreeRender(contract, params) && Array.isArray(rows)) {
+              // ETP-6417: a grouped-listing report (Stock) asked for the interactive view's tree (same branch as the report-server's).
+              const groups = buildRenderGroupsTree(rows, params, contract, locale);
+              rows = groups.rows;
+              chartMeta = groups.meta;
+              chartGrouping = resolveGrouping(contract, { ...params, groupBy: '' }, null, locale);
             } else if (contract.sql?.operandsQuery !== undefined && Array.isArray(rows)) {
               rows = buildRenderAccountTree(rows, operandRows, params, contract,
                 result.periodRows ? { periodRows: result.periodRows, spec: result.periodSpec, compareMode: normalizeCompareMode(params.compareMode) } : null);
@@ -856,6 +905,12 @@ export default function reportApiPlugin(options = {}) {
             let groupLabel; let descriptionLabel; let dimensionLabel; let dimensionField; let tbGroups;
             ({ groupLabel, descriptionLabel, dimensionLabel, dimensionField, tbGroups, rows } =
               chartGrouping ? { ...chartGrouping, rows } : resolveGrouping(contract, params, rows, locale));
+            // ETP-6513: the Journal list as the view shows it -> `meta.journal` (same as the report-server).
+            const journal = contract.body === 'entries' && Array.isArray(rows) ? buildRenderJournal(rows, params, contract, locale) : null;
+            if (journal) chartMeta = { ...chartMeta, journal };
+            // ETP-6512: the General Ledger accounts as the view shows them -> `meta.ledger` (same as the report-server).
+            const ledger = contract.body === 'ledger' && Array.isArray(rows) ? buildRenderLedger(rows, openingRows, params, contract, locale) : null;
+            if (ledger) chartMeta = { ...chartMeta, ledger };
             const activeFilters = filterAndTransformParams(params, contract, locale);
             const artifactDir = join(ARTIFACTS_DIR, reportId);
             // Excel/CSV get their own flat, calculation-friendly template when the report
@@ -866,7 +921,10 @@ export default function reportApiPlugin(options = {}) {
             // rendered HTML page — <style>, <div>s and all — gets dumped verbatim into a .csv
             // file. Falls back to the shared template.hbs otherwise — reports without a
             // per-format template are unaffected.
-            const perFormatTemplateFile = { xlsx: 'template-excel.hbs', csv: 'template-csv.hbs' }[format];
+            // ETP-6417: the groups render has its own set (`template-groups*.hbs`): the report's regular templates read the NEO rows.
+            const perFormatTemplateFile = GROUPS_TREE_SUPPORTED && isGroupsTreeRender(contract, params)
+              ? groupsTemplateFile(format)
+              : { xlsx: 'template-excel.hbs', csv: 'template-csv.hbs' }[format];
             const perFormatTemplatePath = perFormatTemplateFile ? join(artifactDir, perFormatTemplateFile) : null;
             const templatePath = (perFormatTemplatePath && existsSync(perFormatTemplatePath))
               ? perFormatTemplatePath

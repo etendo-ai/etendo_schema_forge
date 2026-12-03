@@ -646,7 +646,7 @@ data-fixes-help: ## Show usage and examples for `make data-fixes`
 	@echo "  - fix_id = the .sql filename without .sql (e.g. 20260611T143000Z__R3-periodcontrol)."
 	@echo "  - Authoring rules + skeleton: cli/src/data-fixes/sql/README.md."
 	@echo "  - Exit code is non-zero if any tenant's chain halted on a FAILED fix."
-	@echo "  - Opt-in fixes (@optIn: true, e.g. R37-tenant-subscription-backfill) are never run by a full"
+	@echo "  - Opt-in fixes (@optIn: true; none active since R37 was retired by ETP-6515) are never run by a full"
 	@echo "    run; LIST_CLIENTS=1 shows them in the OPT-IN column, never as PENDING."
 
 # --- Remote DB tunnel (SSH → RDS in a private VPC) ---
@@ -891,6 +891,13 @@ ci-parity: ## Bring the local Etendo checkout to CI parity, then clean DB + inst
 	if [ "$(CI_PARITY_CHECK_CACHE)" = "1" ]; then PARITY_ARGS="$$PARITY_ARGS --check-cache"; fi; \
 	if [ "$(CI_PARITY_JSON)" = "1" ]; then PARITY_ARGS="$$PARITY_ARGS --json"; fi; \
 	node cli/src/ci-parity.js $$PARITY_ARGS
+
+.PHONY: jenkins jenkins-help
+jenkins: ## Read-only queries to the two Jenkins (ARGS="<go|ci> <command> …"; `make jenkins-help`)
+	@node scripts/jenkins.mjs $(ARGS)
+
+jenkins-help: ## Show usage of `make jenkins`
+	@node scripts/jenkins.mjs --help
 
 .PHONY: ci-parity-help
 ci-parity-help: ## Show usage and examples for `make ci-parity`
@@ -1178,7 +1185,7 @@ mcp-ui: ## Launch the optional Streamlit panel for the MCP harness (§9)
 # --- Feature Flag Debt ---
 
 .PHONY: flag-debt
-flag-debt: ## Score per-flag technical debt from flags-registry.json (FLAG=<key>, JSON=1, HTML=1)
+flag-debt: ## Score per-flag technical debt from this repo's flags-registry.json only (FLAG=<key>, JSON=1, HTML=1)
 	@$(SF) sf-flag-debt $(if $(FLAG),--flag $(FLAG)) $(if $(JSON),--json) $(if $(HTML),--html)
 
 # Pre-retirement gate (docs/flag-retirement.md). Exits 1 while any debt item is neither resolved
@@ -1188,9 +1195,23 @@ flag-retire-check: ## Gate a flag retirement on its open debt, both registries (
 	@test -n "$(FLAG)" || { echo "usage: make flag-retire-check FLAG=<key> [VERIFY=1] [JSON=1] [GO_MODULE=<path>]"; exit 2; }
 	@node scripts/flag-retire-check.js --flag $(FLAG) $(if $(VERIFY),--verify) $(if $(JSON),--json) $(if $(GO_MODULE),--go-module $(GO_MODULE))
 
+# Sibling checkouts for the rollup. Override either variable when a checkout lives
+# elsewhere; a path that does not exist is reported as an unverifiable checkout,
+# never guessed, so the score never silently depends on what is on disk.
+SCHEMA_FORGE_CORE ?= $(abspath ../schema_forge_core)
+ETENDO_GO_MODULE ?= $(abspath ../modules/com.etendoerp.go)
+
+.PHONY: flag-debt-rollup
+flag-debt-rollup: ## Score flag debt across this repo + schema_forge_core + com.etendoerp.go (SCHEMA_FORGE_CORE=, ETENDO_GO_MODULE=, FLAG=<key>, JSON=1, HTML=1)
+	@$(SF) sf-flag-debt --rollup ./flags-registry.json '$(SCHEMA_FORGE_CORE)/flags-registry.json' '$(ETENDO_GO_MODULE)/flags-registry.json' $(if $(FLAG),--flag $(FLAG)) $(if $(JSON),--json) $(if $(HTML),--html)
+
 .PHONY: flags
 flags: ## Read/edit the feature-flags panel (ARGS="list --mine", ARGS="show <key>", ARGS=help)
 	@node cli/src/flags-panel.js $(ARGS)
+
+.PHONY: bots
+bots: ## Read the bot monitor ("serruchín"): pre-tickets, task queue, development runs (ARGS="dev --mine", ARGS=help)
+	@node cli/src/bot-monitor.js $(ARGS)
 
 # --- XML Regeneration Check ---
 

@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewPayment.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewDrawer.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewHeader.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxReviewForm.jsx
@@ -818,6 +819,12 @@ describe('review drawer — confirm', () => {
     return { ...out, onConfirmed };
   };
   const confirmCalls = () => apiFetch.mock.calls.filter(([url]) => /\/action\/confirm$/.test(url));
+  const acceptConfirm = async () => {
+    fireEvent.click(confirmBtn());
+    const accept = await screen.findByTestId('invoice-inbox-confirm-confirm');
+    expect(confirmCalls()).toHaveLength(0);
+    fireEvent.click(accept);
+  };
 
   it('is enabled on a valid PENDING_REVIEW and on a READY document (reviewed or not)', async () => {
     const first = await withConfirm(makeReview({ updated: 'T0' }));
@@ -874,10 +881,45 @@ describe('review drawer — confirm', () => {
     expect(confirmBtn()).toBeDisabled();
   });
 
+  it('says the individual confirmation reactivates an inactive term instead of creating one (D24)', async () => {
+    await withConfirm(makeReview({}, { header: {
+      dueDate: '2026-08-31',
+      proposedPaymentTerms: { name: '45 Días', days: 45, scopeKey: 'ORG1', reactivate: true },
+    } }));
+    fireEvent.click(confirmBtn());
+    expect(await screen.findByTestId('invoice-inbox-confirm-reactivated-payment-terms')).toHaveTextContent(
+      L('invoiceInboxConfirmReactivatePaymentTermOne', { count: 1 }),
+    );
+    expect(maybe('invoice-inbox-confirm-new-payment-terms')).toBeNull();
+  });
+
+  it('shows the deferred payment term in the individual confirmation before sending the request', async () => {
+    await withConfirm(makeReview({}, { header: {
+      mixedPaymentSchedule: true,
+      printedDueDate: '2026-08-30',
+      dueDate: '2026-08-31',
+      proposedPaymentTerms: { name: '30 days', days: 30, scopeKey: 'ORG1' },
+    } }));
+    expect(tid('invoice-inbox-review-mixed-schedule')).toHaveTextContent(
+      L('invoiceInboxReviewMixedSchedule', { date: formatCalendarDate('2026-08-30', 'es_ES') }),
+    );
+    expect(tid('invoice-inbox-review-printed-due-date')).toHaveTextContent(
+      L('invoiceInboxReviewPrintedDueDate', { date: formatCalendarDate('2026-08-30', 'es_ES') }),
+    );
+    fireEvent.click(confirmBtn());
+    expect(await screen.findByTestId('invoice-inbox-confirm-new-payment-terms')).toHaveTextContent(
+      L('invoiceInboxConfirmNewPaymentTermOne', { count: 1 }),
+    );
+    expect(confirmCalls()).toHaveLength(0);
+    fireEvent.click(tid('invoice-inbox-confirm-cancel'));
+    expect(maybe('invoice-inbox-confirm-confirm')).toBeNull();
+    expect(confirmCalls()).toHaveLength(0);
+  });
+
   it('clicking sends the confirm with the document token and hands the answer and the review to onConfirmed', async () => {
     confirmAnswer = { status: 200, body: CONFIRMED_BODY };
     const { onConfirmed } = await withConfirm(makeReview({ updated: 'TOK-9' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
     expect(confirmCalls()).toHaveLength(1);
     expect(JSON.parse(confirmCalls()[0][1].body)).toEqual({ updated: 'TOK-9' });
@@ -890,7 +932,7 @@ describe('review drawer — confirm', () => {
     let release;
     confirmAnswer = () => new Promise((resolve) => { release = () => resolve({ status: 200, body: CONFIRMED_BODY }); });
     const { nav, onClose, onDiscard } = await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     await waitFor(() => expect(confirmBtn()).toBeDisabled());
     expect(tid('Loader2__review-confirming')).toBeInTheDocument();
     expect(tid('invoice-inbox-review-next')).toBeDisabled();
@@ -937,7 +979,7 @@ describe('review drawer — confirm', () => {
   ])('%s shows a full-width dismissible refusal banner with its complete text and NO retry link', async (code, key, status) => {
     confirmAnswer = { status, body: { error: { code } } };
     const { onConfirmed } = await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     const banner = await screen.findByTestId('invoice-inbox-review-refusal');
     expect(banner).toHaveTextContent(L(key));
     expect(banner).toHaveTextContent(L('invoiceInboxConfirmRefusedTitle'));
@@ -958,7 +1000,7 @@ describe('review drawer — confirm', () => {
     confirmAnswer = { status: 409, body: { error: { code: 'duplicate_invoice' } } };
     answers = { D1: { body: makeReview({ updated: 'T0' }) } };
     await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     await screen.findByTestId('invoice-inbox-review-refusal');
     fireEvent.change(tid('invoice-inbox-review-invoice-no'), { target: { value: 'F-101' } });
     await waitFor(() => expect(maybe('invoice-inbox-review-refusal')).toBeNull());
@@ -968,7 +1010,7 @@ describe('review drawer — confirm', () => {
     confirmAnswer = { status: 500, body: { error: { code: 'confirm_failed', detail: 'Período cerrado' } } };
     await withConfirm(makeReview({ updated: 'T0' }));
     answers = { D1: { body: makeReview({ status: 'ERROR', errorCode: 'CONFIRM_FAILED', errorDetail: 'Período cerrado', updated: 'T1' }) } };
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     expect(await screen.findByTestId('invoice-inbox-review-banner-confirm-failed')).toHaveTextContent('Período cerrado');
     expect(maybe('invoice-inbox-review-refusal')).toBeNull();
     await waitFor(() => expect(confirmBtn()).toHaveTextContent(L('invoiceInboxReviewRetryConfirm')));
@@ -980,7 +1022,7 @@ describe('review drawer — confirm', () => {
   ])('%s reloads the document and shows the notice', async (code, key) => {
     confirmAnswer = { status: 409, body: { error: { code, documentStatus: 'CONFIRMED' } } };
     await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     expect(await screen.findByTestId('invoice-inbox-review-notice')).toHaveTextContent(L(key));
     expect(maybe('invoice-inbox-review-refusal')).toBeNull();
   });
@@ -988,7 +1030,7 @@ describe('review drawer — confirm', () => {
   it('not_valid shows the missing counter and the save error, no refusal banner', async () => {
     confirmAnswer = { status: 422, body: { error: { code: 'not_valid', missing: ['vendor'], documentStatus: 'ERROR', updated: 'T9' } } };
     await withConfirm(makeReview({ updated: 'T0' }));
-    fireEvent.click(confirmBtn());
+    await acceptConfirm();
     expect(await screen.findByTestId('invoice-inbox-review-save-error')).toHaveTextContent(L('invoiceInboxSaveErrorNotValid'));
     expect(tid('invoice-inbox-review-pending')).toHaveTextContent('1 obligatorio pendiente');
     expect(maybe('invoice-inbox-review-refusal')).toBeNull();

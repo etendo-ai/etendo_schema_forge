@@ -9,9 +9,13 @@ import * as React from 'react';
  *   {
  *     spec:            string,        // kebab-case window slug
  *     tabTitle:        string,
+ *     windowTitle:     string | null, // window name, when the view knows it (DetailView)
  *     selectedRecords: object[],      // filtered to string/number/boolean fields
  *     formValues:      object | null, // filtered; only when isFormEditing
  *     isFormEditing:   boolean,
+ *     isNew:           boolean,       // a new record not saved yet (its document number is a placeholder)
+ *     missingRequired: string[],      // LABELS of the mandatory header fields still empty (never values)
+ *     lineCount:       number | null, // lines of the open document, when known
  *   }
  */
 const CurrentWindowContext = React.createContext(null);
@@ -51,9 +55,13 @@ export function CurrentWindowProvider({ children }) {
     setCurrent({
       spec: info.spec,
       tabTitle: info.tabTitle || info.spec,
+      windowTitle: info.windowTitle || null,
       selectedRecords: filterRecords(info.selectedRecords),
       formValues: info.isFormEditing ? filterPrimitive(info.formValues) : null,
       isFormEditing: Boolean(info.isFormEditing),
+      isNew: Boolean(info.isNew),
+      missingRequired: Array.isArray(info.missingRequired) ? info.missingRequired.filter(l => typeof l === 'string' && l) : [],
+      lineCount: Number.isInteger(info.lineCount) ? info.lineCount : null,
     });
   }, []);
 

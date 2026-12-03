@@ -62,7 +62,7 @@ import DocumentStatusPill from './DocumentStatusPill.jsx';
 const LazyOcrInlineUploader = lazy(() => import('@/components/copilot/ocr/OcrInlineUploader.jsx'));
 
 import DocumentPrintDrawer from './DocumentPrintDrawer.jsx';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { buildChildRowDeleteFn } from '@/lib/batchDelete.js';
 import { useBatchDeleteDialog } from '@/hooks/useBatchDeleteDialog.jsx';
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -293,7 +293,7 @@ export function DetailView({
   // the secondary/outline look instead of competing as a second primary button.
   hasExternalPrimaryAction = false, primarySave = false, // ETP-5600 primarySave: existing-record Save keeps the primary look (saveActions.jsx)
   statusFieldLabel = null,
-  statusEnumLabels = null, statusEnumVariants = null, // statusEnumVariants: per-code pill tones (the status field's enumVariants)
+  statusEnumLabels = null, statusEnumVariants = null, statusShowIcon = true, // statusEnumVariants: per-code pill tones (the status field's enumVariants); statusShowIcon={false}: pill without the tone icon (opt-in)
   salesTheme = false,
   sidebarContent: sidebarContentProp = null,
   othersLabel = null,
@@ -674,11 +674,19 @@ export function DetailView({
     _headerData ? {
       spec: windowName,
       tabTitle: _detailTabTitle,
+      // Window name ("Factura de Venta"), for the support chat: tabTitle here is the header
+      // entity's label ("Header"), which tells ValerIA nothing.
+      windowTitle: getWindowTitle(breadcrumb, tMenu, windowName),
       selectedRecords: [_headerData],
       formValues: hook.editing || null,
       isFormEditing: _isFormEditing,
+      // For the support chat (names and counts, never values): a new record is not saved yet, so
+      // its document number is only a placeholder and nothing exists in the database for it.
+      isNew: recordId === 'new',
+      missingRequired: (hook.missingRequiredFields || []).map(f => tField(f.column) || f.label || f.key).filter(Boolean),
+      lineCount: Array.isArray(hook.children) ? hook.children.length : null,
     } : null
-  ), [_headerData, windowName, _detailTabTitle, hook.editing, _isFormEditing]);
+  ), [_headerData, windowName, _detailTabTitle, hook.editing, _isFormEditing, breadcrumb, tMenu, recordId, hook.missingRequiredFields, hook.children, tField]);
   useRegisterWindowContext(_windowContextInfo);
   // Window-level read-only (GO view-only windows, e.g. Conversion Rates, OR the
   // ETP-4520 runtime 'read-only' access tier via the `window` prop): forces the
@@ -1992,7 +2000,7 @@ export function DetailView({
             {statusField && data[statusField] != null && !WINDOW_HIDE_STATUS_PILL_FOR[windowName]?.has(data[statusField]) && (
               <DocumentStatusPill
                 status={data[statusField]}
-                enumLabels={statusEnumLabels} enumVariants={statusEnumVariants}
+                enumLabels={statusEnumLabels} enumVariants={statusEnumVariants} showIcon={statusShowIcon}
                 prefix={resolveStatusPrefix(statusFieldLabel, ui)}
                 data-testid="DocumentStatusPill__fa3275" />
             )}

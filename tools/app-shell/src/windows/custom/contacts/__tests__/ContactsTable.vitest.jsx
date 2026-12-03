@@ -270,6 +270,38 @@ describe('ContactsTable', () => {
     });
   });
 
+  // The advanced-filter enum picker stores an ARRAY of codes since multi-select landed;
+  // a hook that only compared scalars returned null for ['vendor'] and the "Tipo" filter
+  // silently filtered nothing. Several clauses get their own junction (same shape as the
+  // core multi-value path) so an outer OR between filter rows cannot flip an AND.
+  describe('"Tipo" filter (__contactType buildCriteria)', () => {
+    const CUST_TRUE = { fieldName: 'customer', operator: 'equals', value: true };
+    const VEND_TRUE = { fieldName: 'vendor', operator: 'equals', value: true };
+    const CUST_FALSE = { fieldName: 'customer', operator: 'equals', value: false };
+    const VEND_FALSE = { fieldName: 'vendor', operator: 'equals', value: false };
+
+    function buildCriteria(operator, value) {
+      render(<ContactsTable {...defaultProps} />);
+      const column = dataTableProps.columns.find((c) => c.key === '__contactType');
+      return column.buildCriteria({ field: '__contactType', operator, value });
+    }
+
+    it.each([
+      ['equals', 'vendor', [VEND_TRUE]],
+      ['equals', ['vendor'], [VEND_TRUE]],
+      ['equals', ['customer', 'vendor'], [{ _constructor: 'AdvancedCriteria', operator: 'or', criteria: [CUST_TRUE, VEND_TRUE] }]],
+      ['notEqual', 'customer', [CUST_FALSE]],
+      ['notEqual', ['customer'], [CUST_FALSE]],
+      ['notEqual', ['customer', 'vendor'], [{ _constructor: 'AdvancedCriteria', operator: 'and', criteria: [CUST_FALSE, VEND_FALSE] }]],
+      ['equals', [], null],
+      ['equals', '', null],
+      ['equals', ['unknown'], null],
+      ['isNull', null, null],
+    ])('%s %j -> %j', (operator, value, expected) => {
+      expect(buildCriteria(operator, value)).toEqual(expected);
+    });
+  });
+
   describe('empty list (emptyListContext)', () => {
     it('renders ContactsEmptyState instead of the grid, handing it the context', () => {
       render(<ContactsTable {...defaultProps} emptyListContext={{ onCreate: vi.fn() }} />);

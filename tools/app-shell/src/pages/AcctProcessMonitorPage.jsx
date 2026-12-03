@@ -88,7 +88,7 @@ export default function AcctProcessMonitorPage() {
 
   useSetPageMeta({
     title: ui('acctProcessPageTitle'),
-    breadcrumb: `${tMenu('Settings')} / ${ui('acctProcessPageTitle')}`,
+    breadcrumb: `${tMenu('Finance')} / ${ui('acctProcessPageTitle')}`,
   });
 
   return (

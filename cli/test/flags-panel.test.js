@@ -10,8 +10,17 @@ import {
   expectedAudience,
   pickVersion,
   notifyTargets,
+  searchDocs,
+  linkablePage,
+  debtRows,
+  signalText,
   parse,
+  pkcePair,
+  callbackResult,
+  pastedCode,
+  ghVariableArgs,
 } from '../src/flags-panel.js';
+import crypto from 'node:crypto';
 
 /** A flag as GET /api/state returns it: `audience.beta` is cumulative (it includes alpha). */
 function flag(overrides = {}) {
@@ -170,5 +179,107 @@ describe('parse', () => {
 
   it('keeps an explicit --test address', () => {
     assert.deepEqual(parse(['notify', 'some-flag', '--test', 'qa@etendo.ai']), { pos: ['notify', 'some-flag'], opts: { test: 'qa@etendo.ai' } });
+  });
+});
+
+describe('login helpers', () => {
+  it('pkcePair gives an RFC 7636 verifier and its S256 challenge', () => {
+    const { verifier, challenge } = pkcePair();
+    assert.match(verifier, /^[A-Za-z0-9_-]{43,128}$/);
+    assert.equal(challenge, crypto.createHash('sha256').update(verifier).digest('base64url'));
+    assert.notEqual(pkcePair().verifier, verifier);
+  });
+
+  it('callbackResult accepts only /callback with our state and a code', () => {
+    assert.deepEqual(callbackResult('/callback?code=abc&state=s1', 's1').code, 'abc');
+    assert.equal(callbackResult('/callback?code=abc&state=other', 's1').status, 400);
+    assert.equal(callbackResult('/callback?code=abc', 's1').status, 400);
+    assert.equal(callbackResult('/elsewhere?code=abc&state=s1', 's1').status, 404);
+    assert.equal(callbackResult('/callback?state=s1', 's1').status, 400);
+    assert.equal(callbackResult('/callback?error=access_denied&state=s1', 's1').error, 'access_denied');
+    assert.equal(callbackResult('/callback?code=abc&state=s1', 's1').error, undefined);
+  });
+
+  it('pastedCode takes a bare code or a callback URL with the right state', () => {
+    assert.equal(pastedCode('  abc123  ', 's1'), 'abc123');
+    assert.equal(pastedCode('', 's1'), null);
+    assert.equal(pastedCode('http://127.0.0.1:5000/callback?code=abc&state=s1', 's1'), 'abc');
+    assert.equal(pastedCode('http://127.0.0.1:5000/callback?code=abc&state=bad', 's1'), null);
+  });
+});
+
+describe('ghVariableArgs', () => {
+  it('reads the Actions variable from etendo-ai through gh api', () => {
+    assert.deepEqual(ghVariableArgs('VITE_DATADOG_CLIENT_TOKEN_PRODUCTION'), [
+      'api',
+      'repos/etendo-ai/etendo_schema_forge/actions/variables/VITE_DATADOG_CLIENT_TOKEN_PRODUCTION',
+      '--jq',
+      '.value',
+    ]);
+  });
+});
+
+/** The flag's Documentation data as GET /api/flags/:key/docs returns it. */
+const docsData = {
+  feature: 'sample-flag',
+  pages: [{ path: 'docs/es/comercial/ventas/factura.md', title: 'Cómo emitir una factura' }],
+  all: [
+    { path: 'docs/es/comercial/ventas/factura.md', title: 'Cómo emitir una factura' },
+    { path: 'docs/es/comercial/contactos/como-crear-un-contacto.md', title: 'Cómo crear un contacto' },
+    { path: 'docs/es/tesoreria/remesas.md', title: 'Remesas de cobro' },
+  ],
+};
+
+describe('searchDocs', () => {
+  it('matches every word against title and path, ignoring accents and case', () => {
+    assert.deepEqual(searchDocs(docsData, 'COMO contacto').map((p) => p.path), ['docs/es/comercial/contactos/como-crear-un-contacto.md']);
+    assert.deepEqual(searchDocs(docsData, 'tesoreria').map((p) => p.path), ['docs/es/tesoreria/remesas.md']);
+  });
+
+  it('leaves out the pages that already document the flag', () => {
+    assert.deepEqual(searchDocs(docsData, 'factura'), []);
+  });
+});
+
+describe('linkablePage', () => {
+  it('resolves a known page that does not document the flag yet', () => {
+    assert.equal(linkablePage(docsData, 'docs/es/tesoreria/remesas.md').page.title, 'Remesas de cobro');
+  });
+
+  it('refuses a page already linked and an unknown path, so no pointless PR is opened', () => {
+    assert.match(linkablePage(docsData, 'docs/es/comercial/ventas/factura.md').error, /already documents/);
+    assert.match(linkablePage(docsData, 'docs/es/nope.md').error, /No etendo-docs page/);
+  });
+});
+
+/** The panel's debt view as GET /api/debt returns it (the fields the CLI reads). */
+const debtData = {
+  summary: { flags: 3, points: 60 },
+  flags: [
+    { key: 'b-flag', owner: 'Alice', teams: ['ventas'], score: { total: 10 } },
+    { key: 'a-flag', owner: 'bob', teams: ['plataforma'], score: { total: 40 } },
+    { key: 'c-flag', owner: 'alice', teams: ['plataforma'], score: { total: 10 } },
+  ],
+};
+
+describe('debtRows', () => {
+  it('puts the most indebted flag first, ties by key', () => {
+    assert.deepEqual(debtRows(debtData).map((f) => f.key), ['a-flag', 'b-flag', 'c-flag']);
+  });
+
+  it('filters by team and by owner, case-insensitively', () => {
+    assert.deepEqual(debtRows(debtData, { team: 'plataforma' }).map((f) => f.key), ['a-flag', 'c-flag']);
+    assert.deepEqual(debtRows(debtData, { owner: 'ALICE' }).map((f) => f.key), ['b-flag', 'c-flag']);
+  });
+
+  it('reads --mine as the signed-in GitHub owner', () => {
+    assert.deepEqual(debtRows(debtData, { mine: true }, { owner: 'bob' }).map((f) => f.key), ['a-flag']);
+  });
+});
+
+describe('signalText', () => {
+  it('shows the severity and the measure the signal carries', () => {
+    assert.equal(signalText({ id: 'ttl-overdue', severity: 'high', weeks: 9 }), 'ttl-overdue (high): weeks 9');
+    assert.equal(signalText({ id: 'no-docs' }), 'no-docs');
   });
 });

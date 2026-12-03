@@ -1,8 +1,8 @@
 {
   "version": "0.24.0",
   "generatedAt": "2026-07-29T14:51:09.206Z",
-  "updatedAt": "2026-10-16T15:28:49.025Z",
-  "checksum": "2740915c9071702f",
+  "updatedAt": "2026-12-03T13:58:01.101Z",
+  "checksum": "d59be75bc21a3b2e",
   "frontendContract": {
     "window": {
       "id": "170",
@@ -55,6 +55,13 @@
           "M_LocatorTo_ID": "Almacén destino",
           "MovementQty": "Cantidad",
           "C_UOM_ID": "Unidad"
+        },
+        "es_AR": {
+          "Processed": "Estado",
+          "M_Locator_ID": "Almacén origen",
+          "M_LocatorTo_ID": "Almacén destino",
+          "MovementQty": "Cantidad",
+          "C_UOM_ID": "Unidad"
         }
       },
       "listViewOptions": {
@@ -69,7 +76,7 @@
         "title": "goodsMovementsLockedTitle",
         "message": "goodsMovementsLockedMessage",
         "actionLabel": "goodsMovementsLockedAction",
-        "navigateTo": "/physical-inventory/new"
+        "navigateTo": "/goods-movements/new"
       },
       "noHeaderBorder": true,
       "whiteFormBackground": true,
@@ -659,6 +666,13 @@
           "M_LocatorTo_ID": "Almacén destino",
           "MovementQty": "Cantidad",
           "C_UOM_ID": "Unidad"
+        },
+        "es_AR": {
+          "Processed": "Estado",
+          "M_Locator_ID": "Almacén origen",
+          "M_LocatorTo_ID": "Almacén destino",
+          "MovementQty": "Cantidad",
+          "C_UOM_ID": "Unidad"
         }
       },
       "listViewOptions": {
@@ -673,7 +687,7 @@
         "title": "goodsMovementsLockedTitle",
         "message": "goodsMovementsLockedMessage",
         "actionLabel": "goodsMovementsLockedAction",
-        "navigateTo": "/physical-inventory/new"
+        "navigateTo": "/goods-movements/new"
       },
       "noHeaderBorder": true,
       "whiteFormBackground": true,
@@ -1306,6 +1320,13 @@
         "C_UOM_ID": "Unit"
       },
       "es_ES": {
+        "Processed": "Estado",
+        "M_Locator_ID": "Almacén origen",
+        "M_LocatorTo_ID": "Almacén destino",
+        "MovementQty": "Cantidad",
+        "C_UOM_ID": "Unidad"
+      },
+      "es_AR": {
         "Processed": "Estado",
         "M_Locator_ID": "Almacén origen",
         "M_LocatorTo_ID": "Almacén destino",

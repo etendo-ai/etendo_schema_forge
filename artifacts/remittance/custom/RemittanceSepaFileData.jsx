@@ -1,19 +1,23 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { WarningIcon, LockIcon } from '@phosphor-icons/react';
-import { toast } from 'sonner';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { WarningIcon } from '@phosphor-icons/react';
+import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { FIELD_HEIGHT, ROW_GAP_Y } from '@/components/ui/formDensity';
+import { FIELD_HEIGHT } from '@/components/ui/formDensity';
 import { chunkIban, normalizeIban } from '@/lib/validateIban.js';
 import { validateIbanForCountry } from '@/lib/countryIban.js';
-import { joinWithConjunction } from '@/lib/backendErrors.js';
+import { extractBackendMessageKeys, joinWithConjunction } from '@/lib/backendErrors.js';
 import { creditorIdErrorKey, normalizeCreditorId } from '@/lib/sepaCreditorId.js';
 import { CreditorIdField, CreditorIdLabel } from '@/components/financial-accounts/CreditorIdControls.jsx';
 import { dueItemsErrorMessage } from './remittanceDueItemsApi.js';
-import { fetchRemittanceTypeDirection, fetchSepaFileData } from './sepaFileDataApi.js';
+import { fetchSepaFileData, prepareRemittanceAccount } from './sepaFileDataApi.js';
+import { requestDependentSelectorRefresh } from '@/lib/dependentSelectorRefresh.js';
+import decisions from '../decisions.json';
+import { useRemittanceDirection } from './remittanceDirection.js';
 import RemittanceFileCard from './RemittanceFileCard.jsx';
+import { GRAY_FRAME, WHITE_CARD } from './RemittanceStatusChange.jsx';
 import RemittanceAdvancedOptions, { SCHEME_B2B, SCHEME_CORE } from './RemittanceAdvancedOptions.jsx';
 
 // Same keys as the Edit-account form's IBAN check (validateIbanForCountry codes).
@@ -36,13 +40,21 @@ const MISSING_KEYS = {
 // the block reads as part of the header. Compact: each label sits INLINE, left of its value (it
 // wraps above it on a narrow screen). The card frame reuses the app's subtle card classes
 // (rounded-xl + border-subtle, as FundsTransferModal / NewAccountWizard).
-const FIELD_LABEL = 'shrink-0 text-sm leading-5 font-medium text-[hsl(var(--muted-foreground))]';
+// ETP-6516 (Figma): the label is as tall as its input and centres its text on it, so it stays on the input's
+// line whether or not a helper sits under the input (the row aligns its cells to the top, see INLINE_ROW).
+const FIELD_LABEL = `${FIELD_HEIGHT} inline-flex shrink-0 items-center text-sm leading-5 font-medium text-foreground`;
 const INPUT_CLASS = `${FIELD_HEIGHT} bg-card focus:ring-2 focus:ring-focus-ring focus:outline-none`;
 // Both cells share one row and one alignment: centred (read-only rows are one text line; with the
 // IBAN input, the creditor cell is as tall as the input row so it centres on it).
-const GRID = `grid grid-cols-2 items-center gap-x-5 ${ROW_GAP_Y} md:grid-cols-4`;
-const INLINE_ROW = 'col-span-2 flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1';
-const VALUE = 'min-w-0 text-sm leading-5 text-foreground';
+// ETP-6516 (Figma): the inner white card is two equal columns split by a vertical divider (one column, no
+// divider, on a payment remittance, which has no creditor identifier); each cell pads itself.
+const GRID = 'grid grid-cols-1 items-start md:grid-cols-2 md:[&>*+*]:border-l md:[&>*+*]:border-[hsl(var(--border-subtle))]';
+const CELL = 'px-4 py-3';
+const INLINE_ROW = `${CELL} flex min-w-0 flex-wrap items-start gap-x-3 gap-y-1`;
+const MESSAGE = `${CELL} m-0 text-sm text-[hsl(var(--muted-foreground))]`;
+// ETP-6516 (Figma): a read-only value reads as the disabled input of the header form (grey box), not as bare text.
+const VALUE_BOX = `${FIELD_HEIGHT} flex min-w-0 flex-1 items-center rounded-lg border border-[hsl(var(--border-control))] bg-[hsl(var(--muted))] px-3 text-sm leading-5 text-muted-foreground`;
+const HELPER = 'pt-1 text-xs text-[hsl(var(--muted-foreground))]';
 
 function isProcessed(data) {
   return data?.processed === true || data?.processed === 'Y';
@@ -73,7 +85,7 @@ function CreditorIdRow({ info, ui, editable, processed, draft, onDraft, alignToI
   const errorKey = draft === null ? null : creditorIdErrorKey(draft);
   const proposed = draft === null && info.creditorIdSource === 'suggested' && shown !== '';
   return (
-    <div className={`${INLINE_ROW}${alignToInput ? ' md:min-h-9 md:self-start' : ''}`} data-testid="remittance-sepa-creditor">
+    <div className={INLINE_ROW} data-testid="remittance-sepa-creditor">
       <CreditorIdLabel ui={ui} htmlFor="remittance-sepa-creditor-input" className={FIELD_LABEL} testId="remittance-sepa-creditor" data-testid="CreditorIdLabel__sepa" />
       {editable ? (
         <div className="min-w-0 flex-1">
@@ -91,17 +103,16 @@ function CreditorIdRow({ info, ui, editable, processed, draft, onDraft, alignToI
           )}
         </div>
       ) : (
-        <span className="inline-flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
+        <div className="min-w-0 flex-1">
           {info.creditorIdAvailable
-            ? <span className={`${VALUE} tabular-nums`} data-testid="remittance-sepa-creditor-value">{info.creditorId}</span>
-            : <span className={VALUE} data-testid="remittance-sepa-creditor-value">—</span>}
+            ? <span className={`${VALUE_BOX} tabular-nums`} data-testid="remittance-sepa-creditor-value">{info.creditorId}</span>
+            : <span className={VALUE_BOX} data-testid="remittance-sepa-creditor-value">—</span>}
           {processed && info.remittanceCreditorId && (
-            <span className="inline-flex items-center gap-1 text-xs text-[hsl(var(--muted-foreground))]" data-testid="remittance-sepa-creditor-locked">
-              <LockIcon className="h-3 w-3 shrink-0" aria-hidden="true" data-testid="Lock__sepa-creditor" />
+            <div className={HELPER} data-testid="remittance-sepa-creditor-locked">
               {ui('sepaCreditorIdLocked')}
-            </span>
+            </div>
           )}
-        </span>
+        </div>
       )}
       {editable && !info.creditorIdAvailable && missingParts && (
         <span
@@ -130,7 +141,7 @@ function IbanEditor({ info, ui, draft, onDraft, requiredError }) {
   const hasValue = shown !== '';
   const accountHasNoIban = info.accountIbanValid !== true && info.ibanSource !== 'account';
   return (
-    <div className="col-span-2 min-w-0" data-testid="remittance-sepa-iban-editor">
+    <div className={`${CELL} min-w-0`} data-testid="remittance-sepa-iban-editor">
       <div className="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
         <Label htmlFor="remittance-sepa-iban-input" className={FIELD_LABEL} data-testid="Label__sepa-iban">
           {ui('remittanceSepaIban')}
@@ -164,8 +175,10 @@ function IbanEditor({ info, ui, draft, onDraft, requiredError }) {
 function IbanReadOnly({ info, ui }) {
   return (
     <div className={INLINE_ROW} data-testid="remittance-sepa-iban">
-      <Label className={FIELD_LABEL} data-testid="Label__sepa-iban-ro">{ui('remittanceSepaIban')}</Label>
-      <span className={`${VALUE} tabular-nums`} data-testid="remittance-sepa-iban-value">{info.iban ? chunkIban(info.iban) : '—'}</span>
+      <Label className={FIELD_LABEL} data-testid="Label__sepa-iban-ro">
+        {ui('remittanceSepaIban')}
+      </Label>
+      <span className={`${VALUE_BOX} tabular-nums`} data-testid="remittance-sepa-iban-value">{info.iban ? chunkIban(info.iban) : '—'}</span>
     </div>
   );
 }
@@ -190,12 +203,35 @@ function IbanReadOnly({ info, ui }) {
  * Above this card, a collection type also shows «Esquema de adeudo» (RemittanceAdvancedOptions).
  * There is no BIC (user decision). The contract lives in sepaFileDataApi.js.
  */
-export default function RemittanceSepaFileData({ data, apiBaseUrl, onChange, registerFields, fieldErrors }) {
+// The header selectors that cascade on the account (decisions.json `dependsOn.field`: the remittance type):
+// the ones to re-read once prepareRemittanceAccount has set the account up.
+const ACCOUNT_DEPENDENT_FIELDS = Object.entries(decisions.entities.remittance.fields)
+  .filter(([, field]) => field?.dependsOn?.field === 'financialAccount')
+  .map(([key]) => key);
+
+/** The account refusals of prepareRemittanceAccount that make the picked account unusable: it is cleared. */
+const UNUSABLE_ACCOUNT_KEYS = new Set([
+  'ETGO_RemittanceAccountNotAllowed',
+  'ETGO_RemittanceAccountNotBank',
+  // ETP-6247 — SEPA remittances are EUR only.
+  'ETGO_RemittanceAccountNotEur',
+]);
+
+function isUnusableAccountError(err) {
+  return err?.status === 422 && (extractBackendMessageKeys(err.body) ?? []).some((key) => UNUSABLE_ACCOUNT_KEYS.has(key));
+}
+
+export default function RemittanceSepaFileData({ data, apiBaseUrl, onChange, onLocalChange, registerFields, fieldErrors }) {
+  const ui = useUI();
+  const apiFetch = useApiFetch(apiBaseUrl);
   const contextKey = JSON.stringify([apiBaseUrl, data?.id, data?.financialAccount, data?.organization, data?.remittanceType]);
   // Whether the user typed an IBAN into the form field `iBAN`: it must not survive a change of account
   // (the server copies the new account's IBAN over it, and a new remittance would still send the typed one).
   const typedRef = useRef(false);
   const accountRef = useRef(data?.financialAccount || null);
+  const prepareRef = useRef(0);
+  const processed = isProcessed(data);
+  const remittanceId = data?.id || null;
   useEffect(() => {
     const account = data?.financialAccount || null;
     if (account === accountRef.current) return;
@@ -205,7 +241,27 @@ export default function RemittanceSepaFileData({ data, apiBaseUrl, onChange, reg
       onChange?.('iBAN', '');
       onChange?.('creditorIdentifier', '');
     }
-  }, [data?.financialAccount, onChange]);
+    // ETP-6148 CP-16 — the account selector also lists older Bank accounts that were never set up for
+    // remittances, and nothing on the item tells them apart, so every change of the account runs
+    // `prepareRemittanceAccount` (idempotent: NOT_NEEDED is one cheap query): a pick by the user, and also a
+    // default that fills the account on a new record. When it sets the account up (PROVISIONED) the type
+    // selector, which read its options as soon as the account changed, is asked to read them again. An
+    // account that cannot be used (422 NotAllowed / NotBank / NotEur) is toasted with the backend's message and
+    // cleared. Any other failure is left to the header save, which provisions too.
+    const requestId = ++prepareRef.current;
+    if (!account || processed) return;
+    prepareRemittanceAccount(apiFetch, remittanceId, account)
+      .then(({ status }) => {
+        if (requestId !== prepareRef.current || status !== 'PROVISIONED') return;
+        ACCOUNT_DEPENDENT_FIELDS.forEach(requestDependentSelectorRefresh);
+      })
+      .catch((err) => {
+        if (requestId !== prepareRef.current || !isUnusableAccountError(err)) return;
+        toast.error(dueItemsErrorMessage(err.body, ui, 'backendError.remittanceAccountNotAllowed'));
+        onChange?.('financialAccount', '');
+        onChange?.('financialAccount$_identifier', '');
+      });
+  }, [data?.financialAccount, onChange, apiFetch, remittanceId, processed, ui]);
   // The collection-only fields (scheme, creditor identifier) are refused by the server on a payment
   // remittance (422 ETGO_RemittanceOptionsCollectionOnly), so choosing a payment type afterwards must leave them OUT
   // of the payload: each goes back to the value the record had when the user first touched any of them.
@@ -232,6 +288,7 @@ export default function RemittanceSepaFileData({ data, apiBaseUrl, onChange, reg
       data={data}
       apiBaseUrl={apiBaseUrl}
       onChange={onChange}
+      onLocalChange={onLocalChange}
       registerFields={registerFields}
       fieldErrors={fieldErrors}
       typedRef={typedRef}
@@ -244,7 +301,7 @@ const IBAN_FIELD_ID = 'remittance-sepa-iban';
 const CREDITOR_FIELD_ID = 'remittance-sepa-creditor';
 const COLLECTION_ONLY_FIELDS = ['directDebitScheme', 'creditorIdentifier'];
 
-function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldErrors, typedRef, markCollectionOnly }) {
+function SepaDataForRecord({ data, apiBaseUrl, onChange, onLocalChange, registerFields, fieldErrors, typedRef, markCollectionOnly }) {
   const ui = useUI();
   const apiFetch = useApiFetch(apiBaseUrl);
   const accountId = data?.financialAccount || null;
@@ -283,13 +340,24 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldEr
     return () => { requestRef.current++; };
   }, [load, data?.updated]);
 
+  // CP-19 — on a SAVED remittance the header's save gate only blocks on a field the user changed
+  // (useFormValidity `skipUnchangedInvalid`), and the gate keys below (`sepaFileIban`,
+  // `sepaFileCreditorId`) are never written by any form, so an invalid typed value left «Guardar» and
+  // «Confirmar» enabled. An invalid draft therefore marks its gate key as changed, with no value: the
+  // key stays missing (so the gate blocks) and is never sent (an undefined value is not in the PATCH
+  // diff). It goes through the hook's own `onLocalChange` (DetailView's formFooter prop), never the
+  // callout-running `onChange`: the key is not a field.
+  const markGateKeyTouched = (gateKey) => onLocalChange?.(gateKey, undefined);
+
   // The remittance's own IBAN is part of the header: a valid typed value goes to the form field `iBAN`
   // (the header's «Guardar» sends it, on create too); an invalid or empty one leaves the field empty.
   const handleIbanDraft = (value) => {
     setIbanDraft(value);
     typedRef.current = true;
     const normalized = normalizeIban(value);
-    onChange?.('iBAN', normalized && !typedIbanError(value) ? normalized : '');
+    const valid = Boolean(normalized) && !typedIbanError(value);
+    onChange?.('iBAN', valid ? normalized : '');
+    if (!valid) markGateKeyTouched('sepaFileIban');
   };
   // Valid = what the user typed is a valid IBAN, or, untouched, the effective IBAN the server holds is.
   const ibanValid = ibanDraft !== null ? (normalizeIban(ibanDraft) !== '' && !typedIbanError(ibanDraft)) : Boolean(info?.ibanValid);
@@ -311,7 +379,9 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldEr
     typedRef.current = true;
     markCollectionOnly();
     const normalized = normalizeCreditorId(value);
-    onChange?.('creditorIdentifier', normalized && !creditorIdErrorKey(value) ? normalized : '');
+    const invalid = Boolean(creditorIdErrorKey(value));
+    onChange?.('creditorIdentifier', normalized && !invalid ? normalized : '');
+    if (invalid) markGateKeyTouched('sepaFileCreditorId');
   };
   const creditorInvalid = creditorDraft !== null && Boolean(creditorIdErrorKey(creditorDraft));
   useEffect(() => {
@@ -322,15 +392,12 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldEr
 
   // Whether the selected remittance type is a collection: `direction` on the type selector's item (known before the
   // first save), else, for a saved remittance, what sepaFileData answers.
-  const [direction, setDirection] = useState(null);
+  // Read through the page-wide cache of remittanceDirection.js (one type-selector request per account and
+  // type, shared with the banner, the status selector and the step dialogs). Only the type answers here:
+  // the record passed carries no status.
   const typeId = data?.remittanceType || null;
-  useEffect(() => {
-    setDirection(null);
-    if (!accountId || !typeId) return undefined;
-    let cancelled = false;
-    fetchRemittanceTypeDirection(apiFetch, accountId, typeId).then((found) => { if (!cancelled) setDirection(found); });
-    return () => { cancelled = true; };
-  }, [apiFetch, accountId, typeId]);
+  const typeRecord = useMemo(() => ({ financialAccount: accountId, remittanceType: typeId }), [accountId, typeId]);
+  const direction = useRemittanceDirection(typeRecord, apiFetch);
   // The value the creditor field holds: typed, else the effective one (remittance's, account's or computed).
   const shownCreditor = creditorDraft ?? info?.creditorId ?? '';
   const creditorValid = normalizeCreditorId(shownCreditor) !== '' && !creditorIdErrorKey(shownCreditor);
@@ -348,16 +415,16 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldEr
   const editable = Boolean(info) && !processed;
   let body;
   if (!accountId) {
-    body = <p className="text-sm text-[hsl(var(--muted-foreground))]" data-testid="remittance-sepa-no-account">{ui('remittanceSepaSelectAccount')}</p>;
+    body = <p className={MESSAGE} data-testid="remittance-sepa-no-account">{ui('remittanceSepaSelectAccount')}</p>;
   } else if (!info) {
     body = loading
-      ? <p className="text-sm text-[hsl(var(--muted-foreground))]" data-testid="remittance-sepa-loading">{ui('loading')}</p>
+      ? <p className={MESSAGE} data-testid="remittance-sepa-loading">{ui('loading')}</p>
       : null;
   } else {
     body = (
       <div className={GRID}>
         {editable
-          ? <IbanEditor info={info} ui={ui} draft={ibanDraft} onDraft={handleIbanDraft} requiredError={Boolean(fieldErrors?.sepaFileIban)} data-testid="IbanEditor__sepa" />
+          ? <IbanEditor info={info} ui={ui} draft={ibanDraft} onDraft={handleIbanDraft} requiredError={Boolean(fieldErrors?.sepaFileIban) || (ibanDraft !== null && normalizeIban(ibanDraft) === '')} data-testid="IbanEditor__sepa" />
           : <IbanReadOnly info={info} ui={ui} data-testid="IbanReadOnly__sepa" />}
         {isCollection !== false && <CreditorIdRow info={info} ui={ui} processed={processed} editable={!processed} draft={creditorDraft} onDraft={handleCreditorDraft} alignToInput={editable || !processed} data-testid="CreditorIdRow__sepa" />}
       </div>
@@ -373,14 +440,14 @@ function SepaDataForRecord({ data, apiBaseUrl, onChange, registerFields, fieldEr
       <RemittanceAdvancedOptions info={info} processed={processed} onChange={onChange} onTouched={markCollectionOnly} data-testid="RemittanceAdvancedOptions__header" />
     )}
     <section
-      className="col-span-full overflow-hidden rounded-xl border border-[hsl(var(--border-subtle))] bg-card"
+      className={`col-span-full ${GRAY_FRAME}`}
       aria-labelledby="remittance-sepa-title"
       data-testid="remittance-sepa-file-data"
     >
-      <header className="flex items-center justify-between gap-3 border-b border-[hsl(var(--border-subtle))] bg-[hsl(var(--muted))] px-4 py-1.5">
-        <h3 id="remittance-sepa-title" className="text-sm font-semibold text-foreground">{ui('remittanceSepaTitle')}</h3>
+      <header className="flex items-center justify-between gap-3 px-3 pt-2">
+        <h3 id="remittance-sepa-title" className="m-0 text-sm font-medium text-foreground">{ui('remittanceSepaTitle')}</h3>
       </header>
-      <div className="px-4 py-2.5">{body}</div>
+      <div className={WHITE_CARD} data-testid="remittance-sepa-card">{body}</div>
     </section>
     {/* ETP-6247 — «Antes de confirmar» / «Fichero SEPA», the next card of the same block. */}
     <RemittanceFileCard data={data} apiBaseUrl={apiBaseUrl} creditorValid={creditorValid} data-testid="RemittanceFileCard__sepa" />

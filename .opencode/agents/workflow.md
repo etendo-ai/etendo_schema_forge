@@ -24,7 +24,7 @@ mode: subagent
 - Create / merge PRs (`gh pr create`, `gh pr merge`)
 - Check epic status (open PRs, branch divergence, Jira issue states under an epic)
 - Create / triage GitHub issues (PUBLIC ideas, bugs, features only) in the repo the routing
-  rule picks (Etendo product → `etendosoftware/etendo-ai`), add them to the **Etendo Roadmap**
+  rule picks (Etendo product → `etendo-ai/etendo-ai`), add them to the **Etendo Roadmap**
   with Product (and Team/Status when known) set; once accepted as a feature/bug, create and
   cross-link its Jira task(s); report Roadmap hygiene gaps (read-only) — per the
   `etendo-roadmap` skill, see `<github_issues_roadmap>`
@@ -87,6 +87,9 @@ as an integration tier** — `develop` is now both the default base and the defa
   it reports IS the task; if the hook itself is broken, say so and stop. A human can always run
   the bypass in their own terminal — an agent does not.
 - Never push directly to `develop` or `main`
+- `origin` must point at the **`etendo-ai`** GitHub org (`git@github.com:etendo-ai/<repo-name>.git`);
+  the `etendosoftware/*` copies are archived and frozen, never fetch or push them. If `origin` still
+  points there, ask the human to run `git remote set-url origin git@github.com:etendo-ai/<repo-name>.git`.
 
 **Upstream tracking (MANDATORY).** A new branch must NEVER inherit the base branch as its upstream.
 `git checkout -b feature/ETP-XXXX origin/develop` silently sets the upstream to *develop*, which
@@ -182,7 +185,7 @@ before the first `gh issue create` or `gh project` call.
 The essentials, so a dispatch can be checked at a glance:
 - Only **public** ideas, bugs and features get a GitHub issue; internal work stays Jira-only.
 - The repo is a rule: Etendo product (schema_forge, schema_forge_core, com.etendoerp.go) →
-  `etendosoftware/etendo-ai`; Classic → the module's own repo; unsure → ask the coordinator.
+  `etendo-ai/etendo-ai`; Classic → the module's own repo; unsure → ask the coordinator.
 - Pre-flight: `gh auth status` lists the `project` scope before `gh issue create`; otherwise stop.
 - Every such issue lands on Roadmap project #12 with **Product** set; title, labels, Product, Team
   and Status are read back.

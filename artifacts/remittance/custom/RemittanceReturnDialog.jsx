@@ -1,16 +1,20 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { WarningIcon, MagnifyingGlassIcon, CheckSquareIcon } from '@phosphor-icons/react';
-import { toast } from 'sonner';
+import { WarningIcon, MagnifyingGlassIcon, CheckIcon, MinusIcon } from '@phosphor-icons/react';
+import { toast } from '@/lib/notify.jsx';
 import { useLocaleSwitch, useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';
 import { InfoBanner } from '@/components/InfoBanner';
+import { TruncatedText } from '@/components/ui/truncated-text';
+import { RemittanceBannerText } from './RemittanceStatusChange.jsx';
 import { Checkbox } from '@/components/ui/checkbox';
 import { DateField } from '@/components/ui/date-field';
 import { Label } from '@/components/ui/label';
 import { cn } from '@/lib/utils';
 import { formatCurrency } from '@/lib/formatCurrency.js';
+import { useCurrency } from '@/hooks/useCurrency';
+import { resolveRowCurrency } from '@/lib/rowCurrency.js';
 import { formatCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
 import {
   fetchRemittanceLines,
@@ -35,7 +39,7 @@ export function returnLineSummary(line) {
     documentNo: line.invoiceDocumentNo ?? '—',
     partner: line['businessPartner$_identifier'] ?? line.businessPartnerName ?? '',
     amount: Number(line.amount ?? 0),
-    currency: line.currency ?? null,
+    currency: resolveRowCurrency(line, { currencyField: 'currency' }) ?? null,
   };
 }
 
@@ -112,7 +116,10 @@ export function returnGroupSummary(group) {
 const CONTROL = 'border-[hsl(var(--sf-border-input))] shadow-[var(--sf-shadow-xs)]';
 const ICON = 'text-[hsl(var(--sf-icon-outline-secondary))]';
 
-function InstructionRow({ group, checked, onToggle, ui, locale }) {
+// ETP-6516 (Figma «Devolver recibos»): checkbox | Recibo | Cliente | Importe, the header row uses the same grid.
+const ROW_GRID = 'grid grid-cols-[1.5rem_minmax(0,1fr)_minmax(0,1.3fr)_7rem] items-center gap-3';
+
+function InstructionRow({ group, checked, onToggle, ui, locale, fallbackCurrency }) {
   const item = returnGroupSummary(group);
   const { info } = group;
   const returnable = group.returnable;
@@ -131,7 +138,8 @@ function InstructionRow({ group, checked, onToggle, ui, locale }) {
       aria-disabled={!returnable}
       onClick={returnable ? onToggle : undefined}
       className={cn(
-        'flex min-h-12 items-center gap-3 border-b border-[hsl(var(--border-subtle))] px-3 py-2 text-sm',
+        ROW_GRID,
+        'min-h-12 border-b border-[hsl(var(--border-subtle))] px-3 py-2 text-sm last:border-b-0',
         returnable ? 'cursor-pointer hover:bg-muted/60' : 'cursor-not-allowed opacity-60',
         checked && 'bg-muted/40',
       )}
@@ -147,22 +155,44 @@ function InstructionRow({ group, checked, onToggle, ui, locale }) {
         aria-label={ui('selectRow')}
         data-testid="remittance-return-check" />
       {item.single ? (
-        <span className="min-w-0 flex-1 truncate">{item.documentNos[0]}{item.partner ? ` · ${item.partner}` : ''}</span>
+        <>
+          <TruncatedText text={item.documentNos[0]} className="min-w-0 font-medium" data-testid="TruncatedText__return-document" />
+          <span className="flex min-w-0 flex-col">
+            <TruncatedText text={item.partner} data-testid="TruncatedText__return-partner" />
+            {note && <TruncatedText text={note} className="text-xs text-muted-foreground" data-testid="remittance-return-note" />}
+          </span>
+        </>
       ) : (
-        <span className="flex min-w-0 flex-1 flex-col" data-testid="remittance-return-group">
-          <span className="truncate">
-            {item.partner ?? ui('remittanceReturnSeveralPartners')}
-            {' · '}
-            {ui('remittanceReturnInvoiceCount', { count: item.documentNos.length })}
+        <>
+          <TruncatedText text={item.documentNos.join(', ')} className="min-w-0 font-medium" data-testid="remittance-return-group-invoices" />
+          <span className="flex min-w-0 flex-col" data-testid="remittance-return-group">
+            <TruncatedText
+              text={`${item.partner ?? ui('remittanceReturnSeveralPartners')} · ${ui('remittanceReturnInvoiceCount', { count: item.documentNos.length })}`}
+              data-testid="TruncatedText__return-group-partner" />
+            {note && <TruncatedText text={note} className="text-xs text-muted-foreground" data-testid="remittance-return-note" />}
           </span>
-          <span className="truncate text-xs text-muted-foreground" title={item.documentNos.join(', ')} data-testid="remittance-return-group-invoices">
-            {item.documentNos.join(', ')}
-          </span>
-        </span>
+        </>
       )}
-      {note && <span className="shrink-0 text-xs text-muted-foreground" data-testid="remittance-return-note">{note}</span>}
-      <span className="w-28 shrink-0 text-right tabular-nums">{formatCurrency(item.currency, item.amount)}</span>
+      <span className="text-right tabular-nums">{formatCurrency(item.currency ?? fallbackCurrency, item.amount)}</span>
     </li>
+  );
+}
+
+/** The header row's select-all: a checkbox glyph (checked / partial) with the select-all text for assistive tech. */
+function SelectAllHeader({ allSelected, someSelected, disabled, onToggle, ui }) {
+  return (
+    <button
+      type="button"
+      role="checkbox"
+      aria-checked={allSelected ? true : (someSelected ? 'mixed' : false)}
+      onClick={onToggle}
+      disabled={disabled}
+      className="inline-flex h-5 w-5 items-center justify-center rounded border border-[hsl(var(--sf-border-input))] bg-card text-primary-foreground transition-colors disabled:cursor-not-allowed disabled:opacity-50 aria-checked:border-primary aria-checked:bg-primary aria-[checked=mixed]:border-primary aria-[checked=mixed]:bg-primary"
+      data-testid="remittance-return-select-all">
+      {allSelected && <CheckIcon size={14} weight="bold" aria-hidden="true" data-testid="Check__remittance-return" />}
+      {!allSelected && someSelected && <MinusIcon size={14} weight="bold" aria-hidden="true" data-testid="Minus__remittance-return" />}
+      <span className="sr-only">{ui(allSelected ? 'deselectAll' : 'selectAll')}</span>
+    </button>
   );
 }
 
@@ -180,6 +210,8 @@ function InstructionRow({ group, checked, onToggle, ui, locale }) {
  */
 export default function RemittanceReturnDialog({ record, apiBaseUrl, onRefresh, onClose }) {
   const ui = useUI();
+  // ETP-6516 — the lines carry no currency: use the session currency, as the lines grid does (EUR-only remittances).
+  const sessionCurrency = useCurrency();
   const { locale } = useLocaleSwitch();
   const apiFetch = useApiFetch(apiBaseUrl);
   const remittanceId = record?.id;
@@ -221,7 +253,7 @@ export default function RemittanceReturnDialog({ record, apiBaseUrl, onRefresh, 
   }), [groups, needle]);
   const selectedLines = useMemo(() => lines.filter((l) => selected.has(l.id)), [lines, selected]);
   const selectedInstructions = groups.filter((g) => g.lineIds.some((id) => selected.has(id))).length;
-  const currency = selectedLines.find((l) => l.currency)?.currency ?? lines.find((l) => l.currency)?.currency ?? null;
+  const currency = selectedLines.map((l) => returnLineSummary(l).currency).find(Boolean) ?? lines.map((l) => returnLineSummary(l).currency).find(Boolean) ?? sessionCurrency ?? null;
   const total = selectedLines.reduce((sum, l) => sum + returnLineSummary(l).amount, 0);
   const returnableVisible = visible.filter((g) => g.returnable);
   const allSelected = returnableVisible.length > 0 && returnableVisible.every((g) => g.lineIds.every((id) => selected.has(id)));
@@ -246,13 +278,18 @@ export default function RemittanceReturnDialog({ record, apiBaseUrl, onRefresh, 
 
   const content = (
     <ActionChoiceModal
-      title={ui('remittanceReturnTitle')}
+      title={(
+        <span className="flex flex-col gap-1">
+          <span>{ui('remittanceReturnTitle')}</span>
+          <span className="text-sm font-normal text-[hsl(var(--muted-foreground))]" data-testid="remittance-return-subtitle">{ui('remittanceReturnSubtitle')}</span>
+        </span>
+      )}
       summaryColumns={[
-        { key: 'count', label: ui('remittanceReturnInstructions'), testId: 'remittance-return-count' },
+        { key: 'count', label: ui('remittanceConfirmInvoices'), testId: 'remittance-return-count' },
         { key: 'total', label: ui('remittanceConfirmTotal'), testId: 'remittance-return-total' },
         { key: 'date', label: ui('remittanceReturnDate'), testId: 'remittance-return-date-label' },
       ]}
-      summaryData={{ count: selectedInstructions, total: formatCurrency(currency, total), date: formatCalendarDate(returnDate, locale) }}
+      summaryData={{ count: selectedLines.length, total: formatCurrency(currency, total), date: formatCalendarDate(returnDate, locale) }}
       options={[]}
       onCancel={() => { if (!busy) onClose?.(); }}
       onContinue={handleReturn}
@@ -260,6 +297,8 @@ export default function RemittanceReturnDialog({ record, apiBaseUrl, onRefresh, 
       primaryLabel={ui('remittanceReturnAction')}
       loadingLabel={ui('remittanceReturnAction')}
       primaryDisabled={!canReturn}
+      primaryTone="danger"
+      width={632}
       testId="remittance-return-dialog"
       data-testid="ActionChoiceModal__remittance-return">
       <div className="flex flex-col gap-3" data-testid="remittance-return-body">
@@ -268,56 +307,60 @@ export default function RemittanceReturnDialog({ record, apiBaseUrl, onRefresh, 
         {!loading && notCollection && <p className="m-0 text-sm text-[hsl(var(--muted-foreground))]" data-testid="remittance-return-not-collection">{ui('remittanceReturnReasonNotCollection')}</p>}
         {!loading && state?.collection && (
           <div className="flex flex-col gap-2">
-            <div className="flex h-10 items-center gap-3">
-              <label className="relative flex h-10 min-w-0 flex-1 items-center">
-                <MagnifyingGlassIcon size={20} aria-hidden="true" className={cn('pointer-events-none absolute left-2', ICON)} data-testid="Search__remittance-return" />
-                <input
-                  type="text"
-                  value={query}
-                  onChange={(e) => setQuery(e.target.value)}
-                  placeholder={ui('remittanceReturnSearch')}
-                  aria-label={ui('remittanceReturnSearch')}
-                  disabled={busy}
-                  className={cn('h-10 w-full rounded-lg border bg-card py-2 pl-9 pr-2 text-sm leading-6 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-focus-ring', CONTROL)}
-                  data-testid="remittance-return-search" />
-              </label>
-              <button
-                type="button"
-                onClick={() => setSelected(allSelected ? new Set() : selectAllReturnable(state, returnableVisible.flatMap((g) => g.lineIds)))}
-                disabled={busy || returnableVisible.length === 0}
-                aria-pressed={allSelected}
-                className="inline-flex h-10 shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium leading-6 transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-                data-testid="remittance-return-select-all">
-                <CheckSquareIcon size={20} aria-hidden="true" className={ICON} data-testid="SquareCheck__remittance-return" />
-                {ui(allSelected ? 'deselectAll' : 'selectAll')}
-              </button>
-            </div>
-            <ul role="listbox" aria-multiselectable="true" aria-label={ui('remittanceReturnTitle')} className="m-0 max-h-56 list-none overflow-y-auto rounded-lg border border-[hsl(var(--border-subtle))] p-0" data-testid="remittance-return-lines">
-              {visible.map((group) => (
-                <InstructionRow
-                  key={group.key}
-                  group={group}
-                  checked={group.lineIds.every((id) => selected.has(id))}
-                  onToggle={() => setSelected((prev) => toggleReturnSelection(prev, state, group.lineIds))}
+            <label className="relative flex h-10 min-w-0 items-center">
+              <MagnifyingGlassIcon size={20} aria-hidden="true" className={cn('pointer-events-none absolute left-2', ICON)} data-testid="Search__remittance-return" />
+              <input
+                type="text"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder={ui('remittanceReturnSearch')}
+                aria-label={ui('remittanceReturnSearch')}
+                disabled={busy}
+                className={cn('h-10 w-full rounded-lg border bg-card py-2 pl-9 pr-2 text-sm leading-6 outline-none placeholder:text-muted-foreground focus-visible:ring-2 focus-visible:ring-focus-ring', CONTROL)}
+                data-testid="remittance-return-search" />
+            </label>
+            <div className="overflow-hidden rounded-lg border border-[hsl(var(--border-subtle))]">
+              <div className={cn(ROW_GRID, 'min-h-10 border-b border-[hsl(var(--border-subtle))] px-3 py-2 text-sm font-medium')} data-testid="remittance-return-header">
+                <SelectAllHeader
+                  allSelected={allSelected}
+                  someSelected={selectedLines.length > 0}
+                  disabled={busy || returnableVisible.length === 0}
+                  onToggle={() => setSelected(allSelected ? new Set() : selectAllReturnable(state, returnableVisible.flatMap((g) => g.lineIds)))}
                   ui={ui}
-                  locale={locale}
-                  data-testid="InstructionRow__return" />
-              ))}
-            </ul>
+                  data-testid="SelectAllHeader__return" />
+                <span>{ui('remittanceReturnColReceipt')}</span>
+                <span>{ui('remittanceReturnColCustomer')}</span>
+                <span className="text-right">{ui('remittanceReturnColAmount')}</span>
+              </div>
+              <ul role="listbox" aria-multiselectable="true" aria-label={ui('remittanceReturnTitle')} className="m-0 max-h-56 list-none overflow-y-auto p-0" data-testid="remittance-return-lines">
+                {visible.map((group) => (
+                  <InstructionRow
+                    fallbackCurrency={sessionCurrency}
+                    key={group.key}
+                    group={group}
+                    checked={group.lineIds.every((id) => selected.has(id))}
+                    onToggle={() => setSelected((prev) => toggleReturnSelection(prev, state, group.lineIds))}
+                    ui={ui}
+                    locale={locale}
+                    data-testid="InstructionRow__return" />
+                ))}
+              </ul>
+            </div>
           </div>
         )}
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor="remittance-return-date">{ui('remittanceReturnDate')}</Label>
+          <Label htmlFor="remittance-return-date">{ui('remittanceReturnDate')} <span className="text-destructive" aria-hidden="true">*</span></Label>
           <DateField
             id="remittance-return-date"
             value={returnDate}
             onChange={setReturnDate}
             disabled={busy}
             data-testid="remittance-return-date" />
+          <span className="text-sm text-[hsl(var(--muted-foreground))]" data-testid="remittance-return-date-hint">{ui('remittanceReturnDateHint')}</span>
           {!dateValid && <span className="text-xs text-destructive" role="alert" data-testid="remittance-return-date-error">{ui('remittanceReturnDateFuture')}</span>}
         </div>
-        <InfoBanner tone="danger" icon={WarningIcon} dismissible={false} role="alert" data-testid="remittance-return-warning">
-          {ui('remittanceReturnWarning')}
+        <InfoBanner tone="warning" icon={WarningIcon} dismissible={false} role="alert" data-testid="remittance-return-warning">
+          <RemittanceBannerText title={ui('remittanceReturnWarningTitle')}>{ui('remittanceReturnWarning')}</RemittanceBannerText>
         </InfoBanner>
         {problems.length > 0 && (
           <ul className="m-0 list-disc space-y-0.5 pl-5 text-sm text-foreground" role="alert" data-testid="remittance-return-problems">

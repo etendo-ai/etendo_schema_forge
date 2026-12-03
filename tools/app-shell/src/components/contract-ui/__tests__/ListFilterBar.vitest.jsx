@@ -128,6 +128,34 @@ describe('ListFilterBar', () => {
     expect(funnelBtn).toBeInTheDocument();
   });
 
+  it('default filter button shows the funnel and the Filtros text, with no aria-label', () => {
+    render(<ListFilterBar columns={COLUMNS} />);
+    const btn = screen.getByTestId('filter-advanced');
+    expect(btn).toHaveTextContent('filters');
+    expect(btn).not.toHaveAttribute('aria-label');
+  });
+
+  it("filterButtonVariant 'icon' renders a funnel-only 40x40 button that keeps its accessible name and testid", () => {
+    render(<ListFilterBar columns={COLUMNS} filterButtonVariant="icon" />);
+    const btn = screen.getByTestId('filter-advanced');
+    expect(btn).toHaveAttribute('aria-label', 'filters');
+    expect(btn).toHaveAttribute('title', 'filters');
+    expect(btn).toHaveTextContent('');
+    expect(btn.className).toContain('w-10');
+    expect(btn.className).not.toContain('px-3');
+  });
+
+  it("the 'icon' variant keeps the active-conditions badge", () => {
+    render(
+      <ListFilterBar
+        columns={COLUMNS}
+        filterButtonVariant="icon"
+        advancedFilter={{ conditions: [{ field: 'name', operator: 'contains', value: 'x' }] }}
+      />,
+    );
+    expect(screen.getByTestId('filter-advanced')).toHaveTextContent('1');
+  });
+
   it('renders status filter when a status column exists', () => {
     render(
       <ListFilterBar

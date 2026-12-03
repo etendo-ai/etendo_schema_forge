@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/components/CopilotContext.jsx
+ */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -12,7 +15,7 @@ const locale = name => JSON.parse(read(`../${name}.json`)).genericLabels;
 describe('agent chat naming', () => {
   it('the chat title is "Etendo AI"', () => {
     const source = read('../../components/CopilotContext.jsx');
-    assert.match(source, /name: 'Etendo AI'/);
+    assert.match(source, /: 'Etendo AI'/); // the default; unified support names the chat ValerIA
     assert.doesNotMatch(source, /Etendo Go AI/);
   });
 

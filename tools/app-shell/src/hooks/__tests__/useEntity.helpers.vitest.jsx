@@ -406,6 +406,11 @@ describe('useEntity helpers', () => {
       expect(shouldSkipPayloadField('bp$_identifier', 'Acme', defaultRefs, userRefs, reqKeys, false, {})).toBe(true);
     });
 
+    // ETP-6516: the server's suggested placeholder is display-only data, never a payload field.
+    it('skips <field>$_placeholder companion fields', () => {
+      expect(shouldSkipPayloadField('name$_placeholder', 'Cobros diciembre 2026', defaultRefs, userRefs, reqKeys, false, {})).toBe(true);
+    });
+
     it('skips empty string values', () => {
       expect(shouldSkipPayloadField('name', '', defaultRefs, userRefs, reqKeys, false, {})).toBe(true);
     });
@@ -558,6 +563,13 @@ describe('useEntity helpers', () => {
       const selected = { id: '1', name: 'X' };
       const payload = buildPatchPayload(editing, selected);
       expect(payload.id).toBeUndefined();
+    });
+
+    // ETP-6516: a `<field>$_placeholder` companion never reaches a PATCH.
+    it('never sends a <field>$_placeholder companion', () => {
+      const editing = { id: '1', name: 'New', 'name$_placeholder': 'Cobros diciembre 2026' };
+      const selected = { id: '1', name: 'Old' };
+      expect(buildPatchPayload(editing, selected)).toEqual({ name: 'New' });
     });
   });
 

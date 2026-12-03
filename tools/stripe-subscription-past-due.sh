@@ -47,7 +47,7 @@ set -Eeuo pipefail
 # Where the outcome is read from (ETP-5046):
 #   The webhook writes the lifecycle outcome to the tenant's OPEN
 #   ETGO_SUBSCRIPTION row when it has one (every purchase since ETP-5046, and
-#   every tenant backfilled by R37), and to the ETGO_SubscriptionStatus /
+#   every tenant backfilled by R37/R60), and to the ETGO_SubscriptionStatus /
 #   ETGO_SubscriptionDueAt AD_Preference projection only when it has none.
 #   This script reads the same store: the row's STATUS (active / past_due /
 #   canceled, reported as CURRENT / PAST_DUE / EXPIRED so both stores compare
