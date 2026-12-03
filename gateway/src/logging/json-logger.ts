@@ -37,11 +37,10 @@ export function writeLog(level: Level, msg: string, fields: Record<string, unkno
   (LEVELS[level] >= LEVELS.error ? process.stderr : process.stdout).write(line);
 }
 
-/** Splits Nest's trailing optional parameters: the last string is the context. */
-function splitContext(optional: unknown[]): { rest: unknown[]; context?: string } {
+/** Nest's trailing optional parameter: the last string is the context. */
+function splitContext(optional: unknown[]): { context?: string } {
   const last = optional[optional.length - 1];
-  if (typeof last === 'string') return { rest: optional.slice(0, -1), context: last };
-  return { rest: optional };
+  return typeof last === 'string' ? { context: last } : {};
 }
 
 export class JsonLogger implements LoggerService {

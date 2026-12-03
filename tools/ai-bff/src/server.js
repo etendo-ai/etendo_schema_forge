@@ -11,7 +11,7 @@ import { createTurnRecorder, usageEndpoint } from './usage.js';
 import { buildSystemPrompt } from './systemPrompt.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
 import { manualTools } from './manualTools.js';
-import { log, requestId, serializeError } from './log.js';
+import { attachRequestLog, log, serializeError } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
 import { sanitizeTextStream } from './answerSanitizer.js';
 import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
@@ -670,34 +670,13 @@ const ROUTES = { 'POST /api/ai/chat': '/api/ai/chat' };
 export function createServer() {
   return http.createServer(async (req, res) => {
   const isHealth = req.method === 'GET' && req.url === '/health';
-  const start = process.hrtime.bigint();
-  const id = requestId(req);
-  req.requestId = id;
-  res.setHeader('X-Request-Id', id);
-  if (!isHealth) {
-    let logged = false;
-    const emit = aborted => {
-      if (logged) return;
-      logged = true;
-      const status = res.statusCode;
-      log(status >= 500 ? 'error' : 'info', 'request', {
-        method: req.method,
-        route: ROUTES[`${req.method} ${(req.url || '').split('?')[0]}`] ?? 'unmatched',
-        status,
-        duration_ms: Math.round(Number(process.hrtime.bigint() - start) / 1e6),
-        request_id: id,
-        ...(aborted ? { aborted: true } : {}),
-        ...(res.streamError ? { stream_error: true } : {}),
-      });
-    };
-    res.on('finish', () => emit(false));
-    res.on('close', () => emit(!res.writableFinished));
-  }
+  const id = attachRequestLog(req, res, ROUTES, isHealth);
   if (isHealth) return json(res, 200, { ok: true });
   if (req.method === 'POST' && req.url === '/api/ai/chat') {
     try { return await handleChat(req, res); } catch (error) {
-      log('warn', 'bad request', { request_id: id, error: { name: error?.name, message: error instanceof Error ? error.message : String(error) } });
-      return json(res, 400, { error: error instanceof Error ? error.message : 'Request failed' });
+      const message = error instanceof Error ? error.message : 'Request failed';
+      log('warn', 'bad request', { request_id: id, error: { name: error?.name, message } });
+      return json(res, 400, { error: message });
     }
   }
   json(res, 404, { error: 'Not found' });

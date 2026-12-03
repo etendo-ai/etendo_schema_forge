@@ -111,9 +111,12 @@ with `status`, `route`, `duration_ms` and `request_id`; an error has `"level":"e
 inside the same line. Use a CloudWatch JSON filter pattern as `--pattern`:
 
 ```bash
-make logs ARGS="--service public-api --env production --since 1h --pattern '{ $.status >= 500 }'"
-make logs ARGS="--service ai-bff --env production --since 1h --pattern '{ $.level = \"error\" }'"
+scripts/tail-logs.sh --service public-api --env production --since 1h --pattern '{ $.status >= 500 }'
+scripts/tail-logs.sh --service ai-bff --env experimental --since 1h --pattern '{ $.level = "error" }'
 ```
+
+Call the script directly: through `make logs ARGS="..."` make expands `$.` in the pattern. `ai-bff` has no
+`production` entry in the table above; for another group pass `--log-group`.
 
 The `ai-bff` text lines such as `[ai-bff] model stream error:` no longer exist. See `tools/ai-bff/README.md`
 (Logs) and `docs/ops/public-api-gateway-deploy.md`.

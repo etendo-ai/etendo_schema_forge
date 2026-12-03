@@ -29,12 +29,12 @@ async function captured(fn) {
   const so = process.stdout.write;
   const se = process.stderr.write;
   // Our JSON lines are kept; anything else (the test runner's own reports) passes through.
-  const through = original => (chunk, ...rest) => {
+  const through = (original, stream) => (chunk, ...rest) => {
     if (String(chunk).startsWith('{"time"')) { raw.push(String(chunk)); return true; }
-    return original.call(process.stdout, chunk, ...rest);
+    return original.call(stream, chunk, ...rest);
   };
-  process.stdout.write = through(so);
-  process.stderr.write = through(se);
+  process.stdout.write = through(so, process.stdout);
+  process.stderr.write = through(se, process.stderr);
   let result;
   try { result = await fn(); } finally { process.stdout.write = so; process.stderr.write = se; }
   // Let the 'finish' listener of the last response run before the capture ends.

@@ -39,3 +39,35 @@ export function requestId(req) {
   }
   return randomUUID();
 }
+
+/**
+ * Gives the request its id (also returned as X-Request-Id) and, unless `silent`,
+ * writes one `request` line when the response finishes or the connection closes.
+ * `routes` maps "METHOD /path" to the route label; anything else is `unmatched`.
+ * The URL and its query string are never logged.
+ */
+export function attachRequestLog(req, res, routes, silent = false) {
+  const start = process.hrtime.bigint();
+  const id = requestId(req);
+  req.requestId = id;
+  res.setHeader('X-Request-Id', id);
+  if (silent) return id;
+  let logged = false;
+  const emit = aborted => {
+    if (logged) return;
+    logged = true;
+    const status = res.statusCode;
+    log(status >= 500 ? 'error' : 'info', 'request', {
+      method: req.method,
+      route: routes[`${req.method} ${(req.url || '').split('?')[0]}`] ?? 'unmatched',
+      status,
+      duration_ms: Math.round(Number(process.hrtime.bigint() - start) / 1e6),
+      request_id: id,
+      ...(aborted ? { aborted: true } : {}),
+      ...(res.streamError ? { stream_error: true } : {}),
+    });
+  };
+  res.on('finish', () => emit(false));
+  res.on('close', () => emit(!res.writableFinished));
+  return id;
+}

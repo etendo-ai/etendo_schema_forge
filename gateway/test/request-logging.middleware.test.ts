@@ -36,12 +36,12 @@ async function captured<T>(fn: () => Promise<T>): Promise<{ result: T; raw: stri
   const so = process.stdout.write;
   const se = process.stderr.write;
   // Our JSON lines are kept; anything else (the test runner's own reports) passes through.
-  const through = (original: typeof process.stdout.write) => ((chunk: unknown, ...rest: unknown[]) => {
+  const through = (original: typeof process.stdout.write, stream: NodeJS.WriteStream) => ((chunk: unknown, ...rest: unknown[]) => {
     if (String(chunk).startsWith('{"time"')) { chunks.push(String(chunk)); return true; }
-    return (original as any).call(process.stdout, chunk, ...rest);
+    return (original as any).call(stream, chunk, ...rest);
   }) as typeof process.stdout.write;
-  process.stdout.write = through(so);
-  process.stderr.write = through(se);
+  process.stdout.write = through(so, process.stdout);
+  process.stderr.write = through(se, process.stderr);
   let result: T;
   try { result = await fn(); } finally { process.stdout.write = so; process.stderr.write = se; }
   const raw = chunks.filter((chunk) => chunk.startsWith('{"time"')).join('');
