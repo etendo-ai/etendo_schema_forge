@@ -196,25 +196,28 @@ function hasLink(value) {
   return typeof value === 'string' && LINK.test(value);
 }
 
-/**
- * The retirement record: the out-of-registry evidence (Datadog, user docs, the ticket's own
- * debt list, the owner's yes) that ETP-6425 shows a bot will otherwise never look for.
- */
-export function checkRetirementRecord(feature) {
-  const record = feature.retirement && typeof feature.retirement === 'object' ? feature.retirement : null;
-  const retirement = record || {};
-  const ttlNote = feature.flag?.ttlNote || retirement.ttlNote || '';
+function checkTicketItem(item) {
+  const id = item?.id || '(no id)';
+  if (hasLink(item?.evidence)) {
+    // Evidence counts only when it was taken in Production: a QA, staging or local run says
+    // nothing about what users get (ETP-6425).
+    return item.env === 'production' ? [] : [block('ticket-item-not-production', `ticket item ${id}: evidence is from "${item.env ?? 'unstated'}", not production`,
+      'repeat it in Production and link that, then set "env": "production" — QA, staging or local runs are not evidence')];
+  }
+  if (!item?.accepted) {
+    return [block('ticket-item-open', `ticket item ${id}: ${firstSentence(item?.note || '')} — no evidence linked`,
+      'do it and link the evidence, or a human accepts it ("accepted": { by, date, ref })')];
+  }
+  const problems = acceptanceProblems(item.accepted);
+  if (!problems.length) {
+    return [info('accepted', `ticket item ${id}: accepted by ${item.accepted.by} on ${item.accepted.date} (${item.accepted.ref})`)];
+  }
+  return [block('ticket-item-open', `ticket item ${id}: acceptance record rejected: ${problems.join('; ')}`,
+    'fix the record; only a human can accept')];
+}
+
+function checkEvidence(retirement, ttlNote) {
   const results = [];
-  if (!record) {
-    results.push(block('no-retirement-record', 'the feature has no "retirement" record — every field below is missing',
-      'add one per docs/flag-retirement.md §3; only a human can fill signOff and acceptances'));
-  }
-  if (!['ship', 'kill'].includes(retirement.branch)) {
-    results.push(block('branch-missing', `retirement.branch is "${retirement.branch ?? ''}"`, 'set "ship" or "kill" — decided with the human, never by the agent'));
-  }
-  if (typeof retirement.ticket !== 'string' || !retirement.ticket.trim()) {
-    results.push(block('ticket-missing', 'retirement.ticket is missing', 'name the ticket that authorizes the retirement'));
-  }
   const evidence = retirement.evidence || {};
   if (!hasLink(evidence.datadog)) {
     results.push(block('evidence-datadog', 'no Datadog evidence linked (retirement.evidence.datadog)',
@@ -231,42 +234,52 @@ export function checkRetirementRecord(feature) {
     results.push(block('ttl-note', `ttlNote: "${firstSentence(ttlNote)}"`,
       'link evidence that what it states holds in retirement.evidence.ttlNote'));
   }
-  if (!Array.isArray(retirement.ticketItems)) {
+  return results;
+}
+
+function checkSignOff(feature, retirement) {
+  if (!retirement.signOff) {
+    return [block('signoff-missing', 'no owner sign-off (retirement.signOff)',
+      `${feature.owner || 'the owner'} (a human) approves in writing; record { by, date, ref }`)];
+  }
+  const problems = acceptanceProblems(retirement.signOff);
+  return problems.length
+    ? [block('signoff-invalid', `retirement.signOff rejected: ${problems.join('; ')}`, 'only a human can sign off')]
+    : [];
+}
+
+function checkIdentity(retirement) {
+  const results = [];
+  if (!['ship', 'kill'].includes(retirement.branch)) {
+    results.push(block('branch-missing', `retirement.branch is "${retirement.branch ?? ''}"`, 'set "ship" or "kill" — decided with the human, never by the agent'));
+  }
+  if (typeof retirement.ticket !== 'string' || !retirement.ticket.trim()) {
+    results.push(block('ticket-missing', 'retirement.ticket is missing', 'name the ticket that authorizes the retirement'));
+  }
+  return results;
+}
+
+/**
+ * The retirement record: the out-of-registry evidence (Datadog, user docs, the ticket's own
+ * debt list, the owner's yes) that ETP-6425 shows a bot will otherwise never look for.
+ */
+export function checkRetirementRecord(feature) {
+  const record = feature.retirement && typeof feature.retirement === 'object' ? feature.retirement : null;
+  const retirement = record || {};
+  const ttlNote = feature.flag?.ttlNote || retirement.ttlNote || '';
+  const results = [];
+  if (!record) {
+    results.push(block('no-retirement-record', 'the feature has no "retirement" record — every field below is missing',
+      'add one per docs/flag-retirement.md §3; only a human can fill signOff and acceptances'));
+  }
+  results.push(...checkIdentity(retirement), ...checkEvidence(retirement, ttlNote));
+  if (Array.isArray(retirement.ticketItems)) {
+    for (const item of retirement.ticketItems) results.push(...checkTicketItem(item));
+  } else {
     results.push(block('ticket-items-missing', 'retirement.ticketItems is missing',
       'copy every pre-GA / debt / acceptance-criteria item of the ticket, each with "evidence" (a link) or "accepted"'));
-  } else {
-    for (const item of retirement.ticketItems) {
-      const id = item?.id || '(no id)';
-      if (hasLink(item?.evidence)) {
-        // Evidence counts only when it was taken in Production: a QA, staging or local run says
-        // nothing about what users get (ETP-6425).
-        if (item.env !== 'production') {
-          results.push(block('ticket-item-not-production', `ticket item ${id}: evidence is from "${item.env ?? 'unstated'}", not production`,
-            'repeat it in Production and link that, then set "env": "production" — QA, staging or local runs are not evidence'));
-        }
-        continue;
-      }
-      if (item?.accepted) {
-        const problems = acceptanceProblems(item.accepted);
-        if (!problems.length) {
-          results.push(info('accepted', `ticket item ${id}: accepted by ${item.accepted.by} on ${item.accepted.date} (${item.accepted.ref})`));
-          continue;
-        }
-        results.push(block('ticket-item-open', `ticket item ${id}: acceptance record rejected: ${problems.join('; ')}`,
-          'fix the record; only a human can accept'));
-        continue;
-      }
-      results.push(block('ticket-item-open', `ticket item ${id}: ${firstSentence(item?.note || '')} — no evidence linked`,
-        'do it and link the evidence, or a human accepts it ("accepted": { by, date, ref })'));
-    }
   }
-  const signOffProblems = acceptanceProblems(retirement.signOff);
-  if (!retirement.signOff) {
-    results.push(block('signoff-missing', 'no owner sign-off (retirement.signOff)',
-      `${feature.owner || 'the owner'} (a human) approves in writing; record { by, date, ref }`));
-  } else if (signOffProblems.length) {
-    results.push(block('signoff-invalid', `retirement.signOff rejected: ${signOffProblems.join('; ')}`, 'only a human can sign off'));
-  }
+  results.push(...checkSignOff(feature, retirement));
   return results;
 }
 
@@ -319,8 +332,41 @@ export function gitGrep(dir, terms) {
   });
 }
 
-export function checkVerify(feature, contribution, { rootDirs, frameworkPaths, grep = gitGrep }) {
+function checkOwnedPaths(feature, rootDirs) {
   const results = [];
+  for (const [root, list] of Object.entries(feature.paths || {})) {
+    const dir = rootDirs[root];
+    for (const owned of dir ? list || [] : []) {
+      if (existsSync(join(dir, owned))) {
+        results.push(block('owned-path-present', `kill: owned path still on disk: ${root}: ${owned}`, 'delete it'));
+      }
+    }
+  }
+  return results;
+}
+
+function checkContributionMarker(contribution, branch) {
+  if (contribution?.flagKey) {
+    return [block('go-flagkey-present', `com.etendoerp.go registry entry ${contribution.id} still declares flagKey "${contribution.flagKey}"`,
+      branch === 'kill' ? 'delete the contribution entry' : 'replace flagKey with "contribution": true and remove the GoFeatureFlags constant')];
+  }
+  if (contribution && branch === 'ship' && contribution.contribution !== true) {
+    return [block('go-contribution-marker', `com.etendoerp.go registry entry ${contribution.id} lacks "contribution": true`, 'add it')];
+  }
+  return [];
+}
+
+function classifyGrepHits(hits, root, { key, branch, frameworkPaths }) {
+  return hits.map((hit) => {
+    const where = `${root}: ${hit.file}:${hit.line}`;
+    const text = firstSentence(hit.text, 120);
+    return classifyHit(hit, { key, branch, frameworkPaths }) === 'block'
+      ? block('flag-still-referenced', `${where} — ${text}`, 'remove the flag declaration/evaluation')
+      : warn('remaining-reference', `${where} — ${text}`, 'confirm it is a feature name, not an evaluation');
+  });
+}
+
+export function checkVerify(feature, contribution, { rootDirs, frameworkPaths, grep = gitGrep }) {
   const retirement = feature.retirement || {};
   const branch = retirement.branch;
   const key = flagKeyOf(feature);
@@ -328,40 +374,17 @@ export function checkVerify(feature, contribution, { rootDirs, frameworkPaths, g
     return [block('verify-no-key', 'no flag key to verify (neither flag.key nor retirement.key)',
       'copy the key and symbols into retirement.key / retirement.symbols when you delete the flag object')];
   }
+  const results = [];
   if (branch === 'ship' && feature.flag) {
     results.push(block('flag-object-present', 'ship: the `flag` object is still in flags-registry.json',
       'delete it (never the entry), after copying key and symbols into the retirement record'));
   }
-  if (branch === 'kill') {
-    for (const [root, list] of Object.entries(feature.paths || {})) {
-      for (const owned of list || []) {
-        const dir = rootDirs[root];
-        if (dir && existsSync(join(dir, owned))) {
-          results.push(block('owned-path-present', `kill: owned path still on disk: ${root}: ${owned}`, 'delete it'));
-        }
-      }
-    }
-  }
-  if (contribution && contribution.flagKey) {
-    results.push(block('go-flagkey-present', `com.etendoerp.go registry entry ${contribution.id} still declares flagKey "${contribution.flagKey}"`,
-      branch === 'kill' ? 'delete the contribution entry' : 'replace flagKey with "contribution": true and remove the GoFeatureFlags constant'));
-  } else if (contribution && branch === 'ship' && contribution.contribution !== true) {
-    results.push(block('go-contribution-marker', `com.etendoerp.go registry entry ${contribution.id} lacks "contribution": true`, 'add it'));
-  }
+  if (branch === 'kill') results.push(...checkOwnedPaths(feature, rootDirs));
+  results.push(...checkContributionMarker(contribution, branch));
   const symbols = feature.flag?.symbols || retirement.symbols || [];
   const terms = [...new Set(branch === 'kill' ? [...flagIdentifiers(key), ...symbols] : flagIdentifiers(key))];
   for (const [root, dir] of Object.entries(rootDirs)) {
-    if (!dir) continue;
-    for (const hit of grep(dir, terms)) {
-      const where = `${root}: ${hit.file}:${hit.line}`;
-      const severity = classifyHit(hit, { key, branch, frameworkPaths });
-      const text = firstSentence(hit.text, 120);
-      if (severity === 'block') {
-        results.push(block('flag-still-referenced', `${where} — ${text}`, 'remove the flag declaration/evaluation'));
-      } else {
-        results.push(warn('remaining-reference', `${where} — ${text}`, 'confirm it is a feature name, not an evaluation'));
-      }
-    }
+    if (dir) results.push(...classifyGrepHits(grep(dir, terms), root, { key, branch, frameworkPaths }));
   }
   return results;
 }
@@ -419,6 +442,32 @@ export function checkProduction(feature, { dirs, inMain = gitInMain }) {
 
 // ── Orchestration ───────────────────────────────────────────────────────────
 
+function flagStateItems(feature, now) {
+  if (!feature.flag) {
+    return [info('flag-already-removed', feature.retirement
+      ? 'the flag object is already gone; checking the recorded retirement'
+      : 'the flag object is already gone and no retirement record exists — this retirement skipped the gate')];
+  }
+  if (!feature.flag.ttl) return [];
+  const days = Math.ceil((Date.parse(`${feature.flag.ttl}T00:00:00Z`) - now.getTime()) / 86400000);
+  return [info('ttl', `TTL ${feature.flag.ttl} (${days >= 0 ? `${days} days left` : `${-days} days overdue`})`)];
+}
+
+function goModuleItems(feature, { go, goRegistry, goRegistryPath, contribution }) {
+  const declaresBackend = (feature.paths?.backend || []).length > 0
+    || specList(feature.testSpecs).some((spec) => spec.root === 'backend');
+  if (!go.dir) {
+    const message = `com.etendoerp.go checkout not found (looked in: ${go.candidates.join(', ')})`;
+    return [declaresBackend
+      ? block('backend-unavailable', message, 'set GO_MODULE=<path> (or ETENDO_GO_MODULE); the backend half cannot be verified without it')
+      : warn('backend-unavailable', message, 'set GO_MODULE=<path> to include the backend registry')];
+  }
+  if (!goRegistry) return [warn('go-registry-missing', `${goRegistryPath} not found`, 'check the module branch')];
+  return !contribution && declaresBackend
+    ? [warn('go-contribution-missing', `no entry for ${feature.id} in ${goRegistryPath}`, 'the backend slice should be registered there')]
+    : [];
+}
+
 /**
  * Runs the gate (and, with `verify`, the post-removal checks) for one flag. Pure apart from
  * the filesystem reads and the injected grep, so tests drive it against temp directories.
@@ -439,29 +488,11 @@ export function runCheck({ name, verify = false, repoRoot = DEFAULT_REPO_ROOT, r
   const contribution = findContribution(goRegistry, feature);
   const rootDirs = { frontend: resolve(repoRoot, registry.roots?.frontend || '.'), backend: go.dir };
 
-  const items = [];
   const key = flagKeyOf(feature);
-  if (!feature.flag) {
-    items.push(info('flag-already-removed', feature.retirement
-      ? 'the flag object is already gone; checking the recorded retirement'
-      : 'the flag object is already gone and no retirement record exists — this retirement skipped the gate'));
-  } else if (feature.flag.ttl) {
-    const days = Math.ceil((Date.parse(`${feature.flag.ttl}T00:00:00Z`) - now.getTime()) / 86400000);
-    items.push(info('ttl', `TTL ${feature.flag.ttl} (${days >= 0 ? `${days} days left` : `${-days} days overdue`})`));
-  }
-  const declaresBackend = (feature.paths?.backend || []).length > 0
-    || specList(feature.testSpecs).some((spec) => spec.root === 'backend');
-  if (!go.dir) {
-    const message = `com.etendoerp.go checkout not found (looked in: ${go.candidates.join(', ')})`;
-    items.push(declaresBackend
-      ? block('backend-unavailable', message, 'set GO_MODULE=<path> (or ETENDO_GO_MODULE); the backend half cannot be verified without it')
-      : warn('backend-unavailable', message, 'set GO_MODULE=<path> to include the backend registry'));
-  } else if (!goRegistry) {
-    items.push(warn('go-registry-missing', `${goRegistryPath} not found`, 'check the module branch'));
-  } else if (!contribution && declaresBackend) {
-    items.push(warn('go-contribution-missing', `no entry for ${feature.id} in ${goRegistryPath}`, 'the backend slice should be registered there'));
-  }
-
+  const items = [
+    ...flagStateItems(feature, now),
+    ...goModuleItems(feature, { go, goRegistry, goRegistryPath, contribution }),
+  ];
   items.push(...checkDeferredItems(feature));
   items.push(...checkSpecs(specList(feature.testSpecs), { rootDirs, retirement: feature.retirement, source: 'schema_forge' }));
   if (contribution) {

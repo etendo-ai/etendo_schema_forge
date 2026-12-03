@@ -249,12 +249,20 @@
       "$scopeChangeComment": "2026-09-10, human decision: a manual run must post ONLY the triggering client's accounting, not the instance-wide System scope the automatic cadence uses. Implemented by building the one-shot bundle from the CALLING session's client instead of the recurring row's stored ob_context; AcctServerProcess.doExecute already branches to a single-client path when the context client is not '0', so no change to core was needed. This closed the system-scope-of-a-tenant-triggered-run item, which is why it no longer appears above.",
       "$defectFoundComment": "Reading AcctServerProcess for the scope change surfaced a defect in the first implementation: it used Channel.DIRECT, and AcctServerProcess sets isDirect from the channel and then loads its table/org/date parameters from AD_PINSTANCE_PARA. A scheduled one-shot has no pinstance, and those generated finders return \"\" rather than null, so strOrg would have been silently overwritten from \"0\" to \"\" and the run would have reported success while posting nothing. Now Channel.BACKGROUND, which keeps isDirect false and takes the same path as the automatic run. Trade-off accepted: a BACKGROUND one-shot interrupted between INSERT and firing is re-fired once after a restart (DIRECT rows are marked SYR and skipped) — harmless, since AcctServer only posts still-unposted documents.",
       "$coverageComment": "The unit-and-e2e-coverage deferred item was CLOSED on 2026-09-10: it was written while DEV had shipped implementation only, and the branch now carries the frontend vitest specs and the two JUnit suites listed in testSpecs below. It was charging 3 pts of debt that no longer existed.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (acct-process-monitor) was removed in ETP-6425, not the entry: the feature keeps scoring its paths, specs and open items. The monitor menu item, favorites and command palette no longer evaluate the flag; visibility rests on the catalog capability isAdminOrClientAdmin and the webhook still authorizes on the server. The route, page, API client, SFAcctProcessMonitor webhook, the acctprocessmonitor dispatcher case and the acctProcess* translations stay. Re-grepped after removal: the remaining matches are the feature's own names (route, menu item name, files, tests, docs). The `retirement` record keeps the gate's open items; it is not complete until Datadog, Production and sign-off evidence is linked.",
       "retirement": {
         "branch": "ship",
         "ticket": "ETP-6425",
         "key": "acct-process-monitor",
         "symbols": [
-          "ACCT_PROCESS_MONITOR"
+          "acct-process-monitor",
+          "ACCT_PROCESS_MONITOR",
+          "AcctProcessMonitorPage",
+          "acctProcessMonitorApi",
+          "useAcctProcessMonitor",
+          "SFAcctProcessMonitor",
+          "acctprocessmonitor",
+          "acctProcess"
         ],
         "evidence": {
           "userDocs": "https://help.etendo.ai/sistema/configuracion/como-revisar-el-proceso-contable/como-revisar-el-proceso-contable/"
@@ -297,8 +305,25 @@
           {
             "id": "datadog-archive",
             "note": "Flag archived in Datadog in every environment, after the removal is in Production"
+          },
+          {
+            "id": "acceptance-5-visibility-and-denial",
+            "note": "An admin finds and opens the monitor from menu and palette with no overrides; a restricted role is denied by URL and webhook; unit and E2E tests pass"
+          },
+          {
+            "id": "acceptance-7-flag-debt-audit",
+            "note": "make flag-debt FLAG=acct-process-monitor is clean and the git grep audit of the three repos is classified"
+          },
+          {
+            "id": "acceptance-8-production-smoke",
+            "note": "Production smoke test after deploy (discovery and read with an authorized session) and the rollback condition if it fails, keeping the Datadog configuration available to the previous version"
+          },
+          {
+            "id": "manual-trigger-runtime-verification-closed",
+            "note": "manual-trigger-runtime-verification closed with linked evidence (test users, scope, channel, document processing, rejection results)"
           }
-        ]
+        ],
+        "ttlNote": "Removal target once the manual trigger has been exercised against a real accounting backlog and the page is accepted as permanent."
       }
     },
     {

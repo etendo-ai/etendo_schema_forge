@@ -326,7 +326,7 @@ Recorded honestly so nobody reads absence of evidence as evidence:
 - **The `systemClientNotScopable` refusal, live.** No System-context session pressed the button on a deployed build. Unit-covered (a System-context caller is refused and schedules nothing), not runtime-observed. Step 11 above closes it.
 - **The `alreadyRunning` refusal, live.** Runs finish in roughly 85 ms, so the race could not be won by hand. Unit-covered (`A run already in progress refuses the trigger instead of stacking a second one`, `A one-shot already queued for this client refuses the trigger`), not runtime-observed.
 
-These correspond to the open `manual-trigger-runtime-verification` item in `flags-registry.json`, which stays open until QA observes all of them on a real instance — in particular a run with pending documents in two companies (A's posted, B's still pending).
+These correspond to the open `manual-trigger-runtime-verification` item in `flags-registry.json`, which stays open until all of them are observed and recorded in Production (a QA, staging or local run is not evidence, `docs/flag-retirement.md`) — in particular a run with pending documents in two companies (A's posted, B's still pending).
 
 ---
 
