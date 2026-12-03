@@ -629,6 +629,10 @@ const BACKEND_ERROR_KEY_MAP = {
   // ETP-6148 — RemittanceHeaderHandler: a new or changed «Fecha esperada» (Duedate) earlier than
   // today (422). The SPA blocks it first through the field's `minDate`; this is the safety net.
   ETGO_RemittanceDueDatePast: 'backendError.remittanceDueDatePast',
+  // ETP-6516 — RemittanceHeaderWrites: a create without the account / the type (422). The form
+  // requires both, so this is the safety net for API clients.
+  ETGO_RemittanceAccountRequired: 'backendError.remittanceAccountRequired',
+  ETGO_RemittanceTypeRequired: 'backendError.remittanceTypeRequired',
   // ETP-6148 — «Seleccionar desde factura» refusals (RemittanceHeaderHandler availableDueItems /
   // selectDueItems / syncDueItems, 422). ETGO_RemittanceDueItemsSelectionFailed embeds the cause as `{0}` and the
   // backend sends no `messageParams`, so its sentence takes a `{detail}` param: while the param is
@@ -645,6 +649,13 @@ const BACKEND_ERROR_KEY_MAP = {
   ETGO_RemittanceLineAmountInvalid: 'backendError.remittanceLineAmountInvalid',
   ETGO_RemittanceLineAmountNotEditable: 'backendError.remittanceLineAmountNotEditable',
   ETGO_RemittanceDueItemNotIncluded: 'backendError.remittanceDueItemNotIncluded',
+  // ETP-6516 — a payment registered on the invoice after its line was added: the «A remesar» edit is refused
+  // until «Actualizar línea» (refreshLine) re-links the line, and refreshLine's own refusals. ETGO_RemittanceLineRefreshNothingFree
+  // and the readiness problem ETGO_RemittanceFileLineDueSettled embed the invoice / amount as `{0}`..`{2}` with no
+  // `messageParams`, so their localized backend text is shown as is.
+  ETGO_RemittanceLineDueSettled: 'backendError.remittanceLineDueSettled',
+  ETGO_RemittanceLineRefreshNotFound: 'backendError.remittanceLineRefreshNotFound',
+  ETGO_RemittanceLineRefreshNoDue: 'backendError.remittanceLineRefreshNoDue',
   // ETP-6148 — «Procesar» / «Reactivar» (RemittanceHeaderHandler process / reactivate, 422). The
   // two *Failed keys carry REM's own text as `{0}` with no `messageParams`, so their sentences
   // take `{detail}`: without the param the key route yields and REM's text, already in the

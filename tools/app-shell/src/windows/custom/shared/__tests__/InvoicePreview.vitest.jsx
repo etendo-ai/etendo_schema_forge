@@ -1190,6 +1190,35 @@ describe('InvoicePreview — Solo-Lectura tier (ETP-5205)', () => {
   });
 });
 
+// ── ETP-6516: the last header action is «Editar» unless a host renames it ─────
+// The remittance preview drawer opens the invoice somewhere else than the edit form and asks for
+// «Abrir factura» (`editAction`); every other caller passes nothing and keeps «Editar».
+describe('InvoicePreview — editAction (ETP-6516)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    useDocumentCurrency.mockReturnValue({ orgCurrencyCode: 'EUR', isSameCurrency: true, exchangeRate: null });
+    useInvoicePreview.mockReturnValue(baseInvoicePreviewHook({ isSalesInvoice: true }));
+  });
+
+  it('by default the last action is «Editar» with the pencil', () => {
+    renderInvoicePreview({ specName: 'sales-invoice', windowName: 'sales-invoice', apiBaseUrl: '/api/sales-invoice' });
+    expect(screen.getByText('invoicePreviewEdit')).toBeInTheDocument();
+    expect(screen.queryByText('invoicePreviewOpen')).not.toBeInTheDocument();
+  });
+
+  it('a host can rename it, and the same button still calls onEdit', () => {
+    const onEdit = vi.fn();
+    vi.mocked(GenericPreviewModal).mockClear();
+    renderInvoicePreview({
+      specName: 'sales-invoice', windowName: 'sales-invoice', apiBaseUrl: '/api/sales-invoice',
+      editAction: { labelKey: 'invoicePreviewOpen' }, onEdit,
+    });
+    expect(screen.getByText('invoicePreviewOpen')).toBeInTheDocument();
+    expect(screen.queryByText('invoicePreviewEdit')).not.toBeInTheDocument();
+    expect(vi.mocked(GenericPreviewModal).mock.calls.at(-1)[0].onEdit).toBeTypeOf('function');
+  });
+});
+
 // ── ETP-5518: file actions menu + lightbox, purchase branch only ──────────────
 // GenericPreviewModal's `fileActions` is opt-in. Only the purchase branch sets it (the slot
 // holds the supplier's own uploaded document); the sales branch caches a PDF we generate
