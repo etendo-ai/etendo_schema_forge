@@ -2051,3 +2051,46 @@ The box is now capped at `min(calc(100vh - 64px), calc(100% - 32px))`: at page l
 so nothing changes there; nested, the box fits the dialog and only its body scrolls. Header (title + X) and
 footer (Cancelar / Guardar) sit outside the scrolling body and stay visible. The "Nuevo contacto" dialog
 itself keeps its size.
+
+## ETP-5673 — Changing the payment method left the form permanently dirty
+
+**Symptom.** After changing the customer or vendor payment method in "Preferencias de
+facturación" and saving, the form still said it had unsaved changes. Saving again only sent
+`{"updated": ...}`. There were two independent causes, and both are fixed.
+
+**Cause 1 — backend: a callout key that is not a column.** Core's `SE_PaymentMethod_FinAccount`
+callout (on `paymentMethod` / `pOPaymentMethod`) always returns `inpismulticurrencyenabled`.
+That key is not a column of `C_BPartner`, so NEO passes it through as `ismulticurrencyenabled`.
+The SPA applied it to the form, and since a saved record never carries it, the form never
+compared clean. `com.etendoerp.go` drops the key from the callout response for
+`businessPartner` (`BusinessPartnerHandler.afterHandle`, CALLOUT branch), `customer`
+(`ContactsCustomerHandler`) and `vendorCreditor` (`ContactsVendorCreditorHandler`), all through
+`ContactsCalloutSupport`. The other callout updates are untouched.
+
+**Cause 2 — SPA: the cleared account kept its old label.** Changing the payment method clears the
+financial account: `BillingPreferencesForm` sets `account`/`pOFinancialAccount` and their
+`$_identifier` to `null`. The callout does not clear them. Core's save response then returns
+`account: null` and **no** `account$_identifier` key at all, because core serialises no label for
+a null FK. The post-save merge in `useEntity` kept the previous label ("Caja") next to the
+cleared value, so `dirtyHeaderFieldKeys` reported `account$_identifier` /
+`pOFinancialAccount$_identifier`, and the read view kept showing the old account. Fixed
+generically in `useEntity.mergeSavedRecord`: when a save response sets an FK to empty and
+carries no label for it, the label becomes `null` too. This applies to every window.
+
+**Residual (LOW, latent, not fixed).** The `/defaults` callout cascade runs the same core
+callout. A new contact whose defaults include a payment method could still receive
+`ismulticurrencyenabled` from `/defaults`. On a new record this does not show as a dirty
+existing record, so it is left as-is. Treat it as the same pattern if it ever surfaces.
+
+**Manual verification.** Open an existing contact with a customer payment method and financial
+account set. Change the payment method and save. The form must be clean right away, the Save
+button disabled, and the account empty. Repeat for the vendor payment method.
+
+**Tests.** Backend: `BusinessPartnerHandlerTest` (CALLOUT strip, write path skipped on
+callouts) and `ContactsCalloutSupportTest` (customer/vendorCreditor), plus `NeoHookDispatcherTest` (the
+`@NeoExtension` binding and a CALLOUT through the dispatcher) as the end-to-end guard for the
+backend half. SPA:
+`hooks/__tests__/useEntity.vitest.jsx` ("post-save merge of a nulled FK identifier") and
+`hooks/__tests__/useEntity-save-helpers.test.js` (`mergeSavedRecord`), and
+`windows/custom/contacts/__tests__/BillingPreferencesForm.accountClear.vitest.jsx` (the real
+form + selector + `useEntity` chain, from payment method change to a clean header after save).
