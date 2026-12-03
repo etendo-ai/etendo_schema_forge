@@ -17721,7 +17721,7 @@
     "statusDraft": "Borrador",
     "processMovements": "Procesar",
     "goodsMovementsLockedTitle": "Este documento está bloqueado.",
-    "goodsMovementsLockedMessage": "Los productos ya se movieron entre ubicaciones. Para corregirlo, crea un nuevo movimiento.",
+    "goodsMovementsLockedMessage": "Los productos ya se movieron entre almacenes. Para corregirlo, crea un nuevo movimiento.",
     "goodsMovementsLockedAction": "Crear nuevo movimiento",
     "physicalInventoryLockedTitle": "Este documento está bloqueado.",
     "physicalInventoryLockedMessage": "El stock ya fue ajustado. Para corregirlo, crea un nuevo inventario.",
