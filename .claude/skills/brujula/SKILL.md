@@ -74,6 +74,13 @@ notes, status).
 
 Show the user the verdict with the evidence, then act only on their OK.
 
+**Closing one side always means evaluating the other.** Before or right after a Jira task
+goes to Finalizada (or Won't Fix), find its GitHub sibling: an issue URL in the task, and
+`gh search issues "<KEY>" --owner etendo-ai` for issues that mention it. Close the issue too
+when every Jira task it lists is done; keep it open, with a comment naming the open tasks, when
+some are not. The same in reverse: closing an issue means checking its tasks. An open issue
+whose work is done reads as "still in progress" on the Roadmap.
+
 ## Limits
 
 - Only items **assigned to me**; a sibling assigned to someone else is shown by key only.
