@@ -900,9 +900,12 @@ function storedValueOnBlur(f, raw, baseline) {
   return String(raw) === String(baseline ?? '') ? raw : normalizeFieldValue(f, raw);
 }
 
-// Loaded value of an existing record, or undefined when there is no baseline (new record).
-function loadedBaseline(data, loadedData, key) {
-  return data?.id && loadedData ? loadedData[key] : undefined;
+// Loaded value of an existing record, or undefined when there is no baseline (new record). An existing
+// record rendered without `loadedData` has no known baseline: the value on screen is the baseline, so
+// nothing is rewritten (same guard as `applyCoreBlurValidation`).
+function loadedBaseline(data, loadedData, key, current) {
+  if (!data?.id) return undefined;
+  return loadedData ? loadedData[key] : current;
 }
 
 // ETP-4557: the shared core validator decides length/max/enum/format on blur (the numeric min/integer
@@ -1601,7 +1604,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
         onChange={(e) => onChange?.(f.key, filterContactsInputValue(windowName, f, e.target.value), f.column)}
         onBlur={(e) => {
           if (!isReadOnly) {
-            const stored = storedValueOnBlur(f, e.target.value, loadedBaseline(data, loadedData, f.key));
+            const stored = storedValueOnBlur(f, e.target.value, loadedBaseline(data, loadedData, f.key, e.target.value));
             if (stored !== e.target.value) onChange?.(f.key, stored, f.column);
             validateNumericOnBlur(f, stored);
           }

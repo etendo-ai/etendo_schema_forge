@@ -160,6 +160,14 @@ describe('EntityForm — shared core validator (ETP-4557)', () => {
     expect(toast.error).not.toHaveBeenCalled();
   });
 
+  it('blur on an untouched spaced phone of an existing record without loadedData does not call onChange', () => {
+    const phone = { key: 'etgoPhone', label: 'Phone', type: 'text', column: 'EM_Etgo_Phone', validation: { maxLength: 15 } };
+    const onChange = vi.fn();
+    render(<EntityForm fields={[phone]} data={{ id: 'R1', etgoPhone: '+34 910 56 54 00' }} onChange={onChange} />);
+    fireEvent.blur(screen.getByTestId('field-etgoPhone'));
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
   it('blur on a CHANGED invalid value of an existing record flags it', () => {
     const onFieldError = vi.fn();
     render(<EntityForm fields={[email]} data={{ id: 'R1', etgoEmail: 'new-bad' }} loadedData={{ id: 'R1', etgoEmail: 'old@acme.com' }}

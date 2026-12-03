@@ -256,13 +256,13 @@ export function normalizeFieldValue(field, value) {
  * An untouched (legacy) phone is not rewritten.
  * @param {object} payload request body keyed by field key.
  * @param {Array<object>} fields registered form field configs.
- * @param {Set<string>} changedKeys keys the user edited this session.
+ * @param {Set<string>|null} changedKeys keys the user edited this session; null normalises every phone present (create).
  * @returns {object} payload to send.
  */
 export function normalizePhonePayload(payload, fields, changedKeys) {
   const next = { ...payload };
   for (const f of fields || []) {
-    if (f?.key in next && changedKeys?.has?.(f.key)) next[f.key] = normalizeFieldValue(f, next[f.key]);
+    if (f?.key in next && (!changedKeys || changedKeys.has(f.key))) next[f.key] = normalizeFieldValue(f, next[f.key]);
   }
   return next;
 }

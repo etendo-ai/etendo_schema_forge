@@ -2514,8 +2514,9 @@ export function useEntity(entity, childEntity, {
             contractFields,
             calloutTouchedKeysRef,
         });
-        // ETP-4557: a changed phone is sent without whitespace, so the length checked is the length stored.
-        const payload = normalizePhonePayload(rawPayload, allFormFields, userChangedKeysRef.current);
+        // ETP-4557: a phone is sent without whitespace, so the length checked is the length stored. On create
+        // every phone present is normalised (defaults and callouts too); on edit only the user-changed ones.
+        const payload = normalizePhonePayload(rawPayload, allFormFields, isNew ? null : userChangedKeysRef.current);
         // ETP-5840 CP-B1: the callout-touched keys this body actually carries, snapshotted NOW.
         // Only these are forgotten on success — see the res.ok branch.
         const travelledCalloutTouchedKeys = Object.keys(payload).filter(k => calloutTouchedKeysRef.current.has(k));

@@ -138,6 +138,8 @@ describe('coreValidation — same code across form, grid and import (ETP-4557)',
     expect(normalizePhonePayload(body, [phone, other], new Set(['etgoPhone', 'name']))).toEqual({ etgoPhone: '+34910565400', name: 'a b' });
     // an untouched legacy phone is not rewritten
     expect(normalizePhonePayload(body, [phone, other], new Set(['name'])).etgoPhone).toBe('+34 910 56 54 00');
+    // create passes null: every phone present is normalised (defaults/callouts too)
+    expect(normalizePhonePayload(body, [phone, other], null).etgoPhone).toBe('+34910565400');
   });
   it('valid values pass everywhere', () => {
     const ok = { website: 'https://acme.com', phone: '+34 910', etgoEmail: 'a@b.co' };
