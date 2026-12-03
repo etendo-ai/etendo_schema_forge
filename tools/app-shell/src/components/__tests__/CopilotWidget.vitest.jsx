@@ -69,6 +69,11 @@ vi.mock('../support/SupportChatContext.jsx', () => ({
 }));
 
 let mockIsOpen = false;
+let mockPageHelpFlag = false;
+vi.mock('@/lib/flags', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useFeatureFlag: () => mockPageHelpFlag,
+}));
 let mockCloseFn = vi.fn();
 let mockToggleFn = vi.fn();
 
@@ -103,6 +108,7 @@ vi.mock('@phosphor-icons/react', () => ({
   ArrowsInIcon: (p) => <span {...p} />,
   SparkleIcon: (p) => <span {...p} />,
   XIcon: (p) => <span {...p} />,
+  CircleNotchIcon: (p) => <span {...p} />,
 }));
 
 vi.mock('@/components/ui/button.jsx', () => ({
@@ -212,11 +218,13 @@ describe('CopilotWidget', () => {
 describe('CopilotWidget — page help states', () => {
   const pageHelp = (extra) => {
     mockIsOpen = false;
+    mockPageHelpFlag = true;
     Object.assign(mockState, { pageHelpSuggestion: '', pageHelpLoading: false, pageHelpError: '', ...extra });
     mockActions.showPageHelp = vi.fn();
     mockActions.requestPageHelp = vi.fn();
   };
   afterEach(() => {
+    mockPageHelpFlag = false;
     for (const key of ['pageHelpSuggestion', 'pageHelpLoading', 'pageHelpError']) delete mockState[key];
     delete mockActions.showPageHelp;
     delete mockActions.requestPageHelp;
