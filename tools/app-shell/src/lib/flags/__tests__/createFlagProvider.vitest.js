@@ -230,26 +230,26 @@ describe('configuration transport diagnostics', () => {
   });
 });
 
+async function providerWithTransport(transport) {
+  const sdk = await import('@datadog/openfeature-browser');
+  return createFlagProvider({
+    env: { ...datadogEnv, VITE_DATADOG_APPLICATION_ID: '00000000-0000-4000-8000-000000000001' },
+    datadogFetch: transport,
+    datadogLoader: async () => ({ ...sdk, DatadogProvider: class extends sdk.DatadogProvider {
+      constructor(options) { super({ ...options, enableExposureLogging: false, enableFlagEvaluationTracking: false }); }
+    } }),
+  });
+}
+
+function assignments() {
+  return new Response(JSON.stringify({ data: { type: 'precomputed-configuration', attributes: {
+    createdAt: '2026-11-04T00:00:00Z', flags: {
+      [PAGE_HELP_SUGGESTIONS]: { allocationKey: 'allocation', variationKey: 'on', variationType: 'BOOLEAN', variationValue: true, reason: 'TARGETING_MATCH', doLog: false },
+    },
+  } } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+}
+
 describe('Datadog assignments cannot cross account or company boundaries', () => {
-  async function providerWithTransport(transport) {
-    const sdk = await import('@datadog/openfeature-browser');
-    return createFlagProvider({
-      env: { ...datadogEnv, VITE_DATADOG_APPLICATION_ID: '00000000-0000-4000-8000-000000000001' },
-      datadogFetch: transport,
-      datadogLoader: async () => ({ ...sdk, DatadogProvider: class extends sdk.DatadogProvider {
-        constructor(options) { super({ ...options, enableExposureLogging: false, enableFlagEvaluationTracking: false }); }
-      } }),
-    });
-  }
-
-  function assignments() {
-    return new Response(JSON.stringify({ data: { type: 'precomputed-configuration', attributes: {
-      createdAt: '2026-11-04T00:00:00Z', flags: {
-        [PAGE_HELP_SUGGESTIONS]: { allocationKey: 'allocation', variationKey: 'on', variationType: 'BOOLEAN', variationValue: true, reason: 'TARGETING_MATCH', doLog: false },
-      },
-    } } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  }
-
   it.each([
     ['company change', { targetingKey: 'a@example.test', clientId: 'company-b' }],
     ['account change', { targetingKey: 'b@example.test', clientId: 'company-a' }],
@@ -277,29 +277,14 @@ describe('Datadog assignments cannot cross account or company boundaries', () =>
 });
 
 describe('a slow flag service degrades quietly', () => {
-  async function slowProvider(transport) {
-    const sdk = await import('@datadog/openfeature-browser');
-    return createFlagProvider({
-      env: { ...datadogEnv, VITE_DATADOG_APPLICATION_ID: '00000000-0000-4000-8000-000000000001' },
-      datadogFetch: transport,
-      datadogLoader: async () => ({ ...sdk, DatadogProvider: class extends sdk.DatadogProvider {
-        constructor(options) { super({ ...options, enableExposureLogging: false, enableFlagEvaluationTracking: false }); }
-      } }),
-    });
-  }
-
   it('logs a timed-out context change as a warning, not as a console error, and keeps the defaults', async () => {
     const timeout = new DOMException('The request timed out after 8000 ms', 'TimeoutError');
-    const transport = vi.fn().mockResolvedValueOnce(new Response(JSON.stringify({ data: { type: 'precomputed-configuration', attributes: {
-      createdAt: '2026-11-04T00:00:00Z', flags: {
-        [PAGE_HELP_SUGGESTIONS]: { allocationKey: 'a', variationKey: 'on', variationType: 'BOOLEAN', variationValue: true, reason: 'TARGETING_MATCH', doLog: false },
-      },
-    } } }), { status: 200, headers: { 'Content-Type': 'application/json' } })).mockRejectedValue(timeout);
+    const transport = vi.fn().mockResolvedValueOnce(assignments()).mockRejectedValue(timeout);
     const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
     const warn = vi.fn();
     await initFeatureFlags({ env: {}, logger: { warn } });
     await OpenFeature.setContext({ targetingKey: 'a@example.test', clientId: 'company-a' });
-    await OpenFeature.setProviderAndWait(await slowProvider(transport));
+    await OpenFeature.setProviderAndWait(await providerWithTransport(transport));
     await OpenFeature.setContext({ targetingKey: 'b@example.test', clientId: 'company-a' });
     expect(consoleError).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('[flags]'), expect.objectContaining({ name: 'TimeoutError' }));

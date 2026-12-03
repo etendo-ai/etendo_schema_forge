@@ -43,6 +43,8 @@ const FLAG_FETCH_TIMEOUT_MS = 8000;
  */
 const PROVIDER_READY_TIMEOUT_MS = 10000;
 
+// A network `TypeError` ("Failed to fetch") is deliberately not listed: it cannot be told
+// apart from a code bug, so it keeps reaching the error log.
 const TRANSPORT_FAILURE_NAMES = new Set(['TimeoutError', 'AbortError']);
 
 function isTransportFailure(value) {
@@ -55,6 +57,9 @@ function isTransportFailure(value) {
  * already degrades to the declared defaults and reports the failure through
  * `feature_flags_diagnostic`. Timeouts and aborts are therefore logged as
  * warnings; every other SDK error still reaches the error log.
+ *
+ * @param {object} [logger] Sink with `warn`/`error`; defaults to `console`.
+ * @returns {object} An OpenFeature logger.
  */
 export function createFlagSdkLogger(logger = console) {
   const sink = (level) => (...args) => (logger[level] ?? console[level])?.(...args);
