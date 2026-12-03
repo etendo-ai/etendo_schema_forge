@@ -598,9 +598,10 @@ export async function handleChat(req, res) {
     });
     // The SDK default would send the generic "An error occurred."; map to a fixed, safe text instead.
     const uiOptions = { onError: streamError => chatErrorBody(classifyChatError(streamError, 'stream')) };
-    const uiStream = watchdog
-      ? withAbortMessage(result.toUIMessageStream(uiOptions), watchdog)
-      : result.toUIMessageStream(uiOptions).pipeThrough(timeoutAsError(opencodeSession));
+    // A model timeout is an `abort` chunk (a quiet stop in the browser): make it an error chunk on both paths.
+    // The watchdog's own abort reason is a plain Error, so it never matches and keeps its own message.
+    const events = result.toUIMessageStream(uiOptions).pipeThrough(timeoutAsError(opencodeSession));
+    const uiStream = watchdog ? withAbortMessage(events, watchdog) : events;
     // Native support only: the answer is cleaned (links, credentials, "no date" talk) before the user sees it.
     await pipeUIMessageStreamToResponse({
       response: res,

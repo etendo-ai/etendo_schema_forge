@@ -309,8 +309,6 @@ export function attachmentProblem(rejected) {
   return `No se adjuntó: ${names} (${why.join('; ')}).`;
 }
 
-// No `token` prop: under the cookie session (ETP-4576) the client holds none, and the
-// request credential is resolved per request from the active scheme instead.
 const CHAT_ERROR_KEYS = {
   mcp_unavailable: 'copilotErrorMcpUnavailable',
   provider_auth: 'copilotErrorProviderAuth',
@@ -337,6 +335,8 @@ export function chatErrorMessage(error, ui) {
   return ui(CHAT_ERROR_KEYS[code] || 'copilotErrorGeneric');
 }
 
+// No `token` prop: under the cookie session (ETP-4576) the client holds none, and the
+// request credential is resolved per request from the active scheme instead.
 export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = false, attachmentsEnabled = false }) {
   const navigate = useNavigate();
   const menuLabel = useMenuLabel();

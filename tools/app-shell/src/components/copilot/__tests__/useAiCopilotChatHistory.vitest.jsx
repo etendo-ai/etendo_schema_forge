@@ -289,12 +289,16 @@ describe('agent chat history', () => {
   it('page help: a retry after a failure clears the error and sends again, and loading ends', async () => {
     const clearError = vi.fn();
     const sendMessage = vi.fn().mockResolvedValue(undefined);
-    globalThis.__pageHelp = {
-      messages: [], status: 'error', error: new Error('{"code":"provider_unavailable"}'), sendMessage,
+    const pageHelp = (status, error) => ({
+      messages: [], status, error, sendMessage,
       addToolOutput: vi.fn(), stop: vi.fn(), setMessages: vi.fn(), clearError, regenerate: vi.fn(),
-    };
+    });
+    globalThis.__pageHelp = pageHelp('submitted', undefined);
     try {
-      const { result } = setup();
+      const { result, rerender } = setup();
+      expect(result.current.pageHelpLoading).toBe(true);
+      globalThis.__pageHelp = pageHelp('error', new Error('{"code":"provider_unavailable"}'));
+      rerender();
       expect(result.current.pageHelpLoading).toBe(false);
       expect(result.current.pageHelpError).toBe('copilotErrorProviderUnavailable');
       await act(async () => { await result.current.actions.requestPageHelp(); });
