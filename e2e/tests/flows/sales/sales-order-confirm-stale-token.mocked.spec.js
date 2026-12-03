@@ -88,8 +88,8 @@ const SHIPMENT_ERROR = 'Service products cannot be included in a shipment';
 
 /**
  * Installs the `sales-order` header + lines routes and returns the journal the tests assert on.
- * `mockNeoEntity` registers the two routes per entity (see docs/e2e-testing-guide.md, "Gotcha:
- * a route pattern ending in a bare `word**`"); everything specific to this spec — the
+ * `mockNeoEntity` registers one route per entity (see docs/e2e-testing-guide.md, "Gotcha:
+ * route patterns ending in `word**`"); everything specific to this spec — the
  * optimistic-locking token, the process actions and the journal — lives in `headerHandle`.
  *
  * @param {import('@playwright/test').Page} page

@@ -39,13 +39,18 @@ describe('envelopes', () => {
 });
 
 describe('mockNeoEntity', () => {
-  it('registers both routes, the sub-path one and the bare one', async () => {
+  it('registers exactly one route, a RegExp covering the entity and its sub-paths only', async () => {
     const page = fakePage();
     await mockNeoEntity(page, { spec: 'sales-order', entity: 'header' });
-    assert.deepEqual(page.routes.map((r) => r.pattern), [
-      '**/sws/neo/sales-order/header/**',
-      '**/sws/neo/sales-order/header**',
-    ]);
+    assert.equal(page.routes.length, 1);
+    const { pattern } = page.routes[0];
+    assert.ok(pattern instanceof RegExp);
+    for (const tail of ['', '?x=1', '/', '/a', '/a?x=1', '/a/action/x']) {
+      assert.equal(pattern.test(`${BASE}${tail}`), true, `match ${tail}`);
+    }
+    for (const url of [`${BASE}X`, 'http://x/etendo/sws/neo/sales-order/lines']) {
+      assert.equal(pattern.test(url), false, `no match ${url}`);
+    }
   });
 
   it('answers the list with every row and totalRows', async () => {
@@ -62,6 +67,17 @@ describe('mockNeoEntity', () => {
     await mockNeoEntity(page, { spec: 'sales-order', entity: 'header', rows: ROWS });
     assert.deepEqual((await call(page, 'GET', `${BASE}/b`)).fulfilled.body, neoOne(ROWS[1]));
     assert.deepEqual((await call(page, 'GET', `${BASE}/zzz`)).fulfilled.body, neoOne(ROWS[0]));
+  });
+
+  it('serves a detail GET with a query string and a trailing-slash list', async () => {
+    const page = fakePage();
+    const ids = [];
+    await mockNeoEntity(page, {
+      spec: 'sales-order', entity: 'header', rows: ROWS, handle: (route, ctx) => { ids.push(ctx.id); return false; },
+    });
+    assert.deepEqual((await call(page, 'GET', `${BASE}/b?x=1`)).fulfilled.body, neoOne(ROWS[1]));
+    assert.deepEqual((await call(page, 'GET', `${BASE}/`)).fulfilled.body, neoList(ROWS));
+    assert.deepEqual(ids, ['b', null]);
   });
 
   it('falls back for callout, defaults and selectors sub-routes, even for GET', async () => {
@@ -135,6 +151,8 @@ describe('mockNeoEntity', () => {
     const without = fakePage();
     await mockNeoEntity(without, { spec: 'sales-order', entity: 'header', rows: ROWS });
     assert.equal((await call(without, 'PATCH', `${BASE}/b`)).fellBack, true);
+    // A write is echoed only for the row it names, never for another record.
+    assert.equal((await call(withEcho, 'PATCH', `${BASE}/zzz`)).fellBack, true);
   });
 
   it('falls back on a detail GET or echoed write when there is no row to serve', async () => {

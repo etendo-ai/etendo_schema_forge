@@ -18,8 +18,10 @@ export function fulfillJson(route, body, status = 200) {
 /**
  * Mock one NEO entity (`/sws/neo/<spec>/<entity>`).
  *
- * Registers BOTH routes — `<entity>/**` and `<entity>**` — because a glob ending in a bare
- * `word**` does not cross a `/` (guide: "a route pattern ending in a bare `word**`").
+ * Registers ONE RegExp route matching `/sws/neo/<spec>/<entity>` followed by `/`, `?` or the end
+ * of the URL: it covers the list, `/<id>` and `/<id>/action/<name>`, excludes `<entity>X`, and
+ * a request that falls back is not offered to a second copy of the handler (two overlapping
+ * globs would run `handle` twice; guide: "Gotcha: route patterns ending in `word**`").
  * Defaults, in order: callout/defaults/selectors sub-routes fall back to `login()`'s stub;
  * `handle` runs; GET of the list returns `neoList(rows)`; GET of `/<entity>/<id>` returns the
  * matching row (else the first); anything else falls back.
@@ -38,7 +40,6 @@ export function fulfillJson(route, body, status = 200) {
  */
 export async function mockNeoEntity(page, { spec, entity, rows = [], handle, echoWrites = false }) {
   const escape = (text) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const base = `/sws/neo/${spec}/${entity}`;
   const rx = `/sws/neo/${escape(spec)}/${escape(entity)}`;
   const subRoute = new RegExp(`${rx}/(callout|defaults|selectors)\\b`);
   const exactUrl = new RegExp(`${rx}(?:/([^/]+))?/?$`); // the list, or one record
@@ -65,17 +66,17 @@ export async function mockNeoEntity(page, { spec, entity, rows = [], handle, ech
     if (handle && (await handle(route, ctx))) return undefined;
 
     const current = typeof rows === 'function' ? rows(ctx) : rows;
-    // Unknown id -> first row; no row at all -> fall back rather than serve `data: [undefined]`.
-    const row = current.find((r) => r.id === id) ?? current[0];
+    // Detail GET of an unknown id -> first row (specs rely on it); no row at all -> fall back
+    // rather than serve `data: [undefined]`. A write is echoed only for the row it names.
+    const named = current.find((r) => r.id === id);
     if (ctx.method === 'GET' && exact) {
       if (!ctx.isDetail) return fulfillJson(route, neoList(current));
-      if (row) return fulfillJson(route, neoOne(row));
-    } else if (echoWrites && ctx.isDetail && row && (ctx.method === 'PATCH' || ctx.method === 'PUT')) {
-      return fulfillJson(route, neoOne({ ...row }));
+      if (named ?? current[0]) return fulfillJson(route, neoOne(named ?? current[0]));
+    } else if (echoWrites && ctx.isDetail && named && (ctx.method === 'PATCH' || ctx.method === 'PUT')) {
+      return fulfillJson(route, neoOne({ ...named }));
     }
     return route.fallback();
   };
 
-  await page.route(`**${base}/**`, handler);
-  await page.route(`**${base}**`, handler);
+  await page.route(new RegExp(`${rx}(?:[/?]|$)`), handler);
 }

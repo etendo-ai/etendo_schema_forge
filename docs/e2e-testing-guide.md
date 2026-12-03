@@ -1429,24 +1429,21 @@ click fires that callback. `loadGoogleIdentityScript()` short-circuits on an exi
 `window.google.accounts.id`, so Google's CDN is never contacted. Example:
 `e2e/tests/flows/system/user-invitation.mocked.spec.js`.
 
-### Gotcha: a route pattern ending in a bare `word**` does NOT match a sub-path after `word`
+### Gotcha: route patterns ending in `word**` cross `/`, match `wordX`, and overlap with `word/**`
 
-Playwright's glob matcher treats `**` as "any characters" only where it is written — `**` glued directly onto a literal (no `/` immediately before it) does **not** cross path separators the way you'd expect. `page.route('**/sws/neo/<entity>/header**', ...)` matches `/header` bare and `/header?query=...` (query string is still "more characters" after the literal), but **not** `/header/{id}`, `/header/defaults`, or `/header/action/...` — any URL with an actual `/` after the literal falls through to whatever more-generic route was registered before it (commonly the catch-all `**/sws/**` installed by `login()`), which silently returns an empty/default payload. The failure this produces looks nothing like a mocking bug: disabled buttons, empty tabs, hidden "Add Line", timeouts waiting for data that was "definitely mocked" — because the specific route handler is just never invoked for that request.
+On the pinned Playwright (1.58.2, `e2e/package.json`), `page.route('**/sws/neo/<spec>/header**', h)` matches `/header`, `/header?x=1`, `/header/{id}` and `/header/{id}/action/x` — a bare `word**` crosses `/` — **and also `/headerX`**. `.../header/**` matches only sub-paths (`/header/{id}`, `/header/{id}/action/x`), not the bare `/header`. The brace form `header{/**,}**` behaves like the bare `header**`.
 
-**Fix — register TWO separate routes, do not use a brace pattern:**
+Consequence of registering both globs (the old recommendation): every sub-path request matches BOTH routes. When the first handler calls `route.fallback()`, Playwright offers the request to the next matching route, which is the same handler, so the handler body runs twice. A counter or journal written inside it (e.g. a `headerReads` count) double-counts, and `headerX`-style URLs are wrongly caught.
+
+**Prefer one route**: `mockNeoEntity` (see "Mock builders") registers a single RegExp for `/sws/neo/<spec>/<entity>` followed by `/`, `?` or end of URL. Hand-written routes can do the same, escaping the spec/entity text first:
 
 ```js
-await page.route('**/sws/neo/<entity>/header/**', handler); // any sub-path: /header/{id}, /header/action/post
-await page.route('**/sws/neo/<entity>/header**', handler);  // bare /header and /header?query=...
+await page.route(/\/sws\/neo\/sales-order\/header(?:[/?]|$)/, handler);
 ```
 
-`word/**` (with the `/` written explicitly before the trailing `**`) correctly crosses path separators for a sub-path of **any depth**, including multi-segment ones like `/header/{id}/action/invoiceAccounts`. `word**` (glued, no `/`) still covers the bare/query-string case as before. Register both under the same handler function if the logic is identical.
+If you keep two globs, make the handler idempotent (no counting, no side effects before a fallback). Other specs still register both globs; migrating them is out of scope for this note.
 
-**Do NOT use the brace-alternation form `word{/**,}**`** that an earlier version of this note recommended — it looks like it should behave the same, but doesn't: Playwright's `globToRegex` (`playwright-core/lib/utils/isomorphic/urlMatch.js`) only treats `**` as "crosses `/`" when it is immediately preceded **and followed** by `/` (or the start/end of the whole glob). Inside `{/**,}`, the `**` right before the closing `,`/`}` is followed by a brace character, not `/`, so it silently degrades to `[^/]*` — matching exactly **one** path segment past the literal (`/header/{id}` — passes) but not two-or-more (`/header/{id}/action/invoiceAccounts` — silently falls through to the generic catch-all, same symptom as the original bug). This bit three files (`multi-currency-payment-modal`, `not-posted-documents`, `return-material-receipt`) that had already "correctly" applied the brace fix, because their real endpoints hit `/action/<name>` — two segments deep.
-
-Patterns that already end in `/**` (e.g. the generic `**/sws/**` catch-all) are unaffected — a `/` immediately before `**` already crosses path separators correctly, at any depth. Patterns intentionally scoped to query-string-only variants (ending in a literal `?**`, e.g. `**/sws/neo/session?**`) are also a different, deliberate case — leave them as-is unless the endpoint also needs a sub-path.
-
-This was diagnosed against a large batch of pre-existing `.mocked.spec.js` failures (55 tests across ~22 files, then 5 more once the first fix landed) that had nothing to do with the PRs under test — the bug pre-dated them. Reach for the two-route pattern by default in any new `page.route()` call whose real endpoint can receive a sub-path (detail GET by id, `/action/...`, `/defaults`, `/selectors/...`) — especially anything under `/action/<name>`, which is always 2+ segments deep.
+A request that matches no spec route falls through to whatever more generic route was registered earlier (commonly the catch-all `**/sws/**` from `login()`), which silently returns an empty/default payload — the symptom looks nothing like a mocking bug: disabled buttons, empty tabs, hidden "Add Line", timeouts waiting for data that was "definitely mocked". Patterns that already end in `/**` (e.g. the generic `**/sws/**` catch-all) are unaffected, and patterns scoped to a query string (a literal `?**`, e.g. `**/sws/neo/session?**`) are a different, deliberate case.
 
 ### Root cause of the above: a silently downgraded `@playwright/test` pin
 
@@ -1529,7 +1526,7 @@ page.getByRole('button', { name: /cerrar|close/i })
 ### Mock builders
 
 A mocked spec should state only what its test is about. The plumbing every spec used to copy
-(the `{ response: { data, totalRows } }` envelope, the two routes per entity, the
+(the `{ response: { data, totalRows } }` envelope, the route per entity, the
 callout/defaults/selectors fallback, a complete draft record) lives in two helpers under
 `e2e/tests/helpers/mocks/`:
 
@@ -1539,7 +1536,7 @@ callout/defaults/selectors fallback, a complete draft record) lives in two helpe
   `$_identifier` filled, so `buildSaveGate` does not silently disable Confirm); overrides are a
   shallow spread.
 - `neoRoutes.js` — `mockNeoEntity(page, { spec, entity, rows, handle, echoWrites })` plus
-  `neoList`, `neoOne`, `fulfillJson`. It registers both routes, falls back
+  `neoList`, `neoOne`, `fulfillJson`. It registers one RegExp route (the entity and its sub-paths, not `<entity>X`), falls back
   `callout|defaults|selectors` to `login()`'s stub, serves the list and `/<entity>/<id>`
   details from `rows` (an array, or a function for stateful specs) and falls back for the
   rest. `handle(route, ctx)` runs first; return `true` when it answered the route
