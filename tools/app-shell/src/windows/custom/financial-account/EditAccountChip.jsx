@@ -9,14 +9,11 @@ import { CheckIcon } from '@phosphor-icons/react';
  *   Gray   (header Banco/EUR, style Rounded = radius/md)  fill #F3F5F9, text #40465C
  *   Green  (Conectada, style Pill + Check icon)           fill #EEFBF4, text #17663A  = `success`
  *   Orange (Sin conectar, style Pill)                     fill #FFF2EE, text #B82E00
- * `neutral` (#F5F7F9 / #3F3F50) stands in for Gray, and `caution` (#FFE8E1 / #B82E00) for Orange,
- * until the core publishes the `gray` / `peach` StatusTag tones (see TONE_CLASSES below).
+ * Gray and Orange are the core's `gray` / `peach` StatusTag tones (`--status-gray-*`, `--status-peach-*`).
  */
 const TONE_CLASSES = {
-  // FOLLOW-UP (core >= the release with `gray` / `peach` tones): swap these two lines to
-  // `--status-gray-*` / `--status-peach-*`.
-  gray: 'bg-[var(--status-neutral-bg)] text-[var(--status-neutral-fg)]',
-  orange: 'bg-[var(--status-caution-bg)] text-[var(--status-caution-fg)]',
+  gray: 'bg-[var(--status-gray-bg)] text-[var(--status-gray-fg)]',
+  orange: 'bg-[var(--status-peach-bg)] text-[var(--status-peach-fg)]',
   green: 'bg-[var(--status-success-bg)] text-[var(--status-success-fg)]',
 };
 
