@@ -47,7 +47,7 @@ function fmt(value) {
 
 /** Every doc-link's data-report-action must carry the report-specific
  * docWindow (purchase-invoice vs sales-invoice). */
-function assertOnclickPresent(html, docWindow, invoiceId) {
+function assertReportActionPresent(html, docWindow, invoiceId) {
   const expected = `data-report-action="navigate-invoice" data-invoice-id="${invoiceId}" data-doc-window="${docWindow}"`;
   assert.ok(html.includes(expected), `expected navigate-invoice action for invoiceId=${invoiceId}, docWindow=${docWindow}`);
 }
@@ -139,8 +139,8 @@ for (const { id: reportId, docWindow } of REPORTS) {
       const subtotalIdx = acmeSlice.indexOf('bp-subtotal-row');
       assert.ok(inv1Idx !== -1 && subtotalIdx !== -1 && inv1Idx < subtotalIdx, 'doc rows must appear before the subtotal row');
 
-      assertOnclickPresent(acmeSlice, docWindow, 'inv-1');
-      assertOnclickPresent(acmeSlice, docWindow, 'inv-2');
+      assertReportActionPresent(acmeSlice, docWindow, 'inv-1');
+      assertReportActionPresent(acmeSlice, docWindow, 'inv-2');
 
       // Beta's doc must not leak into ACME's card slice.
       assert.doesNotMatch(acmeSlice, /INV-003/);

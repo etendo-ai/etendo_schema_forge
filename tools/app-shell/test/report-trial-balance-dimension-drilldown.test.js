@@ -85,14 +85,16 @@ describe('report-trial-balance — dimension row drill-down (ETP-5013 follow-up)
     const html = renderGrouped('bpartner', oneAccountTwoDimensionRows('BP-1', 'Blanquiceleste S.A.'));
     // The blank-dimensionValue row (no value assigned) must render as a
     // plain empty cell, never wrapped in an account-link span.
-    assert.doesNotMatch(html, /dimensionId:''/);
+    assert.doesNotMatch(html, /data-dimension-id=""/);
+    // Only the row that has an id carries a dimension link.
+    assert.equal([...html.matchAll(/data-dimension-group-by=/g)].length, 1);
   });
 
-  it('the account-number link (no dimension) never carries dimensionGroupBy/dimensionId', () => {
+  it('the account-number link (no dimension) never carries data-dimension-* attributes', () => {
     const html = renderGrouped('bpartner', oneAccountTwoDimensionRows('BP-1', 'Blanquiceleste S.A.'));
     const accountLinkMatch = html.match(/<span class="account-link"[^>]*>35000000<\/span>/);
     assert.ok(accountLinkMatch, 'expected the account-number link');
-    assert.doesNotMatch(accountLinkMatch[0], /dimensionGroupBy/);
+    assert.doesNotMatch(accountLinkMatch[0], /data-dimension-(group-by|id|value)=/);
   });
 
   it('produces exactly one dimension drill-down link per dimension row that has an id', () => {

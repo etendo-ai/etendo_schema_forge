@@ -28,4 +28,9 @@ describe('report templates — no inline event handlers', () => {
       }
     });
   }
+
+  it('ReportViewerPage attaches the bridge in both iframe writers (main viewer and drill-down modal)', () => {
+    const page = readFileSync(join(ARTIFACTS, '..', 'tools', 'app-shell', 'src', 'pages', 'ReportViewerPage.jsx'), 'utf8');
+    assert.equal([...page.matchAll(/d\.close\(\);\s*attachReportActionBridge\(d\);/g)].length, 2);
+  });
 });

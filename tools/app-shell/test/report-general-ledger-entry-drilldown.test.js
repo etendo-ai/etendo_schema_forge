@@ -141,7 +141,7 @@ describe('report-general-ledger — date cell drill-down link (ETP-5013)', () =>
   it('sends a pre-formatted dateDisplay, never the raw dateacct column', () => {
     for (const line of DATE_LINK_LINES) {
       assert.match(line, /data-date-display="\{\{formatDate \(lookup this 'dateacct'\)\}\}"/);
-      assert.doesNotMatch(line, /dateacct:'\{\{lookup this 'dateacct'\}\}'/);
+      assert.doesNotMatch(line, /data-date-display="\{\{lookup this 'dateacct'\}\}"/);
     }
   });
 
@@ -199,7 +199,7 @@ describe('report-general-ledger — rendered date link output (ETP-5013)', () =>
     for (const line of DATE_LINK_LINES) {
       const html = renderCell(line);
       assert.match(html, /data-date-display="26\/08\/2026"/);
-      // No apostrophe/quote/newline could have escaped the single-quoted literal.
+      // No apostrophe/quote/newline could have escaped the double-quoted attribute.
       const payload = html.match(/data-date-display="([^"]*)"/)[1];
       assert.doesNotMatch(payload, /['"\\\n]/);
     }

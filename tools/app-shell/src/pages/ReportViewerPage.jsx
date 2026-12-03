@@ -1,4 +1,3 @@
-import { attachReportActionBridge } from '@/components/reports/reportActionBridge.js';
 import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import {
@@ -23,6 +22,7 @@ import ProductSearchDrawer from '@/components/contract-ui/ProductSearchDrawer.js
 import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchSelect.jsx';
 import { SearchPopup, SEARCH_POPUP_PAGE_SIZE } from '@/components/contract-ui/SearchPopup.jsx';
 import { ViewToggle } from '@/components/contract-ui/ListView.jsx';
+import { attachReportActionBridge } from '@/components/reports/reportActionBridge.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 

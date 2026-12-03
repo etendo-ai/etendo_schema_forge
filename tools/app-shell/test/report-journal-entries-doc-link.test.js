@@ -427,6 +427,14 @@ describe('report-journal-entries — rendered entry link output (ETP-5013)', () 
     }
   });
 
+  it("escapes an apostrophe in a record id inside the attribute (&#x27;)", () => {
+    const rows = [{ ...ROWS[0], doc_record_id: "REC'1", doc_query_value: "REC'1" }];
+    const html = renderReport(rows);
+    assert.match(html, /data-invoice-id="REC&#x27;1"/);
+    assert.match(html, /data-doc-query-value="REC&#x27;1"/);
+    assert.doesNotMatch(html, /data-invoice-id="[^"]*'/);
+  });
+
   // ETP-5376 — every WINDOW_CASES entry is single-line (its own unique
   // fact_acct_group_id), so it now renders FULLY merged into the entry-header
   // row (entry no/date/detail + that line's own account/amount cells), like
