@@ -174,7 +174,6 @@ async function runMenuAction(action, ctx) {
   if (action.onClick) {
     const result = await action.onClick({ row, windowName, apiBaseUrl, token });
     onMenuActionExecuted?.(action, result, row);
-    return;
   }
   // columnName-based AD process buttons require the detail-page hook (handleProcess)
   // and therefore can't be executed from the list. Fall through silently — the user

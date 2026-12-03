@@ -863,8 +863,7 @@ function shouldSkipPatchKey(key, value, isFieldExcluded, userChangedKeysRef, cal
     // strips it as read-only anyway, and sending it makes the server read the field as
     // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).
     if (isSequencePlaceholder(value)) return true;
-    if (isFieldExcluded && isFieldExcluded(key, userChangedKeysRef, calloutAppliedKeysRef)) return true;
-    return false;
+    return Boolean(isFieldExcluded?.(key, userChangedKeysRef, calloutAppliedKeysRef));
 }
 
 /**
