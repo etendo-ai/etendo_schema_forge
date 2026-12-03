@@ -117,6 +117,34 @@ describe('useEntity', () => {
       expect(result.current.fieldErrors).toEqual({});
     });
 
+    it('drops the lines of the record shown before, so the creation form starts without any', async () => {
+      // The record route and `/new` share one mounted component, so going from a record to
+      // `/new` (the locked banner's "create new" link) reuses this hook. The new record has
+      // no lines; the previous record's must not stay on screen.
+      globalThis.fetch.mockImplementation(async (url) => {
+        if (String(url).includes('/lines?parentId=ex-1')) {
+          return { ok: true, json: async () => ({ response: { data: [{ id: 'line-1' }] } }) };
+        }
+        return { ok: true, json: async () => ({ response: { data: [] } }) };
+      });
+
+      const { result } = renderEntity('header', 'lines', { skipListFetch: true });
+
+      act(() => {
+        result.current.handleSelect({ id: 'ex-1', name: 'Original' });
+      });
+      await waitFor(() => {
+        expect(result.current.children).toEqual([{ id: 'line-1' }]);
+      });
+
+      await act(async () => {
+        await result.current.handleNew();
+      });
+
+      expect(result.current.children).toEqual([]);
+      expect(result.current.childrenLoading).toBe(false);
+    });
+
     it('normalizes date defaults from dd-MM-yyyy to yyyy-MM-dd', async () => {
       globalThis.fetch.mockResolvedValue({
         ok: true,

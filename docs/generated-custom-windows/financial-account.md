@@ -212,7 +212,7 @@ The account management guide (ETP-4096 onwards) now lives in
 - What ETP-4096 adds
 - New Account Wizard — step flow
 - Edit Account Modal (unified, ETP-4097 / T3; tabs added ETP-4530)
-- Bank connection (PSD2 / Salt Edge) (ETP-4097 / T3)
+- Bank connection (PSD2 / Salt Edge) (ETP-4097 / T3). Since ETP-6517 the account-selection popup lists the bank accounts already linked to a financial account as "Ya vinculada" (not selectable), and the server refuses to link them twice (same IBAN or Salt Edge account id within the organization); full rules in [financial-account-management.md](financial-account-management.md).
 - Archive / Unarchive / Delete Dialogs
 - Backend endpoint — `financial-account` spec (W, generic CRUD + hook)
 - MCP / agent access to manual movements (ETP-5558)
