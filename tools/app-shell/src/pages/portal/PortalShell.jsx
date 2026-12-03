@@ -85,6 +85,8 @@ export function PortalLogoTile({
   identity, logoUrl, size = 'sm', round = false, decorative = false, fill = false,
 }) {
   const large = size === 'lg';
+  // `fill` (the mobile Inicio avatar): no border; white under a logo, a subtle grey under initials.
+  const fillBackground = logoUrl ? 'bg-white' : 'bg-[#F3F5F9]';
   const sizes = {
     xs: 'h-6 w-6 rounded-md',
     sm: 'h-8 w-8 rounded-lg',
@@ -94,7 +96,7 @@ export function PortalLogoTile({
     <span
       className={cn(
         'flex shrink-0 items-center justify-center overflow-hidden',
-        fill ? (logoUrl ? 'bg-white' : 'bg-[#F3F5F9]') : 'border border-border bg-card',
+        fill ? fillBackground : 'border border-border bg-card',
         sizes[size] ?? sizes.sm,
         round ? 'rounded-full' : '',
       )}

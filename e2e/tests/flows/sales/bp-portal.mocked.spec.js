@@ -406,12 +406,20 @@ test.describe('Customer portal — mocked', () => {
     await expect(page.getByTestId('portal-mobile-tenant-name')).toHaveText('Acme SA');
     await expectTokenOutOfAddressBar(page, `/portal/${CLIENT}`);
 
-    // A quotation card's ⋮ → Aceptar re-reads the detail and opens the detail's own popup.
+    // A quotation card's ⋮ offers only "Descargar PDF" (user decision 2026-12-03); the decision is
+    // taken from the detail: the card opens it, and its fixed bottom bar opens the accept popup.
     await page.getByTestId('portal-bottom-nav-quotation').click();
     const card = page.getByTestId('portal-document-card').filter({ hasText: 'PR/0001' });
     await expect(card).toBeVisible();
     await card.getByTestId('portal-card-menu').click();
-    await page.getByTestId('portal-card-menu-accept').click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem')).toHaveCount(1);
+    await expect(menu.getByTestId('portal-card-menu-pdf')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await card.getByTestId('portal-document-card-open').click();
+    const bar = page.getByTestId('portal-decision-bar');
+    await expect(bar).toBeVisible();
+    await bar.getByTestId('portal-decision-accept').click();
     const accept = page.getByTestId('portal-accept-modal');
     await expect(accept).toBeVisible();
     await expect(accept).toContainText('compras@cliente.es');
@@ -419,6 +427,9 @@ test.describe('Customer portal — mocked', () => {
     await accept.getByTestId('portal-accept-cancel').click();
     await expect(accept).toHaveCount(0);
     expect(requests.decisionBodies).toBeUndefined();
+    // Back to the list: the fixed decision bar covers the bottom navigation while it is shown.
+    await page.getByTestId('portal-back-mobile').click();
+    await expect(bar).toHaveCount(0);
 
     // The funnel: document type and date range, as on desktop — the app toolbar's selector button
     // and the range picker's compact layout, none of it wider than the phone (ETP-6209).
