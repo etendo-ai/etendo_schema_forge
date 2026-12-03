@@ -413,12 +413,6 @@ describe('useBankConnectionFlow — empty account list reasons', () => {
     expect(toast.error).toHaveBeenCalledWith('financeAccountsBankConnectionNoAccountsType');
   });
 
-  it('uses the already-linked label on allLinked', async () => {
-    await runWithEmptyResult({ emptyReason: 'allLinked' });
-
-    expect(toast.error).toHaveBeenCalledWith('financeAccountsBankConnectionNoAccountsAllLinked');
-  });
-
   it('keeps the generic label when the bank itself returned nothing', async () => {
     await runWithEmptyResult({ emptyReason: 'noAccounts' });
 

@@ -30,6 +30,9 @@ count is the removal cost.
 The scorer greps each flag's `symbols` across every repo it covers and buckets every
 matching file:
 
+Only files git would version are scanned (`git ls-files --cached --others --exclude-standard`):
+anything `.gitignore` excludes, such as `dist-e2e/` or `node_modules/`, is never a touch point, so a local build cannot inflate the score.
+
 | Bucket | What it is | Scored? |
 |--------|-----------|---------|
 | **owned** | Files under the flag's `paths` — deleted wholesale at removal | no |

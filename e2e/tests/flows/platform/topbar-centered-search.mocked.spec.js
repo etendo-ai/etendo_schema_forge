@@ -91,7 +91,7 @@ const LONG_REPORT_ID = 'e2e-topbar-long-report';
 const LONG_REPORT_TITLE = `Informe ${LONG_DOCUMENT_NO}`;
 // A synthetic, non-catalog report with no parameters: the per-report access filter lets it
 // through without a grant, and opening it fires no selector request
-// (same approach as report-selector-cookie.mocked.spec.js).
+// (same approach as cookie-session.mocked.spec.js).
 const REPORT_MANIFEST = [
   {
     id: LONG_REPORT_ID,

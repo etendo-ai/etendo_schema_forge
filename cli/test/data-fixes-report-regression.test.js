@@ -110,6 +110,12 @@ const FIXES_WITH_REPORT = new Set([
   // It is therefore the one @report in the catalog that is NEVER empty on an APPLIED row — the
   // attestation branch is driven by ad_client, which always matches the target tenant.
   '20261005T180000Z__R37-tenant-subscription-backfill',
+  // R60 (ETP-6515) is R37's chain successor (R37 is retired). Same backfill, plan resolved from
+  // the checkout. Its @report drops R37's operator-attestation line (production checkout has been
+  // live since well before it) and keeps the other two: one line per open subscription with its
+  // plan, where the plan came from and whether the Stripe ids were copied; and the
+  // ETGO_TenantPlan retirement line, driven by ad_client, so the detail is never empty on APPLIED.
+  '20261202T180000Z__R60-tenant-subscription-backfill',
   // R38 (ETP-5352) backfills AD_ORG.AD_LEGALENTITY_ORG_ID, but only on organizations that
   // finished provisioning (isready='Y'). Its @report lists the legal-entity orgs left
   // untouched because isready='N' — an org whose alta never completed is missing far more
