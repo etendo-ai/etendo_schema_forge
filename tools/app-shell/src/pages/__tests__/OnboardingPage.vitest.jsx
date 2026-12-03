@@ -52,7 +52,7 @@ vi.mock('../../i18n/index.js', () => ({
   useMenuLabel: () => (key) => key,
 }));
 
-vi.mock('@etendosoftware/app-shell-core/i18n', () => ({
+vi.mock('@etendo-ai/app-shell-core/i18n', () => ({
   useUI: () => (key, params) => {
     if (params) return `${key} ${JSON.stringify(params)}`;
     return key;
@@ -76,7 +76,7 @@ const MOCK_AUTH_ERROR_UI_KEYS = vi.hoisted(() => ({
   INTERNAL_ERROR: 'onboardingConnectionError',
   PASSWORD_RESET_INVALID: 'onboardingCredentialResetFailed',
 }));
-vi.mock('@etendosoftware/etendo-go-core/onboarding/api', () => ({
+vi.mock('@etendo-ai/etendo-go-core/onboarding/api', () => ({
   ONBOARDING_ERROR_CODES: {},
   // ETP-4664: RegisterStep/LoginStep resolve the backend's stable error code through this
   // table before rendering it. Mirrored from the real module — a factory mock replaces the
@@ -108,7 +108,7 @@ vi.mock('@etendosoftware/etendo-go-core/onboarding/api', () => ({
 
 // One provider is returned so the module-level SSO_PROVIDERS list (evaluated at
 // import time) is non-empty and the SSO credential callback can be exercised.
-vi.mock('@etendosoftware/etendo-go-core/onboarding/sso', () => ({
+vi.mock('@etendo-ai/etendo-go-core/onboarding/sso', () => ({
   getConfiguredSsoProviders: vi.fn(() => [{ id: 'google', clientId: 'test-client-id' }]),
   renderSsoProviderButton: vi.fn(() => Promise.resolve()),
 }));
@@ -119,7 +119,7 @@ vi.mock('../onboarding/onboardingReadiness.js', () => ({
 }));
 
 // Mock onboarding state
-vi.mock('@etendosoftware/etendo-go-core/onboarding/state', () => ({
+vi.mock('@etendo-ai/etendo-go-core/onboarding/state', () => ({
   applyProgressMessage: (prev, message) =>
     prev.map((step) => (step.name === message.step ? { ...step, status: message.status } : step)),
   // ETP-4576 — the seven sf_auth_* handoff keys and their writer are gone from the core:
@@ -136,6 +136,10 @@ vi.mock('@etendosoftware/etendo-go-core/onboarding/state', () => ({
   ],
   isCompanyStepValid: () => true,
   isProfileStepValid: () => true,
+  // ETP-5806 — CompanyStep now gates the structured Street/Number/City fields' required
+  // state on this; these page-level tests exercise the wizard shell, not CompanyStep's
+  // own address-block logic (covered in etendo-go-core), so it stays permissive (false).
+  isAddressBlockStarted: () => false,
   // ETP-5426: CompanyStep reads it to decide whether to render the sample-data opt-in. False keeps
   // the checkbox out of these flows, which predate it; its own coverage lives in etendo-go-core.
   isSampleDataOffered: () => false,
@@ -172,13 +176,13 @@ vi.mock('@/components/ui/label', () => ({
   Label: ({ children, ...props }) => <label {...props}>{children}</label>,
 }));
 
-vi.mock('@etendosoftware/app-shell-core/components/ui/button', () => ({
+vi.mock('@etendo-ai/app-shell-core/components/ui/button', () => ({
   Button: ({ children, ...props }) => <button {...props}>{children}</button>,
 }));
-vi.mock('@etendosoftware/app-shell-core/components/ui/input', () => ({
+vi.mock('@etendo-ai/app-shell-core/components/ui/input', () => ({
   Input: (props) => <input {...props} />,
 }));
-vi.mock('@etendosoftware/app-shell-core/components/ui/label', () => ({
+vi.mock('@etendo-ai/app-shell-core/components/ui/label', () => ({
   Label: ({ children, ...props }) => <label {...props}>{children}</label>,
 }));
 
@@ -196,8 +200,8 @@ import {
   requestPasswordReset,
   runOnboardingStream,
   saveOnboardingDraft,
-} from '@etendosoftware/etendo-go-core/onboarding/api';
-import { renderSsoProviderButton } from '@etendosoftware/etendo-go-core/onboarding/sso';
+} from '@etendo-ai/etendo-go-core/onboarding/api';
+import { renderSsoProviderButton } from '@etendo-ai/etendo-go-core/onboarding/sso';
 import { checkSalesInvoiceReadiness } from '../onboarding/onboardingReadiness.js';
 import { track } from '../../lib/observability.js';
 
@@ -308,10 +312,10 @@ describe('OnboardingPage', () => {
   it('renders register form fields', async () => {
     localStorage.removeItem('sf_platform_token');
     await renderAtRegister();
-    // Form has name, email, password fields
+    // Form has name and email fields; since ETP-6081 the sign-up asks for no password.
     expect(screen.getByText('onboardingNameLabel')).toBeInTheDocument();
     expect(screen.getByText('onboardingEmailLabel')).toBeInTheDocument();
-    expect(screen.getByText('onboardingPasswordLabel')).toBeInTheDocument();
+    expect(screen.queryByText('onboardingPasswordLabel')).not.toBeInTheDocument();
   });
 
   it('shows the create account button', async () => {
@@ -346,10 +350,6 @@ describe('OnboardingPage', () => {
 
     fireEvent.click(screen.getByTestId('action-switch-to-register'));
     expect(screen.getByText('onboardingRegisterTitle')).toBeInTheDocument();
-    const registerPassword = screen.getByLabelText(/onboardingPasswordLabel/);
-    expect(registerPassword).toHaveAttribute('type', 'password');
-    fireEvent.click(screen.getByLabelText('onboardingShowPassword'));
-    expect(registerPassword).toHaveAttribute('type', 'text');
 
     fireEvent.click(screen.getByTestId('action-switch-to-login'));
     expect(screen.getByText('onboardingLoginTitle')).toBeInTheDocument();
@@ -446,7 +446,7 @@ describe('OnboardingPage', () => {
     await waitFor(() => {
       expect(registerAccount).toHaveBeenCalledWith(expect.any(Function), '', expect.objectContaining({
         language: 'en_US',
-      }));
+      }), expect.any(Object));
     });
   });
 
@@ -465,7 +465,7 @@ describe('OnboardingPage', () => {
     await waitFor(() => {
       expect(registerAccount).toHaveBeenCalledWith(expect.any(Function), '', expect.objectContaining({
         language: 'es_ES',
-      }));
+      }), expect.any(Object));
     });
   });
 
@@ -592,7 +592,15 @@ describe('OnboardingPage', () => {
     localStorage.setItem('sf_platform_token', 'platform-token');
     // ETP-4576 — the key above no longer marks an authenticated session: the flow asks the
     // server. Declaring the session here is what puts these cases past the login view.
-    fetchSession.mockResolvedValue({ csrfToken: 'csrf-test', account: { name: 'Ada Lovelace' } });
+    // ETP-5806 — this test asserts against the structured Street/Number/Building Name fields,
+    // which only render when the backend-only `structured-address-for-sepa` flag is on. The
+    // flag is surfaced as `capabilities.structuredAddressForSepa` on the session response
+    // (OnboardingFlow.jsx reads `data.capabilities` and forwards it to CompanyStep).
+    fetchSession.mockResolvedValue({
+      csrfToken: 'csrf-test',
+      account: { name: 'Ada Lovelace' },
+      capabilities: { structuredAddressForSepa: true },
+    });
     fetchAccount.mockResolvedValue({ name: 'Ada Lovelace' });
     fetchEnvironments.mockResolvedValue([]);
 
@@ -605,11 +613,11 @@ describe('OnboardingPage', () => {
     // so it is no longer changed here.
     fireEvent.click(await screen.findByText('onboardingBusinessTypeFreelancer'));
     fireEvent.click(screen.getByText('onboardingContinueAction'));
-    fireEvent.change(await screen.findByLabelText(/onboardingAddressLabel/), {
+    // ETP-5806 — the single free-text "Address" field (label "onboardingAddressLabel") was
+    // replaced by structured Street/Number/Building Name/City cells; "streetNameLabel" is the
+    // one carrying a real <label for="streetName">, so it is the one findByLabelText can locate.
+    fireEvent.change(await screen.findByLabelText(/streetNameLabel/), {
       target: { value: 'Secret Street 123' },
-    });
-    fireEvent.change(screen.getByLabelText(/onboardingSectorLabel/), {
-      target: { value: 'services' },
     });
     fireEvent.click(screen.getByText('back'));
 
@@ -1861,59 +1869,30 @@ describe('OnboardingPage', () => {
     });
   });
 
-  describe('password strength feedback', () => {
-    const typePassword = (container, value) => {
-      const input = container.querySelector('#reg-password');
-      fireEvent.change(input, { target: { value } });
-      return input;
-    };
-
-    // ETP-4664 (core 0.3.25): submit is gated on isValidEmailFormat(email) as well as on
-    // password strength, so a strong password alone is no longer enough to enable it.
+  // ETP-6081: the sign-up asks for no password, so only the email gates account creation. The
+  // strength checklist is covered where a password is still asked (an invitation), in core.
+  describe('register without a password', () => {
     const typeEmail = (container, value) => {
       const input = container.querySelector('#reg-email');
       fireEvent.change(input, { target: { value } });
       return input;
     };
 
-    it('disables the create account button while the password is empty', async () => {
+    it('shows no password field and no strength checklist', async () => {
       localStorage.removeItem('sf_platform_token');
-      await renderAtRegister();
-      expect(screen.getByTestId('action-register-submit')).toBeDisabled();
-      // No requirements list until the user starts typing.
+      const { container } = await renderAtRegister();
+      expect(container.querySelector('#reg-password')).toBeNull();
       expect(screen.queryByTestId('register-password-requirements')).not.toBeInTheDocument();
     });
 
-    it('shows the checklist and keeps submit disabled for a weak password', async () => {
+    it('keeps submit disabled until the email is well formed', async () => {
       localStorage.removeItem('sf_platform_token');
       const { container } = await renderAtRegister();
-      typePassword(container, '123');
-      expect(screen.getByTestId('register-password-requirements')).toBeInTheDocument();
-      expect(screen.getByTestId('register-password-rule-minLength')).toHaveAttribute('data-met', 'false');
-      expect(screen.getByTestId('register-password-rule-special')).toHaveAttribute('data-met', 'false');
-      expect(screen.getByTestId('action-register-submit')).toBeDisabled();
-    });
+      // ETP-6082: the business sector is required too; choose it so only the email is left.
+      fireEvent.change(container.querySelector('#reg-sector'), { target: { value: 'servicios' } });
+      // ETP-6363: the country is required too.
+      fireEvent.change(screen.getByTestId('country-select'), { target: { value: 'ES' } });
 
-    it('marks every rule met and enables submit for a strong password', async () => {
-      localStorage.removeItem('sf_platform_token');
-      const { container } = await renderAtRegister();
-      typeEmail(container, 'ada@example.com');
-      typePassword(container, 'Str0ng!Pass');
-      ['minLength', 'uppercase', 'lowercase', 'number', 'special'].forEach(rule => {
-        expect(screen.getByTestId(`register-password-rule-${rule}`)).toHaveAttribute('data-met', 'true');
-      });
-      expect(screen.getByTestId('action-register-submit')).not.toBeDisabled();
-    });
-
-    it('keeps submit disabled for a strong password when the email is malformed', async () => {
-      localStorage.removeItem('sf_platform_token');
-      const { container } = await renderAtRegister();
-      typePassword(container, 'Str0ng!Pass');
-      ['minLength', 'uppercase', 'lowercase', 'number', 'special'].forEach(rule => {
-        expect(screen.getByTestId(`register-password-rule-${rule}`)).toHaveAttribute('data-met', 'true');
-      });
-
-      // Empty, then progressively less wrong, but never valid.
       expect(screen.getByTestId('action-register-submit')).toBeDisabled();
       ['ada', 'ada@', 'ada@example'].forEach((value) => {
         typeEmail(container, value);

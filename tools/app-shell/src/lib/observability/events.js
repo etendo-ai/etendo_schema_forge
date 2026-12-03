@@ -12,11 +12,17 @@ const OBSERVABILITY_CHANNEL_VALUES = Object.freeze({
 const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   ACTION: 'action',
   ACCURACY: 'accuracy',
+  // ETP-5808: Client-level SaaS tenant identifier, same key as health-events.js's
+  // getSessionContext(). Confirmed out of scope of the ETP-4352 GDPR remediation
+  // (docs/surveys.md) — it identifies the tenant, not an individual.
+  ACCOUNT_ID: 'account_id',
   ORG_ID: 'orgId',
   ATTEMPT: 'attempt',
   BRANCH: 'branch',
   CATEGORY: 'category',
   CLIENT: 'client',
+  // ETP-6557: the copilot conversation's external id (a random UUID, never a user or record id).
+  CONVERSATION_ID: 'conversationId',
   COUNT: 'count',
   DURATION_MS: 'durationMs',
   ENABLED: 'enabled',
@@ -45,6 +51,8 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   POSITION: 'position',
   PROVIDER: 'provider',
   FEEDBACK: 'feedback',
+  // ETP-5646: stable key of an actionable menu entry (`window.sales-order`), never a record id.
+  FEATURE_KEY: 'featureKey',
   REASON: 'reason',
   UPGRADE_ACTION: 'upgradeAction',
   SCORE: 'score',
@@ -52,14 +60,31 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   TAGS: 'tags',
   TOTAL: 'total',
   SPEC_NAME: 'specName',
+  // ETP-6080: random per report session (crypto.randomUUID), never a user or record id.
+  REPORT_SESSION_ID: 'reportSessionId',
   STATUS: 'status',
   STEP: 'step',
   STEP_ID: 'stepId',
   SUPPORT_REQUESTED: 'supportRequested',
   TYPE: 'type',
+  // ETP-6557: the copilot surface, 'agent-chat' | 'page-help' (closed list in payload.js).
+  TARGET: 'target',
+  // ETP-6239: `state` is denylisted by the payload policy, so the panel state travels as `panelState`.
+  PANEL_STATE: 'panelState',
+  TRIGGER: 'trigger',
   USERNAME: 'username',
   VALUE: 'value',
   VARIANT: 'variant',
+  // ETP-5581 — bounce suggestions of the automatch modal: counts of pairs and how the modal opened.
+  PAIRS_SHOWN: 'pairs_shown',
+  PAIRS_PRESELECTED: 'pairs_preselected',
+  PAIRS_CHECKED_AT_CLOSE: 'pairs_checked_at_close',
+  AUTO_OPENED: 'auto_opened',
+  // ETP-5889 — product Movements tab: which filter / sort the user changed and to what.
+  FILTER_TYPE: 'filter_type',
+  FILTER_VALUE: 'filter_value',
+  SORT_COLUMN: 'sort_column',
+  SORT_DIRECTION: 'sort_direction',
 });
 
 function defineEvent(name, { channels = [], properties = [] } = {}) {
@@ -104,6 +129,23 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.VARIANT,
       OBSERVABILITY_PROPERTY_KEYS.PROVIDER,
       OBSERVABILITY_PROPERTY_KEYS.USERNAME,
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.VALUE,
+      OBSERVABILITY_PROPERTY_KEYS.REASON,
+      OBSERVABILITY_PROPERTY_KEYS.ERROR_CODE,
+    ],
+  }),
+  FEATURE_FLAGS_DIAGNOSTIC: defineEvent('feature_flags_diagnostic', {
+    channels: [OBSERVABILITY_CHANNELS.RUM, OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.OPERATION,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+      OBSERVABILITY_PROPERTY_KEYS.PROVIDER,
+      OBSERVABILITY_PROPERTY_KEYS.DURATION_MS,
+      OBSERVABILITY_PROPERTY_KEYS.REASON,
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.FLAG_KEY,
     ],
   }),
   // --- generic import (ETP-5676) --------------------------------------------
@@ -151,6 +193,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   WALKTHROUGH_STARTED: defineEvent('walkthrough_started', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
       OBSERVABILITY_PROPERTY_KEYS.FLOW_ID,
       // The status the flow held BEFORE this run, which separates a first-timer
       // from a repeater from someone coming back to a revised tour.
@@ -163,6 +206,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   WALKTHROUGH_FINISHED: defineEvent('walkthrough_finished', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
       OBSERVABILITY_PROPERTY_KEYS.FLOW_ID,
       // 'completed' | 'abandoned' -- one event with an outcome rather than two
       // events, so the funnel is a single step with a breakdown.
@@ -261,6 +305,93 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
       OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
       OBSERVABILITY_PROPERTY_KEYS.TYPE,
+    ],
+  }),
+  // ETP-5581 — the bounce suggestions of the bank-reconciliation automatch modal (KPI "suggestions
+  // closed without deciding", roadmap #15). `viewed`: once per opening of the modal with at least
+  // one bounce pair; `dismissed`: that opening closed without applying (best effort — a closed tab
+  // says nothing). Counts and a boolean only, plus the tenant: never a line id, amount,
+  // counterparty or statement text.
+  BOUNCE_SUGGESTIONS_VIEWED: defineEvent('bounce_suggestions_viewed', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.PAIRS_SHOWN,
+      OBSERVABILITY_PROPERTY_KEYS.PAIRS_PRESELECTED,
+      OBSERVABILITY_PROPERTY_KEYS.AUTO_OPENED,
+    ],
+  }),
+  BOUNCE_SUGGESTIONS_DISMISSED: defineEvent('bounce_suggestions_dismissed', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.PAIRS_SHOWN,
+      OBSERVABILITY_PROPERTY_KEYS.PAIRS_CHECKED_AT_CLOSE,
+      OBSERVABILITY_PROPERTY_KEYS.AUTO_OPENED,
+    ],
+  }),
+  // ETP-5889 — one event per activation of the product Movements tab. `source` says how the user
+  // got there ('tab' | 'side_panel_link'). The tenant only (`account_id`): no user, role, product
+  // or record identifier, which the payload policy does not allow.
+  PRODUCT_MOVEMENTS_TAB_OPENED: defineEvent('product_movements_tab_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+      OBSERVABILITY_PROPERTY_KEYS.ENTITY,
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+    ],
+  }),
+  // ETP-5889 (MV-59) — one event per user-initiated change of a Movements filter. `filter_type` is
+  // 'direction' | 'period' | 'warehouse'; `filter_value` the new value (direction todos/entradas/salidas,
+  // a period key or 'custom', 'all' or 'specific' for the warehouse, never its id). Same tenant-only payload as the opened event.
+  PRODUCT_MOVEMENTS_FILTERED: defineEvent('product_movements_filtered', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+      OBSERVABILITY_PROPERTY_KEYS.ENTITY,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.FILTER_TYPE,
+      OBSERVABILITY_PROPERTY_KEYS.FILTER_VALUE,
+    ],
+  }),
+  // ETP-5889 (MV-60) — one event per user-initiated change of the Movements sort: the column and the
+  // new direction ('asc' | 'desc').
+  PRODUCT_MOVEMENTS_SORTED: defineEvent('product_movements_sorted', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+      OBSERVABILITY_PROPERTY_KEYS.ENTITY,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.SORT_COLUMN,
+      OBSERVABILITY_PROPERTY_KEYS.SORT_DIRECTION,
+    ],
+  }),
+  // ETP-6050 — one event per time the Invoice Inbox page is shown. Makes the backend-only
+  // `invoice-inbox` flag measurable (adoption = this event over `session_started`). The tenant only
+  // (`account_id`) plus the spec: no user, file name, vendor, amount or document id.
+  INVOICE_INBOX_OPENED: defineEvent('invoice_inbox_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+    ],
+  }),
+  // ETP-5646: THE canonical "a feature was opened" event: one per actual open of a menu entry
+  // (menu click, in-app link or direct URL), never per re-render or per record within the entry.
+  // `source` is `direct_url` for the first route of a page load, else `navigation`. Adoption =
+  // distinct users of this event over distinct users of `session_started`. The user and tenant ids
+  // are added by the common identity context (ETP-6228), not here.
+  FEATURE_OPENED: defineEvent('feature_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+      OBSERVABILITY_PROPERTY_KEYS.FEATURE_KEY,
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
     ],
   }),
   TIME_TO_CREATE: defineEvent('time_to_create', {
@@ -374,17 +505,31 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.VALUE,
     ],
   }),
+  // ETP-6557: the copilot funnel (panel opened → session started → rated). Every copilot event
+  // carries `target` ('agent-chat' | 'page-help') and `conversationId`; never the message text.
+  COPILOT_PANEL_OPENED: defineEvent('copilot_panel_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
+    ],
+  }),
   COPILOT_SESSION_STARTED: defineEvent('copilot_session_started', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
       OBSERVABILITY_PROPERTY_KEYS.TYPE,
     ],
   }),
+  // Thumbs up on a copilot reply.
   COPILOT_TASK_RESOLVED: defineEvent('copilot_task_resolved', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.COUNT,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
@@ -392,9 +537,12 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.VALUE,
     ],
   }),
+  // Thumbs down on a copilot reply.
   COPILOT_CORRECTION_NEEDED: defineEvent('copilot_correction_needed', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.TARGET,
+      OBSERVABILITY_PROPERTY_KEYS.CONVERSATION_ID,
       OBSERVABILITY_PROPERTY_KEYS.ATTEMPT,
       OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
       OBSERVABILITY_PROPERTY_KEYS.COUNT,
@@ -608,6 +756,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   SURVEY_SHOWN: defineEvent('survey_shown', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.NPS],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
       OBSERVABILITY_PROPERTY_KEYS.ORG_ID,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
       OBSERVABILITY_PROPERTY_KEYS.TYPE,
@@ -616,6 +765,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   SURVEY_RESPONDED: defineEvent('survey_responded', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.NPS],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
       OBSERVABILITY_PROPERTY_KEYS.ORG_ID,
       OBSERVABILITY_PROPERTY_KEYS.HAS_COMMENT,
       OBSERVABILITY_PROPERTY_KEYS.SCORE,
@@ -630,6 +780,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   SURVEY_SCORE_SELECTED: defineEvent('survey_score_selected', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
       OBSERVABILITY_PROPERTY_KEYS.ORG_ID,
       OBSERVABILITY_PROPERTY_KEYS.SCORE,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
@@ -645,6 +796,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   SURVEY_DISMISSED: defineEvent('survey_dismissed', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
       OBSERVABILITY_PROPERTY_KEYS.ORG_ID,
       OBSERVABILITY_PROPERTY_KEYS.SOURCE,
       OBSERVABILITY_PROPERTY_KEYS.TYPE,
@@ -705,10 +857,13 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   // Rollout funnel: exposed (flag exposure) -> viewed -> entered another company.
   // `count` is the number of companies the account can enter (owned + invited,
   // pending invitations excluded), so the >=2-companies cohort can be isolated.
+  // ETP-6060 — `source` is how the visit started: 'direct' (menu or URL), or the CTA of
+  // 'quota_banner' | 'billing_banner' | 'blocked_screen' (the `from` query parameter).
   MY_COMPANIES_VIEWED: defineEvent('my_companies_viewed', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
       OBSERVABILITY_PROPERTY_KEYS.COUNT,
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
     ],
   }),
   // Emitted BEFORE the switch: a successful switch is a full navigation that
@@ -725,6 +880,106 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
       OBSERVABILITY_PROPERTY_KEYS.TYPE,
+    ],
+  }),
+  // --- Subscription per owned company on "Mis empresas" (ETP-6060) ---------
+  // Adoption funnel: my_companies_viewed -> subscription_opened -> manage_clicked.
+  // An owned company's subscription unfolded. `source`: 'toggle' (the user pressed
+  // "Ver suscripción") | 'link' (a billing CTA opened the page with the row unfolded).
+  // No company id: the events carry the tenant like every other one.
+  MY_COMPANIES_SUBSCRIPTION_OPENED: defineEvent('my_companies_subscription_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+    ],
+  }),
+  // "Gestionar suscripción" pressed, before the portal session is requested. `source`:
+  // 'my_companies_menu' (row menu) | 'my_companies_section' (unfolded row) | 'account'.
+  SUBSCRIPTION_MANAGE_CLICKED: defineEvent('subscription_manage_clicked', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+    ],
+  }),
+  // "Ir a Mis empresas" pressed on /account, where the flag replaced the subscription.
+  ACCOUNT_SUBSCRIPTION_MOVED_CLICKED: defineEvent('account_subscription_moved_clicked', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+  }),
+  // --- interactive reports (ETP-6080, flag `dynamic-reports`; KPI analysis PR #25) -----------
+  // Every event carries `specName` (the report id) and `reportSessionId`. `errorCode` is a class
+  // (`network`, `http_500`, `org_access_denied`), never a message.
+  // Once per report session, when the first result is visible. `source`: 'menu' | 'deep_link' |
+  // 'drilldown' (ETP-6512: the full General Ledger opened from another report's drill-down).
+  REPORT_OPENED: defineEvent('report_opened', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+      OBSERVABILITY_PROPERTY_KEYS.DURATION_MS,
+      OBSERVABILITY_PROPERTY_KEYS.ERROR_CODE,
+    ],
+  }),
+  // One per user change, once its result is visible or its request failed; never for the defaults,
+  // "Limpiar filtros" or an aborted request. `type`: 'period' | 'organization' | 'account_level' |
+  // 'business_partner' | 'product' | 'comparison' | 'columns' (and the ones `reportTelemetry.js`
+  // FILTER_TYPES adds per report, e.g. ETP-6512's 'account', 'include_zero', 'closing_entries' and 'show_dimensions').
+  // The Stock report (ETP-6417, `specName: 'stock_report'`):
+  // 'date' | 'warehouse' | 'category' | 'product' | 'include_zero' | 'grouping' | 'measure' | 'comparison'.
+  REPORT_FILTER_APPLIED: defineEvent('report_filter_applied', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.TYPE,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+      OBSERVABILITY_PROPERTY_KEYS.DURATION_MS,
+      OBSERVABILITY_PROPERTY_KEYS.ERROR_CODE,
+    ],
+  }),
+  // `type`: 'expand' | 'collapse' | 'expand_all' | 'collapse_all'. `outcome` is always 'success':
+  // the interactions KPI only counts events with it.
+  REPORT_GROUP_TOGGLED: defineEvent('report_group_toggled', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.TYPE,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+    ],
+  }),
+  // ETP-6239 D8/D9: the "Personalizar informe" panel hidden or shown. `panelState`: 'collapsed' |
+  // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre) |
+  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`), or 'auto_comparison' (the Stock report's own
+  // fold: a comparison with both measures on a narrow screen, ETP-6417).
+  REPORT_PANEL_TOGGLED: defineEvent('report_panel_toggled', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.PANEL_STATE,
+      OBSERVABILITY_PROPERTY_KEYS.TRIGGER,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+    ],
+  }),
+  // Stock report (ETP-6417): 'movements' (a product's movements open, with `durationMs`) | 'document' (a movement's document view: with `durationMs` from the click to the answer of its query, `success`/`error`; at once without one when its source has no document query).
+  // `type`: 'ledger' | 'entry' (with `durationMs`, click to detail visible) | 'result' (ETP-6083: the income-summary
+  // row's explanation opens, no duration) | 'document' (when the tab opens, no duration). `outcome`: 'success' | 'error' | 'no_document'.
+  REPORT_DRILLDOWN: defineEvent('report_drilldown', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL, OBSERVABILITY_CHANNELS.TIMING],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+      OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      OBSERVABILITY_PROPERTY_KEYS.REPORT_SESSION_ID,
+      OBSERVABILITY_PROPERTY_KEYS.TYPE,
+      OBSERVABILITY_PROPERTY_KEYS.OUTCOME,
+      OBSERVABILITY_PROPERTY_KEYS.DURATION_MS,
+      OBSERVABILITY_PROPERTY_KEYS.ERROR_CODE,
     ],
   }),
 });

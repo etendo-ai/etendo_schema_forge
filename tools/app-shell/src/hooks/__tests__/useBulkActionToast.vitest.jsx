@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/hooks/useBulkActionToast.js
 import { renderHook, act } from '@testing-library/react';
 import { toast } from 'sonner';
 import { useBulkActionToast, persistBulkActionResult, showBulkActionToast } from '../useBulkActionToast';
@@ -119,6 +120,36 @@ describe('useBulkActionToast', () => {
     });
     expect(toast.error).toHaveBeenCalledWith('0 processed, 2 failed');
     expect(toast.error.mock.calls[0]).toHaveLength(1);
+  });
+
+  // ETP-5591: a reason every failure shares is said once, as the description.
+  it('adds the shared reason as description when every failure has the same identity', () => {
+    const { result } = renderHook(() => useBulkActionToast());
+    act(() => {
+      result.current.showResult({
+        ok: 1,
+        failed: [
+          { documentNo: 'DOC-3', message: 'Document disabled for accounting', messageKeys: ['DocumentDisabled'] },
+          { documentNo: 'DOC-4', message: 'Document disabled for accounting', messageKeys: ['DocumentDisabled'] },
+        ],
+      });
+    });
+    expect(toast.warning).toHaveBeenCalledWith('1 processed, 2 failed',
+      { description: 'Document disabled for accounting' });
+  });
+
+  it('keeps the plain count when the failures have different reasons', () => {
+    const { result } = renderHook(() => useBulkActionToast());
+    act(() => {
+      result.current.showResult({
+        ok: 0,
+        failed: [
+          { documentNo: 'DOC-3', message: 'Document disabled for accounting', messageKeys: ['DocumentDisabled'] },
+          { documentNo: 'DOC-4', message: 'Period closed', messageKeys: ['PeriodNotAvailable'] },
+        ],
+      });
+    });
+    expect(toast.error.mock.calls[0]).toEqual(['0 processed, 2 failed']);
   });
 
   // ETP-5316 regression: an all-succeed result must stay a plain toast.success with no second
@@ -529,5 +560,134 @@ describe('showBulkActionToast — invoice lines without amount (ETP-5710)', () =
       result.current.showResult({ ok: 0, failed: [{ message }, { message }] });
     });
     expect(toast.error).toHaveBeenCalledWith('0 processed, 2 failed');
+  });
+});
+
+// ETP-5051 — the one exception to "a multi-row summary carries no per-row error": a plan-quota
+// refusal. It is the account-wide reason the rest of the run failed and the user can act on it, so
+// the bulk callers flag the row `quotaRefusal` (its message is already the translated sentence) and
+// the summary shows it once as the description. Every other multi-row summary is unchanged.
+describe('showBulkActionToast — plan-quota refusal (ETP-5051)', () => {
+  const ui = (key) => ({
+    processExecuted: '{ok} ok, {failed} failed',
+    processExecutedWithOmitted: '{ok} ok, {omitted} omitted, {failed} failed',
+    actionFailed: 'Action failed',
+  }[key] ?? key);
+  const QUOTA_TEXT = 'Facturas de venta: has alcanzado el límite de tu plan (100 de 100 fact.).';
+  const quotaRow = (documentNo) => ({ documentNo, message: QUOTA_TEXT, quotaRefusal: true });
+  const plainRow = (documentNo) => ({ documentNo, message: 'No pending lines to invoice' });
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('adds the quota sentence as the description of an all-failed summary', () => {
+    showBulkActionToast(ui, { ok: 0, failed: [plainRow('SO-1'), quotaRow('SO-2'), quotaRow('SO-3')] });
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith('0 ok, 3 failed', { description: QUOTA_TEXT });
+  });
+
+  it('adds it to a partial-failure warning', () => {
+    showBulkActionToast(ui, { ok: 2, failed: [quotaRow('SO-3')] });
+    expect(toast.warning).toHaveBeenCalledTimes(1);
+    expect(toast.warning).toHaveBeenCalledWith('2 ok, 1 failed', { description: QUOTA_TEXT });
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('adds it to a summary with omitted rows', () => {
+    showBulkActionToast(ui, { ok: 0, omitted: ['SO-9'], failed: [quotaRow('SO-3')] });
+    expect(toast.warning).toHaveBeenCalledWith('0 ok, 1 omitted, 1 failed', { description: QUOTA_TEXT });
+  });
+
+  it('shows the quota sentence itself when the one selected row was refused', () => {
+    showBulkActionToast(ui, { ok: 0, failed: [quotaRow('SO-1')] });
+    expect(toast.error).toHaveBeenCalledTimes(1);
+    expect(toast.error).toHaveBeenCalledWith(QUOTA_TEXT);
+  });
+
+  it('adds no description when no row is flagged, or the flagged row has no message', () => {
+    showBulkActionToast(ui, { ok: 0, failed: [plainRow('SO-1'), plainRow('SO-2')] });
+    showBulkActionToast(ui, { ok: 1, failed: [plainRow('SO-1'), { documentNo: 'SO-2', quotaRefusal: true }] });
+    expect(toast.error).toHaveBeenCalledWith('0 ok, 2 failed');
+    expect(toast.error.mock.calls[0]).toHaveLength(1);
+    expect(toast.warning).toHaveBeenCalledWith('1 ok, 2 failed');
+    expect(toast.warning.mock.calls[0]).toHaveLength(1);
+  });
+
+  it('never decorates a clean success', () => {
+    showBulkActionToast(ui, { ok: 3, failed: [] });
+    expect(toast.success).toHaveBeenCalledWith('3 ok, 0 failed');
+    expect(toast.success.mock.calls[0]).toHaveLength(1);
+  });
+});
+
+describe('showBulkActionToast — opt-in failure listing (ETP-6286)', () => {
+  const ui = (key) => ({
+    processExecuted: '{ok} ok, {failed} failed',
+    processExecutedWithOmitted: '{ok} ok, {omitted} omitted, {failed} failed',
+    actionFailed: 'Action failed',
+    bulkFailuresMore: 'and {n} more',
+  }[key] ?? key);
+  const row = (label, message) => ({ label, message });
+  const LISTED = { duration: 10000, classNames: { description: 'whitespace-pre-line' } };
+  const show = (result) => showBulkActionToast(ui, result, { listFailures: true });
+
+  beforeEach(() => vi.clearAllMocks());
+
+  it('lists each failed document with its reason on a mixed result', () => {
+    show({ ok: 1, failed: [row('INV-1', 'No deposit account'), row('INV-2', 'Period closed')] });
+    expect(toast.warning).toHaveBeenCalledWith('1 ok, 2 failed', {
+      description: 'INV-1 — No deposit account\nINV-2 — Period closed',
+      ...LISTED,
+    });
+  });
+
+  it('groups the documents that share a reason into one line', () => {
+    show({ ok: 0, failed: [row('A', 'Boom'), row('B', 'Boom')] });
+    expect(toast.error).toHaveBeenCalledWith('0 ok, 2 failed', { description: 'A, B — Boom', ...LISTED });
+  });
+
+  it('caps labels per line and reason lines, counting the hidden documents', () => {
+    show({
+      ok: 1,
+      failed: [
+        ...['A', 'B', 'C', 'D', 'E'].map((l) => row(l, 'R1')),
+        row('F', 'R2'), row('G', 'R3'), row('H', 'R4'), row('I', 'R5'), row('J', 'R5'),
+      ],
+    });
+    expect(toast.warning.mock.calls[0][1].description)
+      .toBe('A, B, C +2 — R1\nF — R2\nG — R3\nand 3 more');
+  });
+
+  it('collapses whitespace, clips long reasons and labels, and falls back to documentNo', () => {
+    const longReason = `Line 10:\n${'x'.repeat(200)}`;
+    show({ ok: 1, failed: [{ documentNo: 'L'.repeat(60), message: longReason }] });
+    const [label, reason] = toast.warning.mock.calls[0][1].description.split(' — ');
+    expect(label).toHaveLength(40);
+    expect(label.endsWith('…')).toBe(true);
+    expect(reason).toHaveLength(200);
+    expect(reason.startsWith('Line 10: x')).toBe(true);
+  });
+
+  it('shows only the reason for rows without a label, and the generic text without a message', () => {
+    show({ ok: 1, failed: [{}] });
+    expect(toast.warning.mock.calls[0][1].description).toBe('Action failed');
+  });
+
+  it('still lets a quota refusal win', () => {
+    show({ ok: 1, failed: [row('A', 'Boom'), { label: 'B', message: 'Quota', quotaRefusal: true }] });
+    expect(toast.warning).toHaveBeenCalledWith('1 ok, 2 failed', { description: 'Quota', ...LISTED });
+  });
+
+  it('keeps the single-failure fast path and the plain success/omitted-only toasts', () => {
+    show({ ok: 0, failed: [row('A', 'Boom')] });
+    expect(toast.error).toHaveBeenCalledWith('Boom');
+    show({ ok: 2, failed: [] });
+    expect(toast.success.mock.calls[0]).toEqual(['2 ok, 0 failed']);
+    show({ ok: 0, omitted: ['X'], failed: [] });
+    expect(toast.warning.mock.calls[0]).toEqual(['0 ok, 1 omitted, 0 failed']);
+  });
+
+  it('without the option, a multi-record failure keeps the plain count (ETP-5316)', () => {
+    showBulkActionToast(ui, { ok: 1, failed: [row('A', 'Boom'), row('B', 'Other')] });
+    expect(toast.warning.mock.calls[0]).toEqual(['1 ok, 2 failed']);
   });
 });

@@ -1,7 +1,7 @@
 ---
 description: "analyst -- Traza UI. You are Traza, the technical planner of the etendo-ui-dev team."
 mode: subagent
-color: "#808080"
+color: "#6b7280"
 ---
 
 <!-- GENERATED MIRROR - DO NOT EDIT. Source: .claude/agents/traza-ui.md - Regenerate: make sync-agents
@@ -152,6 +152,7 @@ If the Jira summary exceeds that budget: truncate it to fit within 80 chars tota
 Execute:
   gh pr create \
     --draft \
+    --assignee @me \
     --title "<pr_title_prefix> <summary_fragment_truncated_to_fit_80_chars>" \
     --base <base_branch> \
     --head <branch_name> \

@@ -14,6 +14,36 @@ const ALLOWED_PROPERTIES = new Set(Object.values(OBSERVABILITY_PROPERTY_KEYS));
 const SNAKE_CASE_EVENT_NAME = /^[a-z0-9]+(?:_[a-z0-9]+)*$/;
 
 describe('observability event catalog', () => {
+  it('defines the four interactive-report events (ETP-6080) with their properties', () => {
+    const base = ['account_id', 'specName', 'reportSessionId'];
+    expect(OBSERVABILITY_EVENTS.REPORT_OPENED).toMatchObject({ name: 'report_opened', properties: [...base, 'source', 'outcome', 'durationMs', 'errorCode'] });
+    expect(OBSERVABILITY_EVENTS.REPORT_FILTER_APPLIED).toMatchObject({ name: 'report_filter_applied', properties: [...base, 'type', 'outcome', 'durationMs', 'errorCode'] });
+    expect(OBSERVABILITY_EVENTS.REPORT_GROUP_TOGGLED).toMatchObject({ name: 'report_group_toggled', properties: [...base, 'type', 'outcome'] });
+    expect(OBSERVABILITY_EVENTS.REPORT_DRILLDOWN).toMatchObject({ name: 'report_drilldown', properties: [...base, 'type', 'outcome', 'durationMs', 'errorCode'] });
+    // The timed ones go through startTiming(), which needs the timing channel.
+    for (const key of ['REPORT_OPENED', 'REPORT_FILTER_APPLIED', 'REPORT_DRILLDOWN']) {
+      expect(OBSERVABILITY_EVENTS[key].channels).toContain(OBSERVABILITY_CHANNELS.TIMING);
+    }
+    expect(buildObservabilityEvent(OBSERVABILITY_EVENTS.REPORT_GROUP_TOGGLED, { specName: 'profit-loss', reportSessionId: 's1', type: 'expand', outcome: 'success', name: 'Ventas' }).properties)
+      .toEqual({ specName: 'profit-loss', reportSessionId: 's1', type: 'expand', outcome: 'success' });
+  });
+
+  it('declares report_panel_toggled with panelState, trigger and outcome; state stays dropped', () => {
+    const event = OBSERVABILITY_EVENTS.REPORT_PANEL_TOGGLED;
+    expect(event.name).toBe('report_panel_toggled');
+    expect(event.properties).toEqual(expect.arrayContaining(['panelState', 'trigger', 'outcome']));
+    const { properties } = buildObservabilityEvent(event, {
+      specName: 'profit-loss', reportSessionId: 's1', panelState: 'collapsed', trigger: 'auto_columns', outcome: 'success', state: 'collapsed',
+    });
+    expect(properties).toEqual({ specName: 'profit-loss', reportSessionId: 's1', panelState: 'collapsed', trigger: 'auto_columns', outcome: 'success' });
+  });
+
+  it('declares account_id on the report and walkthrough events (ETP-6230)', () => {
+    for (const key of ['REPORT_OPENED', 'REPORT_FILTER_APPLIED', 'REPORT_GROUP_TOGGLED', 'REPORT_DRILLDOWN', 'WALKTHROUGH_STARTED', 'WALKTHROUGH_FINISHED']) {
+      expect(OBSERVABILITY_EVENTS[key].properties).toContain('account_id');
+    }
+  });
+
   it('uses snake_case names for every event', () => {
     for (const event of OBSERVABILITY_EVENT_LIST) {
       expect(event.name).toMatch(SNAKE_CASE_EVENT_NAME);
@@ -163,3 +193,120 @@ describe('import_completed event', () => {
   });
 });
 
+// ETP-5808 — account_id (the Client-level SaaS tenant identifier, sourced from
+// getSessionIdentity().clientId in useSurveyEngine.js) was added to the per-event
+// `properties` allowlist of the 4 survey events. pickEventProperties() gates on this
+// allowlist independently of the SAFE_EVENT_PROPERTY_KEYS sanitizer in payload.js (which
+// already allowed 'account_id') — a key present in one but not the other is silently
+// dropped with no error anywhere, which is exactly the bug this guards against.
+describe('survey events — account_id allowlist (ETP-5808)', () => {
+  const SURVEY_EVENTS = [
+    OBSERVABILITY_EVENTS.SURVEY_SHOWN,
+    OBSERVABILITY_EVENTS.SURVEY_SCORE_SELECTED,
+    OBSERVABILITY_EVENTS.SURVEY_RESPONDED,
+    OBSERVABILITY_EVENTS.SURVEY_DISMISSED,
+  ];
+
+  it('declares account_id in the properties allowlist of every survey event', () => {
+    for (const event of SURVEY_EVENTS) {
+      expect(event.properties).toContain(OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID);
+    }
+  });
+
+  it('keeps account_id through buildObservabilityEvent for every survey event instead of '
+    + 'silently dropping it', () => {
+    for (const event of SURVEY_EVENTS) {
+      const { properties } = buildObservabilityEvent(event, {
+        account_id: 'client-77',
+        source: 'survey-1',
+        type: 'nps',
+      });
+      expect(properties).toHaveProperty('account_id', 'client-77');
+    }
+  });
+});
+
+
+// ETP-5889 — the KPI event of the Product Movements tab; etendo-kpis counts it by this exact name.
+describe('product_movements_tab_opened event', () => {
+  const declared = {
+    account_id: 'client-1', category: 'navigation', entity: 'product', source: 'side_panel_link', specName: 'product',
+  };
+
+  it('is registered under the name the KPI collector counts, on the Mixpanel channel', () => {
+    expect(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_TAB_OPENED.name).toBe('product_movements_tab_opened');
+    expect(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_TAB_OPENED.channels).toEqual([OBSERVABILITY_CHANNELS.MIXPANEL]);
+  });
+
+  it('keeps the tenant and the declared properties', () => {
+    const { name, properties } = buildObservabilityEvent(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_TAB_OPENED, declared);
+    expect(name).toBe('product_movements_tab_opened');
+    expect(properties).toEqual(declared);
+  });
+
+  it('drops anything that is not declared, so no user, role or record identifier rides along', () => {
+    const { properties } = buildObservabilityEvent(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_TAB_OPENED, {
+      ...declared, productId: 'ABC', recordId: 'XYZ', userId: 'u1', role: 'admin', email: 'a@x.com',
+    });
+    expect(Object.keys(properties).sort()).toEqual(Object.keys(declared).sort());
+    expect(JSON.stringify(properties)).not.toMatch(/ABC|XYZ|u1|admin|a@x\.com/);
+  });
+});
+
+// ETP-5889 (MV-59 / MV-60) — the filter and sort events of the same tab.
+describe('product movements filtered / sorted events', () => {
+  it('registers both under their names on the Mixpanel channel', () => {
+    expect(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_FILTERED.name).toBe('product_movements_filtered');
+    expect(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_SORTED.name).toBe('product_movements_sorted');
+    expect(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_FILTERED.channels).toEqual([OBSERVABILITY_CHANNELS.MIXPANEL]);
+    expect(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_SORTED.channels).toEqual([OBSERVABILITY_CHANNELS.MIXPANEL]);
+  });
+
+  it('keeps the filter type and value and drops anything undeclared', () => {
+    const { properties } = buildObservabilityEvent(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_FILTERED, {
+      account_id: 'client-1', category: 'product_usage', entity: 'product', specName: 'product',
+      filter_type: 'warehouse', filter_value: 'all', productId: 'ABC', userId: 'u1',
+    });
+    expect(properties).toEqual({
+      account_id: 'client-1', category: 'product_usage', entity: 'product', specName: 'product',
+      filter_type: 'warehouse', filter_value: 'all',
+    });
+  });
+
+  it('keeps the sort column and direction', () => {
+    const { properties } = buildObservabilityEvent(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_SORTED, {
+      entity: 'product', sort_column: 'date', sort_direction: 'asc', recordId: 'XYZ',
+    });
+    expect(properties).toEqual({ entity: 'product', sort_column: 'date', sort_direction: 'asc' });
+  });
+});
+
+// ETP-6050 — the adoption event of the Invoice Inbox; counted by this exact name over `session_started`.
+describe('invoice_inbox_opened event', () => {
+  const declared = { account_id: 'client-1', category: 'product_usage', specName: 'invoice-inbox' };
+
+  it('is registered under its name, on the Mixpanel channel only', () => {
+    expect(OBSERVABILITY_EVENTS.INVOICE_INBOX_OPENED.name).toBe('invoice_inbox_opened');
+    expect(OBSERVABILITY_EVENTS.INVOICE_INBOX_OPENED.channels).toEqual([OBSERVABILITY_CHANNELS.MIXPANEL]);
+  });
+
+  it('allows exactly the tenant, the category and the spec', () => {
+    expect([...OBSERVABILITY_EVENTS.INVOICE_INBOX_OPENED.properties].sort()).toEqual(
+      [
+        OBSERVABILITY_PROPERTY_KEYS.ACCOUNT_ID,
+        OBSERVABILITY_PROPERTY_KEYS.CATEGORY,
+        OBSERVABILITY_PROPERTY_KEYS.SPEC_NAME,
+      ].sort(),
+    );
+    const { name, properties } = buildObservabilityEvent(OBSERVABILITY_EVENTS.INVOICE_INBOX_OPENED, declared);
+    expect(name).toBe('invoice_inbox_opened');
+    expect(properties).toEqual(declared);
+  });
+
+  it('drops anything that is not declared (file name, vendor, amount, document id)', () => {
+    const { properties } = buildObservabilityEvent(OBSERVABILITY_EVENTS.INVOICE_INBOX_OPENED, {
+      ...declared, fileName: 'f.pdf', vendor: 'ACME', amount: 99, documentId: 'D1',
+    });
+    expect(Object.keys(properties).sort()).toEqual(Object.keys(declared).sort());
+  });
+});

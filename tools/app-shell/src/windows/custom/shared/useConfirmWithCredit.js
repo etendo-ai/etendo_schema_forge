@@ -4,6 +4,8 @@ import { useUI } from '@/i18n';
 
 import { buildHeaders } from '@/auth/api.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { translateBackendErrorBody } from '@/lib/backendErrors.js';
+import { isVoidedStatus } from '../../../lib/docStatus.js';
 export function useConfirmWithCredit({
   data,
   recordId,
@@ -22,15 +24,19 @@ export function useConfirmWithCredit({
   const base = useMemo(() => (apiBaseUrl || '').replace(/\/[^/]+$/, ''), [apiBaseUrl]);
   const status = data?.documentStatus;
   // ETP-5381: trust the backend flag. ReturnShipmentUtils computes it over every non-voided
-  // invoice of the return document, which is the same predicate the server-side duplicate guard
-  // uses — so the button and the guard can never disagree. The previous client-side override
-  // counted only 'CO' invoices, so a rectificative invoice still in draft read as "no invoice"
-  // and the create button stayed visible, allowing a second one. The array fallback is kept for
-  // responses that carry returnInvoices without the flag, but with the non-voided predicate.
+  // invoice of the return document (the same query that fills `returnInvoices`). This flag is what
+  // keeps the SPA from offering a second rectificative invoice (one per return); since ETP-5712
+  // the backend enforces the same rule (409 `returnInvoiceAlreadyExists` unless the request carries
+  // `allowDuplicate:true`, which this SPA never sends), so a stale screen gets a clean error
+  // instead of a duplicate. The previous
+  // client-side override counted only 'CO' invoices, so a rectificative invoice still in draft
+  // read as "no invoice" and the create button stayed visible, allowing a second one. The array
+  // fallback is kept for responses that carry returnInvoices without the flag, but with the
+  // non-voided predicate.
   const hasReturnInvoice = typeof data?.hasReturnInvoice === 'boolean'
     ? data.hasReturnInvoice
     : Array.isArray(data?.returnInvoices)
-      && data.returnInvoices.some(inv => inv.documentStatus !== 'VO');
+      && data.returnInvoices.some(inv => !isVoidedStatus(inv.documentStatus));
 
   const headers = useMemo(() => (buildHeaders(token)), [token]);
   const apiFetch = useApiFetch(apiBaseUrl);
@@ -38,20 +44,25 @@ export function useConfirmWithCredit({
   // ETP-5381: originInvoices carries the invoice(s) the rectificative invoice will rectify. The
   // backend needs them BEFORE completing — without the C_Invoice_Reverse link the rectificative
   // invoice cannot be confirmed — so the modal asks the user and passes them through here.
-  const handleCreateReturnInvoice = useCallback(async (originInvoices) => {
+  // ETP-6179: sifFields carries the "Datos fiscales" step's values (CreateInvoiceConfirmModal).
+  const handleCreateReturnInvoice = useCallback(async (originInvoices, sifFields) => {
     if (creatingInvoice) return;
     setCreatingInvoice(true);
     try {
       const body = Array.isArray(originInvoices) && originInvoices.length > 0
         ? { originInvoices }
         : {};
+      if (sifFields) body.sifFields = sifFields;
       const res = await apiFetch(
         `/${entitySegment}/${data?.id || recordId}/action/createReturnInvoice`,
         { method: 'POST', body: JSON.stringify(body) },
       );
       if (!res.ok) {
         const err = await res.json().catch(() => null);
-        throw new Error(err?.response?.message || err?.message || `Error (${res.status})`);
+        // ETP-5051 — a plan-quota refusal reads as the translated quota sentence.
+        // ETP-6179 CP-12 — a handler refusal carries its sentence in `error.message`: read every
+        // envelope and translate it, instead of falling to a bare "Error (400)".
+        throw new Error(translateBackendErrorBody(err, ui, `Error (${res.status})`));
       }
       const invData = (await res.json())?.response?.data;
       setShowModal(false);

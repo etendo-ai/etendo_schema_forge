@@ -1,10 +1,17 @@
 import { useMemo } from 'react';
-import { ArrowLeft, ChevronDown, Plus, RefreshCw, Upload } from 'lucide-react';
+import { ArrowLeftIcon, CaretDownIcon, PlusIcon, UploadSimpleIcon } from '@phosphor-icons/react';
 import { useNavigate } from 'react-router-dom';
 import { useUI } from '@/i18n';
 import { AdvancedFilterButton } from '@/components/contract-ui/AdvancedFilterButton.jsx';
 import { DateRangePopover } from '@/components/ui/date-range-popover';
 import { RefreshButton } from '@/components/financial-accounts';
+import { BankSyncIcon } from '@/components/financial-accounts/BankSyncIcon.jsx';
+import {
+  Tooltip,
+  TooltipContent,
+  TooltipProvider,
+  TooltipTrigger,
+} from '@/components/ui/tooltip';
 import { StatementStatusFilter } from './StatementStatusFilter';
 import { buildStatementFilterColumns } from './statementAdvancedFilter';
 import { useSplitButtonDropdown } from './useSplitButtonDropdown';
@@ -25,7 +32,7 @@ function ImportSplitButton({ ui, onImportClick, onManualClick }) {
         onClick={onImportClick}
         className="inline-flex h-10 items-center gap-2 rounded-l-lg bg-primary px-3 text-sm font-medium leading-6 text-primary-foreground transition-colors hover:bg-primary/90"
       >
-        <Upload className="h-5 w-5" data-testid="Upload__8a428c" />
+        <UploadSimpleIcon className="h-5 w-5" data-testid="Upload__8a428c" />
         {ui('financeAccountStatementsImport')}
       </button>
       <button
@@ -37,7 +44,7 @@ function ImportSplitButton({ ui, onImportClick, onManualClick }) {
         onClick={() => setOpen((o) => !o)}
         className="inline-flex h-10 w-10 items-center justify-center rounded-r-lg border-l border-inverse-border/20 bg-primary text-primary-foreground transition-colors hover:bg-primary/90"
       >
-        <ChevronDown
+        <CaretDownIcon
           className={`h-4 w-4 transition-transform ${open ? 'rotate-180' : ''}`}
           data-testid="ChevronDown__8a428c" />
       </button>
@@ -53,7 +60,7 @@ function ImportSplitButton({ ui, onImportClick, onManualClick }) {
             onClick={() => { setOpen(false); onManualClick(); }}
             className="flex w-full items-center gap-2 px-2 py-1 text-left hover:bg-[hsl(var(--muted))]"
           >
-            <Plus className="h-6 w-6 shrink-0 text-[hsl(var(--text-disabled))]" data-testid="Plus__8a428c" />
+            <PlusIcon className="h-6 w-6 shrink-0 text-[hsl(var(--text-disabled))]" data-testid="Plus__8a428c" />
             <span className="text-sm text-[hsl(var(--foreground))]">
               {ui('financeAccountStatementsManualMenuItem')}
             </span>
@@ -68,21 +75,38 @@ function ImportSplitButton({ ui, onImportClick, onManualClick }) {
  * Replaces the import split-button for bank-synced accounts: statements come only from Salt Edge,
  * so manual import / manual creation are not offered — instead this single action runs the bank
  * statement fetch (the Etendo Go equivalent of Classic's "Get Bank Statement" button).
+ *
+ * ETP-6154: `syncing` is the window's shared bank-sync state for this account (the tab reads it
+ * from BankSyncContext), so the button also stays disabled and spinning while a sync started from
+ * the list or the Edit account modal runs. The tooltip trigger is a wrapper span because a
+ * disabled button fires no pointer events, which would hide the "in progress" tooltip.
  */
 function SyncStatementsButton({ ui, onClick, syncing }) {
+  const tooltip = ui(syncing ? 'financeAccountsBankSyncInProgress' : 'financeAccountsBankSyncTooltip');
   return (
-    <button
-      type="button"
-      data-testid="statements-bank-sync-button"
-      onClick={onClick}
-      disabled={syncing}
-      className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium leading-6 text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
-    >
-      <RefreshCw
-        className={`h-5 w-5 ${syncing ? 'animate-spin' : ''}`}
-        data-testid="RefreshCw__8a428c" />
-      {ui('financeAccountStatementsBankConnectionSync')}
-    </button>
+    <TooltipProvider data-testid="TooltipProvider__8a428c">
+      <Tooltip delayDuration={0} data-testid="Tooltip__8a428c">
+        <TooltipTrigger asChild data-testid="TooltipTrigger__8a428c">
+          <span className="inline-flex" data-testid="statements-bank-sync-wrap">
+            <button
+              type="button"
+              data-testid="statements-bank-sync-button"
+              onClick={onClick}
+              disabled={syncing}
+              aria-busy={syncing}
+              className="inline-flex h-10 items-center gap-2 rounded-lg bg-primary px-3 text-sm font-medium leading-6 text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              <BankSyncIcon
+                spinning={syncing}
+                className="h-5 w-5"
+                data-testid="statements-bank-sync-icon" />
+              {ui('financeAccountStatementsBankConnectionSync')}
+            </button>
+          </span>
+        </TooltipTrigger>
+        <TooltipContent data-testid="TooltipContent__8a428c">{tooltip}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
   );
 }
 
@@ -147,7 +171,7 @@ export function StatementsToolbar({
         onClick={() => navigate(-1)}
         className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-border bg-card text-[#828FA3] transition-colors hover:bg-[hsl(var(--muted))] hover:text-foreground"
       >
-        <ArrowLeft className="h-5 w-5" data-testid="ArrowLeft__8a428c" />
+        <ArrowLeftIcon className="h-5 w-5" data-testid="ArrowLeft__8a428c" />
       </button>
       {/* Status filter — first, mirroring the standard list toolbar (e.g. Sales Order). */}
       <StatementStatusFilter

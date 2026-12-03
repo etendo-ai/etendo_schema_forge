@@ -1,5 +1,6 @@
 // @covers artifacts/purchase-order/custom/PurchaseOrderActions.jsx
 import { describe, it } from 'node:test';
+import { isDraftStatus } from '../../../../tools/app-shell/src/lib/docStatus.js';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
@@ -7,6 +8,7 @@ import { fileURLToPath } from 'node:url';
 // ETP-5295 — the REAL reader, not a stub: the computation blocks extracted below now call
 // `readOrderPendingDocs(data)`, so the harness feeds them the same function the component uses.
 import { readOrderPendingDocs } from '../../../../tools/app-shell/src/windows/custom/shared/orderPendingDocs.js';
+import { translateBackendErrorBody } from '../../../../tools/app-shell/src/lib/backendErrors.js';
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 const src = readFileSync(join(__dirname, '..', 'PurchaseOrderActions.jsx'), 'utf8');
@@ -21,8 +23,8 @@ describe('PurchaseOrderActions', () => {
   });
 
   it('distinguishes draft vs completed orders by documentStatus', () => {
-    assert.match(src, /const isDraft\s*=\s*status\s*===\s*'DR'/);
-    assert.match(src, /const isCompleted\s*=\s*status\s*===\s*'CO'/);
+    assert.match(src, /const isDraft\s*=\s*isDraftStatus\(status\)/);
+    assert.match(src, /const isCompleted\s*=\s*isCompletedStatus\(status\)/);
   });
 
   it('listens for purchase-order:open-confirm-modal events', () => {
@@ -153,7 +155,7 @@ describe('PurchaseOrderActions', () => {
   describe('ConfirmModal total-discount preview (ETP-4006)', () => {
     it('applies the total-discount factor only while the purchase order is still in DR', () => {
       assert.match(src, /const discountPct\s*=\s*Number\(d\.etgoTotalDiscount \?\? 0\)/);
-      assert.match(src, /const isPreCompletion\s*=\s*d\.documentStatus === 'DR'/);
+      assert.match(src, /const isPreCompletion\s*=\s*isDraftStatus\(d\.documentStatus\)/);
       assert.match(src, /const discountFactor\s*=\s*\(isPreCompletion && discountPct > 0\) \? \(1 - discountPct \/ 100\) : 1/);
     });
 
@@ -198,8 +200,8 @@ describe('PurchaseOrderActions', () => {
     function evaluate(d) {
       const block = extractTotalsBlock(src);
       // eslint-disable-next-line no-new-func -- deliberately eval'ing the literal source under test
-      const fn = new Function('d', `${block}\nreturn { discountFactor, totalLines, grandTotal };`);
-      return fn(d);
+      const fn = new Function('d', 'isDraftStatus', `${block}\nreturn { discountFactor, totalLines, grandTotal };`);
+      return fn(d, isDraftStatus);
     }
 
     it('does not double-discount a Draft purchase order whose grandTotalAmount is already GET-time-compensated (ETP-5132)', () => {
@@ -391,6 +393,38 @@ describe('PurchaseOrderActions', () => {
       it('does not fall back to the generic "Error (400)" suffix', () => {
         assert.doesNotMatch(resolveMessage(flatErrBody(), { status: 400 }), /Error \(400\)$/);
       });
+    });
+
+    // Step 1 (documentAction CO): the real rawMsg line and throw expression run with the real
+    // translateBackendErrorBody, so the refusal is rendered from its identity while the legacy
+    // @OrderWithoutLines@ token and unkeyed prose keep their old outcome.
+    describe('ConfirmModal.handleConfirm — Step 1 (documentAction/confirm)', () => {
+      const es = JSON.parse(readFileSync(join(__dirname, '../../../../tools/app-shell/src/locales/es_ES.json'), 'utf8')).genericLabels;
+      const esUi = (key, params = {}) => Object.entries(params)
+        .reduce((text, [p, v]) => text.replace(`{${p}}`, v), es[key] ?? key);
+
+      function resolveMessage(e, processRes) {
+        const from = src.indexOf('action/documentAction');
+        const rawMsgLine = src.slice(from).match(/const rawMsg = [^;]+;/)[0];
+        const expr = extractCallExprAfter(src, 'action/documentAction', 'throw new Error(');
+        return new Function('e', 'processRes', 'ui', 'translateBackendErrorBody',
+          `${rawMsgLine}\nreturn ${expr};`)(e, processRes, esUi, translateBackendErrorBody);
+      }
+
+      const cases = [
+        ['translates the missing-exchange-rate refusal from its identity',
+          { error: { message: 'prose', messageKeys: ['ETGO_ExchangeRateMissingOnComplete'],
+            messageParams: { orgCurrency: 'EUR', documentCurrency: 'USD' } } },
+          'No se puede confirmar el documento: falta la Tasa de cambio de EUR a USD.'],
+        ['still maps the legacy @OrderWithoutLines@ token', { message: '@OrderWithoutLines@' }, es.soNoLinesError],
+        ['keeps unkeyed backend prose', flatErrBody(), REAL_MESSAGE],
+        ['falls back to Error (status) for an empty body', null, 'Error (500)'],
+      ];
+      for (const [label, body, expected] of cases) {
+        it(label, () => {
+          assert.equal(resolveMessage(body, { status: 500 }), expected);
+        });
+      }
     });
 
     describe('CreateDocsModal.handleCreate — receipt step (sibling to ConfirmModal, ETP-5276)', () => {
@@ -630,7 +664,10 @@ describe('PurchaseOrderActions', () => {
 
         it('hides the button behind loading, not behind a tick', () => {
           assert.equal(docsDecision({ ...state, loading: true }).bailsOut, true);
-          assert.match(createDocsSrc, /onClick=\{handleCreate\} disabled=\{loading \|\| !canCreate\}/);
+          // ETP-6179: the click first goes through the "Datos fiscales" step (sif.start), and the
+          // gate also waits for that step; loading and !canCreate still disable it.
+          assert.match(createDocsSrc, /onClick=\{\(\) => sif\.start\(handleCreate\)\} disabled=\{submitDisabled\}/);
+          assert.match(createDocsSrc, /const submitDisabled = loading \|\| !canCreate \|\|/);
         });
       });
     }

@@ -1,5 +1,14 @@
 import { useState, useMemo, useEffect, useRef, useId } from 'react';
-import { X, Ban, AlertTriangle, Loader2, Search, ChevronDown, Check, Plus } from 'lucide-react';
+import {
+  XIcon,
+  ProhibitIcon,
+  WarningIcon,
+  CircleNotchIcon,
+  MagnifyingGlassIcon,
+  CaretDownIcon,
+  CheckIcon,
+  PlusIcon,
+} from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -49,6 +58,11 @@ function normalizeText(value) {
  *   token          — bearer token
  *   onSubmit       — receives a map { [idx]: productId | null } (null = explicitly skipped)
  *   onCancel       — discards the import entirely
+ *   onBack         — steps back to the lines review
+ *   onStateChange  — receives the current selections right before onSubmit/onBack fire
+ *   initialSelections — selections of an earlier visit (ETP-5654), restored when the user
+ *                    comes back from the lines review. A product created from this popup
+ *                    persists, so it comes back as a plain selected product and is never created twice.
  */
 function SelectorOption({ option, selected, onPick, sizing = 'compact' }) {
   const base = 'flex w-full items-center gap-2 text-left hover:bg-muted';
@@ -60,10 +74,21 @@ function SelectorOption({ option, selected, onPick, sizing = 'compact' }) {
       onClick={() => onPick(option)}
       className={`${base} ${pad} ${tone}`}
     >
-      <span className="w-4 shrink-0">{selected ? <Check size={14} data-testid="Check__b3ae11" /> : null}</span>
+      <span className="w-4 shrink-0">{selected ? <CheckIcon size={14} data-testid="Check__b3ae11" /> : null}</span>
       <span className="truncate">{option.label}</span>
     </button>
   );
+}
+
+// Keeps only the earlier selections whose row is still unmatched: after the lines were edited a
+// row can drop out of the popup, and its stale selection must not leak into the submit map.
+function restoreSelections(initial, unmatched) {
+  if (!initial) return {};
+  const out = {};
+  for (const row of unmatched) {
+    if (initial[row.idx]) out[row.idx] = initial[row.idx];
+  }
+  return out;
 }
 
 export default function ProductResolverPopup({
@@ -71,7 +96,10 @@ export default function ProductResolverPopup({
   selectorUrl,
   productSpecUrl,
   token,
+  initialSelections = null,
   onSubmit,
+  onBack,
+  onStateChange,
   onCancel,
 }) {
   const ui = useUI();
@@ -82,15 +110,10 @@ export default function ProductResolverPopup({
   const apiFetch = useApiFetch('');
 
   // selections: { [idx]: { id, label } | SKIPPED } — a missing key means undecided.
-  // Rows carrying a suggestion start preselected (decided); the user can still change, search, create or skip.
-  const [selections, setSelections] = useState(() => {
-    const seeded = {};
-    for (const row of unmatched) {
-      if (row.suggestion?.id) seeded[row.idx] = { id: row.suggestion.id, label: row.suggestion.name };
-    }
-    return seeded;
-  });
-  const hasPreselected = unmatched.some((row) => row.suggestion?.id);
+  // Every row starts undecided. A row's name-similarity suggestion is only offered as a one-click
+  // chip: it is never a selection until the user accepts it, so Continue cannot let it through unreviewed.
+  const [selections, setSelections] = useState(() => restoreSelections(initialSelections, unmatched));
+  const hasSuggested = unmatched.some((row) => row.suggestion?.id);
   const hasUnsuggested = unmatched.length === 0 || unmatched.some((row) => !row.suggestion?.id);
   const undecidedCount = unmatched.filter((row) => !selections[row.idx]).length;
   const canContinue = undecidedCount === 0;
@@ -103,6 +126,7 @@ export default function ProductResolverPopup({
       const selection = selections[row.idx];
       out[row.idx] = isProduct(selection) ? selection.id : null;
     }
+    onStateChange?.(selections);
     onSubmit?.(out);
   };
 
@@ -114,15 +138,15 @@ export default function ProductResolverPopup({
             {ui('ocrProductResolverTitle')}
           </h2>
           <button onClick={cancel} aria-label={ui('cancel')} className="text-muted-foreground hover:text-muted-foreground">
-            <X size={18} data-testid="X__b3ae11" />
+            <XIcon size={18} data-testid="X__b3ae11" />
           </button>
         </div>
 
-        {hasPreselected && (
+        {hasSuggested && (
           <div className="px-5 pt-3">
             <InfoBanner
               tone="warning"
-              icon={AlertTriangle}
+              icon={WarningIcon}
               dismissible={false}
               data-testid="ocr-product-autoMatched-warning"
             >
@@ -137,7 +161,8 @@ export default function ProductResolverPopup({
           </div>
         )}
 
-        <div className="flex-1 overflow-y-auto px-5 py-3 space-y-3">
+        {/* Capped to ~3 rows (a row with its suggestion chip is ~120px) so the popup stays compact; the rest scrolls. */}
+        <div className="flex-1 max-h-[25rem] overflow-y-auto px-5 py-3 space-y-3">
           {unmatched.map((row) => (
             <ProductRow
               key={row.idx}
@@ -158,6 +183,18 @@ export default function ProductResolverPopup({
             <span id={incompleteHintId} className="mr-auto text-xs text-muted-foreground" data-testid="ocr-product-incomplete-hint">
               {ui('ocrProductResolverIncomplete')}
             </span>
+          )}
+          {onBack && (
+            <Button
+              variant="outline"
+              onClick={() => {
+                onStateChange?.(selections);
+                onBack();
+              }}
+              className={canContinue ? 'mr-auto' : undefined}
+              data-testid="Button__b3ae11_back">
+              {ui('back')}
+            </Button>
           )}
           <Button variant="outline" onClick={cancel} data-testid="Button__b3ae11_cancel">
             {ui('cancel')}
@@ -211,17 +248,30 @@ function ProductRow({ row, selection, onSelect, selectorUrl, productSpecUrl, api
           ui={ui}
           data-testid="InlineSelector__b3ae11" />
         {/* Fixed-height slot: the button appearing/disappearing never shifts the row layout. */}
-        <div className="mt-1 flex h-8 justify-end">
+        <div className="mt-1 flex h-8 items-center justify-between gap-2">
+          {!selection && row.suggestion?.id && (
+            <button
+              type="button"
+              onClick={() => onSelect({ id: row.suggestion.id, label: row.suggestion.name })}
+              className="inline-flex min-w-0 max-w-full items-center gap-1.5 rounded-full border border-border-subtle px-2.5 py-1 text-xs hover:bg-muted/50 focus:outline-none focus:ring-2 focus:ring-focus-ring"
+              title={row.suggestion.name}
+              data-testid={`ocr-product-suggestion-${row.idx}`}
+            >
+              <CheckIcon size={12} className="shrink-0 text-status-info-foreground" data-testid="Check__b3ae11" />
+              <span className="shrink-0 text-muted-foreground">{ui('ocrProductSuggested')}</span>
+              <span className="truncate font-medium text-status-info-foreground">{row.suggestion.name}</span>
+            </button>
+          )}
           {isProduct(selection) && (
             <Button
               type="button"
               variant="ghost"
               size="sm"
               onClick={() => onSelect(SKIPPED)}
-              className="text-muted-foreground hover:text-foreground"
+              className="ml-auto text-muted-foreground hover:text-foreground"
               data-testid={`ocr-product-skip-${row.idx}`}
             >
-              <Ban data-testid="Ban__b3ae11" />
+              <ProhibitIcon data-testid="Ban__b3ae11" />
               {ui('ocrProductSkip')}
             </Button>
           )}
@@ -326,8 +376,8 @@ function InlineSelector({ selectorUrl, apiFetch, token, initialQuery, value, ski
             className="flex min-w-0 flex-1 items-center gap-2 rounded-l-lg px-3 py-2 text-left text-sm focus:outline-none"
             data-testid={`ocr-product-main-${testIdSuffix}`}
           >
-            {undecided && <Plus size={14} className="shrink-0 text-status-info-foreground" data-testid="Plus__b3ae11" />}
-            {skipped && <Ban size={14} className="shrink-0 text-muted-foreground" data-testid="Ban__b3ae11" />}
+            {undecided && <PlusIcon size={14} className="shrink-0 text-status-info-foreground" data-testid="Plus__b3ae11" />}
+            {skipped && <ProhibitIcon size={14} className="shrink-0 text-muted-foreground" data-testid="Ban__b3ae11" />}
             <span className={`truncate ${mainTone}`}>{mainLabel}</span>
           </button>
           <PopoverTrigger asChild data-testid="PopoverTrigger__b3ae11">
@@ -337,7 +387,7 @@ function InlineSelector({ selectorUrl, apiFetch, token, initialQuery, value, ski
               className="flex shrink-0 items-center rounded-r-lg px-2 focus:outline-none"
               data-testid={`ocr-product-open-${testIdSuffix}`}
             >
-              <ChevronDown
+              <CaretDownIcon
                 size={16}
                 className="text-muted-foreground shrink-0"
                 data-testid="ChevronDown__b3ae11" />
@@ -351,7 +401,7 @@ function InlineSelector({ selectorUrl, apiFetch, token, initialQuery, value, ski
         onOpenAutoFocus={(event) => { event.preventDefault(); inputRef.current?.focus(); }}
         data-testid="PopoverContent__b3ae11">
         <div className="flex items-center gap-2 border-b border-border-subtle px-3 py-2">
-          <Search size={14} className="text-muted-foreground shrink-0" data-testid="Search__b3ae11" />
+          <MagnifyingGlassIcon size={14} className="text-muted-foreground shrink-0" data-testid="Search__b3ae11" />
           <input
             ref={inputRef}
             type="text"
@@ -360,7 +410,7 @@ function InlineSelector({ selectorUrl, apiFetch, token, initialQuery, value, ski
             placeholder={ui('ocrProductSearchPlaceholder')}
             className="flex-1 bg-transparent text-sm text-foreground placeholder:text-muted-foreground outline-none"
           />
-          {loading && <Loader2
+          {loading && <CircleNotchIcon
             size={14}
             className="animate-spin text-muted-foreground"
             data-testid="Loader2__b3ae11" />}
@@ -372,7 +422,7 @@ function InlineSelector({ selectorUrl, apiFetch, token, initialQuery, value, ski
               onClick={() => { setOpen(false); onCreateNew(); }}
               className="flex w-full items-center gap-2 border-b border-border-subtle px-3 py-2 text-left text-sm text-status-info-foreground hover:bg-muted/50"
             >
-              <Plus size={14} className="shrink-0" data-testid="Plus__b3ae11" />
+              <PlusIcon size={14} className="shrink-0" data-testid="Plus__b3ae11" />
               <span className="truncate">{ui('createProduct')}</span>
             </button>
           )}
@@ -382,7 +432,7 @@ function InlineSelector({ selectorUrl, apiFetch, token, initialQuery, value, ski
             className="flex w-full items-center gap-2 border-b border-border-subtle px-3 py-2 text-left text-sm text-muted-foreground hover:bg-muted/50"
             data-testid={`ocr-product-skip-option-${testIdSuffix}`}
           >
-            <Ban size={14} className="shrink-0" data-testid="Ban__b3ae11" />
+            <ProhibitIcon size={14} className="shrink-0" data-testid="Ban__b3ae11" />
             <span className="truncate">{ui('ocrProductSkip')}</span>
           </button>
           {!loading && failed && (
@@ -495,12 +545,12 @@ function SelectorDialog({
         <div className="flex items-center justify-between px-4 py-3 border-b border-border-subtle">
           <h3 className="text-sm font-semibold text-foreground">{title}</h3>
           <button onClick={onClose} className="text-muted-foreground hover:text-muted-foreground">
-            <X size={16} data-testid="X__b3ae11" />
+            <XIcon size={16} data-testid="X__b3ae11" />
           </button>
         </div>
         <div className="px-4 py-3 border-b border-border-subtle">
           <div className="relative">
-            <Search
+            <MagnifyingGlassIcon
               size={14}
               className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground"
               data-testid="Search__b3ae11" />
@@ -521,13 +571,13 @@ function SelectorDialog({
               onClick={onCreateNew}
               className="w-full flex items-center gap-2 px-4 py-2.5 text-sm text-left text-status-info-foreground hover:bg-muted/50 border-b border-border-subtle"
             >
-              <Plus size={14} className="shrink-0" data-testid="Plus__b3ae11" />
+              <PlusIcon size={14} className="shrink-0" data-testid="Plus__b3ae11" />
               <span className="truncate">{createLabel}</span>
             </button>
           )}
           {loading && (
             <div className="px-4 py-6 text-center text-sm text-muted-foreground flex items-center justify-center gap-2">
-              <Loader2 size={14} className="animate-spin" data-testid="Loader2__b3ae11" /> {ui('loading')}
+              <CircleNotchIcon size={14} className="animate-spin" data-testid="Loader2__b3ae11" /> {ui('loading')}
             </div>
           )}
           {!loading && failed && (
@@ -591,14 +641,19 @@ function ProductCreateForm({ initialName, productSpecUrl, taxId = null, apiFetch
   const [defaultsFailed, setDefaultsFailed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState(null);
+  // Client-side validation message: cleared as soon as the user edits any field.
+  // Server errors live in `error` and are not cleared by typing.
+  const [validationError, setValidationError] = useState(null);
 
   const handleNameChange = (value) => {
     setName(value);
+    setValidationError(null);
     if (!skTouched) setSearchKey(deriveSearchKey(value));
   };
 
   const handleSearchKeyChange = (value) => {
     setSearchKey(value);
+    setValidationError(null);
     setSkTouched(true);
   };
 
@@ -669,7 +724,8 @@ function ProductCreateForm({ initialName, productSpecUrl, taxId = null, apiFetch
   const submit = async () => {
     setError(null);
     const v = validate();
-    if (v) { setError(v); return; }
+    setValidationError(v);
+    if (v) return;
     setSubmitting(true);
     try {
       const body = {
@@ -713,7 +769,7 @@ function ProductCreateForm({ initialName, productSpecUrl, taxId = null, apiFetch
         <div className="flex items-center justify-between px-6 pt-5 pb-4 border-b border-border-subtle">
           <h2 className="text-base font-semibold text-foreground">{ui('ocrProductCreateTitle')}</h2>
           <button onClick={onCancel} aria-label={ui('cancel')} className="text-muted-foreground hover:text-muted-foreground">
-            <X size={18} data-testid="X__b3ae11" />
+            <XIcon size={18} data-testid="X__b3ae11" />
           </button>
         </div>
         <div className="px-6 py-4 space-y-3">
@@ -745,7 +801,7 @@ function ProductCreateForm({ initialName, productSpecUrl, taxId = null, apiFetch
               <span className={`truncate ${uom ? 'text-foreground' : 'text-muted-foreground'}`}>
                 {uom?.label || ui('ocrProductCreateSelect')}
               </span>
-              <ChevronDown
+              <CaretDownIcon
                 size={16}
                 className="text-muted-foreground shrink-0"
                 data-testid="ChevronDown__b3ae11" />
@@ -761,15 +817,15 @@ function ProductCreateForm({ initialName, productSpecUrl, taxId = null, apiFetch
               <span className={`truncate ${taxCategory ? 'text-foreground' : 'text-muted-foreground'}`}>
                 {taxCategory?.label || ui('ocrProductCreateSelect')}
               </span>
-              <ChevronDown
+              <CaretDownIcon
                 size={16}
                 className="text-muted-foreground shrink-0"
                 data-testid="ChevronDown__b3ae11" />
             </button>
           </div>
-          {error && (
+          {(validationError || error) && (
             <div className="rounded-md bg-destructive/10 border border-destructive/30 px-3 py-2 text-sm text-destructive">
-              {error}
+              {validationError || error}
             </div>
           )}
           {defaultsFailed && (
@@ -787,7 +843,7 @@ function ProductCreateForm({ initialName, productSpecUrl, taxId = null, apiFetch
             {ui('cancel')}
           </Button>
           <Button onClick={submit} disabled={submitting} data-testid="Button__b3ae11_create">
-            {submitting && <Loader2 size={13} className="animate-spin" data-testid="Loader2__b3ae11" />}
+            {submitting && <CircleNotchIcon size={13} className="animate-spin" data-testid="Loader2__b3ae11" />}
             {ui('ocrProductCreate')}
           </Button>
         </div>
@@ -801,7 +857,7 @@ function ProductCreateForm({ initialName, productSpecUrl, taxId = null, apiFetch
           apiFetch={apiFetch}
           token={token}
           currentId={uom?.id || null}
-          onPick={(value) => { setUom(value); setPicker(null); }}
+          onPick={(value) => { setUom(value); setValidationError(null); setPicker(null); }}
           onClose={() => setPicker(null)}
           ui={ui}
           data-testid="SelectorDialog__b3ae11" />
@@ -815,7 +871,7 @@ function ProductCreateForm({ initialName, productSpecUrl, taxId = null, apiFetch
           apiFetch={apiFetch}
           token={token}
           currentId={taxCategory?.id || null}
-          onPick={(value) => { applyCategory('user', value); setPicker(null); }}
+          onPick={(value) => { applyCategory('user', value); setValidationError(null); setPicker(null); }}
           onClose={() => setPicker(null)}
           ui={ui}
           data-testid="SelectorDialog__b3ae11" />

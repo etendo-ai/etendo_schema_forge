@@ -3,12 +3,23 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button.jsx';
 import { Skeleton } from '@/components/ui/skeleton.jsx';
 import { useEntity } from '@/hooks/useEntity';
+import { useFlagGatedImportConfig } from '@/lib/importFlagGates.js';
 import { useRowDelete } from '@/hooks/useRowDelete';
 import { useBulkRowDelete } from '@/hooks/useBulkRowDelete';
 import { useBulkActionToast } from '@/hooks/useBulkActionToast';
-import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useMenuLabel, useLabel, useUI, useLocaleSwitch } from '@/i18n';
-import { ChevronDown, Plus, Link2, Printer, LayoutGrid, RefreshCw, Copy, Download, Trash2, Loader2 } from 'lucide-react';
+import {
+  CaretDownIcon,
+  PlusIcon,
+  LinkSimpleIcon,
+  PrinterIcon,
+  SquaresFourIcon,
+  ArrowsClockwiseIcon,
+  CopyIcon,
+  DownloadSimpleIcon,
+  TrashIcon,
+  CircleNotchIcon,
+} from '@phosphor-icons/react';
 import { useRegisterWindowContext } from '@/components/CurrentWindowContext';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useCopyPageLink } from '@/hooks/useCopyLinkAction.js';
@@ -18,14 +29,17 @@ import { ListExportButton } from './ListExportButton.jsx';
 import { printDocuments } from './DocumentPrintDrawer.jsx';
 import SendDocumentModal from './SendDocumentModal.jsx';
 import { ListFilterBar } from './ListFilterBar.jsx';
+import { buildDatePresetFilter } from './datePresetFilter.js';
 import { ListSortPopover } from './ListSortPopover.jsx';
 import { ListProgressBar } from './ListProgressBar.jsx';
+import { GridViewControls } from './GridViewControls.jsx';
 import SelectionToolbar from './SelectionToolbar.jsx';
-import { ImportDialog } from '@etendosoftware/app-shell-core/components/import/ImportDialog.jsx';
-import { ScrollPane } from '@etendosoftware/app-shell-core/components/ui/scroll-pane.jsx';
+import { ImportDialog } from '@etendo-ai/app-shell-core/components/import/ImportDialog.jsx';
+import { ScrollPane } from '@etendo-ai/app-shell-core/components/ui/scroll-pane.jsx';
 import { useWindowImportDialog } from './useWindowImportDialog.js';
 import { useListToolbarTabsFit } from './useListToolbarTabsFit.js';
-import { buildAdvancedFilterCriteria, extractQueryParamConditions } from '@/lib/gridQuery';
+import SegmentedTabs from './SegmentedTabs.jsx';
+import { buildAdvancedFilterCriteria, extractQueryParamConditions } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import {
@@ -36,7 +50,11 @@ import {
   sanitizeFilterIndices,
 } from '@/lib/listViewSession.js';
 import { useWindowFilterPresets } from '@/hooks/useWindowFilterPresets';
+import { useGridView } from '@/hooks/useGridView.js';
 import { trackSearchPerformed, trackWindowOpened } from '@/lib/productUsageTelemetry.js';
+import { useFeatureFlag, GRID_COLUMN_VIEWS } from '@/lib/flags';
+import { columnMinWidthPx, listHeaderFont, listHeaderMinWidthPx } from '@/lib/linesColumnWidth.js';
+import { resolveColumnLabel } from '@/lib/resolveColumnLabel.js';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -155,6 +173,8 @@ function ListFilterBarSection(props) {
           onDeletePreset={props.windowName ? props.deletePreset : null}
           labelOverrides={props.labelOverrides}
           hideStatusFilter={props.hideStatusFilter}
+          filterButtonVariant={props.filterButtonVariant}
+          buildDistinctQuery={props.hook.buildDistinctQuery}
           flowInParent
           data-testid="ListFilterBar__620cbc" />
       )}
@@ -205,11 +225,22 @@ function ListTableRegion({
     );
   }
 
+  const showGallery = viewMode === 'gallery' && galleryRenderer;
   return (
     <ScrollPane
       onReachBottom={onReachBottom}
       className={`${tablePaddingX} ${tablePaddingBottom}`}
       data-testid="ScrollPane__620cbc">
+      {showGallery && (
+        // ETP-6166 — the advanced filter only becomes `criteria=` once the Table reports its
+        // columns (`onColumnsReady`), and the gallery replaces the Table. Without this hidden,
+        // row-less copy a filter restored from the session snapshot (e.g. back from a record
+        // with Cancel) never reaches the request: the catalog lists everything while the
+        // Filters button still counts it.
+        <div hidden aria-hidden="true" data-testid="list-columns-probe">
+          <Table {...tableProps} data={[]} data-testid="Table__620cbc" />
+        </div>
+      )}
       {hook.loading && hook.items.length === 0 ? (
         <div className="space-y-3">
           <Skeleton className="h-10 w-full" data-testid="Skeleton__620cbc" />
@@ -219,7 +250,7 @@ function ListTableRegion({
         </div>
       ) : (
         <div className={tableOpacityClass(hook)}>
-          {viewMode === 'gallery' && galleryRenderer
+          {showGallery
             ? galleryRenderer({ data: hook.items, onNavigate: (id) => navigate(`/${windowName}/${id}`), token, apiBaseUrl })
             : <Table {...tableProps} data-testid="Table__620cbc" />
           }
@@ -239,7 +270,7 @@ function ListTableRegion({
 }
 
 function RefreshButton({ RefreshIconComponent, iconButtonHover, onRefresh, label }) {
-  const RefreshEl = RefreshIconComponent || RefreshCw;
+  const RefreshEl = RefreshIconComponent || ArrowsClockwiseIcon;
   return (
     <button
       onClick={onRefresh}
@@ -279,7 +310,7 @@ export function ViewToggle({ galleryRenderer, onSelectList, onSelectGallery, vie
         onClick={onSelectGallery}
         className={`flex items-center justify-center w-12 h-8 rounded-lg transition-all ${viewMode === "gallery" ? "bg-card shadow-sm" : ""}`}
       >
-        <LayoutGrid
+        <SquaresFourIcon
           className="h-6 w-6"
           style={{ color: 'hsl(var(--text-disabled))' }}
           data-testid="LayoutGrid__620cbc" />
@@ -296,24 +327,19 @@ export function ViewToggle({ galleryRenderer, onSelectList, onSelectGallery, vie
  * `ViewToggle` is NOT part of it: it keeps its pre-ETP-5509 place after "Filtros".
  */
 function ListToolbarTabs({ subsetFilters, activeSubsetIndex, onSelectSubset, ui }) {
+  // Keyed by the raw label (not the translated one) so a tab that moves keeps its focus.
+  const items = subsetFilters.map((sf) => ({
+    key: sf.key || sf.label,
+    label: ui(sf.label),
+    testId: `filter-${sf.key || sf.label?.toLowerCase()}`,
+  }));
   return (
-    <div role="group" aria-label="Filters" className="inline-flex items-center gap-1 rounded-xl bg-[hsl(var(--muted))] p-1 h-10">
-      {subsetFilters.map((sf, i) => (
-        <button
-          key={sf.key || sf.label}
-          onClick={() => onSelectSubset(i)}
-          data-testid={`filter-${sf.key || sf.label?.toLowerCase()}`}
-          className={[
-            'h-8 px-3 text-sm font-medium text-[hsl(var(--foreground))] rounded-lg transition-all whitespace-nowrap',
-            activeSubsetIndex === i
-              ? 'bg-card shadow-sm'
-              : 'bg-[hsl(var(--muted))] hover:brightness-95',
-          ].join(' ')}
-        >
-          {ui(sf.label)}
-        </button>
-      ))}
-    </div>
+    <SegmentedTabs
+      items={items}
+      active={activeSubsetIndex}
+      onChange={onSelectSubset}
+      ariaLabel={ui('filters')}
+      data-testid="SegmentedTabs__620cbc" />
   );
 }
 
@@ -415,6 +441,10 @@ function canCreateRecords(hideCreate, windowReadOnly) {
   return !hideCreate && !windowReadOnly;
 }
 
+function isImportOffered(importConfig, windowReadOnly) {
+  return Boolean(importConfig?.enabled) && !windowReadOnly;
+}
+
 function offersImportInNewMenu(canCreate, visibleNewActions) {
   return canCreate && visibleNewActions.some((action) => action.opensImportDialog);
 }
@@ -463,8 +493,8 @@ function printButtonLabel(isPrinting, ui) {
 
 function printButtonIcon(isPrinting, selectionBarSize) {
   return isPrinting
-    ? <Loader2 className={`${iconSizeClass(selectionBarSize)} animate-spin`} data-testid="Loader2__620cbc" />
-    : <Printer className={iconSizeClass(selectionBarSize)} data-testid="Printer__620cbc" />;
+    ? <CircleNotchIcon className={`${iconSizeClass(selectionBarSize)} animate-spin`} data-testid="Loader2__620cbc" />
+    : <PrinterIcon className={iconSizeClass(selectionBarSize)} data-testid="Printer__620cbc" />;
 }
 
 /**
@@ -516,6 +546,7 @@ export function ListView({
   // row-eligibility gate on this button would put a third delete pattern back in the codebase;
   // `ListView.bulkDelete.vitest.jsx` asserts the button is never disabled by row eligibility.
   listViewOptions = {},
+  gridColumnViewsSurface = false,
   baseFilter = null,
   quickFilters = null,
   initialQuickFilterIndex = null,
@@ -562,8 +593,11 @@ export function ListView({
   onExternalPreviewClose = null,
   hiddenColumns = [],
   listSortBy = null,
-  import: importConfig = null,
+  import: rawImportConfig = null,
 }) {
+  // `window.import.fields[].hiddenWhenFlag` — columns a feature flag retires, dropped here once so
+  // the dialog, the template, the export and the empty state all see the same field list.
+  const importConfig = useFlagGatedImportConfig(rawImportConfig);
   // ETP-4994 — the grid state saved the last time this window's list was left, restored on
   // every return path (breadcrumb, Cancel, browser back) because all three remount ListView.
   // Read ONCE per mount: a later read would fight the live state it is meant to seed.
@@ -634,6 +668,12 @@ export function ListView({
   // all read these columns too. Gate them once here so a role without the capability
   // cannot filter, sort or export by a column it cannot see.
   const capabilities = useCapabilitiesSafe();
+  const gridColumnViewsFlag = useFeatureFlag(GRID_COLUMN_VIEWS);
+  const gridViewSurfaceEligible = gridColumnViewsFlag
+    && Boolean(windowName && entity)
+    // Explicit caller opt-in is the invariant: never infer rollout scope from
+    // React function names, which minifiers may rewrite and custom tables may mimic.
+    && gridColumnViewsSurface;
   const tableColumns = useMemo(
     () => reportedColumns.filter(c => isCapabilityVisible(capabilities, c.visibleWhenCapability)),
     [reportedColumns, capabilities],
@@ -655,7 +695,6 @@ export function ListView({
     setShowImportDialog(open);
     if (!open) setImportInitialFile(null);
   }, []);
-  const apiFetch = useApiFetch(apiBaseUrl);
   const { locale } = useLocaleSwitch();
 
   // `multiField` columns are opaque to the advanced filter: expand each into
@@ -737,10 +776,22 @@ export function ListView({
     return (item) => fns.every(fn => fn(item));
   }, [subsetFilters, activeSubsetIndex, quickFilters, activeFilterIndices, rowFilter]);
 
+  // The window's own default grid. `listViewOptions.defaultDatePreset` seeds the
+  // date column (`dateFilterKey`) from a preset recomputed at mount, unless a URL
+  // deep-link or the window's own `initialColumnFilters` already provides one.
+  // Computed once so the persistence effect compares against a stable default.
+  const [defaultColumnFilters] = useState(() => {
+    const base = initialColumnFilters ?? {};
+    const presetId = listViewOptions?.defaultDatePreset;
+    if (!presetId || !dateFilterKey || initialFiltersFromUrl || base[dateFilterKey]) return base;
+    const presetFilter = buildDatePresetFilter(presetId);
+    return presetFilter ? { ...base, [dateFilterKey]: presetFilter } : base;
+  });
+
   const [columnFilters, setColumnFilters] = useState(() => {
     const saved = restoredListState?.columnFilters;
     if (saved && typeof saved === 'object') return saved;
-    return initialColumnFilters ?? {};
+    return defaultColumnFilters;
   });
   const columnDefs = useMemo(
     () => Object.fromEntries(tableColumns.map(c => [c.key, c])),
@@ -873,7 +924,7 @@ export function ListView({
         // would land on an unfiltered list. Compare against the empty grid instead: the
         // deep-linked view is persisted, so it is what comes back, and the filter the
         // user had before the deep-link is overwritten rather than resurrected.
-        columnFilters: initialFiltersFromUrl ? {} : (initialColumnFilters ?? {}),
+        columnFilters: initialFiltersFromUrl ? {} : defaultColumnFilters,
         advancedFilter: initialFiltersFromUrl ? null : (initialAdvancedFilter ?? null),
         subsetIndex: subsetFilters?.length ? defaultSubsetIndex : null,
         quickFilterIndices: defaultQuickFilterIndices,
@@ -883,7 +934,7 @@ export function ListView({
     );
   }, [
     listStateScope, columnFilters, advancedFilter, activeSubsetIndex, activeFilterIndices,
-    hook.sortColumn, hook.sortDirection, initialColumnFilters, initialAdvancedFilter,
+    hook.sortColumn, hook.sortDirection, defaultColumnFilters, initialAdvancedFilter,
     initialFiltersFromUrl,
     subsetFilters, defaultSubsetIndex, defaultQuickFilterIndices,
     initialSortColumn, initialSortDirection,
@@ -1017,6 +1068,29 @@ export function ListView({
   const tMenu = useMenuLabel();
   const t = useLabel(labelOverrides);
   const ui = useUI();
+  const gridHeaderFont = listHeaderFont();
+  const gridColumns = useMemo(() => tableColumns.map((column) => {
+    const explicitWidth = Number(column.minWidth);
+    const headerMinWidthPx = listHeaderMinWidthPx(
+      column,
+      resolveColumnLabel(column, locale, t),
+      gridHeaderFont,
+    );
+    return {
+      ...column,
+      gridDefaultWidthPx: Number.isFinite(explicitWidth) && explicitWidth > 0
+        ? explicitWidth
+        : columnMinWidthPx({ ...column, headerMinWidthPx }),
+    };
+  }), [tableColumns, locale, t, gridHeaderFont]);
+  const gridView = useGridView({
+    spec: windowName,
+    entity,
+    columns: gridViewSurfaceEligible ? gridColumns : [],
+    data: hook.items,
+    enabled: gridViewSurfaceEligible && gridColumns.length > 0,
+    apiBaseUrl,
+  });
 
   // ETP-5190 — the ImportDialog wiring (labels, field labels, existing-key lookup, batch
   // poster) moved to `useWindowImportDialog` so the First Steps checklist can drive the very
@@ -1117,8 +1191,10 @@ export function ListView({
   // selectionBarRightActions consumer that runs its own delete loop but still
   // wants the same reselect-only-the-failed-rows behavior (see
   // `reselectFailed` passed into selectionBarRightActions further down).
-  const applyBulkDeleteOutcome = useCallback((succeeded, failed) => {
-    if (succeeded.length > 0) hook.refresh();
+  // ETP-6143 — `outcomeUnknown`: a bulk-delete job whose result could not be read may have
+  // deleted any of the rows, so refetch and (failed is empty) clear the selection.
+  const applyBulkDeleteOutcome = useCallback((succeeded, failed, { outcomeUnknown } = {}) => {
+    if (succeeded.length > 0 || outcomeUnknown) hook.refresh();
     if (failed.length === 0) {
       clearSelection();
     } else {
@@ -1225,9 +1301,9 @@ export function ListView({
   // A `newActions` item may declare `opensImportDialog: true` instead of an `onClick`: it then
   // opens this window's own import dialog (`window.import`). It is dropped when the window has
   // no enabled import. When the split menu offers the import, the standalone import icon is
-  // redundant and is not rendered; it stays whenever the menu is unavailable (read-only
-  // window, `hideCreate`), so the import is never left unreachable.
-  const importEnabled = Boolean(importConfig?.enabled);
+  // redundant and is not rendered; it stays when the menu is unavailable (`hideCreate`), so the
+  // import is never left unreachable. A read-only window offers no import at all: it creates records.
+  const importEnabled = isImportOffered(importConfig, windowReadOnly);
   const visibleNewActions = newActions.filter((action) => !action.opensImportDialog || importEnabled);
   const isSplitNew = visibleNewActions.length > 0;
   const importInNewMenu = offersImportInNewMenu(canCreate, visibleNewActions);
@@ -1300,6 +1376,21 @@ export function ListView({
     deselectTrigger,
     deselectRowIds,
     rowQuickActions: effectiveRowQuickActions,
+    gridView: {
+      active: gridView.active,
+      columns: gridView.columns,
+      availableIds: gridView.availableIds,
+      availableKeys: gridView.availableKeys,
+      columnSizing: gridView.columnSizing,
+      resizeHandler: gridView.resizeHandler,
+      resizeBy: gridView.resizeBy,
+      isResizable: gridView.isResizable,
+      widthBounds: gridView.widthBounds,
+      reorderable: gridView.reorderable,
+      moveColumn: gridView.moveColumn,
+      moveByKeyboard: gridView.moveByKeyboard,
+      labelFor: gridView.labelFor,
+    },
     hiddenColumns,
     emptyListContext,
   };
@@ -1369,7 +1460,7 @@ export function ListView({
                     aria-label={ui('cloneOrderBtn')}
                     onClick={() => onCloneRow(selectedRows)}
                     data-testid="Button__620cbc">
-                    <Copy className={iconSizeClass(selectionBarSize)} data-testid="Copy__620cbc" />
+                    <CopyIcon className={iconSizeClass(selectionBarSize)} data-testid="Copy__620cbc" />
                   </Button>
                 )}
                 {/* ETP-4656 — generic "Delete selected". Suppressed when the window is
@@ -1396,7 +1487,7 @@ export function ListView({
                     title={ui('delete')}
                     aria-label={ui('delete')}
                     data-testid="bulk-delete-selected">
-                    <Trash2 className={iconSizeClass(selectionBarSize)} data-testid="Trash2__620cbc" />
+                    <TrashIcon className={iconSizeClass(selectionBarSize)} data-testid="Trash2__620cbc" />
                   </Button>
                 )}
                 {bulkActions && bulkActions({ selectedRows, clearSelection, token, apiBaseUrl, windowName, api, refresh: refreshList, windowReadOnly: customActionsReadOnly })}
@@ -1499,6 +1590,7 @@ export function ListView({
                     hideFilters={listViewOptions?.hideFilters}
                     hideListFilters={hideListFilters}
                     hideStatusFilter={listViewOptions?.hideStatusFilter}
+                    filterButtonVariant={listViewOptions?.filterButtonVariant}
                     entity={entity}
                     apiBaseUrl={apiBaseUrl}
                     columns={filterColumns}
@@ -1515,6 +1607,14 @@ export function ListView({
                     deletePreset={deletePreset}
                     labelOverrides={labelOverrides}
                     data-testid="ListFilterBarSection__620cbc" />
+                  {gridView.enabled && !(viewMode === 'gallery' && galleryRenderer) && (
+                    <GridViewControls
+                      gridView={gridView}
+                      gridColumns={gridColumns}
+                      ui={ui}
+                      t={t}
+                      data-testid="GridViewControls__620cbc" />
+                  )}
                   <ViewToggle
                     galleryRenderer={galleryRenderer}
                     onSelectList={() => handleViewMode('list')}
@@ -1534,7 +1634,7 @@ export function ListView({
                       aria-label={ui('copyLink')}
                       data-testid="list-share-link"
                       className="h-10 w-10 flex items-center justify-center rounded-lg border border-border text-[#828FA3] hover:bg-[hsl(var(--muted))] transition-colors">
-                      <Link2 className="h-5 w-5" data-testid="Link2__620cbc" />
+                      <LinkSimpleIcon className="h-5 w-5" data-testid="Link2__620cbc" />
                     </button>
                   )}
                   <ListSortPopover
@@ -1571,7 +1671,7 @@ export function ListView({
                       title={ui('import')}
                       data-testid="ListView__importButton"
                     >
-                      <Download className="h-5 w-5" data-testid="Download__ListViewImport" />
+                      <DownloadSimpleIcon className="h-5 w-5" data-testid="Download__ListViewImport" />
                     </Button>
                   )}
                   {importConfig?.enabled && (
@@ -1591,7 +1691,7 @@ export function ListView({
                       aria-label={ui('print')}
                       title={ui('print')}
                       data-testid="Button__620cbc">
-                      <Printer className="h-5 w-5" data-testid="Printer__620cbc" />
+                      <PrinterIcon className="h-5 w-5" data-testid="Printer__620cbc" />
                     </Button>
                   )}
                   {/* Split "New" button */}
@@ -1602,7 +1702,7 @@ export function ListView({
                         data-testid="action-new"
                         onClick={handleNew}
                       >
-                        <Plus
+                        <PlusIcon
                           className="h-5 w-5 text-white/90 group-hover:text-[hsl(var(--accent-highlight-foreground))]"
                           data-testid="Plus__620cbc" />
                         {newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord')}
@@ -1617,7 +1717,7 @@ export function ListView({
                                 aria-label={ui('moreOptions')}
                                 title={ui('moreOptions')}
                                 data-testid="action-new-more">
-                                <ChevronDown className="h-3.5 w-3.5" data-testid="ChevronDown__620cbc" />
+                                <CaretDownIcon className="h-3.5 w-3.5" data-testid="ChevronDown__620cbc" />
                               </Button>
                             </DropdownMenuTrigger>
                             <DropdownMenuContent align="end" data-testid="DropdownMenuContent__620cbc">
@@ -1657,6 +1757,19 @@ export function ListView({
               financial-account detail tabs) can show the same affordance. */}
           {hook.loading && hook.items.length > 0 && (
             <ListProgressBar data-testid="ListProgressBar__620cbc" />
+          )}
+
+          {/* A custom toolbar may hide the native list bar while still forwarding gridView
+              to DataTable. Keep personal-view controls reachable above either scroll host. */}
+          {listBarHidden && gridView.enabled && !(viewMode === 'gallery' && galleryRenderer) && (
+            <div className="flex shrink-0 items-center px-2 py-2" data-testid="grid-view-fallback-controls">
+              <GridViewControls
+                gridView={gridView}
+                gridColumns={gridColumns}
+                ui={ui}
+                t={t}
+                data-testid="GridViewControls__620cbc" />
+            </div>
           )}
 
           {/* Table region (ScrollPane, or a bounded flex box when the table owns its

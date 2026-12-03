@@ -14,12 +14,19 @@
  * declared convention — see "Why the digit count" below. Making it read the configured separator
  * reintroduces the silent 1000x corruption ETP-4954 closed.
  *
+ * The one exception is opt-in and per call: a caller that KNOWS the text was typed or pasted by a
+ * user of this instance (the paste handler of `MaskedAmountInput`) passes the configured
+ * `decimalSeparator`, and a lone occurrence of it then reads as the decimal point (rule 0 below,
+ * ETP-6247 CP-20). File imports never pass it.
+ *
  * Use `parseLocaleNumber` for text typed into a MASKED field (the component already guarantees a
  * clean, unambiguous value and the user sees the interpretation live). Use this one when the
  * string may carry grouping and nothing has disambiguated it yet.
  *
  * ## The rule
  *
+ * 0. (Opt-in, `options.decimalSeparator`) a single occurrence of the configured decimal separator,
+ *    and no other separator, is the decimal: on a comma-decimal instance `10,555` reads 10.555.
  * 1. A cell carrying **both** separators is unambiguous: the rightmost one is the decimal.
  *    `1.234,56` and `1,234.56` both read 1234.56, so a file exported under either convention
  *    imports correctly under the other.
@@ -79,10 +86,6 @@ function stripAll(s, ch) {
   return s.split(ch).join('');
 }
 
-/**
- * @param {unknown} raw Raw cell text or typed input.
- * @returns {number|null} the parsed number, `null` for a blank cell, `NaN` when unparseable.
- */
 /** Exactly three digits, i.e. a thousands group. */
 const GROUP_RE = /^\d{3}$/;
 
@@ -123,9 +126,15 @@ const PLAIN_NUMBER_RE = /^-?(?:\d+(?:\.\d*)?|\.\d+)$/;
  * allowed (Sonar javascript:S3776), and the separator rewriting is a named step of its own —
  * everything the caller does around it is guard clauses and the final numeric check.
  */
-function normalizeSeparators(s) {
+function normalizeSeparators(s, decimalSeparator = null) {
   const hasComma = s.includes(',');
   const hasDot = s.includes('.');
+  // Rule 0 (opt-in, ETP-6247 CP-20) — a single occurrence of the DECLARED decimal separator, and no
+  // other separator, is the decimal point whatever the digit count: «10,555» typed in a comma-decimal
+  // instance is ten point five five five, never ten thousand.
+  if (decimalSeparator && hasComma !== hasDot && s.split(decimalSeparator).length === 2) {
+    return s.replace(decimalSeparator, '.');
+  }
   // Rule 1 — a cell holding both can only be read one way: the rightmost is the decimal.
   if (hasComma && hasDot) {
     return s.lastIndexOf(',') > s.lastIndexOf('.')
@@ -154,16 +163,46 @@ function withDecimalTail(s, sep) {
   return `${stripAll(s.slice(0, idx), sep)}.${s.slice(idx + 1)}`;
 }
 
-export function parseAmountInput(raw) {
+/**
+ * `normalized` (a plain `1234.5678`) rounded half away from zero to `maxDecimals` decimals, by moving
+ * the decimal point in the STRING: `10.555 * 100` is 1055.4999… in binary floating point, so rounding
+ * the product would give 10.55.
+ */
+function roundPlainNumber(normalized, maxDecimals) {
+  const negative = normalized.startsWith('-');
+  const unsigned = negative ? normalized.slice(1) : normalized;
+  const [intPart = '', fracPart = ''] = unsigned.split('.');
+  if (fracPart.length <= maxDecimals) return parseFloat(normalized);
+  const shifted = Math.round(Number(`${intPart || '0'}${fracPart.slice(0, maxDecimals)}.${fracPart.slice(maxDecimals)}`));
+  const value = shifted / 10 ** maxDecimals;
+  return negative && value !== 0 ? -value : value;
+}
+
+/**
+ * @param {unknown} raw Raw cell text or typed input.
+ * @param {object} [options] Opt-in, for text the USER typed or pasted into a field of this instance
+ *   (ETP-6247 CP-20). File imports (bank statements) and display strings never pass them: their
+ *   convention is not the instance's, see the header.
+ * @param {string} [options.decimalSeparator] The instance's configured decimal separator
+ *   (`getCurrencyFormatConfig().decimalSeparator`): a single occurrence of it, with no other
+ *   separator, is the decimal point (rule 0), so «10,555» is 10.555 on a comma-decimal instance. The
+ *   other character keeps the structural rules: «10.5» is still 10.5 (it cannot be grouping) and
+ *   «1.500» still 1500.
+ * @param {number} [options.maxDecimals] Round the result half away from zero to this many decimals
+ *   (money: 2).
+ * @returns {number|null} the parsed number, `null` for a blank cell, `NaN` when unparseable.
+ */
+export function parseAmountInput(raw, { decimalSeparator = null, maxDecimals = null } = {}) {
   if (raw == null) return null;
   const s = String(raw).trim();
   if (!s) return null;
-  const normalized = normalizeSeparators(s);
+  const normalized = normalizeSeparators(s, decimalSeparator === ',' || decimalSeparator === '.' ? decimalSeparator : null);
   const n = parseFloat(normalized);
   // `parseFloat` stops at the first character it cannot read, so "12x" would yield 12. A cell
   // must be a number in full or not at all — a partially-readable amount is a row error, which
   // is also what Classic does (its DecimalFormat throws rather than salvaging a prefix).
-  return Number.isFinite(n) && PLAIN_NUMBER_RE.test(normalized) ? n : NaN;
+  if (!Number.isFinite(n) || !PLAIN_NUMBER_RE.test(normalized)) return NaN;
+  return Number.isInteger(maxDecimals) && maxDecimals >= 0 ? roundPlainNumber(normalized, maxDecimals) : n;
 }
 
 /**

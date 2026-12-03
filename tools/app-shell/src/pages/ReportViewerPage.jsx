@@ -1,6 +1,16 @@
-import { useState, useEffect, useRef, useCallback, useMemo } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { FileText, Printer, FileDown, FileSpreadsheet, Loader2, X, ChevronDown, Info, ExternalLink } from 'lucide-react';
+import {
+  FileTextIcon,
+  PrinterIcon,
+  DownloadSimpleIcon,
+  FileXlsIcon,
+  CircleNotchIcon,
+  XIcon,
+  CaretDownIcon,
+  InfoIcon,
+  ArrowSquareOutIcon,
+} from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/date-field';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -16,32 +26,19 @@ import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { fetchMyReportAccess } from '@/lib/rolesApi.js';
-// Etendo context path prefix (e.g. "/etendo" in production, "" in local dev where
-// Vite proxies /sws/* directly). Same logic as auth/api.js detectBaseUrl().
-function getEtendoBase() {
-  const path = window.location.pathname;
-  const webIdx = path.indexOf('/web/');
-  if (webIdx !== -1) return path.substring(0, webIdx);
-  return import.meta.env.VITE_API_BASE || '';
-}
-const ETENDO_BASE = getEtendoBase();
+import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS } from '@/lib/flags';
+import { opensDynamicView } from '@/components/reports/dynamic/dynamicReports.js';
+import { CATEGORY_LABELS } from '@/components/reports/reportCategories.js';
+import { cn } from '@/lib/utils';
+import DynamicReportBadge, { DYNAMIC_REPORT_CARD_CLASS } from '@/components/reports/dynamic/DynamicReportBadge.jsx';
+import { reportDocumentUrl } from '@/components/reports/reportDocumentUrl.js';
+import { buildReportFilename } from '@/components/reports/reportFilename.js';
+import { PopupMultiSelector, ETENDO_BASE } from '@/components/reports/PopupMultiSelector.jsx';
+export { PopupMultiSelector };
 
-// Downloaded file name stamp (ETP-5013) — "<report-id>-DD-MM-YYYY.<ext>",
-// mirroring Classic's own export naming (e.g. "Trial Balance-26-08-2026
-// ...pdf") so a report downloaded twice in the same day no longer silently
-// overwrites the earlier file. Local wall-clock time on purpose — this is a
-// download-moment stamp for the person clicking the button, not a
-// business/calendar date, so it deliberately does NOT go through
-// parseCalendarDate/formatCalendarDate (dateOnly.js) — those are for
-// timezone-safe business dates, a different problem.
-function buildReportFilename(reportId, format, suffix = '') {
-  const now = new Date();
-  const dd = String(now.getDate()).padStart(2, '0');
-  const mm = String(now.getMonth() + 1).padStart(2, '0');
-  const yyyy = now.getFullYear();
-  return `${reportId}${suffix}-${dd}-${mm}-${yyyy}.${format}`;
-}
+export { buildReportFilename };
 
 // ETP-5116 — report categories with a real permission-anchor AD_Window (see
 // menu.json's matching windowId for each). A category not listed here (e.g.
@@ -49,6 +46,12 @@ function buildReportFilename(reportId, format, suffix = '') {
 // menu-hidden only, a deliberate decision made earlier in this same ticket.
 const REPORT_CATEGORY_WINDOW_IDS = {
   finance: 'D647D118F5014D00AF47A636B2CD0DD3',
+  // ETP-6389 — Tesorería › Informes shares the Financial Reports anchor window: the aging reports
+  // moved out of the finance category, not out of that permission.
+  treasury: 'D647D118F5014D00AF47A636B2CD0DD3',
+  // ETP-6380 — Impuestos › Informes shares it too: the Tax Report moved out of the finance
+  // category, not out of that permission.
+  taxes: 'D647D118F5014D00AF47A636B2CD0DD3',
   inventory: '6346B88619F948F9A42224BDB0B239FA',
 };
 
@@ -62,14 +65,53 @@ const REPORT_CATEGORY_WINDOW_IDS = {
 // report row is ever added, removed, or moved between categories.
 const REPORT_CATEGORY_REPORT_IDS = {
   finance: [
-    'tax-report', 'aging-receivable', 'aging-payable', 'balance-sheet', 'profit-loss',
+    'balance-sheet', 'profit-loss',
     'report-general-ledger', 'report-journal-entries', 'report-trial-balance',
   ],
+  // ETP-6389 — the aging reports live under Tesorería › Informes. A category missing here is
+  // UNGATED, so this entry is what keeps the treasury catalog behind the per-report grants.
+  treasury: ['aging-receivable', 'aging-payable'],
+  // ETP-6380 — the Tax Report lives under Impuestos › Informes; same UNGATED-if-missing rule.
+  taxes: ['tax-report'],
   inventory: ['inventory-stock-report'],
 };
 
 /** Flattened union of every REPORT_CATEGORY_REPORT_IDS id, for the category-agnostic filter below. */
 const ALL_CATALOG_REPORT_IDS = new Set(Object.values(REPORT_CATEGORY_REPORT_IDS).flat());
+
+/**
+ * The category a catalog report belongs to, from REPORT_CATEGORY_REPORT_IDS — known before the
+ * report catalogue loads (and even when the URL's category gate denies the fetch), which is what
+ * lets a legacy `category=finance&report=aging-receivable` link be re-pointed to `treasury`
+ * before the gate is evaluated (ETP-6389). `null` for a report outside the catalog.
+ */
+export function catalogCategoryOf(reportId) {
+  if (!reportId) return null;
+  for (const [category, ids] of Object.entries(REPORT_CATEGORY_REPORT_IDS)) {
+    if (ids.includes(reportId)) return category;
+  }
+  return null;
+}
+
+/**
+ * Every saved favourite that opens report `reportId`, whatever its category — a favourite is
+ * stored under its exact `report-viewer?category=<cat>&report=<id>` key, so one saved before the
+ * report changed category (ETP-6389: `category=finance&report=aging-receivable`) no longer equals
+ * the key the page builds today. Matching on the `report` param keeps the star lit for it and lets
+ * pressing the star remove it instead of adding a duplicate.
+ *
+ * @param {Array<{name?: string}>|undefined} favorites
+ * @param {string} reportId
+ * @returns {string[]} the matching favourite keys
+ */
+export function findReportFavoriteKeys(favorites, reportId) {
+  if (!reportId || !Array.isArray(favorites)) return [];
+  const prefix = 'report-viewer?';
+  return favorites
+    .map((favorite) => favorite?.name)
+    .filter((name) => typeof name === 'string' && name.startsWith(prefix)
+      && new URLSearchParams(name.slice(prefix.length)).get('report') === reportId);
+}
 
 // Static skeleton placeholders shown while a report renders — fixed-length, never reordered.
 const SKELETON_COLUMN_WIDTHS = [40, 15, 15, 15, 15, 15].map((w, i) => ({ id: i, w }));
@@ -159,18 +201,23 @@ function ReportCardPreview({ reportId }) {
 // literals in application UI): card surface + border, muted frame, and
 // foreground/muted-foreground text, all resolved from the current theme
 // instead of Figma's light-mode-only colors.
-function ReportCard({ report, onRun }) {
+function ReportCard({ report, onRun, interactive = false }) {
   const { locale } = useLocaleSwitch();
   const reportTitle = report.title?.[locale] || report.title?.en_US || report.title?.es_ES || report.id;
   return (
     <button
       onClick={() => onRun(report)}
-      className="flex flex-col items-stretch w-full p-1 rounded-xl border border-border bg-card shadow-sm hover:border-primary/30 hover:shadow-md transition-all text-left overflow-hidden"
+      className={cn('relative flex flex-col items-stretch w-full p-1 rounded-xl border border-border bg-card shadow-sm hover:border-primary/30 hover:shadow-md transition-all text-left overflow-hidden', interactive && DYNAMIC_REPORT_CARD_CLASS)}
     >
       <ReportCardPreview reportId={report.id} data-testid="ReportCardPreview__3c998a" />
+      {interactive && <DynamicReportBadge
+        className="absolute top-2.5 right-2.5 bg-card shadow-sm"
+        data-testid="DynamicReportBadge__3c998a" />}
       <div className="flex flex-col items-stretch gap-1 p-3">
         <div className="flex items-center gap-2">
-          <h3 className="text-base font-medium text-foreground min-w-0 truncate">{reportTitle}</h3>
+          <h3 className="text-base font-medium text-foreground min-w-0 flex-1">
+            <TruncatedText text={reportTitle} data-testid="ReportCard__title" />
+          </h3>
         </div>
         <div className="flex gap-2 flex-wrap pt-1">
           {/* 'html' is filtered out here only — it's still a real entry in
@@ -188,12 +235,12 @@ function ReportCard({ report, onRun }) {
 
 // Single-select popup modal — used for fields with inputStyle: 'popup-single'. The modal itself
 // is the shared SearchPopup (ETP-5681 lifted it out of this page so the account pickers reuse it).
-function SelectorPopup({ open, onClose, onSelect, selector, title, extraParams = {} }) {
+function SelectorPopup({ open, onClose, onSelect, selector, title, extraParams = {}, value, valueLabel }) {
   const apiFetch = useApiFetch(ETENDO_BASE);
 
-  const loadPage = useCallback((q, off, signal) => {
+  const loadPage = useCallback((q, off, signal, opts) => {
     const extra = Object.entries(extraParams).filter(([, v]) => v).map(([k, v]) => `${k}=${encodeURIComponent(v)}`).join('&');
-    const params = `q=${encodeURIComponent(q)}&limit=${SEARCH_POPUP_PAGE_SIZE}&offset=${off}${extra ? '&' + extra : ''}`;
+    const params = `q=${encodeURIComponent(q)}&limit=${opts?.limit ?? SEARCH_POPUP_PAGE_SIZE}&offset=${off}${extra ? '&' + extra : ''}`;
     return apiFetch(`/sws/report-selectors/${selector}?${params}`, { signal })
       .then(r => {
         if (!r.ok) throw new Error(`Report selector request failed: ${r.status}`);
@@ -211,11 +258,28 @@ function SelectorPopup({ open, onClose, onSelect, selector, title, extraParams =
       onClose={onClose}
       onSelect={(o) => { onSelect(o); onClose(); }}
       loadPage={loadPage}
+      value={value}
+      valueLabel={valueLabel}
       title={title}
       data-testid="report-selector-popup"
     />
   );
 }
+
+// ETP-6083: the flags that open the interactive reports (P&L and the two balances apart), keyed by flag.
+function useDynamicReportFlags() {
+  const pnl = useFeatureFlag(DYNAMIC_REPORTS);
+  const balances = useFeatureFlag(DYNAMIC_BALANCE_REPORTS);
+  return useMemo(() => ({ [DYNAMIC_REPORTS]: pnl, [DYNAMIC_BALANCE_REPORTS]: balances }), [pnl, balances]);
+}
+
+// ETP-6080: loaded only when its flag opens it.
+const DynamicReportView = lazy(() => import('@/components/reports/dynamic/DynamicReportView.jsx'));
+// ETP-6417: a grouped listing (`tree: 'groups'`, the Stock report) has its own interactive view.
+const DynamicStockView = lazy(() => import('@/components/reports/dynamic/DynamicStockView.jsx'));
+// ETP-6513: a report whose body is a list of entries (Journal) instead of an account tree.
+const DynamicJournalView = lazy(() => import('@/components/reports/dynamic/DynamicJournalView.jsx'));
+const DynamicLedgerView = lazy(() => import('@/components/reports/dynamic/DynamicLedgerView.jsx'));
 
 // Dropdown / search-as-you-type selector.
 // minLength=0 → shows all options on focus (used for small catalogs like org, accounting schema).
@@ -409,7 +473,7 @@ function SearchInput({ selector, value, displayValue, onChange, multi, minLength
               className="shrink-0 h-full px-2 text-muted-foreground hover:text-foreground hover:bg-muted/60 flex items-center justify-center"
               aria-label={`Clear ${label || 'product'}`}
             >
-              <X className="h-3.5 w-3.5" data-testid="X__3c998a" />
+              <XIcon className="h-3.5 w-3.5" data-testid="X__3c998a" />
             </button>
           )}
         </div>
@@ -428,6 +492,9 @@ function SearchInput({ selector, value, displayValue, onChange, multi, minLength
           title={label || 'Product'}
           keepOpenOnSelect={multi}
           selectedIds={selectedItems.map(s => s.id)}
+          // Multi-select marks its picks through selectedIds; single opens on the chosen product.
+          value={multi ? null : (value || null)}
+          valueLabel={multi ? '' : (displayValue || '')}
           data-testid="ProductSearchDrawer__3c998a" />
       </div>
     );
@@ -462,7 +529,7 @@ function SearchInput({ selector, value, displayValue, onChange, multi, minLength
             className="absolute right-1 top-1.5 h-5 w-5 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 flex items-center justify-center"
             aria-label={`Toggle ${label || 'selector'} options`}
           >
-            <ChevronDown className="h-3.5 w-3.5" data-testid="ChevronDown__3c998a" />
+            <CaretDownIcon className="h-3.5 w-3.5" data-testid="ChevronDown__3c998a" />
           </button>
         )}
         {multi && selected.length > 0 && (
@@ -473,7 +540,7 @@ function SearchInput({ selector, value, displayValue, onChange, multi, minLength
             className="absolute right-7 top-1.5 h-5 w-5 rounded-sm text-muted-foreground hover:text-foreground hover:bg-muted/60 flex items-center justify-center"
             aria-label={`Clear ${label || 'selector'}`}
           >
-            <X className="h-3.5 w-3.5" data-testid="X__3c998a" />
+            <XIcon className="h-3.5 w-3.5" data-testid="X__3c998a" />
           </button>
         )}
       </div>
@@ -489,185 +556,6 @@ function SearchInput({ selector, value, displayValue, onChange, multi, minLength
   );
 }
 
-// Multi-select popup: shows selected tags + a "+" button that opens a modal with
-// a searchable list and checkboxes. Used for Business Partner, Product, Project.
-function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '' }) {
-  const ui = useUI();
-  const [open, setOpen] = useState(false);
-  const [query, setQuery] = useState('');
-  const [options, setOptions] = useState([]);
-  const [pending, setPending] = useState([]); // selection inside modal (not yet confirmed)
-  // [{id, name}] committed to the report. Seeded once from `value`/`displayValue`
-  // (the same comma / ", "-joined shape `confirm()` below writes into params/
-  // `_display_<name>`) — without this, a deep-linked report (ETP-4898's "Open in
-  // new tab" drill-down button, or any future one) renders correctly server-side
-  // but this field shows empty chips, because this component otherwise never
-  // reads its initial selection from props.
-  const [confirmed, setConfirmed] = useState(() => {
-    if (!value) return [];
-    const ids = value.split(',').filter(Boolean);
-    const names = displayValue ? displayValue.split(', ') : [];
-    return ids.map((id, i) => ({ id, name: names[i] || id }));
-  });
-  // Frozen at openModal() time — "what was confirmed as of the last OK". Options matching
-  // this snapshot float to the top of the list. Deliberately NOT derived from `pending`, so
-  // checking a brand-new item mid-session doesn't make it jump up until the next reopen.
-  const [openSnapshotIds, setOpenSnapshotIds] = useState(() => new Set());
-  // ETP-5400 — without this, "options.length === 0 && query === ''" was the
-  // ONLY signal the empty-state text relied on, so a selector with genuinely
-  // zero records (e.g. no products assigned to any accounting entry) got
-  // stuck on "Loading..." forever: the fetch had already resolved, but an
-  // empty result looks identical to "still in flight" with no query typed.
-  const [loading, setLoading] = useState(false);
-  const inputRef = useRef(null);
-  const apiFetch = useApiFetch(ETENDO_BASE);
-
-  useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    const t = setTimeout(() => {
-      apiFetch(`/sws/report-selectors/${selector}?q=${encodeURIComponent(query)}`)
-        .then(r => r.json())
-        .then(data => setOptions(Array.isArray(data) ? data : (data?.items ?? [])))
-        .catch(() => setOptions([]))
-        .finally(() => setLoading(false));
-    }, query ? 300 : 0);
-    return () => clearTimeout(t);
-  }, [query, open, selector, apiFetch]);
-
-  const openModal = () => {
-    setPending([...confirmed]);
-    setOpenSnapshotIds(new Set(confirmed.map(s => s.id)));
-    setQuery('');
-    setOpen(true);
-    setTimeout(() => inputRef.current?.focus(), 50);
-  };
-
-  const orderedOptions = useMemo(() => (
-    [...options].sort((a, b) =>
-      (openSnapshotIds.has(b.id) ? 1 : 0) - (openSnapshotIds.has(a.id) ? 1 : 0)
-    )
-  ), [options, openSnapshotIds]);
-
-  const toggleItem = (item) => {
-    const exists = pending.some(s => s.id === item.id);
-    setPending(exists ? pending.filter(s => s.id !== item.id) : [...pending, item]);
-  };
-
-  const confirm = () => {
-    setConfirmed(pending);
-    onChange(pending.map(s => s.id).join(','), pending.map(s => s.name).join(', '));
-    setOpen(false);
-  };
-
-  const removeConfirmed = (id) => {
-    const next = confirmed.filter(s => s.id !== id);
-    setConfirmed(next);
-    onChange(next.map(s => s.id).join(','), next.map(s => s.name).join(', '));
-  };
-
-  const clearAll = () => {
-    setConfirmed([]);
-    onChange('', '');
-  };
-
-  const MAX_VISIBLE_TAGS = 3;
-  const visibleTags = confirmed.slice(0, MAX_VISIBLE_TAGS);
-  const hiddenCount = confirmed.length - MAX_VISIBLE_TAGS;
-
-  // Sonar S3358 — extracted out of a nested ternary in the JSX below.
-  let optionsListContent;
-  if (loading) {
-    optionsListContent = <p className="px-4 py-6 text-sm text-muted-foreground text-center">{ui('loading')}</p>;
-  } else if (options.length === 0) {
-    optionsListContent = <p className="px-4 py-6 text-sm text-muted-foreground text-center">{ui('noResults')}</p>;
-  } else {
-    optionsListContent = orderedOptions.map(o => {
-      const isSelected = pending.some(s => s.id === o.id);
-      return (
-        <label key={o.id} className="flex items-center gap-3 px-4 py-2 hover:bg-muted/40 cursor-pointer">
-          <input
-            type="checkbox"
-            checked={isSelected}
-            onChange={() => toggleItem(o)}
-            className="w-4 h-4 accent-primary shrink-0"
-          />
-          <TruncatedText
-            text={o.name}
-            className="text-sm min-w-0"
-            data-testid="TruncatedText__PopupMultiSelector" />
-        </label>
-      );
-    });
-  }
-
-  return (
-    <>
-      <div className="flex flex-col gap-1">
-        {confirmed.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1 mb-0.5">
-            {visibleTags.map(s => (
-              <span key={s.id} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-medium">
-                {s.name}
-                <button onClick={() => removeConfirmed(s.id)} className="ml-0.5 hover:text-destructive">&times;</button>
-              </span>
-            ))}
-            {hiddenCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-muted text-muted-foreground text-[10px] font-medium">
-                {ui('andNMore', { n: hiddenCount })}
-              </span>
-            )}
-            <button
-              onClick={clearAll}
-              className="text-[10px] text-muted-foreground hover:text-destructive underline underline-offset-2 ml-1"
-            >
-              {ui('clearAll')}
-            </button>
-          </div>
-        )}
-        <button
-          type="button"
-          onClick={openModal}
-          className="h-8 px-3 text-xs font-medium rounded-md border border-border bg-card hover:bg-muted/50 flex items-center gap-1.5 text-muted-foreground"
-        >
-          <span className="text-sm font-bold leading-none">+</span>
-          {confirmed.length === 0 ? label : ui('editSelection')}
-        </button>
-      </div>
-
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/30" onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}>
-          <div className="bg-card rounded-xl shadow-2xl w-[480px] max-h-[560px] flex flex-col">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
-              <h3 className="text-sm font-semibold">{ui('selectLabelPrefix')} {label}</h3>
-              <button onClick={() => setOpen(false)} className="text-lg leading-none text-muted-foreground hover:text-foreground">&times;</button>
-            </div>
-            <div className="px-4 py-2 border-b border-border/30">
-              <input
-                ref={inputRef}
-                type="text"
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder={`${ui('Search')}...`}
-                className="w-full h-8 px-2 text-sm border border-border rounded-md focus:outline-none focus:ring-1 focus:ring-primary/30"
-              />
-            </div>
-            <div className="flex-1 overflow-auto">
-              {optionsListContent}
-            </div>
-            <div className="flex items-center justify-between px-4 py-3 border-t border-border/30 bg-muted/20">
-              <span className="text-xs text-muted-foreground">{ui('selected', { count: pending.length })}</span>
-              <div className="flex gap-2">
-                <button onClick={() => setOpen(false)} className="h-8 px-3 text-xs rounded-md border border-border hover:bg-muted/50">{ui('cancel')}</button>
-                <button onClick={confirm} className="h-8 px-3 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90">OK</button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-    </>
-  );
-}
 
 const SIDEBAR_SECTIONS = [
   { key: 'primary', labelKey: 'reportScope' },
@@ -689,9 +577,11 @@ function isParamRequired(p, params) {
 // for BOTH the live enable/disable of every action button and the red "Required"
 // boxes `validateRequired()` paints, so an enabled button always survives
 // validation and a disabled one is never the reason a click did nothing.
+// A `dynamicOnly` param is not shown here (the interactive view owns it and enforces it itself), so it can never
+// be the reason this viewer's actions are blocked: a required one would stay empty forever (ETP-6417).
 function missingRequiredParams(report, params) {
   return (report.parameters || []).filter(
-    (p) => !p.hidden && isParamRequired(p, params) && !params[p.name],
+    (p) => !p.hidden && !p.dynamicOnly && isParamRequired(p, params) && !params[p.name],
   );
 }
 
@@ -742,7 +632,8 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
 
   const grouped = {};
   for (const p of report.parameters || []) {
-    if (p.hidden || !isParamVisible(p, params)) continue;
+    // `dynamicOnly` (ETP-6084): a control only the interactive view acts on; here it would do nothing.
+    if (p.hidden || p.dynamicOnly || !isParamVisible(p, params)) continue;
     const sec = p.section || 'primary';
     if (!grouped[sec]) grouped[sec] = [];
     grouped[sec].push(p);
@@ -796,7 +687,7 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
               type="button"
               onClick={() => { handleChange(p.name, ''); handleChange('_display_' + p.name, ''); setDisplayValues(prev => ({ ...prev, [p.name]: '' })); }}
               className="h-9 w-7 flex items-center justify-center text-muted-foreground hover:text-destructive shrink-0"
-            ><X className="h-3.5 w-3.5" data-testid="X__3c998a" /></button>
+            ><XIcon className="h-3.5 w-3.5" data-testid="X__3c998a" /></button>
           )}
         </div>
         {hasError && <p className="text-[10px] text-destructive mt-1">{ui('required')}</p>}
@@ -852,8 +743,9 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
     // No "None" row: the base/empty entry (value '') is dropped from the list entirely —
     // clearing a selection is done via the chip's "×" (CreatableSearchSelect's clearable
     // behavior), not via a pinned empty option.
+    // `dynamicOnly` options (ETP-6083, the Balance's Grupo / Epígrafe folds) only exist in the interactive view.
     const staticOpts = resolvedOptions
-      .filter(o => o.value !== '')
+      .filter(o => o.value !== '' && !o.dynamicOnly)
       .map(o => ({ id: o.value, name: resolveOptLabel(o) }));
     const selectedOpt = staticOpts.find(o => o.id === (params[p.name] || ''));
     return (
@@ -945,6 +837,15 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
     const errorBorder = hasError ? 'border-destructive ring-1 ring-destructive/30' : 'border-border';
     const ctx = { label, hasError, labelEl, errorBorder };
 
+    // A plain block wrapper: it takes the section's `space-y` margin and fills a date-grid cell; it only scopes the param for E2E (ETP-6490).
+    return (
+      <div key={p.name} data-testid={`ReportSidebar__param-${p.name}`}>
+        {renderParamControl(p, ctx)}
+      </div>
+    );
+  };
+
+  const renderParamControl = (p, ctx) => {
     if (p.type === 'search') return renderSearchParam(p, ctx);
     if (p.type === 'select') return renderSelectParam(p, ctx);
     if (p.type === 'toggle') return renderToggleParam(p, ctx);
@@ -991,6 +892,9 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
           selector={popup.selector}
           title={popup.label}
           extraParams={popup.extraParams || {}}
+          // ETP-5948 — open on the filter's current value; the label fallback matches the field's.
+          value={params[popup.name] || null}
+          valueLabel={displayValues[popup.name] || params['_display_' + popup.name] || ''}
           onSelect={(item) => {
             handleChange(popup.name, item.id);
             handleChange('_display_' + popup.name, item.name);
@@ -1002,13 +906,14 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
       <div className="p-2 border-b border-border/30 shrink-0">
         <div className="flex items-center gap-1.5 text-sm font-semibold text-foreground">
           {ui('customizeReport')}
-          <Info className="h-3.5 w-3.5 text-muted-foreground" data-testid="Info__3c998a" />
+          <InfoIcon className="h-3.5 w-3.5 text-muted-foreground" data-testid="Info__3c998a" />
         </div>
         <p className="text-xs text-muted-foreground mt-1">{ui('customizeReportHint')}</p>
       </div>
       <div className="flex-1 overflow-y-auto">
         {useAccordion ? (
-          report.sections.map(({ id, label, visibleIf }) => {
+          report.sections.map(({ id, label, visibleIf, dynamicOnly }) => {
+            if (dynamicOnly) return null;
             // A section carrying `visibleIf` (same {param, equals} shape as a
             // field's own, ETP-5128) disappears ENTIRELY while the condition
             // doesn't hold — e.g. Trial Balance's "Dimensions" section only
@@ -1028,12 +933,13 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
                 <button
                   type="button"
                   onClick={() => setOpenSections(prev => ({ ...prev, [id]: !prev[id] }))}
+                  data-testid={`ReportSidebar__section-${id}`}
                   className={`w-full flex items-center justify-between px-2 py-3 text-left text-xs font-semibold transition-colors ${
                     isOpen ? 'bg-accent-highlight text-accent-highlight-foreground' : 'bg-card text-foreground hover:bg-muted/40'
                   }`}
                 >
                   {sectionLabel}
-                  <ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} data-testid="ReportSectionChevron__3c998a" />
+                  <CaretDownIcon className={`h-3.5 w-3.5 shrink-0 transition-transform ${isOpen ? 'rotate-180' : ''}`} data-testid="ReportSectionChevron__3c998a" />
                 </button>
                 {isOpen && <div className="px-2 py-2">{renderSection(id, sectionParams)}</div>}
               </div>
@@ -1065,6 +971,7 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
         <button
           onClick={onSubmit}
           disabled={loading || !hasAllRequiredFilled}
+          data-testid="ReportSidebar__run"
           className="flex-1 h-10 text-sm font-semibold rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
         >
           {loading ? ui('running') : ui('runReport')}
@@ -1072,6 +979,37 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
       </div>
     </div>
   );
+}
+
+/**
+ * The message of a failed render. The org and report access checks (ETP-6080) answer
+ * `ORG_ACCESS_DENIED` / `REPORT_ACCESS_DENIED` with an
+ * English text (and a query past the statement timeout, `REPORT_TIMEOUT`, ETP-6146), so those codes are shown translated; anything else keeps the server's message.
+ */
+async function renderErrorMessage(res, ui) {
+  const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
+  if (data?.code === 'ORG_ACCESS_DENIED') return ui('reportErrorOrgAccess');
+  if (data?.code === 'REPORT_ACCESS_DENIED') return ui('reportErrorReportAccess');
+  if (data?.code === 'REPORT_TIMEOUT') return ui('reportErrorTimeout');
+  return data?.error || ui('reportErrorGeneric');
+}
+
+// A failure whose message the render endpoint produced and renderErrorMessage already resolved
+// (translated code or the server's own text). Anything else reaching the catch below is an
+// unexpected error whose `message` is untranslated English.
+class RenderFailure extends Error {
+  constructor(message) {
+    super(message);
+    this.name = 'RenderFailure';
+  }
+}
+
+// ETP-5645 — null means "show nothing": the session AbortError is apiFetch abandoning a
+// request that belongs to a session that is gone (logout, other user/client), not a failed render.
+function renderCatchMessage(err, ui) {
+  if (err?.name === 'AbortError') return null;
+  if (err instanceof RenderFailure || isNetworkError(err)) return err.message;
+  return ui('reportErrorGeneric');
 }
 
 function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReportId, extraParams = {}, isolateParams = [] }) {
@@ -1127,8 +1065,7 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
         timeout: 0,
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(data.error || `Render failed: ${res.status}`);
+        throw new RenderFailure(await renderErrorMessage(res, ui));
       }
       if (format === 'html' || format === 'preview') {
         writeToIframe(await res.text());
@@ -1139,7 +1076,10 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
         const a = document.createElement('a'); a.href = url; a.download = buildReportFilename(report.id, format, '-detail'); a.click();
         URL.revokeObjectURL(url);
       }
-    } catch (err) { setError(err.message); }
+    } catch (err) {
+      const message = renderCatchMessage(err, ui);
+      if (message) setError(message);
+    }
     setLoading(false);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [report.id, apiFetch, bpId, locale]);
@@ -1154,7 +1094,9 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
     const basePath = window.location.pathname.replace(/\/[^/]*$/, ''); // same pattern as the invoice iframe (below)
     const qs = new URLSearchParams();
     qs.set('report', reportId);
-    qs.set('category', 'finance');
+    // The opened report's own category (ETP-6389: the aging reports live under treasury); the
+    // drill-down target is a catalog report, so the static catalog answers first.
+    qs.set('category', catalogCategoryOf(reportId) || report?.category || 'finance');
     // Only forward filled-in values — an empty/undefined one would otherwise
     // stringify as the literal "undefined" and needlessly override the target
     // report's own default for that parameter.
@@ -1163,12 +1105,12 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
     }
     window.open(`${window.location.origin}${basePath}/report-viewer?${qs.toString()}`, '_blank');
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [reportId, JSON.stringify(drillParams)]);
+  }, [reportId, report?.category, JSON.stringify(drillParams)]);
 
   return (
     <div className="flex flex-col flex-1 min-h-0 gap-2">
       <div className="flex items-center gap-2 px-1">
-        {[{ id: 'pdf', labelKey: 'PDF', icon: FileDown }, { id: 'xlsx', labelKey: 'Excel', icon: FileSpreadsheet }, { id: 'csv', labelKey: 'CSV', icon: FileText }].map(f => (
+        {[{ id: 'pdf', labelKey: 'PDF', icon: DownloadSimpleIcon }, { id: 'xlsx', labelKey: 'Excel', icon: FileXlsIcon }, { id: 'csv', labelKey: 'CSV', icon: FileTextIcon }].map(f => (
           <button key={f.id} onClick={() => fetchFormat(f.id)} disabled={loading}
             className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-medium border border-border bg-background hover:bg-muted disabled:opacity-50">
             <f.icon className="h-3.5 w-3.5" />{ui(f.labelKey)}
@@ -1176,13 +1118,13 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
         ))}
         <button onClick={openFullReport}
           className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-md text-xs font-medium border border-border bg-background hover:bg-muted disabled:opacity-50">
-          <ExternalLink className="h-3.5 w-3.5" data-testid="ExternalLink__3c998a" />{ui('openFullReport')}
+          <ArrowSquareOutIcon className="h-3.5 w-3.5" data-testid="ExternalLink__3c998a" />{ui('openFullReport')}
         </button>
       </div>
       <div className="flex-1 bg-card rounded-lg border border-border/30 overflow-hidden relative">
         {loading && (
           <div className="absolute inset-0 flex items-center justify-center bg-card/80 z-10 gap-2 text-muted-foreground">
-            <Loader2 className="h-5 w-5 animate-spin" data-testid="Loader2__3c998a" /><span>{ui('loadingDetails')}</span>
+            <CircleNotchIcon className="h-5 w-5 animate-spin" data-testid="Loader2__3c998a" /><span>{ui('loadingDetails')}</span>
           </div>
         )}
         {error && (
@@ -1205,6 +1147,17 @@ const TRIAL_BALANCE_DIMENSION_PARAM_NAMES = {
   project: 'projectId',
   costcenter: 'costCenterId',
 };
+
+/** A parameter's initial value from its contract default; the `__TODAY__`-style tokens resolve against now. */
+function contractDefaultOf(p) {
+  const now = new Date();
+  const isoDay = (d) => d.toISOString().split('T')[0];
+  if (p.default === '__TODAY__') return isoDay(now);
+  if (p.default === '__FIRST_OF_PREV_MONTH__') return isoDay(new Date(now.getFullYear(), now.getMonth() - 1, 1));
+  if (p.default === '__FIRST_OF_YEAR__') return isoDay(new Date(now.getFullYear(), 0, 1));
+  if (p.default !== undefined && p.default !== null && p.default !== false) return String(p.default);
+  return '';
+}
 
 function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, roleOrgIds, categoryFilter }) {
   const iframeRef = useRef(null);
@@ -1265,25 +1218,12 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
         // the document window (sales-invoice/purchase-invoice) is decided by
         // the report's own template.hbs (docWindow in the postMessage), never
         // hardcoded here, since this handler is shared by every report.
-        const docWindow = e.data.docWindow || 'sales-invoice';
-        const basePath = window.location.pathname.replace(/\/[^/]*$/, '');
-        // Optional deep-link query the report itself supplies (ETP-5013
-        // follow-up): a financial-account transaction has no window of its
-        // own — it opens its PARENT account and needs `?txn=<id>` for that
-        // window to select/expand the right movement. Data-driven, like
-        // docWindow: this handler is shared by every report and never
-        // hardcodes a window's own param names.
-        //
-        // Key and value travel SEPARATELY, and the '=' is joined here rather
-        // than in the report's SQL on purpose: applyPlaceholders rewrites
-        // `= '...'` into an `IN (...)` list to support multi-select params,
-        // so a literal '=' next to a quote inside the query was swallowed by
-        // that rewrite and corrupted the SQL (ETP-5013 follow-up).
-        const { docQueryKey, docQueryValue } = e.data;
-        const docQuery = docQueryKey && docQueryValue
-          ? `?${encodeURIComponent(docQueryKey)}=${encodeURIComponent(docQueryValue)}`
-          : '';
-        window.open(`${window.location.origin}${basePath}/${docWindow}/${e.data.invoiceId}${docQuery}`, '_blank');
+        window.open(reportDocumentUrl({
+          docWindow: e.data.docWindow || 'sales-invoice',
+          recordId: e.data.invoiceId,
+          docQueryKey: e.data.docQueryKey,
+          docQueryValue: e.data.docQueryValue,
+        }), '_blank');
       }
     };
     window.addEventListener('message', handler);
@@ -1293,18 +1233,8 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
   const getDefaultParams = useCallback(() => {
     const defaults = {};
     for (const p of report.parameters || []) {
-      if (p.default === '__TODAY__') {
-        defaults[p.name] = new Date().toISOString().split('T')[0];
-      } else if (p.default === '__FIRST_OF_PREV_MONTH__') {
-        const now = new Date();
-        defaults[p.name] = new Date(now.getFullYear(), now.getMonth() - 1, 1).toISOString().split('T')[0];
-      } else if (p.default === '__FIRST_OF_YEAR__') {
-        defaults[p.name] = new Date(new Date().getFullYear(), 0, 1).toISOString().split('T')[0];
-      } else if (p.default !== undefined && p.default !== null && p.default !== false) {
-        defaults[p.name] = String(p.default);
-      } else {
-        defaults[p.name] = '';
-      }
+      if (p.dynamicOnly) continue; // not shown here, so never seeded (its default would print in the export header)
+      defaults[p.name] = contractDefaultOf(p);
       // A deep-link query-string value (e.g. the "open in new tab" drill-down
       // button, ETP-4898) overrides the contract default for that same
       // parameter name — this is what lets a new tab land pre-filled instead
@@ -1496,8 +1426,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
         timeout: 0,
       });
       if (!res.ok) {
-        const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-        throw new Error(data.error || `Render failed: ${res.status}`);
+        throw new RenderFailure(await renderErrorMessage(res, ui));
       }
       if (format === 'html' || format === 'preview') {
         const html = await res.text();
@@ -1519,10 +1448,11 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
         URL.revokeObjectURL(url);
       }
     } catch (err) {
-      setError(err.message);
+      const message = renderCatchMessage(err, ui);
+      if (message) setError(message);
     }
     setLoading(false);
-  }, [report.id, apiFetch, submitParams, locale]);
+  }, [report.id, apiFetch, submitParams, locale, ui]);
 
   // No auto-render on mount — wait for user to click Run Report... UNLESS the
   // page was opened via a deep-link that carries real filter values (e.g. the
@@ -1540,7 +1470,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
   const autoRunFiredRef = useRef(false);
   useEffect(() => {
     if (!isDeepLinked || autoRunFiredRef.current) return;
-    const missingRequired = (report.parameters || []).some(p => p.required && !p.hidden && !params[p.name]);
+    const missingRequired = (report.parameters || []).some(p => p.required && !p.hidden && !p.dynamicOnly && !params[p.name]);
     if (missingRequired) return;
     autoRunFiredRef.current = true;
     renderReport('html');
@@ -1562,7 +1492,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
     loadAutoDefaults();
   };
 
-  const { toggleFavorite, isFavorite } = useFavorites();
+  const { toggleFavorite, isFavorite, favorites, removeFavorite } = useFavorites();
   const title = report.title?.[locale] || report.title?.en_US || report.title?.es_ES || report.id;
   const categoryLabel = categoryFilter && CATEGORY_LABELS[categoryFilter]
     ? tMenu(CATEGORY_LABELS[categoryFilter].en)
@@ -1581,13 +1511,24 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
   const favKey = categoryFilter
     ? `report-viewer?category=${categoryFilter}&report=${report.id}`
     : `report-viewer?report=${report.id}`;
-  const favActive = isFavorite(favKey);
+  // ETP-6389 — a favourite saved under another category for this same report (before it moved)
+  // counts as this one: the star is lit, and un-favouriting removes EVERY favourite of this report
+  // (current key and legacy ones together, in one call), so a user holding both is not left with
+  // the star still lit. Favouriting is unchanged: it adds the current key.
+  const reportFavKeys = findReportFavoriteKeys(favorites, report.id);
+  const hasLegacyFav = reportFavKeys.some((key) => key !== favKey);
+  const favActive = isFavorite(favKey) || hasLegacyFav;
 
   const favLabel = report.title?.en_US || report.title?.en || report.id;
   const favLabels = report.title && typeof report.title === 'object' ? report.title : undefined;
+  const onToggleFavorite = () => {
+    // `favorites` missing (a context without the list) still knows the current key via isFavorite.
+    if (favActive && removeFavorite) removeFavorite(reportFavKeys.length > 0 ? reportFavKeys : [favKey]);
+    else toggleFavorite(favKey, favLabel, favLabels);
+  };
   // ETP-5519: no `onBack` here — the report view does not show the TopBar ← button. The
   // in-page Cancel button (`action-cancel`) is the way back to the report catalog.
-  useSetPageMeta({ title, breadcrumb, onAddToFavorites: () => toggleFavorite(favKey, favLabel, favLabels), isFavorite: favActive }, [favActive]);
+  useSetPageMeta({ title, breadcrumb, onAddToFavorites: onToggleFavorite, isFavorite: favActive }, [favActive, reportFavKeys.join('|')]);
 
   // document.title (ETP-5013) — this page never set one, so the browser's
   // OWN native print (Cmd/Ctrl+P on the live preview — a different path
@@ -1605,9 +1546,9 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
   }, [title]);
 
   const DOWNLOAD_FORMATS = [
-    { id: 'pdf', labelKey: 'PDF', icon: FileDown },
-    { id: 'xlsx', labelKey: 'Excel', icon: FileSpreadsheet },
-    { id: 'csv', labelKey: 'CSV', icon: FileText },
+    { id: 'pdf', labelKey: 'PDF', icon: DownloadSimpleIcon },
+    { id: 'xlsx', labelKey: 'Excel', icon: FileXlsIcon },
+    { id: 'csv', labelKey: 'CSV', icon: FileTextIcon },
   ];
 
   return (
@@ -1635,7 +1576,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
               <button onClick={clearGeneratedResult} disabled={loading}
                 data-testid="action-clear-result"
                 className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium border border-border bg-card text-foreground hover:bg-muted/50 disabled:opacity-40">
-                <X className="h-3.5 w-3.5" data-testid="ClearResultIcon__3c998a" />{ui('clearResult')}
+                <XIcon className="h-3.5 w-3.5" data-testid="ClearResultIcon__3c998a" />{ui('clearResult')}
               </button>
             )}
             {DOWNLOAD_FORMATS.map(fmt => {
@@ -1650,7 +1591,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
             <div className="w-px h-6 bg-border/50 mx-1" />
             <button onClick={handlePrint} disabled={loading || !hasAllRequiredFilled}
               className="inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium bg-primary text-primary-foreground hover:bg-primary/90 disabled:opacity-50">
-              <Printer className="h-3.5 w-3.5" data-testid="Printer__3c998a" />{ui('print')}
+              <PrinterIcon className="h-3.5 w-3.5" data-testid="Printer__3c998a" />{ui('print')}
             </button>
           </div>
         </div>
@@ -1693,7 +1634,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
             <div className="bg-card rounded-lg shadow-sm h-full overflow-hidden relative border border-border/30">
               {loading && (
                 <div className="absolute inset-0 flex items-center justify-center bg-card/80 z-10 gap-2 text-muted-foreground">
-                  <Loader2 className="h-5 w-5 animate-spin" data-testid="Loader2__3c998a" /><span>{ui('renderingReport')}</span>
+                  <CircleNotchIcon className="h-5 w-5 animate-spin" data-testid="Loader2__3c998a" /><span>{ui('renderingReport')}</span>
                 </div>
               )}
               {error && (
@@ -1838,19 +1779,11 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
   );
 }
 
-const CATEGORY_LABELS = {
-  purchases: { en: 'Purchases', es: 'Compras' },
-  finance: { en: 'Finance', es: 'Finanzas' },
-  sales: { en: 'Sales', es: 'Ventas' },
-  inventory: { en: 'Inventory', es: 'Inventario' },
-  other: { en: 'Other', es: 'Otros' },
-};
-
 // One row of the "list" view (ETP-5013) — the table equivalent of ReportCard.
 // Deliberately just Reporte + Formato: unlike a real AD window's list, a
 // report has no secondary identifiers (SKU, category, stock...) worth a
 // column, so the mockup this was built from drops "Tipo" too.
-function ReportListRow({ report, onRun, locale }) {
+function ReportListRow({ report, onRun, locale, interactive = false }) {
   const reportTitle = report.title?.[locale] || report.title?.en_US || report.title?.es_ES || report.id;
   return (
     <button
@@ -1858,6 +1791,7 @@ function ReportListRow({ report, onRun, locale }) {
       className="w-full flex items-center gap-3 px-3 py-2.5 border-b border-border-subtle hover:bg-muted/40 transition-colors text-left"
     >
       <span className="flex-1 min-w-0 text-sm font-medium text-foreground truncate">{reportTitle}</span>
+      {interactive && <DynamicReportBadge data-testid="DynamicReportBadge__3c998a" />}
       <div className="flex gap-2 flex-wrap shrink-0">
         {/* Same 'html' exclusion as ReportCard's badge row (ETP-5013) — a real,
             still-rendered output, just not advertised as downloadable here. */}
@@ -1873,6 +1807,7 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   const tMenu = useMenuLabel();
   const ui = useUI();
   const { toggleFavorite, isFavorite } = useFavorites();
+  const dynamicFlags = useDynamicReportFlags();
   const favKey = categoryFilter ? `report-viewer?category=${categoryFilter}` : 'report-viewer';
   const favActive = isFavorite(favKey);
   // Same list/gallery switch as the Product window (ListView.jsx's ViewToggle,
@@ -1918,13 +1853,13 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   if (loading) {
     reportListContent = (
       <div className="flex items-center justify-center h-32 gap-2 text-muted-foreground">
-        <Loader2 className="h-5 w-5 animate-spin" data-testid="Loader2__3c998a" /> {ui('loading')}
+        <CircleNotchIcon className="h-5 w-5 animate-spin" data-testid="Loader2__3c998a" /> {ui('loading')}
       </div>
     );
   } else if (filtered.length === 0) {
     reportListContent = (
       <div className="text-center text-muted-foreground py-12">
-        <FileText
+        <FileTextIcon
           className="h-10 w-10 mx-auto mb-3 opacity-30"
           data-testid="FileText__3c998a" />
         <p>{ui('noResults')}</p>
@@ -1949,6 +1884,7 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
                 <ReportListRow
                   key={r.id}
                   report={r}
+                  interactive={opensDynamicView(r.id, dynamicFlags, r)}
                   onRun={selectReport}
                   locale={locale}
                   data-testid="ReportListRow__3c998a" />
@@ -1973,6 +1909,7 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
                 <ReportCard
                   key={r.id}
                   report={r}
+                  interactive={opensDynamicView(r.id, dynamicFlags, r)}
                   onRun={selectReport}
                   data-testid="ReportCard__3c998a" />
               ))}
@@ -2000,6 +1937,46 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   );
 }
 
+/** The dynamic view per contract `body`: the entry list (Journal), the account blocks (General Ledger). */
+const DYNAMIC_BODY_VIEWS = { entries: DynamicJournalView, ledger: DynamicLedgerView };
+
+/** The view a report opens: its `body` view, the grouped listing for `tree: 'groups'` (Stock), else the account tree. */
+function dynamicViewFor(report) {
+  return DYNAMIC_BODY_VIEWS[report.body] ?? (report.tree === 'groups' ? DynamicStockView : DynamicReportView);
+}
+
+/** How the report was reached: picked from the list, a link a drill-down opened (`src=drilldown`, ETP-6512), or any other link. */
+function reportSource(report, pickedReportId, search) {
+  if (pickedReportId === report.id) return 'menu';
+  return new URLSearchParams(search || '').get('src') === 'drilldown' ? 'drilldown' : 'deep_link';
+}
+
+/** The dynamic view of a report, lazy-loaded (see dynamicViewFor). */
+function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedReportId, reportAccess, search, onSearchChange }) {
+  const DynamicView = dynamicViewFor(report);
+  // Read when the report opens: the view's first URL write drops `src`, which must not turn a drill-down into a deep link.
+  const [opened, setOpened] = useState(() => ({ id: report.id, source: reportSource(report, pickedReportId, search) }));
+  if (opened.id !== report.id) setOpened({ id: report.id, source: reportSource(report, pickedReportId, search) });
+  return (
+    <Suspense
+      fallback={<CircleNotchIcon
+        className="w-5 h-5 m-auto animate-spin text-muted-foreground"
+        data-testid="Loader2__3c998a" />}
+      data-testid="Suspense__3c998a">
+      <DynamicView
+        report={report}
+        onBack={onBack}
+        selectedOrgId={selectedOrg?.id || null}
+        roleOrgs={selectedRole?.orgList || []}
+        source={opened.source}
+        reportAccess={reportAccess}
+        search={search}
+        onSearchChange={onSearchChange}
+        data-testid="DynamicReportView__3c998a" />
+    </Suspense>
+  );
+}
+
 export default function ReportViewerPage() {
   const { token, selectedRole, selectedOrg } = useAuth();
   const [reports, setReports] = useState([]);
@@ -2008,8 +1985,9 @@ export default function ReportViewerPage() {
   const [searchParams, setSearchParams] = useSearchParams();
   const { locale } = useLocaleSwitch();
   const localeLangKey = locale === 'es_ES' ? 'es' : 'en';
-  const categoryFilter = searchParams.get('category');
+  const urlCategory = searchParams.get('category');
   const reportId = searchParams.get('report');
+  const dynamicFlags = useDynamicReportFlags();
 
   // ETP-5402 QA follow-up — the caller's own per-report tiers (id -> 'full'|'read-only', a
   // missing key means no access), fetched once on mount. `null` means "not resolved yet" —
@@ -2023,6 +2001,27 @@ export default function ReportViewerPage() {
       .catch(() => { if (!cancelled) setReportAccess({}); });
     return () => { cancelled = true; };
   }, []);
+
+  // ETP-6389 — a report opens under its OWN category. A legacy link or favourite
+  // (`category=finance&report=aging-receivable`, from before the aging reports moved to
+  // Tesorería) is re-pointed to the report's category, replacing the history entry, so the
+  // breadcrumb, Cancel, the favourite star and the highlighted menu entry all say Tesorería.
+  // The static catalog answers first — it is known before `/api/reports` loads, and the gate
+  // below must be evaluated on the right category (the old one may deny the fetch outright);
+  // the report contract's own `category` covers reports outside the catalog once it loads.
+  // A contract without `category` reaches the page as 'other' (report-descriptor default): that is
+  // "unknown", not a home, so it never triggers a rewrite.
+  const contractCategory = reportId ? (reports.find((r) => r.id === reportId)?.category ?? null) : null;
+  const knownContractCategory = contractCategory && contractCategory !== 'other' ? contractCategory : null;
+  const reportCategory = catalogCategoryOf(reportId) ?? knownContractCategory;
+  const categoryMismatch = Boolean(urlCategory && reportCategory && reportCategory !== urlCategory);
+  const categoryFilter = categoryMismatch ? reportCategory : urlCategory;
+  useEffect(() => {
+    if (!categoryMismatch) return;
+    const params = new URLSearchParams(searchParams);
+    params.set('category', reportCategory);
+    setSearchParams(params, { replace: true });
+  }, [categoryMismatch, reportCategory, searchParams, setSearchParams]);
 
   // ETP-5116 — computed before the effect below so the effect can short-circuit
   // the catalog fetch (and any other gated side effect added later) whenever
@@ -2083,17 +2082,28 @@ export default function ReportViewerPage() {
 
   const selectedReport = reportId ? visibleReports.find(r => r.id === reportId) : null;
 
+  // ETP-6080 F10: a report picked from the list was opened from the menu; any other arrival
+  // (a pasted URL, a favourite, a reload) counts as a deep link for `report_opened.source`.
+  const [pickedReportId, setPickedReportId] = useState(null);
+  // A report's own selections live in the query string (the dynamic view writes them, the old viewer reads
+  // deep links from it), so they belong to that report only: leaving it keeps the category and nothing
+  // else, and a report picked from the list starts with just the category and itself (ETP-6239).
+  const categoryOnly = () => {
+    const params = new URLSearchParams();
+    if (categoryFilter) params.set('category', categoryFilter);
+    return params;
+  };
   const selectReport = (report) => {
-    const params = new URLSearchParams(searchParams);
+    setPickedReportId(report.id);
+    const params = categoryOnly();
     params.set('report', report.id);
     setSearchParams(params);
   };
 
-  const clearReport = () => {
-    const params = new URLSearchParams(searchParams);
-    params.delete('report');
-    setSearchParams(params);
-  };
+  const clearReport = () => setSearchParams(categoryOnly());
+  // The dynamic view's own writes go through the router (replace: no new history entry), so the
+  // router and the address bar never disagree.
+  const writeViewSearch = useCallback((next) => setSearchParams(new URLSearchParams(next), { replace: true }), [setSearchParams]);
 
   // ETP-5116 — the Financial Reports and Informes de inventario pages had zero
   // real access control (any authenticated user, any role, could reach either
@@ -2109,6 +2119,21 @@ export default function ReportViewerPage() {
         windowId={categoryWindowId}
         data-testid={`WindowAccessGuard__report-viewer-${categoryFilter}`}
       />
+    );
+  }
+
+  if (selectedReport && opensDynamicView(selectedReport.id, dynamicFlags, selectedReport)) {
+    return (
+      <DynamicReportRoute
+        report={selectedReport}
+        onBack={clearReport}
+        selectedOrg={selectedOrg}
+        selectedRole={selectedRole}
+        pickedReportId={pickedReportId}
+        reportAccess={reportAccess}
+        search={searchParams.toString()}
+        onSearchChange={writeViewSearch}
+        data-testid="DynamicReportRoute__3c998a" />
     );
   }
 

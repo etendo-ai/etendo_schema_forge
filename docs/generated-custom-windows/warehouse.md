@@ -27,7 +27,7 @@ The list uses `WarehouseCustomTable` in place of the default generated table. Co
 |--------|----------|
 | **Name** | Bold, `font-semibold`, color `#121217` |
 | **Identifier** (Search Key) | Pill badge: `bg-[#F5F7F9]`, rounded-lg, `text-xs`, color `#3F3F50` |
-| **Location** | Resolved from `locationAddress$_identifier`, falls back to raw `locationAddress`. Not sortable. |
+| **Location** | Resolved from `locationAddress$_identifier`, falls back to raw `locationAddress`. The resolved identifier is sanitized through `sanitizeDashJoinedIdentifier` (`tools/app-shell/src/lib/locationAddress.js`, shared with Contacts' `eTGOLocation` column) before render, so an empty address segment (e.g. no building name) no longer shows as a double dash (`"Calle Mayor -  - Madrid"` → `"Calle Mayor - Madrid"`); a genuinely short non-empty segment is never dropped. Not sortable. |
 | **Products** | Dynamic count cell (`WarehouseProductCountCell`): fetches storageBins then binContents per warehouse row, aggregates via `aggregateProducts`, displays count of products with `qty != 0` (includes negative stock, excludes exact zero — see "Stock filtering semantics" below). Shows `—` while loading or on error. Not sortable. |
 
 Print and Link buttons are hidden (`hidePrint`, `hideLink`). The sort and refresh toolbar icons are the default `ListView` icons, same as `/sales-order` (ETP-5601). The list toolbar inherits the generic `ListView` padding (8 px, 56 px bar) with no window-level override (ETP-5603); the table uses 8 px padding (`tablePaddingX="px-2"`, etc.).
@@ -59,6 +59,8 @@ Visual separators: the toolbar's bottom rule is part of the standard record tool
 | Description | 4 | 4 (full row) | `rows: 1` in decisions, rendered at 2 rows: `EntityForm` never renders a textarea below 2 rows (ETP-5513) |
 
 Discarded fields (not shown anywhere): `warehouseRule`, `storageBinSeparator`, `shipmentVehicle`, `shipperCode`, `fromDocumentNo`, `toDocumentNo`, `mReturnlocatorID`, `allocated`. The `discardPatterns: ["EM_*"]` rule additionally suppresses all Etendo module extension fields from the header form.
+
+**Structured address fields (ETP-5806), gated behind `structured-address-for-sepa`.** The flag is backend-only (TTL 2026-11-15 — see `docs/feature-flags.md` and `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md`); the modal reads `capabilities.structuredAddressForSepa`, never the flag itself. **While off**, the field opens the pre-ETP-5806 single-line address editor (free-text Address line + City/Country/Region) exactly as before this ticket — `WarehouseLocationHandler` stays the plain, rule-free `C_Location` pass-through. **While on**, the "Location / Address" field opens the shared `LocationEditorModal` (`saveMode="location"`, served by `WarehouseLocationHandler`'s plain `C_Location` CRUD). It now asks for **Calle** (Street, mandatory), **Número** (Number, optional — auto-filled with "s/n" if left blank once Street has content), **Nombre de edificio** (Building Name, optional) and City/Country/Region, instead of free-text Address Line 1/2; the two lines are computed and shown read-only (`StructuredAddressComposer`, same 60-char/truncation algorithm as Contacts). Save is blocked until Street, City and Country are filled — Number is no longer part of this gate, since it is auto-completed with "s/n" when left empty. `WarehouseLocationHandler` is consequently no longer a purely generic, rule-free pass-through: it validates and persists these fields the same way `ContactsLocationAddressHandler` does — including the "s/n" fallback, which `WarehouseLocationHandler` now also applies server-side (ETP-5806 follow-up) via `StructuredAddressComposer.effectiveBuildingNumber`, so a caller bypassing this modal (MCP, direct REST) gets the same behavior; see `contacts.md`'s "Structured address fields" note. A warehouse address created before this change (free-text only) shows the same legacy-address warning banner with a Copy button described in `contacts.md`'s "Structured address fields (ETP-5806)" note — see that file for the full field-by-field behavior, which applies here unchanged since both windows share `LocationEditorModal`. No optimistic-locking protection exists on this save path either (same accepted limitation as Contacts).
 
 ### After-create behavior
 
@@ -159,7 +161,7 @@ Calls `onCount(products.length)` after load so the tab strip can display a count
 
 ### Transactions tab
 
-Registered as secondary tab with key `productTransactions`, label `warehouseTransactionsTab`, panel `WarehouseTransactionsTable`. The `productTransactions` entity in `decisions.json` declares `javaQualifier: "productTransactionsHandler"`, which routes NEO Headless through the `ProductTransactionsHandler` NeoHandler bean. That handler joins `M_Transaction` to its source line and header, injecting three fields onto each transaction row:
+Registered as secondary tab with key `productTransactions`, label `warehouseTransactionsTab`, panel `WarehouseTransactionsTable`. The `productTransactions` entity is bound to its customization with `@NeoExtension(spec = "warehouse", entity = "productTransactions")` on `WarehouseProductTransactionsHandler` (no `javaQualifier` in `decisions.json`), which routes NEO Headless through the shared `ProductTransactionsHandler` logic. That handler joins `M_Transaction` to its source line and header, injecting three fields onto each transaction row:
 
 - `etgoDocHeaderId` — ID of the source document header
 - `etgoDocWindow` — slug of the GO window that handles that document type
@@ -252,6 +254,12 @@ columns (`grid: true, form: false, visibility: "readOnly"`), and `aggregateProdu
 `etgoValuation` per product for the sidebar and warehouse totals (a `NULL` valuation counts
 as 0 in the total).
 
+**Cost and valuation display rule (Products tab).** `aggregateProducts` keeps `cost` and
+`valuation` as `null` while no row of the product carries a value, and keeps a real `0` as `0`.
+The tab renders `—` only for `null` (the product has no cost line) and formats a real `0` as a
+cost ("0,00 €"). This is the same rule the Inventory Stock Report uses, so a product reads the
+same in both places. A `null` valuation still counts as 0 in the warehouse total.
+
 ### One definition of "current cost"
 
 `etgo_product_cost(m_product_id)` is the single source of truth for every reader — the
@@ -295,6 +303,8 @@ panel reads the stored columns like any other field and `binContents` no longer 
 ## Accounting subtab (`accounting` entity)
 
 Added by ETP-4565 (scope-expanded follow-up to ETP-4402 — "Contabilidad tab: single record + non-deletable" across 8 master-data windows). The native AD `Warehouse and Storage Bins` window (`AD_Window_ID = 139`) has an "Accounting" tab (`ad_tab_id = 209`, table `M_Warehouse_Acct`); it is now wired into the custom warehouse window as a `secondaryTabs` entry, the same pattern used by `product`/`asset-group`.
+
+**Role gate (ETP-5648).** The custom `index.jsx` builds its own `secondaryTabs` list, so it declares `visibleWhenCapability: ACCOUNTING_CAPABILITY` on the `accounting` entry itself (the generated page's flag never reaches it). Without the `showAccountingFields` capability (e.g. the Inventory template role) the tab is hidden and its rows are never fetched; the server refuses `warehouse/accounting` with `403` anyway.
 
 The Accounting tab maps to `M_Warehouse_Acct` and exposes exactly one visible field:
 
@@ -350,7 +360,7 @@ Regenerated via `make regen ONLY=warehouse`; `sf-validate-pipeline --scope=wareh
 - `tools/app-shell/src/lib/clientSort.js` / `tools/app-shell/src/hooks/useClientSort.js` — shared client-side sort mechanism (also used by the financial-account Movimientos/Reconciliaciones/Extractos tabs); `initialSort` + the one-shot first-click override added for ETP-5083.
 - `tools/app-shell/src/windows/custom/warehouse/useWarehouseStock.js` — shared data fetch hook (bins → binContents + productTransactions, UOM resolution).
 - `tools/app-shell/src/windows/custom/warehouse/warehouseUtils.js` — `aggregateProducts` helper. Returns all aggregated rows unfiltered; each consumer (`WarehouseProductsTab.jsx`, `WarehouseCustomTable.jsx` with `!= 0`, `WarehouseSummary.jsx` with `> 0`) applies its own qty predicate — see "Stock filtering semantics".
-- `artifacts/warehouse/decisions.json` — field visibility, form layout (4 cols), discarded fields, `javaQualifier` + `readOnly: true` for the productTransactions entity, `secondaryTabs.accounting` + `entities.accounting.hideDelete` (ETP-4565).
+- `artifacts/warehouse/decisions.json` — field visibility, form layout (4 cols), discarded fields, `readOnly: true` for the productTransactions entity, `secondaryTabs.accounting` + `entities.accounting.hideDelete` (ETP-4565).
 - `artifacts/__tests__/etp-4565-accounting-tab-restrictions.test.js` — regression guard: `entities.accounting.hideDelete` must be `true`.
 - `tools/app-shell/src/windows/custom/warehouse/__tests__/warehouseUtils.test.js` / `warehouseUtils.vitest.js` — unit tests for `aggregateProducts` (cross-bin summation, UOM resolution, numeric coercion; no longer filters by qty).
 - `tools/app-shell/src/windows/custom/warehouse/__tests__/WarehouseProductsTab.vitest.jsx` — regression guard: list keeps negative-stock rows, hides exact-zero.
@@ -392,4 +402,14 @@ the report filters use for "Desde la cuenta") instead of a dropdown that cut lon
 popup is titled with the translated field label, shows each `"<code> - <name>"` in full, searches
 by code or name and lists **posting accounts only** (`PostingAccountCombinationSelectorPolicy` in
 `com.etendoerp.go` hides summary headings).
+Reopening the popup on a field that already holds an account opens on that account: it is marked with a check and centred, and arrows start from it (ETP-5948, see `docs/ui-customization.md`).
 
+## ETP-5693 — Posting accounts only, on write
+
+Saving an account field of the warehouse accounting tab now refuses a summary (heading) account, an inactive account or combination, and an account of another accounting schema than the row's; on update the row's accounting schema cannot change. The account selectors already hide those accounts (ETP-5681), so in the UI this only shows up in a race, as a translated toast (`backendError.accountIsSummary` / `accountIsInactive` / `accountWrongLedger` / `ledgerNotUpdatable`); REST and MCP callers get a 400 whose text names the field and the account. A value already stored is not re-checked, so existing rows stay saveable. Backend: `PostingAccountGuard` via the new `@NeoExtension` `WarehouseAccountingHandler` (`com.etendoerp.go`, see `neo-headless.md`).
+
+## Bespoke grid personal views
+
+The bespoke `WarehouseTransactionsTable` uses the existing personal-view contract for `warehouse` / `productTransactions`, preserving sorting and document navigation. `WarehouseProductsTab` remains blocked: its product/valuation rows aggregate `binContents` and have no single configured entity scope. The DataTable-based warehouse header is outside this migration.
+
+The full app-shell `npm run test:all` suite and `npm run build` passed. Browser smoke covered Sales Order only, not these grids; authenticated preference persistence and human QA remain pending. See [the bespoke-grid inventory](../bespoke-grid-views.md) for verification boundaries.

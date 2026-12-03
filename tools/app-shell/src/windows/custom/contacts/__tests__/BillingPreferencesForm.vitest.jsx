@@ -103,10 +103,13 @@ describe('BillingPreferencesForm', () => {
       {
         side: 'customer', terms: 'paymentTerms', method: 'paymentMethod', account: 'account',
         blockKey: 'customerBlocking', blockColumn: 'Customer_Blocking', label: 'customerBlockField',
+        last: 'paymentTerms', count: 4,
       },
       {
         side: 'vendor', terms: 'pOPaymentTerms', method: 'pOPaymentMethod', account: 'pOFinancialAccount',
         blockKey: 'vendorBlocking', blockColumn: 'Vendor_Blocking', label: 'vendorBlockField',
+        // ETP-6428: the vendor tax category sits between payment terms and Bloquear.
+        last: 'taxCategory', count: 5,
       },
     ];
 
@@ -133,6 +136,28 @@ describe('BillingPreferencesForm', () => {
       expect(screen.getAllByTestId('entity-form')).toHaveLength(2);
     });
 
+    it('locks every control when the window is not editing (read-only role, ETP-5830)', () => {
+      render(
+        <BillingPreferencesForm
+          data={{ id: 'BP1', customer: true, vendor: true }}
+          token="t"
+          apiBaseUrl="/api"
+          onChange={vi.fn()}
+          editing={false}
+        />,
+      );
+      const forms = EntityForm.mock.calls.map(([p]) => p);
+      expect(forms.length).toBeGreaterThan(0);
+      forms.forEach((p) => expect(p.readOnly).toBe(true));
+      const controls = [
+        ...screen.queryAllByRole('combobox'),
+        ...screen.queryAllByRole('switch'),
+        ...screen.queryAllByRole('checkbox'),
+      ];
+      expect(controls.length).toBeGreaterThan(0);
+      controls.forEach((c) => expect(c).toBeDisabled());
+    });
+
     it.each(SIDES)('$side: the payment-terms field and the Bloquear switch share one EntityForm', ({ side, terms }) => {
       renderBoth();
       const forms = screen.getAllByTestId('entity-form');
@@ -144,11 +169,11 @@ describe('BillingPreferencesForm', () => {
       expect(within(form).getByTestId(`BlockingToggle__7f0756-${side}`)).toBeInTheDocument();
     });
 
-    it.each(SIDES)('$side: payment terms is the last field and Bloquear is passed as `trailing`', ({ terms, label }) => {
+    it.each(SIDES)('$side: $last is the last field and Bloquear is passed as `trailing`', ({ terms, label, last, count }) => {
       renderBoth();
       const props = lastPropsWithField(terms);
-      expect(props.fields.at(-1).key).toBe(terms);
-      expect(props.fields).toHaveLength(4);
+      expect(props.fields.at(-1).key).toBe(last);
+      expect(props.fields).toHaveLength(count);
       expect(props.trailing).toBeTruthy();
       expect(props.trailing.props.label).toBe(label);
     });
@@ -222,6 +247,36 @@ describe('BillingPreferencesForm', () => {
       for (const el of labelLike) {
         expect(sw.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_PRECEDING).toBeFalsy();
       }
+    });
+
+    // ETP-5826: both payment-terms selectors offer "+ Crear condición de pago". EntityForm (stubbed
+    // here) renders the create action for any field carrying these props, so the contract is the
+    // field definition each side hands it.
+    it.each(SIDES)('$side: the payment-terms field carries the payment-term create props', ({ terms }) => {
+      renderBoth();
+      const props = lastPropsWithField(terms);
+      // EntityForm only offers the create action when it also has an apiBaseUrl to POST against.
+      expect(props.apiBaseUrl).toBe('/api');
+      const field = props.fields.find((f) => f.key === terms);
+      expect(field).toMatchObject({
+        type: 'selector',
+        inputMode: 'selector',
+        allowCreate: true,
+        createSpec: 'payment-term',
+        createEntity: 'header',
+        createLabelKey: 'paymentTermCreate',
+        createTitleKey: 'paymentTermCreateTitle',
+        createNamePlaceholderKey: 'paymentTermDaysPlaceholder',
+      });
+    });
+
+    it('no other billing field becomes creatable', () => {
+      renderBoth();
+      const creatable = EntityForm.mock.calls
+        .flatMap(([p]) => p.fields ?? [])
+        .filter((f) => f.allowCreate)
+        .map((f) => f.key);
+      expect(new Set(creatable)).toEqual(new Set(['paymentTerms', 'pOPaymentTerms']));
     });
 
     it('shows only the customer grid when vendor is off', () => {

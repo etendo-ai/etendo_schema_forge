@@ -46,30 +46,58 @@ E2E_CAPTURE_SCREENSHOTS=1 npx playwright test --project=mocked
 explicit evidence screenshots and Playwright's automatic failure screenshots are
 available. The default is disabled; `0` and any other value also leave capture off.
 
----
+### Running the specs of one cell
 
-## Copilot Agent Navigation (`webmcp-agent-chat`)
+Every spec lives in a folder under `e2e/tests/flows/`, and every folder belongs to a
+product cell. The cell names match the `com.etendoerp.go` Java cells (`src-test/cells/`):
 
-`e2e/tests/flows/copilot-agent-navigation.mocked.spec.js` covers the browser
-half of the AI Copilot loop: a fabricated AI SDK UI-message stream stands in for
-the BFF, so the spec asserts that a `navigate_to` / `open_form` tool call lands
-in the router and that the three failure messages stay distinct (external URL →
-security error, unresolved name → recoverable, ambiguous name → candidates).
-Whether the model *chooses* to call the tool is not testable here.
+| Cell | Folders |
+|------|---------|
+| `ventas` | `sales`, `contacts`, `sales-purchases` |
+| `compras` | `purchases`, `sales-purchases` |
+| `almacenes` | `inventory`, `products` |
+| `contabilidad` | `accounting` |
+| `financiero` | `finance` |
+| `localizacion` | `fiscal` |
+| `plataforma` | `platform`, `system`, `dashboard`, `onboarding` |
 
-Two environment constraints, both fixed when Vite starts:
+`sales-purchases` holds the specs that exercise both sales and purchase documents, so it
+runs with either cell. From `e2e/`:
 
 ```bash
-# NOTE: no VITE_MOCK — see below
-VITE_FEATURE_FLAGS='{"webmcp-agent-chat":true}' npx vite --port 3104
-E2E_USE_MOCK=1 BASE_URL=http://localhost:3104 E2E_WEBMCP_AGENT_CHAT_FLAG=on \
-  npx playwright test tests/flows/copilot-agent-navigation.mocked.spec.js --project=mocked
+npm run test:cell -- ventas                  # mocked + integration
+npm run test:cell -- compras mock            # projects mocked + mocked-serial
+npm run test:cell -- almacenes integration   # project integration
+npm run test:cell -- ventas mock --list      # anything after the kind goes to Playwright
+npm run test:cell -- --check                 # fails on a loose spec or a folder with no cell
 ```
 
-- **The flag must be on at server start.** `webmcp-agent-chat` defaults to
-  `false`, and there is no runtime override — same constraint as
-  `proof-of-concept-menu.mocked.spec.js`. The spec skips itself without
-  `E2E_WEBMCP_AGENT_CHAT_FLAG=on` rather than failing on an absent feature.
+A new spec goes in the folder of its cell, never loose in `tests/flows/`. A new folder must be
+added to `CELLS` in `e2e/support/test-cell.mjs`; `scripts/__tests__/e2e-test-cell.test.js`
+fails otherwise.
+
+---
+
+## Copilot Agent Navigation
+
+The Etendo AI chat and its WebMCP tools are always on (ETP-6424): there is no
+feature flag and no override to set. Current coverage is unit-level:
+
+- `tools/app-shell/src/components/__tests__/CopilotContext.vitest.jsx` — history,
+  conversation ids, agent actions and attachment cleanup when the panel closes.
+- `tools/app-shell/src/components/webmcp/__tests__/WebMcpEtendoGoTools.vitest.jsx` —
+  session token, endpoint, and that the chat tool opens the panel and sends the message.
+
+The former `copilot-agent-navigation.mocked.spec.js` is not in the tree; a
+Playwright spec for the browser half of the loop (a fabricated AI SDK UI-message
+stream standing in for the BFF, asserting a `navigate_to` / `open_form` call
+lands in the router) would have to be written anew. Whether the model *chooses*
+to call a tool is not testable there.
+
+If such a spec intercepts `/api/ai/chat`, keep two things apart: the test's
+network mock (`page.route`) and the app's mock mode. `page.route` intercepts at the
+network layer, so it only works when the server runs without `VITE_MOCK`.
+
 - **The server must NOT run in mock mode.** ⚠️ In mock mode `App.jsx` patches
   `window.fetch` and sets the API base to `/api`, and `mockFetch.js` claims
   every URL starting with that prefix. The Copilot's endpoint is `/api/ai/chat`,
@@ -118,6 +146,28 @@ Each of the 3 tests across those two spec files now calls `ensureOpenPeriod()` (
 - **Skips with a `console.warn`** (does not fail the suite) when the DB query itself fails — e.g. running against a remote/deployed environment with no local Postgres access. This guard is a local-dev convenience, not a hard requirement.
 
 See `e2e/tests/helpers/__tests__/period-helpers.test.js` for the guard's own unit tests (already-open no-op case, opens-closed-types case, missing-row throw case, DB-unreachable skip case).
+
+---
+
+## Document Creation Paths — `CREATION_PATHS` (ETP-5771)
+
+A new document's header can reach the server before its first line in two ways, and every integration spec that creates a document must **name the path it takes**. The helpers live in `e2e/tests/helpers/purchase-helpers.js` (generic despite the file name):
+
+| Helper | What it does |
+|---|---|
+| `CREATION_PATHS` | `['emptyState', 'save']`. `emptyState` is the real user flow: fill the header on `/<spec>/new` and go straight to an empty-lines action ("+ Añadir líneas", "Importar desde …"), which saves the header itself — no Guardar click. `save` clicks Guardar (`saveDraft`) first, then the same action on the saved record. |
+| `leaveNewDocumentThroughEmptyLines(page, { spec, via, trigger? })` | Runs the chosen path from `/<spec>/new` and returns the saved record id. With `emptyState` it asserts the action is offered on the UNSAVED document and that clicking it moves to `/<spec>/<id>`. `trigger` defaults to "+ Añadir líneas"; pass an import button for the import paths. An unknown `via` throws. |
+| `openFirstLineRow(page, { spec, via })` | The above, then waits for the inline-add row of the first line (re-clicking only if the click was lost to the redirect). For specs that fill the line themselves. |
+| `createDraftWithFirstLine(page, { spec, via, ...line })` | `openFirstLineRow` plus committing the product line (`productName`, `productIndex`, `quantity`, as in `addProductLine`). |
+
+Rules:
+
+- **Declare the path explicitly** in every spec that creates a document. Most use `emptyState`; a minority keep `save` (today `purchase-order-full-flow`, `sales-quotation-full-flow`, `sales-order-return-rectificativa`, `goods-receipt-stock-defaults`, `printable-download-purchase`) so both paths stay covered.
+- `addProductLine({ isFirst: true })` now **throws**. Add the first line with `createDraftWithFirstLine`; `addProductLine` is only for further lines through "+ Añadir línea".
+
+Why: every spec used to save first, so nothing noticed that "+ Añadir líneas" never rendered on an unsaved sales order, sales invoice, purchase order or quotation — the header totals sat in `requiredHeaderFields` and `/defaults` returned them null.
+
+`e2e/tests/flows/platform/new-movement-document-first-lines.integration.spec.js` covers the documents that had no from-scratch creation spec: goods shipment ("+ Añadir líneas" → the first product line persists), customer return ("Importar desde albarán" opens the shipment import) and return to vendor ("Añadir desde Albarán" opens the receipt import), all without Guardar. Gated by `E2E_SALES_INTEGRATION=1`.
 
 ---
 
@@ -440,7 +490,7 @@ What they protect:
 
 - **Bug 1 — 400 `missing_updated`.** ETP-5073 made the backend require the record's `updated`
   optimistic-locking token. Only `useEntity` remembered it, so panels reading with `apiFetch`
-  directly patched without one. Fixed centrally in `@etendosoftware/app-shell-core`
+  directly patched without one. Fixed centrally in `@etendo-ai/app-shell-core`
   (`auth/api.js` harvests the token on every GET).
 - **Bug 1b — the token cache must be keyed by `(entity, id)`, not by `id`.** Because `AD_Org`
   and `AD_OrgInfo` share the id, an id-only cache let the second GET clobber the first record's
@@ -548,7 +598,7 @@ There are two layers, and they were fixed in that order:
 1. **The panel:** `tools/app-shell/src/hooks/useRecordWriteQueue.js` serialises per record and
    coalesces a mid-flight edit (last value wins per field, edits to different fields all survive,
    a refusal discards what was queued behind it).
-2. **The transport:** `@etendosoftware/app-shell-core` (`auth/api.js`) serialises versioned writes
+2. **The transport:** `@etendo-ai/app-shell-core` (`auth/api.js`) serialises versioned writes
    per `(canonical entity, id)` and awaits the version harvest before releasing the next write.
    Layer 1 alone did NOT close the defect — it stopped the overlap but the replay still went out
    with the consumed token, because the harvest (`res.clone().json().then(remember)`) was a
@@ -590,6 +640,54 @@ worth fixing at the component level:
   with "…intercepts pointer events" until it times out.
 
 ---
+
+## Report Adjust Benchmark (`benchmark` project, ETP-6490)
+
+Not a test: a manual measurement for idea #20 (KPIs `eng_report_adjust_time_reduction` and
+`eng_report_adjust_clicks_saved` in etendo-kpis). `e2e/tests/benchmarks/report-adjust.bench.spec.js` opens
+and adjusts Profit & Loss, Balance Sheet and Trial Balance in the old viewer (parameters + "Generar") and in
+the interactive view, against a real backend and a seeded tenant, and appends one NDJSON line per run. The
+`benchmark` project matches only `*.bench.spec.js`, and `integration` ignores them, so no CI run picks it up.
+Without its `BENCH_*` env the spec skips itself.
+
+```bash
+# 1. One seeded demo tenant per company (a fresh `onboarding-setup` tenant, its credentials copied to
+#    e2e/.auth-credentials-bench-<company>.json, then restore the shared e2e/.auth-credentials.json)
+node scripts/bench/seed-accounting.mjs --credentials e2e/.auth-credentials-bench-large.json --target-rows 5900
+node scripts/bench/seed-accounting.mjs --credentials e2e/.auth-credentials-bench-small.json \
+  --target-rows 150 --sales-invoices 20 --purchase-invoices 10
+# 2. Measure: old viewer for every company, then the new view (~1 h with 10 reps)
+scripts/bench/report-adjust.sh --company large=e2e/.auth-credentials-bench-large.json \
+  --company small=e2e/.auth-credentials-bench-small.json
+# 3. Load the result in etendo-kpis
+npm run report-benchmark:load -- <etendo_schema_forge>/e2e/.bench/report-adjust-<date>.ndjson
+```
+
+- **Seeder** (`scripts/bench/seed-accounting.mjs`, API only through NEO): creates the previous fiscal year
+  and opens its periods, then customers, vendors, products, sales and purchase invoices and GL journals,
+  completed and posted, until about `--target-rows` `fact_acct` rows. Deterministic (`--seed`). Journals
+  carry no business partner: NEO refuses one on `gLJournal`/`gLJournalLine` (`REFERENCE_NOT_ALLOWED`).
+- **Runner** (`scripts/bench/report-adjust.sh`): starts its own Vite on **:5173** (the backend's CORS
+  allowlist only admits 3000/3100/4173/5173 locally; another port fails the login with *Origin not
+  allowed*) with its own dependency cache (`scripts/bench/vite.bench.config.mjs`), so a running
+  `make dev` on :3100 is not disturbed. The dynamic-report flags are fixed at Vite start, so it runs the
+  old phase with both flags off and the new phase with both on. Output: `e2e/.bench/report-adjust-<date>.ndjson`
+  (gitignored; a Vite log goes next to it). Options: `--company <name>=<credentials.json>` (repeatable,
+  required), `--reps N` (default 10, must be a positive integer or the script exits before starting Vite) and
+  `--out <file>`. `BENCH_REPORTS` / `BENCH_SCENARIOS` (comma lists) narrow a run of the spec.
+- **Rules:** a click, an option pick, a native select change or a committing key press is one action;
+  typing is free. Time runs from the first action to the data on screen (the old viewer's `/render` answer
+  plus iframe rows; the new view's `DynamicReportView__loading` indicator hidden again and rows on screen, or the table's own change for account level
+  and comparison, which send no query). 10 measured runs plus a discarded warm-up per cell. It is machine
+  time: a person's reading and deciding is not in it.
+- **Scenarios:** opening, period, business partner, account level, comparison. No organization scenario
+  (one org per GO tenant, so the new view hides it) and no comparison on the Trial Balance (only the
+  interactive view offers it).
+- The old viewer's sidebar has `data-testid`s for this: `ReportSidebar__param-<name>`,
+  `ReportSidebar__section-<id>`, `ReportSidebar__run`, and `PopupMultiSelector__open|option|confirm`
+  (shared with the new view's `DynamicReportPanel__picker-<name>`, which wraps the picker). The new view is
+  driven through `DynamicReportPanel__year|shortcut-quarter|level|compare` and read through
+  `DynamicReportView`, `DynamicReportView__loading`, `DynamicReportTable` and `DynamicReportTable__row|variation`.
 
 ## Deployed MCP OAuth2 Smoke
 
@@ -711,6 +809,7 @@ test('test', async ({ page }) => {
 > "Here's my recording for goods receipt creation. Turn it into a proper test that validates the form fields load, the save works, and check the record appears in the list."
 
 Claude will:
+- For a mocked spec, take `test` and `expect` from `e2e/tests/helpers/test.js` instead of `@playwright/test`, so it records coverage for the pre-push selection (`docs/developer-tools.md`)
 - Replace hardcoded URLs with `navigateTo()`
 - Add `login()` with proper role/org context
 - Add `expect()` assertions for every important step
@@ -1313,6 +1412,22 @@ test.describe('My feature — sales-order', () => {
 - **Custom field keys** — some windows expose the document number under a different field (e.g. purchase-invoice uses `orderReference`, not `documentNo`). Mirror the value into both keys when mocking so a single locator works across windows.
 - **Per-window expected buttons** — if your overlay/feature is gated by the custom window file (`onClone`, `onEmail`, `menuActions`, `documentPreview`), parametrize the asserts so each window verifies its own wiring (catches regressions where a custom window stops passing a handler).
 - **Numeric field clearing normalises to `defaultValue`** — when a user clears a numeric inline-add or inline-edit field and moves focus away, `DataTable.jsx` and `InlineLinesPanel.jsx` automatically substitute the field's `defaultValue` (or `min` if `defaultValue` is absent) before the save payload is built. In tests, assert the intercepted POST/PATCH body contains the expected numeric value (e.g. `0` for discount, `1` for quantity), never `undefined` or `''`. Do not assert that the input displays empty after blur — it will display the normalised value. See `docs/feedback.md` (ETP-4277) for the full root-cause explanation.
+
+### Mocking the shared `LoginStep` SSO button (Google)
+
+The shared `LoginStep` (`etendo-go-core`) renders its Google button only when
+`getConfiguredSsoProviders()` finds a non-empty `import.meta.env.VITE_GOOGLE_CLIENT_ID`
+(`src/onboarding/sso.js`), and a Vite build bakes that value at build time — so a mocked
+run has no SSO surface unless the E2E build is configured for it. `scripts/run-e2e-full.sh`
+sets a public placeholder for the mocked suite (`VITE_GOOGLE_CLIENT_ID`, a Google Web
+client id is a public identifier, not a secret).
+
+The provider SDK itself is the boundary a spec stubs, the way the unit test mocks
+`onboarding/sso`: define `window.google.accounts.id` with `page.addInitScript` — its
+`initialize` captures the credential callback and its `renderButton` renders a button whose
+click fires that callback. `loadGoogleIdentityScript()` short-circuits on an existing
+`window.google.accounts.id`, so Google's CDN is never contacted. Example:
+`e2e/tests/flows/system/user-invitation.mocked.spec.js`.
 
 ### Gotcha: a route pattern ending in a bare `word**` does NOT match a sub-path after `word`
 

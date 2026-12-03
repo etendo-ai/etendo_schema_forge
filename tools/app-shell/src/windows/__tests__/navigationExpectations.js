@@ -13,11 +13,17 @@ const groups = {
   Home: 'dashboard',
   People: 'contacts',
   Sales: 'sales-quotation sales-order goods-shipment sales-invoice return-material-receipt',
-  Purchases: 'purchase-order goods-receipt purchase-invoice return-to-vendor-shipment matched-purchase-invoices',
-  Inventory: 'product product-category physical-inventory goods-movements internal-consumption warehouse report-viewer-inventory',
-  Finance: 'payment-in payment-out financial-account chart-of-accounts cost-center service-project general-ledger-configuration calendar assets asset-group amortization not-posted-documents simple-g-l-journal fiscal-monitor conversion-rates fiscal-models tax tax-category report-viewer-finance',
+  Purchases: 'purchase-order goods-receipt purchase-invoice return-to-vendor-shipment matched-purchase-invoices invoice-inbox',
+  Inventory: 'product product-category price-list warehouse physical-inventory goods-movements internal-consumption report-viewer-inventory',
+  // ETP-6389 — Tesorería: Cobro, Pago, Cuentas, an Informes link holding only the aging reports,
+  // and Condiciones de pago (moved from Settings). ETP-6247 — Remesas moved here too, after Pago.
+  Treasury: 'payment-in payment-out remittance financial-account report-viewer-treasury payment-term',
+  Finance: 'chart-of-accounts cost-center service-project general-ledger-configuration calendar assets asset-group amortization not-posted-documents manual-journals conversion-rates-legacy report-viewer-finance',
+  // ETP-6380 — Impuestos: the fiscal windows out of Finance, an Informes link holding only the Tax
+  // Report, and Configuración fiscal (moved from Settings).
+  Taxes: 'tax tax-category fiscal-monitor fiscal-config fiscal-models report-viewer-taxes',
   Connections: 'authorize',
-  Settings: 'organization document-sequence price-list payment-term business-partner-category user roles api-keys acct-process-monitor fiscal-config',
+  Settings: 'organization document-sequence business-partner-category user roles api-keys document-templates acct-process-monitor conversion-rates',
 };
 
 // Composition aliases documented in calendar/fiscal-monitor/fiscal-config guides.
@@ -38,22 +44,46 @@ const exceptions = {
   authorize: {},
   roles: { capability: 'isAdminOrClientAdmin' },
   'api-keys': { capability: 'isAdminOrClientAdmin', flag: 'public-api-keys' },
+  // ETP-5988 — the document template selector, behind its own flag and admin-only.
+  'document-templates': { capability: 'isAdminOrClientAdmin', flag: 'doc-template-selection' },
+  // ETP-6051 — a real AD_Menu node under Procurement > Transactions (com.etendoerp.go AD_MENU.xml),
+  // so it is identified by `windowId` (membership in the role menu), not by `accessWindowId`.
+  'invoice-inbox': { windowId: '81AC659E93504927B459E0CAE80CE923', capability: 'invoiceInbox' },
+  // ETP-6148 — SEPA remittances: the Classic Remittance window, behind the per-account
+  // sepa-remittances flag (capability) and the window grant, like invoice-inbox above.
+  remittance: { accessWindowId: 'FF8080812E71F7C7012E71FD0499001B', capability: 'sepaRemittances' },
   // ETP-5269. Synthetic destination (runtime-routes.jsx), no AD window of its own.
-  // Additionally hidden behind the `acct-process-monitor` feature flag. That gate lives in
-  // SideMenu and is invisible to buildMenuGroups — the boundary this catalog measures — so here
-  // it is an ordinary capability-gated Settings entry, exactly like `roles` above. `flag` is
-  // metadata for the one spec that DOES cross the flag boundary (SideMenu.vitest.jsx enables
-  // every flag declared here); nothing else in this module reads it.
-  'acct-process-monitor': { capability: 'isAdminOrClientAdmin', flag: 'acct-process-monitor' },
+  // GA (ETP-6425): an ordinary capability-gated Settings entry, exactly like `roles` above.
+  'acct-process-monitor': { capability: 'isAdminOrClientAdmin' },
   // Tax Report AD window: core-maps/ad-menu-cache.json (typed window entry),
   // app-shell-functional-flows.md, "Role-gated custom pages".
   'fiscal-models': { windowId: '3E8FEA1EA7404D979306C9EE7FD2E7E8' },
   // OBUIAPP permission documented in app-shell-functional-flows.md. The AD
   // cache omits this namespace; its "Not Posted Documents" row has null IDs.
   'not-posted-documents': { obuiappProcessId: 'D6AB95CE52D34E1599590526115E26C6' },
+  // ETP-6365 — window 116 has two alternate entries on one route, `currency-conversion-v2`
+  // deciding: the redesign (Settings) needs the capability, the legacy one (Finance, its
+  // pre-ETP-6365 place and label) is hidden by it. Exactly one is ever visible.
+  'conversion-rates': { windowId: '116', capability: 'currencyConversionV2' },
+  'conversion-rates-legacy': { windowId: '116', hideWhenCapability: 'currencyConversionV2', path: 'conversion-rates' },
   // Independent content gates: ReportViewerPage.jsx and SmartScanPage.jsx.
   'report-viewer-finance': { accessWindowId: 'D647D118F5014D00AF47A636B2CD0DD3', path: 'report-viewer?category=finance' },
   'report-viewer-inventory': { accessWindowId: '6346B88619F948F9A42224BDB0B239FA', path: 'report-viewer?category=inventory' },
+  // ETP-6389 — shares the Financial Reports anchor, but `requiresGroupReport` makes a grant on one
+  // of its group's reports (`reportIds`) the condition that reveals it; the anchor alone does not.
+  'report-viewer-treasury': {
+    accessWindowId: 'D647D118F5014D00AF47A636B2CD0DD3',
+    path: 'report-viewer?category=treasury',
+    requiresGroupReport: true,
+    reportIds: ['aging-receivable', 'aging-payable'],
+  },
+  // ETP-6380 — same shape as Treasury: revealed by a grant on the Tax Report, not by the anchor.
+  'report-viewer-taxes': {
+    accessWindowId: 'D647D118F5014D00AF47A636B2CD0DD3',
+    path: 'report-viewer?category=taxes',
+    requiresGroupReport: true,
+    reportIds: ['tax-report'],
+  },
 };
 
 export const defaultNavigation = Object.entries(groups).flatMap(([group, names]) => names.split(' ').map(name => {
@@ -63,13 +93,8 @@ export const defaultNavigation = Object.entries(groups).flatMap(([group, names])
   return { name, group, path: name, windowId: source.windowId };
 }));
 
-// Optional intent: SideMenu's PROOF_OF_CONCEPT_MENU, registry's Marketplace
-// unlock, and apps-registry.js's two SDK apps. These are not default entitlements.
+// Optional intent: the registry's Marketplace unlock and the two SDK apps. These are not default entitlements.
 export const optionalNavigation = [
-  { name: 'quick-sales-order', group: 'Proof of Concept', path: 'quick-sales-order', proof: true },
-  { name: 'quick-purchase-order', group: 'Proof of Concept', path: 'quick-purchase-order', proof: true },
-  // Unified Calendar PoC: inside the Proof of Concept group (`proof`) AND behind its own item flag.
-  { name: 'unified-calendar', group: 'Proof of Concept', path: 'unified-calendar', proof: true, flag: 'unified-calendar-poc' },
   { name: 'app-store', group: 'Marketplace', path: 'app-store', marketplace: true },
   { name: 'spike-hello-app', group: 'Marketplace', path: 'spike-hello-app', marketplace: true, app: 'spike-hello-app' },
   { name: 'quick-order-sales', group: 'Sales', path: 'quick-order-sales', app: 'quick-order' },
@@ -91,30 +116,45 @@ export const optionalNavigation = [
 // "Configuración > Roles" and "Roles del usuario" matrices can resolve a category/label
 // override for them (same convention as match-rule/fiscal-calendar above, no live
 // sidebar link either).
-export const hiddenNavigation = 'business-partner deal activity lead hr employee absence report-viewer-purchases warehouse-storage-bins project time-tracking document match-rule fiscal-calendar open-close-period-control recurring-invoice oauth2-clients smart-scan tax-report aging-receivable aging-payable inventory-stock-report balance-sheet profit-loss report-general-ledger report-journal-entries report-trial-balance'.split(' ');
+export const hiddenNavigation = 'business-partner deal activity lead hr employee absence report-viewer-purchases warehouse-storage-bins project time-tracking document match-rule fiscal-calendar open-close-period-control simple-g-l-journal recurring-invoice oauth2-clients smart-scan tax-report aging-receivable aging-payable inventory-stock-report balance-sheet profit-loss report-general-ledger report-journal-entries report-trial-balance'.split(' ');
 
 export const navigationProfiles = [
-  { label: 'default', apps: [], marketplace: false, proof: false },
-  { label: 'proof enabled', apps: [], marketplace: false, proof: true },
-  { label: 'Marketplace unlocked without apps', apps: [], marketplace: true, proof: false },
-  { label: 'Quick Order installed with Marketplace locked', apps: ['quick-order'], marketplace: false, proof: false },
-  { label: 'Hello installed with Marketplace locked', apps: ['spike-hello-app'], marketplace: false, proof: false },
-  { label: 'all optional entries enabled', apps: ['quick-order', 'spike-hello-app'], marketplace: true, proof: true },
+  { label: 'default', apps: [], marketplace: false },
+  { label: 'Marketplace unlocked without apps', apps: [], marketplace: true },
+  { label: 'Quick Order installed with Marketplace locked', apps: ['quick-order'], marketplace: false },
+  { label: 'Hello installed with Marketplace locked', apps: ['spike-hello-app'], marketplace: false },
+  { label: 'all optional entries enabled', apps: ['quick-order', 'spike-hello-app'], marketplace: true },
 ];
 
-export function expectedNavigation({ apps = [], marketplace = false, proof = false } = {}) {
-  return [...defaultNavigation, ...optionalNavigation.filter(entry =>
-    (!entry.proof || proof) && (!entry.marketplace || marketplace) && (!entry.app || apps.includes(entry.app)))];
+/**
+ * ETP-6365 — drops every `hideWhenCapability` entry whose capability another expected entry
+ * declares: when the capability-gated member of an alternate pair is expected, its capability is
+ * granted in that scenario, so the alternate is hidden. Idempotent.
+ */
+export function withoutHiddenAlternates(entries) {
+  const granted = new Set(entries.map(entry => entry.capability).filter(Boolean));
+  return entries.filter(entry => !entry.hideWhenCapability || !granted.has(entry.hideWhenCapability));
+}
+
+export function expectedNavigation({ apps = [], marketplace = false } = {}) {
+  return withoutHiddenAlternates([...defaultNavigation, ...optionalNavigation.filter(entry =>
+    (!entry.marketplace || marketplace) && (!entry.app || apps.includes(entry.app)))]);
 }
 
 // Build typed identities FIRST, then use the same flattening boundary as the
 // role-menu hook. Never union raw cache IDs: window 800001 (Service Project)
 // collides with the unrelated General Ledger Report process 800001 there.
+// A `requiresGroupReport` entry (ETP-6389) is granted through its group's reports (`reportAccess`),
+// not through its anchor window: it shares that anchor with another entry (Treasury and Finance
+// Reports both use the Financial Reports window), so modelling it as a window grant would reveal
+// the sibling too, and the window alone does not reveal it anyway.
 export function navigationPermissions(entries = defaultNavigation, tier = 'full') {
   return {
     allowedIds: collectAllowedIds(entries.map(({ windowId, processId, obuiappProcessId }) => ({ windowId, processId, obuiappProcessId }))),
-    windowAccess: Object.fromEntries(entries.filter(entry => entry.accessWindowId).map(entry => [entry.accessWindowId, tier])),
+    windowAccess: Object.fromEntries(entries.filter(entry => entry.accessWindowId && !entry.requiresGroupReport)
+      .map(entry => [entry.accessWindowId, tier])),
     capabilities: Object.fromEntries(entries.filter(entry => entry.capability).map(entry => [entry.capability, true])),
+    reportAccess: Object.fromEntries(entries.flatMap(entry => entry.reportIds ?? []).map(id => [id, tier])),
   };
 }
 
@@ -129,5 +169,5 @@ export const catalogFeatureFlags = [...defaultNavigation, ...optionalNavigation]
 export function expectNavigation(groups, expected) {
   const actual = groups.flatMap(group => group.items.map(item => ({ name: item.name, group: group.group, path: item.path || item.name })));
   const byName = (a, b) => a.name.localeCompare(b.name);
-  expect(actual.sort(byName)).toEqual(expected.map(({ name, group, path }) => ({ name, group, path })).sort(byName));
+  expect(actual.sort(byName)).toEqual(withoutHiddenAlternates(expected).map(({ name, group, path }) => ({ name, group, path })).sort(byName));
 }

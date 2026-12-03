@@ -16,12 +16,13 @@
 // patch indirectly through `onSelect`: clicking the row hands the FULL cached `decl` object back
 // to the caller, so the patched `manualData` on it proves the underlying `decls` state was
 // actually updated (not just accepted as a prop and ignored).
+import { allIconsAs } from '@/test/iconMock.js';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, waitFor, fireEvent } from '@testing-library/react';
 import { registerApiSession, resetApiSessionForTests } from '@/auth/api.js';
 
-vi.mock('@etendosoftware/app-shell-core', () => ({
+vi.mock('@etendo-ai/app-shell-core', () => ({
   useUI: () => (key) => key,
 }));
 vi.mock('sonner', () => ({
@@ -53,15 +54,7 @@ vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
   CheckboxField: ({ checked, onToggle }) =>
     React.createElement('input', { type: 'checkbox', checked: !!checked, onChange: e => onToggle?.(e.target.checked) }),
 }));
-vi.mock('lucide-react', () => ({
-  LayoutGrid: () => null, Settings: () => null, ListFilter: () => null,
-  ArrowUpDown: () => null, ChevronDown: () => null, MoreHorizontal: () => null,
-  MoreVertical: () => null, Calendar: () => null, Clock: () => null,
-  TriangleAlert: () => null, OctagonAlert: () => null, ArrowUpRight: () => null,
-  Search: () => null, Play: () => null, Check: () => null,
-  Pencil: () => null, Trash2: () => null, Loader2: () => null,
-  RotateCcw: () => null, X: () => null,
-}));
+vi.mock('@phosphor-icons/react', async importOriginal => allIconsAs(() => null, importOriginal));
 vi.mock('../FmCommon.jsx', () => ({
   StatusPillMenu: () => null,
   ResultPill: () => null,
@@ -174,3 +167,23 @@ describe('FmListPage — declManualDataPatch (ETP-5338 Bug A fix)', () => {
     expect(onSelect).toHaveBeenLastCalledWith(expect.objectContaining({ manualData: null }));
   });
 });
+
+// ETP-5716 — "Crear declaración sustitutiva" (detail page of a presented 390) creates a
+// declaration outside the list: FiscalModelsPage pushes it down as a one-shot `declAdded`, which
+// the list inserts and opens.
+describe('FmListPage — declAdded (ETP-5716)', () => {
+  it('adds the created declaration to the list and opens it, once', async () => {
+    globalThis.fetch = mockCatalogFetch({ '303': true, '349': true, '390': true });
+    const existing = makeDecl({ id: '390-2026-ord', model: '390', period: '0A', status: 'submitted_ack' });
+    const onSelect = vi.fn();
+    const { rerender } = render(
+      <FmListPage declarations={[existing]} declAdded={null} {...baseProps} onSelect={onSelect} />
+    );
+    await waitForCatalogLoad();
+    const created = { id: '390-2026-sub', model: '390', year: 2026, period: '0A', type: 'com', status: 'draft', manualData: { identification: { sustitutiva: true } } };
+    rerender(<FmListPage declarations={[existing]} declAdded={{ decl: created }} {...baseProps} onSelect={onSelect} />);
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: '390-2026-sub', type: 'com' })));
+    await waitFor(() => expect(document.querySelectorAll('tbody tr').length).toBe(2));
+  });
+});
+

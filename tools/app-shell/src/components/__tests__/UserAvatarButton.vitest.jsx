@@ -1,4 +1,5 @@
 // @covers tools/app-shell/src/components/UserAvatarButton.jsx
+// @covers tools/app-shell/src/components/LanguageMenuSection.jsx
 
 import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -29,7 +30,7 @@ vi.mock('@/auth/AuthContext.jsx', () => ({
 // ETP-5022 — the logout path runs through `useLogout`, which now reads the session with the
 // core's `useAuthOptional` (so it does not throw without an AuthProvider). The rest of the
 // core auth module is kept intact, since other modules in this render tree import from it.
-vi.mock('@etendosoftware/app-shell-core/auth', async (importOriginal) => ({
+vi.mock('@etendo-ai/app-shell-core/auth', async (importOriginal) => ({
   ...(await importOriginal()),
   useAuthOptional: () => ({ logout: logoutMock, ...authOverrides }),
 }));
@@ -106,6 +107,7 @@ vi.mock('@/lib/flags', async (importOriginal) => ({
 }));
 
 import { UserAvatarButton } from '../UserAvatarButton.jsx';
+import { applySupportSessionFromServer, resetSupportSessionForTests } from '@/lib/supportSession.js';
 
 describe('UserAvatarButton', () => {
   beforeEach(() => {
@@ -113,6 +115,7 @@ describe('UserAvatarButton', () => {
     localStorage.clear();
     authOverrides = {};
     localeOverrides = {};
+    resetSupportSessionForTests();
     uiTranslations = ROLE_NAME_TRANSLATIONS;
     flagValues = {};
   });
@@ -201,6 +204,11 @@ describe('UserAvatarButton', () => {
     const user = userEvent.setup();
 
     render(<UserAvatarButton />);
+
+    // The menu marks the active language; the testids stay the ones the app menu always had
+    // (LanguageMenuSection keeps them as its default, and the portal passes its own).
+    expect(screen.getByTestId('user-menu-language-en_US').className).toMatch(/font-semibold/);
+    expect(screen.getByTestId('user-menu-language-es_ES').className).not.toMatch(/font-semibold/);
 
     await user.click(screen.getByRole('button', { name: /Español/ }));
 
@@ -455,5 +463,28 @@ describe('UserAvatarButton', () => {
     render(<UserAvatarButton />);
 
     expect(screen.queryByText('language')).not.toBeInTheDocument();
+  });
+  // ETP-5351 — the plan and the account settings belong to the customer, not to an operator in a
+  // support session; both entries go, while logout (the way out) stays.
+  it('hides the upgrade and account entries in a support session and keeps logout', () => {
+    applySupportSessionFromServer(
+      { clientId: 'CLIENT-ACME', clientName: 'Acme Corp', expiresAt: '2026-10-05T11:00:00Z' },
+      { storage: localStorage },
+    );
+
+    render(<UserAvatarButton />);
+
+    expect(screen.queryByTestId('menu-account')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('menu-tenant-upgrade')).not.toBeInTheDocument();
+    expect(screen.getByTestId('user-menu-logout')).toBeInTheDocument();
+  });
+
+  it('offers both entries again once /me confirms there is no support session', () => {
+    applySupportSessionFromServer(null, { storage: localStorage });
+
+    render(<UserAvatarButton />);
+
+    expect(screen.getByTestId('menu-account')).toBeInTheDocument();
+    expect(screen.getByTestId('menu-tenant-upgrade')).toBeInTheDocument();
   });
 });

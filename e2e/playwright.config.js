@@ -124,7 +124,7 @@ export default defineConfig({
     },
     {
       name: 'integration',
-      testIgnore: ['**/*.mocked.spec.js', '**/onboarding-register.integration.spec.js'],
+      testIgnore: ['**/*.mocked.spec.js', '**/onboarding-register.integration.spec.js', '**/*.bench.spec.js'],
       // Depend on the setup whenever it will register new accounts in this run, not only when
       // the credentials file is missing: with a stale file present, integration used to start
       // in parallel with the setup, and every spec that reads the file at module load kept the
@@ -132,6 +132,17 @@ export default defineConfig({
       dependencies: hasAuthCredentials && !RUN_ONBOARDING_SETUP ? [] : ['onboarding-setup'],
       use: { ...devices['Desktop Chrome'] },
       workers: 1,
+    },
+    {
+      // ETP-6490: timing benchmarks against a real backend, run by scripts/bench/report-adjust.sh only.
+      // Serial, no retries (a retry would hide a slow run) and always headless (the default is headed
+      // outside CI, which adds rendering noise to the timings).
+      name: 'benchmark',
+      testMatch: '**/*.bench.spec.js',
+      use: { ...devices['Desktop Chrome'], headless: true, video: 'off', trace: 'off' },
+      workers: 1,
+      retries: 0,
+      timeout: 30 * 60_000,
     },
   ],
 });

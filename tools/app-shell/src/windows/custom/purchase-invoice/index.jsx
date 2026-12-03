@@ -21,6 +21,8 @@ import { CreateContactContext } from '@/components/contract-ui/CreateContactCont
 import { useCreateContactModal } from '@/components/contract-ui/useCreateContactModal.jsx';
 import { getInvoiceDraftMode, buildInvoiceRowQuickActions, useClearSavedRecord, buildInvoiceUnpostActions, invoiceUnpostRowFilter, makeInvoiceReactivateRowFilter } from '../shared/useInvoiceWindow.js';
 import { PURCHASE_INVOICE_FOLLOW_UP } from '../shared/invoiceFollowUp.js';
+import { useSiiImportDuaEnabled } from '../shared/SiiImportDuaSection.jsx';
+import { isImportDuaChecked } from '../shared/importDua.js';
 import { createFollowUpAfterProcess } from '@/components/follow-up-documents/followUpDocuments.js';
 import { useTaxSifLineRowActions } from '../shared/useTaxSifLineRowActions.jsx';
 import { useSifRowSendAction } from '../shared/useSifRowSendAction.jsx';
@@ -115,6 +117,15 @@ const LABEL_OVERRIDES = {
   },
 };
 
+/**
+ * ETP-6284: Confirm without lines on an import with DUA (the Lines tab check `etgoImportDua`, any
+ * organization, SII or not) that carries manual (import) tax lines.
+ */
+export function allowConfirmWithManualTaxLines(record) {
+  return isImportDuaChecked(record)
+    && (record?.hasManualTaxLines === true || record?.hasManualTaxLines === 'Y');
+}
+
 function PurchaseInvoiceBulkAction(props) {
   // ETP-5745 follow-up — one row-fetch per SELECTED row when reactivating, not per list row;
   // see makeInvoiceReactivateRowFilter's doc for why this is a plain (hook-free) factory, not a
@@ -127,10 +138,6 @@ function PurchaseInvoiceBulkAction(props) {
       <BulkDocumentAction
         {...props}
         labelKey="process"
-        // ETP-5302 — Core's C_INVOICE_POST refuses RE while Posted='Y'. The detail kebab
-        // already unposts first (`preUnpost: true` in decisions.json); this makes the bulk
-        // bar run the same two steps instead of failing with "Factura contabilizada".
-        preUnpostActions={['RE']}
         rowFilter={reactivateRowFilter}
         data-testid="BulkDocumentAction__c20e53" />
       {/* ETP-5209 — bulk Contabilizar (post), gated to processed & not-yet-posted rows */}
@@ -240,7 +247,14 @@ export default function PurchaseInvoiceWindow(props) {
   // can save corrected header dimensions; their decisions.json readOnlyLogic override
   // (@Posted@='Y' | (@Processed@='Y' & @DocStatus@!'CO')) keeps them locked while the invoice
   // is posted (matching core C_INVOICE_TRG) or in any processed status other than CO.
-  const draftModeOverride = getInvoiceDraftMode(ui, { keepSaveWhenCompletedFields: ['orderReference', 'accountingDate', 'project', 'costcenter', 'aeatsiiErrorRegistral'], editableLineFieldsWhenCompleted: ['project', 'costcenter'], afterProcess: FOLLOW_UP_AFTER_PROCESS });
+  // ETP-6284: behind the siiImportDua capability, an import with DUA (Lines tab check) with no lines but with manual tax lines
+  // (C_InvoiceTax, Recalculate=N — `hasManualTaxLines`, PurchaseInvoiceHeaderHandler) can be
+  // confirmed, as in Classic (C_Invoice_Post accepts lines OR tax lines).
+  const importDuaEnabled = useSiiImportDuaEnabled();
+  const draftModeOverride = {
+    ...getInvoiceDraftMode(ui, { keepSaveWhenCompletedFields: ['orderReference', 'accountingDate', 'project', 'costcenter', 'aeatsiiErrorRegistral'], editableLineFieldsWhenCompleted: ['project', 'costcenter'], afterProcess: FOLLOW_UP_AFTER_PROCESS }),
+    ...(importDuaEnabled ? { allowEmptyWhen: allowConfirmWithManualTaxLines } : {}),
+  };
 
   // ETP-4520 — mirrors buildWindowAccessWiring's effectiveWindow: the hand-rolled
   // ListView below never picked up the read-only tier either, unlike GeneratedApp
@@ -265,6 +279,7 @@ export default function PurchaseInvoiceWindow(props) {
           topbarSecondary={PurchaseInvoiceSecondaryActions}
           sidePanel={windowAccessTier === 'read-only' ? ReadOnlyOcrSidePanel : OcrSidePanel}
           sidePanelStyle={{ width: 320 }}
+          sidebarFormScrollPaddingX=""
           notesField="description"
           breadcrumb={breadcrumb}
           onAfterSave={true}

@@ -1,4 +1,6 @@
-import { test, expect } from '@playwright/test';
+// @covers tools/app-shell/src/components/contract-ui/DistinctValuesList.jsx
+// @covers tools/app-shell/src/windows/custom/financial-account/index.jsx
+import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 import { openAccountRowMenu } from '../../helpers/financial-account-helpers.js';
 
@@ -228,7 +230,7 @@ test.describe('Financial Account Detail (T6) — mocked', () => {
     await page.getByRole('button', { name: 'Cualquier tipo' }).click();
 
     // Pick the BPD option (label is "Cobro").
-    await page.getByRole('button', { name: 'Cobro' }).click();
+    await page.getByRole('option', { name: 'Cobro' }).click();
 
     // After filtering, only BPD rows remain: tx-1, tx-3, tx-5
     await expect(page.getByTestId('movement-row-tx-1')).toBeVisible();
@@ -306,5 +308,14 @@ test.describe('Financial Account Detail (T6) — mocked', () => {
     // generic DataTable testid.
     await expect(page).toHaveURL(/\/financial-account$/);
     await expect(page.getByTestId(`row-${ACCOUNT_ID}`)).toBeVisible();
+  });
+
+  test('the "Cuentas" breadcrumb level goes to the accounts list', async ({ page }) => {
+    const breadcrumb = page.getByTestId('topbar-breadcrumb');
+    await expect(breadcrumb).toBeVisible();
+    const accounts = breadcrumb.getByRole('button', { name: /^(Cuentas|Accounts)$/ });
+    await expect(accounts).toHaveCount(1);
+    await accounts.click();
+    await expect(page).toHaveURL(/\/financial-account$/);
   });
 });

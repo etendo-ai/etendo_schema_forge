@@ -22,7 +22,11 @@ Global semantic search opts this window in through `go.purchase-invoice`. It ind
 
 **Reactivate refusal when fiscally accepted and rectified (ETP-5745):** "Reactivar" — from the detail kebab, the row-hover kebab, and the list bulk bar — now refuses with a 422 when the invoice is BOTH (a) accepted by a fiscal system — SII (`aeatsiiEstado` = `CO` or `AE`), or TicketBAI (`eTGOTbaiStatus` = `Recibido`; Verifactu is sales-only and never applies here) — AND (b) already has at least one COMPLETED rectificativa linked via `C_Invoice_Reverse`. The error names the fiscal system and the rectificativa document number(s) (`backendError.invoiceReactivateFiscalRectified`, keys `fiscalSystem` / `rectificativas`). Every other case — not sent, rejected or pending at the fiscal system, a draft (not-yet-completed) rectificativa, or no rectificativa at all — keeps reactivating exactly as before; this is explicitly a no-regression requirement, not a new restriction on the general case.
 
-The guard also changes what "Reactivar" does mechanically when it already knows the row will be refused: a read-only `reactivationBlocked` signal (plus `reactivationBlockedFiscalSystem` / `reactivationBlockedRectificativas`), enriched on GET by `InvoiceReactivationGuard#enrichReactivationBlock` in `com.etendoerp.go`, lets both the detail kebab (`DetailMoreActionsMenu.jsx`) and the list bulk bar (`makeInvoiceReactivateRowFilter` in `tools/app-shell/src/windows/custom/shared/useInvoiceWindow.js`, shared with sales-invoice) short-circuit before the pre-unpost step and show the error with no side effect. Previously (ETP-5302's two-step flow: un-post, then reactivate) a doomed reactivation still left the invoice un-posted — this ETP-5745 refusal reason no longer does. **This fix is scoped to the ETP-5745 refusal reason only**: a reactivation that fails for any OTHER reason still un-posts the invoice first and then fails, leaving it un-posted — that pre-existing side effect is a separate, already-flagged, out-of-scope issue left for a future ticket.
+The guard also changes what "Reactivar" does mechanically when it already knows the row will be refused: a read-only `reactivationBlocked` signal (plus `reactivationBlockedFiscalSystem` / `reactivationBlockedRectificativas`), enriched on GET by `InvoiceReactivationGuard#enrichReactivationBlock` in `com.etendoerp.go`, lets both the detail kebab (`DetailMoreActionsMenu.jsx`) and the list bulk bar (`makeInvoiceReactivateRowFilter` in `tools/app-shell/src/windows/custom/shared/useInvoiceWindow.js`, shared with sales-invoice) short-circuit before the pre-unpost step and show the error with no side effect. Previously (ETP-5302's two-step flow: un-post, then reactivate) a doomed reactivation still left the invoice un-posted — this ETP-5745 refusal reason no longer does. **This fix is scoped to the ETP-5745 refusal reason only**: a reactivation that fails for any OTHER reason still un-posts the invoice first and then fails, leaving it un-posted — that pre-existing side effect is a separate, already-flagged, out-of-scope issue left for a future ticket. As of CP-9, the error names EVERY fiscal system that accepted the invoice, joined with a locale-aware conjunction ("SII y TicketBAI" / "SII and TicketBAI") rather than a plain comma — full detail in `sales-invoice.md`, which this guard shares byte-for-byte.
+
+**Over-rectification is refused on completion, and the original shows its own rectifications (ETP-5745 CP-9/CP-12):** both fixes are shared with sales-invoice (`RectificationTotalGuard`, `AbstractInvoiceHeaderHandler#enrichRectifyingInvoices`) — see `sales-invoice.md` for the full description. Applies identically here.
+
+**A purchase rectification invoice failed to confirm from the UI — root cause was a silent auto-set, not a missing reference value (ETP-5745 CP-10):** the actual bug was `useSifFieldPatcher.js`'s ETP-4783 "auto-set SII type to R on a rectificative document" effect firing on PURCHASE invoices too. `PURCHASE_CLAVE_TIPO_FC_OPTIONS` (the dropdown actually shown for `aeatsiiClaveTipoFc`) never offers `R` as a choice, yet the effect silently force-set the field to `R` anyway as soon as the document type was "Factura rectificativa" — a value the user never picked and the UI never shows as selectable. That then failed the (correct) classic reference-list validation on Confirm with *"value (R) is not allowed... F1, F5, F6, LC"*. MCP's direct-DAL write path skips this client-side effect entirely (and skips the reference-list validation), so it never hit the failure — hence the UI-vs-MCP discrepancy QA observed. **Fix:** the auto-set effect is now gated to sales only (`isPurchaseInvoice` guard in `useSifFieldPatcher.js`); a purchase rectification invoice's `aeatsiiClaveTipoFc` is left exactly as the user set it (defaulting to `'F1'`, the field's own `@SQL=` default) and the dropdown behaves normally. **This is intentional, not a regression:** purchase-side corrective-invoice support (rectification-reason handling, the AEAT XML payload for a purchase corrective) is not implemented yet, so a purchase rectificativa is sent to SII as `F1` for now, out of scope for this ticket. Sales invoices are unaffected — the sales `R` auto-set (and `aeatsiiTipoRectif`'s CP-11 auto-default, see `sales-invoice.md`) keeps working exactly as before.
 
 ## Interaction model
 
@@ -30,33 +34,49 @@ The guard also changes what "Reactivar" does mechanically when it already knows 
 - Visibility: visible from the Purchases menu.
 - Implementation type: custom window override registered in `tools/app-shell/src/windows/registry.js`, combining generated header/detail scaffolding with custom list preview, topbar, line table, bottom panel, and related-documents behavior.
 - Window shape: master-child. The master record is the invoice header and the main child dataset is invoice lines; the detail page also surfaces a custom related-documents tab instead of relying on the generated payment secondary tabs.
-- Lines tab layout: this window uses `window.linesLayout = "inlineEditable"`. Rows render at 40 px with pencil and trash hover-action icons on the right; clicking pencil flips the row into inline edit; trash removes the row after confirmation. FK fields in line rows (product, tax, account, project, cost center, asset, and dimension fields) use `InlineSearchCombo`: a text input with server-side search that lets the user filter by typing — for example, typing "IVA" filters all matching tax rates. The add-line button, related-documents panel, notes panel, and totals panel are unchanged from the classic layout. See `docs/ui-customization.md` section 13 for the full reference. **ETP-5133:** the `product` column no longer ellipsizes — it declares `noTruncate: true` in the generated `LinesTable.jsx`, so the full product name is always visible, scrolling horizontally within its own cell when it overflows; `description` is unchanged (still truncates with a hover tooltip). The add-row form is now a genuine child of the same scrollable element the saved rows scroll in (a shared-registry portal, `tools/app-shell/src/lib/linesScrollHost.js`), so scrolling the grid horizontally while adding a line keeps both in sync — previously the add-row was a separate, independently-scrolled table that stayed put while saved rows scrolled underneath it. The expand-row "Dimensiones contables" panel (`project`/`costcenter`) now also truncates a long selector value with a native hover tooltip showing the full text, instead of letting it overflow the panel's fixed-width grid cell.
+- Lines tab layout: this window uses `window.linesLayout = "inlineEditable"`. Rows render at 40 px with pencil and trash hover-action icons on the right; clicking pencil flips the row into inline edit; trash removes the row after confirmation. FK fields in line rows (product, tax, account, project, cost center, asset, and dimension fields) use `InlineSearchCombo`: a text input with server-side search that lets the user filter by typing — for example, typing "IVA" filters all matching tax rates. The add-line button, related-documents panel, notes panel, and totals panel are unchanged from the classic layout. See `docs/ui-customization.md` section 13 for the full reference. **ETP-5133:** the `product` column no longer ellipsizes — it is a lookup selector, which is no-truncate by default (the generated `LinesTable.jsx` also declares `noTruncate: true`), so the full product name is always visible: the column widens to the longest product name of the loaded lines — and, while adding a line, to the product just picked in the add-row, before saving (cancelling falls back) — and the grid's own horizontal scroll absorbs the overflow (QA pass 3 — there is no scrollbar inside the cell, and no ellipsis in the add-row either); `description` is unchanged (still truncates with a hover tooltip). The add-row form is now a genuine child of the same scrollable element the saved rows scroll in (a shared-registry portal, `tools/app-shell/src/lib/linesScrollHost.js`), so scrolling the grid horizontally while adding a line keeps both in sync — previously the add-row was a separate, independently-scrolled table that stayed put while saved rows scrolled underneath it. The expand-row "Dimensiones contables" panel (`project`/`costcenter`) now also truncates a long selector value with a native hover tooltip showing the full text, instead of letting it overflow the panel's fixed-width grid cell.
 - **Create a product from the line's product selector (ETP-5254):** the product lookup drawer opened from a line shows a pinned `+ Crear producto` row at the top. It opens a popup that **mounts the Products window itself** — its own form, its own primary tabs and its own **Precio / Costo / Contabilidad / Adjuntos** strip — on a private memory router inside this page, with the app chrome dropped. Nothing is reimplemented, so a tab or field added to the Products window appears here with no change. Saving happens with the window's own `Guardar`; `Completado` then closes the popup and selects the new product in the line. Cancelling before saving leaves the invoice untouched, and Escape closes only the popup — the drawer comes back with the search intact. The line still arrives at **price 0** unless a price is set for the document's tariff, in which case the user types it on the line. The popup creates no cost line: that rule belongs to the Products window, which states and enforces it there (ETP-5245), so a stockable product created here still needs its cost set. The create row is reachable by pointer and Tab, not through the arrow-key ring. Full mechanism, why nesting a router is legal, the seven in-scope specs and the known limitations: `docs/ui-customization.md` section 19.
 - List interaction: the list uses a custom `PurchaseInvoiceHeaderTable` component (`tools/app-shell/src/windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx`). The visible columns, in order, are: Invoice Date (no dot indicator), **Internal No.** (`DocumentNo`, the system-generated internal document number, relabeled through `window.labelOverrides` as "N° interno" / "Internal No." — ETP-5274; distinct from `POReference` below, which is the supplier's own reference), Document Type (badge, `C_DocTypeTarget_ID`), Document No. (`POReference`, relabeled through `window.labelOverrides`), Due Date (4-state dot computed from the row's `outstandingAmount` and shown as "—" when no due date exists on the row). The four states use the Etendo Figma tokens: **paid** (`outstandingAmount ≤ 0`, dot `green-600 #26A95F`) wins over any date-based state, **overdue** (dueDate before today and outstanding still pending, dot `red-500 #F53D6B` with the date text reinforced in `red-700 #D50B3E`), **soon** (dueDate within the next 7 days with outstanding pending, dot `yellow-600 #FAAF00`), and **ok** (anything further out, dot `gray-400 #8A8AA3`). Date-only invoice and due-date values are normalized as local calendar dates before rendering so same-day invoices do not shift backward because of timezone conversion, and the final rendered date follows the active app locale just like `Invoice Date`. Business Partner, Document Status, Total Gross Amount, **Outstanding Amount** (the AD `OutstandingAmt` column relabeled via `window.labelOverrides` from "Total Outstanding" to "Outstanding Amount" / "Saldo pendiente" so the grid reads in payment terms rather than ledger terms; ETP-5106 also added an `es_AR` override, which previously fell through to the raw AD label "Total Pendiente"), and **Delivery Status** (a compact percent progress circle with the percentage beside it — ETP-5545, see `docs/decisions-reference.md` "Percent column rendering" — driven by the virtual AD column `em_etgo_delivery_status` on `c_invoice` — calculated server-side from `m_matchinv` + `m_matchsi` quantity-weighted against `qtyinvoiced`; 0% when no matching exists yet, 100% when fully matched, intermediate when partial) complete the list. When the fiscal profile enables SII for the organisation, an **SII Status** badge column is injected between Document Status and Total Gross Amount. The badge reads `row.aeatsiiEstado` directly from the list API response — no secondary fetch is needed (ETP-4125 eliminated the batch `useInvoiceListFiscalStatus` hook that previously caused HTTP 403 errors on large invoice lists due to nginx URL-length limits). The badge component is `FiscalStatusBadge` from the shared module. **Verifactu is a sales-only fiscal system — it never appears as a column or badge in the purchase-invoice list. TBAI (ETP-5087) is sales-only unless the active TBAI config's territory is Bizkaia (`etsgSifTerritory === 'BIZKAIA'`), in which case purchase invoices become TBAI-eligible too — see "TBAI territory gating for purchase invoices (Batuz) — ETP-5087" below.** When the top-nav organisation's active TBAI config is Bizkaia, a **Batuz Status** column (`invoiceList.col.tbaiStatusPurchase` — deliberately not the generic "TicketBAI Status" wording) is injected next to the SII column. It reads `row.eTGOTbaiStatus` — the real submission outcome (`Recibido` / `Rechazado` / `Error`), which since ETP-5216 is the stored computed AD column `EM_ETGO_Tbai_Status` on `c_invoice` rather than a server-injected field, exactly as the sales-invoice list does — and falls back to the invoice's own `row.tbaiIssent` boolean (`EM_Tbai_Issent`) rendering "Enviada"/"Pendiente" only when no sync state exists yet — see "List Batuz column — real sync state with a send-flag fallback, synchronous global visibility (ETP-5087)" below for the full mechanism and its documented trade-off. **ETP-5216 follow-up — the adoption-date gate now lives in the database.** An invoice dated before its organization joined Batuz (or belonging to an organization with no active `tbai_config` row) gets the literal `NoAplica` from `ETGO_GET_TBAI_STATUS`, and the cell renders it as a dash via `isTbaiStatusNotApplicable()` (`shared/fiscalTargets.js`). ETP-5122 had put that gate in the cell as `isSifEligibleByDate(row.invoiceDate, tbaiRecord?.tbaisystemdate)`, which had two defects once the column became filterable: the backend could not see the rule (so filtering by "Pendiente" returned rows the grid drew as a dash), and `useFiscalConfig(orgId)` is called with the SELECTED organization, so every row was measured against one adoption date instead of its own organization's. The gate is unchanged for SII and VERI*FACTU, whose columns are not stored computed columns. Selecting a row opens a preview modal instead of navigating directly to the detail route. **ETP-4833:** the doc-type badge and the four `outstandingAmount` badges/buttons (`Aplicada`, `Saldo a favor · X €`, `Pagada`, and the pending-payment button) all declare `whiteSpace: 'nowrap'` (plus `flexShrink: 0` on the four flex-based ones, via the shared `NOWRAP_FLEX` style const) so two-word labels and amount+icon content never wrap onto a second line when the grid's column width shrinks.
 - Detail interaction: the record page uses the generated header page with a custom lines table, a custom topbar, summary amounts, notes editing, footer totals, and related-document chips. The principal header section shows `POReference` as `Document No.` / `Nº documento`, placed right after `Business Partner`, while the internal AD `documentNo` field stays hidden in this custom workflow. `POReference` remains editable after completion, but becomes read-only once the invoice has been declared to the AEAT SII (`EM_Aeatsii_Issent = 'Y'`) — see the dedicated section below.
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
 - A **SIF** tab (Suministro Inmediato de Facturación) is available in the detail tab strip when the organisation is configured for SII, or for TBAI on a Bizkaia (Batuz) territory (Verifactu is never shown for purchase invoices — see below, and see "TBAI territory gating for purchase invoices (Batuz) — ETP-5087" below for the TBAI condition). The tab is declared in `decisions.json → window.extraTabs` and rendered by the shared `tools/app-shell/src/windows/custom/shared/SifTab.jsx` component. For purchase invoices the SII panel uses the `aeatsiiClaveTipoFc` field and the purchase-specific invoice type options (F6 / LC / F5 / F1). **ETP-4401:** the per-invoice `tbaiSequence`/`tbaiInvoicenum`/`tbaiInvoiceseq` fields (and, at the time, `tbaiIssent`) were given an explicit `"visibility": "discarded"` override in `decisions.json` so they no longer reach the frontend contract, because TBAI chaining sequences are now generated automatically per fiscal configuration by the `TbaiConfigSequenceHandler` NeoHandler instead of being tracked per invoice. **ETP-5087 partially reverses this for `tbaiIssent` only:** it is now `{ "visibility": "readOnly", "form": false }`, which puts the value back in the frontend contract as data for the list's Batuz column while still keeping it off the detail form. The sequencing fields stay `discarded`. When no fiscal target is active for the organisation, the SIF tab now disappears entirely from the detail tab strip instead of showing an empty-state message: `SifTab.jsx` reports its own visibility via the `onVisibilityChange` callback that `tools/app-shell/src/components/contract-ui/DetailView.jsx` passes to every `placement: 'tab'` custom tab, and the view redirects to the first remaining tab if the hidden tab was the active one. Editable fields are patched immediately on blur via `PATCH /sws/neo/purchase-invoice/header/{id}`.
+- **Imports with DUA — "Importación con DUA" check in the Lines tab (ETP-6284, backend-only flag `sii-import-dua`, default off, per account):** an import with DUA is marked by the header check **Importación con DUA** (`etgoImportDua`, column `C_Invoice.EM_Etgo_Import_Dua`, YesNo default N, owned by com.etendoerp.go; `decisions.json` declares it `editable` / `form: false`). It does **not** depend on SII — except the required-ness of DUA and Fecha DUA, see below: an organization that imports but does not file SII from Etendo loads these invoices the same way (the SII module is always installed with GO, so the `EM_Aeatsii_*` DUA columns always exist and are reused). The check renders at the top of the Lines tab bottom section (`ImportDuaLinesSection.jsx`, mounted by `PurchaseInvoiceBottomPanel`, so it is visible while the Lines tab — not a custom tab such as SIF — is active): a switch with its label only (no help text); while it is on, **one block** follows (no "1" / "2" step numbers): the DUA data first, then the import tax lines with their actions; unchecked hides it. **Effective value:** an invoice whose SII Tipo factura is `F5` or `LC` counts as checked even with the column at N (a legacy or Classic import; no data-fix) — the switch shows on, locked (change Tipo factura in the SIF tab to turn it off), and the cards show; the backend rules below treat it the same way (`isImportDuaChecked` in `shared/importDua.js`, `PurchaseInvoiceImportDua.isImportDua` in com.etendoerp.go). **Lock only for legacy imports:** the switch is locked only when Tipo factura is `F5` / `LC` AND the stored column is off (`false`, `N` or null — `isImportDuaLockedOn`). When the user checked it, the `F5` the SIF tab then set does not lock it (before this fix it did: the switch locked itself after being checked). **Unchecking:** writes, in the same header save, `etgoImportDua = false` plus Tipo factura `F1` when the current type is `F5` / `LC`, the invoice is a draft, its SII fields are neither locked nor sent, and the organization files SII (`importDuaUncheckPatch` in `shared/importDua.js`; the org's SII profile is read with `useFiscalConfig` only while the type is `F5` / `LC`); otherwise only `etgoImportDua = false`. The check is written first, so the effective check reads off and the SIF tab does not set `F5` again; the backend accepts that save without DUA because it judges the resulting values. **Unchecking with tax lines:** when the invoice already has manual import tax lines (`hasManualTaxLines`), turning the switch off opens a confirmation dialog ("¿Desmarcar Importación con DUA?", keys `sifDataTabs.dua.uncheck*`, built on the system `Dialog` primitives like `LocaleChangeConfirmDialog` — there is no generic confirm component) warning that the lines stay on the invoice and keep counting in its total; confirming applies the same combined write and hides the cards, the rows remain. Read-only on a completed / processed invoice, a read-only role, or one already sent to SII. The SPA reads `capabilities.siiImportDua` off `SFWindowAccessMap` (`useSiiImportDuaEnabled` in `SiiImportDuaSection.jsx`, fails hidden while the map is not loaded): flag off → no check, no cards, Confirm keeps requiring invoice lines. Backend (every channel, `PurchaseInvoiceHeaderHandler` → `PurchaseInvoiceImportDua`): turning the check on while the flag is off answers 403 `feature_disabled`; on an import (check on, or Tipo factura F5 / LC) with Múltiple DUA off, **of an organization that files SII for the invoice**, a header write that would leave DUA or Fecha DUA empty is refused with 400 `ETGO_PurchaseInvoiceImportDuaRequired` (the rule Classic applies to F5 / LC only), judged on the values after the write (request merged over stored), so unchecking together with a type change away from F5 / LC needs no DUA; the tax-line writes and `siiDeferredVat` are refused with 403 while the flag is off. Reads, the header DUA fields and `hasManualTaxLines` are not gated. **SIF tab (organizations in SII only):** when the SII panel loads an invoice with the check on and a Tipo factura other than `F5` / `LC`, it writes `F5` as a pending edit through the SIF field patcher (`useSifFieldPatcher` → `importDuaInvoiceTypeToSet` in `shared/importDua.js`), saved by the next header save like a user change; the user can still pick `LC`. The SIF tab no longer shows the DUA / import-tax cards — SII reads DUA, Fecha DUA, Múltiple DUA and the manual tax lines from the same columns when it sends. It keeps the SII-only bits: the LC prefix warning (`SiiLcPrefixHint`, below Tipo factura), Adjuntos, and read-only after sent. The sales-invoice never renders any of this. The Adjuntos change listed below this block is **not** part of the flag.
+  - **DUA required only for SII (ETP-6284):** DUA and Fecha DUA (header, and per tax line with Múltiple DUA) are required only when the organization files SII for the invoice, with the same criterion the SIF tab uses. SPA: `useOrgSii` in `ImportDuaLinesSection.jsx` — `getInvoiceFiscalTargets('purchase-invoice', profile, territory).showSii` (`useFiscalConfig`) **and** `isSifEligibleByDate(accountingDate, earliestSiiCutoverDate)` (accounting date on or after the SII adoption), the `siiEligible` rule of `useSifFieldPatcher`; it is passed as `duaRequired` to both sections and reads false while the fiscal config loads (the config is read only while the block is shown or the type is F5 / LC). Backend: `PurchaseInvoiceImportDua.orgFilesSii` (com.etendoerp.go) — `SalesRectificativeFiscalDefaults.siiConfigActive` (an `AEATSIIConfig` "Acogida al SII") plus that config's `fechaAcogidaSII` (via `SIIUtils.getSiiConfigFromOrg`) on or before the invoice's accounting date (else invoice date), Classic `FacturasEventHandler.checkSIIValidations`' own rule for purchases. For any other organization the fields stay visible and optional: no asterisk, no error outline, no 400, and a multi-DUA tax line without DUA saves with a null DUA. The rest of the feature (check, block, tax lines, compensatory line, Confirm without lines) does not read the SII configuration.
+  - **Block, first part — DUA data** (`SiiImportDuaSection.jsx`, the block's card; titled "Importación (DUA)", no subtitle (key `sifDataTabs.dua.subtitle` removed), no step number): a **Múltiple DUA** switch (Classic label) at the top right writes `aeatsiiMultiDua` (same field, Classic display logic). With it off the card shows **DUA** (Classic label of `EM_Aeatsii_Dua`, en "DUA") with a `n / 18` character counter and **Fecha DUA** (Classic label of `EM_Aeatsii_Fecha_Dua`, en "DUA date") with the helper "Igual o anterior a la fecha de registro contable." (Classic checks Fecha DUA ≤ Fecha registro contable at send time). For an organization that files SII (see above) both are required while the check is on (unless Múltiple DUA) — com.etendoerp.go refuses the header save without them, and for an SII `F5` / `LC` the SII module (`FacturasEventHandler.checkDUAFields`) does too — so they carry the red `*` and the error outline while empty; otherwise they are optional (`duaRequired` prop, default false). A non-empty DUA whose length is not 18 shows a warning banner (`InfoBanner tone="warning"`) with the DUA structure (year 2 + country 2 + customs office 6 + number 7 + check digit 1); it never blocks the save, because the SII module validates the DUA format for IGIC organizations only. When the SII Tipo factura is `LC` the same field holds the customs **complementary-liquidation number**, not a DUA: no counter and no 18-character hint, a muted helper "Número de la liquidación complementaria de Aduanas"; the non-blocking warning when the value does not start with an accepted prefix is shown in the SIF tab's SII panel (`SiiLcPrefixHint`), below Tipo factura — `LC`, `A01`, `A02` for IVA organizations (AEAT rejects others with error 1271) or `CLC`, `599` for IGIC (Classic `SII2025ReceivedInvoicesValidations.evaluateDocNoForF5OrLCInvoices`). The tax type comes from the org's SII configuration (`siiRecord.taxtype`, exposed by `useSifFieldPatcher` as `siiTaxType`); while unknown, both sets are accepted and named (`isLcNumberPrefixOff` / `lcHintKey` in `SiiImportDuaSection.jsx`). With Múltiple DUA on, the two header fields disappear and DUA goes per tax line. Everything locks on a completed / processed invoice, a read-only role, or one sent to SII.
+  - **Block, second part — Impuestos de importación** (`SiiImportTaxesSection.jsx`, rendered as `children` of the DUA card, below a divider, with its own title (no subtitle) and no step number): an inline editable table (bordered container, muted header row, fixed column widths so headers line up with their cells; Tipo / Base / Cuota right-aligned; every control 36 px high) of the invoice's **manual** tax lines — `C_InvoiceTax` rows with `Recalculate = 'N'`, Classic's way of declaring an import; the automatic rows the invoice lines generate are not listed. Columns: Impuesto* (purchase-line tax selector `/lines/selectors/tax`, rule `C_Tax_IsSOTrx_Date`; import taxes only, see *Tax picker* below), Tipo (read-only rate: the selector's `labelPrefix` — which may already carry a "%" — parsed to a number and shown once as "10%", falling back to `tax.rate` read with `_extraProperties`), Base imponible* (currency input), Cuota (read-only, computed by the Classic callout `SL_InvoiceTax_Amt` — base × rate, currency precision — via `POST /tax/callout`) plus a delete icon (confirm dialog for a saved row). With Múltiple DUA each line gets a sub-row right below it (same `<tbody>` row group, indented under Impuesto) with DUA* and Fecha DUA* (stacked labels, two equal-width controls starting at the Impuesto column) instead of extra columns, so the table keeps its 4 columns + delete and needs no horizontal scroll; read-only shows them as plain text on that second line, and deleting a line removes both. The per-line DUA* / Fecha DUA* asterisks and the "row incomplete" rule apply only to an organization that files SII (`duaRequired`; `missingImportTaxFields(row, multiDua, duaRequired)`). Below: a dashed "+ Añadir impuesto" button (and the compensatory button, see below). **No summary:** the block shows no Base / Cuota / Total of its own — the invoice totals panel below the Lines tab (`DocumentTotalsPanel`, persisted `grandTotalAmount`) already includes the manual tax lines' cuota, since `C_INVOICETAX_TRG2` adds it to `C_Invoice.GrandTotal`; the per-row amounts stay (keys `sifDataTabs.importTaxes.summaryTaxAmount` / `duaTotal` removed). The DUA requirement per line is enforced by com.etendoerp.go (`PurchaseInvoiceTaxExtension`, Múltiple DUA with the check on or an SII `F5` / `LC`, organization filing SII for the invoice) on every channel: Classic's `InvoiceTaxEventHandler` declares it but its `showMsg` never throws.
+    **Saving:** a row saves itself as soon as it is complete — on choosing the tax, on committing the base (blur / Enter), on leaving the DUA field, on picking the DUA date. An incomplete row stays a local draft with its empty required cells outlined in red, and nothing is sent. A saved row PATCHes only when a value really changed. Writes go through the tax entity (`POST/PATCH/DELETE /sws/neo/purchase-invoice/tax`, `parentId` + `lineNo` = MAX+10 + `recalculate: false` on create); after each one the rows and the header are re-read (`onHeaderRefresh` → `refreshHeaderTotals`, pending header edits kept). Editable only while the invoice is a draft, not processed and not sent to SII; on an unsaved invoice the card asks to save first.
+    To make this possible `decisions.json → entities.tax` is no longer `readOnly` (all CRUD methods) and declares `tax` / `taxableAmount` / `taxAmount` / `aeatsiiDua` / `aeatsiiFechaDua` editable and `recalculate` read-only; the tax entity is not rendered as a tab. **Totals:** `C_INVOICETAX_TRG2` adds a manual line's tax amount to `C_Invoice.GrandTotal`, so the grand total, the payment plan and the outstanding amount generated on completion include it (the base is not added — the "Total" of the card is the DUA total, not the invoice effect); `C_Invoice_Post` keeps manual lines on completion and copies them negated on a reversal; posting books them through the tax account like any `C_InvoiceTax` row. The tax entity is writable on MCP too; agents are guided by the `entities.header.agentPrompt` and `entities.tax.agentPrompt` of `decisions.json` (single vs multiple DUA, manual rows, `siiDeferredVat` and the compensatory rows), kept identical to `ETGO_SF_ENTITY.AGENT_PROMPT` in com.etendoerp.go, and the backend tax guards (`PurchaseInvoiceTaxExtension`) apply on every channel.
+  - **Compensatory line (deferred import VAT):** when the invoice is a deferred-VAT import and editable — `GET /sws/neo/purchase-invoice/header/{id}/action/siiDeferredVat` (com.etendoerp.go, body `{ deferredVat }`: an import (check on or F5 / LC), an **IVA organization** — its own address (`AD_OrgInfo` location) is not in Canarias (IGIC) or Ceuta / Melilla (IPSI); no address reads as IVA — and a supplier outside the EU or in Canarias / Ceuta / Melilla — the address rule of `SIIUtils.isDeferredVATInvoice`; no SII configuration is read: no adoption, AEATSIIConfig tax type or invoice type). So an IGIC organization never sees "Añadir línea compensatoria", fetched by `ImportDuaLinesSection.jsx` through `useSiiDeferredVat` (exported by `SiiImportTaxesSection.jsx`) and refetched on every header save; `false` while loading or on failure, the Impuestos de importación part of the block shows "Añadir línea compensatoria". For each import tax among the saved manual rows (`isImportTaxName`, rate > 0) it creates a manual row with the matching compensatory tax — the 0% import tax whose name without "=0%" equals the import tax name (case- and accent-insensitive), else one with the same rate in its name — base = minus that tax's total base, cuota 0, via `POST /tax` (`recalculate: false`), then refreshes rows and header. A tax already compensated with exactly that base is skipped; the button is disabled with a tooltip when every tax is compensated, when there is no import tax, or when some import tax has no compensatory tax configured (`planCompensatoryLines` / `findCompensatoryTax`). With Múltiple DUA the compensation is per import tax **and DUA**, and each compensatory row carries that DUA and Fecha DUA (the purchase-invoice tax customization in com.etendoerp.go refuses a tax row without them on a multi-DUA import of an organization filing SII).
+  - **Confirm without lines (ETP-6284, same flag):** an import invoice from a customs agent / forwarder usually has **no invoice lines**, only manual tax lines (real Classic examples: one `C_InvoiceTax` row "Compras IGIC IMPORTACION 7%", base 958 / cuota 67.06, grand total 67.06; or ten rows each with its own DUA). The core completes it (`C_Invoice_Post`'s `@InvoicesNeedLines@` accepts an invoice line **or** a tax line) and nothing in NEO refuses it; the only block was the SPA Confirm button (`draftMode.disableWhenEmpty`). With the flag on, `index.jsx` adds `draftMode.allowEmptyWhen` = the effective check is on (stored check, or Tipo factura F5 / LC) **and** `record.hasManualTaxLines` (`allowConfirmWithManualTaxLines`), a boolean the header GET now carries (`PurchaseInvoiceManualTaxLines` in `com.etendoerp.go`, active `C_InvoiceTax` with `Recalculate = 'N'`). It refreshes after every import-tax write (`onHeaderRefresh`), so adding the first manual tax line enables Confirm and deleting the last one disables it again. An invoice with neither lines nor manual tax lines still cannot be confirmed; flag off → unchanged.
+  - **Tax picker (import taxes only):** the Impuesto selector offers only the import taxes (`selectImportTaxOptions` in `SiiImportTaxesSection.jsx`). Classic's heuristic, since `C_Tax` has no import flag: the name contains "import" (case- and accent-insensitive) — the compensatory "=0%" taxes included, so a deferred-VAT user can still pick one by hand. Non-import purchase taxes are not offered. The options come from the card's full purchase-tax catalog (the same `/lines/selectors/tax` rule, read in pages of 100 up to 500 rows) filtered client-side, passed to SelectorInput as a static catalog — not from the selector's own 50-row pages, where a filtered first page could come out empty and leave nothing to scroll to. A saved row whose tax is not an import tax still shows its label (SelectorInput's hidden committed item).
+  - **DUA date later than Fecha registro contable (non-blocking warning):** when both dates are set and the DUA date is a later calendar day than `aeatsiiFechaRegCont`, a warning banner (`InfoBanner`, tone `warning`, key `sifDataTabs.dua.dateAfterAccountingDate`) with a neutral text — "La Fecha DUA es posterior a la Fecha registro contable. Revisa las fechas." / "The DUA date is later than the Accounting register date. Check the dates." — shown in the Lines tab block. It does not mention SII, so the text stays neutral for everyone (the block now reads the fiscal config, but only for the required-ness). Single DUA: in the DUA part of the block, over the header Fecha DUA. Multiple DUA: in the Impuestos de importación part, when any row's Fecha DUA is later (`accountingRegisterDate` prop from `ImportDuaLinesSection.jsx`; no warning while Fecha registro contable is empty). Both use `isDuaDateAfterAccountingDate` (`SiiImportDuaSection.jsx`, `parseCalendarDate`); the header value read is the one being edited (pending edits included). Never blocks a save: Classic checks it only at send time (`SIIUtils.invoicePreviousValidations`), and the automatic background send skips such an invoice without any message, so this is the user's only notice beforehand.
+  - The existing SII fields above the cards (Tipo factura, Fecha operación, Descripción SII, Causa de exención, Autorización, Fecha registro contable, Error registral) keep their current shared layout: the "Datos de la factura" card of the design is not implemented yet.
+- **Adjuntos for every SII record (ETP-6284, NOT behind `sii-import-dua`):** an invoice sent with DUA leaves several `aeatsii_facturas` rows (one F1 plus one F5 per DUA — e.g. FC1000027 has three), each carrying its own request and response XML. The SII panel's Adjuntos section (`SifAttachmentsSection.jsx`) now lists the files of **all** of them, not only the most recent one: `SifSubRecordAttachments` (`com.etendoerp.go`) stamps `aeatsiiFacturaIds` — every active row id, oldest first — next to the existing `aeatsiiFacturaId` (most recent, kept for compatibility), and `SifTab.jsx` passes it as `recordIds`. The files of every record are merged into **one** table (same columns, no per-record labels), sorted by upload date then name; a record with no files adds nothing, and the empty state appears only when no record has files. Each record is read through the shared `useAttachments` hook, and per-file download works for every file. **Descargar todo (ZIP)** is a per-record endpoint, so it is shown only while all listed files belong to one record and hidden when they come from several (no client-side ZIP library exists in app-shell). With one record the section looks exactly as before. Still read-only (view/download). TBAI and Verifactu keep their single sub-record. This applies unconditionally to every SII invoice, sales and purchase, flag on or off: it is a fix (Classic already shows every record's files), not part of the DUA feature — see the same note in `sales-invoice.md`.
 - **Line-level "tax needs SIF configuration" shortcut (ETP-4888 point 5):** on the lines grid's `tax` cell, an amber warning-color badge (`text-status-warning-foreground`) renders inline right next to the tax value itself (`InlineLinesPanel`'s `cellBadges` slot, `docs/ui-customization.md` §14e) ONLY when the selected tax is missing its TBAI/Verifactu key — never for SII, which has nothing to configure at tax level (its equivalent, `aeatsiiCauseExemption`, lives on the invoice header and is handled by the SIF tab above, unaffected by this feature). Clicking it opens `TaxSifModal.jsx` — a standalone dialog shared with sales-invoice (own vertical layout: tax-name pill, single-line label, `EnumSearchSelect` code+description picker, caption, footer — see `docs/ui-design-guidelines.md`), that reuses `TaxSifField.jsx`'s pure `selectSifFields()` to show the same 0–2 applicable fields the Tax window's own header form would, and saves the fix directly without leaving the invoice. Gated by `decisions.json → window.lineTaxSifTrigger` (see `docs/decisions-reference.md`); the "missing" check is driven by a backend selector enrichment (`InvoiceLineTaxSifSelectorPolicy`, `com.etendoerp.go`) that projects the relevant `C_Tax` columns onto the tax selector's response, scoped to this window and sales-invoice only — see `docs/ui-customization.md` §14e for the full mechanism. **ETP-5027 — document-direction gate:** the badge (and therefore the modal) is additionally gated by `getInvoiceFiscalTargets(specName, profile, tbaiRecord.etsgSifTerritory)`, threaded into `selectSifFields({ targets })` via `useTaxSifLineRowActions`. On a PURCHASE document VERI*FACTU **never** applies (it only ever sends sales — `VerifactuUtils.java:159,507`, `ETVFAC_C_INVOICE_SET_VERIFACTU.xml:71`) and TicketBAI applies **only when the TBAI territory is BIZKAIA** (Batuz/LROE is the sole purchase path — `PurchaseInvoiceBatuzRegister.java`, `SynchronizeUtils.java:266`; there is no Gipuzkoa/Araba purchase schema). Outside those cases no badge is shown and the modal never opens, because the key could never be transmitted.
 
   **ETP-5229 (item #1):** the modal now forwards the invoice/order's own organization as the `sifContextOrgId` query param on save, so the tax-level SIF override is written under the SAME legal entity the badge-read path resolves it from — fixing a bug where the save succeeded but the warning badge stayed stuck when the user's session org differed from the document's own org. Shared fix across all four windows (`useTaxSifLineRowActions.jsx` / `TaxSifModal.jsx` / `helpers.js`'s `patchById`) — full writeup in `docs/generated-custom-windows/sales-invoice.md` §"Line-tax SIF quick-fix modal now saves under the invoice's own org, not the session org (ETP-5229, item #1)". **ETP-5229 (item #1, follow-up correction):** a SECOND, independent root cause was found for the same never-clearing badge on compound taxes — the tax selector permanently excludes a compound tax's rate-component children (`AD_Ref_Table` reference 158's `Parent_Tax_ID IS NULL` filter), so the completeness check always fell back to the summary tax's own (always-blank) columns. Fixed via an additive `includeTaxChildren` selector param — full writeup in `docs/generated-custom-windows/sales-invoice.md` §"Compound-tax children invisible to the tax selector — second, independent root cause (ETP-5229)".
 - **SIF error banner removed from the header (ETP-5057):** the invoice header no longer renders a red `SifErrorBanner` card for SII submission errors — the `headerExtra.customForm: "SifErrorBanner"` wiring was removed from `decisions.json` and the (now-orphaned) `SifErrorBanner.jsx` component (both the shared implementation and the per-window re-export) was deleted. SII incident detail — rejection reasons, error codes, structured AEAT responses — now lives exclusively in the Fiscal Monitor (`/fiscal-monitor`; see `docs/generated-custom-windows/fiscal-monitor.md`, section "SII section (`SiiMonitorSection`)"). VeriFactu does not apply to purchase invoices (see "Verifactu does not apply to purchase invoices" below), so this window's banner only ever showed the SII half. The invoice itself still shows its existing minimal sending-status indicator unchanged by this removal: the SII `FiscalStatusBadge` status pill column in `PurchaseInvoiceHeaderTable` (list) and the status badge in the SIF tab panel (detail) — no new indicator was added.
 
 - **Header progress badge (ETP-5549):** `PurchaseInvoiceReceiptBadge` shows the read-only `eTGODeliveryStatus` percentage as "Recibido N%" (`poAllReceived`). Shared `ProgressFieldBadge` (`tools/app-shell/src/windows/custom/shared/`) rendered in the detail topbar via `decisions.json → window.customComponents.topbarExtra`, shown only when the document is completed (CO), including 0% (neutral tone); the badge shows a 16px `ProgressRing` left of the text (track only at 0%, partial arc at 1-99%, green at 100%) and the tone is neutral for 0-99% and success at 100%; hidden in any other status or when the field is missing.
+- **Create a payment term from the header selector (ETP-5826):** the `paymentTerms` selector (**Condiciones de pago**) shows a pinned `+ Crear condición de pago` row as the first entry of its dropdown, declared on the `header` field in `artifacts/purchase-invoice/decisions.json` (`allowCreate` + `createSpec: "payment-term"`). It opens a small modal that asks only for the number of days until due — a whole number from 1 to 365, validated client-side (`lib/paymentTermDays.js`) — and POSTs `{ overduePaymentDaysRule: N }` to `/sws/neo/payment-term/header`; the backend derives the name ("N Días" / "1 Día"), the search key and the rest of the term. The new term is auto-selected on the field. If a term with the same number of days or the same name already exists, the server answers 409 (`ETGO_PaymentTermDaysDuplicate` / `ETGO_PaymentTermNameDuplicate`) and the modal names that term, or asks to reactivate it in Condiciones de pago when it is inactive (translated by the shared `lib/backendErrors.js`, like the Payment Term window); nothing is created and the existing term is not selected. A server failure never shows raw backend text. The selector's options are sorted by days, with terms whose name has no leading number (e.g. "Inmediato") first. A successful create marks every cached selector page stale, so the new term also appears in the other payment-term selectors on their next open. The row is shown only to roles that may write the Payment Term window (141) — tier `full` or admin / client-admin; the Sales and Purchasing templates hold 141 read-only, so their roles see a plain selector. Full reference: `docs/decisions-reference.md` (`allowCreate`, *Inline-create variants*) and `docs/ui-customization.md` §19c. The action is only reachable while the field is editable: on a processed invoice `paymentTerms` stays read-only (`readOnlyLogic: @Processed@='Y'`).
 
 ## Reactive behavior and dependencies
 
 - Header defaults are visible in the contract for invoice date and accounting date (`@#Date@`), document status (`DR`), currency, and zeroed payable amounts such as total paid and outstanding amount. Currency is editable on the header via the `CurrencyRatePicker` component (see "Currency and exchange rate — ETP-4029" below), not a read-only defaulted value.
+- **Company agent defaults to the session user (ETP-6036):** `salesRepresentative` (`SalesRep_ID`, hidden in the form) declares `"defaultExpr": "@#AD_User_ID@"`. `SalesRep_ID` has no AD default, so `GET /defaults` (and MCP `etendo_defaults`) used to fall back to the first row of the user combo, `Admin`, whoever was logged in.
+- **No contact by default unless it is the vendor's (ETP-6036):** `userContact` (`AD_User_ID`, the vendor's contact, hidden in the form) has no AD default either, and came back as `Admin` the same way. `PurchaseInvoiceHeaderHandler.afterHandle` now removes it from the `/defaults` answer unless it is a contact of the `businessPartner` sent as record context (what the partner callout sets). The shared combo fallback of `NeoDefaultsService` is untouched: other windows depend on it (price lists and payment methods of a new contact, SII keys).
 - **Capability-gated `posted` field/status pill (ETP-4520):** the header `posted` field (rendered as a `Posted`/`Not posted` status pill on the detail header and as a `Posted` boolean badge column in the grid) carries `"visibleWhenCapability": "showAccountingFields"` in `artifacts/purchase-invoice/decisions.json`, mirroring the sales-invoice implementation. This is resolved against `capabilities.showAccountingFields`, fetched once at role-selection via `GET /sws/neo/windowaccessmap` (NEO pseudo-spec bridge) and exposed through `useAuth().capabilities`. The field backs the `AD_Role.EM_ETGO_Show_Acct_Fields` ("Show Accounting Fields") checkbox — Etendo Classic-only for this MVP, no GO-app UI to toggle it — and the server resolves it with an Administrator bypass. A role without the capability never sees the column or the pill at all (the field is omitted, not disabled/hidden): `DataTable.jsx` filters the column out of `visibleColumns` and `DetailView.jsx` returns `null` for the status pill before it renders, both via the shared `isCapabilityVisible()` helper (`tools/app-shell/src/lib/capabilityVisibility.js`) fed by `useCapabilitiesSafe()`. Administrator sessions always see the field regardless of the checkbox.
 - **Independent accounting date (ETP-5273, re-reverts ETP-4531):** `accountingDate` (`DateAcct`) is again an independent, editable header field — `"visibility": "editable"`, `section: "principal"`, `seq: 35`, hidden from the grid (`grid: false`) but present in the form (`form: true`) and in `frontendContract.entities.header.fields`. `readOnlyLogic: "@Posted@='Y'"` — editable while the invoice is Borrador or Confirmado, locked once it is `Posted` (in the GL ledger), and editable again if the entry is reversed/unposted. `@Posted@` is used deliberately instead of this window's dominant `@Processed@='Y'` pattern: `Processed='Y'` alone would also lock the date during a failed posting attempt, where the user still needs to correct it before retrying.
   - **Sync direction is one-way, exactly like Classic:** editing `invoiceDate` cascades into `accountingDate` server-side via the native classic callout `SifInvoiceOperationDateCallout` (registered on `C_Invoice.DateInvoiced`, extending `SE_Invoice_AccountingDate`), executed through `NeoCalloutService` — no Etendo GO-side guard blocks it, because this cascade is the intended behavior. Editing `accountingDate` never touches `invoiceDate` — the callout registered on `DateAcct` is `SE_Invoice_TaxDate`, which writes `Taxdate` only.
-  - **On creation only**, `accountingDate` defaults to `invoiceDate`'s value when the client does not send an explicit `accountingDate` (`NeoHandlerUtils.mirrorAccountingDateOnCreate`, called from `PurchaseInvoiceHeaderHandler`). On every subsequent `PUT`/`PATCH`, this mirror is a no-op — an `accountingDate` the user edited by hand is never clobbered by a later save of unrelated header fields.
+  - **Server-side mirror, on create and on update.** On creation, `accountingDate` defaults to `invoiceDate`'s value when the client does not send an explicit `accountingDate` (`NeoHandlerUtils.mirrorAccountingDateOnCreate`, called from `PurchaseInvoiceHeaderHandler`). On `PUT`/`PATCH` (QA CP-12b, com.etendoerp.go f00f8da55), `AbstractInvoiceHeaderHandler#mirrorInvoiceDateOnUpdate` replays the classic callout for API clients: when the body changes `invoiceDate` and carries no non-blank value for a target, it copies `invoiceDate` into that target — `accountingDate` and `etsgDateOperation`. A save that does not change `invoiceDate`, or that sends its own non-blank value for the target, leaves the target alone, so a hand-edited `accountingDate` is never clobbered by a later save of unrelated header fields.
+  - **Retyping the stored date (ETP-5840 CP-B1):** changing `invoiceDate` and then typing the stored `accountingDate` (or `etsgDateOperation`) back by hand is sent in the PATCH body even though it has no diff, so the update mirror above does not overwrite it. Same generic `buildPatchPayload` rule as sales — see `sales-invoice.md`, "Retyping the stored accounting date".
   - **This is a third design, not a plain revert of ETP-4531's original independent-date work** (which used a `blockCalloutFieldUpdate` guard to strip the `invoiceDate → accountingDate` cascade entirely, keeping the two dates fully decoupled in both directions). ETP-5273 explicitly aligns with Classic instead, where changing the invoice date visibly updates the accounting date live, and that guard has been removed from `com.etendoerp.go` with zero call sites remaining.
   - **Frontend guard interaction:** the generic "protect user-touched fields from callout overwrites" guard (ETP-3836, `detailViewHelpers.jsx`) would otherwise permanently freeze `accountingDate` the first time a user edits it by hand, since Classic re-applies the `invoiceDate → accountingDate` cascade on every subsequent invoice-date change. `isDocumentDateCascadeTarget(key, triggerField, documentDateField)` exempts `accountingDate` specifically when the trigger is this window's declared `documentDateField` (`invoiceDate`), so the cascade keeps working even after a manual edit — see `docs/feedback.md` for the full bug history.
 - The `date` field in `AddPaymentModal.jsx` (the "New payment" popup triggered from the invoice detail) uses the generic `DateField` component (`tools/app-shell/src/components/ui/date-field.jsx`) — Figma-aligned calendar popover with always-visible calendar icon, month/year picker, and Etendo yellow hover on filled-black elements. These defaults matter because a new payable document starts as draft and incomplete before lines and payment activity exist.
 - Partner address is a dependent selector filtered by the selected business partner. The business partner also drives header callouts, and the custom page blocks line creation until a business partner is present.
-- The purchase order reference is part of the header contract and is used by the custom related-documents surface to show the linked purchase order and to fetch related goods receipts for the same order. The related-documents component fetches the full purchase order record via `fetchById('purchase-order', 'header', ...)` so the chip renders the formatted title (`Order #<documentNo>`), the grand total amount with currency symbol, and the document status — matching the same visual style used by the sales-invoice related-documents chip. The supplier invoice reference (`orderReference`, DB column `POReference`, displayed as `Document No.` / `Nº documento`) is a free-text header field surfaced in the detail form so the user can reconcile the invoice against the supplier's own paper document; it stays editable after completion, and is locked only once the invoice has been submitted to the AEAT SII — see the dedicated `orderReference` section below.
+- The purchase order reference is part of the header contract and is used by the custom related-documents surface to show the linked purchase order and to fetch related goods receipts for the same order. Since ETP-5828 the order chips come first from `linkedOrders` (every order the lines come from), with the header order as fallback — see the ETP-5828 note below. The related-documents component fetches the full purchase order record via `fetchById('purchase-order', 'header', ...)` so the chip renders the formatted title (`Order #<documentNo>`), the grand total amount with currency symbol, and the document status — matching the same visual style used by the sales-invoice related-documents chip. The supplier invoice reference (`orderReference`, DB column `POReference`, displayed as `Document No.` / `Nº documento`) is a free-text header field surfaced in the detail form so the user can reconcile the invoice against the supplier's own paper document; it stays editable after completion, and is locked only once the invoice has been submitted to the AEAT SII — see the dedicated `orderReference` section below.
 - The detail bottom panel (`PurchaseInvoiceBottomPanel`) delegates totals display to the generic `DocumentTotalsPanel`. It computes subtotal, discount, tax (as `grand total − net subtotal`), and total client-side from the saved lines plus the live add-row (`pendingLine`) and sidebar editing (`editingLine`), so amounts update in real time as the user types. The `etgoDiscount` column is always visible in the lines grid and the add-row — there is no toggle. "Subtotal sin descuento" and "Descuento por producto" rows auto-appear when `discountAmt !== 0` (at least one existing or in-progress line carries a non-zero discount); both are read-only computed rows, displayed as `-discountAmt` so the sign is correct for negative-quantity/return lines too (see `docs/bug-reports/2026-09-08-etp5132-negative-quantity-discount.md`). A `+ Añadir descuento total` button appears below the totals when no total discount is active and at least one line exists; clicking it opens an interactive "Descuento total" section (checkbox + computed amount + percentage input). Unchecking the checkbox collapses the section and restores the button. On `onBlur`, `DetailView` fires `handleTotalDiscountChange(pct)` → `PATCH { etgoTotalDiscount: N }` → persists in `EM_Etgo_Total_Discount` on the `C_Invoice` header (best-effort, no reload). When the invoice is completed (`documentAction=CO`), `PurchaseInvoiceHeaderHandler` calls `TotalDiscountService.recalculate(headerId, isInvoice=true)` before the action reaches the CRUD layer: it deletes any existing `ETGO_DTO` discount lines, then creates one negative line per tax group (`GROUP BY c_tax_id`), proportional to each group's net subtotal — mirroring Classic `C_INVOICE_POST`. `InvoiceLineHandler` filters `ETGO_DTO` lines from all GET responses so they are never visible in the frontend. When the invoice is read-only (completed), `DocumentTotalsPanel` shows a static "Descuento total (X%) −Y€" row instead of the interactive panel.
-- The line `tax` field is now a dropdown selector (Radix Select) instead of a free-text search input. The list of available taxes is loaded server-side via `GET /sws/neo/purchase-invoice/lines/selectors/C_Tax_ID` and is filtered by `IsSOTrx=N` (purchase taxes) and by the `VAL_Tax_IsSOTrx_Date` validation rule, which keeps only taxes whose `VALIDFROM` is on or before the invoice date (`COALESCE(@DateInvoiced@, @DateOrdered@)`). Previously this field rendered as a text search that always returned "Sin resultados" because the validation rule context was not populated. The tax rate percentage itself is not shown in the invoice line table; to inspect rate values navigate to the `/tax` catalog, where the `Rate` column uses a three-state tag: green `+N %` for positive rates, neutral `0 %` for zero, and red `−N %` for negative rates (withholdings).
+- The line `tax` field is a search-type selector rendered by the shared `InlineSearchCombo` (`decisions.json → entities.lines.fields.tax.inputMode: "selector"` generates `type: 'selector'`, which `InlineLinesPanel.renderInlineSearchCell` and `DataTable`'s inline add-row both render with that component) — **not** a Radix `Select`, as an earlier version of this guide stated. It is a compact text input with a portal dropdown and server-side search, so a tax with many rows stays filterable by typing. The list of available taxes is loaded server-side via `GET /sws/neo/purchase-invoice/lines/selectors/C_Tax_ID` and is filtered by `IsSOTrx=N` (purchase taxes) and by the `VAL_Tax_IsSOTrx_Date` validation rule, which keeps only taxes whose `VALIDFROM` is on or before the invoice date (`COALESCE(@DateInvoiced@, @DateOrdered@)`). Previously this field rendered as a text search that always returned "Sin resultados" because the validation rule context was not populated. **Reopening it identifies the tax the line already carries** (ETP-5846): the current option is marked with a check and `aria-selected` and centred in the list, which is paged forward (up to 300 rows, ETP-5903) so it appears at its real position; only beyond that is it resolved from the same selector and pinned on top, so the current choice is always visible without typing. The first `ArrowDown` moves to the tax after the current one — see `docs/ui-customization.md` → *The current selection is identified when the selector is reopened*. The tax rate percentage is not shown in the line cell itself (only in the open picker, see below); to inspect rate values navigate to the `/tax` catalog, where the `Rate` column uses a three-state tag: green `+N %` for positive rates, neutral `0 %` for zero, and red `−N %` for negative rates (withholdings). **ETP-5902 — the picker shows the rate:** each option in the open list reads `"21% - <tax name>"`. The rate comes from a separate `labelPrefix` field the backend selector enrichment (`InvoiceLineTaxSifSelectorPolicy`) adds; a compound tax shows the sum of its active positive children (VAT + RE, retention not subtracted, `0%` when there is none), and decimals use the instance decimal separator (`5,2%`). It is display-only in the cell and the saved value, but searchable (ETP-5948): typing a rate (`11,4`, `21`, `21%`) also returns the taxes whose shown rate starts with it, alongside the name matches (`InvoiceLineTaxSifSelectorPolicy` as `SelectorSearchPolicy`). The MCP `etendo_selectors` on these lines returns the same `labelPrefix`.
 - Line pricing follows `INVOICE_LINE_CONFIG` (see `docs/line-pricing-model.md`). The editable fields are `listPrice` (PriceList column) and `etgoDiscount` (`EM_Etgo_Discount`, a Number column added by `com.etendoerp.go`). `unitPrice` (PriceActual) is hidden; it is computed at POST/PATCH as `listPrice × (1 − etgoDiscount/100)`. The product selector provides the correct price-list price via `NeoSelectorService.enrichProductSelectorWithPrices`, which populates both the display-side fields and `_aux._PSTD/_PLIST` so `SL_Invoice_Product` returns the price-list price. Guard 1 in `DetailView.jsx` maps `standardPrice → listPrice` universally when `listPrice` is null or zero. Changing the product resets `etgoDiscount` to 0. `grossAmount` is computed client-side as `invoicedQuantity × listPrice × (1 − etgoDiscount/100) × taxFactor`. The `decisions.json` declares `lineEntityConfig: "invoice"`, which drives all of these behaviors via the generator and `DetailView.jsx`.
 - The preview modal and the detail topbar both treat the invoice as a payable document. They read payment-plan and payment/payment-history data to show paid versus outstanding state, and they expose payment actions only when the invoice is completed and still has an outstanding balance.
 - The detail topbar shows a payment-status pill only for completed invoices. The pill label and amount react to whether the invoice is fully paid or still pending, and clicking it opens the shared invoice payment modal.
@@ -329,9 +349,14 @@ invoice completed with a total of 0, no payment plan and `paymentComplete = Y`.
 - **`purchase-invoice/lines` now has its own customization**, `PurchaseInvoiceLineHandler`
   (`@NeoExtension(spec = "purchase-invoice", entity = "lines")`, extending `InvoiceLineHandler`). It
   derives, on every channel, the discounted `unitPrice` (`listPrice × (1 − etgoDiscount / 100)`),
-  `lineNetAmount` and `grossAmount` of a created line, and recalculates them when a PATCH / PUT changes the
-  quantity, price, list price, discount, gross price or tax of an existing one. The same rules apply to
-  sales invoice lines (shared `InvoiceLineAmountSupport`).
+  `lineNetAmount`, `grossAmount` and `taxableAmount` of a created line, and recalculates them when a
+  PATCH / PUT changes the quantity, price, list price, discount, gross price or tax of an existing one. The
+  same rules apply to sales invoice lines (shared `InvoiceLineAmountSupport`).
+- **`taxableAmount` is the line's tax base and always equals the stored net.** It is the value the grid
+  and the line form show as "taxable amount". It used to keep `0` or the undiscounted quantity × price
+  (a 100 % discount line had net `0` and `taxableAmount 250`). It now follows the net after the discount,
+  including `0`, on create and on every recalculation; a value the caller sends in a PATCH / PUT wins.
+  Lines already saved are not rewritten, and the tax summary and the totals never read this field.
 - **The discount rule.** A line with a non-zero discount and no explicit gross price: no price or a price
   equal to the list price → the price becomes `listPrice × (1 − d/100)`; a price different from the list
   price is the caller's and is kept (this is the SPA's body, so it is never discounted twice); a price with
@@ -342,11 +367,9 @@ invoice completed with a total of 0, no payment plan and `paymentComplete = Y`.
   list price, which the server keeps). The import-from-document modals are affected:
   `ImportFromSourceInvoiceModal` posts the undiscounted price (equal to the list price), the source
   `etgoDiscount` and an undiscounted net, which used to persist the discount unapplied; the server now
-  discounts it (a fix of a pre-existing inconsistency). `ImportFromPurchaseOrderModal` posts the order
-  line's already-discounted price, so when the order line has no list price (for example orders created by
-  MCP agents) and a discount, it now reconstructs the list price (`unitPrice / (1 − discount/100)`, 6
-  decimals) so the price differs from the list price and is not discounted a second time (the sales
-  twin, `ImportFromOrderModal`, has the same fix).
+  discounts it (a fix of a pre-existing inconsistency). The order import no longer posts any price: since
+  ETP-5828 it goes through the server `importOrderLines` action like sales, which copies price, list price
+  and discount from the order line, so the browser-side list-price reconstruction is gone.
 - **Completion guard.** Completing (`documentAction = CO`, from the SPA, REST or MCP) is refused with a 422
   (`error.code = invoiceLinesWithoutAmount`, `error.lines` = `[{line, product, quantity}]`; the message names the products, not the line numbers, and the SPA shows it translated) when a product line has a
   quantity and a price whose product is at least half a cent but a net amount of 0. Free lines (price 0),
@@ -393,19 +416,20 @@ invoice completed with a total of 0, no payment plan and `paymentComplete = Y`.
 16. Open "Nuevo pago" for an invoice whose business partner has a preferred `pOFinancialAccount` supporting the invoice's method and confirm both **Método de pago** and **Cuenta** preselect to those values; change **Método de pago** to one the preferred account does not support and confirm **Cuenta** re-filters to only the accounts supporting the new method, reselecting per the BP-preferred → `default`-flagged → first-supporting priority. Select a saldo a favor/crédito line that covers 100% of the outstanding amount (leaving Importe at 0,00 €) and confirm **Confirmar** is enabled, not disabled. From the invoice list, click the payment cell in the **Saldo pendiente** column to open the history popup, register a payment, and confirm both the popup's own **Saldo pendiente** stat and the list's **Saldo pendiente** column update immediately without a page reload.
 17. In the list, select 0, then 1, then 2+ invoices and confirm `Copy link` appears in the selection bar only when exactly one row is selected. Click it and confirm a `Link copied` toast appears and the clipboard contains `{origin}/purchase-invoice/<id>`. Open a saved invoice and confirm the same `Copy link` action (with tooltip on hover) is available in the detail topbar.
 18. (ETP-5087, needs the companion `com.etendoerp.go` change deployed) With a Bizkaia TBAI org selected in the top nav, open the purchase-invoice list and confirm the **Estado Batuz** column appears next to **Estado SII**. Confirm an invoice already accepted by the Diputación reads **Recibido** (not "Enviada") and a rejected one reads **Rechazado** — a rejection must never render as "Enviada" or "Pendiente". Then confirm an invoice submitted but with no row yet in `tbai_syncinvoice` falls back to **Enviada**, and a never-submitted one to **Pendiente**. Switch the top-nav org to a Gipuzkoa/Álava TBAI org and confirm the column disappears while **Estado SII** stays.
+19. **ETP-5059 — 349 corrective bound to the original.** With Modelo 349 active, open a draft purchase rectificative, add a row for a posted original and tick **Correctiva del 349**: the row saves at once and shows the original's year and its month. Open **Periodo** and confirm it offers only that month and its quarter (no `0A`, which the module refuses), and **Año** only the original's year. Switch to the quarter and back; each change saves. Repeat with an unposted original and confirm the Spanish toast "La factura original no está contabilizada…", never a raw `@EM_AEAT349_…@` key. While each save is in flight the checkbox shows a spinner and nothing else moves; on a refusal the box stays unticked and the fields never open.
 
 ## Automated evidence
 
 - `tools/app-shell/src/components/contract-ui/BulkDocumentAction.jsx` provides the bulk-action component mounted in the purchase-invoice list selection bar, mounted with `labelKey="process"` so the button renders as "Procesar" / "Process", with "Confirmar" / "Confirm" (`labelKey: 'confirm'`) as the `CO` entry inside its dropdown. The `menuActions` array in `artifacts/purchase-invoice/decisions.json` declares `reactivate`, `post` and — since ETP-5692 — `unpost` only — SII / Batuz sending is not a `menuActions` entry: in the form view it is the dynamic kebab entry `SifSendMenuItem` (`customComponents.moreMenuContent`, ETP-5700), disabled while the header has unsaved changes; see "Fiscal sending … — ETP-5700" above. That decisions.json `menuActions` array only drives the form-view kebab (`HeaderPage`'s detail branch, which the wrapper below does not override); the list view is a hand-rolled `ListView` the wrapper always overrides, so its row-kebab and bulk actions are wired directly in code (see ETP-5209 note below), not read from decisions.json.
 - **ETP-5209 — Post reachable from the list, not just form view**: `tools/app-shell/src/windows/custom/shared/useInvoiceWindow.js`'s `buildInvoiceRowQuickActions()` (shared with sales-invoice) adds a `menuActions` entry (`{ neoAction: 'post' }`) to the row-hover kebab, gated on `!posted && processed` (same gate as the decisions.json-driven form-view Post action) — mirrored in `purchase-invoice/index.jsx`'s `rowQuickActions` wiring. A successful post refreshes the list via `onMenuActionExecuted` bumping `refreshKey`. For bulk, `PurchaseInvoiceBulkAction` in `tools/app-shell/src/windows/custom/purchase-invoice/index.jsx` renders a second `BulkDocumentAction` instance (`actionMode="neoAction"`, `buildActions={buildPostActions}`, `rowFilter={postRowFilter}`, `labelKey="post"`) alongside the existing confirm/reactivate one — `buildPostActions`/`postRowFilter` are exported from `BulkDocumentAction.jsx` and shared across purchase-invoice, sales-invoice, goods-receipt, and goods-shipment. `postRowFilter` is a plain `(row, action, ui) => ...` function (not a `createPostRowFilter(ui)` factory), so it is passed by reference — the `ui` translator is supplied by `BulkDocumentAction`'s own `handleDone` at call time, not by the window wrapper. A row already posted, or not yet processed, is excluded from the bulk run with a translated rejection message (`bulkRowAlreadyPosted` / `bulkRowNotCompleted`).
 - **ETP-5302 — selection-bar button renamed to "Procesar", dropdown option renamed to "Confirmar"**: the floating selection-bar button is now mounted with `labelKey="process"` ("Procesar" / "Process") — the `confirmBulk` key it used before was deleted from `en_US.json`, `es_ES.json` and `es_AR.json`. In the same move, `BulkDocumentAction`'s `CO` entry (in both `buildInOutActions` and the default `buildActions`) switched from `labelKey: 'book'` to `labelKey: 'confirm'`, so the dropdown option that completes the document now reads "Confirmar" / "Confirm". The `RE` entry keeps `labelKey: 'reactivate'`. Labels only — the dialog, the per-row `Promise.allSettled` loop, the `documentAction=CO` call and the result toast are untouched. The second selection-bar button added by ETP-5209 (`labelKey="post"`, "Contabilizar") is unaffected.
-- **ETP-5302 — BUG: bulk reactivate failed on a posted invoice.** Reactivating a Completed + Posted invoice from the selection bar returned `{"status":"error","message":"Factura contabilizada"}` and counted the row as failed, while the same action from the detail kebab worked. **Root cause:** the "reactivate unposts first" rule is declared as `preUnpost: true` on the `reactivate` menu action in `artifacts/purchase-invoice/decisions.json`, but it was implemented *only* inside `tools/app-shell/src/components/contract-ui/DetailMoreActionsMenu.jsx` (and duplicated across its two branches). `BulkDocumentAction` knew nothing about the flag and sent a bare `docAction: 'RE'`, which Core rejects — `src-db/database/model/functions/C_INVOICE_POST.xml:948`, `IF (v_Posted='Y') THEN RAISE_APPLICATION_ERROR('@InvoiceDocumentPosted@')`, surfaced as "Factura contabilizada" via the `InvoiceDocumentPosted` `AD_MESSAGE`. **Fix:** the rule now lives in one place, `tools/app-shell/src/lib/preUnpost.js` (`isPosted(row)` — only `'Y'`/`true` count, since the AD Posted-status domain also carries `T`, `E`, `D`, `p`, `i`; and `runPreUnpost({recordId, record, enabled, execute})` → `{ran, success, message}`), called by both `DetailMoreActionsMenu.jsx` (behaviour unchanged) and `BulkDocumentAction.jsx`'s new `preUnpostActions` prop. `tools/app-shell/src/windows/custom/purchase-invoice/index.jsx` mounts the confirm/reactivate instance with `preUnpostActions={['RE']}`. Each row runs unpost → `RE`; a failed unpost aborts that row (a document still carrying its accounting entries is never reactivated) and is reported with the translated backend message. `preUnpost.js` is deliberately a plain module, not a hook, because `BulkDocumentAction` is reached from a `bulkActions` slot that `ListView` invokes as a flat function call (the ETP-5209 Rules-of-Hooks constraint). Full reference: `docs/ui-customization.md` §9e.
+- **ETP-5302 — BUG: bulk reactivate failed on a posted invoice.** Reactivating a Completed + Posted invoice from the selection bar returned `{"status":"error","message":"Factura contabilizada"}` and counted the row as failed, while the same action from the detail kebab worked. **Root cause:** the "reactivate unposts first" rule is declared as `preUnpost: true` on the `reactivate` menu action in `artifacts/purchase-invoice/decisions.json`, but it was implemented *only* inside `tools/app-shell/src/components/contract-ui/DetailMoreActionsMenu.jsx` (and duplicated across its two branches). `BulkDocumentAction` knew nothing about the flag and sent a bare `docAction: 'RE'`, which Core rejects — `src-db/database/model/functions/C_INVOICE_POST.xml:948`, `IF (v_Posted='Y') THEN RAISE_APPLICATION_ERROR('@InvoiceDocumentPosted@')`, surfaced as "Factura contabilizada" via the `InvoiceDocumentPosted` `AD_MESSAGE`. **Fix:** the rule now lives in one place, `tools/app-shell/src/lib/preUnpost.js` (`isPosted(row)` — only `'Y'`/`true` count, since the AD Posted-status domain also carries `T`, `E`, `D`, `p`, `i`; and `runPreUnpost({recordId, record, enabled, execute})` → `{ran, success, message}`), called by both `DetailMoreActionsMenu.jsx` (behaviour unchanged) and `BulkDocumentAction.jsx`'s new `preUnpostActions` prop. `tools/app-shell/src/windows/custom/purchase-invoice/index.jsx` mounts the confirm/reactivate instance with `preUnpostActions={['RE']}`. Each row runs unpost → `RE`; a failed unpost aborts that row (a document still carrying its accounting entries is never reactivated) and is reported with the translated backend message. `preUnpost.js` is deliberately a plain module, not a hook, because `BulkDocumentAction` is reached from a `bulkActions` slot that `ListView` invokes as a flat function call (the ETP-5209 Rules-of-Hooks constraint). Full reference: `docs/ui-customization.md` §9e. **Superseded by ETP-5684:** the un-post now runs on the server, inside the reactivation (`ReactivationUnpost`), because `unpost` needs the `showAccountingFields` capability that Sales/Purchasing roles lack; `preUnpost`, `preUnpostActions` and `preUnpost.js` were removed and every surface sends `RE` alone.
 - **ETP-5692 — standalone "Descontabilizar" (reverses the ETP-5302 "no standalone unpost on invoices" decision).** ETP-5302 had deliberately kept invoice unposting *inside* Reactivate (`preUnpost`) only, so the one way to remove an invoice's accounting was to send it back to draft — which blocked accounting-only corrections and is not viable at all on a paid invoice. The invoice now offers **Descontabilizar** as an action of its own, in all three places, all hitting `POST /sws/neo/purchase-invoice/header/{id}/action/unpost` (`DocumentPostingService.unpost()` via `PurchaseInvoiceHeaderHandler` — the same call Reactivate's `preUnpost` step already made, so no backend change):
   - **Detail kebab:** an `unpost` entry in `artifacts/purchase-invoice/decisions.json → window.menuActions` (`action: "unpost"`, `visibleWhenStatus: "CO"`, `visibleWhenFieldTrue: "posted"`, `successKey: "documentUnposted"`, `destructive: true`) — goods-receipt's entry plus the status condition (the two combine with AND). `destructive` only paints the item red; like every Descontabilizar in the SPA it asks for no confirmation.
-  - **Row kebab:** `buildInvoiceRowQuickActions()` in `tools/app-shell/src/windows/custom/shared/useInvoiceWindow.js` (shared with sales-invoice) emits `{ key: 'unpost', neoAction: 'unpost', successKey: 'documentUnposted', destructive: true }` only when the row is `documentStatus === 'CO'` and posted (`isPosted` from `lib/preUnpost.js` — only `'Y'`/`true` count). Menu order is Reactivar → Contabilizar / Descontabilizar (the last two are mutually exclusive). Its `onMenuActionExecuted` now reuses `buildMenuActionExecutedHandler` from `shared/buildDocumentRowQuickActions.js`, which forwards `messageKeys`/`messageParams`, so a closed-period rejection (`PeriodClosedForUnPosting`) is shown translated in the UI locale.
+  - **Row kebab:** `buildInvoiceRowQuickActions()` in `tools/app-shell/src/windows/custom/shared/useInvoiceWindow.js` (shared with sales-invoice) emits `{ key: 'unpost', neoAction: 'unpost', successKey: 'documentUnposted', destructive: true }` only when the row is `documentStatus === 'CO'` and posted (`isPosted` from `lib/postedStatus.js` — only `'Y'`/`true` count). Menu order is Reactivar → Contabilizar / Descontabilizar (the last two are mutually exclusive). Its `onMenuActionExecuted` now reuses `buildMenuActionExecutedHandler` from `shared/buildDocumentRowQuickActions.js`, which forwards `messageKeys`/`messageParams`, so a closed-period rejection (`PeriodClosedForUnPosting`) is shown translated in the UI locale.
   - **Bulk bar:** `PurchaseInvoiceBulkAction` mounts a third `BulkDocumentAction` (`actionMode="neoAction"`, `buildActions={buildInvoiceUnpostActions}`, `rowFilter={invoiceUnpostRowFilter}`, `labelKey="unpost"`). The pair lives in `shared/useInvoiceWindow.js`, not in `BulkDocumentAction.jsx`: unlike the albaranes' posted-only `buildUnpostActions`/`unpostRowFilter` (left unchanged), it also requires status `CO`. In the selection, a not-posted row (`invoiceUnpostRowFilter` → `bulkRowNotPosted`) and a posted row in any other status, e.g. voided (→ `bulkRowNotCompleted`), are skipped and counted under *omitidos (no elegibles)*. The result toast shows only the counters — `useBulkActionToast.js` deliberately drops the per-row reasons (ETP-5316) — so neither text is shown to the user.
   - **Visibility:** the gate is the record's `posted` value. The `posted` grid column is hidden from roles without the `showAccountingFields` capability, but that gate is presentational only — NEO still returns `posted` in list and detail payloads — so, exactly like **Contabilizar** today, the posting actions stay visible to those roles.
-  - Reactivar is unchanged: it still unposts first (`preUnpost: true` / `preUnpostActions={['RE']}`) and then returns the invoice to draft.
+  - Reactivar still unposts first and then returns the invoice to draft — on the server since ETP-5684, so a role without *Show Accounting Fields* can reactivate a posted invoice.
   - **Header dimensions are savable after unposting:** `project` and `costcenter` are locked while posted and editable once unposted (see the CO-only note below for the exact `readOnlyLogic`), and they are now in `draftMode.keepSaveWhenCompletedFields` (`["orderReference", "accountingDate", "project", "costcenter"]` — in `decisions.json` AND in `index.jsx`'s `getInvoiceDraftMode` override, which is the one that actually reaches `DetailView`), so the generic `buildCompletedFieldsGate` lets Save persist them on a Completed invoice. Core agrees: `C_INVOICE_TRG` rejects changes to `DateAcct`, `C_Campaign_ID`, `C_Project_ID`, `C_Activity_ID`, `User1_ID`, `User2_ID`, `A_Asset_ID` only while `Posted='Y'` (its `Processed='Y'` list does not include them), and `C_Costcenter_ID` is in neither list. These are the only header dimensions this window exposes.
   - **Line dimensions are savable after unposting too:** core accepts it (`C_INVLINE_CHK_RESTRICTIONS_TRG` locks line `C_Project_ID`/`C_Costcenter_ID`/`A_Asset_ID`/`User1_ID`/`User2_ID` only while the invoice is posted, and no line dimension column has an AD callout). The window declares `draftMode.editableLineFieldsWhenCompleted: ["project", "costcenter"]` (decisions.json AND the `index.jsx` `getInvoiceDraftMode` override — kept in sync, guarded by the `passes the decisions.json completed-document allowlists through the draftMode override` test in this window's `__tests__/index.vitest.jsx`). On a Completed invoice the lines grid stays locked except for those two fields in the row's **Dimensiones contables** expand panel; each still obeys its own `readOnlyLogic` (CO-only, see below), evaluated against the line merged over the header (`c_invoiceline` has no `posted` column), so they are editable only while the invoice is unposted. A change is saved immediately as a one-field PATCH (`inlineLineUpdateHandlers.js` → `buildCompletedLineFieldUpdateHandler`), with no callout and no price recompute. Mechanism: `docs/decisions-reference.md` → `draftMode.editableLineFieldsWhenCompleted`, `docs/ui-customization.md` §14b.
   - **Only on a Completed (`CO`) invoice (ETP-5692, review S5):** in both header and lines, `project` / `costcenter` carry a decisions.json `readOnlyLogic` override, `@Posted@='Y' | (@Processed@='Y' & @DocStatus@!'CO')` (generated JS: posted, or processed with `documentStatus !== 'CO'`), instead of the AD's bare `@Posted@='Y'`. So they are editable on a draft and on a Completed, unposted invoice, and read-only once posted or in any other processed status — a voided (`VO`) invoice that is not posted keeps them read-only, not merely save-blocked. On the lines the status is read from the header (the gate evaluates the logic on `{ ...header, ...line }`). The restriction lives on these four fields only: `accountingDate` (and `orderReference` on purchase) keep their existing rules, so their behaviour on a voided invoice is unchanged. Guarded by the `real invoice contracts` block of `tools/app-shell/src/lib/__tests__/completedLineEdits.test.js`, which evaluates the real `contract.json` logic for both invoices.
@@ -423,7 +447,7 @@ invoice completed with a total of 0, no payment plan and `paymentComplete = Y`.
   - `tools/app-shell/src/windows/custom/shared/InvoicePreview.jsx` — wires `useInvoicePreview` data into `GenericPreviewModal`; drives the left-panel strategy (drop zone vs. cached file vs. spinner), the `attachmentConfig` prop, and the modal action buttons (Send, Add Payment, Download PDF, Edit).
   - `tools/app-shell/src/windows/custom/shared/GenericPreviewModal.jsx` — domain-agnostic slide-in preview shell. Receives `attachmentConfig` and manages the entire file-persistence lifecycle via `usePreviewAttachment`: GET on mount, drop zone when no file, POST on upload, DELETE on delete button. Emits `data-testid="generic-preview-modal"` and `data-testid="preview-drop-zone"`.
   - `tools/app-shell/src/windows/custom/shared/usePreviewAttachment.js` — GET/POST/DELETE against `/sws/neo/preview-file`. No-op when `storeCondition=false`. Manages the `storedFile` object URL lifecycle (revoke on unmount).
-  - `artifacts/purchase-invoice/generated/web/purchase-invoice/LinesTable.jsx` (pipeline-generated, rendered through `InlineLinesPanel` since `window.linesLayout = "inlineEditable"`) — column list: product, description, invoiced quantity, net unit price (`key: 'listPrice'`, `column: 'PriceList'`, `type: 'amount'`), % discount (`key: 'etgoDiscount'`), tax, line gross amount, plus an expand-row `dimensionsPanel` column for `project`/`costcenter`. The editable price field is `listPrice` (PriceList column), not `unitPrice` (PriceActual). `etgoDiscount` (`EM_Etgo_Discount`) is the discount field for invoice lines. This aligns with `addLineFields.entry` in the generated `HeaderPage.jsx` and with the `INVOICE_LINE_CONFIG` used by `DetailView.jsx`. **ETP-5133:** the `product` column declares `noTruncate: true` — the product name renders in full, scrolling horizontally within its cell on overflow, instead of ellipsizing; `description` is unchanged (still truncates with a hover tooltip). There is no hand-written custom lines-table component for this window anymore — see "Dead custom lines-table components removed (ETP-5133)" below.
+  - `artifacts/purchase-invoice/generated/web/purchase-invoice/LinesTable.jsx` (pipeline-generated, rendered through `InlineLinesPanel` since `window.linesLayout = "inlineEditable"`) — column list: product, description, invoiced quantity, net unit price (`key: 'listPrice'`, `column: 'PriceList'`, `type: 'amount'`), % discount (`key: 'etgoDiscount'`), tax, line gross amount, plus an expand-row `dimensionsPanel` column for `project`/`costcenter`. The editable price field is `listPrice` (PriceList column), not `unitPrice` (PriceActual). `etgoDiscount` (`EM_Etgo_Discount`) is the discount field for invoice lines. This aligns with `addLineFields.entry` in the generated `HeaderPage.jsx` and with the `INVOICE_LINE_CONFIG` used by `DetailView.jsx`. **ETP-5133:** the `product` column declares `noTruncate: true` (also the default for a lookup selector) — the product name renders in full, the column widening to the longest name and the grid scrolling horizontally on overflow, instead of ellipsizing; `description` is unchanged (still truncates with a hover tooltip). There is no hand-written custom lines-table component for this window anymore — see "Dead custom lines-table components removed (ETP-5133)" below.
   - `tools/app-shell/src/windows/custom/purchase-invoice/RelatedDocuments.jsx` — fetches the full purchase order via `fetchById` to render the order chip with formatted title, amount, currency, and status. Goods receipts are fetched via `fetchByCriteria('goods-receipt', ...)` on the same PO id. Payments are resolved through payment-plan → payment-detail → payment-out chain.
   - `tools/app-shell/src/windows/custom/shared/InvoicePaymentHistoryModal.jsx` — uses `useApiFetch()` for authenticated payment-plan, payment-history, financial-account, and register-payment requests instead of receiving token props; refetches the payment plan (not just the payment list) after a payment is registered so its own "Saldo pendiente" stays accurate within the same modal session.
   - `tools/app-shell/src/windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx` — the list's payment badge cell; `onPaymentAdded` calls `props.onDataMutated` (wired by `ListView.jsx` to the list's data-refresh hook) so the "Saldo pendiente" column refreshes after registering a payment without a manual reload.
@@ -477,33 +501,47 @@ header's `salesOrder`. GO's own auto-generation path was never affected
 (`CreateDraftInvoiceHandler` already called `invoice.setSalesOrder`); only the manual
 import-lines path left it empty.
 
-**Import from Purchase Order** (`artifacts/purchase-invoice/custom/ImportFromPurchaseOrderModal.jsx`):
-- Lists confirmed purchase orders (`documentStatus=CO`) for the same supplier with `invoiceStatus < 100`.
-- Expanding an order row lazy-loads its lines with product name, ordered quantity, unit price, and discount.
-- Already-imported lines (matched via `salesOrderLine` / `C_OrderLine_ID` on existing invoice lines) are grayed and labeled "Ya importado".
-- Each imported line is POSTed to `/purchase-invoice/lines` with `salesOrderLine`, `invoicedQuantity`, `unitPrice`, `listPrice`, `etgoDiscount`, `tax`, `uOM`, and `lineNo`.
-- `afterImport`: if every imported order shares the same non-zero `etgoTotalDiscount`, a PATCH updates the invoice header with that discount so the `DocumentTotalsPanel` reflects it immediately.
-- **Currency filter — ETP-4029:** the modal fetches the invoice's own header (`GET purchase-invoice/header/{id}`) and keeps only candidate orders whose `currency` matches the invoice's current header currency (purchase orders carry `currency` directly). Empty-state message when candidates exist but none match: `noPurchaseOrdersMatchCurrency`.
+**Every order of a multi-order invoice is a related document (ETP-5828).** When the lines come from
+more than one order the header's `C_Order_ID` is blanked (rule above), so the order chip read from
+`salesOrder` alone vanished. Both invoice headers now inject `linkedOrders` on the detail GET
+(`InvoiceDetailEnrichment#enrichLinkedOrders`): the distinct orders reached through the lines'
+`C_OrderLine_ID`, `ETGO_DTO` line excluded, each `{id, documentNo, documentStatus, grandTotalAmount,
+currency$_identifier, orderDate, isQuotation}`. The related-documents `order` source
+(`purchaseRelatedDocs.js`, `invoiceOrdersFetch` in `relatedSources.js`) renders one chip per entry
+and adds the header order (`fetchById('purchase-order', …)`) only when it is not already among them;
+with no `linkedOrders` the header order stays the only one. `depsKey` includes the `linkedOrders`
+ids, so the chips refresh when the header is re-read after an import from order. The order side
+(`listInvoices`, `OrderInvoiceListSupport`) already joined through the invoice lines.
+
+**Import from Purchase Order** (`artifacts/purchase-invoice/custom/ImportFromPurchaseOrderModal.jsx`, a thin entry point since ETP-5828: `<InvoiceOrderImportModal direction="purchase" />`):
+- The SAME popup as sales invoices (`tools/app-shell/src/windows/custom/shared/InvoiceOrderImportModal.jsx`, data side `invoiceOrderImport.js`); only the specs (`purchase-order` → `purchase-invoice`) and the labels differ — since ETP-5828 QA MCP-2 also the listing rule and the import path are the same as sales and the MCP. Layout, notice area, footer and decisions: «Unified «Importar desde pedido» popup (ETP-5828)» in `docs/generated-custom-windows/sales-invoice.md`.
+- **Listed through the invoice's actions (ETP-6099).** Like sales, the orders come from this invoice's `availableOrders` action (`{ limit: 1000, includeCovered: true, detail: true }`, every page: the supplier's completed orders in the invoice's currency with something pending) and each order's lines from ONE `availableOrderLines` call (`{ orderId, includeCovered: true }`), read when the order is expanded or ticked (`eagerLoadLines={false}`; the row hides an order with `pendingLines: 0` and shows the row's `amount` as its total). This replaced the company-wide 500-order GET filtered in the browser and one order-lines GET per order at opening: calls at opening 3 + N → 3 (the list, plus this invoice's lines and header GETs, which feed the global-discount notice). Only when the list is empty is the supplier's order list read (server-filtered by partner and `CO`), to tell «no orders in this currency» apart. A failed read shows the load-error toast (`describeLoadFailure`) and an empty list. **Pending rule = the server's (ETP-5828 QA MCP-2):** ordered − invoiced − what any draft invoice already holds, as on sales and through the MCP. Until then the popup asked `pendingBasis: 'classic'` (no draft deduction) and offered lines another draft purchase invoice already held; the classic rule of these two order actions was removed from the backend. The action answers newest by order date; the popup re-sorts by the row's `creationDate` (the reason for `detail` on the list, `newestCreatedFirst`), so the order stays newest created first.
+- Lines with nothing left are greyed and never selected. Under the product: «ya importado» when the line is on THIS invoice (matched via `salesOrderLine` / `C_OrderLine_ID` on its lines) or fully invoiced; a line partly on THIS invoice with quantity still pending stays selectable for the rest and says «2 ya en esta factura» (ETP-5828 QA UI-7; joined with « · » to the other-drafts note when both apply); «en factura borrador FV…» (several: «en facturas borrador FV1, FV2») when OTHER draft invoices took it — from the line's `inDraftInvoices` (ETP-5828 QA UI-4, `orderLineNote`).
+- A line other draft invoices hold only PART of stays selectable at the reduced quantity and says how much and where: «1 en factura borrador FC1000020» / «3 en facturas borrador FC1000020, FC1000023» (ETP-5828 QA OBS-2, from the per-draft `quantity` of `inDraftInvoices`). Every note wraps onto at most two lines inside the product column, with the full text as a tooltip (QA BUG-1: it was cut at «…borrador FV1…»); the row keeps its fixed height.
+- **Server-side import (ETP-5828 QA MCP-2).** The selection is imported with ONE `POST purchase-invoice/header/{id}/action/importOrderLines` call (`{ orders: [{ orderId, lines: [{ sourceLineId, quantity }] }], carryGlobalDiscount }`), the action the MCP uses: the server copies price, discount, tax and UoM from the order line, distributes each quantity first over the order line's completed, not yet invoiced receipt lines (one invoice line per receipt line) and invoices the rest against the order line, and carries the global discount in the same transaction; a refusal (more than pending, a discount conflict) imports nothing. It replaced one `POST /purchase-invoice/lines` per line plus a browser-side header PATCH of `etgoTotalDiscount` (`buildOrderInvoiceLineBody`, the hook's `afterImport` and `shouldPatchInvoiceGlobalDiscount` were removed), which also closes QA UI-1 on purchases: the totals no longer show a mix while the PATCH lands. The toast reports what the server says it did (`globalDiscount` of the answer).
+- Global discount carry-over: the «% Dto. global X%» badge, the row total (the plain sum of its lines, no global discount applied — ETP-5828, QA obs. 3), the carry toggle and the three warnings (texts in the sales-invoice guide; the «orders with different %» one is generic and lists no orders since the ETP-5828 QA decision) are those of `useOrderGlobalDiscountImport.jsx`, decided by `resolveOrderGlobalDiscount` and sent as `carryGlobalDiscount`; a conflict the server finds anyway answers 422 `globalDiscountConflict` and imports nothing, as on sales.
+- **Currency filter — ETP-4029:** `availableOrders` only lists orders in the invoice's current currency; when it lists none, the popup compares the supplier's completed orders with the invoice header's currency (`GET purchase-invoice/header/{id}`, read at opening for the global-discount notice anyway). Empty-state message when candidates exist but none match: `noPurchaseOrdersMatchCurrency`.
 
 **Import from Goods Receipt** (`artifacts/purchase-invoice/custom/ImportFromGoodsReceiptModal.jsx`):
-- Lists completed goods receipts (`documentStatus=CO`) for the same supplier with `invoiced !== true`.
-- Each receipt row shows its backing purchase order number (`salesOrder$_identifier`) as the secondary label (right side of the row), not the line total.
-- Receipt lines carry no price; prices are resolved via the `/purchase-invoice/lines/callout` cascade (same pattern as `ImportFromShipmentModal` on the sales side).
-- Already-imported lines are detected via `goodsShipmentLine` / `M_InOutLine_ID` on existing invoice lines.
-- The backing PO line (`salesOrderLine` on the receipt line) is looked up in `/purchase-order/lines/{id}` to carry the line-level discount into the invoice.
+- **Listed through the invoice's actions (ETP-6099, speed):** opens with ONE call, the invoice's `availableReceipts` action (`POST purchase-invoice/header/{id}/action/availableReceipts`, `{ limit: 1000, includeCovered: true, detail: true }`, paged by `importActionClient.listAll`): the supplier's completed receipts in the invoice's currency with something to invoice, re-sorted newest-created first (`creationDate`). The 500-receipt GET, the invoice-line and header GETs, the product selector download and the per-order currency GETs are gone from the opening. A receipt with nothing left (`pendingLines: 0`) is hidden from its own row (`isDocumentCovered`). Lines load on expand (`eagerLoadLines={false}`), ONE `availableReceiptLines` call per receipt (`includeCovered: true, detail: true`). A failed read shows the `describeLoadFailure` toast and an empty list.
+- Each receipt row shows its backing purchase order number (`orderDocumentNo`) as the secondary label (right side of the row), not the line total.
+- Receipt lines carry no price; prices are resolved via the `/purchase-invoice/lines/callout` cascade (same pattern as `ImportFromShipmentModal` on the sales side) on EXPAND (row total) and again per selected line at IMPORT; the invoice header and product selector are read once, on the first expand/import (shared `invoiceImportPricing.js`).
+- Already-imported lines come flagged by the server (`importedHere`: this invoice holds the receipt line or its order line) and are greyed «ya importado» at their received quantity, as is any line with pending 0; a line another invoice holds only in part (`invoicedElsewhere` with pending left) stays selectable for the rest; a line with nothing left because OTHER draft invoices took it names them instead, «en factura borrador FC…» / «en facturas borrador FC1, FC2» (`inDraftDocuments` of `availableReceiptLines`, keys `inDraftInvoiceOne/Many`, `describeReceiptLine`); the others offer the server's pending quantity. **Pending rule = the server's default, as on the sales «Importar desde albarán» (ETP-5828 QA UI-8):** what is left to invoice, completed and draft invoices deducted; a receipt fully invoiced elsewhere comes covered. Until then both reads asked `pendingBasis: 'classic'` (full received quantity, greyed only when THIS invoice held it, no draft deduction), which let the same receipt line be invoiced twice.
+- The backing PO line and its discount come on the line row (`orderLine`, `orderLineDiscount`), no `/purchase-order/lines/{id}` GET.
 - POST body: `goodsShipmentLine`, `salesOrderLine`, `invoicedQuantity`, `unitPrice`, `listPrice`, `etgoDiscount`, `tax`, `uOM`, `lineNo`.
-- **Currency filter — ETP-4029:** `M_InOut` (goods receipts) has no `C_Currency_ID` column, so currency is resolved through the receipt's linked purchase order; candidates whose linked order currency does not match the invoice's current header currency are excluded, and candidates with no linked order are never excluded. Empty-state message when candidates exist but none match: `noGoodsReceiptsMatchCurrency`. Both import modals share the `noCurrencyMatchMessageKey`/`excludedByCurrency` mechanism on the generic `ImportLinesModal.jsx`, and both re-read the invoice's current header currency on every fetch, so switching the header currency and reopening the modal re-filters immediately.
+- **Currency filter — ETP-4029:** `M_InOut` (goods receipts) has no `C_Currency_ID` column, so currency was resolved through the receipt's linked purchase order; since ETP-6099 the server compares the receipt's own `etgoCurrency` (accepted change). When `availableReceipts` lists nothing, the popup reads the header currency and the supplier's completed receipts in another `etgoCurrency` to choose the empty-state message: `noGoodsReceiptsMatchCurrency`. Both import modals share the `noCurrencyMatchMessageKey`/`excludedByCurrency` mechanism on the generic `ImportLinesModal.jsx`, and both re-read the invoice's current header currency on every fetch, so switching the header currency and reopening the modal re-filters immediately.
 
 **`PurchaseInvoiceBottomPanel.jsx`** was rewritten to wire both modals:
 - `PurchaseInvoiceLinesEmptyState`: shows "Importar desde envío" (receipt) and "Importar desde pedido" (order) buttons when `isDraft && canAddLine && bpId`. Receipt button is first (mirrors sales-invoice order).
 - `PurchaseInvoiceLineActions` (forwardRef): exposes `openImportReceiptModal` and `openImportOrderModal` via `useImperativeHandle` for use from the "+ Añadir línea" dropdown.
 - `PurchaseInvoiceBottomPanel.lineMenuActions`: returns `[{ key:'import-receipt', … }, { key:'import-order', … }]`.
 - **Save-remount modal-type gotcha — ETP-4583:** clicking either import button on a brand-new (unsaved) invoice calls `onSave('order'|'receipt')`, which auto-saves and navigates to the persisted record, remounting `PurchaseInvoiceBottomPanel`. The remount resets the local `pendingModal` ref to its default, so the just-clicked button's modal type would otherwise be lost. Both `PurchaseInvoiceLinesEmptyState` and `PurchaseInvoiceLineActions` now pass the modal type explicitly into `onSave(...)` (never a bare `onSave()`), and the post-remount effect trusts the `forceOpen` prop — carried through `location.state.openImportModal` — over `pendingModal.current` when both are present. Identical fix already landed on the sibling `sales-invoice`'s `InvoiceBottomPanel.jsx` (ETP-4459); the two components are separate copies (not shared code), so the same latent bug had to be fixed independently here. Any future window with an import/action button that can trigger a save-and-navigate on an unsaved record must carry its explicit type through navigation state rather than a component-local ref, since that ref does not survive the remount.
+- **No save on opening a clean invoice's import popup — ETP-6099:** all four «Importar desde…» popups (receipt, order, return, source invoice) of `PurchaseInvoiceBottomPanel.jsx` now pass the shared frozen `IMPORT_SAVE_OPTIONS` (`{ skipSaveWhenClean: true }`, `tools/app-shell/src/windows/custom/shared/importSaveOptions.js`) to DetailView's shared `handleImportClick`, whether opened from the empty-state buttons or from the «+ Añadir línea» menu (`lineMenuActions` → `importRef.current.open*Modal`). On an existing invoice with no unsaved header edits the popup opens without saving or re-reading the invoice, so the «Registro guardado» toast no longer appears. With pending header edits the header is saved first, and on a new invoice the header is created and the popup reopens after navigation (`forceOpen`), both exactly as before. Same opt-in as sales-invoice «Importar desde pedido» (ETP-5828), now applied to every import popup of sales/purchase invoice, goods shipment and goods receipt.
 
-**`DetailView.jsx` — `onRefresh` after import** now calls both `hook.fetchChildren` (lines) and `hook.fetchById` (header) so `etgoTotalDiscount` set by `afterImport` is immediately reflected in the `DocumentTotalsPanel` without requiring a manual page reload.
+**`DetailView.jsx` — `onRefresh` after import** now calls both `hook.fetchChildren` (lines) and `hook.fetchById` (header) so the `etgoTotalDiscount` the import wrote (server-side since ETP-5828) is immediately reflected in the `DocumentTotalsPanel` without requiring a manual page reload.
 
 **`DetailView.jsx` — `handleTotalDiscountChange`** (saves `etgoTotalDiscount` on blur) now:
-1. Shows `toast.success(ui('totalDiscountSaved'))` on a successful PATCH.
+1. Shows `toast.success(ui('totalDiscountSaved'))` («Descuento total guardado») on a successful PATCH, or `totalDiscountRemoved` («Descuento total quitado», ETP-5828 QA) when the discount was cleared (0 / empty).
 2. Shows `toast.error(...)` on failure instead of silently swallowing the error.
 3. Calls `hook.handleChange('etgoTotalDiscount', pct)` to update the local editing state so a subsequent document save does not overwrite the freshly persisted discount with the stale header snapshot.
 
@@ -511,12 +549,14 @@ import-lines path left it empty.
 
 **`ImportLinesModal.jsx` — free-typing quantity field, ETP-5178:** the per-line quantity input in both `ImportFromPurchaseOrderModal` and `ImportFromGoodsReceiptModal` no longer clamps the value on every keystroke — typing, select-all, delete, and decimal entry all work freely. Range/validity (numeric, non-zero, magnitude ≤ the line's available quantity) is checked only on `onBlur`: an invalid value reverts to the last committed value and shows a `toast.error`, either `qtyMaxAllowed` ("The maximum allowed is {max}" / "El máximo permitido es {max}") when the value exceeds the available quantity, or `qtyMustBePositive` ("The quantity must be greater than 0" / "La cantidad debe ser mayor a 0") for zero/negative/empty/non-numeric input. Fixed once in the shared component, so it applies identically to every import modal that embeds it.
 
+**`ImportLinesModal.jsx` — generic extension props, ETP-5828:** `initialExtraState`, `renderDocAdornment`, `renderSelectionPanel`, `importButtonKey`, `getSuccessToast` and `describeLine` (all optional, defaulting to the previous behaviour; `getSelectionHint`, `selectionPanelMinHeight`, `getDocTotal` and — QA UI-6 — `selectedDocumentsKey` were removed), and the per-line path's `afterImport` also receives `documents`, `extraState` and `selectedDocIds` and returns a value handed to `getSuccessToast`. Every popup built on the modal (order, receipt, return and source-invoice imports) counts the selected LINES in its footer, singular or plural («1 línea seleccionada», «2 líneas seleccionadas») — ETP-5651 removed the `countLinesInFooter` opt-in, so the receipt, return and source-invoice popups no longer say «N Seleccionados». Ticking a document whose lines are not loaded yet loads AND selects them in the same click (QA UI-3). The Figma redesign (fixed 800 × 648 dialog, select-all, master checkbox, −/+ stepper, fixed notice area) applies to every popup of this window built on it, the receipt, return and source-invoice imports included. Prop table: `docs/ui-customization.md` §23.
+
 **Automated evidence (ETP-3908)**:
 - `e2e/tests/flows/purchase-invoice-import-from-order.mocked.spec.js` — 4 mocked Playwright tests: single line (asserts POST body fields), multiple lines (asserts 2 POSTs), line-level discount (asserts `etgoDiscount: 15` in POST), order-level discount (asserts header PATCH with `etgoTotalDiscount: 15`).
 - `e2e/tests/flows/purchase-invoice-import-from-receipt.mocked.spec.js` — 3 mocked Playwright tests: single line with callout-resolved price (asserts `goodsShipmentLine` in POST), secondary label shows PO reference, already-imported lines show "ya importado" and are disabled.
 
 **Automated evidence (ETP-4029 — currency filter on import modals)**:
-- `artifacts/purchase-invoice/custom/__tests__/ImportFromPurchaseOrderModal.test.js` and `artifacts/purchase-invoice/custom/__tests__/ImportFromGoodsReceiptModal.test.js` provide source-level coverage for currency-match filtering (kept when currency matches, excluded on mismatch, never excluded when there is no linked order to compare against) and the correct `noCurrencyMatchMessageKey` per modal (`noPurchaseOrdersMatchCurrency` / `noGoodsReceiptsMatchCurrency`).
+- `tools/app-shell/src/windows/custom/shared/__tests__/invoiceOrderImport.test.js` (the order import, both directions; it replaced `artifacts/purchase-invoice/custom/__tests__/ImportFromPurchaseOrderModal.test.js` in ETP-5828) and `artifacts/purchase-invoice/custom/__tests__/ImportFromGoodsReceiptModal.test.js` provide source-level coverage for currency-match filtering (kept when currency matches, excluded on mismatch, never excluded when there is no linked order to compare against) and the correct `noCurrencyMatchMessageKey` per modal (`noPurchaseOrdersMatchCurrency` / `noGoodsReceiptsMatchCurrency`).
 - `tools/app-shell/src/components/contract-ui/__tests__/ImportLinesModal.vitest.jsx` covers the shared `noCurrencyMatchMessageKey` prop and `excludedByCurrency` state consumed by both modals.
 - `cli/test/etp4029-currency-filter-keys.test.js` is a dedicated i18n parity test asserting the 5 new currency-filter keys (including `noPurchaseOrdersMatchCurrency` and `noGoodsReceiptsMatchCurrency`) exist identically in both `en_US.json` and `es_ES.json`.
 
@@ -637,15 +677,24 @@ Purchase invoices carry the same currency/exchange-rate editing model already sh
 - `header.currency` in `artifacts/purchase-invoice/decisions.json` is `visibility: "editable"`, `form: true`, `section: "principal"`, `readOnlyLogic: "@Processed@='Y'"` — editable while the invoice is draft, locked once completed (this completion lock covers the header currency/rate picker only; since ETP-5657 the **Exchange Rates** secondary tab stays editable on a completed-but-unposted invoice — see the ETP-4030 section below). The field was already `editable` before ETP-4029, but hidden (`section: "other"`, `form: false`); ETP-4029 moved it into the visible principal section.
 - A new hidden field, `eTGOCurrencyRate` (`visibility: "editable"`, `form: false`, `grid: false`), stores the per-invoice exchange-rate override (`C_INVOICE.EM_ETGO_Currency_Rate`, `NUMERIC(20,12)`, nullable — the same column, shared with sales-invoice, since both live on `C_INVOICE`). It is writable by NEO but not rendered as its own form field; `CurrencyRatePicker` reads/writes it as part of the currency selection.
 - `tools/app-shell/src/components/contract-ui/EntityForm.jsx` renders the `CurrencyRatePicker` component (searchable currency selector with an inline rate editor, shared with sales-order/purchase-order/sales-quotation/sales-invoice) instead of the plain `SelectorInput` whenever the field's column is `C_Currency_ID`, the entity is `header`, and the current URL matches `/(sales-order|purchase-order|sales-quotation|sales-invoice|purchase-invoice)(\/|$)/`. Selecting a currency calls the `currencyOptions` header action to list currencies reachable from the org currency (with their rates) and PATCHes `currency`, `currency$_identifier`, and `eTGOCurrencyRate` together.
+  Reopening the picker on a saved currency marks that currency with a check and centres it, and arrows start from it; picking it again just closes the panel (ETP-5948, see `docs/ui-customization.md`).
 - Unlike sales-invoice, `artifacts/purchase-invoice/decisions.json`'s `entities.lines` has no currency field declared at all (no `cCurrencyId` entry) — `C_InvoiceLine` has no `C_Currency_ID` column on either invoice direction, so there is nothing to expose or sync at the line level.
 
 **Known field-order gap (not yet fixed, confirmed against live code):** the ticket behind ETP-4029 calls for "Currency, then Price List" order in the header form. `priceList` in `artifacts/purchase-invoice/decisions.json` carries an explicit `"seq": 70`, while `currency` has no `seq` at all. The generator's form-field sort (`generate-frontend.js`) always places a field that has *any* `seq` value before one that has none, regardless of the seq number — so **Price List currently renders before Currency** on the purchase-invoice header, the opposite of the intended order. (Sales-invoice does not have this problem: neither field has a `seq` there, so the natural DB-extraction order in `contract.json` — which already puts `currency` before `priceList` — applies.) Fixing this requires either giving `currency` a lower explicit `seq` than `70`, or removing `priceList`'s `seq` so natural order takes over — the exact fix must be validated against `contract.json`'s field order before applying it.
 
+### Exchange rate on the accounting date (ETP-5840)
+
+Purchase invoices behave exactly like sales invoices: the rate is taken on the **`accountingDate`**
+(«Fecha contable»), recalculated by the header callout on every change of `currency`,
+`accountingDate` or `invoiceDate`, and saving a foreign-currency invoice with an empty rate is
+refused. Full description (including classic vs NEO completion): `sales-invoice.md` § "Exchange
+rate on the accounting date (ETP-5840)" and `docs/ui-customization.md` §22.
+
 ### Backend wiring
 
-- `CurrencyOptionsHandler` (`@Named("currencyOptionsHandler")`) resolves the org/client/date context needed to list currency options. For invoice specs (`context.getSpecName()` containing `"invoice"`) it loads via `Invoice.class` and uses `getInvoiceDate()`; for order specs it uses `Order.class` and `getOrderDate()` as before. `PurchaseInvoiceHeaderHandler` `@Inject`s `CurrencyOptionsHandler` and passes it into `NeoHeaderActionRouter.dispatch(...)`, exposing `GET /sws/neo/purchase-invoice/header/{id}/action/currencyOptions`.
+- `CurrencyOptionsHandler` (`@Named("currencyOptionsHandler")`) lists the currency options. Since ETP-5840 it no longer branches on the spec name: the handler resolves the document through its `DocumentCurrencyRate.RateType` (entity, rate property, reference-date property) and takes the reference date from the `date` query parameter, else from the saved document's reference date — the accounting date (`DateAcct`) for invoices, never `getInvoiceDate()`. The organization is the saved document's (a new one uses the `organization` parameter, else the session org). It returns every selectable currency (one with a conversion range to or from the org currency on any date) with `rate` (or `null`) and `isOrgCurrency`, org currency first. `PurchaseInvoiceHeaderHandler` `@Inject`s `CurrencyOptionsHandler` and passes it into `NeoHeaderActionRouter.dispatch(...)`.
 - `PurchaseInvoiceHeaderHandler` now implements `afterCallout()` (previously absent), calling `blockCalloutCurrencyUpdate` (strips any callout-pushed `currency` value so currency only ever changes by direct user selection) and `checkExchangeRateWarning` (appends a `WARNING` message when the user changes currency to one with no `C_Conversion_Rate` on the invoice date) — both implemented once on the shared `AbstractInvoiceHeaderHandler` base and called explicitly from the subclass, mirroring the order-side handlers from ETP-4027.
-  - **ETP-4838:** `checkExchangeRateWarning` resolves rate availability through `NeoExchangeRateService.hasRate(...)`, the same lookup behind `GET /sws/neo/validate-exchange-rate` — client-or-system scoped, with the inverse-direction fallback. It previously ran a private query filtered by the current client alone, which stopped seeing the System-level rates once ETP-4474 centralised them there and warned in false on every manual currency change. Full write-up: `sales-order.md` § "`NeoExchangeRateService.hasRate` — the single source of truth".
+  - **ETP-4838:** `checkExchangeRateWarning` resolves rate availability through `NeoExchangeRateService.hasRate(...)`, the same lookup behind `GET /sws/neo/validate-exchange-rate` — client-or-system scoped, with the inverse-direction fallback. It previously ran a private query filtered by the current client alone, which stopped seeing the System-level rates once ETP-4474 centralised them there and warned in false on every manual currency change. Full write-up: `sales-order.md` § "`NeoExchangeRateService.hasRate` — the single source of truth". **Superseded by ETP-5840:** the warning is gone; `afterCallout()` now calls `DocumentCurrencyRate.applyToCallout`, which returns the recalculated `updates.eTGOCurrencyRate = {"value": rate|null}` on a change of `currency`, `accountingDate`, or `invoiceDate` (through the cascade that writes `accountingDate`).
 - `PurchaseInvoiceHeaderHandler.afterHandle()` calls `AbstractInvoiceHeaderHandler.autoCreateOrUpdateConversionRateDocument(context)` unconditionally as its first line, on every successful header POST/PATCH/PUT — before its existing method-gated logic (e.g. `persistOriginInvoice`, which is POST/PUT-only). It upserts the `C_Conversion_Rate_Document` row for the invoice whenever the invoice currency differs from the org currency and an `eTGOCurrencyRate` override is set, recomputing `foreign_amount = grandTotalAmount × (1 / eTGOCurrencyRate)` each time. This keeps the exchange-rate record in sync as the invoice's total changes while lines are added or edited. `InvoiceLineHandler.afterHandle()` calls the same upsert (via its `String`-based overload, resolving the parent invoice ID from the line save) on every line POST/PATCH/PUT, so the rate document also stays current as lines are added one at a time rather than only on header save.
   - **ETP-5547 — the sync is no longer unconditional.** Three guards, because the upsert used to break other requests:
     - **Which requests** (`AbstractInvoiceHeaderHandler.shouldSyncConversionRateDocument`): every CRUD POST/PATCH/PUT. On the ACTION endpoint, only the "Complete" document action (it recalculates the total-discount line right before completing) and actions run on a still-draft invoice (`createLinesFrom*`, `copyFrom`, `calculatePromotions`, `explode`… change the grand total). Custom actions on a processed invoice never re-sync: `registerPayment`/`registerPaymentOut`, `cloneRecord`, `aeatsiiSend`, `tbaiXmlgenerator`, `createShipment`, `post`/`unpost` and `currencyOptions` leave both the rate and the total untouched.
@@ -656,25 +705,29 @@ Purchase invoices carry the same currency/exchange-rate editing model already sh
 
 `InvoiceFromOrderSupport.propagateOrderRateToInvoice(order, invoice)` — already responsible for creating the initial `C_Conversion_Rate_Document` row when an invoice is generated from a source order that has `EM_ETGO_Currency_Rate` set — now also copies the rate onto the invoice's own column: `invoice.setETGOCurrencyRate(rate)`. This single method is shared by both `CreateDraftInvoiceHandler` (sales, invoked from quotations and sales orders) and `CreatePurchaseInvoiceHandler.createFromOrder()` (purchase, invoked when creating a purchase invoice directly from a purchase order), so `currency`, `priceList`, and `eTGOCurrencyRate` are all inherited together on that path.
 
+**ETP-5840 — the rate is no longer inherited.** `propagateOrderRateToInvoice` keeps its name for its callers but now recomputes the invoice's own `eTGOCurrencyRate` from the conversion ranges valid on the INVOICE's accounting date (the order's rate belongs to the order date) and mirrors it into the exchange-rates tab. With no range on that date the rate stays `null`, the invoice is still created, and its next save is refused until a rate is entered. The paragraph above describes the pre-ETP-5840 behavior.
+
 **Confirmed gap — Goods Receipt → Purchase Invoice:** `CreatePurchaseInvoiceHandler.createFromReceipt()` (the path used when generating a purchase invoice from a goods receipt that itself carries a linked purchase order) copies `currency` and `priceList` from the linked order via the same `NeoCommercialDocumentFactory` method used by `createFromOrder()`, but it does **not** call `propagateOrderRateToInvoice(...)`. That call exists only in `createFromOrder()`. The net effect: an invoice created from a goods receipt linked to a non-org-currency purchase order gets the correct currency and price list, but not the exchange rate or the `C_Conversion_Rate_Document` row — the invoice is left as if the currency had just been set for the first time with no rate override, until the user opens `CurrencyRatePicker` and sets one manually. `createFromReceiptNoPo()` (a receipt with no linked order at all) is unaffected by this gap since there is no source rate to inherit in the first place — a newly created invoice without an inherited rate goes through the same unconditional `autoCreateOrUpdateConversionRateDocument` path as any other invoice once a rate is eventually set.
+
+**ETP-5840:** the gap no longer applies as written — no path copies the order's rate anymore; the backend computes an invoice's rate on create from its own accounting date when the body carries none.
 
 ### Manual verification
 
-1. Open a new purchase invoice and confirm the currency field renders as the searchable `CurrencyRatePicker` (not a plain dropdown), listing currencies reachable from the org currency with their rates. Note the current field-order gap: Tarifa currently renders before Moneda, the opposite of the intended order.
+1. Open a new purchase invoice and confirm the currency field renders as the searchable `CurrencyRatePicker` (not a plain dropdown), listing every selectable currency with its rate on the accounting date in the form («—» when there is no range), under the header «Conversiones al dd/mm/yyyy» (`currencyRatesAtDate`). Note the current field-order gap: Tarifa currently renders before Moneda, the opposite of the intended order.
 2. Select a non-org currency with a defined `C_Conversion_Rate`: confirm no warning appears and the field commits normally.
-3. Select a non-org currency with no defined rate: confirm a warning message appears.
+3. Select a non-org currency with no conversion range on the accounting date: confirm it shows «—», stays selected with an empty rate, and that saving without typing a rate is refused with a translated message (ETP-5840).
 4. Save the invoice, add a line, and confirm the invoice's Exchange Rates tab (ETP-4030 section below) reflects an updated `foreignAmount` as the grand total changes — without needing to touch the exchange-rate row directly.
-5. Create a purchase invoice directly from a completed purchase order that has a non-org currency and a set exchange rate; confirm the new invoice inherits currency, price list, and the same rate, and that a `C_Conversion_Rate_Document` row exists for it.
+5. Create a purchase invoice directly from a completed purchase order that has a non-org currency; confirm the new invoice inherits currency and price list, and that its exchange rate is RECOMPUTED on the invoice's own accounting date (ETP-5840 — not copied from the order), with a matching `C_Conversion_Rate_Document` row; with no range on that date the rate is empty and saving asks for one.
 6. Create a purchase invoice from a goods receipt that is linked to a non-org-currency purchase order; confirm currency and price list are inherited but be aware the exchange rate is **not** currently inherited on this path (known gap above) — the invoice will show no rate until one is set manually.
 
 ### Automated evidence
 
 - `artifacts/purchase-invoice/decisions.json` — `header.currency` (editable/principal/`readOnlyLogic`) and `eTGOCurrencyRate` (editable, hidden) field declarations.
-- `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/CurrencyOptionsHandler.java` — branches on `context.getSpecName()` to resolve via `Invoice.class`/`getInvoiceDate()` for invoice specs vs `Order.class`/`getOrderDate()` for orders.
-- `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/AbstractInvoiceHeaderHandler.java` — shared `blockCalloutCurrencyUpdate`, `checkExchangeRateWarning`, and `autoCreateOrUpdateConversionRateDocument` (both the `NeoContext` and `String` overloads) methods, called explicitly from each invoice header subclass.
-- `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/PurchaseInvoiceHeaderHandler.java` — injects `CurrencyOptionsHandler` into `NeoHeaderActionRouter.dispatch(...)`; `afterCallout()` calls `blockCalloutCurrencyUpdate`/`checkExchangeRateWarning`; `afterHandle()` calls `autoCreateOrUpdateConversionRateDocument(context)` unconditionally before its existing method-gated logic (e.g. `persistOriginInvoice`).
+- `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/CurrencyOptionsHandler.java` — resolves the document and its reference date through `DocumentCurrencyRate.RateType` (accounting date for invoices, order date for orders/quotations); accepts `date` and `organization` (ETP-5840).
+- `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/AbstractInvoiceHeaderHandler.java` — shared `blockCalloutCurrencyUpdate`, `checkExchangeRateWarning`, and `autoCreateOrUpdateConversionRateDocument` (both the `NeoContext` and `String` overloads) methods, called explicitly from each invoice header subclass. ETP-5840: `checkExchangeRateWarning` was replaced by `DocumentCurrencyRate.applyToCallout` (callout recalculation) plus the save/complete guards (`ETGO_ExchangeRateMissingOnSave` / `…OnComplete`).
+- `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/PurchaseInvoiceHeaderHandler.java` — injects `CurrencyOptionsHandler` into `NeoHeaderActionRouter.dispatch(...)`; `afterCallout()` calls `blockCalloutCurrencyUpdate`/`checkExchangeRateWarning`; `afterHandle()` calls `autoCreateOrUpdateConversionRateDocument(context)` unconditionally before its existing method-gated logic (e.g. `persistOriginInvoice`). ETP-5840: `afterCallout()` now calls `DocumentCurrencyRate.applyToCallout` instead of `checkExchangeRateWarning`.
 - `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/InvoiceLineHandler.java` — calls the `String`-based `autoCreateOrUpdateConversionRateDocument` overload from `afterHandle()` on every line save.
-- `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/InvoiceFromOrderSupport.java` — `propagateOrderRateToInvoice()` sets `invoice.setETGOCurrencyRate(rate)` in addition to creating the `C_Conversion_Rate_Document` row; called from `CreatePurchaseInvoiceHandler.createFromOrder()` (not from `createFromReceipt()` — see the confirmed gap above) and from `CreateDraftInvoiceHandler` (sales).
+- `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/InvoiceFromOrderSupport.java` — `propagateOrderRateToInvoice()` sets `invoice.setETGOCurrencyRate(rate)` in addition to creating the `C_Conversion_Rate_Document` row; called from `CreatePurchaseInvoiceHandler.createFromOrder()` (not from `createFromReceipt()` — see the confirmed gap above) and from `CreateDraftInvoiceHandler` (sales). ETP-5840: it now recomputes the rate on the invoice's accounting date instead of copying the order's.
 - `tools/app-shell/src/components/contract-ui/EntityForm.jsx` — `isCurrencyRateSelectorField()` includes `sales-invoice|purchase-invoice` in its URL match regex.
 - `tools/app-shell/src/windows/custom/shared/InvoicePreview.jsx` — dual-currency computation via `useDocumentCurrency`/`useCurrencyPrecision`, feeding the shared `SummaryCard` component (same mechanism documented in `sales-invoice.md`); covered by `InvoicePreview.vitest.jsx` (`describe('dual-currency via useDocumentCurrency (ETP-4029)')`).
 - `docs/plans/ETP-4029-currency-invoice.md` records the full implementation trace, including the Phase 7 gap analysis (the field-order fix needed on purchase-invoice, the BP-linked price-list fallback already working via the classic `SE_Invoice_BPartner` callout, and the receipt-path rate-inheritance gap detailed above).
@@ -687,6 +740,7 @@ When a purchase invoice is issued in a currency other than the organization's ba
 
 - Declared in `artifacts/purchase-invoice/decisions.json → window.secondaryTabs.exchangeRates` (`label: "Exchange rates"`, `tabOrder: 50`) and resolved as the `exchangeRates` child entity (`javaQualifier: "invoiceExchangeRateHandler"`). The tab maps to the document conversion-rate records (`C_Conversion_Rate_Doc`) tied to the invoice header. ETP-4836: the label was previously `"Exchange Rates"` (capital R) — a casing typo that didn't match the locale dictionaries' `tabs["Exchange rates"]` entry (lowercase r, the tab's real AD_Tab name), so it always rendered untranslated regardless of locale. Every other window's `secondaryTabs.<key>.label` (`contacts`, `warehouse`, etc.) follows the same convention — an explicit label string that must match a dictionary key exactly — so the fix here is the same one-line casing correction, no generator change needed.
 - `foreignAmount`'s label is overridden per-window via `window.labelOverrides.{es_ES,en_US}.Foreign_Amount` (ETP-4836: the shared `Foreign_Amount` AD_Element label is also used by Payment Out's Exchange Rates tab, so the fix is scoped here rather than edited in the global dictionary) and the field is declared `noTrailing: true` (ETP-4836: it's the only `amount`-type column in this grid, so the generic "last amount column hides under row-hover action icons" heuristic in `InlineLinesPanel.jsx` was swallowing its editable input entirely — `noTrailing` opts it out).
+- **Visibility — ETP-5986:** the tab is not always shown. `window.secondaryTabs.exchangeRates.visibleWhenLogic` is `"@C_Currency_ID@!'' & @C_Currency_ID@!@#OrgCurrencyId@"` (generic mechanism: `docs/decisions-reference.md` → `secondaryTabs` → `visibleWhenLogic`). The tab appears only when the invoice's currency is set and differs from the **logged-in organization's** currency (`OrgCurrencyId`, from `/sws/neo/session` — the same value as the Organization window's "Moneda"; NOT the invoice's own Organization field). It is evaluated against the live header record, so choosing a foreign currency on a new, unsaved invoice shows the tab immediately and setting the org currency back hides it again. It is fail-closed: while the org currency is still loading (or `/session` fails, or the org has no currency) the tab stays hidden. A hidden tab is not rendered, not fetched, and an `openSecondaryTab` deep link to it is a no-op. It composes with the tab's `readOnlyLogic` and `requireSavedRecord` below, which are unchanged (a visible tab on an unsaved invoice is still disabled until the header is saved).
 - **Visible columns:** Currency (derived from the document, `form: false`), To Currency, Rate, and Foreign Amount. The inline add-row exposes `addLineFields: ["toCurrency", "rate", "foreignAmount"]` — Currency is filled from the parent rather than typed.
 - **`rate` is declared `"type": "number"` in decisions.json — ETP-5657:** same override, for the same reason (AD reference `800019` is not mapped by the core extractor yet), as on the sales invoice — see [Sales Invoice — Exchange Rates secondary tab](sales-invoice.md#exchange-rates-secondary-tab).
 - **`requireSavedRecord: true`** — the tab is only usable once the invoice header has been saved (a document rate needs a persisted invoice to attach to).
@@ -726,6 +780,7 @@ The block surfaces the message `SMFCR_NoRateOnComplete` followed by the currency
 5. Add the document rate (or a matching `conversion-rates` record) and confirm completion now succeeds.
 6. On the completed (not yet posted) invoice, confirm the Exchange Rates tab is still editable and a rate change saves (ETP-5657).
 7. Post the invoice and confirm the tab is read-only (no edit/delete affordances); unpost it and confirm the tab is editable again. On a reversed invoice the tab stays read-only.
+8. **ETP-5986 — tab visibility.** (a) New invoice in the organization's currency: no Exchange rates tab. (b) Switch the Currency field to a foreign currency before saving: the tab appears. (c) Switch it back to the org currency: the tab hides. (d) Reload a saved foreign-currency invoice: the tab is present and shows its rows. (e) With that invoice open on **Others** (or any other tab), switch Currency to the org currency: the tab hides and the active tab stays on the same tab, not a neighbouring one. (f) Payments and other windows behave as before.
 
 ### Automated evidence
 
@@ -1099,6 +1154,16 @@ Where the backend serves it, `pisPending` is preferred over the status: the invo
 action (`paymentListItem`) computes it exactly as processed + initiated over PIS + no bank
 transaction. Elsewhere the `PPM` status answers the same question on its own.
 
+`REM_SENT` (the payment of a confirmed remittance the bank has not paid yet) reads **«Remesado»**
+(amber) on the same surfaces, evaluated ahead of the processed check so it never reads "depositado";
+`REM_CANCEL` stays deposited. The Payment Out sidebar labels it «Pago confirmado · en remesa». See
+*Invoices in a confirmed remittance — ETP-6247* below (ETP-6247).
+
+`RPVOID` (a voided payment) reads **«Anulado»** (destructive) on the
+same surfaces, also evaluated ahead of the processed check, and is not counted as a registered
+payment in the invoice modal's footer. The Payment Out sidebar labels it «Pago confirmado · anulado»
+(ETP-6247).
+
 ### Where the code lives
 
 - Frontend: `NewPaymentEntryModal.jsx` (PIS block, polling, form lock), `PisCallbackPage.jsx`
@@ -1363,19 +1428,95 @@ rectificative type and the legacy `APC` credit memo.
   for a different purpose (349 corrective-box reporting). The two are independent.
   - **New (ETP-4755): the tab's "Correctiva del 349" checkbox is now gated by the tenant's
     Fiscal Models catalog.** `ReversedInvoicesPanel.jsx` — shared, unchanged, by both
-    `sales-invoice` and `purchase-invoice` — fetches the cross-spec, generic
-    `GET /sws/neo/fiscal-models-catalog` endpoint (the same per-`AD_PREFERENCE` catalog the
+    `sales-invoice` and `purchase-invoice` — reads the cross-spec, generic
+    `GET /sws/neo/fiscal-models-catalog` endpoint through the shared
+    `fiscal-models/useFiscalModelsCatalog.js` hook (ETP-5831) (the same per-`AD_PREFERENCE` catalog the
     `fiscal-models` window itself uses to enable/disable tax forms; see
     `fiscal-models.md`'s "Downstream consumer" note for the full write-up) and only renders
     the checkbox (plus its dependent AEAT year/period/base-amount fields) when the catalog
     confirms Modelo 349 is active. **Fail-closed** in every failure mode — loading, non-200,
     network error, or a malformed/missing-key response all hide the checkbox, never show it
-    by default. The read-only "Modelo 349" grid-column badge (`CorrectivaBadge`) is **not**
-    gated — it always reflects the underlying `aEAT349IsCorrective` value regardless of
-    catalog state; only the interactive checkbox is affected. **Known non-blocking gap:**
-    toggling 349 off does not clear or warn about an already-`true` `aEAT349IsCorrective` on
-    existing lines — the checkbox just becomes invisible while the data (and the grid badge)
-    stay intact.
+    by default. **Since ETP-5831 (CP-14) the whole "Modelo 349" grid column — header and
+    `CorrectivaBadge` cells — follows the same gate** (`catalogLoaded && isModelActive(activeModels,
+    '349')`): it is absent while the catalog loads and whenever 349 is inactive, so it never
+    flashes in. The column is also dropped from the personal-view column list
+    (`gridColumns`), and the full-width rows (loading, expanded form, draft) span 6 cells
+    instead of 7. Until ETP-5831 the badge column was deliberately left ungated. **Known
+    non-blocking gap:** toggling 349 off does not clear or warn about an already-`true`
+    `aEAT349IsCorrective` on existing lines — the checkbox and the column just become
+    invisible while the data stays intact (and reappears when 349 is switched back on).
+  - **New (ETP-5059): the 349 year and period are bound to the original invoice.** The
+    classic module `org.openbravo.module.aeat349.es` (trigger `AEAT349_CINVREV_TRG0` on
+    `C_Invoice_Reverse`) now accepts, for a "Correctiva del 349", only the original invoice's
+    fiscal year (the `C_Year` of the org's inherited calendar named after the `YYYY` of its
+    `DateInvoiced`) and only its month (`MM`) or its quarter (`1T`..`4T`); `0A` and every other
+    code are refused (annual 349 filing is no longer used, in Classic or in GO). Classic enforces
+    the rule through two `AD_Val_Rule`s and a callout, which this custom panel bypasses, so
+    `ReversedInvoicesPanel.jsx` (shared by both windows) mirrors it:
+    - **Pickers.** The panel reads the original invoice by id (`GET {spec}/header/{id}`) and
+      derives its year/month/quarter from `invoiceDate` with `parseCalendarDate`. The
+      **Periodo** select offers exactly two options — the month (default) and the quarter —
+      and the **Año** select offers only the original's year from `/fiscal-calendar/year`.
+      When that year is missing from the calendar the select offers nothing and the save
+      returns the backend's own refusal. A legacy row that stores a period outside the pair —
+      e.g. `0A`, labelled "0A - Anual" — keeps it visible as an extra option instead of being
+      masked; `0A` is never offered for a new choice. To fix such a row, choose the month or the
+      quarter: the year is sent as `null` and the trigger fills it. Changing only the year
+      re-sends the stored `0A` and the trigger refuses it with the period message.
+    - **Defaults.** On an existing row, ticking the box saves at once with
+      `{aEAT349IsCorrective: 'Y', aEAT349CYear: null, aEAT349Period: null}`; the trigger fills
+      the original's year and month and the panel re-reads the row. Switching between month
+      and quarter saves the whole group with the year as `null`, so the trigger re-fills the
+      original's year and a legacy row with a wrong year can still be corrected. On a saved row none of
+      these changes is applied optimistically: while the PATCH is in flight the checkbox shows a
+      spinner and it and both pickers are disabled, and the row only changes after the silent
+      re-read (no loading line), so a refusal never flashes the fields open and shut. Draft rows
+      keep editing locally. On a draft row nothing
+      is sent for year/period unless the user changes the period, so the trigger fills each
+      created row from its own original; picking a different original clears any year/period
+      chosen for the previous one. Changing the original of a saved corrective row re-takes the
+      new original's year on the backend, and its month unless the stored period already fits.
+    - **Errors.** The trigger raises `@EM_AEAT349_CINVREV_YEAR@`, `@EM_AEAT349_CINVREV_PERIOD@`,
+      `@EM_AEAT349_CINVREV_NO_YEAR@` (year missing from the calendar),
+      `@EM_AEAT349_ORIG_NOT_POSTED@` (original not posted) and `@EM_AEAT349_ZERO_BASE_RECT@`
+      (the PERIOD text reads "El período de la correctiva del 349 debe ser el mes o el trimestre
+      de la factura original.").
+      NEO translates them before answering (`{"error":{"message":"<AD_Message text>"}}`,
+      verified against the live backend), and the panel shows that text as the toast; the row
+      stays as the database left it (box unticked, fields closed). A request with no HTTP answer
+      shows the already-translated network message (`isNetworkError(err)` → `err.message`, see
+      `docs/request-policy.md`); any other unexpected failure keeps `rectSaveError`. The 349
+      base amounts and the original invoice amount are formatted with the canonical
+      `formatCurrency('EUR', …)`.
+    - **Earlier correctives count only once posted.** The base an earlier 349 corrective
+      consumes is subtracted only after that corrective is posted, matching the 349 report,
+      which reads posted invoices only. To keep the base from being allocated twice, the module
+      (function `AEAT349_CINVREV_BASE`) raises `@EM_AEAT349_CORR_NOT_POSTED@` — "Existe una
+      correctiva del 349 del mismo operador, año y período pendiente de contabilizar.
+      Contabilícela antes de continuar. Factura: <nº documento>" — when another 349 corrective
+      of the same operator, year and period (exact period text) dated in the same month or
+      earlier is completed (`CO`/`CL`) but not posted. Posting states `D` (document disabled)
+      and `T` (table disabled) never post, so they do not block; every other non-posted state
+      does, posting errors included. The toast names the blocking invoice; the user resolves
+      it by posting that corrective (**Contabilizar**) and retrying. In GO, completing does not
+      post: the background accounting process posts about every 5 minutes, and the manual
+      Contabilizar / Descontabilizar actions exist, so this state is reachable in GO.
+    - **Re-checked at completion.** The base checks (pending-posting block,
+      `@EM_AEAT349_ZERO_BASE_RECT@`, negative base `@EM_AEAT349_NEGATIVE_RECT_E@`/`_S@`) run
+      when the reversed-invoice row is saved AND again when the rectificative is completed
+      (`AEAT349_REVINVOICES_CHECK` on the `C_Invoice_Post` extension point, `DocAction = CO`),
+      because earlier correctives may have been completed or posted in between. A refusal at
+      completion surfaces as the completion error. It only validates: the stored "Base 349"
+      shown on the row is not recalculated at completion.
+    - **Accepted limitations.** One year/period per rectificative row; a multi-selection draft
+      that picks the quarter sends it to every created row, so originals from different
+      quarters need separate saves. Month and quarter correctives consume the declared base by
+      exact period text, so a month corrective and a quarter corrective of the same period do
+      not see each other's consumption. When two draft rectificatives share an original, the
+      "Base 349" stored on the second row can be stale (it was computed when the row was saved
+      and is not refreshed at completion); the completion re-check still blocks an over-allocation.
+      A corrective whose posting failed (posting error state) blocks every later corrective of
+      the same operator, year and period until it is posted.
 
 ### List subset filters: "Todos" / "Facturas" / "Facturas rectificativas"
 
@@ -1494,7 +1635,14 @@ name is already a proper Spanish display string and needs no translation).
     `purchase-invoice/lines/callout` cascade `ImportFromGoodsReceiptModal` uses. Imported
     lines always carry a **negative** invoiced quantity (mirrors sales-invoice's
     `ImportFromReturnShipmentModal` for its `ARI_RM` case) — consistent with "a rectificative
-    invoice generated from a return must always have a negative total."
+    invoice generated from a return must always have a negative total." **ETP-6099:** the popup
+    opens with ONE `availableReturns` call on the invoice (`includeCovered: true, detail: true`;
+    the supplier, status and `invoiceStatus < 100` rules are the server's; re-sorted by
+    `creationDate`; secondary text = `sourceDocumentNo`), loads lines on expand with ONE
+    `availableReturnLines` call (`blockedReason: importedHere` greys a line this invoice holds,
+    at its returned quantity), hides a return with `pendingLines: 0`, and runs the price callout
+    on expand (the row total) and per selected line at import (header and product selector read
+    once, `shared/invoiceImportPricing.js`). A failed read shows the `describeLoadFailure` toast.
   - **"Import from Source Invoice"** (`ImportFromSourceInvoiceModal.jsx`) — lists this
     supplier's own **completed, FAC-subtype only** purchase invoices
     (`getApSubtype(inv) === 'FAC'`, filtered **client-side** because `apInvoiceSubtype` is a
@@ -1510,6 +1658,21 @@ name is already a proper Spanish display string and needs no translation).
     imported from via `C_Invoice_Reverse` — independent of, and does not interfere with, the
     separate "Reversed Invoices" / 349-boxes tab on the same table. `RelatedDocuments.jsx`
     renders one chip per linked origin.
+    **ETP-6099 (speed):** the candidates now come from this invoice's `availableOriginInvoices`
+    action (`{ limit: 1000, includeCovered: true, detail: true }`, every page; FAC-only, own
+    supplier, completed, no currency filter — decided server-side, so the client-side
+    `getApSubtype()` filter is gone) and each source invoice's lines from ONE
+    `availableOriginInvoiceLines` call (`{ invoiceId, includeCovered: true, detail: true }`),
+    read when the invoice is expanded or selected (`eagerLoadLines={false}`). Calls at opening:
+    2 + N (company-wide 500-invoice GET, this invoice's lines GET, one lines GET per candidate)
+    → **1**. The row hides an invoice with `pendingLines: 0` and shows its total from the row's
+    `amount` (unsigned Σ unitPrice × |qty| over all its lines, shown negated). A line already
+    imported here comes with `importedHere: true` and stays greyed with its own quantity. The
+    product callout still runs per selected line at IMPORT time and the header `originInvoices`
+    PATCH is unchanged. A failed read shows the load-error toast and an empty list. Edge
+    differences: lines without a product / with quantity 0 are no longer listed, the row total
+    does not follow a quantity edited in the popup. The list is re-sorted newest created first by
+    the row's `creationDate`, as before.
   - Both modals are wired into all three surfaces FAC's own import options use: the empty-state
     buttons (`PurchaseInvoiceLinesEmptyState`), the ongoing "+ Añadir línea" dropdown trigger
     (`PurchaseInvoiceLineActions`/`detailExtraActions`), and the line kebab menu
@@ -1586,7 +1749,7 @@ window now owns a distinct key for this string.
 - Still open: no dedicated test exists for the new subtype-aware import-button branching in
   `PurchaseInvoiceBottomPanel.jsx` (FAC vs. RECTIFICATIVA empty-state/menu wiring itself, as
   opposed to the modals it renders). No Playwright spec covers the **renamed** subset-filter tab
-  either — the only E2E spec for these tabs, `e2e/tests/flows/purchase-invoice-type-filter.mocked.spec.js`
+  either — the only E2E spec for these tabs, the subset-filter describe of `e2e/tests/flows/purchases/purchase-invoice-batuz-column.mocked.spec.js`
   (ETP-4036), predates ETP-4737 and still asserts the old `filter-creditnotestab` test id and
   "Notas de crédito" tab; the real component (`tools/app-shell/src/windows/custom/purchase-invoice/index.jsx`)
   now renders `filter-rectificativeinvoicestab` instead, so that spec's selectors no longer match
@@ -1671,9 +1834,8 @@ Completing a draft invoice over MCP:
 
 Flow encoded in the prompt: `DR -> CO` completes (computes taxes/totals, creates the payment
 plan), `DR -> VO` voids, `CO -> RE` reactivates and **unposts first** when the invoice was
-already posted (the Reactivate menu action carries `preUnpost: true`; since ETP-5302 the same
-two-step sequence runs from the list's bulk bar too, via `preUnpostActions={['RE']}`, and both
-paths share `tools/app-shell/src/lib/preUnpost.js`), `CO -> CL` closes.
+already posted (since ETP-5684 the server does it, inside the `RE`, for the detail kebab, the
+row kebab and the bulk bar alike — none of them sends `unpost`), `CO -> CL` closes. The same holds through MCP: `etendo_action` with `docAction RE` and `etendo_action_batch` un-post a posted invoice first (a `steps` list in the answer shows it; if the reactivation then fails the un-post stays, `partial` says so).
 Posting is **not** a `documentAction` value — the prompt explicitly tells the agent never to send
 `PO` here. Since ETP-5692 the header declares two MCP action contracts for the ledger, and the
 prompt names both (the raw AD `posted` button is hidden from agents):
@@ -1732,6 +1894,69 @@ surfaces the error instead of proceeding with stale data. **ETP-5700:** the topb
 carried `onSave`/`isDirty` was removed; the form kebab entry's host does not receive them, so the
 kebab entry is disabled while the header is dirty instead (see "Unsaved header edits block the form
 send" in the ETP-5700 section).
+
+**Classic fiscal messages reworded for GO (ETP-6158):** the SII, AEAT 349 and (on a Bizkaia/Batuz
+organisation) TicketBAI messages this window can raise whose Classic text names Classic-only UI
+reach the user reworded with GO's labels, in the UI language, with their AD_MESSAGE key in
+`messageKeys` (REST: the `error` object; MCP: the root of the error result). Done server-side at
+NEO's exit by `ClassicMessageRemap` (`com.etendoerp.go` `docs/neo-headless.md` §4.17: full catalog,
+matching rules, how to add an entry); the Classic `AD_MESSAGE` rows are unchanged. Keys a user can
+meet here: SII `AEATSII_EmptyCertificatePath`, `AEATSII_InvoiceManualSending`,
+`AEATSII_SII_ACCRUAL_DATE_EMPTY`, and the literals `siiMissingInvoiceType` ("Tipo factura", SIF tab)
+and `siiMissingDocumentNo` (below); AEAT 349 `AEAT349_CINVREV_CHECK` (Rectificaciones tab); on
+Batuz, `TBAI_ConfigNotFound` (`PurchaseInvoiceBatuzRegister`) and `TBAI_CertificateNotValid`.
+VERI\*FACTU never applies to purchases, and the TicketBAI recipient checks (`TBAI_EmptyNifCode`,
+`TBAI_EmptyPostalCode`, `TBAI_EmptyDir`) are sales-only (`ProcessInvoiceTbaiHook` checks only
+sales invoices) — see `sales-invoice.md`.
+
+> **Superseded in part by ETP-6158:** the "Nº documento" sentence below is now the literal entry
+> `siiMissingDocumentNo` of that catalog; `remapDriftedFieldLabels` only delegates to it. Only the
+> matched sentence is replaced, not the whole `message`, and the language is captured for every
+> request right after authentication (`NeoLanguage.captureRequestCode()`), not only in
+> `SiiSendHandler`.
+
+**Vendor-reference validation message fully replaced with a bilingual GO sentence (ETP-5745, 5th
+fix) — this is the authoritative note, verified live against this window.** Classic's purchase-only
+pre-send check (`SIIUtils.invoicePreviousValidations`, `org.openbravo.module.sii`, untouched) names
+the field `POReference` by its classic label, "Referencia del proveedor", in a Spanish-only
+sentence — this window renders a DIFFERENT label for that same column. `SiiSendHandler
+.remapDriftedFieldLabels` (`com.etendoerp.go`) detects the classic sentence (by its Spanish text,
+unchanged — classic never localizes it) and replaces the WHOLE message, not just the field name,
+with a GO-authored sentence in the SPA's own current locale:
+- **es_ES:** "La factura de compra debe contener información en el campo Nº documento."
+- **en_US:** "The purchase invoice must contain information in the Document No. field."
+- **Language source:** `NeoLanguage.currentCode()` — the GO locale `NeoAuthenticator` already
+  applies to the request from its `Accept-Language` header, which every `apiFetch` call sends with
+  the SPA's current locale. This is independent of (and more reliable than) `AD_User.AD_Language`:
+  the SPA's language switcher is a pure client-side toggle that never writes back to the backend.
+  **Must be captured BEFORE `executeObuiappClass`, not after** — a live-verified regression found
+  the classic `MultiEnvioFactura`/`MultiInvoiceSIIModification` bridge call itself overwrites
+  `OBContext`'s language back to the user's stored Spanish before this handler ever reads it, if
+  read afterwards (exact clobbering line not pinpointed; see `com.etendoerp.go`'s
+  `docs/neo-headless.md` §5th fix for the full investigation). `executeAction` now reads the
+  language first and threads it down explicitly.
+- **Text source:** the `NeoHints` catalog (`messages/neo_hints_es.properties` /
+  `neo_hints_en.properties`, `com.etendoerp.go`) — the same hand-authored-bilingual-text mechanism
+  already used for other backend-only messages (e.g. `FinancialAccountBankConnectionSupport`'s
+  PSD2 fetch-interval notice), not this module's `ETGO_*` `AD_Message` catalog: those exist as
+  stable identity tokens the SPA re-translates client-side, and their `AD_Message_Trl` rows are
+  mechanically copied from the English base rather than hand-translated — resolving one
+  server-side would render English regardless of locale, which is no fix at all for a user in
+  English who still saw a Spanish sentence. `SifSendingModal.jsx` (the only consumer of this
+  handler's response) reads `response.message` directly with no further translation step, so the
+  text has to already be correct when it leaves the handler.
+- **Verified GO field label source:** this window's own `LABEL_OVERRIDES.es_ES.POReference` /
+  `LABEL_OVERRIDES.en_US.POReference` in `tools/app-shell/src/windows/custom/purchase-invoice/index.jsx`
+  (mirroring `artifacts/purchase-invoice/decisions.json → window.labelOverrides`) — this is what
+  actually renders on screen for the field, confirmed by filling it in and re-sending to SII
+  successfully.
+- **Two wrong guesses this correction supersedes**, both plausible-looking and both wrong — kept
+  here so nobody re-introduces either: (1) `genericLabels.receivedDocumentnoOrderReference` ("Nº
+  Documento Proveedor") — that key belongs to the Fiscal Monitor's "received" table column, a
+  different screen entirely; (2) the raw `AD_Element` translation for `POReference` ("Nº de
+  referencia", `tools/app-shell/src/locales/es_ES.json → fields.POReference.label`) — that is the
+  GENERIC AD field label before this window's own override is applied, and this window always
+  applies the override.
 
 This runs `PurchaseInvoiceHeaderHandler` exactly as the UI does — including the total-discount
 line created before completion — because `etendo_action` executes the entity's `NeoHandler` hooks
@@ -1864,27 +2089,47 @@ document type gets it for free.
 Tests: `ocr/__tests__/hasExtractedData.test.js`, `useOcrExtraction.vitest.jsx`,
 `OcrInlineUploader.vitest.jsx`.
 
-## OCR reader — product matching never assigns a partial match silently
+## OCR reader — product matching assigns only exact or near-identical matches silently
 
-Line products are looked up with `simSearch` (Product, `minSimPercent: 30`, `qtyResults: 3`).
+Line products are looked up with `simSearch` (Product, `minSimPercent: 50`, `qtyResults: 3`; raised from 30 in ETP-5654 to cut low-similarity noise from the suggestions).
 `classifyProductMatch` (`ocr/ingest/purchaseInvoiceDescriptor.js`) decides per line:
 
-- **Exactly one candidate whose name equals the line description** (trim, case-insensitive) →
-  assigned automatically.
-- **Any other candidate** (partial similarity, or two products with the same exact name) → the
-  line goes to the "Asociar productos" popup with the best candidate **preselected** in the
-  product selector. The user can change it, search, create a product, or skip the line with the
-  small "Skip line" button below the selector (`ocr-product-skip-{idx}`, shown only while a product
-  is selected);
-  Continue returns the preselected id unless changed. A **non-dismissible warning banner**
-  (`ocrProductAutoMatchedWarning`) is shown at the top of the popup whenever any row was
-  preselected, and the generic "couldn't auto-match" hint is shown only when at least one row has
-  no suggestion.
+- **Exactly one candidate whose name equals the line description** (trim, case-insensitive and
+  **accent-insensitive**) → assigned automatically. Names are compared through
+  `normalizeProductName` (NFC, trim, lowercase, diacritics stripped), mirrored by
+  `OcrProductMatch.normalizeProductName` in Java, so "Arnes ... talla M" equals "Arnés ... talla M"
+  even though the DB trigram similarity of that pair is only ~82% (CP-7: pg_trgm treats an
+  accented character as a different one). **Deliberate choice: the n-tilde stays distinct** —
+  "año" is not "ano" (different words; never silently assign a different product). Two or more
+  candidates equal after normalization ("Arnés X" and "Arnes X") remain ambiguous. Vendor matching
+  keeps its own normalizer. Because the accent fold also applies to an identical candidate, if the
+  catalog holds both "Arnés X" and "Arnes X" the description "Arnés X" has two normalized-exact
+  matches and goes to the user as a suggestion (`candidates[0]`, which may not be the identical
+  one); this is the safe direction by design. The trim uses the explicit ECMAScript whitespace set
+  on both sides (NBSP and other Unicode spaces included), so "Arnés " with a trailing NBSP equals
+  "Arnés".
+- **Single highest near-identical candidate (ETP-5654, 4th QA pass):** when no exact name
+  applies, the candidate with the highest `similarityPercent` is assigned automatically if that
+  value is **>= 90** (inclusive; `PRODUCT_AUTO_MATCH_MIN_SIMILARITY`) and exactly **one**
+  candidate holds it — even if a runner-up is also >= 90 (96 beats 94). If two or more candidates
+  tie at the highest value (e.g. "talla L" and "talla M" both at 96.7) nothing is assigned and the
+  first candidate returned by the search is only suggested; a tie lower down (96, 94, 94) does not
+  block. A missing, blank or non-numeric similarity (`undefined`, `''`, `NaN`, `"96.7%"`) never
+  qualifies. Two products with the same exact name stay ambiguous. The Java OCR review
+  (`OcrProductMatch`, `auto_matched` state) applies the same rule.
+- **Any other candidate** (highest similarity below 90, a tie at the top, or two products with the same
+  exact name) → the line goes to the "Asociar productos" popup, where the best candidate is only **suggested**
+  (ETP-5654): the row starts undecided and the suggestion shows as a one-click chip below the
+  selector (`ocr-product-suggestion-{idx}`, "Suggested: <name>"). Nothing is selected until the user
+  accepts the chip, picks another product, creates one, or skips the line. A **non-dismissible
+  warning banner** (`ocrProductAutoMatchedWarning`) is shown at the top of the popup whenever any
+  row carries a suggestion, and the generic "couldn't auto-match" hint is shown only when at least
+  one row has no suggestion.
 - **No candidates** → popup without a suggestion, as before.
 
 Example: product "Mantenimiento Web" exists, the invoice line reads "Servicio de desarrollo y
-mantenimiento web" → the popup preselects it under the warning banner; nothing reaches the
-invoice without passing through that review step.
+mantenimiento web" → the popup offers it as a chip under the warning banner and keeps Continue
+disabled; nothing reaches the invoice without an explicit decision on that line.
 
 Tests: `ocr/ingest/__tests__/purchaseInvoiceDescriptor.vitest.jsx`,
 `ocr/__tests__/ProductResolverPopup.vitest.jsx`.
@@ -1906,17 +2151,19 @@ Four links, each of which has to carry the data:
 
 | Step | File | Role |
 |---|---|---|
-| 1 | `ocrDocTypes.js` → `extraHeaderFields` | asks the vision model for the address/contact block |
+| 1 | module `ocr-config.json` (`com.etendoerp.go`, `src/com/etendoerp/go/schemaforge/ocr/`) | the extraction schema and question asked of the vision model, incl. the address/contact block; served by `GET /sws/neo/ocrconfig` and read by `useOcrConfig.js` (ETP-5715) |
 | 2 | `ocrDocTypes.js` → `createPrefilledFrom` | maps extracted payload keys → **contact-form field ids** |
 | 3 | `kinds/EntityField.jsx` | builds the `prefilled` map (generic — reads the config, no per-window code) |
 | 4 | `CreateContactModalAdapter.jsx` → `buildOcrContactSeed` | narrows the map to the `businessPartner` **header** fields and hands it to `RecordCreateModal` as `initialData` |
 
 `createPrefilledFrom` still lists all eight keys — `name`, `taxID`, `address`, `postalCode`,
 `city`, `country`, `etgoEmail`, `etgoPhone` — matching what the vision model extracts, but
-`buildOcrContactSeed` only forwards `name` (via `buildContactSeed`, which also sets `customer`/
-`vendor` from the invoice's purchase direction), `taxID`, `etgoEmail` and `etgoPhone`. Adding a
+`buildOcrContactSeed` only forwards `name` (via `buildContactSeed`), `taxID`, `etgoEmail` and
+`etgoPhone`. Since ETP-5791 it no longer sets `customer`/`vendor`: the contact's type comes from the
+category seeded from the invoice's direction, and the popup refuses a category that is not a vendor
+category (see `contacts.md` → *ETP-5791*). Adding a
 new header field to the popup is still one entry in `createPrefilledFrom` plus a line in
-`buildOcrContactSeed`; a genuinely new extraction field is one `extraHeaderFields` entry.
+`buildOcrContactSeed`; a genuinely new extraction field is one property in the module's `ocr-config.json` (schema, `required` list and description), not an entry in the SPA — the MCP's document-reading tools read the same file.
 
 ### Contact category follows the document (ETP-5654)
 
@@ -1945,6 +2192,16 @@ automatically (and "Añadir dirección" still opens it while the tab has no rows
 name (falling back to España when the invoice has none or it cannot be matched). Region is never
 prefilled and nothing is saved until the user presses Guardar. A second address, or editing one,
 opens without the seed. The former debt `ocr-contact-address-prefill` is closed.
+
+**ETP-5806 — the seeded free text no longer fills an editable field, while `structured-address-for-sepa` is on.** This backend-only flag (TTL 2026-11-15; see `contacts.md`'s "Structured address fields"
+note for the full gating contract) defaults to off pre-launch, in which case this section's
+pre-ETP-5806 behavior is unchanged: the seeded `address` fills the single editable Address line
+directly, same as before this ticket. **While the flag is on**, Address Line 1/2 stopped
+being user-editable in `LocationEditorModal`: the OCR-extracted `address` string seeds only the free-text reference shown by the
+legacy/unstructured-address warning banner (with its Copy button), not Street/Number. The user
+still has to break the OCR'd text down into Calle/Número (and City/Country, already prefilled) and
+Save stays disabled until they do — the prefill saves re-typing the raw text but no longer saves
+the structuring step.
 
 The country-label-to-option-id resolution this section used to describe (`matchOptionByLabel`
 against the country selector, with an `EntityCreationModal` `patchValues` prop merging in the
@@ -2015,15 +2272,16 @@ Each unmatched line is in one of three states, kept per row in `ProductResolverP
 
 | State | How a row gets there | Submitted as |
 |-------|----------------------|--------------|
-| Undecided | Default for a line **without** a suggestion | (blocks Continue) |
-| Product | Created through the "New product" modal, picked from the dropdown, or arrived with a suggestion | the product id |
+| Undecided | Default for every line, **including** one with a suggestion (the suggestion is only a chip) | (blocks Continue) |
+| Product | Created through the "New product" modal, picked from the dropdown, or the suggestion chip was accepted | the product id |
 | Skipped | The user explicitly chose "Skip line" | `null` |
 
 - An undecided row shows "+ Create product" instead of "Skip line". Clicking that label opens the
   "New product" modal; nothing opens or is created automatically. The chevron next to it opens the
   dropdown (search an existing product, "+ Create product", "Skip line").
 - **Continue is disabled while any row is undecided**, and a short helper
-  (`ocrProductResolverIncomplete`) explains why. Rows that arrive with a suggestion count as decided.
+  (`ocrProductResolverIncomplete`) explains why. A row with a suggestion is still undecided until
+  the chip is accepted.
 - Skipping is always explicit (dropdown entry, or the ghost skip button on a row that has a
   product). A skipped row can still go back to creating or picking a product.
 - The `onSubmit` contract is unchanged: `{ [idx]: productId | null }`, where `null` means skipped.
@@ -2041,8 +2299,8 @@ modal, vendor lookup or batch; it is wired per document type through
 **Extracted.** Two nested objects are requested next to the existing `vendor_name` / `tax_id`
 (unchanged): `issuer` and `receiver`, each `{ name, tax_id_raw, tax_id_label, tax_id_type }`, all
 nullable. `tax_id_type` (`vat | national_tax_id | company_registration | personal_id | unknown`) is
-**informational only** — the comparison runs whatever it says. `buildOcrSchema.js` supports the
-nested shape through a `kind: 'object'` field with `properties`.
+**informational only** — the comparison runs whatever it says. The nested shape is a plain nested object schema in the module's
+`ocr-config.json` (the SPA no longer builds the schema: `buildOcrSchema.js` was removed in ETP-5715).
 
 **Organization id.** `GET /sws/neo/session` → `organization.taxId` (`AD_OrgInfo.TaxID`), read
 lazily through `apiFetch` only when a receiver id was extracted. A blank or `?` value reads as "no tax id".
@@ -2058,7 +2316,7 @@ zeros are kept.
 | Status | Condition | Result |
 |---|---|---|
 | `match` | ids equal after normalization | continue |
-| `mismatch` | receiver id present and different | **blocked**: error toast with both ids, flow stops |
+| `mismatch` | receiver id present and different | **blocked**: inline error in the upload panel (no toast), flow stops |
 | `absent` | no receiver id (null, blank or the "?" placeholder) | continue, no session call, no toast; the "Datos detectados" modal shows a non-blocking amber notice (`ocrReceiverTaxIdAbsent`, prop `receiverTaxIdAbsent`) that never affects "Continuar" |
 | `same-as-issuer` | receiver id equals the issuer id (`issuer.tax_id_raw` or `tax_id`) | continue (OCR confusion) |
 | `no-org-tax-id` | organization has no tax id | continue + warning toast |
@@ -2067,18 +2325,21 @@ zeros are kept.
 Out of scope: a legal-entity child organization without its own `AD_OrgInfo.TaxID` is treated as
 `no-org-tax-id` (no inheritance from the parent).
 
-Messages use `toast` from sonner directly (`ocrReceiverTaxIdMismatch`, `ocrOrgTaxIdMissing`,
+The warnings use `toast` from sonner directly (`ocrOrgTaxIdMissing`,
 `ocrReceiverTaxIdUnverified`), not `useBulkActionToast().showResult`, which reads `failed[0].message`
 while this flow passes `{ reason }` (pre-existing, not changed here).
 
-The mismatch error (`ocrReceiverTaxIdMismatch`) is a **persistent** toast: `duration: Infinity`,
-`closeButton: true` and the stable id `ocr-receiver-tax-id-mismatch`, so it stays until the user
-closes it and a second wrong invoice replaces it instead of stacking. Each validation run dismisses
-that id before comparing, so a correct invoice never leaves a stale error on screen. The two
-warnings (`ocrOrgTaxIdMissing`, `ocrReceiverTaxIdUnverified`) stay transient with default options.
+The mismatch error (`ocrReceiverTaxIdMismatch`) is **not** a toast: it blocks the flow and is shown
+**inline** in the "Subir Factura" panel, below the "Extraer y completar" button, with the same red
+text and alert icon as the extraction errors and no retry button. `useOcrFlow` stores it in
+`result.blocked` (a field distinct from `result.error`, which carries failures that already toast
+via `showResult`) and `OcrInlineUploader` renders only that field. The message goes away when it
+stops being true: a new extraction starts, the file is removed, or another file is picked
+(`useOcrFlow` returns `clearResult` and the uploader calls it in those places). The two warnings
+(`ocrOrgTaxIdMissing`, `ocrReceiverTaxIdUnverified`) stay transient toasts with default options.
 
 Tests: `src/components/copilot/ocr/__tests__/receiverTaxIdCheck.test.js`,
-`useOcrFlow.flow.vitest.jsx`, `buildOcrSchema.test.js`.
+`useOcrFlow.flow.vitest.jsx`; the schema's shape is guarded by the module's `OcrConfigTest` and `useOcrConfig.vitest.jsx` covers the load.
 
 ## OCR reader — line tax preselection — ETP-5585
 
@@ -2687,6 +2948,47 @@ warning. The review modal ("Datos detectados en la factura") now looks for it.
 - **Warn only.** Continue stays enabled. A failed lookup (network, non-OK, unreadable answer)
   shows nothing and does not block.
 
+## OCR reader — step flow and Back button — ETP-5654
+
+The OCR upload runs as up to three review steps. `useOcrFlow` drives them as a small state machine
+(`header` -> `lines` -> `build`) instead of a straight-line script:
+
+1. **Datos detectados en la factura** (`OcrReviewModal`). First step: no Back button.
+2. **Líneas detectadas en la factura** (`OcrLinesReviewModal`). Only when the invoice has lines.
+   Back returns to step 1.
+3. **Asociar productos** (`ProductResolverPopup`). Only when some line has no automatic product
+   match; it is opened from inside `buildPurchaseInvoiceBatch` through `askUserForProducts`.
+   Back returns to step 2 (or to step 1 when no lines step was shown).
+
+Back always goes to the previous step that was actually shown. The label is the generic `back`
+i18n key (Back / Atrás); test ids: `ocr-lines-back`, `Button__b3ae11_back`.
+
+**Back signal.** `ocrFlowSignals.js` exports the symbol `BACK`. Each step resolves with its value
+(continue), `null` (cancel) or `BACK`. Cancel is unchanged: it marks the run cancelled, with no
+toast. Back never marks anything. When the popup is backed out of, `askUserForProducts` resolves
+`BACK` and `buildPurchaseInvoiceBatch` returns `{ back: true }` (distinct from `{ cancelled: true }`),
+before any op is built or sent; the flow then re-enters the previous step.
+
+**State is preserved.** Each modal reports its current state through an optional `onStateChange`
+callback right before `onSubmit`/`onBack`; the flow keeps it for the run and passes it back as
+`initialState` (header toggles/values), `initialRows` (line edits, tax included) or
+`initialSelections` (product picks) when the step is shown again. Returning to the header does not
+re-run the vendor pre-resolvers: the restored state already holds the resolved vendor.
+
+**Recompute rule.** The lines depend on the reviewed header: the vendor's location and the invoice
+date feed the default-tax lookup. Moving forward from the header again compares
+`headerDependencyKey(reviewed)` (vendor id + ISO invoice date) with the one the lines were built
+for. Same key: the user's edited rows are reused as they are. Different key: lines are rebuilt from
+the OCR payload and the stale line edits are dropped (their taxes may no longer apply). Product
+picks are keyed by line index and survive either way; a pick whose line is no longer unmatched is
+ignored.
+
+**Irreversible side effects.** Going back never undoes anything. A product created from the
+popup is already saved, and a contact created from the header modal is already saved; both come
+back as ordinary selected values (the product as a selected pick, the contact as the vendor in the
+restored header state), so they are never created a second time. Nothing else is written before
+the final batch, so a Back before "Create" leaves no other trace.
+
 ## Related documents — form and list preview share one definition — ETP-5539
 
 The form's Related Documents tab (`tools/app-shell/src/windows/custom/purchase-invoice/RelatedDocuments.jsx`,
@@ -2703,6 +3005,10 @@ render the same definition. The preview no longer links to sales documents (`/sa
 The `purchase-invoice:document-created` event is the `refreshEvent`. See `docs/ui-customization.md` §7.a.
 
 ## Header layout at 1280x720 — ETP-5513
+
+- The form's scroll container has no extra padding next to the OCR side panel (`sidebarFormScrollPaddingX=""` in `windows/custom/purchase-invoice/index.jsx`, ETP-5756), so its margins match `/sales-invoice`. `formScrollPaddingX` alone does not apply when a sidebar is present.
+
+- Footer (Docs / Notes / Totals) does not overlap at 1280x720 (ETP-5756). The 320 px sidebar leaves the main area ~690 px; the shared `LinesBottomSection` Totals column now shrinks from 520 px to a 320 px floor only when the footer row leaves the left column under 469 px (`min(520px, max(320px, calc(100% - 469px)))`), and `DocumentTotalsPanel`'s `pr-12` collapses to 0 as the block narrows. The Docs/Notes rows wrap their content under the DOCUMENTOS/NOTAS label when it would get under 20rem, so the chips get the full row and the Notes placeholder stays on one line. Each chip is a single-line pill: only its title truncates (with a `title` tooltip); the status badge always stays beside it. Windows without a side panel keep 520 px / 48 px unchanged. Covered by `components/contract-ui/__tests__/LinesBottomSection.vitest.jsx` (CSS contract; jsdom has no layout, so no pixel check).
 
 - The OCR side panel is a fixed 320 px (`sidePanelStyle={{ width: 320 }}` in
   `tools/app-shell/src/windows/custom/purchase-invoice/index.jsx`; it was 360 px).
@@ -2732,3 +3038,294 @@ A role whose `capabilities.showAccountingFields` is not `true` (`AD_Role.EM_ETGO
 - The `posted` field was already gated (ETP-4520), but the list is rendered by `windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx`, which re-declared `posted` without the gate. Its column now carries `visibleWhenCapability: ACCOUNTING_CAPABILITY`; `ListView` also drops it from the filter, sort and export.
 
 Full convention: `docs/ui-customization.md` §5, *Posting actions follow "Show Accounting Fields"*.
+
+## Import lines into a draft purchase invoice over MCP — ETP-5713
+
+An agent fills a DRAFT purchase invoice from purchase orders and from goods receipts, the way the window's "Create from ..." modals do, with
+six declared actions on `header` (`PurchaseInvoiceHeaderHandler`): `availableOrders` / `availableOrderLines` / `importOrderLines`
+(`{orderId, lines?:[{sourceLineId, quantity}]}` or, for several orders in one call and one transaction,
+`{orders:[{orderId, lines?}]}`, plus optional `carryGlobalDiscount`, default true — ETP-5828) and `availableReceipts` / `availableReceiptLines` / `importReceiptLines` (`{receiptId, lines?}`).
+The `id` of every call is the draft purchase invoice. `lines` omitted imports everything still pending; given, exactly those lines.
+
+- **Cap = pending including drafts, applied server-side.** From an order: ordered - invoiced - the lines of every
+  DRAFT purchase invoice (this one included); the one-step `createPurchaseInvoice` ignores drafts because it completes the invoice
+  in the same call, an import into a draft cannot. From a receipt: the movement quantity minus completed invoices, match
+  rows and draft invoices (this one included), not the full movement quantity the modal offered. More than pending on any
+  line is a 422 `importQuantityExceedsPending` naming the product, the requested and the pending quantity, and nothing is
+  created. The source lines are locked (`FOR UPDATE`, sorted) before the total is read. The order's invoiced quantity
+  only moves when the purchase invoice is completed.
+- **Price, tax and discount** come from the order line through the native `CreateInvoiceLinesFromProcess` (the process
+  of the one-step actions): unit and list price exactly as in the order (no second discount: the lines CRUD, which
+  re-derives amounts, is not used), `EM_Etgo_Discount` carried to the NEW lines only, the gross amount filled when
+  missing. The invoice is never completed by an import.
+- **Order lines with receipts not yet invoiced:** the requested quantity goes first to those completed receipts, oldest first,
+  each up to its own pending (as `importReceiptLines` would offer, drafts included), as lines bound to the receipt so it shows as
+  invoiced; the rest (ordered and not delivered, or already taken by another draft) is invoiced against the order line
+  alone: order 10, receipt 6 already in a draft invoice, import of the order gives one line of 4. The same invoice can be
+  filled from the order or from the receipt and each path counts what the other created; a second import of the same
+  remainder answers `importNothingPending`. Nothing is refused for having deliveries.
+- **Preconditions (422):** draft target (`importTargetNotDraft`) with a price list (`importPriceListRequired`),
+  completed source (`importSourceNotCompleted`) that is not a return, same business partner, currency and direction.
+- **Header.** The invoice's order reference is left by the native process: the order when every line comes from one
+  order, empty when several are mixed. Global discount (ETP-5828): when every selected purchase order shares one
+  positive %, it goes to the header `etgoTotalDiscount`, as the «Importar desde pedido» popup does; when it cannot
+  (orders differ, the invoice has another %, or lines without one) the call answers 422 `globalDiscountConflict`,
+  creates nothing, and the agent resends with `carryGlobalDiscount:false` only after the user agrees. Step-by-step
+  rule: `modules/com.etendoerp.go/docs/neo-headless.md` §4.12.34, *Header link*.
+- **Answer:** the same envelope as on the sales invoice — see the «Answer» entry of the MCP section in
+  `docs/generated-custom-windows/sales-invoice.md`, which documents it once for both directions (`order` / `salesOrder`,
+  `globalDiscount`, and the `amount` / `unitPrice` / `discount` figures of the discovery actions). On a purchase invoice
+  `salesOrder` names the purchase order. The window's popup imports through this same action since ETP-5828 QA MCP-2,
+  and its toast follows `globalDiscount`. `availableOrderLines` also names the OTHER draft invoices holding a line
+  (`inDraftInvoices: [{id, documentNo}]`, QA UI-4), so the agent can tell the user where a missing quantity is.
+- The classic `Createfromorders`, `Createfrominouts` and `CreateFrom` buttons are redirected to the import actions
+  through `MCP_CONFIG`. `createPurchaseInvoice` on the purchase order or the goods receipt (created AND completed in one call) remain the one-step alternatives. The spec prompt (`agent-prompts/purchase-invoice/spec.md`)
+  describes the flow.
+
+The window itself is unchanged: its modals still post one line at a time through the lines CRUD (uncapped by the server).
+Reference: `modules/com.etendoerp.go/docs/neo-headless.md` §4.12.34.
+
+Discovery and edge cases of the purchase invoice import (ETP-5713 review):
+- A return order and a return document are never importable (422 `importDirectionMismatch`) and never listed.
+- `available*` answers are bounded scans (200 most recent candidates, 50 documents) and carry `hasMore`, `limit` and `scanLimit`; `hasMore:true` means the list may be incomplete.
+- `headerLinked` / `salesOrder` report the truth: the order the header points at now, `headerLinked:true` only when an imported line belongs to it.
+- A receipt imported into the invoice does NOT carry the order's `etgoTotalDiscount`; only the order import does.
+- The gross repair touches only the lines this import added: a deliberate zero line or a negative line already in the draft keeps its gross.
+- The remainder of an order import (ordered and not delivered, or already taken by another draft) is created through the native process with a temporary receipt/shipment marker that is removed right after; a skipped removal rolls the import back (`importQuantityNotHonoured`). `ImportOrderLinesIntoInvoiceHandlerIntegrationTest` runs the real process for the covered-by-draft case.
+- A document of another client answers 404 exactly like a missing one. The source lines are locked with `FOR NO KEY UPDATE`.
+
+## Import into a draft rectificative purchase invoice over MCP — ETP-5876
+
+The window offers a rectificative purchase invoice two imports, "from return" (`ImportFromGoodsReturnModal`) and "from source invoice"
+(`ImportFromSourceInvoiceModal`), and none of the order / receipt ones; an agent now has the same, with six actions declared on
+`header` (`PurchaseInvoiceHeaderHandler`): `availableReturns` / `availableReturnLines` / `importReturnLines`
+(`{returnId, lines?:[{sourceLineId, quantity}]}`) and `availableOriginInvoices` / `availableOriginInvoiceLines` /
+`importOriginInvoiceLines` (`{invoiceId, lines?}`). The `id` of every call is the draft rectificative; the quantity of a line is always
+a **positive** number and the line that is written is its negative.
+
+- **The kind of invoice decides.** A rectificative is the window's `RECTIFICATIVA` subtype (`getApSubtype`, the server's `apInvoiceSubtype`):
+  the flag `EM_Etsg_Isrectificative` or the legacy `APC` / `API` + `isReturn` document types. On a rectificative `importOrderLines`, `importReceiptLines` and their `available*`
+  answer **422 `importNotAvailableOnRectificative`** and create nothing; on a normal invoice the six actions above answer **422
+  `importRequiresRectificative`**. `etendo_schema(view:"actions", id)` shows the ones that do not apply as `availableNow:false` with the reason. Only a draft takes an import.
+- **From a return** (return to the vendor, completed, same vendor): negative lines linked to the return line, with the unit price and tax of the
+  invoice's **current price list** (what the line callout gives; a return alone does not know the price it was sold at: `createReturnInvoice` on the return credits at the
+  original price). The cap is each modal's own (see below):
+  asking for more is a 422 `importQuantityExceedsPending` and nothing is created. No `C_Invoice_Reverse` row is written, as in the window.
+- **From an origin invoice** (completed standard invoice of the same vendor, any currency; a rectificative is never offered): negative lines with
+  the product, unit, tax, price, list price and discount of the source line, partial quantities allowed up to the quantity of the source line,
+  the source line kept in `EM_ETGO_Source_Invoiceline_ID` (the purchase modal does not send the order line). A source line already imported into
+  this rectificative is not offered again (the modal tracks presence, not quantity), and what other draft rectificatives or returns already credited of a line is **not**
+  deducted: that is the window's behaviour and it is kept. The origin import links the origin invoice in the Rectificaciones tab (once per invoice, both sides, also when the source has an order); the return import writes no link.
+- **The total discount of the invoice is not carried** by any of these imports, nor by `createReturnInvoice`, as in the window.
+- The classic `CreateFrom` redirect reasons say they do not apply to a rectificative. The spec prompt (`agent-prompts/purchase-invoice/spec.md`) describes the flow.
+
+Each side follows its own modal, neither stricter nor laxer. Purchase return cap: the return line quantity, skipping only a line THIS invoice already holds (what other invoices hold, drafts or completed, is not deducted); no currency is compared, neither for returns nor for the origin invoice. Both list only returns whose invoiceStatus is below 100. Two differences remain: (1) a return line that carries an order line is priced from it by the native process. (2) The origin import copies the source line's price, list price, tax and UOM, while the purchase `ImportFromSourceInvoiceModal.jsx` `buildLineBody` is callout-first (the callout's price, list price, tax and UOM before the source line's). The modal calls the callout with an empty header and no product auxiliary values (`resolveLinePrice(base, line.product, qty, {})`), so the request has no invoice and no price list prices: as written it is expected to return nothing and every field falls back to the source line, which is what the MCP copies. This is inferred from the code and **not verified on screen**; if the callout does answer there, the screen prices from the price list and the MCP differs. Reference: `modules/com.etendoerp.go/docs/neo-headless.md` §4.12.42.
+
+Manual check on screen (the MCP must match it): on a draft rectificative, open "Import from return" and "Import from source invoice" and import the same
+return / invoice by MCP into a second draft; compare the lines (sign, quantity, unit price, tax, discount) and the Rectificaciones tab (the origin import must show its row).
+
+## Which actions apply now, and what the values mean over MCP — ETP-5714
+
+Agents (MCP) no longer have to learn what a purchase invoice allows from refusals:
+
+- `etendo_schema(spec, entity, view:"actions", id:<purchase invoice id>)` lists every action and, for that record, says `availableNow`
+  and `unavailableReason`; `documentAction` carries `availableValuesNow` and, for a value ruled out, `unavailableValues`.
+  Unavailable actions stay listed. **Advice only**: it never blocks a call.
+- `documentAction` on the record is the next default action (what the Process button would run); `--` means none.
+- `documentAction` follows core's real transitions: a draft takes `CO`; a completed invoice takes `RE` (reactivate) only: the
+  window offers nothing else, and an issued invoice is corrected by reactivating it or with a factura rectificativa made in the app. `RE` is reported unavailable when the reactivation guard would refuse it (fiscally accepted and already
+  rectified by a completed rectificativa).
+- `post` applies to a completed invoice that is not posted yet, `unpost` to a completed one that is; the import actions (`importOrderLines`, `importReceiptLines` and their `available*` lists) apply to a draft.
+- Posting can answer **409 `costNotCalculated`** (`retryAfterSeconds: 30`) when cost is still being calculated: wait and repeat.
+- Refusals keyed 20501 ("Documento ya procesado") carry a hint about reactivation and the actions view.
+
+- Fixed (QA): the purchase invoice's `documentAction` guidance matches the window: a draft takes `CO` only (delete it to discard it) and a completed invoice `RE` only; any other `docAction` is refused with 422 listing the allowed values (`CO`, `RE`).
+
+Reference: `modules/com.etendoerp.go/docs/neo-headless.md` §4.12.35.
+
+## Unit column in the lines grid (ETP-5696)
+
+The lines grid shows the **unit of measure** of every line in a new read-only column, `Unidad` / `Unit`, placed right after **Cant. facturada**. It is drawn as the same grey pill the "Estado doc." column uses (`StatusTag`, neutral tone fixed — never coloured by the value) with the unit's name (e.g. `Unidad`, `Centimeter`); a line with no product shows nothing (and the add row keeps its usual dash).
+
+- **Declaration (`decisions.json`, entity `lines`, field `uOM`):** `visibility: "readOnly"`, `grid: true`, `gridOrder: 4 (price, discount, tax and gross amount moved to 5–8)`, `gridReadOnly: true`, `display: "tag"` — it was `system` (hidden). With the document-attachments side panel open the last column (gross amount) sits at the edge and the grid scrolls horizontally. The column is the real AD column `C_UOM_ID`, not a synthetic one. `window.labelOverrides` carries `C_UOM_ID` → `Unidad` (es_ES, es_AR) / `Unit` (en_US), because the AD label is the untranslated "UOM".
+- **Where the value comes from:** the unit of the line's product. In the add row the pill appears as soon as the product is chosen: this window's line callout answers `uOM` with an empty object, so the unit is taken from the selected item's `_aux` (`_UOM`, serialised as `UOM(<id>) (name: <name>)`) by `lib/auxReference.js`; the backend then stores the same unit on save.
+- **Width:** a `display: "tag"` column is fixed at 144px and never grows (`lib/linesColumnWidth.js`), so the space goes to Product/Description; `columnWidth` in `decisions.json` overrides the pixel value.
+- **Read-only:** the unit cannot be edited in the line (inline edit or add row); it only changes when the line's product changes.
+- **Not part of this change:** no sorting or filtering was added — the inline lines grid offers neither for any column.
+- **Generic mechanism:** `display: "tag"` (`DataTable.cellRenderers.jsx` `renderNeutralTagCell`, `InlineLinesPanel` `ReadCell`, `DataTable` `renderDerivedAddCell`), the add-row fill from the selector's `_aux` (`lib/auxReference.js`) and the fixed width are documented in `docs/decisions-reference.md` (`display`).
+- **MCP:** unchanged for this window — `etendo_create` of a line without a unit returns the product's unit; changing the product of an existing line through `etendo_update` is rejected by the server (`Unit of Measure mismatch`), a pre-existing behaviour (see `docs/plans/2026-10-15-etp-5696-unified-product-sheet-and-uom-column.md` §8.9).
+
+**Manual verification:** open a draft purchase invoice; confirm `Unidad` sits after Cant. facturada; add a line choosing a product whose unit is not the default (e.g. Teclado 01 → `Centimeter`): the pill appears as soon as the product is chosen and the saved line keeps it; edit a line's product and confirm the unit follows (the unit refreshes right after the change); a line with no product shows no pill.
+
+## "A favor" topbar chip shows the whole amount — ETP-5729
+
+QA CP-14 applied here too: `PurchaseInvoiceTopbar.jsx` now renders the "A favor" balance through the
+shared `BadgeAmount` (with the chip class `BADGE_CHIP_FIT_CLASS`), so a large credit balance is no longer
+cut at "1.452,0…" and, on a narrow ~1280px topbar, the chip shrinks inside the card instead of pushing
+the "€" off-screen. The component, the flex-chain fix in `DetailView.jsx` and the manual check are
+described once in [`sales-invoice.md` — A favor topbar chip, ETP-5729](sales-invoice.md#a-favor-topbar-chip-shows-the-whole-amount--etp-5729).
+
+## Read-only role tier: no OCR uploader on /new — ETP-5830
+
+`OcrSidePanel` mounts the OCR uploader only when `isNew && !readOnly`. A read-only role reaching `/purchase-invoice/new` by URL is redirected to the list anyway; this guard keeps the uploader out of the embedded `?embedded=1` path too. On a saved invoice the side panel already used `ReadOnlyOcrSidePanel` (ETP-5205). The SIF tab and `ReversedInvoicesPanel` are locked for a read-only role exactly as in sales-invoice. Full list of gates: [`app-shell-functional-flows.md`](app-shell-functional-flows.md) → *Read-only role access — every write path is gated*.
+
+## OCR reader — image formats (ETP-5735)
+
+The "Subir factura" panel on `/purchase-invoice/new` (`OcrInlineUploader`) accepts **PDF, JPG/JPEG, PNG and WEBP** (it used to be PDF only). The Copilot OCR tool, the upload transport, the main-attachment upload and `UploadedFileViewer` were already format-agnostic; only the frontend validation, the hardcoded viewer MIME and the copy blocked images.
+
+- **Single source of file-type knowledge:** `FILE_TYPE_TABLE` in `tools/app-shell/src/windows/custom/shared/attachmentFileTypes.js` (MIME, group, extensions, and an `ocr` flag). The generic `ACCEPTED_TYPES`, the extension-to-MIME lookup (`resolveAttachmentMime`) and the OCR allow-list are all derived from it. `components/copilot/ocr/ocrFileTypes.js` (`OCR_ALLOWED_MIME_TYPES`, `OCR_ALLOWED_EXTENSIONS`, `OCR_ACCEPT_ATTR`, `isOcrFileAllowed`, `sniffOcrMimeType`, `nameForOcrMime`) takes only the `ocr` entries, so GIF/SVG, which the OCR tool cannot read, stay out of the OCR list.
+- **Magic-byte sniff:** the browser derives `File.type` from the extension, so a PNG renamed `.pdf` would have been sent to `PdfViewer`. After the declared-type check, the first 12 bytes decide the real MIME (`%PDF`, PNG, JPEG, `RIFF…WEBP`); that MIME is what the viewer receives. A file that passes the extension check but matches no signature (e.g. a HEIC named `.jpg`) is rejected before upload. A newer pick supersedes a pending sniff.
+- **Size pre-check:** files above the attachments policy limit (`useAttachmentPolicy().maxSizeMB`, fallback 10 MB) are rejected up front with `attachmentsFileTooLarge`, instead of failing silently when attaching the scan to the created invoice.
+- **Errors:** unsupported or unreadable types show `ocrInlineUnsupportedType` ("Formato no admitido. Formatos aceptados: PDF, JPG, PNG, WEBP."); the old `ocrInlinePdfOnly` key is gone. `ocrUploading` now reads "Subiendo documento...".
+- **Saved-record slot unchanged:** `OcrSidePanel` on an existing invoice keeps the generic `ACCEPTED_TYPES` (PDF, JPG, PNG, GIF, WEBP, SVG); only its rejection message changed to the generic `attachmentsInvalidType`.
+- **Out of scope:** EXIF re-orientation (no re-encoding) and HEIC/TIFF (need Copilot work).
+- **Stored WEBP data type (ETP-5735 follow-up):** the core detects MIME types with Tika 0.9, which stores a WEBP as `application/octet-stream`, so the saved-record viewer sent it to `PdfViewer` ("Invalid PDF structure"). Backend: `NeoAttachmentStore` now corrects a blank/octet-stream data type after upload using `NeoAttachmentPolicy.resolveMimeType`. Frontend: `useMainAttachment` routes the viewer through `resolveAttachmentMime(dataType, fileName)` (`windows/custom/shared/attachmentFileTypes.js`), which falls back to the file extension for blank/octet-stream types, so attachments stored before the backend fix also render.
+- **Renamed files are attached under their real extension (ETP-5735, CP16):** the attachments API rejects a file whose content does not match its extension (`NeoAttachmentPolicy.validateContent`), so a PNG named `.pdf` was created as an invoice but never attached, and the failure was only a `console.warn`. `OcrInlineUploader` now uploads under `nameForOcrMime(name, sniffedMime)` (`ocrFileTypes.js`; the original name is kept when its extension already matches), using the MIME captured at extract time. If the attach still fails, a toast (`ocrAttachFailed`) tells the user to attach the document from the Attachments tab; navigation to the new invoice stays non-fatal.
+- **MCP parity (ETP-5735):** the MCP tools `etendo_request_document_extraction_upload` / `etendo_extract_invoice_document` accept the same formats (PDF, JPG/JPEG, PNG, WEBP) as the panel. The allow-list is the `ocr`-flagged entries of `NeoAttachmentPolicy` (`isOcrDocument`), the content must match the extension's signature, and an image staged document attaches as the main attachment like a PDF.
+
+## Bespoke grid personal views
+
+The shared bespoke `ReversedInvoicesPanel` uses the existing personal-view contract for `purchase-invoice` / `reversedInvoices` when its API base identifies this window. Expansion, inline 349 editing and fixed action cells remain intact. `PaymentDetailsPanelCustom` remains a read-only noninteractive display and is excluded from this migration.
+
+The full app-shell `npm run test:all` suite and `npm run build` passed. Browser smoke covered Sales Order only, not this panel; authenticated preference persistence and human QA remain pending. See [the bespoke-grid inventory](../bespoke-grid-views.md) for verification boundaries.
+
+## Agent prompts on dates, line tax and installments — ETP-5852
+
+`invoiceDate` (the supplier document's date) and `accountingDate` (M-31); `lines.tax` resolved from product and supplier tax categories, options through `etendo_selectors` (M-35); `paymentPlan` allows `etendo_list(allParents:true)` to find installments by due date across invoices (M-50). Over MCP a line price sent alone on update is the line's Precio and the net follows the discount, as on create (M-103).
+
+## Agent prompt on the business partner — ETP-5852
+
+`businessPartner.agentPrompt`: names can repeat; agents tell partners apart by reading `searchKey` and `taxID` from `contacts/businessPartner` with an `id in [...]` filter. Feedback M-191.
+
+## Voiding an issued invoice, for agents — ETP-5848
+
+An issued invoice is voided with a credit note (factura rectificativa), never by reactivating and deleting it (decided 2026-10-23, OKR O2 flow `f-void-invoice`). Asked to void one, an agent sent `docAction: VO`, got only "send one of [CO, RE]", and reactivated the invoice. Three agent-facing texts now lead to the credit note, with no change of behavior:
+
+- the `documentAction` agent prompt (`artifacts/purchase-invoice/decisions.json`) says RE only reopens the invoice as a draft and does not void it, and names the credit-note route (corrective `transactionDocument`, `importOriginInvoiceLines`, then CO);
+- the header's `MCP_CONFIG.actions.valueReasons.DocAction.VO` adds that route to the 422 a `VO` gets (new `valueReasons` key of the `actions` section, `McpActionsSection`);
+- the agentic docs page `etendo-go-docs/agentic/finance/invoices.md` walks the five calls.
+
+**Verify:** `etendo_action(spec: "purchase-invoice", id: <completed invoice>, action: "documentAction", parameters: {docAction: "VO"})` answers 422 naming the credit note; re-run the okr probe `f-void-invoice`.
+
+## One label format for the SIF tab's selects — ETP-6179
+
+The purchase invoice mounts the same shared `SifTab`, so its SII *Tipo factura* options (F6, LC, F5,
+F1) read "CODE - Label" with the code once, exactly like the sales invoice; see
+[sales-invoice.md → One label format for the SIF tab's selects](sales-invoice.md#one-label-format-for-the-sif-tabs-selects--etp-6179).
+
+## Mandatory fields of the SIF tab carry the red `*` — ETP-6179
+
+The SIF tab (shared `SifTab.jsx`) marks its mandatory fields with the app's red `*`
+(`RequiredMark`, with `aria-required` on the control). On a purchase invoice those are the SII
+*Tipo factura* (`aeatsiiClaveTipoFc`) and *Descripción SII* (`aeatsiiDescripcionSii`), the two the
+SII pre-send validation refuses when empty. There is no rectification code on a purchase, not even
+on a purchase rectificative, and VERI\*FACTU never applies, so nothing else is marked. The `*` is
+hidden once the field is read-only (completed or sent invoice, read-only role). The rule is the one
+the "Datos fiscales" step of the invoice-creating modals uses
+(`tools/app-shell/src/windows/custom/shared/sifRequiredFields.js`; full table in
+`docs/ui-customization.md` §21b, user-facing detail in `sales-invoice.md`).
+
+## Rate and cost fields are numeric — ETP-6342
+
+Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The header `eTGOCurrencyRate` (`EM_ETGO_Currency_Rate`) is now `decimal` in the contract (`tsType: number`).
+
+## Invoices in a confirmed remittance — ETP-6247
+
+A payment remittance (SCT) works like a collection one, from the supplier side.
+
+**What "remitted" means.** Confirming a remittance makes Classic REM create one payment per due in
+status `REM_SENT` and link the invoice installment to it (a partial remittance links only the
+remitted part). Nothing has moved yet: the invoice's `outstandingAmount` stays full until the bank
+pays the remittance, so **dashboard, KPIs, aging and the "pending" filters do not change** — the
+remitted part is still owed. A **draft** remittance creates no payment and changes nothing here.
+After the remittance is paid the payment moves on (`RPR`/`PPM`, then `RDNC`/`PWNC`), the
+outstanding drops to 0 and the invoice reads «Pagada» as usual.
+
+**Data (backend, `com.etendoerp.go` `InvoiceRemittance`).**
+- Header record: `etgoRemittedAmt` (`C_Invoice.EM_ETGO_Remitted_Amt`, stored computed column, 0 when
+  nothing is remitted). Returned by the list and the detail reads through this window's `decisions.json`
+  (`readOnly`, `grid: false`, `form: false`, MCP `agentPrompt`), never a form field;
+  the SPA treats an absent field as 0.
+- `paymentPlan` rows: `remittedAmount` and `payableAmount` (decoration of `InvoicePaymentPlanHandler`).
+- `invoicePayments` action rows: `remittanceId` / `remittanceDocumentNo` on every payment a
+  remittance created, and status `REM_SENT` while remitted.
+
+**What the user sees.**
+
+| Case | Grid «Saldo pendiente» | Due-date dot | Topbar badge |
+|---|---|---|---|
+| Fully remitted (`etgoRemittedAmt >= outstandingAmount > 0`) | amber chip «En remesa» (`invoice-remitted`), opens the payments modal; no amount to register | neutral, never the red overdue dot | «En remesa · X» |
+| Partially remitted (`0 < remitted < outstanding`) | the usual amber pending button with only the FREE part («40,00 €»), like any pending invoice; the remitted part is in the payments modal | unchanged (the free part is still owed) | «Pendiente · 40,00 €» (the free part, no remitted suffix) |
+
+- The payment is shown as **«Remesado»** (amber) — never «Pago depositado» — in the payments modal, the
+  preview card and the payment sidebar («Pago confirmado · en remesa»). `paymentDisplayState` returns `remitted` for `REM_SENT`
+  ahead of the processed check; `REM_CANCEL` keeps reading as deposited.
+- **Voided payment (`RPVOID`).** A voided payment gives the invoice its outstanding back (the
+  remittance return itself is collection-only, so on this side it comes from any other void). Core keeps that payment's (cancelled) schedule details, so it stays in
+  the invoice's payment list. `paymentDisplayState` returns `voided` for `RPVOID`, ahead of the
+  processed check (like `remitted`), so it reads **«Anulado»** (`statusVoid`, destructive tone, the
+  same label and tone as the payment window's own badge) — never «Pago depositado» — in the payments
+  modal (`PaymentStateTag__voided`), the preview card (`payments-card-state-voided`) and the payment
+  sidebar («Pago confirmado · anulado», red dot). Its amount is grey, unsigned and struck through.
+  `isPaymentProcessed` counts it (never an editable draft, never reserved against the outstanding),
+  and the modal footer's «N pagos registrados» leaves it out (`countRegisteredPayments`).
+- **This invoice's share — every payment, not only remittances.** The amount a row shows in the
+  invoice payments modal and in the preview card is this invoice's share of the payment, not the
+  payment total: `paymentAmountOnInvoice(p)`, the row's `appliedToInvoice` (the payment's schedule
+  details on THIS invoice, sent by `paymentListItem`; it survives a void), unsigned, falling back to
+  `amount` only when the backend does not send it. That covers three cases alike: a remittance
+  payment grouped by supplier (a payment of 55,66 € for two invoices reads 27,83 € on each), a manual
+  payment that covers several invoices, and an overpayment (a payment of 100 € on an 80 € invoice reads
+  80 €; the rest is credit, not this invoice's). Drafts still use `amount`: the draft reservation
+  (`freeToAllocate`, *Drafts reserve what they are going to pay* above) and the draft delete
+  confirmation read the payment's own `amount`.
+- Every topbar payment badge (paid, «En remesa», pending) ends with the same «Ver →» affordance as
+  the sales topbar (`payment-status-badge-view`); the badge opens the payments modal.
+- **Payments modal** («Cobros/Pagos de la factura», `InvoicePaymentHistoryModal`) when something is
+  remitted:
+  - an info banner on top (`RemittanceInfoBanner.jsx`, `InvoicePaymentHistoryModal__remittance-banner`):
+    one line per remittance, «En la remesa N · <estado>», then «Se marcará como pagada cuando se
+    pague la remesa.». The status is the backend's `remittanceStatusLabel` on the remitted
+    `invoicePayments` row; without it the line reads «En la remesa N». «Ver remesa →» opens
+    `/remittance/{id}`, and only appears with the `sepaRemittances` capability (that route is
+    guarded by the flag);
+  - the summary reads Cliente/Proveedor | Importe total | **En remesa** | **Pendiente de pago** (the free
+    part; 0 when everything is remitted) instead of «Saldo pendiente»;
+  - the remitted row shows «Remesa N» in the Método column (no link under the number), the
+    «Remesado» chip, and the amount in neutral grey with no sign. No money has moved yet;
+  - fully remitted: no «Añadir pago» button at all, only «Cerrar». Partially remitted: «Añadir
+    pago» works for the free part.
+- **Preview card** (`PaymentsCard`): the same compact banner above the list, the same row
+  («Remesa N» as the method, grey amount), «Pendiente de pago» (free part) and «En remesa» rows,
+  and no add action when everything is remitted.
+- **Register payment.** What is offered is the free part: `outstanding − remitted` per installment,
+  minus the drafts as before (`freeToAllocate`). Not the backend's `payableAmount`, which already
+  leaves the drafts out and would subtract them twice. The preview's toolbar action (always rendered)
+  stays disabled with the `cpAddPaymentBlockedByRemittance` tooltip when everything is remitted.
+- **One installment per payment.** The register action applies a payment to ONE installment
+  (`scheduleId`) and, when that installment is partly or fully remitted, refuses anything over its
+  payable part (`InvoiceRemittance.installmentRefusal`). So when the invoice has anything remitted, a
+  new payment targets the first installment with `payableAmount > 0` (`pickPaymentInstallment`) and the
+  amount offered is capped at that installment's `payableAmount` (`resolvePaymentTarget`). Example:
+  free parts 30 + 50 → the modal offers 30 on the first installment, not 80. The installment is handed
+  to `NewPaymentEntryModal` as `scheduleId`. With nothing remitted, nothing changes. Editing a draft
+  keeps the old rule. The payment-window edit launcher (`PaymentEditModalLauncher`) uses
+  `outstanding − etgoRemittedAmt` as its target. A `REM_SENT` payment counts as processed: it is never offered for edit or delete, and is
+  never reserved as a draft.
+- **Errors.** `ETGO_InvoiceInRemittance` (a registration over the free part) and
+  `ETGO_PaymentInRemittance` (reactivating or removing a remitted payment) are mapped in
+  `lib/backendErrors.js`. Their values come as top-level error keys (`remittanceDocumentNo`,
+  `payableAmount`, `currency`), not `messageParams`. `extractBackendMessageParams` turns them into the
+  sentence params, with the amount formatted by `formatCurrency` (the backend text prints «1234.50»).
+  If the remittance number is missing, the backend's own text is shown.
+  When the whole invoice is remitted the backend adds `ETGO_InvoiceFullyInRemittance` to the keys
+  (and `error.fullyRemitted: true`). `translateInvoiceFullyInRemittance` then renders
+  `backendError.invoiceFullyInRemittance` («Esta factura está en la remesa N; quedará saldada cuando se
+  liquide la remesa.») instead of the partial sentence, which would say «solo puedes registrar 0,00 €».
+
+**Not gated by `sepa-remittances`**, on purpose: a `REM_SENT` payment only exists where a remittance was
+confirmed. See the flag entry in `flags-registry.json`.
+
+**Code.** `shared/invoiceRemittance.js` (amount rules), `shared/invoicePaymentBadge.js` (`remitted` /
+`partially-remitted` kinds), `shared/paymentStatuses.js` (`STATUS_REMITTED`, `STATUS_VOIDED`, `paymentAmountOnInvoice`), `shared/RemittanceInfoBanner.jsx`,
+`windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx` (grid), `windows/custom/purchase-invoice/PurchaseInvoiceTopbar.jsx` (topbar), `shared/InvoicePaymentHistoryModal.jsx`, `shared/useInvoicePreview.js`, `shared/InvoicePreview.jsx`, `shared/preview-cards/PaymentsCard.jsx`, `shared/PaymentDetailSidebarBase.jsx`, `shared/NewPaymentEntryModal.jsx`.

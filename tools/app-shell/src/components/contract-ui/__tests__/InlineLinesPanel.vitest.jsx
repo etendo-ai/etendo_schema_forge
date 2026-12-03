@@ -7,19 +7,30 @@
 import { render, screen, within, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import InlineLinesPanel from '../InlineLinesPanel.jsx';
+import { RecordPreviewContext } from '../RecordPreviewContext.js';
 import React, { createRef } from 'react';
+import { toast } from 'sonner';
 
 // --- Mocks (one block, no spreading across files) ---
 
-// The line delete button renders the Iconic trash from the core custom-icons barrel;
-// the published core may predate it, so stub it while keeping every other icon real.
-vi.mock('@/components/ui/custom-icons', async (importOriginal) => ({
+// Stub TrashIcon / PencilSimpleIcon from @phosphor-icons/react with marker svgs so the tests can
+// assert which glyph a row action renders, while every other icon stays real.
+vi.mock('@phosphor-icons/react', async (importOriginal) => ({
   ...(await importOriginal()),
-  IconicTrashIcon: (props) => <svg data-icon="iconic-trash" {...props} />,
+  TrashIcon: (props) => <svg data-icon="phosphor-trash" {...props} />,
+  PencilSimpleIcon: (props) => <svg data-icon="phosphor-pencil" {...props} />,
 }));
 
 vi.mock('sonner', () => ({
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+}));
+
+// ETP-6148 — a `link` read cell navigates with useNavigate. The panel is rendered without a
+// Router here, so the hook is replaced by a spy; nothing else in this file calls it.
+const mockNavigate = vi.fn();
+vi.mock('react-router-dom', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useNavigate: () => mockNavigate,
 }));
 
 // ETP-4685 — a handful of enum i18n keys translated for the "resolves enum option
@@ -46,9 +57,13 @@ vi.mock('@/lib/resolveColumnLabel.js', () => ({
 }));
 
 vi.mock('@/lib/linesColumnWidth.js', () => ({
+  withLinesAbsorberColumn: (cols) => cols,
   columnFlex: () => '1 0 100px',
   columnMinWidthPx: () => 100,
   isLineGridColumn: (col) => col?.type !== 'dimensionsPanel',
+  // Read by linesContentWidth.js to size a lookup selector (no-truncate) column; widths are
+  // pinned by the columnFlex stub above, so the measured value is irrelevant here.
+  measureTextPx: () => 0,
 }));
 
 // Stub the heavy sub-components that need their own providers
@@ -94,7 +109,12 @@ vi.mock('../ProductSearchDrawer.jsx', () => ({
 }));
 // ETP-5681 — the `account` lookup drawer, exposing its title while open.
 vi.mock('../AccountLookupPopup.jsx', () => ({
-  default: (props) => (props.open ? <div data-testid="account-lookup-popup-title">{props.title}</div> : null),
+  default: (props) => (props.open ? (
+    <div data-testid="account-lookup-popup-title" data-value={props.value ?? ''} data-value-label={props.valueLabel ?? ''}
+      data-committed-item={JSON.stringify(props.committedItem ?? null)}>
+      {props.title}
+    </div>
+  ) : null),
 }));
 vi.mock('./quickActionsStyle.js', () => ({
   QUICK_ACTIONS_PILL_CLASS: 'pill',
@@ -114,7 +134,7 @@ const ROWS = [
   { id: 'L2', product: 'P2', 'product$_identifier': 'Gadget', quantity: 3, unitPrice: 20.0, lineNetAmount: 60 },
 ];
 
-function renderPanel(props = {}) {
+function renderPanel({ wrapper, ...props } = {}) {
   const ref = createRef();
   const result = render(
     <InlineLinesPanel
@@ -130,6 +150,7 @@ function renderPanel(props = {}) {
       onDeleteRow={vi.fn().mockResolvedValue()}
       {...props}
     />,
+    { wrapper },
   );
   return { ...result, ref };
 }
@@ -363,6 +384,8 @@ describe('InlineLinesPanel', () => {
     const actions = within(row).getByTestId('line-actions');
     // Edit (pencil) must still render — only delete is gated.
     expect(within(actions).queryByTestId('Pencil__3b7ec2')).toBeInTheDocument();
+    // ETP-5600 — the edit glyph is the Phosphor pencil; the testid stays stable.
+    expect(within(actions).getByTestId('Pencil__3b7ec2')).toHaveAttribute('data-icon', 'phosphor-pencil');
     expect(within(actions).queryByTestId('IconicTrashIcon__3b7ec2')).toBeNull();
     expect(within(actions).queryByRole('button', { name: /delete/i })).toBeNull();
   });
@@ -378,7 +401,7 @@ describe('InlineLinesPanel', () => {
   });
 
   // The line action buttons are the list quick actions' Figma Icon Button sm: 32x32
-  // round, a #828FA3 neutral icon with the #121217 @ 5% hover overlay, and a
+  // round, a #828FA3 neutral icon (`--sf-icon-outline-secondary`) with the #121217 @ 5% hover overlay, and a
   // destructive delete that tints to the light destructive background on hover.
   describe('Figma action buttons in the line hover strip', () => {
     async function hoverRow(id) {
@@ -387,7 +410,7 @@ describe('InlineLinesPanel', () => {
       return row;
     }
 
-    const NEUTRAL_TOKENS = ['h-8', 'w-8', 'rounded-full', 'text-[#828FA3]', 'hover:bg-[rgba(18,18,23,0.05)]'];
+    const NEUTRAL_TOKENS = ['h-8', 'w-8', 'rounded-full', 'text-[hsl(var(--sf-icon-outline-secondary))]', 'hover:bg-[rgba(18,18,23,0.05)]'];
     const DESTRUCTIVE_TOKENS = [
       'h-8', 'w-8', 'rounded-full',
       'text-[var(--status-destructive-fg)]', 'hover:bg-[var(--status-destructive-bg)]', 'disabled:opacity-50',
@@ -420,9 +443,9 @@ describe('InlineLinesPanel', () => {
       const row = await hoverRow('L1');
       const del = within(row).getByRole('button', { name: 'deleteRowTooltip' });
       expect(del).toHaveClass(...DESTRUCTIVE_TOKENS);
-      expect(del).not.toHaveClass('text-[#828FA3]');
+      expect(del).not.toHaveClass('text-[hsl(var(--sf-icon-outline-secondary))]');
       const icon = within(del).getByTestId('IconicTrashIcon__3b7ec2');
-      expect(icon).toHaveAttribute('data-icon', 'iconic-trash');
+      expect(icon).toHaveAttribute('data-icon', 'phosphor-trash');
       expect(icon).toHaveClass('h-5', 'w-5');
     });
 
@@ -1139,6 +1162,48 @@ describe('InlineLinesPanel', () => {
     expect(trigger).toHaveTextContent('Cuenta contable');
     await act(async () => { await userEvent.click(trigger); });
     expect(screen.getByTestId('account-lookup-popup-title')).toHaveTextContent('Cuenta contable');
+  });
+
+  // ETP-5948 — the line's committed value reaches the lookup drawer, which opens marked on it.
+  // Generated grid columns carry no onSelectMappings: the inline commit reads them from the entry
+  // fields (addRow.fields), so the committed item must be rebuilt from there too.
+  const LOC_MAPPINGS = [{ from: '_aux._LOC', to: 'storageBin' }];
+  it.each([
+    ['the column', { onSelectMappings: LOC_MAPPINGS }, undefined],
+    ['the entry fields (addRow.fields)', {}, { fields: [{ key: 'accountingCombination', onSelectMappings: LOC_MAPPINGS }] }],
+  ])('hands the line value and its label to the lookup drawer, mappings from %s', async (_label, columnExtra, addRow) => {
+    const columns = [{
+      key: 'accountingCombination', label: 'Account', type: 'selector',
+      column: 'C_ValidCombination_ID', lookup: true, lookupDrawer: 'account',
+      ...columnExtra,
+    }];
+    const rows = [{ id: 'AC2', accountingCombination: 'VC9', accountingCombination$_identifier: '572 - Bancos', storageBin: 'LOC-7' }];
+    render(
+      <InlineLinesPanel
+        ref={React.createRef()}
+        columns={columns}
+        data={rows}
+        entity="lines"
+        token="test"
+        apiBaseUrl="/api"
+        selectorContext={{}}
+        onSelectionChange={vi.fn()}
+        onUpdateRow={vi.fn().mockResolvedValue()}
+        onDeleteRow={vi.fn().mockResolvedValue()}
+        addRow={addRow}
+      />,
+    );
+    const row = screen.getByTestId('line-row-AC2');
+    await act(async () => { await userEvent.hover(row); });
+    const editBtn = within(within(row).getByTestId('line-actions')).getAllByRole('button')[0];
+    await act(async () => { await userEvent.click(editBtn); });
+    await act(async () => { await userEvent.click(within(row).getByTestId('field-accountingCombination')); });
+
+    const popup = screen.getByTestId('account-lookup-popup-title');
+    expect(popup).toHaveAttribute('data-value', 'VC9');
+    expect(popup).toHaveAttribute('data-value-label', '572 - Bancos');
+    // The item the selection mapped onto the line, rebuilt from the field's onSelectMappings.
+    expect(JSON.parse(popup.getAttribute('data-committed-item'))).toEqual({ id: 'VC9', _aux: { _LOC: 'LOC-7' } });
   });
 
   it('renders percent column with percentage sign', () => {
@@ -2593,5 +2658,273 @@ describe('InlineLinesPanel — commitField error toast dedupe (ETP-5073 / DOC-04
     await editAndBlurProduct(row, 'Changed');
 
     expect(toast.error).toHaveBeenLastCalledWith('networkError');
+  });
+});
+
+describe('InlineLinesPanel — display: tag column (neutral pill)', () => {
+  const TAG_COLUMNS = [
+    { key: 'product', label: 'Product', type: 'string' },
+    { key: 'uOM', label: 'Unit', type: 'string', display: 'tag' },
+    { key: 'note', label: 'Note', type: 'string' },
+  ];
+  const TAG_ROWS = [
+    { id: 'T1', product: 'Widget', uOM: 'u1', 'uOM$_identifier': 'Centimeter', note: 'Centimeter' },
+    { id: 'T2', product: 'Gadget', uOM: '', note: 'x' },
+  ];
+
+  it('shows the unit as a pill on a saved line and nothing for an empty value', () => {
+    const { container } = renderPanel({ columns: TAG_COLUMNS, data: TAG_ROWS });
+    const pills = container.querySelectorAll('.status-tag.status-tag--neutral');
+    expect(pills).toHaveLength(1);
+    expect(pills[0]).toHaveTextContent('Centimeter');
+  });
+
+  it('leaves a column without display:tag as plain text (no pill)', () => {
+    const { container } = renderPanel({
+      columns: TAG_COLUMNS.map((c) => (c.key === 'uOM' ? { ...c, display: undefined } : c)),
+      data: TAG_ROWS,
+    });
+    expect(container.querySelector('.status-tag')).toBeNull();
+    expect(screen.getAllByText('Centimeter').length).toBeGreaterThan(0);
+  });
+});
+
+// ETP-6148 — `rowEditDisabled` (decisions.json `entities.<name>.rowEdit: false`): the rows are
+// never edited in place, but delete and the caller's row actions stay.
+describe('InlineLinesPanel — rowEditDisabled', () => {
+  async function hoverRow(id) {
+    const row = screen.getByTestId(`line-row-${id}`);
+    await act(async () => { await userEvent.hover(row); });
+    return row;
+  }
+
+  it('renders no edit pencil but keeps the trash icon', async () => {
+    renderPanel({ rowEditDisabled: true });
+    const row = await hoverRow('L1');
+    const actions = within(row).getByTestId('line-actions');
+    expect(within(actions).queryByTestId('Pencil__3b7ec2')).toBeNull();
+    expect(within(actions).queryByRole('button', { name: 'editLineTooltip' })).toBeNull();
+    expect(within(actions).getByTestId('IconicTrashIcon__3b7ec2')).toBeInTheDocument();
+  });
+
+  it('still deletes through the trash icon', async () => {
+    const onDeleteRow = vi.fn().mockResolvedValue();
+    renderPanel({ rowEditDisabled: true, onDeleteRow });
+    const row = await hoverRow('L1');
+    await act(async () => {
+      await userEvent.click(within(row).getByRole('button', { name: 'deleteRowTooltip' }));
+    });
+    expect(onDeleteRow).toHaveBeenCalledWith(ROWS[0]);
+  });
+
+  it('keeps the caller’s extra row actions', async () => {
+    renderPanel({
+      rowEditDisabled: true,
+      rowActions: [{ key: 'archive', icon: (p) => <span {...p} />, tooltip: 'Archive', onClick: vi.fn(), testId: 'line-action-archive' }],
+    });
+    const row = await hoverRow('L1');
+    expect(within(row).getByTestId('line-action-archive')).toBeInTheDocument();
+    expect(within(row).queryByTestId('Pencil__3b7ec2')).toBeNull();
+  });
+
+  it('a cell click does not enter edit mode', async () => {
+    renderPanel({ rowEditDisabled: true });
+    const row = screen.getByTestId('line-row-L1');
+    await act(async () => { await userEvent.click(within(row).getByText('Widget')); });
+    expect(within(row).queryAllByRole('textbox')).toHaveLength(0);
+  });
+
+  it('without the prop, a cell click still enters edit mode and the pencil is there', async () => {
+    renderPanel();
+    const row = screen.getByTestId('line-row-L1');
+    await act(async () => { await userEvent.hover(row); });
+    expect(within(row).getByTestId('Pencil__3b7ec2')).toBeInTheDocument();
+    await act(async () => { await userEvent.click(within(row).getByText('Widget')); });
+    expect(within(row).queryAllByRole('textbox').length).toBeGreaterThan(0);
+  });
+});
+
+// ETP-6148 — a column's declarative `link` (fkNavigation.js `resolveColumnLink`) on a read cell.
+describe('InlineLinesPanel — link read cell', () => {
+  beforeEach(() => mockNavigate.mockClear());
+
+  const PAYMENT = {
+    key: 'payment', label: 'Payment', type: 'string', readOnly: true,
+    link: { idField: 'payment', window: 'payment-in' },
+  };
+  const INVOICE = {
+    key: 'invoice', label: 'Invoice', type: 'string', readOnly: true,
+    link: { idField: 'invoice', window: { field: 'salesTransaction', values: { true: 'sales-invoice', false: 'purchase-invoice' } } },
+  };
+
+  it('renders the value underlined with the ↗ icon and opens the target record', async () => {
+    renderPanel({ columns: [PAYMENT], data: [{ id: 'R1', payment: 'PAY-ID-1', 'payment$_identifier': '1001' }] });
+    const link = screen.getByTestId('line-link-payment');
+    expect(link.tagName).toBe('BUTTON');
+    expect(link).toHaveTextContent('1001');
+    expect(link).toHaveClass('underline');
+    expect(within(link).getByTestId('ArrowUpRight__3b7ec2')).toBeInTheDocument();
+    await act(async () => { await userEvent.click(link); });
+    expect(mockNavigate).toHaveBeenCalledWith('/payment-in/PAY-ID-1');
+  });
+
+  it('a link click does not also fire the row click', async () => {
+    const onRowClick = vi.fn();
+    renderPanel({ columns: [PAYMENT], data: [{ id: 'R1', payment: 'PAY-ID-1', 'payment$_identifier': '1001' }], onRowClick });
+    await act(async () => { await userEvent.click(screen.getByTestId('line-link-payment')); });
+    expect(mockNavigate).toHaveBeenCalledTimes(1);
+    expect(onRowClick).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [true, '/sales-invoice/INV-1'],
+    ['Y', '/sales-invoice/INV-1'],
+    [false, '/purchase-invoice/INV-1'],
+    ['N', '/purchase-invoice/INV-1'],
+  ])('picks the window per row: salesTransaction %s → %s', async (flag, route) => {
+    renderPanel({ columns: [INVOICE], data: [{ id: 'R1', invoice: 'INV-1', 'invoice$_identifier': 'FAC-1', salesTransaction: flag }] });
+    await act(async () => { await userEvent.click(screen.getByTestId('line-link-invoice')); });
+    expect(mockNavigate).toHaveBeenCalledWith(route);
+  });
+
+  it('renders a plain cell when the row has no target id', () => {
+    renderPanel({ columns: [PAYMENT], data: [{ id: 'R1', payment: '', 'payment$_identifier': '' }, { id: 'R2' }] });
+    expect(screen.queryByTestId('line-link-payment')).toBeNull();
+    expect(screen.getByTestId('line-row-R1')).toBeInTheDocument();
+  });
+
+  it('renders a plain cell when no window matches the row value', () => {
+    renderPanel({ columns: [INVOICE], data: [{ id: 'R1', invoice: 'INV-1', 'invoice$_identifier': 'FAC-1', salesTransaction: 'maybe' }] });
+    expect(screen.queryByTestId('line-link-invoice')).toBeNull();
+    expect(screen.getByText('FAC-1')).toBeInTheDocument();
+  });
+
+  // ETP-6516 — the remittance route provides RecordPreviewContext so its invoice links open a preview
+  // drawer instead of navigating; the panel itself changed nothing, the shared RecordLink reads the context.
+  it('under a RecordPreviewContext the link opens the preview with the route and does not navigate', async () => {
+    const open = vi.fn(() => true);
+    renderPanel({
+      columns: [INVOICE],
+      data: [{ id: 'R1', invoice: 'INV-1', 'invoice$_identifier': 'FAC-1', salesTransaction: true }],
+      wrapper: ({ children }) => <RecordPreviewContext.Provider value={{ open }}>{children}</RecordPreviewContext.Provider>,
+    });
+    await act(async () => { await userEvent.click(screen.getByTestId('line-link-invoice')); });
+    expect(open).toHaveBeenCalledWith('/sales-invoice/INV-1');
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('under a RecordPreviewContext that declines the route, the link navigates as usual', async () => {
+    const open = vi.fn(() => false);
+    renderPanel({
+      columns: [PAYMENT],
+      data: [{ id: 'R1', payment: 'PAY-ID-1', 'payment$_identifier': '1001' }],
+      wrapper: ({ children }) => <RecordPreviewContext.Provider value={{ open }}>{children}</RecordPreviewContext.Provider>,
+    });
+    await act(async () => { await userEvent.click(screen.getByTestId('line-link-payment')); });
+    expect(open).toHaveBeenCalledWith('/payment-in/PAY-ID-1');
+    expect(mockNavigate).toHaveBeenCalledWith('/payment-in/PAY-ID-1');
+  });
+
+  it('without `link`, the cell renders exactly as before (no link, no navigation)', async () => {
+    const { link: _omit, ...plain } = PAYMENT;
+    renderPanel({ columns: [plain], data: [{ id: 'R1', payment: 'PAY-ID-1', 'payment$_identifier': '1001' }] });
+    expect(screen.queryByTestId('line-link-payment')).toBeNull();
+    expect(screen.queryByTestId('ArrowUpRight__3b7ec2')).toBeNull();
+    await act(async () => { await userEvent.click(screen.getByText('1001')); });
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+});
+
+// ETP-6148 — a column with `editInPlace` (decisions.json): an always-visible amount input with a
+// reset button (ResettableAmountInput), outside the row's edit mode. It commits through the
+// panel's own commitField → onUpdateRow; a refused value is toasted and never sent.
+describe('InlineLinesPanel — editInPlace amount column', () => {
+  const IN_PLACE_COLUMNS = [
+    { key: 'note', label: 'Note', type: 'string' },
+    { key: 'amount', label: 'To remit', type: 'amount', editInPlace: { resetToField: 'outstanding', maxField: 'outstanding' } },
+  ];
+  const IN_PLACE_ROWS = [{ id: 'R1', note: 'first', amount: 40, outstanding: 100 }];
+  const amountInput = () => screen.getByTestId('line-in-place-amount-R1-input');
+
+  function renderInPlace(props = {}) {
+    const onUpdateRow = vi.fn().mockResolvedValue();
+    const utils = renderPanel({ columns: IN_PLACE_COLUMNS, data: IN_PLACE_ROWS, onUpdateRow, ...props });
+    return { ...utils, onUpdateRow };
+  }
+
+  async function typeAndBlur(value) {
+    fireEvent.focus(amountInput());
+    fireEvent.change(amountInput(), { target: { value } });
+    await act(async () => { fireEvent.blur(amountInput()); });
+  }
+
+  beforeEach(() => vi.mocked(toast.error).mockClear());
+
+  it('renders the input outside edit mode, with its reset button', () => {
+    renderInPlace();
+    expect(amountInput()).toBeInTheDocument();
+    expect(amountInput().value).toMatch(/^40(,00)?$/);
+    expect(screen.getByTestId('line-in-place-amount-R1-reset')).toBeInTheDocument();
+  });
+
+  it('renders the input even when row edit is disabled', () => {
+    renderInPlace({ rowEditDisabled: true });
+    expect(amountInput()).toBeInTheDocument();
+  });
+
+  it('is read-only text on a read-only document', () => {
+    renderInPlace({ isDocumentReadOnly: true });
+    expect(screen.queryByTestId('line-in-place-amount-R1')).toBeNull();
+    expect(within(screen.getByTestId('line-row-R1')).getByText('40,00')).toBeInTheDocument();
+  });
+
+  it('is read-only text when there is no onUpdateRow to commit through', () => {
+    renderInPlace({ onUpdateRow: undefined });
+    expect(screen.queryByTestId('line-in-place-amount-R1')).toBeNull();
+    expect(within(screen.getByTestId('line-row-R1')).getByText('40,00')).toBeInTheDocument();
+  });
+
+  it('commits a valid amount through onUpdateRow', async () => {
+    const { onUpdateRow } = renderInPlace();
+    await typeAndBlur('60');
+    expect(onUpdateRow).toHaveBeenCalledTimes(1);
+    const [row, key, value] = onUpdateRow.mock.calls[0];
+    expect(row).toMatchObject({ id: 'R1' });
+    expect(key).toBe('amount');
+    expect(value).toBe('60');
+    expect(toast.error).not.toHaveBeenCalled();
+  });
+
+  it('the reset commits the reset field’s value', async () => {
+    const { onUpdateRow } = renderInPlace();
+    await act(async () => { fireEvent.click(screen.getByTestId('line-in-place-amount-R1-reset')); });
+    expect(onUpdateRow).toHaveBeenCalledWith(expect.objectContaining({ id: 'R1' }), 'amount', '100', expect.anything());
+  });
+
+  it.each([
+    ['over the maximum', '150', 'boundedAmountExceedsMax'],
+    ['zero', '0', 'boundedAmountZero'],
+  ])('toasts an amount %s and does not send it', async (_label, typed, key) => {
+    const { onUpdateRow } = renderInPlace();
+    await typeAndBlur(typed);
+    expect(toast.error).toHaveBeenCalledWith(key);
+    expect(onUpdateRow).not.toHaveBeenCalled();
+    expect(amountInput()).toHaveAttribute('aria-invalid', 'true');
+  });
+
+  it('a click on the cell does not put the row into edit mode', async () => {
+    renderInPlace();
+    const row = screen.getByTestId('line-row-R1');
+    expect(within(row).getAllByRole('textbox')).toHaveLength(1);
+    await act(async () => { await userEvent.click(amountInput()); });
+    // Only the in-place input: the `note` column did not turn into an editor.
+    expect(within(row).getAllByRole('textbox')).toHaveLength(1);
+    expect(within(row).getByText('first')).toBeInTheDocument();
+  });
+
+  it('a column without editInPlace renders as before (no in-place input)', () => {
+    renderPanel({ columns: IN_PLACE_COLUMNS.map(({ editInPlace: _drop, ...c }) => c), data: IN_PLACE_ROWS });
+    expect(screen.queryByTestId('line-in-place-amount-R1')).toBeNull();
+    expect(within(screen.getByTestId('line-row-R1')).queryAllByRole('textbox')).toHaveLength(0);
   });
 });

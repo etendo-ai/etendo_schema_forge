@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/windows/custom/financial-account/statementAmount.js
+// @covers tools/app-shell/src/lib/parseAmountInput.js
 import { describe, it } from 'vitest';
 import assert from 'node:assert/strict';
 import {
@@ -251,5 +253,67 @@ describe('isInvalidStatementAmount', () => {
     assert.equal(isInvalidStatementAmount('1.234'), false);
     assert.equal(isInvalidStatementAmount('1.234.567'), false);
     assert.equal(isInvalidStatementAmount('1.234.56'), false);
+  });
+});
+
+// ETP-6247 CP-20 — the opt-in options for text a user of THIS instance typed or pasted (the paste
+// handler of MaskedAmountInput). A file import never passes them, so the structural rules above stay
+// exactly as they are for bank statements.
+describe('parseStatementAmount — rule 0, the configured decimal separator (opt-in)', () => {
+  const comma = { decimalSeparator: ',' };
+  const dot = { decimalSeparator: '.' };
+
+  it('a lone configured decimal separator is the decimal, whatever the digit count', () => {
+    assert.equal(parseStatementAmount('10,555', comma), 10.555);
+    assert.equal(parseStatementAmount('1,500', comma), 1.5);
+    assert.equal(parseStatementAmount('1.500', dot), 1.5);
+  });
+
+  it('the other separator keeps the structural rules: «10.5» is a decimal, «1.500» still groups', () => {
+    assert.equal(parseStatementAmount('10.5', comma), 10.5);
+    assert.equal(parseStatementAmount('1.500', comma), 1500);
+    assert.equal(parseStatementAmount('1,500', dot), 1500);
+  });
+
+  it('both separators stay unambiguous (rightmost is the decimal) under either configuration', () => {
+    for (const options of [comma, dot]) {
+      assert.equal(parseStatementAmount('1.234,56', options), 1234.56);
+      assert.equal(parseStatementAmount('1,234.56', options), 1234.56);
+    }
+  });
+
+  it('two occurrences of the configured separator are not a decimal: they fall back to the rules', () => {
+    assert.equal(parseStatementAmount('1,234,567', comma), 1234567);
+    assert.ok(Number.isNaN(parseStatementAmount('1,2,3', comma)));
+  });
+
+  it('without options the structural reading is unchanged (file imports)', () => {
+    assert.equal(parseStatementAmount('10,555'), 10555);
+    assert.equal(parseStatementAmount('1,500'), 1500);
+  });
+
+  it('an unknown separator option is ignored', () => {
+    assert.equal(parseStatementAmount('10,555', { decimalSeparator: ';' }), 10555);
+  });
+});
+
+describe('parseStatementAmount — maxDecimals (opt-in)', () => {
+  it('rounds half away from zero on the decimal string, not the float product', () => {
+    assert.equal(parseStatementAmount('10,555', { decimalSeparator: ',', maxDecimals: 2 }), 10.56);
+    assert.equal(parseStatementAmount('10.555', { decimalSeparator: '.', maxDecimals: 2 }), 10.56);
+    assert.equal(parseStatementAmount('1.005', { decimalSeparator: '.', maxDecimals: 2 }), 1.01);
+    assert.equal(parseStatementAmount('-10,555', { decimalSeparator: ',', maxDecimals: 2 }), -10.56);
+    assert.equal(parseStatementAmount('10,554', { decimalSeparator: ',', maxDecimals: 2 }), 10.55);
+  });
+
+  it('leaves a value with fewer decimals untouched, and blank / invalid as they are', () => {
+    assert.equal(parseStatementAmount('10.5', { maxDecimals: 2 }), 10.5);
+    assert.equal(parseStatementAmount('1.234,56', { maxDecimals: 2 }), 1234.56);
+    assert.equal(parseStatementAmount('', { maxDecimals: 2 }), null);
+    assert.ok(Number.isNaN(parseStatementAmount('abc', { maxDecimals: 2 })));
+  });
+
+  it('a negative value that rounds to zero is 0, not -0', () => {
+    assert.ok(Object.is(parseStatementAmount('-0,001', { decimalSeparator: ',', maxDecimals: 2 }), 0));
   });
 });

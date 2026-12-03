@@ -1,7 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { ArrowRight, Check, CircleAlert, CreditCard, Loader2, Rocket } from 'lucide-react';
-import { initialSetupSteps, applyProgressMessage, fetchEnvironments } from '@etendosoftware/etendo-go-core/onboarding';
+import {
+  ArrowRightIcon,
+  CheckIcon,
+  WarningCircleIcon,
+  CreditCardIcon,
+  CircleNotchIcon,
+  RocketLaunchIcon,
+} from '@phosphor-icons/react';
+import { initialSetupSteps, applyProgressMessage, fetchEnvironments } from '@etendo-ai/etendo-go-core/onboarding';
 import { useUI, getStoredLocale } from '@/i18n';
 import { detectBaseUrl } from '@/auth/api.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -13,25 +20,104 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import {
+  fetchPlans,
   createBillingPurchase,
   getBillingOverview,
-  getBillingOffer,
   getBillingPurchase,
   getCheckoutStatus,
   runPaidOnboarding,
   UPGRADE_ERROR_CODES,
 } from '@/lib/upgrade/api.js';
 import { ENVIRONMENT_LIST_REFRESH_EVENT, useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
-import { isProductiveEnvironment, isPurchaseSourceDemo } from '@/lib/environmentPresentation.js';
-import { formatCurrency } from '@/lib/formatCurrency.js';
-import { minorUnitsToAmount } from '@/lib/upgrade/currency.js';
+import {
+  environmentTrialDaysKey, isProductiveEnvironment, isPurchaseSourceDemo,
+} from '@/lib/environmentPresentation.js';
+import { useLogout } from '@/auth/useLogout.js';
+import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
+import { quotaResourceLabel, quotaUnitLabel } from '@/lib/planQuotas.js';
+import { pushPurchase } from '@/lib/marketing/dataLayer.js';
 
-const PRODUCTIVE_FEATURES = [
-  'upgradeProductiveFeatureSeparate',
-  'upgradeProductiveFeatureContacts',
-  'upgradeProductiveFeatureProducts',
-  'upgradeProductiveFeatureKeepsFree',
-];
+/** Billing interval as the catalog spells it, mapped to the i18n key that phrases the price. */
+const PRICE_LABEL_KEYS = { month: 'upgradePlanPriceMonthly', year: 'upgradePlanPriceYearly' };
+
+/**
+ * Formats a catalog plan's price for display.
+ *
+ * `formatCurrency` is the canonical formatter (see CLAUDE.md § Currency & Amount Formatting): a
+ * hand-rolled `Intl.NumberFormat`/`toLocaleString` here would pin a locale and silently drop the
+ * thousands separator. The server sends the amount as a STRING so no float rounding happens in
+ * transit; `formatCurrency` coerces it.
+ */
+function formatPlanPrice(ui, plan) {
+  const amount = formatCurrency(plan?.currency, plan?.displayPrice);
+  const key = PRICE_LABEL_KEYS[plan?.billingInterval];
+  // An interval the catalog grows later renders as the bare amount rather than as a wrong
+  // "per month" — an unknown cadence must not be asserted.
+  return key ? ui(key, { amount }) : amount;
+}
+
+/** Billing interval as the catalog spells it, mapped to the i18n key of its toggle option. */
+const INTERVAL_LABEL_KEYS = { month: 'upgradePlanIntervalMonthly', year: 'upgradePlanIntervalYearly' };
+
+/** Catalog `highlight` value to the i18n key of its badge; anything else shows no badge. */
+const HIGHLIGHT_LABEL_KEYS = { popular: 'upgradePlanHighlightPopular', recommended: 'upgradePlanHighlightRecommended' };
+
+/**
+ * A plan amount as the storefront writes it: whole amounts without decimals ("11 €"), anything
+ * else with two ("9,17 €"). Still `formatCurrency`, only the fraction digits change.
+ */
+function formatPlanAmount(currency, value) {
+  const whole = Number.isInteger(Number(value));
+  return formatCurrency(currency, value, whole
+    ? { minimumFractionDigits: 0, maximumFractionDigits: 0 }
+    : undefined);
+}
+
+/**
+ * The months a yearly plan saves over twelve monthly payments, when every yearly plan of the
+ * catalog saves the same whole number of them (its monthly counterpart shares its name). Null when
+ * they disagree, do not pair up or save nothing: the banner then stays hidden rather than state a
+ * saving the catalog does not back.
+ */
+function yearlySavingsMonths(plans) {
+  const monthlyByName = new Map(plans
+    .filter(plan => plan.billingInterval === 'month')
+    .map(plan => [plan.name, Number(plan.displayPrice)]));
+  const savings = new Set();
+  for (const plan of plans.filter(p => p.billingInterval === 'year')) {
+    const monthly = monthlyByName.get(plan.name);
+    // No monthly counterpart (undefined), an unreadable price (NaN) or a free one: no saving.
+    if (monthly === undefined || Number.isNaN(monthly) || monthly <= 0) return null;
+    savings.add(Math.round(12 - Number(plan.displayPrice) / monthly));
+  }
+  const [months] = savings;
+  return savings.size === 1 && months > 0 ? months : null;
+}
+
+/**
+ * The feature list of a plan card: its quotas as the catalog states them (a seat count, or an
+ * amount per subscription year), then what every plan includes, with API access where the plan
+ * carries it. A plan with no quotas is unlimited, so it simply lists no amounts.
+ */
+function planFeatures(ui, plan) {
+  const quotas = Array.isArray(plan.quotas) ? plan.quotas : [];
+  const amount = quota => formatGroupedNumber(quota.includedQty);
+  const features = quotas.filter(quota => quota.kind !== 'seats').map(quota => ({
+    key: `quota-${quota.resourceKey}`,
+    label: ui('upgradePlanFeaturePerYear', {
+      amount: amount(quota), unit: quotaUnitLabel(quota, ui) || quotaResourceLabel(quota, ui),
+    }),
+  }));
+  features.push({ key: 'all', label: ui('upgradePlanFeatureAllFeatures') });
+  if (plan.includesApi) features.push({ key: 'api', label: ui('upgradePlanFeatureApi') });
+  features.push({ key: 'mcp', label: ui('upgradePlanFeatureMcp') });
+  quotas.filter(quota => quota.kind === 'seats').forEach(quota => features.push({
+    key: `quota-${quota.resourceKey}`,
+    label: ui(Number(quota.includedQty) === 1 ? 'upgradePlanFeatureSeatsOne' : 'upgradePlanFeatureSeats',
+      { amount: amount(quota) }),
+  }));
+  return features;
+}
 
 /** Backend step name to i18n key. */
 const STEP_LABELS = {
@@ -62,6 +148,23 @@ const PENDING_CHECKOUT_ACTION = 'sf_pending_checkout_action';
 /** Checkout-submitted timestamp, so durationMs survives the Stripe redirect. */
 const PENDING_CHECKOUT_STARTED_AT = 'sf_pending_checkout_started_at';
 const PENDING_CHECKOUT_DATA_TRANSFER = 'sf_pending_checkout_data_transfer';
+/** ETP-6363 — the plan bought, for marketing's `purchase` once the payment is confirmed. */
+const PENDING_CHECKOUT_PLAN = 'sf_pending_checkout_plan';
+
+/**
+ * ETP-6363 — marketing's `purchase` (GTM's dataLayer), once the backend confirmed the payment
+ * (the Stripe webhook): once per purchase, with the plan this browser chose when it has it.
+ */
+function reportConfirmedPurchase(storage, requestId) {
+  let plan = null;
+  try {
+    plan = JSON.parse(storage.getItem(PENDING_CHECKOUT_PLAN) || 'null');
+  } catch {
+    plan = null;
+  }
+  pushPurchase({ transactionId: requestId, ...(plan && typeof plan === 'object' ? plan : {}) });
+  storage.removeItem(PENDING_CHECKOUT_PLAN);
+}
 const DEFAULT_DATA_TRANSFER = { products: true, contacts: true };
 const PAYMENT_CONFIRMED_PURCHASE_STATUSES = new Set(['PAID', 'PROVISIONING', 'PROVISIONED']);
 const RECOVERABLE_PROVISIONING_STATUSES = new Set(['provisioning_failed', 'stalled']);
@@ -235,6 +338,7 @@ async function resumeCheckoutProvisioning({
   }
   if (status.status === 'provisioning' || status.status === 'provisioned') {
     if (isCancelled()) return;
+    reportConfirmedPurchase(storage, requestId);
     storage.removeItem(PENDING_CHECKOUT_NAME);
     storage.removeItem(PENDING_CHECKOUT_ACTION);
     storage.removeItem(PENDING_CHECKOUT_STARTED_AT);
@@ -244,6 +348,7 @@ async function resumeCheckoutProvisioning({
     return;
   }
   if (status.status !== 'paid') throw new Error('Checkout payment is not confirmed');
+  reportConfirmedPurchase(storage, requestId);
 
   // A purchase without a persisted demo source (productive origin) never carries a transfer.
   const hasPersistedDemoSource = Boolean(String(status?.demoClientId ?? '').trim());
@@ -272,66 +377,88 @@ async function resumeCheckoutProvisioning({
   storage.removeItem(PENDING_CHECKOUT_DATA_TRANSFER);
 }
 
-function PlanCard({ testId, name, tagline, price, features, current, highlighted, ui, className = '', onSelect }) {
+/**
+ * One purchasable plan on the Plan step (ETP-5049).
+ *
+ * Everything this card says about the plan — name, price, quotas, API access, highlight — is the
+ * catalog entry (`GET /sws/go/plans`), so a plan added to ETGO_PLAN appears here with no frontend
+ * change and a renamed or repriced one is never contradicted by a static translation. Only the
+ * features every plan shares (all functions, MCP) are fixed copy.
+ *
+ * A yearly plan leads with its monthly equivalent and states the single yearly payment below it,
+ * as the storefront does; a monthly plan leads with its monthly price.
+ *
+ * The card holds a plan KEY only. The provider price behind it never reaches the browser; the
+ * checkout resolves it server-side from the key.
+ */
+function PlanCard({ plan, selected, onSelect, ui }) {
+  const recommended = plan.highlight === 'recommended';
+  const highlightKey = HIGHLIGHT_LABEL_KEYS[plan.highlight];
+  const yearly = plan.billingInterval === 'year';
+  const headline = yearly
+    ? formatCurrency(plan.currency, Number(plan.displayPrice) / 12)
+    : formatPlanAmount(plan.currency, plan.displayPrice);
+  const muted = recommended ? 'text-background/70' : 'text-muted-foreground';
+  let border = 'border-border';
+  if (selected) border = 'border-2 border-primary shadow-lg';
   return (
     <Card
-      className={`${highlighted
-        ? 'flex flex-col border-2 border-primary bg-card shadow-lg'
-        : 'flex flex-col border-border bg-card'} ${className}`}
-      data-testid={testId}
+      className={`flex w-full flex-col ${border} ${recommended ? 'bg-foreground text-background' : 'bg-card'}`}
+      data-selected={selected ? 'true' : 'false'}
+      data-highlight={plan.highlight || undefined}
+      data-testid={`upgrade-plan-card-${plan.planKey}`}
     >
       <CardHeader className="space-y-4 p-6" data-testid="CardHeader__58bad7">
         <div className="flex items-start justify-between gap-3">
-          <div>
-            <CardTitle className="text-xl" data-testid="CardTitle__58bad7">{name}</CardTitle>
-            <p className="mt-2 text-sm text-muted-foreground">{tagline}</p>
+          <CardTitle className="text-2xl font-medium" data-testid="upgrade-plan-name">{plan.name}</CardTitle>
+          <div className="flex shrink-0 flex-wrap justify-end gap-1">
+            {highlightKey && (
+              <Badge variant="secondary" data-testid="upgrade-plan-highlight">{ui(highlightKey)}</Badge>
+            )}
+            {selected && (
+              <Badge variant="secondary" data-testid="upgrade-plan-selected-badge">
+                {ui('upgradePlanSelectedBadge')}
+              </Badge>
+            )}
           </div>
-          {current && <Badge variant="secondary" data-testid="Badge__58bad7">{ui('upgradePlanCurrentBadge')}</Badge>}
         </div>
-        <div className="flex items-baseline gap-2">
-          <p className="text-3xl font-bold tracking-tight">{price}</p>
+        <div>
+          <p className="text-4xl font-semibold tracking-tight" data-testid="upgrade-plan-price">
+            {headline}
+            {yearly && <span className={`font-normal ${muted}`}>{ui('upgradePlanPerMonthSuffix')}</span>}
+          </p>
+          {/* An interval the catalog grows later gets no note rather than a wrong "monthly". */}
+          {(yearly || plan.billingInterval === 'month') && (
+            <p className={`mt-2 text-xs ${muted}`} data-testid="upgrade-plan-price-note">
+              {yearly
+                ? ui('upgradePlanYearlyNote', { amount: formatPlanAmount(plan.currency, plan.displayPrice) })
+                : ui('upgradePlanMonthlyNote')}
+            </p>
+          )}
         </div>
-        {onSelect && (
-          <Button
-            type="button"
-            variant={highlighted ? 'default' : 'outline'}
-            className="w-full"
-            onClick={onSelect}
-            data-testid="upgrade-plan-select"
-          >
-            {ui('upgradeCheckoutSelectPlan')}
-            <ArrowRight className="h-4 w-4" data-testid="ArrowRight__58bad7" />
-          </Button>
-        )}
+        <Button
+          type="button"
+          variant={selected || recommended ? 'default' : 'outline'}
+          className={`w-full ${recommended && !selected ? 'bg-background text-foreground hover:bg-background/90' : ''}`}
+          aria-pressed={selected}
+          onClick={onSelect}
+          data-testid="upgrade-plan-select"
+        >
+          {ui('upgradeCheckoutSelectPlan')}
+          <ArrowRightIcon className="h-4 w-4" data-testid="ArrowRight__58bad7" />
+        </Button>
       </CardHeader>
-      <CardContent className="border-t p-6" data-testid="CardContent__58bad7">
-        <ul className="space-y-3 text-sm">
-          {features.map(key => (
-            <li key={key} className="flex items-start gap-2">
-              <Check
-                className="mt-0.5 h-4 w-4 shrink-0 text-primary"
+      <CardContent className="flex-1 p-6 pt-0" data-testid="CardContent__58bad7">
+        <ul className="space-y-3 text-sm" data-testid="upgrade-plan-features">
+          {planFeatures(ui, plan).map(feature => (
+            <li key={feature.key} className="flex items-start gap-2">
+              <CheckIcon
+                className={`mt-0.5 h-4 w-4 shrink-0 ${recommended ? 'text-background' : 'text-primary'}`}
                 data-testid="Check__58bad7" />
-              <span>{ui(key)}</span>
+              <span>{feature.label}</span>
             </li>
           ))}
         </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
-function SkeletonPlanCard({ testId, className = '' }) {
-  return (
-    <Card className={`flex min-h-[280px] flex-col border-border bg-muted/20 ${className}`} data-testid={testId}>
-      <CardContent className="flex flex-1 flex-col gap-5 p-6" data-testid="CardContent__58bad7">
-        <div className="h-6 w-28 animate-pulse rounded bg-muted" />
-        <div className="h-4 w-3/4 animate-pulse rounded bg-muted" />
-        <div className="h-10 w-32 animate-pulse rounded bg-muted" />
-        <div className="mt-auto space-y-3">
-          {[1, 2, 3, 4].map(item => (
-            <div key={item} className="h-4 w-full animate-pulse rounded bg-muted" />
-          ))}
-        </div>
       </CardContent>
     </Card>
   );
@@ -371,7 +498,7 @@ function CheckoutSteps({ ui, checkoutStep, highestReachedStep, enabled, onStepCh
   );
 }
 
-function AddonsStep({ ui, dataTransfer, onDataTransferChange, onContinue, includeDataTransfer }) {
+function AddonsStep({ ui, selectedPlan, dataTransfer, onDataTransferChange, onContinue, includeDataTransfer }) {
   return (
     <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_340px]" data-testid="upgrade-addons-step">
       <section className="space-y-5">
@@ -429,15 +556,19 @@ function AddonsStep({ ui, dataTransfer, onDataTransferChange, onContinue, includ
           <CardTitle data-testid="CardTitle__58bad7">{ui('upgradeCheckoutSummary')}</CardTitle>
         </CardHeader>
         <CardContent className="space-y-5" data-testid="CardContent__58bad7">
-          <div className="flex items-center justify-between text-sm">
-            <span>{ui('upgradePlanProductiveName')}</span>
-            <span className="font-semibold">{ui('upgradeCheckoutIncluded')}</span>
-          </div>
+          {selectedPlan && (
+            <div className="flex items-center justify-between gap-3 text-sm">
+              <span data-testid="upgrade-checkout-summary-plan">{selectedPlan.name}</span>
+              <span className="font-semibold" data-testid="upgrade-checkout-summary-price">
+                {formatPlanPrice(ui, selectedPlan)}
+              </span>
+            </div>
+          )}
           <div className="border-t pt-4 text-sm text-muted-foreground">{ui('upgradeCheckoutNoAddons')}</div>
           <div className="grid gap-2">
             <Button type="button" onClick={onContinue} data-testid="upgrade-addons-continue">
               {ui('upgradeCheckoutContinue')}
-              <ArrowRight className="h-4 w-4" data-testid="ArrowRight__58bad7" />
+              <ArrowRightIcon className="h-4 w-4" data-testid="ArrowRight__58bad7" />
             </Button>
           </div>
         </CardContent>
@@ -461,11 +592,11 @@ function ProgressPanel({ steps, ui }) {
               className="flex items-center gap-2"
               data-testid={`upgrade-progress-step-${step.name}`}
             >
-              {step.status === 'running' && <Loader2
+              {step.status === 'running' && <CircleNotchIcon
                 className="h-4 w-4 animate-spin text-primary"
                 data-testid="Loader2__58bad7" />}
-              {step.status === 'done' && <Check className="h-4 w-4 text-primary" data-testid="Check__58bad7" />}
-              {step.status === 'failed' && <CircleAlert className="h-4 w-4 text-destructive" data-testid="CircleAlert__58bad7" />}
+              {step.status === 'done' && <CheckIcon className="h-4 w-4 text-primary" data-testid="Check__58bad7" />}
+              {step.status === 'failed' && <WarningCircleIcon className="h-4 w-4 text-destructive" data-testid="CircleAlert__58bad7" />}
               {step.status === 'pending' && <span className="h-4 w-4 rounded-full border border-border" />}
               <span className={step.status === 'pending' ? 'text-muted-foreground' : ''}>
                 {ui(STEP_LABELS[step.name] || 'upgradeStepSetup')}
@@ -475,6 +606,204 @@ function ProgressPanel({ steps, ui }) {
         </ul>
       </CardContent>
     </Card>
+  );
+}
+
+/**
+ * The plan catalog's non-ready states, shared by the Plan step and the Payment summary so both
+ * read the one state machine: 'loading' | 'ready' | 'unavailable' | 'no-session'. Renders nothing
+ * once the catalog is ready with at least one plan — the caller shows the plans then.
+ *
+ * The catalog is the ONLY source of a plan key and of a price. There is no hardcoded fallback key
+ * and no second quote source (the legacy `GET /sws/go/billing/offers` preview is gone, ETP-5049): a
+ * guess here would be a purchase nobody reviewed, or a price the checkout does not charge.
+ */
+function PlanCatalogStatus({ state, plans, onRetry, onSignInAgain, ui }) {
+  if (state === 'ready' && plans.length > 0) return null;
+
+  if (state === 'loading') {
+    return (
+      <p
+        className="flex items-center gap-2 text-sm text-muted-foreground"
+        data-testid="upgrade-plans-loading"
+      >
+        <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__58bad7" />
+        {ui('upgradePlansLoading')}
+      </p>
+    );
+  }
+
+  // A missing session is not an empty or unreadable catalog, and saying so would be misleading:
+  // the accurate answer is that the session expired, and retrying the same request cannot help.
+  let messageKey = 'upgradePlansEmpty';
+  if (state === 'no-session') messageKey = 'upgradeSessionExpired';
+  else if (state === 'unavailable') messageKey = 'upgradePlansUnavailable';
+
+  return (
+    <div
+      role="status"
+      className="flex items-start gap-2 rounded-md border p-3 text-sm"
+      // Semantic status tokens, not palette literals — see
+      // src/lib/__tests__/semanticThemeUsage.test.js.
+      style={{
+        background: 'var(--status-warning-bg)',
+        color: 'var(--status-warning-fg)',
+        borderColor: 'var(--status-warning-border)',
+      }}
+      data-testid={state === 'no-session' ? 'upgrade-plans-session-expired' : 'upgrade-plans-unavailable'}
+    >
+      <WarningCircleIcon className="mt-0.5 h-4 w-4 shrink-0" data-testid="CircleAlert__58bad7" />
+      <div className="space-y-2">
+        <p>{ui(messageKey)}</p>
+        {state === 'unavailable' && (
+          <Button type="button" variant="outline" size="sm" onClick={onRetry} data-testid="upgrade-plans-retry">
+            {ui('upgradePlansRetry')}
+          </Button>
+        )}
+        {/* The message says "sign in again", so the state offers it — the same exit as
+            AccountSettings' expired session (ETP-5049). */}
+        {state === 'no-session' && (
+          <Button type="button" variant="outline" size="sm" onClick={onSignInAgain} data-testid="upgrade-plans-sign-in-again">
+            {ui('accountSignInAgain')}
+          </Button>
+        )}
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Step 1 — the plan chooser (ETP-5049): one card per catalog plan of the billing interval picked in
+ * the Monthly/Yearly toggle, selectable. Choosing a card selects its key and moves on to the
+ * add-ons; a single plan is preselected by the catalog lookup, so its card is already highlighted.
+ *
+ * The toggle appears only when the catalog sells more than one interval, and opens on the interval
+ * of the plan already chosen (a return from the next steps), monthly otherwise.
+ */
+function PlanCatalog({ state, plans, selectedPlanKey, onSelect, onRetry, onSignInAgain, ui }) {
+  // Known intervals in their natural order (monthly, yearly), any other after them.
+  const rank = value => {
+    const index = Object.keys(INTERVAL_LABEL_KEYS).indexOf(value);
+    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
+  };
+  const intervals = [...new Set(plans.map(plan => plan.billingInterval || ''))]
+    .sort((a, b) => rank(a) - rank(b));
+  const selectedInterval = plans.find(plan => plan.planKey === selectedPlanKey)?.billingInterval;
+  const [pickedInterval, setPickedInterval] = useState(null);
+  let interval = pickedInterval;
+  if (!intervals.includes(interval)) {
+    interval = intervals.includes(selectedInterval) ? selectedInterval : intervals[0];
+  }
+
+  if (state !== 'ready' || plans.length === 0) {
+    return (
+      <PlanCatalogStatus
+        state={state}
+        plans={plans}
+        onRetry={onRetry}
+        onSignInAgain={onSignInAgain}
+        ui={ui}
+        data-testid="PlanCatalogStatus__58bad7" />
+    );
+  }
+  const shown = plans.filter(plan => (plan.billingInterval || '') === interval);
+  const savedMonths = interval === 'year' ? yearlySavingsMonths(plans) : null;
+  // One card does not stretch across a wide grid: it keeps a card's width.
+  const columns = { 1: 'max-w-md', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3' }[shown.length]
+    || 'md:grid-cols-2 xl:grid-cols-4';
+  return (
+    <div className="space-y-5">
+      {intervals.length > 1 && (
+        <div
+          role="radiogroup"
+          aria-label={ui('upgradePlanIntervalLabel')}
+          className="grid grid-cols-2 gap-1 rounded-full border bg-muted p-1"
+          data-testid="upgrade-plan-interval"
+        >
+          {intervals.map(value => (
+            <button
+              key={value}
+              type="button"
+              role="radio"
+              aria-checked={value === interval}
+              onClick={() => setPickedInterval(value)}
+              className={value === interval
+                ? 'rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background'
+                : 'rounded-full px-4 py-2 text-sm text-muted-foreground hover:text-foreground'}
+              data-testid={`upgrade-plan-interval-${value}`}
+            >
+              {INTERVAL_LABEL_KEYS[value] ? ui(INTERVAL_LABEL_KEYS[value]) : value}
+            </button>
+          ))}
+        </div>
+      )}
+      {savedMonths && (
+        <div className="flex flex-wrap items-center justify-center gap-3 rounded-xl bg-primary/10 px-4 py-3 text-sm"
+          data-testid="upgrade-plan-yearly-banner">
+          <Badge variant="outline" className="bg-background" data-testid="Badge__58bad7">{ui('upgradePlanYearlyBadge', { months: savedMonths })}</Badge>
+          <span>{ui('upgradePlanYearlyBanner', { paid: 12 - savedMonths })}</span>
+        </div>
+      )}
+      <div
+        role="group"
+        aria-label={ui('upgradePlanChoiceLabel')}
+        className={`grid gap-5 ${columns}`}
+        data-testid="upgrade-plan-catalog"
+      >
+        {shown.map(plan => (
+          <PlanCard
+            key={plan.planKey}
+            plan={plan}
+            selected={plan.planKey === selectedPlanKey}
+            onSelect={() => onSelect(plan.planKey)}
+            ui={ui}
+            data-testid="PlanCard__58bad7" />
+        ))}
+      </div>
+      <p className="text-xs text-muted-foreground" data-testid="upgrade-plan-footnote">
+        {ui('upgradePlanFootnote')}
+      </p>
+    </div>
+  );
+}
+
+/**
+ * Step 3 — what is being bought, read-only. The choice is made on the Plan step; offering a second
+ * chooser here would let the two disagree. The submit sends this plan's KEY, never a price.
+ * With no plan selected (a catalog re-read dropped the chosen key) it offers the way back to the
+ * Plan step instead, and the submit answers `upgradePlanRequired`.
+ */
+function PlanSummary({ state, plans, plan, onRetry, onSignInAgain, onChoosePlan, ui }) {
+  if (state !== 'ready' || plans.length === 0) {
+    return (
+      <PlanCatalogStatus
+        state={state}
+        plans={plans}
+        onRetry={onRetry}
+        onSignInAgain={onSignInAgain}
+        ui={ui}
+        data-testid="PlanCatalogStatus__58bad7" />
+    );
+  }
+  if (!plan) {
+    return (
+      <Button type="button" variant="outline" size="sm" className="self-start" onClick={onChoosePlan}
+        data-testid="upgrade-plan-summary-choose">
+        {ui('upgradePlanChoiceLabel')}
+      </Button>
+    );
+  }
+  return (
+    <div className="rounded-md border p-3 text-sm" data-testid="upgrade-plan-summary">
+      <span className="block text-xs font-medium text-muted-foreground">{ui('upgradeCheckoutStepPlan')}</span>
+      <span className="block font-medium" data-testid="upgrade-plan-summary-name">{plan.name}</span>
+      {plan.description && (
+        <span className="block text-xs text-muted-foreground">{plan.description}</span>
+      )}
+      <span className="mt-1 block font-semibold" data-testid="upgrade-plan-summary-price">
+        {formatPlanPrice(ui, plan)}
+      </span>
+    </div>
   );
 }
 
@@ -494,7 +823,7 @@ function FirstTenantFreePanel({ ui, onContinue }) {
         <p className="text-sm text-muted-foreground">{ui('upgradeFirstTenantFreeBody')}</p>
         <Button onClick={onContinue} data-testid="upgrade-first-tenant-free-continue">
           {ui('upgradeFirstTenantFreeAction')}
-          <ArrowRight className="h-4 w-4" data-testid="ArrowRight__58bad7" />
+          <ArrowRightIcon className="h-4 w-4" data-testid="ArrowRight__58bad7" />
         </Button>
       </CardContent>
     </Card>
@@ -507,7 +836,7 @@ function SuccessPanel({ ui, onContinue, entering, enterError }) {
       <CardHeader data-testid="CardHeader__58bad7">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-md bg-primary/10">
-            <Rocket className="h-5 w-5 text-primary" data-testid="Rocket__58bad7" />
+            <RocketLaunchIcon className="h-5 w-5 text-primary" data-testid="Rocket__58bad7" />
           </div>
           <CardTitle className="text-base" data-testid="CardTitle__58bad7">{ui('upgradeSuccessTitle')}</CardTitle>
         </div>
@@ -520,8 +849,8 @@ function SuccessPanel({ ui, onContinue, entering, enterError }) {
           </p>
         )}
         <Button className="w-full sm:w-auto" onClick={() => onContinue()} disabled={entering} data-testid="upgrade-enter-productive">
-          {entering ? <Loader2 className="h-4 w-4 animate-spin" data-testid="Loader2__58bad7" /> : ui('upgradeMigrationContinue')}
-          {!entering && <ArrowRight className="h-4 w-4" data-testid="ArrowRight__58bad7" />}
+          {entering ? <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__58bad7" /> : ui('upgradeMigrationContinue')}
+          {!entering && <ArrowRightIcon className="h-4 w-4" data-testid="ArrowRight__58bad7" />}
         </Button>
       </CardContent>
     </Card>
@@ -557,7 +886,7 @@ function BillingOverviewPanel({ purchases, onResume, resumingPurchaseId, ui }) {
                     data-testid={`upgrade-resume-purchase-${purchase.purchaseId}`}
                   >
                     {resumingPurchaseId === purchase.purchaseId
-                      ? <Loader2 className="h-4 w-4 animate-spin" data-testid="Loader2__58bad7" />
+                      ? <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__58bad7" />
                       : ui('upgradeResumePurchase')}
                   </Button>
                 )}
@@ -580,19 +909,10 @@ function BillingOverviewPanel({ purchases, onResume, resumingPurchaseId, ui }) {
   );
 }
 
-function formatOfferAmount(offer) {
-  if (!offer || !Number.isFinite(Number(offer.amountMinor)) || !offer.currency) return null;
-  const normalized = minorUnitsToAmount(offer.currency, Number(offer.amountMinor));
-  if (!normalized) return null;
-  return formatCurrency(offer.currency, normalized.amount, {
-    minimumFractionDigits: normalized.fractionDigits,
-    maximumFractionDigits: normalized.fractionDigits,
-  });
-}
-
 export default function UpgradePage() {
   const ui = useUI();
   const navigate = useNavigate();
+  const logout = useLogout();
   const apiFetch = useApiFetch(getUpgradeBaseUrl());
 
   const [phase, setPhase] = useState('form'); // 'form' | 'running' | 'success'
@@ -602,6 +922,7 @@ export default function UpgradePage() {
   const [form, setForm] = useState(EMPTY_FORM);
   const [errors, setErrors] = useState({});
   const [formError, setFormError] = useState(null);
+  const [replacementPurchase, setReplacementPurchase] = useState(null);
   const [steps, setSteps] = useState(() => initialSetupSteps());
   // 'loading' | 'ready' | 'unavailable'. On 'unavailable' the checkout is shown
   // anyway: the backend is authoritative, so a failed lookup must not block a
@@ -613,11 +934,19 @@ export default function UpgradePage() {
   const [provisioningPurchaseId, setProvisioningPurchaseId] = useState('');
   const [environmentSyncPending, setEnvironmentSyncPending] = useState(false);
   const [billingPurchases, setBillingPurchases] = useState([]);
-  const [billingOffer, setBillingOffer] = useState(null);
   const [resumingPurchaseId, setResumingPurchaseId] = useState(null);
   // Bumped by the retry button so the lookup effect re-runs. A failed lookup is recoverable —
   // the usual cause is a transient/auth error, not an account without environments.
   const [lookupAttempt, setLookupAttempt] = useState(0);
+  // 'loading' | 'ready' | 'unavailable' | 'no-session' — the plan catalog, shown on the Plan step
+  // (ETP-5049). Unlike the environments lookup, a failure here BLOCKS checkout: without the
+  // catalog the buyer has not been shown a plan or a price, so there is nothing legitimate to send.
+  // The server would accept a missing key only while its legacy price fallback is active (and
+  // refuses it PLAN_NOT_AVAILABLE once a priced plan exists); sending none, or guessing one, is
+  // never this page's choice to make.
+  const [plansState, setPlansState] = useState('loading');
+  const [plans, setPlans] = useState([]);
+  const [selectedPlanKey, setSelectedPlanKey] = useState('');
   const { switchTo, currentClientId } = useEnvironmentSwitch({ enabled: false });
   // Read inside the one-shot environments effect below, which must see the session's value at
   // the time the lookup settles rather than the one its mount-time closure captured.
@@ -734,8 +1063,9 @@ export default function UpgradePage() {
     // Only a purchase with a persisted demo source carries a transfer; the recorded selection
     // stays authoritative over the local choice.
     const hasPersistedDemoSource = Boolean(String(purchase?.demoClientId ?? '').trim());
+    const chosenTransfer = dataTransferChosen ? dataTransfer : null;
     const selectedTransfer = hasPersistedDemoSource
-      ? purchaseDataTransfer(purchase, dataTransferChosen ? dataTransfer : null)
+      ? purchaseDataTransfer(purchase, chosenTransfer)
       : null;
     setTransferWarning(hasPersistedDemoSource && isMissingRecordedSelection(purchase));
     setResumingPurchaseId(purchase.purchaseId);
@@ -844,9 +1174,8 @@ export default function UpgradePage() {
         // A productive environment, or a demo that already originated one, starts a clean purchase,
         // so its name is not carried over.
         const currentIsNotASource = Boolean(current && !isPurchaseSourceDemo(current));
-        const prefillName = currentIsNotASource
-          ? ''
-          : current?.clientName || (demos.length === 1 ? demos[0].clientName : '');
+        const onlyDemoName = demos.length === 1 ? demos[0].clientName : '';
+        const prefillName = currentIsNotASource ? '' : current?.clientName || onlyDemoName;
         if (prefillName) {
           setForm(previous => previous.tenantName
             ? previous
@@ -866,12 +1195,40 @@ export default function UpgradePage() {
         // Environment lookup remains the primary page state; billing is a recoverable projection.
       });
 
-    getBillingOffer(getUpgradeBaseUrl())
-      .then(offer => {
-        if (!cancelled) setBillingOffer(offer);
+    return () => {
+      cancelled = true;
+    };
+  }, [lookupAttempt]);
+
+  useEffect(() => {
+    let cancelled = false;
+    setPlansState('loading');
+
+    // ETP-4576 — no client-held token to gate on: the session cookie travels by itself, and an
+    // expired one comes back as a 401 that fetchPlans maps onto `sessionExpired`.
+    fetchPlans(getUpgradeBaseUrl())
+      .then(catalog => {
+        if (cancelled) return;
+        const available = Array.isArray(catalog) ? catalog.filter(plan => plan?.planKey) : [];
+        setPlans(available);
+        // Exactly one purchasable plan is the v1 case (a single flat monthly subscription), so
+        // there is nothing to choose: select it. With several, the user picks a card on the Plan
+        // step. A re-read (the retry buttons share `lookupAttempt`) keeps a choice the catalog
+        // still offers: by then the user may be on the Payment step, which has no chooser.
+        setSelectedPlanKey(previous => {
+          if (available.length === 1) return available[0].planKey;
+          return available.some(plan => plan.planKey === previous) ? previous : '';
+        });
+        setPlansState('ready');
       })
-      .catch(() => {
-        // The backend still validates the offer; the page only loses the price preview.
+      .catch(error => {
+        if (cancelled) return;
+        // The selected KEY is kept: with no plans listed nothing resolves from it (`selectedPlan`
+        // below is null and the checkout is blocked), and a successful retry restores the choice.
+        setPlans([]);
+        // A missing session is not an empty or unreadable catalog, and saying so would be
+        // misleading: PlanCatalogStatus answers with the accurate "your session expired".
+        setPlansState(error?.code === UPGRADE_ERROR_CODES.sessionExpired ? 'no-session' : 'unavailable');
       });
 
     return () => {
@@ -962,15 +1319,32 @@ export default function UpgradePage() {
     return () => { cancelled = true; };
   }, []);
 
+  const buildPurchasePayload = (tenantName, replacePurchaseId) => ({
+    action: 'productive-tenant',
+    clientName: tenantName,
+    ...(isDemoOrigin && selectedDemoClientId ? { demoClientId: selectedDemoClientId } : {}),
+    ...(includeDataTransfer ? { dataTransfer } : {}),
+    upgradeAction: form.upgradeAction,
+    // Always a KEY from the catalog — the plan chosen on the Plan step and summarized on the
+    // Payment step — never a price and never a literal written here. The server only sells
+    // without one under its legacy price fallback; the page never relies on that and sends
+    // the plan it showed.
+    planKey: selectedPlan.planKey,
+    ...(replacePurchaseId ? { replacePurchaseId } : {}),
+    language: getStoredLocale(),
+  });
+
   // `tenantName` is passed in explicitly by the caller (handleSubmit) rather than
   // read from `form.tenantName` here: the caller may have just computed it (demo
   // fallback) and called `setForm` a moment earlier, and that update is not
   // guaranteed to have committed yet when this function's own closure captured
   // `form` — reading `form.tenantName` here would silently send the STALE value,
   // including an empty string when the field was never populated (ETP-5443).
-  const runUpgrade = async tenantName => {
+  const runUpgrade = async (tenantName, replacePurchaseId = null) => {
     setPhase('running');
     setTransferWarning(false);
+    setFormError(null);
+    setReplacementPurchase(null);
     // Duration is measured from here to the terminal event in the resume
     // effect above, so it covers the full round trip through Stripe's hosted
     // page — not just this request. There is no `startedAt` local variable
@@ -980,14 +1354,7 @@ export default function UpgradePage() {
     try {
       const session = await createBillingPurchase(
         getUpgradeBaseUrl(),
-        {
-          action: 'productive-tenant',
-          clientName: tenantName,
-          ...(isDemoOrigin && selectedDemoClientId ? { demoClientId: selectedDemoClientId } : {}),
-          ...(includeDataTransfer ? { dataTransfer } : {}),
-          upgradeAction: form.upgradeAction,
-          language: getStoredLocale(),
-        }
+        buildPurchasePayload(tenantName, replacePurchaseId)
       );
       // Payment and provisioning are confirmed by the backend/webhook. The
       // browser only follows the provider-hosted URL and never handles cards.
@@ -996,12 +1363,28 @@ export default function UpgradePage() {
       // The server persists this choice with the purchase; local storage is not
       // authoritative and is intentionally not used to restore the association.
       sessionStorage.setItem(PENDING_CHECKOUT_STARTED_AT, String(Date.now()));
+      sessionStorage.setItem(PENDING_CHECKOUT_PLAN, JSON.stringify({
+        planKey: selectedPlan.planKey,
+        planName: selectedPlan.name,
+        value: Number(selectedPlan.displayPrice),
+        currency: selectedPlan.currency,
+      }));
       // An explicit empty selection survives the Stripe redirect without restoring the demo
       // transfer defaults when the purchase starts in a productive environment.
       sessionStorage.setItem(PENDING_CHECKOUT_DATA_TRANSFER,
         JSON.stringify(includeDataTransfer ? dataTransfer : {}));
       window.location.assign(session.checkoutUrl);
     } catch (error) {
+      if (error?.code === UPGRADE_ERROR_CODES.purchaseSelectionChanged) {
+        setReplacementPurchase(error.purchase?.replacementAllowed ? {
+          purchaseId: error.purchase.purchaseId,
+          tenantName,
+          planKey: selectedPlan.planKey,
+        } : null);
+        setFormError(UPGRADE_ERROR_CODES.purchaseSelectionChanged);
+        setPhase('form');
+        return;
+      }
       const existingPurchaseHandled = await handleExistingPurchaseError(error, {
         baseUrl: getUpgradeBaseUrl(),
         setFormError,
@@ -1036,6 +1419,16 @@ export default function UpgradePage() {
   const showAccountLoading = phase === 'form' && accountState === 'loading';
   const showFirstTenantFree = phase === 'form' && hasNoTenants;
   const showCheckout = phase === 'form' && accountState !== 'loading' && !hasNoTenants;
+  // Nothing purchasable, the catalog could not be read, or the session expired: there is no plan
+  // key to send, so the submit is blocked rather than allowed to produce a guaranteed 400/401.
+  const canCheckout = plansState === 'ready' && plans.length > 0;
+  // Resolved against the CURRENT catalog, so a key the catalog no longer lists selects nothing.
+  const selectedPlan = plans.find(plan => plan.planKey === selectedPlanKey) || null;
+  // Same exit as AccountSettings' expired session: land on the login view, not the account picker.
+  const handleSignInAgain = () => {
+    localStorage.setItem('sf_onboarding_initial_view', 'login');
+    logout();
+  };
   const goToCheckoutStep = step => {
     const stepIndex = { plan: 0, addons: 1, payment: 2 }[step];
     if (phase !== 'form' || stepIndex === undefined || stepIndex > highestReachedCheckoutStep) return;
@@ -1059,11 +1452,6 @@ export default function UpgradePage() {
   // so do purchases from a demo that already originated one (ETP-5548).
   const isDemoOrigin = isPurchaseSourceDemo(currentEnvironment);
   const includeDataTransfer = isDemoOrigin;
-  const offerIntervalLabel = ({ day: 'upgradeBillingIntervalDay', week: 'upgradeBillingIntervalWeek', month: 'upgradeBillingIntervalMonth', year: 'upgradeBillingIntervalYear' })[billingOffer?.interval];
-  const offerPrice = formatOfferAmount(billingOffer);
-  const offerPriceLabel = offerPrice && offerIntervalLabel
-    ? ui('upgradePlanProductivePrice', { amount: offerPrice, interval: ui(offerIntervalLabel) })
-    : ui('upgradePlanProductivePriceUnavailable');
   const demoEnvironment = demoEnvironments.find(environment => environment.clientId === selectedDemoClientId);
   const demoDays = demoEnvironment?.trialDaysRemaining;
   const handleSubmit = event => {
@@ -1113,6 +1501,13 @@ export default function UpgradePage() {
     }
     setErrors({});
 
+    // The catalog is the only source of a plan key, so an unmade choice stops here rather than
+    // being papered over with a default.
+    if (!selectedPlan) {
+      setFormError('upgradePlanRequired');
+      return;
+    }
+
     // Not awaited: runUpgrade drives its own phase/error state and never rejects.
     runUpgrade(tenantName);
   };
@@ -1123,7 +1518,7 @@ export default function UpgradePage() {
       <header className="sticky top-0 z-10 flex min-h-[76px] items-center justify-between gap-6 border-b bg-card px-6 py-4 shadow-sm md:px-8">
         <div className="flex items-center gap-3">
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-            <Rocket className="h-5 w-5" data-testid="Rocket__58bad7" />
+            <RocketLaunchIcon className="h-5 w-5" data-testid="Rocket__58bad7" />
           </div>
           <span className="text-xl font-bold tracking-tight">{ui('brandEtendo')}</span>
         </div>
@@ -1155,7 +1550,7 @@ export default function UpgradePage() {
           </div>
           {Number.isInteger(demoDays) && (
             <div className="rounded-full border border-status-warning-border bg-status-warning px-4 py-2 text-sm font-semibold text-status-warning-foreground" data-testid="upgrade-trial-pill">
-              {ui('environmentTrialDaysRemaining', { days: demoDays })}
+              {ui(environmentTrialDaysKey(demoDays), { days: demoDays })}
             </div>
           )}
         </div>
@@ -1166,37 +1561,35 @@ export default function UpgradePage() {
           </div>
         )}
       {showCheckout && checkoutStep === 'plan' && <>
-      <div className="grid gap-5 md:grid-cols-3">
-        <PlanCard
-          testId="upgrade-plan-productive"
-          name={ui('upgradePlanProductiveName')}
-          tagline={ui('upgradePlanProductiveTagline')}
-          price={offerPriceLabel}
-          features={PRODUCTIVE_FEATURES}
-          highlighted
-          ui={ui}
-          className="w-full"
-          onSelect={() => advanceCheckoutStep('addons')}
-          data-testid="PlanCard__58bad7" />
-        <SkeletonPlanCard
-          testId="upgrade-plan-coming-soon-1"
-          className="w-full"
-          data-testid="SkeletonPlanCard__58bad7" />
-        <SkeletonPlanCard
-          testId="upgrade-plan-coming-soon-2"
-          className="w-full"
-          data-testid="SkeletonPlanCard__58bad7" />
-      </div>
-      <div className="flex justify-end md:hidden">
-        <Button onClick={() => advanceCheckoutStep('addons')} data-testid="upgrade-plan-continue">
-          {ui('upgradeCheckoutContinue')}
-          <ArrowRight className="h-4 w-4" data-testid="ArrowRight__58bad7" />
-        </Button>
-      </div>
+      <PlanCatalog
+        state={plansState}
+        plans={plans}
+        selectedPlanKey={selectedPlanKey}
+        onSelect={planKey => {
+          setSelectedPlanKey(planKey);
+          setFormError(previous => (previous === 'upgradePlanRequired' ? null : previous));
+          advanceCheckoutStep('addons');
+        }}
+        onRetry={() => setLookupAttempt(attempt => attempt + 1)}
+        onSignInAgain={handleSignInAgain}
+        ui={ui}
+        data-testid="PlanCatalog__58bad7" />
+      {canCheckout && (
+        <div className="flex justify-end md:hidden">
+          <Button
+            onClick={() => advanceCheckoutStep('addons')}
+            disabled={!selectedPlan}
+            data-testid="upgrade-plan-continue">
+            {ui('upgradeCheckoutContinue')}
+            <ArrowRightIcon className="h-4 w-4" data-testid="ArrowRight__58bad7" />
+          </Button>
+        </div>
+      )}
       </>}
       {showCheckout && checkoutStep === 'addons' && (
         <AddonsStep
           ui={ui}
+          selectedPlan={selectedPlan}
           dataTransfer={dataTransfer}
           onDataTransferChange={(key, checked) => {
             setDataTransferChosen(true);
@@ -1239,14 +1632,14 @@ export default function UpgradePage() {
             </p>
             <div role="alert" className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
               data-testid="upgrade-error">
-              <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" data-testid="upgrade-provisioning-recovery-error-icon" />
+              <WarningCircleIcon className="mt-0.5 h-4 w-4 shrink-0" data-testid="upgrade-provisioning-recovery-error-icon" />
               <span>{ui(formError || RECOVERY_ERROR_KEYS[recoveryPurchase.failureCode]
                 || 'upgradeProvisioningRecoveryError')}</span>
             </div>
             {recoveryPurchase.retryAllowed === true && (
               <Button type="button" onClick={retryPaidProvisioning} disabled={Boolean(resumingPurchaseId)}
                 data-testid="upgrade-provisioning-retry">
-                {resumingPurchaseId ? <Loader2 className="h-4 w-4 animate-spin" data-testid="upgrade-provisioning-retry-spinner" /> : ui('upgradeProvisioningRetry')}
+                {resumingPurchaseId ? <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="upgrade-provisioning-retry-spinner" /> : ui('upgradeProvisioningRetry')}
               </Button>
             )}
           </CardContent>
@@ -1304,7 +1697,7 @@ export default function UpgradePage() {
           <CardContent
             className="flex items-center gap-2 py-6 text-sm text-muted-foreground"
             data-testid="CardContent__58bad7">
-            <Loader2 className="h-4 w-4 animate-spin" data-testid="Loader2__58bad7" />
+            <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__58bad7" />
             {ui('upgradeCheckingAccount')}
           </CardContent>
         </Card>
@@ -1323,7 +1716,7 @@ export default function UpgradePage() {
         <Card className="w-full border-border shadow-sm" data-testid="upgrade-checkout">
           <CardHeader data-testid="CardHeader__58bad7">
             <div className="flex items-center gap-2">
-                <CreditCard
+                <CreditCardIcon
                   className="h-4 w-4 text-muted-foreground"
                   data-testid="CreditCard__58bad7" />
                 <CardTitle className="text-base" data-testid="CardTitle__58bad7">{ui('upgradeCheckoutTitle')}</CardTitle>
@@ -1424,7 +1817,7 @@ export default function UpgradePage() {
                   }}
                   data-testid="upgrade-environments-unavailable"
                 >
-                  <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" data-testid="CircleAlert__58bad7" />
+                  <WarningCircleIcon className="mt-0.5 h-4 w-4 shrink-0" data-testid="CircleAlert__58bad7" />
                   <div className="space-y-2">
                     <p>{ui('upgradeEnvironmentsUnavailable')}</p>
                     <Button
@@ -1443,18 +1836,55 @@ export default function UpgradePage() {
                 </div>
               )}
 
+
+              <PlanSummary
+                state={plansState}
+                plans={plans}
+                plan={selectedPlan}
+                onRetry={() => setLookupAttempt(attempt => attempt + 1)}
+                onSignInAgain={handleSignInAgain}
+                onChoosePlan={() => goToCheckoutStep('plan')}
+                ui={ui}
+                data-testid="PlanSummary__58bad7" />
+
+              {selectedPlan?.freeTrialDays > 0 && (
+                <p className="text-sm text-muted-foreground" data-testid="upgrade-monthly-promotion">
+                  {ui('upgradeMonthlyFreeTrial', { days: selectedPlan.freeTrialDays })}
+                </p>
+              )}
+
               {formError && (
                 <div
                   role="alert"
                   className="flex items-start gap-2 rounded-md border border-destructive/40 bg-destructive/5 p-3 text-sm text-destructive"
                   data-testid="upgrade-error"
                 >
-                  <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" data-testid="CircleAlert__58bad7" />
-                  <span>{ui(formError)}</span>
+                  <WarningCircleIcon className="mt-0.5 h-4 w-4 shrink-0" data-testid="CircleAlert__58bad7" />
+                  <div className="space-y-3">
+                    <p>{ui(formError)}</p>
+                    {replacementPurchase
+                      && replacementPurchase.planKey === selectedPlan?.planKey
+                      && replacementPurchase.tenantName === form.tenantName.trim() && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        disabled={phase === 'running'}
+                        onClick={() => runUpgrade(replacementPurchase.tenantName,
+                          replacementPurchase.purchaseId)}
+                        data-testid="upgrade-replace-purchase"
+                      >
+                        {ui('upgradeReplacePendingPurchase')}
+                      </Button>
+                    )}
+                  </div>
                 </div>
               )}
 
-              <Button type="submit" data-testid="upgrade-submit" disabled={phase === 'running'}>
+              <Button
+                type="submit"
+                data-testid="upgrade-submit"
+                disabled={phase === 'running' || !canCheckout}
+              >
                 {ui('upgradeSubmit')}
               </Button>
             </form>

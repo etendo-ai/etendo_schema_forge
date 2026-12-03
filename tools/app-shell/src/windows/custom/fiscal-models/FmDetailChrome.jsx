@@ -1,13 +1,14 @@
 import React from 'react';
 import { useUI } from '@/i18n';
 import { getIncidentIndicator } from './incidentSeverity.js';
+import { isAnnualPeriod } from './fiscalPeriods.js';
 import { Button } from '@/components/ui/button.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 import { useSupportChatSafe } from '@/components/support/SupportChatContext.jsx';
 import { StatusTag } from '@/components/ui/status-tag';
 import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
-import { Check } from 'lucide-react';
+import { CheckIcon } from '@phosphor-icons/react';
 
 // Shared chrome of the Modelo 303 / 349 detail pages (ETP-5584): the app top-bar meta (title,
 // breadcrumb, model badge, kebab), the status chip (also used by the list's "Estado" column), the
@@ -82,7 +83,7 @@ function DetailStatusPill({ tone, label }) {
       style={{ ...DETAIL_PILL_STYLE, background: palette.background, color: palette.color }}
     >
       {tone === 'success' && (
-        <Check size={16} color={DETAIL_ICON_COLOR.success} aria-hidden="true" data-testid="FmStatusChip__icon" />
+        <CheckIcon size={16} color={DETAIL_ICON_COLOR.success} aria-hidden="true" data-testid="FmStatusChip__icon" />
       )}
       <span style={{ padding: '0 4px' }}>{label}</span>
     </span>
@@ -139,8 +140,10 @@ export function FmStatusChip({ status, submissionMethod, t, variant = 'list' }) 
 // 2026/T1", "Modelo 349 - 2026/T4". A monthly period (2-digit "10") shows its month name in the
 // app's UI locale — `bcpLocale` must be passed explicitly ("es-ES"/"en-US"), never left to
 // Intl's runtime default (an es-language OS would otherwise show "octubre" under en_US, see
-// ETP-5338). Quarters ("T1".."T4") and anything else are shown as-is.
+// ETP-5338). Quarters ("T1".."T4") and anything else are shown as-is. An annual declaration
+// (period '0A', ETP-5716) is the exercise alone: "Modelo 390 - 2026".
 export function formatDeclPeriod(decl, bcpLocale) {
+  if (isAnnualPeriod(decl?.period)) return `${decl?.year}`;
   const monthNum = /^\d{2}$/.test(String(decl?.period ?? '')) ? parseInt(decl.period, 10) : null;
   const period = monthNum
     ? new Intl.DateTimeFormat(bcpLocale, { month: 'long' }).format(new Date(2000, monthNum - 1, 1))
@@ -202,7 +205,7 @@ export function FmEmptyState({ message, icon, title, sub, cta, 'data-testid': te
 // The declaration title lives in the app TopBar, at the same place as the list's "Modelos
 // Fiscales" title, published through the same `useSetPageMeta` the list uses:
 //   title       "Modelo 303 - 2026/T1"
-//   breadcrumb  "Finanzas / Modelos Fiscales / Modelo 303 - 2026/T1" (the TopBar subtitle)
+//   breadcrumb  "Impuestos / Modelos Fiscales / Modelo 303 - 2026/T1" (the TopBar subtitle)
 //   titleExtra  the model badge ("303"/"349") — TopBar's adornment slot next to the title
 //               (precedent: financial-account's sync status); the badge is the same
 //               `.fm-model-badge` element the list's model column renders, not a lookalike.

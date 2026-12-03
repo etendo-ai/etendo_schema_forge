@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/ListView.jsx
 /**
  * ListView — interactive behaviour of the list bar and the state it derives.
  *
@@ -99,7 +100,7 @@ import { noOpExtractQueryParamConditions } from './testUtils/gridQueryMock.js';
 
 // Real implementation returns null for an empty funnel; here it must produce
 // criteria so the trailingFilter (advanced-filter) leg is actually exercised.
-vi.mock('@/lib/gridQuery', () => ({
+vi.mock('@etendo-ai/app-shell-core/lib/gridQuery.js', () => ({
   buildAdvancedFilterCriteria: (advancedFilter) =>
     advancedFilter ? [{ fieldName: 'advField', operator: 'equals', value: advancedFilter.token }] : null,
   extractQueryParamConditions: noOpExtractQueryParamConditions,
@@ -146,7 +147,7 @@ vi.mock('../ListFilterBar.jsx', () => ({
 // The real ScrollPane wires onReachBottom to a scroll observer that jsdom cannot
 // drive; the stub exposes the callback so infinite scroll stays testable.
 let scrollPaneProps = null;
-vi.mock('@etendosoftware/app-shell-core/components/ui/scroll-pane.jsx', () => ({
+vi.mock('@etendo-ai/app-shell-core/components/ui/scroll-pane.jsx', () => ({
   ScrollPane: ({ children, onReachBottom }) => {
     scrollPaneProps = { onReachBottom };
     return <div data-testid="scroll-pane">{children}</div>;
@@ -826,7 +827,8 @@ describe('ListView — view mode', () => {
 
     await user.click(galleryBtn);
     expect(screen.getByTestId('gallery-view')).toBeInTheDocument();
-    expect(screen.queryByTestId('mock-table')).not.toBeInTheDocument();
+    // ETP-6166 — only the hidden column probe still mounts the Table, with no rows.
+    expect(screen.getByTestId('mock-table')).not.toBeVisible();
     expect(window.localStorage.getItem('viewMode:testEntity')).toBe('gallery');
 
     await user.click(listBtn);
@@ -1449,5 +1451,20 @@ describe('ListView — capability-gated columns (ETP-5684)', () => {
     render(<ListView {...defaultProps} />);
     expect(capturedEntityOptions.columnFilters).toEqual({ posted: { operator: 'equals', value: 'Y' } });
     expect(tableProps.sortColumn).toBe('posted');
+  });
+});
+
+describe('ListView — status options query wiring', () => {
+  it('hands the hook buildDistinctQuery to the filter bar', () => {
+    const buildDistinctQuery = vi.fn(() => 'active=true');
+    hookOverrides = { buildDistinctQuery };
+    render(<ListView {...defaultProps} />);
+    expect(filterBarProps.buildDistinctQuery).toBe(buildDistinctQuery);
+  });
+
+  it('still renders the filter bar when the hook does not provide buildDistinctQuery', () => {
+    render(<ListView {...defaultProps} />);
+    expect(screen.getByTestId('list-filter-bar')).toBeInTheDocument();
+    expect(filterBarProps.buildDistinctQuery).toBeUndefined();
   });
 });

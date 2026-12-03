@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/support/SupportChatContext.jsx
 import { renderHook, act } from '@testing-library/react';
 
 const mockApiFetch = vi.fn();
@@ -20,7 +21,12 @@ vi.mock('../chatSounds.js', () => ({
   playReceiveSound: (...args) => mockPlayReceiveSound(...args),
 }));
 
+const caps = { value: {} };
+vi.mock('@/hooks/useCapabilitiesSafe.js', () => ({ useCapabilitiesSafe: () => caps.value }));
+
 import { SupportChatProvider, useSupportChat } from '../SupportChatContext.jsx';
+import { applySupportSessionFromServer, resetSupportSessionForTests } from '@/lib/supportSession.js';
+import { __resetSupportContext, recordSupportFailedCall } from '@/lib/supportContext.js';
 
 function jsonResponse(body, ok = true) {
   return { ok, json: async () => body };
@@ -182,6 +188,37 @@ describe('SupportChatContext', () => {
         await result.current.actions.closeConversation('c1');
       });
       expect(result.current.state.error).toBe('Failed to close conversation');
+    });
+  });
+
+  describe('renameConversation / deleteConversation (support-only cases)', () => {
+    async function withCase() {
+      const view = await renderSupportChat();
+      mockApiFetch.mockResolvedValueOnce(jsonResponse({ conversations: [{ id: 'c1', subject: 'Viejo', status: 'open' }] }));
+      await act(async () => { await view.result.current.actions.loadConversations(); });
+      return view;
+    }
+
+    it('rename posts the subject and updates the case', async () => {
+      const { result } = await withCase();
+      mockApiFetch.mockResolvedValueOnce(jsonResponse({ conversation: { id: 'c1', subject: 'Nuevo' } }));
+      await act(async () => { await result.current.actions.renameConversation('c1', 'Nuevo'); });
+      expect(mockApiFetch).toHaveBeenLastCalledWith('/sws/support/conversations/c1/rename',
+        { method: 'POST', body: JSON.stringify({ subject: 'Nuevo' }) });
+      expect(result.current.state.conversations[0].subject).toBe('Nuevo');
+    });
+
+    it('delete removes the case; a 409 (a person handles it) keeps it and answers "busy"', async () => {
+      const { result } = await withCase();
+      mockApiFetch.mockResolvedValueOnce({ ok: false, status: 409, json: async () => ({}) });
+      let out;
+      await act(async () => { out = await result.current.actions.deleteConversation('c1'); });
+      expect(out).toBe('busy');
+      expect(result.current.state.conversations).toHaveLength(1);
+      mockApiFetch.mockResolvedValueOnce({ ok: true, status: 200, json: async () => ({ success: true }) });
+      await act(async () => { out = await result.current.actions.deleteConversation('c1'); });
+      expect(out).toBe('ok');
+      expect(result.current.state.conversations).toHaveLength(0);
     });
   });
 
@@ -913,6 +950,89 @@ describe('SupportChatContext', () => {
       mockApiFetch.mockResolvedValueOnce(jsonResponse({ conversations: [{ id: 'c1', subject: 'Ya existente' }] }));
       const { result } = await renderSupportChat();
       expect(result.current.state.conversations).toEqual([{ id: 'c1', subject: 'Ya existente' }]);
+    });
+  });
+
+  // ETP-5351 — the operator in a support session IS support, and the conversations belong to the
+  // customer: the provider must not read them, poll them, or open the chat for anyone who asks.
+  describe('in a support session', () => {
+    const SESSION = { clientId: 'CLIENT-ACME', clientName: 'Acme Corp', expiresAt: '2026-10-05T11:00:00Z' };
+
+    beforeEach(() => {
+      localStorage.clear();
+      applySupportSessionFromServer(SESSION, { storage: localStorage });
+    });
+
+    afterEach(() => {
+      resetSupportSessionForTests();
+    });
+
+    it('sends no conversation request on mount nor on any poll tick', async () => {
+      await renderSupportChat();
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(3 * 60000);
+      });
+
+      expect(mockApiFetch).not.toHaveBeenCalled();
+    });
+
+    it('cannot be opened, even by a caller that asks directly', async () => {
+      const { result } = await renderSupportChat();
+      act(() => result.current.actions.open());
+
+      expect(result.current.state.isOpen).toBe(false);
+    });
+
+    it('closes an open chat when the tab learns it is a support session', async () => {
+      resetSupportSessionForTests();
+      const { result } = await renderSupportChat();
+      act(() => result.current.actions.open());
+      expect(result.current.state.isOpen).toBe(true);
+
+      act(() => applySupportSessionFromServer(SESSION, { storage: localStorage }));
+
+      expect(result.current.state.isOpen).toBe(false);
+    });
+
+    it('starts loading again once /me confirms there is no support session', async () => {
+      await renderSupportChat();
+      expect(mockApiFetch).not.toHaveBeenCalled();
+
+      await act(async () => {
+        applySupportSessionFromServer(null, { storage: localStorage });
+      });
+
+      expect(mockApiFetch).toHaveBeenCalledWith('/sws/support/conversations');
+    });
+  });
+
+  describe('app context for support (Epic ETP-3504, behind unified-support-copilot)', () => {
+    const WRAPPED = Symbol.for('etendo.supportFetchCapture');
+    afterEach(() => { caps.value = {}; __resetSupportContext(); });
+
+    async function sentBody() {
+      recordSupportFailedCall({ method: 'POST', path: '/sws/neo/x', status: 500, message: 'boom' });
+      const { result, unmount } = await renderSupportChat();
+      const wrapped = Boolean(globalThis.fetch?.[WRAPPED]);
+      mockApiFetch.mockResolvedValueOnce(jsonResponse({ conversation: { id: 'c1' }, messages: [] }));
+      await act(async () => { await result.current.actions.startConversation('Hola', []); });
+      const call = mockApiFetch.mock.calls.find(([url, init]) => url === '/sws/support/conversations' && init?.method === 'POST');
+      unmount();
+      return { body: JSON.parse(call[1].body), wrapped };
+    }
+
+    it('flag off: no capture and no context, exactly as before', async () => {
+      const { body, wrapped } = await sentBody();
+      expect(body.context).toBeUndefined();
+      expect(wrapped).toBe(false);
+    });
+
+    it('flag on: captures failed calls and sends the screen context', async () => {
+      caps.value = { unifiedSupportCopilot: true };
+      const { body, wrapped } = await sentBody();
+      expect(body.context).toBeDefined();
+      expect(wrapped).toBe(true);
+      expect(globalThis.fetch?.[WRAPPED]).toBeFalsy(); // unmount restores the original fetch
     });
   });
 });

@@ -1,6 +1,14 @@
 // @covers artifacts/inventory-stock-report/helpers.js
 // @covers artifacts/inventory-stock-report/template-csv.hbs
 // @covers artifacts/inventory-stock-report/template-excel.hbs
+// @covers artifacts/inventory-stock-report/template.hbs
+// @covers artifacts/inventory-stock-report/template-groups.hbs
+// @covers artifacts/inventory-stock-report/template-groups-excel.hbs
+// @covers artifacts/inventory-stock-report/template-groups-csv.hbs
+// @covers artifacts/inventory-stock-report/report-contract.json
+// @covers artifacts/inventory-stock-movements/report-contract.json
+// @covers artifacts/inventory-stock-movements/template.hbs
+// @covers artifacts/inventory-stock-document/template.hbs
 /**
  * ETP-5013 follow-up — the grouped ("Agrupar por") layout used to show a
  * plain group-break row (a single <td> with the group's name) inside ONE
@@ -24,7 +32,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Handlebars from 'handlebars';
-import { registerReportHelpers } from '../../../templates/reports/helpers/report-html-helpers.js';
+import { registerReportHelpers, createReportHelpers } from '../../../templates/reports/helpers/report-html-helpers.js';
 import { expandBrandingPartial } from './reportBrandingPartialHelper.js';
 
 const ARTIFACT_DIR = resolve(import.meta.dirname, '../../../artifacts/inventory-stock-report');
@@ -45,6 +53,9 @@ function row(overrides) {
 function render(meta, rows) {
   const hb = Handlebars.create();
   const helpersCode = readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8');
+  // The browser preview registers ONLY the canonical helper set (helpers.js is read
+  // for number-format options, never executed), so template.hbs must render with
+  // nothing else. Registering a per-report helper here would mask a "Missing helper".
   registerReportHelpers(hb, helpersCode);
   const templateSrc = readFileSync(resolve(ARTIFACT_DIR, 'template.hbs'), 'utf8');
   const template = hb.compile(expandBrandingPartial(templateSrc));
@@ -127,20 +138,24 @@ describe('inventory-stock-report — flat (ungrouped) layout is untouched (ETP-5
 
 // ---------------------------------------------------------------------------
 // A product with no cost reaches the report as unitCost/totalValuation = null.
-// It must render as a genuinely blank cell (never 0, never the literal NaN
-// html-to-xlsx writes for a data-cell-type="number" cell holding no number).
+// It must render the "\u2014" placeholder (same as Warehouse > Products) in every
+// output — never 0, never an empty cell, never the literal NaN html-to-xlsx writes
+// for a data-cell-type="number" cell holding no number.
 // ---------------------------------------------------------------------------
 function loadHelperFns() {
   const code = readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8');
-  return new Function(`${code}; return { round2, numCellType };`)();
+  // round2 / numCellType are canonical (ETP-6084); only dashIfBlank is this report's own.
+  const { round2, numCellType } = createReportHelpers();
+  return { round2, numCellType, ...new Function(`${code}; return { dashIfBlank };`)() };
 }
 
 function renderTemplate(file, rows) {
   const hb = Handlebars.create();
   registerReportHelpers(hb, readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8'));
   // Report-specific helpers (loaded by jsreport from helpers.js) registered explicitly.
-  const { round2, numCellType } = loadHelperFns();
+  const { round2, numCellType, dashIfBlank } = loadHelperFns();
   hb.registerHelper('round2', round2);
+  hb.registerHelper('dashIfBlank', dashIfBlank);
   hb.registerHelper('numCellType', numCellType);
   const tpl = hb.compile(readFileSync(resolve(ARTIFACT_DIR, file), 'utf8'));
   return tpl({ meta: { labels: LABELS }, rows });
@@ -168,8 +183,8 @@ describe('inventory-stock-report helpers — round2 / numCellType with missing c
     assert.equal(round2(1.2), 1.2);
   });
 
-  it('round2 returns 0 for a non-numeric string', () => {
-    assert.equal(round2('abc'), 0);
+  it('round2 returns an empty cell for a non-numeric string (canonical)', () => {
+    assert.equal(round2('abc'), '');
   });
 
   it('numCellType is string for null, undefined and empty string', () => {
@@ -181,8 +196,59 @@ describe('inventory-stock-report helpers — round2 / numCellType with missing c
   it('numCellType is number for a value, including a real zero', () => {
     assert.equal(numCellType(0), 'number');
     assert.equal(numCellType(9.56), 'number');
-    assert.equal(numCellType('abc'), 'number');
+    assert.equal(numCellType('abc'), 'string');
   });
+});
+
+describe('inventory-stock-report helpers — dashIfBlank', () => {
+  const { dashIfBlank } = loadHelperFns();
+
+  it('returns the em dash for null, undefined and empty string', () => {
+    assert.equal(dashIfBlank(null, ''), '\u2014');
+    assert.equal(dashIfBlank(undefined, ''), '\u2014');
+    assert.equal(dashIfBlank('', ''), '\u2014');
+  });
+
+  it('returns the shown value unchanged for a real value and for a real zero', () => {
+    assert.equal(dashIfBlank(9.56, '9,56 EUR'), '9,56 EUR');
+    assert.equal(dashIfBlank(0, '0,00 EUR'), '0,00 EUR');
+    assert.equal(dashIfBlank(0, 0), 0);
+  });
+});
+
+describe('inventory-stock-report — template.hbs (HTML/PDF) with a product that has no cost', () => {
+  for (const [label, meta] of [['grouped cards', { dimensionField: 'product' }], ['ungrouped table', { dimensionField: '' }]]) {
+    describe(label, () => {
+      const html = render(meta, COST_ROWS);
+      // Rows are located by search key: the product column is hidden when grouped by product.
+      const amountCells = (key) => {
+        const tr = html.split('<tr').find((r) => r.includes(`>${key}<`));
+        return [...tr.matchAll(/<td class="cell-amount">([^<]*)<\/td>/g)].map((m) => m[1].trim()).slice(-2);
+      };
+
+      it('null cost and valuation render the em dash, not an empty cell', () => {
+        assert.deepEqual(amountCells('P2'), ['\u2014', '\u2014']);
+      });
+
+      it('a real cost renders the formatCurrency output (no dash)', () => {
+        const cells = amountCells('P1');
+        for (const c of cells) {
+          assert.notEqual(c, '');
+          assert.notEqual(c, '\u2014');
+        }
+        assert.match(cells[0], /9[.,]56/);
+        assert.match(cells[1], /95[.,]6/);
+      });
+
+      it('a zero cost renders the formatted zero, not the dash', () => {
+        const cells = amountCells('P3');
+        for (const c of cells) {
+          assert.notEqual(c, '\u2014');
+          assert.match(c, /0/);
+        }
+      });
+    });
+  }
 });
 
 describe('inventory-stock-report — template-csv.hbs with a product that has no cost', () => {
@@ -192,9 +258,14 @@ describe('inventory-stock-report — template-csv.hbs with a product that has no
     assert.ok(lines.find((l) => l.includes('With cost')).endsWith(',10,9.56,95.6'));
   });
 
-  it('a null-cost row ends with empty cost and valuation cells', () => {
+  it('a null-cost row ends with an em dash in both amount columns (no empty trailing fields)', () => {
     const l = lines.find((x) => x.includes('No cost'));
-    assert.ok(l.endsWith(',5,,'), l);
+    assert.ok(l.endsWith(',5,\u2014,\u2014'), l);
+    assert.equal(l.split(',').length, 8);
+  });
+
+  it('stays one line per row (header + 3 rows)', () => {
+    assert.equal(lines.filter((x) => x.trim() !== '').length, 4);
   });
 
   it('a real zero cost renders 0, not blank', () => {
@@ -211,11 +282,11 @@ describe('inventory-stock-report — template-excel.hbs with a product that has 
     assert.doesNotMatch(html, /NaN/);
   });
 
-  it('null-cost cells are empty string-typed cells', () => {
+  it('null-cost cells are string-typed cells holding the em dash', () => {
     const cells = [...rowHtml('No cost').matchAll(/<td data-cell-type="(\w+)">([^<]*)<\/td>/g)];
     const [unit, total] = cells.slice(-2);
-    assert.deepEqual([unit[1], unit[2]], ['string', '']);
-    assert.deepEqual([total[1], total[2]], ['string', '']);
+    assert.deepEqual([unit[1], unit[2]], ['string', '\u2014']);
+    assert.deepEqual([total[1], total[2]], ['string', '\u2014']);
   });
 
   it('zero-cost cells are number-typed with 0', () => {
@@ -230,5 +301,447 @@ describe('inventory-stock-report — template-excel.hbs with a product that has 
     const [unit, total] = cells.slice(-2);
     assert.deepEqual([unit[1], unit[2]], ['number', '9.56']);
     assert.deepEqual([total[1], total[2]], ['number', '95.6']);
+  });
+});
+
+describe('inventory-stock-report — template.hbs uses only canonical helpers (browser preview)', () => {
+  const helpersSrc = readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8');
+  const templateSrc = readFileSync(resolve(ARTIFACT_DIR, 'template.hbs'), 'utf8');
+  const reportHelperNames = [...helpersSrc.matchAll(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]);
+
+  it('helpers.js declares the per-report helpers this guard checks', () => {
+    assert.ok(reportHelperNames.includes('dashIfBlank'));
+    for (const n of ['round2', 'numCellType']) assert.ok(!reportHelperNames.includes(n), `${n} is canonical`);
+  });
+
+  it('template.hbs does not call any helper defined in the report helpers.js', () => {
+    for (const name of reportHelperNames) {
+      const call = new RegExp(`(\\{\\{[#~/^]?\\s*|\\()${name.replace(/\$/g, '\\$')}(?=[\\s})])`);
+      assert.doesNotMatch(
+        templateSrc,
+        call,
+        `template.hbs uses "${name}" from helpers.js, but the browser preview registers only the canonical helpers `
+          + '(registerReportHelpers) and never loads a report\'s helpers.js — jsreport does that only for the Excel/CSV templates. '
+          + 'Use canonical helpers in template.hbs.',
+      );
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ETP-6417 — the interactive view of the Stock report: an `sql` block and `tree: 'groups'` ADDED to the NEO
+// contract (the old viewer and the MCP keep the NEO path), its own templates and the movements drill contract.
+// ---------------------------------------------------------------------------
+const CONTRACT = JSON.parse(readFileSync(resolve(ARTIFACT_DIR, 'report-contract.json'), 'utf8'));
+const MOVES_CONTRACT = JSON.parse(readFileSync(resolve(ARTIFACT_DIR, '../inventory-stock-movements/report-contract.json'), 'utf8'));
+const paramNames = (c) => (c.parameters || []).map((p) => p.name);
+const placeholdersOf = (sql) => [...new Set([...sql.matchAll(/__([A-Z0-9_]+)__/g)].map((m) => m[1]))];
+
+describe('inventory-stock-report — the dynamic view is added to the contract, the NEO path is not touched (ETP-6417)', () => {
+  it('stays a NEO report for the old viewer and the MCP, and declares the groups tree and its SQL', () => {
+    assert.equal(CONTRACT.source, 'neo');
+    assert.equal(CONTRACT.neo.endpoint, '/sws/neo/inventory-stock-report');
+    assert.equal(CONTRACT.neo.handler, 'inventoryStockReportHandler');
+    assert.equal(CONTRACT.tree, 'groups');
+    assert.equal(typeof CONTRACT.sql.query, 'string');
+  });
+
+  it('keeps the parameters the old viewer shows exactly as they were (no new options on groupBy)', () => {
+    const legacy = CONTRACT.parameters.filter((p) => !p.dynamicOnly);
+    assert.deepEqual(legacy.map((p) => p.name), ['M_Product_ID', 'M_Warehouse_ID', 'M_Product_Category_ID', 'includeZeroStock', 'groupBy']);
+    const groupBy = legacy.find((p) => p.name === 'groupBy');
+    assert.equal(groupBy.options, undefined);
+    assert.equal(groupBy.default, 'warehouse');
+  });
+
+  it('every parameter and section added for the dynamic view is `dynamicOnly`, so the old viewer never shows or seeds it', () => {
+    const added = ['orgId', 'dateTo', 'compareDate', 'thenBy', 'expandedNodeIds'];
+    for (const name of added) assert.equal(CONTRACT.parameters.find((p) => p.name === name)?.dynamicOnly, true, name);
+    for (const id of ['fecha', 'comparacion']) assert.equal(CONTRACT.sections.find((x) => x.id === id)?.dynamicOnly, true, id);
+    assert.deepEqual(CONTRACT.sections.filter((x) => !x.dynamicOnly).map((x) => x.id), ['alcance', 'agrupacion']);
+    assert.deepEqual(CONTRACT.parameters.find((p) => p.name === 'dateTo').shortcuts, ['today', 'lastMonthEnd', 'lastQuarterEnd', 'lastFiscalYearEnd']);
+  });
+
+  it('every placeholder of the SQL is a declared parameter (or one the engine fills), so none reaches the database raw', () => {
+    const declared = new Set(paramNames(CONTRACT).map((n) => n.toUpperCase()));
+    const engine = new Set(['CLIENT_ID', 'REPORT_LOCALE']);
+    for (const name of placeholdersOf(CONTRACT.sql.query)) assert.ok(declared.has(name) || engine.has(name), `__${name}__ is not declared`);
+  });
+
+  it('reads stock from the transaction ledger up to the date, never from the current-stock table', () => {
+    const sql = CONTRACT.sql.query;
+    assert.match(sql, /FROM m_transaction t/);
+    assert.doesNotMatch(sql, /m_storage_detail/);
+    assert.match(sql, /t\.movementdate < c\.lim_to/);
+    assert.match(sql, /etgo_product_cost_at\(pr\.m_product_id, c\.d_to::timestamp\)/);
+    assert.doesNotMatch(sql, /etgo_product_cost\(/); // the cost is the one at the date, not the current one
+  });
+
+  it('computes the cost once per product and date (a materialized CTE), never per leaf', () => {
+    const sql = CONTRACT.sql.query;
+    assert.match(sql, /costs AS MATERIALIZED/);
+    assert.equal((sql.match(/etgo_product_cost_at\(/g) || []).length, 2); // the stock date and the compared one
+  });
+
+  it('limits the warehouses, products and movements to the requested org subtree, and to the session client', () => {
+    const sql = CONTRACT.sql.query;
+    assert.ok((sql.match(/ad_isorgincluded\(o\.ad_org_id, '__ORGID__', '__CLIENT_ID__'\) <> -1/g) || []).length >= 3);
+    // The natural tree, like the NEO handler's getNaturalTree: the org's parents count too, not only its descendants.
+    assert.equal((sql.match(/ad_isorgincluded\('__ORGID__', o\.ad_org_id, '__CLIENT_ID__'\) <> -1/g) || []).length, (sql.match(/ad_isorgincluded\(o\.ad_org_id, '__ORGID__', '__CLIENT_ID__'\) <> -1/g) || []).length);
+    assert.match(sql, /t\.ad_client_id IN \('__CLIENT_ID__'\)/);
+    assert.match(sql, /wh\.ad_client_id IN \('__CLIENT_ID__'\)/);
+    assert.match(sql, /p\.ad_client_id IN \('__CLIENT_ID__'\)/);
+  });
+
+  it('keeps the exclusions of the NEO handler: inactive rows and the system categories', () => {
+    const sql = CONTRACT.sql.query;
+    assert.match(sql, /wh\.isactive = 'Y'/);
+    assert.match(sql, /p\.isactive = 'Y'/);
+    assert.match(sql, /COALESCE\(pc\.em_etgo_issystemcategory, 'N'\) <> 'Y'/);
+  });
+
+  it('has no unguarded cast of an optional date (a blank compare date must not break the plan)', () => {
+    assert.doesNotMatch(CONTRACT.sql.query, /'__COMPAREDATE__'::date/);
+    assert.match(CONTRACT.sql.query, /to_date\(NULLIF\(regexp_replace\('__COMPAREDATE__'/);
+  });
+
+  it('declares the labels the groups templates print, in both languages', () => {
+    for (const key of ['groupsConcept', 'groupsUnits', 'groupsAvgCost', 'groupsValue', 'groupsTotal', 'groupsSoldOut', 'groupsNoCategory']) {
+      assert.ok(CONTRACT.labels[key]?.en_US && CONTRACT.labels[key]?.es_ES, key);
+    }
+    assert.equal(CONTRACT.labels.groupsAvgCost.es_ES, 'Coste medio');
+  });
+});
+
+describe('inventory-stock-movements — the drill contract of the Stock report (ETP-6417)', () => {
+  it('is a SQL contract served by /query only: not listable, and governed by the Stock report access', () => {
+    assert.equal(MOVES_CONTRACT.reportId, 'inventory-stock-movements');
+    assert.equal(MOVES_CONTRACT.source, 'sql');
+    assert.deepEqual(MOVES_CONTRACT.outputs, []); // no outputs: the report catalog never lists it
+    assert.equal(MOVES_CONTRACT.accessReportId, 'inventory-stock-report');
+    assert.equal(typeof MOVES_CONTRACT.sql.query, 'string');
+    assert.equal(typeof MOVES_CONTRACT.sql.openingQuery, 'string');
+  });
+
+  it('every placeholder of both queries is a declared parameter or one the engine fills', () => {
+    const declared = new Set(paramNames(MOVES_CONTRACT).map((n) => n.toUpperCase()));
+    const engine = new Set(['CLIENT_ID', 'REPORT_LOCALE']);
+    for (const sql of [MOVES_CONTRACT.sql.query, MOVES_CONTRACT.sql.openingQuery]) {
+      for (const name of placeholdersOf(sql)) assert.ok(declared.has(name) || engine.has(name), `__${name}__ is not declared`);
+    }
+  });
+
+  it('one product is required, and the period and the org scope are enforced in both queries', () => {
+    assert.equal(MOVES_CONTRACT.parameters.find((p) => p.name === 'M_Product_ID').required, true);
+    assert.doesNotMatch(MOVES_CONTRACT.sql.query, /AND \('__M_PRODUCT_ID__' = ''/); // never optional
+    for (const sql of [MOVES_CONTRACT.sql.query, MOVES_CONTRACT.sql.openingQuery]) {
+      assert.match(sql, /t\.ad_client_id IN \('__CLIENT_ID__'\)/);
+      assert.match(sql, /ad_isorgincluded\(o\.ad_org_id, '__ORGID__', '__CLIENT_ID__'\) <> -1/);
+    }
+    assert.match(MOVES_CONTRACT.sql.openingQuery, /t\.movementdate < '__DATEFROM__'::date/);
+  });
+
+  it('answers calendar days as text and amounts as numbers, so no timezone can move a day', () => {
+    const sql = MOVES_CONTRACT.sql.query;
+    assert.match(sql, /to_char\(r\.movementdate, 'YYYY-MM-DD'\) AS movement_date/);
+    assert.match(sql, /r\.running_qty::float8 AS running_qty/);
+    assert.match(sql, /::float8 AS unit_cost/);
+  });
+
+  it('gives the source document and its table, so the view can open it', () => {
+    for (const col of ['source_table', 'source_doc_id', 'document_no', 'doc_type_name', 'bpartner_name', 'qty_in', 'qty_out', 'running_qty', 'unit_cost']) {
+      assert.match(MOVES_CONTRACT.sql.query, new RegExp(`\\b${col}\\b`), col);
+    }
+  });
+});
+
+const L = (extra) => ({
+  warehouse: 'Almacén', category: 'Categoría', productSearchKey: 'Clave', product: 'Producto', uom: 'UdM',
+  groupsConcept: 'Concepto', groupsUnits: 'Unidades', groupsAvgCost: 'Coste medio', groupsValue: 'Valor',
+  groupsUnitsRef: 'Uds. comp.', groupsUnitsVar: 'Var. uds.', groupsUnitsVarPct: 'Var. % uds.', groupsValueRef: 'Valor comp.',
+  groupsValueVar: 'Var. valor', groupsValueVarPct: 'Var. % valor', groupsAvgCostRef: 'Coste medio comp.',
+  groupsTotal: 'Total', groupsSoldOut: 'Agotado', groupsNoCategory: 'Sin categoría', groupsComparedWith: 'Comparado con',
+  groupsVar: 'Var.', groupsVarPct: 'Var. %',
+  groupsKpiValue: 'Valor del stock', groupsKpiUnits: 'Unidades', groupsKpiWithStock: 'Productos con stock', groupsKpiWithoutStock: 'Productos sin stock', groupsKpiOf: 'de', groupsKpiVs: 'vs',
+  groupsValuationNote: 'Valoración a coste medio ponderado a la fecha del stock', groupsValuationNoteCompared: ' (y a la de comparación)',
+  hdrGroup: 'Grupo', hdrDepth: 'Profundidad', hdrType: 'Tipo', hdrCode: 'Código', hdrName: 'Nombre', groupsTypeGroup: 'Grupo', groupsTypeProduct: 'Producto', ...extra,
+});
+// What core's `renderVariation` adds to every row of a groups render (the templates only pick the wording).
+const kindOf = (v) => (v == null || Math.abs(v) < 0.005 ? 'zero' : v > 0 ? 'up' : 'down');
+const withKinds = (node) => ({
+  ...node,
+  qtyVarKind: node.qtyVariation == null ? 'none' : kindOf(node.qtyVariation),
+  valueVarKind: node.valueVariation == null ? 'none' : kindOf(node.valueVariation),
+});
+const figs = (qty, value, ref) => ({
+  qty, value, qty_ref: ref ? ref.qty : null, value_ref: ref ? ref.value : null,
+  qtyVariation: ref ? qty - ref.qty : null, qtyVariationPct: ref && ref.qty ? ((qty - ref.qty) / ref.qty) * 100 : null,
+  valueVariation: ref ? value - ref.value : null, valueVariationPct: ref && ref.value ? ((value - ref.value) / ref.value) * 100 : null,
+  soldOut: Boolean(ref && ref.qty > 0 && qty === 0),
+});
+const GROUP_ROWS_RAW = [
+  { type: 'group', groupType: 'warehouse', name: 'Almacén A', indent: 0, product_value: '', ...figs(12, 120) },
+  { type: 'item', name: 'Queso', product_value: 'SK-4', indent: 1, unit_cost: 10, warehouse_name: 'Almacén A', category_name: 'Genérico', product_name: 'Queso', uom: 'Unidad', ...figs(12, 120) },
+];
+const GROUP_ROWS = GROUP_ROWS_RAW.map(withKinds);
+const COMPARED_ROWS_RAW = [
+  { type: 'group', groupType: 'warehouse', name: 'Almacén A', indent: 0, product_value: '', ...figs(12, 120, { qty: 20, value: 200 }) },
+  { type: 'item', name: '=HYPERLINK("x")', product_value: 'SK-4', indent: 1, unit_cost: 10, unit_cost_ref: 10, warehouse_name: 'Almacén A', category_name: '', product_name: '=HYPERLINK("x")', uom: 'Unidad', ...figs(0, 0, { qty: 20, value: 200 }) },
+];
+const COMPARED_ROWS = COMPARED_ROWS_RAW.map(withKinds);
+function groupsMeta(over = {}, rows = GROUP_ROWS) {
+  return {
+    title: 'Reporte de Stock', filters: [], labels: L(), isInteractive: false, groupsTree: true, groupsCompare: false, groupsMeasure: 'both',
+    groupsGroupBy: 'warehouse', groupsThenBy: 'none', locale: 'es_ES', params: { dateTo: '2026-12-01', compareDate: '2026-10-31' }, groupsCurrencySymbol: '€',
+    groupsHeaders: { unitsCur: 'Unidades (01/12/2026)', unitsRef: 'Uds. comp. (31/10/2026)', valueCur: 'Valor (01/12/2026)', valueRef: 'Valor comp. (31/10/2026)' },
+    groupsKpis: { stockValue: 120, units: 12, productCount: 3, productsWithStock: 2, productsWithoutStock: 1, stockValueRef: 80, unitsRef: 8, productsWithStockRef: 2 },
+    groupsTotals: withKinds({ ...figs(12, 120), itemCount: 1 }),
+    groupsItems: rows.filter((r) => r.type === 'item'), ...over,
+  };
+}
+function renderGroups(file, meta, rows) {
+  const hb = Handlebars.create();
+  registerReportHelpers(hb);
+  return hb.compile(expandBrandingPartial(readFileSync(resolve(ARTIFACT_DIR, file), 'utf8')))({ css: '', meta, rows });
+}
+const headers = (html) => [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) => m[1]);
+
+describe('inventory-stock-report — template-groups.hbs (HTML/PDF of the interactive view, ETP-6417)', () => {
+  it('prints a group row and its indented item, the product code before the product name, and the total', () => {
+    const html = renderGroups('template-groups.hbs', groupsMeta(), GROUP_ROWS);
+    assert.deepEqual(headers(html), ['Concepto', 'Unidades', 'Coste medio', 'Valor (€)']);
+    assert.match(html, /<tr class="tree-row group">\s*<td style="padding-left: calc\(4px \+ 0 \* 12px\);">Almacén A<\/td>/);
+    assert.match(html, /<tr class="tree-row item">\s*<td style="padding-left: calc\(4px \+ 1 \* 12px\);">SK-4 Queso<\/td>/);
+    assert.match(html, /<tr class="total-row">\s*<td>Total<\/td>/);
+  });
+
+  it('the measure picks the columns: units only, value only', () => {
+    assert.deepEqual(headers(renderGroups('template-groups.hbs', groupsMeta({ groupsMeasure: 'units' }), GROUP_ROWS)), ['Concepto', 'Unidades']);
+    assert.deepEqual(headers(renderGroups('template-groups.hbs', groupsMeta({ groupsMeasure: 'value' }), GROUP_ROWS)), ['Concepto', 'Valor (€)']);
+  });
+
+  it('adds the compared columns only when comparing, with an em dash where there is no percentage', () => {
+    const plain = headers(renderGroups('template-groups.hbs', groupsMeta(), GROUP_ROWS));
+    assert.ok(!plain.includes('Uds. comp.'));
+    const html = renderGroups('template-groups.hbs', groupsMeta({ groupsCompare: true, groupsTotals: withKinds({ ...figs(12, 120, { qty: 20, value: 200 }), itemCount: 1 }) }), COMPARED_ROWS);
+    // Two header rows like the screen: the dates under the measures, no average cost, the units % only when units is alone.
+    assert.deepEqual(headers(html), ['Concepto', 'Unidades', 'Valor (€)', '01/12/2026', '31/10/2026', 'Var.', '01/12/2026', '31/10/2026', 'Var. €', 'Var. %']);
+    assert.match(html, /Agotado/); // the sold-out item
+    assert.match(html, /-100,00 %/);
+    assert.doesNotMatch(html, /Coste medio/);
+  });
+
+  it('the header filters are printed as given (core adds the compared date to them), and the units % only shows when units is the only measure', () => {
+    const meta = groupsMeta({ groupsCompare: true, filters: [{ label: 'Stock a fecha', value: '01/12/2026' }, { label: 'Comparado con', value: '31/10/2026' }] });
+    assert.match(renderGroups('template-groups.hbs', meta, COMPARED_ROWS), /<span>Comparado con: <\/span><strong>31\/10\/2026<\/strong>/);
+    assert.deepEqual(headers(renderGroups('template-groups.hbs', { ...meta, groupsMeasure: 'units' }, COMPARED_ROWS)), ['Concepto', 'Unidades', '01/12/2026', '31/10/2026', 'Var.', 'Var. %']);
+    assert.deepEqual(headers(renderGroups('template-groups.hbs', { ...meta, groupsMeasure: 'value' }, COMPARED_ROWS)), ['Concepto', 'Valor (€)', '01/12/2026', '31/10/2026', 'Var. €', 'Var. %']);
+  });
+
+  it('prints the headline cards and the valuation note, like the on-screen strip and the P&L PDF', () => {
+    const plain = renderGroups('template-groups.hbs', groupsMeta(), GROUP_ROWS);
+    assert.deepEqual([...plain.matchAll(/<div class="kpi-label">([^<]*)<\/div>/g)].map((m) => m[1]), ['Valor del stock', 'Unidades', 'Productos con stock', 'Productos sin stock']);
+    assert.match(plain, /<div class="kpi-value">120,00 €<\/div>/);
+    assert.match(plain, /2 <span class="kpi-of">de 3<\/span>/);
+    assert.doesNotMatch(plain, /class="kpi-sub"/); // the compared figures only with a comparison
+    assert.match(plain, /<div class="stock-note">Valoración a coste medio ponderado a la fecha del stock\.<\/div>/);
+    const cmp = renderGroups('template-groups.hbs', groupsMeta({ groupsCompare: true }), COMPARED_ROWS);
+    assert.match(cmp, /<div class="kpi-sub">vs 80,00 €<\/div>/);
+    assert.match(cmp, /stock \(y a la de comparación\)\.<\/div>/);
+  });
+
+  it('reads the change in amount like the screen (signed, an em dash for none) and prints the % the P&L way: signed, 2 decimals, empty without a base', () => {
+    const rows = [
+      { type: 'item', name: 'Up', product_value: '', indent: 0, unit_cost: 1, ...figs(30, 300, { qty: 20, value: 200 }) },
+      { type: 'item', name: 'Same', product_value: '', indent: 0, unit_cost: 1, ...figs(20, 200, { qty: 20, value: 200 }) },
+      { type: 'item', name: 'Fresh', product_value: '', indent: 0, unit_cost: 1, ...figs(5, 50, { qty: 0, value: 0 }) },
+    ].map(withKinds);
+    const html = renderGroups('template-groups.hbs', groupsMeta({ groupsCompare: true, groupsMeasure: 'units' }), rows);
+    const cells = (name) => [...html.split(`>${name}</td>`)[1].split('</tr>')[0].matchAll(/<td class="cell-amount[^"]*">([^<]*)<\/td>/g)].map((m) => m[1]);
+    assert.deepEqual(cells('Up'), ['30', '20', '+10', '50,00 %']);
+    assert.deepEqual(cells('Same'), ['20', '20', '—', '0,00 %']);
+    assert.deepEqual(cells('Fresh'), ['5', '0', '+5', '']);
+  });
+
+  it('names a blank category, and escapes a product name (no markup injection)', () => {
+    const rows = [{ type: 'group', groupType: 'category', name: '', indent: 0, product_value: '', ...figs(1, 1) },
+      { type: 'item', name: '<b>x</b>', product_value: '', indent: 1, unit_cost: 1, ...figs(1, 1) }];
+    const html = renderGroups('template-groups.hbs', groupsMeta({ groupsGroupBy: 'category' }), rows);
+    assert.match(html, /Sin categoría/);
+    assert.match(html, /&lt;b&gt;x&lt;\/b&gt;/);
+    assert.doesNotMatch(html, /<b>x<\/b>/);
+  });
+
+  it('does not repeat the product code when the product is itself a group level', () => {
+    const rows = [{ type: 'group', groupType: 'product', name: 'Queso', product_value: 'SK-4', indent: 0, ...figs(12, 120) },
+      { type: 'item', name: 'Almacén A', product_value: 'SK-4', indent: 1, unit_cost: 10, ...figs(12, 120) }];
+    const html = renderGroups('template-groups.hbs', groupsMeta({ groupsGroupBy: 'product', groupsThenBy: 'warehouse' }), rows);
+    assert.match(html, />SK-4 Queso<\/td>/);
+    assert.match(html, />Almacén A<\/td>/); // the item is named by the warehouse, without the code
+  });
+
+  it('a null value or cost is an em dash, never 0 or empty', () => {
+    const rows = [{ type: 'item', name: 'NoCost', product_value: 'P', indent: 0, unit_cost: null, ...figs(5, null) }];
+    const html = renderGroups('template-groups.hbs', groupsMeta({ groupsTotals: withKinds({ ...figs(5, null), itemCount: 1 }) }), rows.map(withKinds));
+    const cells = [...html.split('<tr class="tree-row item">')[1].split('</tr>')[0].matchAll(/<td class="cell-amount">([^<]*)<\/td>/g)].map((m) => m[1].trim());
+    assert.deepEqual(cells.slice(1), ['—', '—']);
+  });
+});
+
+describe('inventory-stock-report — template-groups-excel.hbs and -csv.hbs (flat exports of the interactive view, the P&L shape, ETP-6417)', () => {
+  // What core's renderFlatFields adds to every printed row (the group it sits in, its code and the name it shows).
+  const flat = (rows) => {
+    const byId = new Map(rows.map((r) => [r.node_id, r]));
+    const rootOf = (r) => { let t = r; while (t.parentId && byId.has(t.parentId)) t = byId.get(t.parentId); return t; };
+    return rows.map((r) => ({ ...r, group: rootOf(r).name, printCode: r.type === 'item' ? r.product_value : '', printName: r.name }));
+  };
+  const ROWS = flat([
+    { node_id: 'w', parentId: null, type: 'group', groupType: 'warehouse', name: 'Almacén A', indent: 0, ...figs(12, 120, { qty: 8, value: 80 }) },
+    { node_id: 'w|i', parentId: 'w', type: 'item', name: '=HYPERLINK("x")', product_value: 'SK-4', indent: 1, unit_cost: 10, ...figs(12, 120, { qty: 0, value: 0 }) },
+  ].map(withKinds));
+  const flatMeta = (over) => groupsMeta({ groupsCompare: true, groupsTotals: withKinds({ ...figs(12, 120, { qty: 8, value: 80 }), itemCount: 1 }), ...over }, ROWS);
+  const lines = (csv) => csv.split('\n').filter((l) => l.trim() !== '');
+  const csvOf = (meta, rows = ROWS) => renderGroups('template-groups-csv.hbs', meta, rows);
+
+  it('the Excel sheet has the P&L columns, one row per printed node plus a Total row, number-typed cells', () => {
+    const html = renderGroups('template-groups-excel.hbs', flatMeta(), ROWS);
+    assert.deepEqual(headers(html).slice(0, 5), ['Grupo', 'Profundidad', 'Tipo', 'Código', 'Nombre'].map((h) => h)); // hdr labels below
+    assert.equal((html.match(/<tr>/g) || []).length, 1 + ROWS.length + 1); // header + the rows + Total
+    assert.doesNotMatch(html, /NaN/);
+    const group = html.split('<tr>')[2];
+    assert.match(group, /<td>Almacén A<\/td>\s*<td data-cell-type="number">0<\/td>\s*<td>Grupo<\/td>/);
+    const item = html.split('<tr>')[3];
+    assert.match(item, /<td data-cell-type="number">1<\/td>\s*<td>Producto<\/td>\s*<td>SK-4<\/td>/);
+    const total = html.split('<tr>')[4];
+    assert.match(total, /<td>Total<\/td>\s*<td><\/td>\s*<td>Total<\/td>/);
+  });
+
+  it('a collapsed group contributes only its subtotal row: the sheet prints the rows it is given, nothing else', () => {
+    const html = renderGroups('template-groups-excel.hbs', flatMeta(), ROWS.slice(0, 1));
+    assert.equal((html.match(/<tr>/g) || []).length, 1 + 1 + 1);
+    assert.doesNotMatch(html, /SK-4/);
+  });
+
+  it('the CSV neutralizes a formula in a text cell and has one line per printed node plus header and Total', () => {
+    const csv = csvOf(flatMeta());
+    const out = lines(csv);
+    assert.equal(out.length, 1 + ROWS.length + 1);
+    assert.match(out[0], /^Grupo,Profundidad,Tipo,Código,Nombre,/);
+    assert.match(out[2], /^Almacén A,1,Producto,SK-4,"'=HYPERLINK\(""x""\)"/); // apostrophe-prefixed and quoted (CWE-1236)
+    assert.match(out[3], /^,0,Total,,Total,/);
+    assert.doesNotMatch(csv, /&quot;/);
+  });
+
+  it('the CSV header and rows have the same number of columns, with and without a comparison and per measure', () => {
+    for (const compare of [false, true]) {
+      for (const measure of ['both', 'units', 'value']) {
+        const rows = compare ? ROWS : flat(GROUP_ROWS.map((r, i) => ({ ...r, node_id: `n${i}`, parentId: i ? 'n0' : null })));
+        const csv = csvOf(groupsMeta({ groupsCompare: compare, groupsMeasure: measure, groupsTotals: withKinds({ ...figs(12, 120), itemCount: 1 }) }, rows), rows);
+        const out = lines(csv);
+        const cols = (l) => l.replace(/"[^"]*"/g, 'x').split(',').length;
+        assert.equal(out.length, rows.length + 2);
+        for (const l of out.slice(1)) assert.equal(cols(l), cols(out[0]), `${compare}/${measure}: ${l}`);
+      }
+    }
+  });
+
+  it('with a comparison the headers carry the dates and the average cost is dropped; the units % only shows when units is alone', () => {
+    const heads = headers(renderGroups('template-groups-excel.hbs', flatMeta(), ROWS));
+    assert.ok(heads.includes('Unidades (01/12/2026)') && heads.includes('Uds. comp. (31/10/2026)'), heads.join('|'));
+    assert.ok(!heads.some((h) => h.startsWith('Coste medio')) && !heads.includes('Var. % uds.'), heads.join('|'));
+    assert.match(lines(csvOf(flatMeta()))[0], /,Unidades \(01\/12\/2026\),Uds\. comp\. \(31\/10\/2026\),/); // through csvField, like every other header cell
+    assert.match(lines(csvOf(flatMeta({ groupsMeasure: 'units' })))[0], /Var\. % uds\./);
+    // Without a comparison the average cost is back, on an item with stock only.
+    const plain = lines(csvOf(groupsMeta({}, GROUP_ROWS), flat(GROUP_ROWS.map((r, i) => ({ ...r, node_id: `n${i}`, parentId: i ? 'n0' : null })))));
+    assert.match(plain[0], /Coste medio/);
+    assert.match(plain[2], /,12\.00,10\.00,120\.00$/);
+  });
+
+  it('the machine formats carry the % the P&L way (round2: 12.5 for 12.50), a zero change is 0, no sign or arrow added', () => {
+    const rows = flat([{ node_id: 'r', parentId: null, type: 'item', name: 'X', product_value: 'SK-1', indent: 0, unit_cost: 1, ...figs(11.25, 11.25, { qty: 10, value: 10 }) }].map(withKinds));
+    const out = lines(csvOf(flatMeta({ groupsMeasure: 'value' }), rows));
+    assert.match(out[1], /,11\.25,10\.00,1\.25,12\.5$/);
+    assert.match(renderGroups('template-groups-excel.hbs', flatMeta({ groupsMeasure: 'value' }), rows), /<td data-cell-type="number">12\.5<\/td>/);
+    const same = flat([{ node_id: 't', parentId: null, type: 'item', name: 'T', product_value: 'SK-2', indent: 0, unit_cost: 1, ...figs(10, 10, { qty: 10, value: 10 }) }].map(withKinds));
+    assert.match(lines(csvOf(flatMeta({ groupsMeasure: 'value' }), same))[1], /,10\.00,10\.00,0\.00,0$/);
+    assert.match(renderGroups('template-groups.hbs', flatMeta({ groupsMeasure: 'value' }), same), /<td class="cell-amount">0,00 %<\/td>/);
+  });
+
+  it('a variation % with no base ("nuevo" on screen) is an empty cell, as in the P&L export', () => {
+    const fresh = flat([{ node_id: 'f', parentId: null, type: 'item', name: 'Fresh', product_value: 'SK-9', indent: 0, unit_cost: 1, ...figs(5, 50, { qty: 0, value: 0 }) }].map(withKinds));
+    const out = lines(csvOf(flatMeta({ groupsMeasure: 'value' }), fresh));
+    assert.match(out[1], /,50\.00,0\.00,50\.00,$/);
+    const html = renderGroups('template-groups-excel.hbs', flatMeta({ groupsMeasure: 'value' }), fresh);
+    assert.match(html, /<td data-cell-type="string"><\/td>/);
+  });
+
+  it('use only canonical helpers, none of the report\'s own helpers.js', () => {
+    const helpersSrc = readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8');
+    const own = [...helpersSrc.matchAll(/^(?:async\s+)?function\s+([A-Za-z_$][\w$]*)/gm)].map((m) => m[1]);
+    for (const file of ['template-groups.hbs', 'template-groups-excel.hbs', 'template-groups-csv.hbs']) {
+      const src = readFileSync(resolve(ARTIFACT_DIR, file), 'utf8');
+      for (const name of own) {
+        assert.doesNotMatch(src, new RegExp(`(\\{\\{[#~/^]?\\s*|\\()${name}(?=[\\s})])`), `${file} uses ${name}`);
+      }
+    }
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ETP-6417 — the drill artifacts print their own mock rows with the canonical helpers only, and the groups CSV
+// never double-stashes `csvField` (it would HTML-escape the helper's own `""`).
+// ---------------------------------------------------------------------------
+const DRILL_LABELS = {
+  movement_date: 'Fecha', doc_type_name: 'Tipo', document_no: 'Documento', bpartner_name: 'Tercero', warehouse_name: 'Almacén',
+  qty_in: 'Entrada', qty_out: 'Salida', running_qty: 'Saldo', unit_cost: 'Coste unit.',
+  document_date: 'Fecha', product_value: 'Referencia', product_name: 'Producto', qty: 'Cantidad',
+};
+
+function renderDrill(artifact) {
+  const dir = resolve(ARTIFACT_DIR, `../${artifact}`);
+  const hb = Handlebars.create();
+  registerReportHelpers(hb); // the canonical set only: a per-report helper would mask a "Missing helper"
+  const rows = JSON.parse(readFileSync(resolve(dir, 'mock-data.json'), 'utf8'));
+  const html = hb.compile(expandBrandingPartial(readFileSync(resolve(dir, 'template.hbs'), 'utf8')))({
+    css: '', meta: { title: 'Titulo', filters: [], labels: DRILL_LABELS }, rows,
+  });
+  return { html, rows };
+}
+
+describe('inventory-stock-movements — template.hbs renders its mock rows (ETP-6417)', () => {
+  const { html, rows } = renderDrill('inventory-stock-movements');
+
+  it('prints one body row per movement with its document, partner and warehouse', () => {
+    assert.equal((html.match(/<tbody>[\s\S]*<\/tbody>/)[0].match(/<tr>/g) || []).length, rows.length);
+    for (const text of ['10000003', 'Acme', 'Main warehouse', 'Goods Receipt']) assert.match(html, new RegExp(text));
+  });
+
+  it('names every column with its label and leaves no unresolved placeholder or NaN', () => {
+    assert.deepEqual(headers(html), ['Fecha', 'Tipo', 'Documento', 'Tercero', 'Almacén', 'Entrada', 'Salida', 'Saldo', 'Coste unit.']);
+    assert.doesNotMatch(html, /NaN|\{\{|undefined/);
+  });
+});
+
+describe('inventory-stock-document — template.hbs renders its mock rows (ETP-6417)', () => {
+  const { html, rows } = renderDrill('inventory-stock-document');
+
+  it('prints one body row per document line with its reference and product', () => {
+    assert.equal((html.match(/<tbody>[\s\S]*<\/tbody>/)[0].match(/<tr>/g) || []).length, rows.length);
+    for (const text of ['10000003', 'SK-001', 'Water']) assert.match(html, new RegExp(text));
+  });
+
+  it('names every column with its label and leaves no unresolved placeholder or NaN', () => {
+    assert.deepEqual(headers(html), ['Documento', 'Fecha', 'Referencia', 'Producto', 'Cantidad', 'Coste unit.']);
+    assert.doesNotMatch(html, /NaN|\{\{|undefined/);
+  });
+});
+
+describe('inventory-stock-report — template-groups-csv.hbs wires csvField as a triple-stash only (ETP-6417)', () => {
+  const src = readFileSync(resolve(ARTIFACT_DIR, 'template-groups-csv.hbs'), 'utf8');
+
+  it('never double-stashes csvField, and declares none of its own', () => {
+    assert.match(src, /\{\{\{csvField /);
+    assert.doesNotMatch(src.replace(/\{\{\{csvField [^}]*\}\}\}/g, ''), /\{\{\s*csvField/);
+    assert.doesNotMatch(readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8'), /function\s+csvField/);
   });
 });

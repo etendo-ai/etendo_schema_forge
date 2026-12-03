@@ -64,8 +64,9 @@ vi.mock('../ContactsEmptyState.jsx', () => ({
   default: ({ context }) => <div data-testid="contacts-empty-state-stub" data-has-create={String(Boolean(context?.onCreate))} />,
 }));
 
+const extractApiErrorMessage = vi.fn(async () => 'mock error');
 vi.mock('@/lib/apiError', () => ({
-  extractApiErrorMessage: async () => 'mock error',
+  extractApiErrorMessage: (...a) => extractApiErrorMessage(...a),
 }));
 
 // --- Import under test ---
@@ -120,6 +121,18 @@ describe('ContactsTable', () => {
       expect(toastSuccess).not.toHaveBeenCalled();
       expect(onDataMutated).not.toHaveBeenCalled();
     });
+  });
+
+  it('hands the response and the translator (ui) to extractApiErrorMessage on a 403 delete', async () => {
+    const res = { ok: false, status: 403 };
+    apiFetch.mockResolvedValueOnce(res);
+    render(<ContactsTable {...defaultProps} />);
+
+    fireEvent.click(screen.getByTestId('trigger-delete-row'));
+    fireEvent.click(screen.getByText('delete'));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('mock error'));
+    expect(extractApiErrorMessage).toHaveBeenCalledWith(res, expect.any(Function));
   });
 
   it('renders DataTable without crashing', () => {
@@ -228,6 +241,64 @@ describe('ContactsTable', () => {
       renderWebsiteCell(value);
       expect(screen.queryByTestId('ContactsTable__websiteLink')).toBeNull();
       expect(screen.getByTestId('row').querySelector('a')).toBeNull();
+    });
+  });
+
+  // ETP-5806 follow-up — the computed eTGOLocation column resolves to a dash-joined
+  // identifier string that can carry consecutive empty segments (e.g. a country with no
+  // region); sanitizeDashJoinedIdentifier collapses them before rendering (@/lib/locationAddress.js).
+  describe('eTGOLocation column (dash-joined identifier sanitization, ETP-5806 follow-up)', () => {
+    function renderLocationCell(row) {
+      render(<ContactsTable {...defaultProps} />);
+      const column = dataTableProps.columns.find((c) => c.key === 'eTGOLocation');
+      return render(<div data-testid="location-cell">{column.render(row)}</div>);
+    }
+
+    it('collapses consecutive empty segments in a dash-joined identifier', () => {
+      renderLocationCell({ id: 'bp-1', 'eTGOLocation$_identifier': 'Calle, 123 -  -  - Madrid -  - España' });
+      expect(screen.getByTestId('location-cell')).toHaveTextContent('Calle, 123 - Madrid - España');
+    });
+
+    it('falls back to the TextCell placeholder (—) when the identifier is undefined, instead of an empty string', () => {
+      renderLocationCell({ id: 'bp-2' });
+      expect(screen.getByTestId('location-cell')).toHaveTextContent('—');
+    });
+
+    it('falls back to the TextCell placeholder (—) when the identifier is explicitly null', () => {
+      renderLocationCell({ id: 'bp-3', 'eTGOLocation$_identifier': null });
+      expect(screen.getByTestId('location-cell')).toHaveTextContent('—');
+    });
+  });
+
+  // The advanced-filter enum picker stores an ARRAY of codes since multi-select landed;
+  // a hook that only compared scalars returned null for ['vendor'] and the "Tipo" filter
+  // silently filtered nothing. Several clauses get their own junction (same shape as the
+  // core multi-value path) so an outer OR between filter rows cannot flip an AND.
+  describe('"Tipo" filter (__contactType buildCriteria)', () => {
+    const CUST_TRUE = { fieldName: 'customer', operator: 'equals', value: true };
+    const VEND_TRUE = { fieldName: 'vendor', operator: 'equals', value: true };
+    const CUST_FALSE = { fieldName: 'customer', operator: 'equals', value: false };
+    const VEND_FALSE = { fieldName: 'vendor', operator: 'equals', value: false };
+
+    function buildCriteria(operator, value) {
+      render(<ContactsTable {...defaultProps} />);
+      const column = dataTableProps.columns.find((c) => c.key === '__contactType');
+      return column.buildCriteria({ field: '__contactType', operator, value });
+    }
+
+    it.each([
+      ['equals', 'vendor', [VEND_TRUE]],
+      ['equals', ['vendor'], [VEND_TRUE]],
+      ['equals', ['customer', 'vendor'], [{ _constructor: 'AdvancedCriteria', operator: 'or', criteria: [CUST_TRUE, VEND_TRUE] }]],
+      ['notEqual', 'customer', [CUST_FALSE]],
+      ['notEqual', ['customer'], [CUST_FALSE]],
+      ['notEqual', ['customer', 'vendor'], [{ _constructor: 'AdvancedCriteria', operator: 'and', criteria: [CUST_FALSE, VEND_FALSE] }]],
+      ['equals', [], null],
+      ['equals', '', null],
+      ['equals', ['unknown'], null],
+      ['isNull', null, null],
+    ])('%s %j -> %j', (operator, value, expected) => {
+      expect(buildCriteria(operator, value)).toEqual(expected);
     });
   });
 

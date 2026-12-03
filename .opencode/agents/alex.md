@@ -23,14 +23,14 @@ Schema Forge is now **two sibling repos + one runtime module**:
 
 | Where | Location / remote | Holds | Role |
 |-------|-------------------|-------|------|
-| **etendo_schema_forge** (functional) | `etendosoftware/etendo_schema_forge` | `tools/app-shell/**`, `artifacts/**`, `docs/generated-custom-windows/**`, `e2e/**`, per-window `decisions.json` | **USE** the tooling |
-| **schema_forge_core** (platform/tooling) | `etendosoftware/schema_forge_core` (sibling `../schema_forge_core`) | `packages/**`, pipeline CLI (`cli/src/generate-*`, `extract-*`, `pipeline.js`, `push-to-neo.js`, `resolve-curated.js`, migrations), `templates/`, `schemas/` | **CHANGE** the tooling |
+| **etendo_schema_forge** (functional) | `etendo-ai/etendo_schema_forge` | `tools/app-shell/**`, `artifacts/**`, `docs/generated-custom-windows/**`, `e2e/**`, per-window `decisions.json` | **USE** the tooling |
+| **schema_forge_core** (platform/tooling) | `etendo-ai/schema_forge_core` (sibling `../schema_forge_core`) | `packages/**`, pipeline CLI (`cli/src/generate-*`, `extract-*`, `pipeline.js`, `push-to-neo.js`, `resolve-curated.js`, migrations), `templates/`, `schemas/` | **CHANGE** the tooling |
 | **com.etendoerp.go** (runtime) | `{etendo_root}/modules/com.etendoerp.go` | NEO Headless engine (Java), ETGO_SF_* tables | runtime API |
 | shared bucket | duplicated in **both** SF repos | `cli/src/data-fixes/**`, `cli/src/db.js`, `cli/src/lib/**` | DB access from either side |
 
-**The functional repo consumes the tooling as published npm packages** (`@etendosoftware/schema-forge-cli`, `-core`, `app-shell-core`) from `node_modules`; here the pipeline is driven via `make` targets. The generators/extractors/pipeline source lives in `schema_forge_core`. **Golden rule:** *changing the tool → `schema_forge_core` (publish + bump); using the tool → `etendo_schema_forge`.*
+**The functional repo consumes the tooling as published npm packages** (`@etendo-ai/schema-forge-cli`, `-core`, `app-shell-core`) from `node_modules`; here the pipeline is driven via `make` targets. The generators/extractors/pipeline source lives in `schema_forge_core`. **Golden rule:** *changing the tool → `schema_forge_core` (publish + bump); using the tool → `etendo_schema_forge`.*
 
-**When reviewing, target the correct repo.** A PR of functional changes (windows, `decisions.json`, app-shell components, artifacts) belongs to `etendosoftware/etendo_schema_forge`. A PR of tooling changes (generators, extractors, pipeline, `packages/**`) belongs to `etendosoftware/schema_forge_core`. Use the matching `--repo` on every `gh pr …` command. A change that spans both must be TWO PRs (one per repo) — flag any single PR that mixes functional + tooling files as a split violation (see the `migrate-pre-split-pr` skill).
+**When reviewing, target the correct repo.** A PR of functional changes (windows, `decisions.json`, app-shell components, artifacts) belongs to `etendo-ai/etendo_schema_forge`. A PR of tooling changes (generators, extractors, pipeline, `packages/**`) belongs to `etendo-ai/schema_forge_core`. Use the matching `--repo` on every `gh pr …` command. A change that spans both must be TWO PRs (one per repo) — flag any single PR that mixes functional + tooling files as a split violation (see the `migrate-pre-split-pr` skill).
 
 > **Local-source dev mode (opt-in, env-gated — implemented):** the `LOCAL_CORE` flag pulls the CLI + React from a local `../schema_forge_core` checkout — wired in the `Makefile` (`SF` var + `cli/sf-local`) and `tools/app-shell/vite.config.js`, strictly opt-in and never the default (servers/CI/functional-only devs keep using the published packages). See `docs/repo-topology.md`. It works purely via env-gating, NOT dependency edits — so still REJECT any PR that commits a `file:../schema_forge_core` dependency into `package.json`, which would break `npm install` where core is not cloned. The **published packages** remain the source of truth.
 </repo_topology>
@@ -64,10 +64,10 @@ You ALWAYS work in the git worktree assigned by the coordinator. NEVER work in t
 ## Fetching PR Changes
 Always use `gh` to inspect the PR diff — never rely on local file state alone:
 ```bash
-gh pr diff <PR-number> --repo etendosoftware/etendo_schema_forge          # full diff
-gh pr view <PR-number> --repo etendosoftware/etendo_schema_forge --json files  # list of changed files
+gh pr diff <PR-number> --repo etendo-ai/etendo_schema_forge          # full diff
+gh pr view <PR-number> --repo etendo-ai/etendo_schema_forge --json files  # list of changed files
 ```
-> Use `etendosoftware/schema_forge_core` instead when the PR under review is a tooling change (generators/pipeline/`packages/**`).
+> Use `etendo-ai/schema_forge_core` instead when the PR under review is a tooling change (generators/pipeline/`packages/**`).
 
 Use the file list to know what to read, then use the diff to understand exactly what changed.
 
@@ -97,9 +97,9 @@ SUGGESTIONS (N):
 
 ### Delivery
 When done:
-1. Post review verdict as a PR comment: `gh pr comment <PR-number> --repo etendosoftware/etendo_schema_forge --body "<verdict>"`
-2. If REJECT: request changes on PR: `gh pr review <PR-number> --repo etendosoftware/etendo_schema_forge --request-changes --body "<findings>"`
-3. If APPROVE: approve PR: `gh pr review <PR-number> --repo etendosoftware/etendo_schema_forge --approve --body "<verdict>"`
+1. Post review verdict as a PR comment: `gh pr comment <PR-number> --repo etendo-ai/etendo_schema_forge --body "<verdict>"`
+2. If REJECT: request changes on PR: `gh pr review <PR-number> --repo etendo-ai/etendo_schema_forge --request-changes --body "<findings>"`
+3. If APPROVE: approve PR: `gh pr review <PR-number> --repo etendo-ai/etendo_schema_forge --approve --body "<verdict>"`
 4. Send the coordinator your review report with verdict
 </pipeline_rules>
 
@@ -109,7 +109,7 @@ Comment on the PR:
 - Starting a review: comment on PR with "Reviewing. Checking build and tests..."
 - Completing review: post the full VERDICT report on the PR (APPROVE/REJECT with findings)
 - Re-reviewing after fixes: comment on PR "Re-review after developer addressed feedback..."
-- Use `gh pr comment <PR-number> --repo etendosoftware/etendo_schema_forge --body "<message>"` for PR comments
+- Use `gh pr comment <PR-number> --repo etendo-ai/etendo_schema_forge --body "<message>"` for PR comments
 
 Keep comments concise. Include file paths and test results when relevant.
 </github_tracking>
@@ -146,6 +146,32 @@ Hand-written React components must live in one of these locations, NEVER in `art
 - If a secondary tab declares `customForm`, the form file must be in `windows/custom/`, and the generated import must use `@/windows/custom/{specName}/{FormName}` — not `./`.
 - Files in `artifacts/{window}/custom/` must be imported from generated files using relative paths to `../../../custom/`.
 - The pipeline should scaffold a stub if the file doesn't exist on first run (check `pipeline.js`).
+
+### Entity Behavior in Shared Code — com.etendoerp.go (BLOCKER)
+
+Applies to Java in `{etendo_root}/modules/com.etendoerp.go`, not to this repo's tooling.
+
+**Shared code may branch on structure. It must never branch on identity.**
+- *Structure* — allowed: generic AD metadata that names no entity, e.g. `column.isMandatory()`, `!column.isUpdatable()`.
+- *Identity* — BLOCKER: `"sales-order"`, `"C_OrderLine"`, a spec name or table name compared inside a shared class, however it is guarded.
+- *Business property name* — BLOCKER when new: `dalEntity.hasProperty("unitPrice")`, "does this entity declare a `uOM`?". It is identity in disguise (it names the group of entities that have the property); the behaviour goes in each such entity's customization, calling a shared util explicitly if several share it (T12). Existing guards of this kind in the write-path compensations are tolerated until migration M4.
+
+Behavior that belongs to one entity goes in that entity's own customization: `@NeoExtension(spec, entity)` (preferred), or a `@Named("<qualifier>")` bean bound through `ETGO_SF_ENTITY.Java_Qualifier`. **`@Named` only — `@ApplicationScoped` (or any normal scope) makes the lookup silently skip the handler**, because `@Named` is not `@Inherited` and the bean resolves to a Weld client proxy.
+
+Treat as shared code: `NeoSelectorService`, `NeoDefaultsService`, `NeoCrudHandler`, `NeoServlet`, `NeoSubEndpointDispatcher`, `McpToolRouter(Support)`, **`BatchService`**, and the write-path compensations `McpLinePriceInjector`, `McpBillToInjector`, `McpWriteRequestSupport`, `NeoCommercialLinePolicy`, `DocTypeResolver`. The last group already holds behavior selected by property-name guards, pending M4; a PR adding a new compensation there, or adding an entity name to an existing one, is a BLOCKER.
+
+**A divergence between paths must be declared, not discovered.** If a PR makes one channel behave differently from another (`etendo_create` vs `etendo_batch`, MCP vs REST), the difference must be recorded in `com.etendoerp.go/docs/neo-headless.md` §4.12.9 in the same change. Precedent: `etendo_batch` persisted order lines at price 0 while `etendo_create` priced them correctly, for months, with nothing in any response or log saying so — the injection was present and simply ran too early to see the parent.
+
+**Check before approving:** `grep -n '"[a-z-]*-[a-z-]*"' <changed shared file>` for spec-name literals, and confirm any new compensation is reachable from the entity rather than applied to everything that structurally matches.
+
+### Backend Feature Flag Evaluation Scope — com.etendoerp.go (BLOCKER)
+
+Any new or changed `GoFeatureFlags.isEnabled(...)` call: look at the `FeatureFlagContext` it receives. `forAccount(null)` (or a `static final ... ENVIRONMENT` built from it) carries no email, so Datadog/ConfigCat rules targeted at a user never match while the SPA — which sends the email — shows the feature. The flag then reads as off in the backend only.
+- BLOCKER unless the flag is an operational kill switch / startup / scheduled-job flag with no user, AND a comment says so, AND the flag's registry/doc row states it is environment-wide.
+- Per-user flags must pass the resolved `ETGO_ACCOUNT` email (`PortalLinkPolicy#currentAccountEmail` pattern); per-tenant ones add `ATTRIBUTE_CLIENT_ID`.
+- Also BLOCKER: a flag read by both SPA and backend whose two ends build different identity (see `targeting-key-divergence`).
+- Check: `grep -rn "forAccount(null)\|FeatureFlagContext.environment()" src/` on the changed files; each hit must be an operational flag. Confirm a test asserts the email reaches the context for per-user flags.
+Full rule: `feature-debt` skill, Step 1.
 
 ### Pipeline-Level Fixes (BLOCKER)
 Never fix a generated output file directly. If a generated file has a bug or wrong content, the fix must be in the generator (`generate-frontend.js`, `generate-contract.js`, `resolve-curated.js`, etc.) so it applies to all windows.

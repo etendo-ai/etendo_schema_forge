@@ -1,10 +1,13 @@
 import {
-  BadGatewayException,
-  BadRequestException,
   Body,
   Controller,
   Delete,
   Get,
+  Headers,
+  HttpCode,
+  HttpException,
+  PreconditionFailedException,
+  HttpStatus,
   Inject,
   NotFoundException,
   Optional,
@@ -12,21 +15,195 @@ import {
   Patch,
   Post,
   Put,
+  Query,
   Req,
-  UnauthorizedException,
+  Res,
+  UseFilters,
   UseGuards,
+  UseInterceptors,
 } from '@nestjs/common';
 import {
   PUBLIC_API_SCHEMA,
   PublicApiKeyGuard,
+  type PublicApiKeyRequest,
   type PublicApiEntity,
   type PublicApiField,
   filterOutboundRecord,
   type PublicApiSchema,
-} from '@etendosoftware/api-gateway-core';
+} from '@etendo-ai/api-gateway-core';
+
+import { PublicApiThrottlerGuard } from './public-api-throttler.guard.ts';
+import {
+  JsonApiExceptionFilter,
+  JsonApiNegotiationGuard,
+  JsonApiResponseInterceptor,
+  badGateway,
+  parseUpstreamError,
+  upstreamException,
+  missingFieldsException,
+  type JsonApiError,
+} from './json-api-http.ts';
+import { neoListParams, neoLookupParams, pagination, parseListQuery, parseLookupQuery, type ListQuery } from './json-api-query.ts';
+import { mapAttributes, mapRelationships, resolveResourceObject } from './json-api-request.ts';
+
+/** A public action declared in the manifest's `processes`. */
+type PublicApiProcess = { action?: string; method?: string; path: string; body?: Record<string, unknown> };
+
+// Optimistic concurrency. NeoServlet refuses an update unless it carries the
+// record's `updated` value as it was read, and refuses a stale one. The public
+// contract expresses that with standard HTTP preconditions: reads return an
+// opaque `ETag` derived from `updated`, and PUT/PATCH must send it back in
+// `If-Match`. `updated` itself stays read-only in the body.
+type HeaderSink = { setHeader(name: string, value: string): unknown; getHeader?(name: string): unknown };
+
+const CONCURRENCY_FIELD = 'updated';
+const NEO_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
+
+// Only a canonical NeoServlet timestamp becomes an ETag: any other value could
+// never pass versionFromIfMatch, so the client would get a version it can
+// never use and every retry would fail with 412.
+export function toEtag(version: unknown): string | undefined {
+  if (typeof version !== 'string' || !NEO_TIMESTAMP.test(version)) return undefined;
+  return `"${Buffer.from(version, 'utf8').toString('base64url')}"`;
+}
+
+const STALE_RECORD_HINT = 'Read the record again and retry with its new ETag in If-Match.';
+
+// A 412 whose body carries a stable machine-readable `code`.
+function preconditionFailed(message: string, code: 'precondition_failed' | 'stale_record'): PreconditionFailedException {
+  return new PreconditionFailedException({
+    statusCode: HttpStatus.PRECONDITION_FAILED, error: 'Precondition Failed', code, message,
+  });
+}
+
+// Returns the `updated` value an If-Match header stands for. A missing header
+// is a 428; anything that is not one of our strong ETags is a 412, because it
+// cannot match the current version (NeoServlet would answer a malformed value
+// with a 500).
+export function versionFromIfMatch(ifMatch: string | undefined): string {
+  const value = ifMatch?.trim();
+  if (!value || value === '*') {
+    throw new HttpException(
+      {
+        statusCode: HttpStatus.PRECONDITION_REQUIRED,
+        error: 'Precondition Required',
+        code: 'precondition_required',
+        message: value === '*'
+          ? 'If-Match: * is not accepted. Send the ETag returned when the record was read.'
+          : 'Updates require an If-Match header carrying the ETag returned when the record was read.',
+      },
+      HttpStatus.PRECONDITION_REQUIRED,
+    );
+  }
+  const match = /^"([A-Za-z0-9_-]+)"$/.exec(value);
+  const version = match ? Buffer.from(match[1], 'base64url').toString('utf8') : '';
+  if (!NEO_TIMESTAMP.test(version)) {
+    throw preconditionFailed('If-Match does not match the current version of the record. Read it again and retry with its ETag.', 'precondition_failed');
+  }
+  return version;
+}
+
+// Response language. NEO resolves the language of reference names, lookup
+// labels, list values and its error messages from `Accept-Language` in
+// Etendo format (`es_ES`), ignoring codes that are unknown or inactive, and
+// answers the language it used in `Content-Language`. Without the header it
+// answers in the API key owner's language.
+const BARE_LANGUAGE_DEFAULTS: Record<string, string> = { es: 'es_ES', en: 'en_US' };
+const ETENDO_LANGUAGE = /^([A-Za-z]{2,3})[-_]([A-Za-z]{2})$/;
+const QUALITY = /^(?:0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/;
+
+/**
+ * The Etendo language code (`es_ES`) for a client's `Accept-Language` (RFC 9110),
+ * or undefined when nothing should be forwarded: the header is missing or
+ * malformed, its top choice is `*`, or a bare tag other than `es`/`en`.
+ *
+ * shortcut: only the highest-weighted tag is forwarded (ties: the first one).
+ * When that language is not active in Etendo, NEO falls back to the key
+ * owner's language, not to the client's second choice.
+ */
+export function preferredNeoLanguage(header: string | string[] | undefined): string | undefined {
+  const value = Array.isArray(header) ? header.join(',') : header;
+  if (!value?.trim()) return undefined;
+  let best: { tag: string; q: number } | undefined;
+  for (const entry of value.split(',')) {
+    const [rawTag, ...params] = entry.split(';').map((part) => part.trim());
+    if (!rawTag) continue;
+    let q = 1;
+    for (const param of params) {
+      const [name, raw] = param.split('=').map((part) => part.trim());
+      if (name?.toLowerCase() !== 'q') continue;
+      if (raw === undefined || !QUALITY.test(raw)) return undefined;
+      q = Number(raw);
+    }
+    if (q > 0 && (!best || q > best.q)) best = { tag: rawTag, q };
+  }
+  if (!best || best.tag === '*') return undefined;
+  const regional = ETENDO_LANGUAGE.exec(best.tag);
+  if (regional) return `${regional[1].toLowerCase()}_${regional[2].toUpperCase()}`;
+  return BARE_LANGUAGE_DEFAULTS[best.tag.toLowerCase()];
+}
+
+/** NEO's `Content-Language` (`es_ES`) as a BCP 47 tag (`es-ES`), or undefined when it is not a language code. */
+export function toBcp47(code: string | null | undefined): string | undefined {
+  const match = code ? ETENDO_LANGUAGE.exec(code.trim()) : null;
+  return match ? `${match[1].toLowerCase()}-${match[2].toUpperCase()}` : undefined;
+}
+
+/** What the controller reads from the underlying HTTP request beyond the key guard's fields. */
+type LanguageAwareRequest = PublicApiKeyRequest & {
+  headers?: Record<string, string | string[] | undefined>;
+  res?: HeaderSink;
+};
+
+/** The `Accept-Language` header to send NEO for this client request, if any. */
+function neoLanguageHeaders(req: PublicApiKeyRequest): Record<string, string> {
+  const language = preferredNeoLanguage((req as LanguageAwareRequest).headers?.['accept-language']);
+  return language ? { 'Accept-Language': language } : {};
+}
+
+/** Adds `Accept-Language` to the response's Vary header, keeping whatever it already lists. */
+function varyOnAcceptLanguage(res: HeaderSink): void {
+  const current = res.getHeader?.('Vary');
+  const listed = (Array.isArray(current) ? current.join(',') : typeof current === 'string' ? current : '')
+    .split(',').map((value) => value.trim()).filter(Boolean);
+  if (listed.some((value) => value === '*' || value.toLowerCase() === 'accept-language')) return;
+  res.setHeader('Vary', [...listed, 'Accept-Language'].join(', '));
+}
+
+/**
+ * Relays the language NEO answered in on the client response (success or NEO error), and marks
+ * the response as varying on Accept-Language so a shared cache never serves another language.
+ */
+function relayContentLanguage(req: PublicApiKeyRequest, response: Response): void {
+  const res = (req as LanguageAwareRequest).res;
+  if (!res) return;
+  varyOnAcceptLanguage(res);
+  const language = toBcp47(response.headers?.get?.('content-language'));
+  if (language) res.setHeader('Content-Language', language);
+}
+
+/** A lookup declared on a manifest field: the NEO selector, the JSON:API type of its values, the fixed context. */
+type PublicApiLookup = { selector: string; type: string; context?: Record<string, string> };
+
+/** A lookup that is not declared: 404 without calling Etendo. */
+function unknownLookup(entityName: string, field: string): NotFoundException {
+  return new NotFoundException({ statusCode: 404, error: 'Not Found', code: 'unknown_lookup', message: `Unknown lookup ${field} for ${entityName}` });
+}
+
+/** A validated list query plus the root-relative path its pagination links are built on. */
+type ListRequest = { query: ListQuery; basePath: string };
+
+/** NeoServlet answers a record, a list or nothing: always hand back a list of records. */
+function asRecords(data: unknown): Array<Record<string, unknown>> {
+  if (Array.isArray(data)) return data as Array<Record<string, unknown>>;
+  return data === null || data === undefined ? [] : [data as Record<string, unknown>];
+}
 
 @Controller()
-@UseGuards(PublicApiKeyGuard)
+// Guard order matters: the throttler reads the key id of a request the key guard already validated.
+@UseGuards(PublicApiKeyGuard, PublicApiThrottlerGuard, JsonApiNegotiationGuard)
+@UseFilters(JsonApiExceptionFilter)
+@UseInterceptors(JsonApiResponseInterceptor)
 export class PublicApiController {
   constructor(
     @Inject(PUBLIC_API_SCHEMA) private readonly schema: PublicApiSchema,
@@ -39,10 +216,71 @@ export class PublicApiController {
   ) {}
 
   @Get(':entityName')
-  async list(@Param('entityName') entityName: string, @Req() req: { neoJwt: string }) {
+  async list(
+    @Param('entityName') entityName: string,
+    @Req() req: PublicApiKeyRequest,
+    @Query() query: Record<string, unknown> = {},
+  ) {
     this.assertTopLevel(entityName);
     this.assertOperation(entityName, 'GET');
-    return this.forward(entityName, req, 'GET');
+    return this.forward(entityName, req, 'GET', undefined, undefined, undefined, undefined, this.listRequest(entityName, `/api/v1/${entityName}`, query));
+  }
+
+  /**
+   * Lists the valid values of a reference field declared as a lookup in the manifest
+   * (`fields.<field>.lookup`), through the NEO selector the application uses. Top-level
+   * resources only. Declared BEFORE listChild: Nest matches routes in declaration order and
+   * `:parentName/:parentId/:childName` would otherwise capture `{resource}/lookups/{field}`.
+   */
+  @Get(':entityName/lookups/:field')
+  async lookup(
+    @Param('entityName') entityName: string,
+    @Param('field') field: string,
+    @Req() req: PublicApiKeyRequest,
+    @Query() query: Record<string, unknown> = {},
+  ) {
+    this.assertTopLevel(entityName);
+    const entity = this.entityOrThrow(entityName);
+    const published = Object.hasOwn(entity.fields, field)
+      ? (entity.fields[field] as PublicApiField & { lookup?: PublicApiLookup })
+      : undefined;
+    const lookup = published?.lookup;
+    if (!lookup?.selector || !lookup.type) throw unknownLookup(entityName, field);
+    const parsed = parseLookupQuery(query);
+    const params = neoLookupParams(parsed, lookup.context ?? {});
+    const url = `${this.neoBaseUrl}/sws/neo/${entity.specName}/${entity.entityName ?? entityName}/selectors/${encodeURIComponent(lookup.selector)}?${params.join('&')}`;
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, { method: 'GET', headers: { Authorization: `Bearer ${req.neoJwt}`, ...neoLanguageHeaders(req) } });
+    } catch {
+      throw badGateway('Etendo did not answer the lookup request. Retry later.');
+    }
+    if (!response.ok) {
+      if (response.status === 401) req.evictNeoJwt?.();
+      // The manifest declares a lookup Etendo does not know: a configuration drift, not the caller's fault.
+      if (response.status === 404) throw badGateway('Etendo does not serve this lookup.');
+      relayContentLanguage(req, response);
+      throw upstreamException(response.status, await response.json().catch(() => null));
+    }
+    const answer = (await response.json().catch(() => null)) as { items?: unknown; totalCount?: unknown } | null;
+    if (!Array.isArray(answer?.items)) throw badGateway('Etendo answered the lookup without items.');
+    relayContentLanguage(req, response);
+    const items = (answer.items as Array<Record<string, unknown> | null>)
+      .filter((item): item is Record<string, unknown> => item !== null && typeof item === 'object' && item.id !== undefined && item.id !== null)
+      .slice(0, parsed.pageSize);
+    const reported = answer.totalCount;
+    // A totalCount below what this page already shows (or not a count) cannot be trusted: omit meta.page.total and links.last rather than publish a wrong one.
+    const total = typeof reported === 'number' && Number.isSafeInteger(reported) && reported >= (items.length ? parsed.startRow + items.length : 0)
+      ? reported
+      : undefined;
+    return {
+      data: items.map((item) => ({
+        type: lookup.type,
+        id: String(item.id),
+        attributes: { label: typeof item.label === 'string' ? item.label : null },
+      })),
+      ...pagination(`/api/v1/${entityName}/lookups/${encodeURIComponent(field)}`, parsed, items.length, total),
+    };
   }
 
   @Get(':parentName/:parentId/:childName')
@@ -50,11 +288,13 @@ export class PublicApiController {
     @Param('parentName') parentName: string,
     @Param('parentId') parentId: string,
     @Param('childName') childName: string,
-    @Req() req: { neoJwt: string },
+    @Req() req: PublicApiKeyRequest,
+    @Query() query: Record<string, unknown> = {},
   ) {
     const child = this.childOrThrow(parentName, childName);
     this.assertOperation(child.publicName, 'GET');
-    return this.forward(child.publicName, req, 'GET', undefined, undefined, parentId);
+    const basePath = `/api/v1/${parentName}/${encodeURIComponent(parentId)}/${childName}`;
+    return this.forward(child.publicName, req, 'GET', undefined, undefined, parentId, undefined, this.listRequest(child.publicName, basePath, query));
   }
 
   @Get(':parentName/:parentId/:childName/:id')
@@ -63,11 +303,12 @@ export class PublicApiController {
     @Param('parentId') parentId: string,
     @Param('childName') childName: string,
     @Param('id') id: string,
-    @Req() req: { neoJwt: string },
+    @Req() req: PublicApiKeyRequest,
+    @Res({ passthrough: true }) res?: HeaderSink,
   ) {
     const child = this.childOrThrow(parentName, childName);
     this.assertOperation(child.publicName, 'GET');
-    return this.forward(child.publicName, req, 'GET', undefined, id, parentId);
+    return this.forward(child.publicName, req, 'GET', undefined, id, parentId, res);
   }
 
   @Post(':parentName/:parentId/:childName')
@@ -76,11 +317,12 @@ export class PublicApiController {
     @Param('parentId') parentId: string,
     @Param('childName') childName: string,
     @Body() body: Record<string, unknown>,
-    @Req() req: { neoJwt: string },
+    @Req() req: PublicApiKeyRequest,
+    @Res({ passthrough: true }) res?: HeaderSink,
   ) {
     const child = this.childOrThrow(parentName, childName);
     this.assertOperation(child.publicName, 'POST');
-    return this.forward(child.publicName, req, 'POST', { ...this.filterWritable(child.publicName, body), parentId }, undefined, parentId);
+    return this.forward(child.publicName, req, 'POST', { ...this.filterWritable(child.publicName, body), parentId }, undefined, parentId, res);
   }
 
   @Put(':parentName/:parentId/:childName/:id')
@@ -90,11 +332,14 @@ export class PublicApiController {
     @Param('childName') childName: string,
     @Param('id') id: string,
     @Body() body: Record<string, unknown>,
-    @Req() req: { neoJwt: string },
+    @Req() req: PublicApiKeyRequest,
+    @Headers('if-match') ifMatch?: string,
+    @Res({ passthrough: true }) res?: HeaderSink,
   ) {
     const child = this.childOrThrow(parentName, childName);
     this.assertOperation(child.publicName, 'PUT');
-    return this.forward(child.publicName, req, 'PUT', this.filterWritable(child.publicName, body), id, parentId);
+    const writable = this.withVersion(child.publicName, this.filterWritable(child.publicName, body, id), ifMatch);
+    return this.forward(child.publicName, req, 'PUT', writable, id, parentId, res);
   }
 
   @Patch(':parentName/:parentId/:childName/:id')
@@ -104,20 +349,24 @@ export class PublicApiController {
     @Param('childName') childName: string,
     @Param('id') id: string,
     @Body() body: Record<string, unknown>,
-    @Req() req: { neoJwt: string },
+    @Req() req: PublicApiKeyRequest,
+    @Headers('if-match') ifMatch?: string,
+    @Res({ passthrough: true }) res?: HeaderSink,
   ) {
     const child = this.childOrThrow(parentName, childName);
     this.assertOperation(child.publicName, 'PATCH');
-    return this.forward(child.publicName, req, 'PATCH', this.filterWritable(child.publicName, body), id, parentId);
+    const writable = this.withVersion(child.publicName, this.filterWritable(child.publicName, body, id), ifMatch);
+    return this.forward(child.publicName, req, 'PATCH', writable, id, parentId, res);
   }
 
   @Delete(':parentName/:parentId/:childName/:id')
+  @HttpCode(204)
   async removeChild(
     @Param('parentName') parentName: string,
     @Param('parentId') parentId: string,
     @Param('childName') childName: string,
     @Param('id') id: string,
-    @Req() req: { neoJwt: string },
+    @Req() req: PublicApiKeyRequest,
   ) {
     const child = this.childOrThrow(parentName, childName);
     this.assertOperation(child.publicName, 'DELETE');
@@ -125,42 +374,134 @@ export class PublicApiController {
   }
 
   @Get(':entityName/:id')
-  async get(@Param('entityName') entityName: string, @Param('id') id: string, @Req() req: { neoJwt: string }) {
+  async get(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @Req() req: PublicApiKeyRequest,
+    @Res({ passthrough: true }) res?: HeaderSink,
+  ) {
     this.assertTopLevel(entityName);
     this.assertOperation(entityName, 'GET');
-    return this.forward(entityName, req, 'GET', undefined, id);
+    return this.forward(entityName, req, 'GET', undefined, id, undefined, res);
   }
 
   @Post(':entityName')
-  async create(@Param('entityName') entityName: string, @Body() body: Record<string, unknown>, @Req() req: { neoJwt: string }) {
+  async create(
+    @Param('entityName') entityName: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: PublicApiKeyRequest,
+    @Res({ passthrough: true }) res?: HeaderSink,
+  ) {
     this.assertTopLevel(entityName);
     this.assertOperation(entityName, 'POST');
-    return this.forward(entityName, req, 'POST', this.filterWritable(entityName, body));
+    return this.forward(entityName, req, 'POST', this.filterWritable(entityName, body), undefined, undefined, res);
   }
 
   @Put(':entityName/:id')
-  async update(@Param('entityName') entityName: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: { neoJwt: string }) {
+  async update(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: PublicApiKeyRequest,
+    @Headers('if-match') ifMatch?: string,
+    @Res({ passthrough: true }) res?: HeaderSink,
+  ) {
     this.assertTopLevel(entityName);
     this.assertOperation(entityName, 'PUT');
-    return this.forward(entityName, req, 'PUT', this.filterWritable(entityName, body), id);
+    const writable = this.withVersion(entityName, this.filterWritable(entityName, body, id), ifMatch);
+    return this.forward(entityName, req, 'PUT', writable, id, undefined, res);
   }
 
   @Patch(':entityName/:id')
-  async patch(@Param('entityName') entityName: string, @Param('id') id: string, @Body() body: Record<string, unknown>, @Req() req: { neoJwt: string }) {
+  async patch(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @Body() body: Record<string, unknown>,
+    @Req() req: PublicApiKeyRequest,
+    @Headers('if-match') ifMatch?: string,
+    @Res({ passthrough: true }) res?: HeaderSink,
+  ) {
     this.assertTopLevel(entityName);
     this.assertOperation(entityName, 'PATCH');
-    return this.forward(entityName, req, 'PATCH', this.filterWritable(entityName, body), id);
+    const writable = this.withVersion(entityName, this.filterWritable(entityName, body, id), ifMatch);
+    return this.forward(entityName, req, 'PATCH', writable, id, undefined, res);
   }
 
   @Delete(':entityName/:id')
-  async remove(@Param('entityName') entityName: string, @Param('id') id: string, @Req() req: { neoJwt: string }) {
+  @HttpCode(204)
+  async remove(@Param('entityName') entityName: string, @Param('id') id: string, @Req() req: PublicApiKeyRequest) {
     this.assertTopLevel(entityName);
     this.assertOperation(entityName, 'DELETE');
     return this.forward(entityName, req, 'DELETE', undefined, id);
   }
 
+  /**
+   * Runs a declared business action (for example `complete`) on a top-level
+   * record. The action list is the manifest's `processes`; the request body is
+   * ignored in v1. Answers the record re-read after the action plus NEO's message.
+   */
+  @Post(':entityName/:id/actions/:action')
+  @HttpCode(200)
+  async runAction(
+    @Param('entityName') entityName: string,
+    @Param('id') id: string,
+    @Param('action') action: string,
+    @Req() req: PublicApiKeyRequest,
+    @Res({ passthrough: true }) res?: HeaderSink,
+  ) {
+    this.assertTopLevel(entityName);
+    const entity = this.entityOrThrow(entityName);
+    const declared = (entity as { processes?: PublicApiProcess[] }).processes?.find(
+      (process) => process.action === action && process.method?.toUpperCase() === 'POST',
+    );
+    if (!declared) {
+      throw new NotFoundException({ statusCode: 404, error: 'Not Found', code: 'unknown_action', message: `Unknown action ${action} for ${entityName}` });
+    }
+    this.assertRecordId(id);
+    const url = `${this.neoBaseUrl}/sws/neo/${entity.specName}${declared.path.replace(':id', encodeURIComponent(id))}`;
+    let response: Response;
+    try {
+      response = await this.fetchImpl(url, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${req.neoJwt}`, 'Content-Type': 'application/json', ...neoLanguageHeaders(req) },
+        body: JSON.stringify(declared.body ?? {}),
+      });
+    } catch {
+      // No answer at all: the action may or may not have been applied.
+      throw badGateway('Etendo did not answer the action request. Check meta.hint before retrying.', {
+        hint: 'The action may have been applied. Read the record before retrying.',
+      });
+    }
+    relayContentLanguage(req, response);
+    if (!response.ok) {
+      if (response.status === 401) req.evictNeoJwt?.();
+      throw upstreamException(response.status, await response.json().catch(() => null));
+    }
+    const answer = (await response.json().catch(() => null)) as Record<string, unknown> | null;
+    const meta: Record<string, unknown> = {};
+    if (typeof answer?.message === 'string') meta.message = answer.message;
+    if (answer?.alreadyApplied === true) meta.alreadyApplied = true;
+    // The action is already committed: a failed re-read must not turn it into an error.
+    try {
+      const document = (await this.forward(entityName, req, 'GET', undefined, id, undefined, res)) as Record<string, unknown>;
+      return { ...document, meta: { ...(document.meta as Record<string, unknown> | undefined), ...meta } };
+    } catch {
+      return {
+        meta: { ...meta, hint: 'The action succeeded but the record could not be read back. Read the record to see its current state.' },
+      };
+    }
+  }
+
+  /** Validates a list request's query before anything is sent to Etendo. */
+  private listRequest(entityName: string, basePath: string, query: Record<string, unknown>): ListRequest {
+    return { query: parseListQuery(this.entityOrThrow(entityName), query), basePath };
+  }
+
   private entityOrThrow(entityName: string): PublicApiEntity & { entityName?: string } {
-    const entity = this.schema.entities[entityName] as (PublicApiEntity & { entityName?: string }) | undefined;
+    // Own keys only: a name such as `constructor` or `__proto__` is inherited by every object.
+    const entity = Object.hasOwn(this.schema.entities, entityName)
+      ? this.schema.entities[entityName] as PublicApiEntity & { entityName?: string }
+      : undefined;
     if (!entity) throw new NotFoundException(`Unknown public entity: ${entityName}`);
     return entity;
   }
@@ -173,6 +514,13 @@ export class PublicApiController {
     }) as (PublicApiEntity & { publicName: string; parent: { resource: string; pathSegment: string } }) | undefined;
     if (!child) throw new NotFoundException(`Unknown child resource: ${parentName}/${childPath}`);
     return child;
+  }
+
+  /** A path-segment id (`.`/`..` would be normalised by URL resolution into another NEO route) must be a real id. */
+  private assertRecordId(id: string | undefined) {
+    if (id !== undefined && (id.trim() === '' || id === '.' || id === '..')) {
+      throw new NotFoundException('The record does not exist');
+    }
   }
 
   private assertTopLevel(entityName: string) {
@@ -190,33 +538,46 @@ export class PublicApiController {
     }
   }
 
-  private filterWritable(entityName: string, body: Record<string, unknown>) {
+  /** Maps a write body (JSON:API or flat) to NeoServlet's internal field paths ([json-api-request.ts]). */
+  private filterWritable(entityName: string, body: Record<string, unknown>, urlId?: string) {
     const entity = this.entityOrThrow(entityName);
-    const input = body.data && typeof body.data === 'object'
-      ? body.data as { attributes?: Record<string, unknown>; relationships?: Record<string, { data?: { id?: string } | null }> }
-      : body;
-    const attributes = 'attributes' in input ? (input.attributes ?? {}) : input as Record<string, unknown>;
-    const relationships = 'relationships' in input ? (input.relationships ?? {}) : {};
-    const mapped: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(attributes)) {
-      const field = entity.fields[key] as (PublicApiField & { direction?: string }) | undefined;
-      if (!field || !['in', 'inout'].includes(field.direction ?? '')) {
-        throw new BadRequestException(`Field "${key}" is not writable by the public API`);
-      }
-      mapped[field.internalPath] = value;
-    }
-    for (const [key, relationship] of Object.entries(relationships)) {
-      const field = entity.fields[key] as (PublicApiField & { direction?: string; relationship?: { resource: string } }) | undefined;
-      if (!field?.relationship || !['in', 'inout'].includes(field.direction ?? '')) {
-        throw new BadRequestException(`Relationship "${key}" is not writable by the public API`);
-      }
-      mapped[field.internalPath] = relationship.data?.id ?? null;
-    }
-    return mapped;
+    const { attributes, relationships } = resolveResourceObject(body, entityName, urlId);
+    return { ...mapAttributes(entity, attributes), ...mapRelationships(entity, relationships) };
   }
 
-  private toJsonApiResource(entityName: string, record: Record<string, unknown>, id?: string) {
+  // Internal path of the field NeoServlet uses for optimistic concurrency, when
+  // the resource publishes it. The gateway does not require If-Match for
+  // resources without it.
+  private concurrencyPath(entityName: string): string | undefined {
+    return (this.entityOrThrow(entityName).fields[CONCURRENCY_FIELD] as PublicApiField | undefined)?.internalPath;
+  }
+
+  private withVersion(entityName: string, mapped: Record<string, unknown>, ifMatch: string | undefined) {
+    const path = this.concurrencyPath(entityName);
+    if (!path) return mapped;
+    return { ...mapped, [path]: versionFromIfMatch(ifMatch) };
+  }
+
+  private etagOf(entityName: string, record: Record<string, unknown> | undefined): string | undefined {
+    const path = this.concurrencyPath(entityName);
+    return path && record ? toEtag(record[path]) : undefined;
+  }
+
+  /**
+   * Where a record is served: `/api/v1/{resource}/{id}`, or for a child resource its nested route
+   * `/api/v1/{parent}/{parentId}/{pathSegment}/{id}` — the child's own name is no route (ETP-6012).
+   */
+  private selfLink(entityName: string, resourceId: string, parentId?: string): string {
+    const parent = (this.entityOrThrow(entityName) as PublicApiEntity & { parent?: { resource: string; pathSegment: string } }).parent;
+    const id = encodeURIComponent(resourceId);
+    return parent && parentId
+      ? `/api/v1/${parent.resource}/${encodeURIComponent(parentId)}/${parent.pathSegment}/${id}`
+      : `/api/v1/${entityName}/${id}`;
+  }
+
+  private toJsonApiResource(entityName: string, record: Record<string, unknown>, id?: string, parentId?: string) {
     const entity = this.entityOrThrow(entityName);
+    const etag = this.etagOf(entityName, record);
     const filtered = filterOutboundRecord(entity, record);
     const resourceId = filtered.id ?? id;
     const attributes: Record<string, unknown> = { ...filtered };
@@ -243,45 +604,122 @@ export class PublicApiController {
       ...(resourceId === undefined || resourceId === null ? {} : { id: String(resourceId) }),
       attributes,
       ...(Object.keys(relationships).length ? { relationships } : {}),
-      ...(resourceId === undefined || resourceId === null ? {} : { links: { self: `/api/v1/${entityName}/${encodeURIComponent(String(resourceId))}` } }),
+      ...(resourceId === undefined || resourceId === null ? {} : { links: { self: this.selfLink(entityName, String(resourceId), parentId) } }),
+      ...(etag ? { meta: { etag } } : {}),
     };
   }
 
-  private toJsonApi(entityName: string, data: unknown, id?: string) {
-    if (Array.isArray(data)) return { data: data.map((record) => this.toJsonApiResource(entityName, record as Record<string, unknown>)) };
-    return { data: this.toJsonApiResource(entityName, data as Record<string, unknown>, id) };
+  /**
+   * Builds the top-level document. A collection read is an array; any other
+   * response is a single resource object, even though NeoServlet wraps a
+   * single record in a one-element array.
+   */
+  private toJsonApi(entityName: string, data: unknown, id: string | undefined, single: boolean, method: string, parentId?: string) {
+    if (!single) return { data: asRecords(data).map((record) => this.toJsonApiResource(entityName, record, undefined, parentId)) };
+    const records = asRecords(data);
+    if (records.length > 1) throw badGateway('Etendo answered several records for a single-record request.');
+    if (records.length === 0) {
+      // An empty read is a missing record; an empty write answer says nothing about the write.
+      if (method === 'GET') throw new NotFoundException('The record does not exist');
+      throw badGateway('Etendo answered without the written record.');
+    }
+    return { data: this.toJsonApiResource(entityName, records[0], id, parentId) };
+  }
+
+  /**
+   * A page of a collection with `meta.page` and `links`. NEO's `totalRows` comes
+   * from a count query (we send `_noCount=false`), so it is exact; it is still
+   * checked for plausibility and left out when it is not. When the page asked
+   * for lies past the end, the datasource rewinds and answers the FIRST page
+   * (its `startRow` is then not the one requested): that is an empty page here.
+   */
+  private toListDocument(entityName: string, data: unknown, envelope: { startRow?: unknown; totalRows?: unknown } | undefined, list: ListRequest, parentId?: string) {
+    const { query, basePath } = list;
+    let records = asRecords(data);
+    const answeredStart = typeof envelope?.startRow === 'number' ? envelope.startRow : query.startRow;
+    if (answeredStart !== query.startRow) records = [];
+    records = records.slice(0, query.pageSize);
+    const reported = envelope?.totalRows;
+    const total = typeof reported === 'number' && Number.isSafeInteger(reported) && reported >= (records.length ? query.startRow + records.length : 0)
+      ? reported
+      : undefined;
+    return {
+      data: records.map((record) => this.toJsonApiResource(entityName, record, undefined, parentId)),
+      ...pagination(basePath, query, records.length, total),
+    };
+  }
+
+  /** The document for a successful NeoServlet answer (status already known to be 2xx). */
+  private async toSuccessDocument(response: Response, entityName: string, method: string, id?: string, res?: HeaderSink, list?: ListRequest, parentId?: string) {
+    // DELETE answers 204 without a body whatever Etendo returned on success.
+    if (method === 'DELETE') return undefined;
+    if (response.status === 204) {
+      // JSON:API: a successful update with nothing to show answers 200 with only top-level meta.
+      if (method === 'PUT' || method === 'PATCH') return { meta: { status: 'updated' } };
+      throw badGateway('Etendo answered without content.');
+    }
+    const json = (await response.json()) as { response?: { data?: unknown; startRow?: unknown; totalRows?: unknown } };
+    const data = json.response && 'data' in json.response ? json.response.data : json;
+    if (list && method === 'GET' && id === undefined) return this.toListDocument(entityName, data, json.response, list, parentId);
+    const document = this.toJsonApi(entityName, data, id, !(method === 'GET' && id === undefined), method, parentId);
+    // A single-record answer (read, create, update) carries the new version in the ETag header.
+    const single = document.data;
+    const etag = !Array.isArray(single) ? (single as { meta?: { etag?: string } }).meta?.etag : undefined;
+    if (etag && res) res.setHeader('ETag', etag);
+    return document;
   }
 
   private async forward(
     entityName: string,
-    req: { neoJwt: string },
+    req: PublicApiKeyRequest,
     method: string,
     body?: Record<string, unknown>,
     id?: string,
     parentId?: string,
+    res?: HeaderSink,
+    list?: ListRequest,
   ) {
+    this.assertRecordId(id);
     const entity = this.entityOrThrow(entityName);
     const internalEntityName = entity.entityName ?? entityName;
-    const query = parentId ? `?parentId=${encodeURIComponent(parentId)}` : '';
+    const params = [...(parentId ? [`parentId=${encodeURIComponent(parentId)}`] : []), ...(list ? neoListParams(list.query) : [])];
+    const query = params.length ? `?${params.join('&')}` : '';
     const path = `${this.neoBaseUrl}/sws/neo/${entity.specName}/${internalEntityName}${id ? `/${encodeURIComponent(id)}` : ''}${query}`;
     const response = await this.fetchImpl(path, {
       method,
       headers: {
         Authorization: `Bearer ${req.neoJwt}`,
+        ...neoLanguageHeaders(req),
         ...(body ? { 'Content-Type': 'application/json' } : {}),
       },
       ...(body ? { body: JSON.stringify(body) } : {}),
     });
     if (!response.ok) {
-      const errorBody = (await response.json().catch(() => null)) as { error?: { message?: string } } | null;
-      const message = errorBody?.error?.message ?? `NeoServlet request failed with status ${response.status}`;
-      if (response.status === 400 || response.status === 409) throw new BadRequestException(message);
-      if (response.status === 401 || response.status === 403) throw new UnauthorizedException(message);
-      throw new BadGatewayException(message);
+      relayContentLanguage(req, response);
+      const upstream = await response.json().catch(() => null);
+      // NeoServlet refuses a write whose `updated` is no longer current with
+      // 409 `stale_record`: for a versioned resource that is a failed If-Match (412).
+      // Any other 409 keeps its status (standard conflict), as does a stale_record
+      // on a resource that publishes no `updated` (no If-Match applies to it).
+      if (response.status === 409 && parseUpstreamError(upstream).code === 'stale_record' && this.concurrencyPath(entityName)) {
+        const conflict = upstreamException(409, upstream).getResponse() as { errors: JsonApiError[] };
+        throw new HttpException(
+          {
+            errors: conflict.errors.map((error) => ({
+              ...error, status: '412', title: 'Precondition Failed',
+              meta: { ...error.meta, hint: STALE_RECORD_HINT },
+            })),
+          },
+          HttpStatus.PRECONDITION_FAILED,
+        );
+      }
+      // Etendo refused the token (key rotated, revoked, deactivated or deleted): drop it from
+      // the cache so the next request re-exchanges the key instead of replaying it.
+      if (response.status === 401) req.evictNeoJwt?.();
+      throw (response.status === 400 ? missingFieldsException(entity, upstream) : undefined) ?? upstreamException(response.status, upstream);
     }
-    if (response.status === 204) return null;
-    const json = (await response.json()) as { response?: { data?: unknown } };
-    const data = json.response?.data ?? json;
-    return this.toJsonApi(entityName, data, id);
+    const document = await this.toSuccessDocument(response, entityName, method, id, res, list, parentId);
+    relayContentLanguage(req, response);
+    return document;
   }
 }

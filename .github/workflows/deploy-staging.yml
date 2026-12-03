@@ -26,6 +26,11 @@ jobs:
   deploy:
     name: Build & deploy to S3 + CloudFront
     runs-on: ubuntu-latest
+    # id-token: write lets the job assume FRONT_RELEASE_ROLE_ARN via OIDC (no stored AWS keys).
+    permissions:
+      contents: read
+      packages: read
+      id-token: write
     env:
       SF_ROOT: ${{ github.workspace }}
 
@@ -157,6 +162,9 @@ jobs:
           # Public API documentation endpoint used by the API keys screen. Only
           # production runs the public API gateway, so every target links there.
           VITE_PUBLIC_API_DOCS_URL: ${{ vars.PUBLIC_ORIGIN_PRODUCTION }}/api
+          # Public website the onboarding logo links back to (ETP-5847). One site for every
+          # target; left unset, the logo is not a link.
+          VITE_WEBSITE_URL: ${{ vars.WEBSITE_URL }}
           # Flag control plane (ETP-5751): Datadog Feature Flags, reusing the RUM
           # application ID/client token above and VITE_APP_ENV as the Datadog
           # flag environment. Setting the VITE_FLAGS_PROVIDER Actions variable to
@@ -197,8 +205,11 @@ jobs:
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
-          aws-access-key-id:     ${{ secrets.AWS_ACCESS_KEY_ID }}
-          aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
+          # OIDC role when FRONT_RELEASE_ROLE_ARN is set (etendo-ai); static keys otherwise.
+          role-to-assume:        ${{ vars.FRONT_RELEASE_ROLE_ARN }}
+          role-session-name:     spa-release-${{ github.run_id }}
+          aws-access-key-id:     ${{ vars.FRONT_RELEASE_ROLE_ARN == '' && secrets.AWS_ACCESS_KEY_ID || '' }}
+          aws-secret-access-key: ${{ vars.FRONT_RELEASE_ROLE_ARN == '' && secrets.AWS_SECRET_ACCESS_KEY || '' }}
           aws-region:            ${{ vars.AWS_REGION }}
 
       # One package per commit and environment (the build bakes in per-target
@@ -344,7 +355,7 @@ jobs:
         if: steps.configured.outputs.ready == 'true'
         uses: actions/checkout@v4
         with:
-          repository: etendosoftware/schema_forge_core
+          repository: etendo-ai/schema_forge_core
           token: ${{ secrets.CORE_REPO_TOKEN }}
           path: .schema_forge_core
 

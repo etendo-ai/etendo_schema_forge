@@ -8,6 +8,7 @@ wrong bet, the suites, the verdict schema and the CLI are unaffected.
 from __future__ import annotations
 
 import json
+import re
 import time
 from pathlib import Path
 from typing import Any, Callable
@@ -29,7 +30,11 @@ PROMPT_PATH = Path(__file__).parent / "prompts" / "probe_system.md"
 #: and became a classified record: the prompt now asks for the kind and for what
 #: it would have saved on this task, and tells the agent not to judge whether
 #: anything is broken (that judgement is a human's, under D22).
-PROMPT_VERSION = 4
+#: v5 (2026-11-02, OKR O2): the final report is the only report — no tool may be
+#: used to send feedback about the system. Feedback tools stay in the catalogue
+#: (catalogues are compared as they are), but a call to one would add a turn the
+#: final report already covers, and only one platform offers such a tool.
+PROMPT_VERSION = 5
 
 #: Default cap on how much of a tool RESULT is stored per call (§6.1). Results
 #: are recorded because without them a failure cannot be diagnosed from the run
@@ -48,6 +53,47 @@ DEFAULT_MAX_RESULT_CHARS = 20000
 #: decision, so asking again from the same state is not a retry of anything
 #: the agent chose; it is the call that never answered.
 MAX_EMPTY_COMPLETIONS = 3
+
+#: ETP-5850: the harness tool a probe with `files:` gets next to the MCP's tools. It stands for
+#: what a real client does with its own file access (Claude Code runs the server's curl): PUT the
+#: bytes of one of the files the user handed over to a URL the server gave. It knows nothing about
+#: any platform, so the MCP alone decides how a file gets in.
+UPLOAD_TOOL = "upload_file"
+
+
+def upload_tool(files: dict[str, Path]) -> Any:
+    """The `upload_file` tool over `files` (name -> path), or a refusal for any other name."""
+    import asyncio
+    import mimetypes
+    import urllib.error
+    import urllib.request
+
+    from langchain_core.tools import StructuredTool
+
+    def put(file_name: str, url: str) -> str:
+        path = files.get(file_name)
+        if path is None:
+            return f"No file named {file_name!r}. The files you have: {', '.join(sorted(files))}."
+        if not url.startswith(("http://", "https://")):
+            return "The URL must start with http:// or https://."
+        request = urllib.request.Request(
+            url, data=path.read_bytes(), method="PUT",
+            headers={"Content-Type": mimetypes.guess_type(file_name)[0] or "application/octet-stream"})
+        try:
+            with urllib.request.urlopen(request, timeout=120) as response:
+                return f"HTTP {response.status}: {response.read(2000).decode('utf-8', 'replace')}"
+        except urllib.error.HTTPError as exc:
+            return f"HTTP {exc.code}: {exc.read(2000).decode('utf-8', 'replace')}"
+        except (urllib.error.URLError, OSError) as exc:
+            return f"Upload failed: {exc}"
+
+    async def upload_file(file_name: str, url: str) -> str:
+        return await asyncio.to_thread(put, file_name, url)
+
+    return StructuredTool.from_function(
+        coroutine=upload_file, name=UPLOAD_TOOL,
+        description=("Upload one of the files the user gave you, by its file name, to a URL with "
+                     f"HTTP PUT (the raw bytes, no auth header). Your files: {', '.join(sorted(files))}."))
 
 
 class EmptyCompletion(RuntimeError):
@@ -105,11 +151,23 @@ _REPORT_INSTRUCTION = (
 )
 
 
-def system_prompt() -> str:
-    """The naive probe system prompt (D20), with its HTML comment header stripped."""
+_FEEDBACK_OFF_BLOCK = re.compile(
+    r"<!-- feedback-tools:off -->\n(.*?)<!-- /feedback-tools:off -->\n?", re.DOTALL
+)
+
+
+def system_prompt(*, feedback_tools: bool = False) -> str:
+    """The naive probe system prompt (D20), with its HTML comment header stripped.
+
+    By default the agent is told not to send feedback through a tool (its final
+    report already carries it, and the extra turn would count in a comparison).
+    `feedback_tools=True` drops that paragraph, for a battery that collects the
+    platform's own feedback.
+    """
     text = PROMPT_PATH.read_text(encoding="utf-8")
     if text.lstrip().startswith("<!--"):
         text = text.split("-->", 1)[1]
+    text = _FEEDBACK_OFF_BLOCK.sub("" if feedback_tools else r"\1", text)
     return text.strip()
 
 
@@ -339,6 +397,8 @@ async def run_probe(
     max_steps: int,
     max_result_chars: int = DEFAULT_MAX_RESULT_CHARS,
     on_event: Callable[[str, dict[str, Any]], None] | None = None,
+    feedback_tools: bool = False,
+    files: dict[str, Path] | None = None,
 ) -> dict[str, Any]:
     """Run one probe to completion and return its verdict plus the objective record.
 
@@ -358,8 +418,10 @@ async def run_probe(
     from langgraph.prebuilt import create_react_agent
 
     tools = await load_mcp_tools(session)
+    if files:
+        tools.append(upload_tool(files))
     model = build_model(provider)
-    agent = create_react_agent(model, tools, prompt=system_prompt())
+    agent = create_react_agent(model, tools, prompt=system_prompt(feedback_tools=feedback_tools))
 
     # Streamed, not ainvoke(), so that the messages survive a blown step cap.
     # recursion_limit counts graph steps; one agent turn is a model node plus a

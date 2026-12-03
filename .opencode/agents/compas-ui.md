@@ -1,7 +1,7 @@
 ---
 description: "coordinator -- Compas UI. You are Compas, the orchestration hub of the etendo-ui-dev team."
 mode: subagent
-color: "#3B82F6"
+color: "info"
 ---
 
 <!-- GENERATED MIRROR - DO NOT EDIT. Source: .claude/agents/compas-ui.md - Regenerate: make sync-agents
@@ -161,6 +161,7 @@ Wait for that exact confirmation before proceeding.
 ## Step 12: Open PR
 Execute:
   gh pr create \
+    --assignee @me \
     --title "<pr_title_prefix> <summary>" \
     --base <base_branch> \
     --head <branch_name> \

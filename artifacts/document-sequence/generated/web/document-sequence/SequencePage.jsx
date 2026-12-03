@@ -2,7 +2,7 @@ import { useMemo, useEffect } from 'react';
 import { ListView } from '@/components/contract-ui/ListView.jsx';
 import { DetailView } from '@/components/contract-ui/DetailView.jsx';
 import { useWindowAccess, WindowAccessGuard } from '@/auth/AuthContext.jsx';
-import SequenceTable from './SequenceTable';
+import SequenceTable from '../../../custom/SequenceHeaderTable';
 import SequenceForm from './SequenceForm';
 import { AttachmentsTab } from '@/components/attachments';
 import catalogs from './mockCatalogs';
@@ -36,7 +36,7 @@ const draftMode = null;
 // @sf-generated-end draftMode:sequence
 
 // @sf-generated-start requiredHeaderFields:sequence
-const requiredHeaderFields = ['name', 'nextAssignedNumber', 'startingNo'];
+const requiredHeaderFields = ['nextAssignedNumber', 'startingNo'];
 // @sf-generated-end requiredHeaderFields:sequence
 
 

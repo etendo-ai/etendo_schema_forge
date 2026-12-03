@@ -1,9 +1,9 @@
-import { registerImportDescriptor } from '@etendosoftware/app-shell-core/lib/import/buildOperations.js';
-import { registerImportRowValidator } from '@etendosoftware/app-shell-core/lib/import/rowValidators.js';
-import { registerImportRunReset } from '@etendosoftware/app-shell-core/lib/import/importRunState.js';
-import { getFkResolver } from '@etendosoftware/app-shell-core/lib/import/fkResolvers.js';
-import { resolveOrAutoCreateDependentEntity, getResolutionCache } from '@etendosoftware/app-shell-core/lib/import/resolveDependentEntity.js';
-import { fetchNeoList } from '@etendosoftware/app-shell-core/lib/import/fetchNeoList.js';
+import { registerImportDescriptor } from '@etendo-ai/app-shell-core/lib/import/buildOperations.js';
+import { registerImportRowValidator } from '@etendo-ai/app-shell-core/lib/import/rowValidators.js';
+import { registerImportRunReset } from '@etendo-ai/app-shell-core/lib/import/importRunState.js';
+import { getFkResolver } from '@etendo-ai/app-shell-core/lib/import/fkResolvers.js';
+import { resolveOrAutoCreateDependentEntity, getResolutionCache } from '@etendo-ai/app-shell-core/lib/import/resolveDependentEntity.js';
+import { fetchNeoList } from '@etendo-ai/app-shell-core/lib/import/fetchNeoList.js';
 import {
   getCachedCategories,
   categoryLookupFailedMessage,
@@ -17,8 +17,52 @@ import {
 import { registerExportHints } from '@/lib/importExportColumns.js';
 import { asDependentEntityInput } from '@/lib/dependentEntityCell.js';
 import { stripUrlScheme } from './contactsWebUrl.js';
+import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
+import { readFeatureFlag } from '@/lib/flags/useFeatureFlag.js';
+import { CONTACT_CATEGORY_TYPE } from '@/lib/flags/flag-keys.js';
+import { hasImportCapability } from '@/lib/importCapabilities.js';
+import {
+  ADDRESS_LINE_MAX_LENGTH,
+  BUILDING_NUMBER_MAX_LENGTH,
+  STREET_NAME_MAX_LENGTH,
+  composeAddressLines,
+  effectiveBuildingNumber,
+} from '@etendo-ai/app-shell-core/lib/locationAddress.js';
 
-import { apiFetch } from '@etendosoftware/app-shell-core/auth/api';
+/**
+ * Feature flag `contact-category-type` (ETP-5791) — the toggle point of this descriptor. Read per
+ * row, never at module load, so a flag that resolves after the module is imported still applies.
+ *
+ *  - ON  → the contact CATEGORY decides the type: no Customer / Vendor keys in the body, and the
+ *          category cell must name an EXISTING category (`resolveExistingCategoryId`).
+ *  - OFF → the pre-ETP-5791 import: Cliente / Proveedor columns (`resolveCustomerVendor`, ETP-5544)
+ *          and an unknown category is auto-created (`resolveOrCreateCategoryId`).
+ *
+ * The decisions.json columns follow the same flag through `hiddenWhenFlag` (lib/importFlagGates.js).
+ */
+function contactCategoryTypeEnabled() {
+  return readFeatureFlag(CONTACT_CATEGORY_TYPE) === true;
+}
+
+/**
+ * ETP-6206 — the per-account backend flag `structured-address-for-sepa` (ETP-5806), served as
+ * `capabilities.structuredAddressForSepa` and read here through `importCapabilities` (the import
+ * descriptor cannot reach AuthContext). Read per row, never at module load, like the flag above.
+ *
+ *  - ON  → the server requires Street, City and Country on every new address (Number falls back to
+ *          "s/n"), so the location op carries `streetName` / `buildingNumber` exactly like
+ *          `LocationEditorModal`'s `buildSavePayload`. Before ETP-6206 it sent only `addressLine1`
+ *          and every address-bearing row failed at confirm with
+ *          `400 Missing required field(s): streetName, buildingNumber` after the preview had shown
+ *          it as "Correcta".
+ *  - OFF → the pre-ETP-5806 single address line.
+ */
+const STRUCTURED_ADDRESS_CAPABILITY = 'structuredAddressForSepa';
+
+function structuredAddressEnabled() {
+  return hasImportCapability(STRUCTURED_ADDRESS_CAPABILITY);
+}
+
 // `creditLimit` used to be listed here with no matching decisions.json column, so nothing
 // could ever populate it — the mirror image of the "column with no consumer" problem.
 const BP_TARGETS = ['name', 'etgoFirstname', 'etgoLastname', 'etgoEmail', 'etgoPhone', 'etgoWeb', 'oBTIKTaxIDKey', 'etgoIsperson', 'taxID'];
@@ -43,7 +87,10 @@ const CONTACT_TARGETS = ['firstName', 'lastName', 'email', 'phone', 'position'];
  * bare `Boolean("   ")` is true — it would build a location op out of nothing but spaces.
  */
 const HAS_ADDRESS = (row) => Boolean(
-  row.address || row.city || row.postal || row.country || String(row.region ?? '').trim(),
+  row.city || row.postal || row.country || String(row.region ?? '').trim()
+  // ETP-6206 — Calle / Número (Calle replaced the Dirección column), trimmed for the same reason
+  // as the province.
+  || String(row.streetName ?? '').trim() || String(row.buildingNumber ?? '').trim(),
 );
 const businessPartnerCategoriesCache = new Map();
 
@@ -148,6 +195,16 @@ const IS_PERSON_VALUES = {
 
 const DEFAULT_IS_PERSON = 'N';
 
+// ── Flag ON (`contact-category-type`, ETP-5791) ─────────────────────────────────────────────
+// The import carries NO Customer / Vendor columns (decisions.json hides them with
+// `hiddenWhenFlag`). The contact category (C_BP_Group) owns the contact's type: on create, the
+// backend copies IsCustomer / IsVendor from the category's `etgoIscustomer` / `etgoIsvendor`
+// flags unless the request body carries `customer` / `vendor` — and key PRESENCE is what counts
+// as explicit. So the descriptor must never put either key in the businessPartner body, not even
+// as a default; a template downloaded with those columns maps them to no target and they are
+// ignored.
+//
+// ── Flag OFF (pre-ETP-5791) ───────────────────────────────────────────────────────────────────
 // C_BPartner.IsCustomer / IsVendor are AD Yes/No columns (AD_Reference 20) as well. Their
 // stored values are 'Y'/'N' — the same representation `etgoIsperson` already travels in, and
 // the one `BillingPreferencesForm` sends for `vendor`; NEO coerces it to the DAL boolean
@@ -167,9 +224,10 @@ function isBlankCell(raw) {
 }
 
 /**
- * ETP-5544 — the Customer / Vendor roles of an imported contact.
+ * ETP-5544 — the Customer / Vendor roles of an imported contact. Flag OFF only: with
+ * `contact-category-type` ON the category decides and this is never called.
  *
- * Before this the template had no column for either, so every imported row silently landed on
+ * Before ETP-5544 the template had no column for either, so every imported row silently landed on
  * the DB defaults (IsCustomer='Y', IsVendor='N'): a supplier list imported via CSV became a
  * list of customers. The defaulting rule is deliberate and reads the two cells TOGETHER:
  *
@@ -177,8 +235,7 @@ function isBlankCell(raw) {
  *    customer 'Y', vendor 'N'. The row says nothing about its role, so it keeps exactly what
  *    the import produced before.
  *  - At least one filled -> a blank one means 'N'. A row with only "Proveedor = Sí" is a
- *    vendor-only contact; defaulting the blank customer cell to 'Y' would make it both, which
- *    is the very bug this ticket fixes.
+ *    vendor-only contact; defaulting the blank customer cell to 'Y' would make it both.
  *  - Both explicitly 'N' -> allowed. A business partner can be neither (e.g. only an employee
  *    or a plain contact), and the form allows the same.
  *
@@ -271,7 +328,31 @@ function normalizeBusinessPartnerIdentity(bpFields, config) {
   throw new Error(message);
 }
 
-async function resolveCategoryId(row, config) {
+/**
+ * Row-level message for a category cell that matches no existing category, in the session
+ * language. Specific on purpose: the resolver's generic "record could not be resolved" does not
+ * tell the user that the fix is to create the category first (ETP-5791).
+ */
+function categoryNotFoundMessage(cell, config) {
+  const category = String(cell ?? '').trim();
+  return translatedOrFallback(
+    'importErrorContactCategoryNotFound',
+    `The contact category "${category}" does not exist. Create it first in Contact Category or use an existing one.`,
+    typeof config.translate === 'function' ? (key) => config.translate(key, { category }) : null,
+  );
+}
+
+/** The row's category id: the toggle point between the two resolution rules below. */
+function resolveCategoryId(row, config) {
+  return contactCategoryTypeEnabled()
+    ? resolveExistingCategoryId(row, config)
+    : resolveOrCreateCategoryId(row, config);
+}
+
+/**
+ * Flag OFF (pre-ETP-5791) — resolves the row's category, auto-creating an unknown one.
+ */
+async function resolveOrCreateCategoryId(row, config) {
   if (!row.category) return null;
   let categories;
   try {
@@ -319,6 +400,77 @@ async function resolveCategoryId(row, config) {
   return categoryResolution.id ?? null;
 }
 
+/**
+ * Flag ON (ETP-5791) — resolves the row's category among the EXISTING ones only.
+ *
+ * It used to auto-create an unknown category. That stopped being harmless once the category
+ * decides whether the contact is a customer, a vendor or both: an auto-created category carries
+ * neither flag, so every row pointing at it would land as a contact with no type, which the
+ * backend now refuses (`ETGO_BPartnerContactTypeRequired`). An unknown category fails its own
+ * row instead, telling the user to create it first.
+ *
+ * Matching is unchanged: code first, then normalised name (see `asDependentEntityInput`). An
+ * empty cell resolves to `null`, which leaves the backend's default category in place.
+ */
+async function resolveExistingCategoryId(row, config) {
+  // Blank after trimming = no category (backend default), never an unknown "" category.
+  if (!String(row.category ?? '').trim()) return null;
+  let categories;
+  try {
+    categories = await getExistingBusinessPartnerCategories(config.token, config.existingCategories);
+  } catch (error) {
+    throw new Error(categoryLookupFailedMessage(row.category, config));
+  }
+  const categoryResolution = await resolveOrAutoCreateDependentEntity({
+    // ETP-4995: categoryCode/categoryName/category were three separate columns for one
+    // concept. `category` is now the only declared column, so the cell is probed against
+    // the existing codes first and only then treated as a name (see asDependentEntityInput).
+    ...asDependentEntityInput(row.category, categories),
+    existingRecords: categories,
+    allowCreate: false,
+    cache: getResolutionCache(config.token || 'contacts-import'),
+    translate: config.translate,
+  });
+  if (categoryResolution.status === 'unresolved') {
+    throw new Error(categoryNotFoundMessage(row.category, config));
+  }
+  if (categoryResolution.status === 'error') {
+    throw categoryResolution.error || new Error(categoryNotFoundMessage(row.category, config));
+  }
+  return categoryResolution.id ?? null;
+}
+
+/**
+ * The address-line part of the location body, per `structured-address-for-sepa` (ETP-6206).
+ *
+ * Calle replaced the Dirección column and inherited its aliases, so an old template or export
+ * with a "Dirección" header lands here as the street.
+ *
+ * Flag ON mirrors `LocationEditorModal.buildSavePayload` key for key: the composed Address1/2
+ * (which the server recomputes from the structured fields anyway, so they can never contradict
+ * them), `streetName`, and `buildingNumber` with the same "s/n" fallback. Flag OFF sends Calle as
+ * the single address line: verbatim when Número is blank ("s/n" is a flag-ON convention, and
+ * this is what the old Dirección column sent), composed as "Calle, Número" otherwise.
+ */
+function addressLineFields(row) {
+  const street = String(row.streetName ?? '').trim();
+  if (structuredAddressEnabled()) {
+    const composed = composeAddressLines(street, row.buildingNumber, '');
+    return {
+      addressLine1: composed.address1 || null,
+      addressLine2: composed.address2 || null,
+      streetName: street || null,
+      buildingNumber: effectiveBuildingNumber(street, row.buildingNumber),
+    };
+  }
+  if (!street || !String(row.buildingNumber ?? '').trim()) return { addressLine1: street || undefined };
+  const composed = composeAddressLines(street, row.buildingNumber, '');
+  return {
+    addressLine1: composed.address1,
+    ...(composed.address2 ? { addressLine2: composed.address2 } : {}),
+  };
+}
+
 async function resolveLocation(row, config) {
   if (!HAS_ADDRESS(row)) return null;
   const resolveCountry = config.resolveCountryFn || getFkResolver('contacts-country');
@@ -329,11 +481,15 @@ async function resolveLocation(row, config) {
       : `The country "${row.country}" could not be resolved to an existing record.`;
     throw new Error(message);
   }
+  const addressLines = addressLineFields(row);
   return {
     id: 'location', spec: config.spec, entity: 'locationAddress', parentRef: 'bp',
     body: {
-      name: [row.city, row.address].filter(Boolean).join(', ') || 'Location',
-      addressLine1: row.address, cityName: row.city, postalCode: row.postal,
+      // Built from the effective address line, as LocationEditorModal does, so a row that only
+      // fills Calle / Número still gets a readable location name.
+      name: [row.city, addressLines.addressLine1].filter(Boolean).join(', ') || 'Location',
+      ...addressLines,
+      cityName: row.city, postalCode: row.postal,
       country: countryResult.id,
       // ETP-4997: the province travels as free text and `ContactsLocationAddressHandler`
       // resolves it, scoped to the country in this very payload. It used to be resolved here,
@@ -437,6 +593,73 @@ function contactIdentityErrors(row, translate) {
   return [];
 }
 
+/** `translatedOrFallback` for a message with interpolation params. */
+function translatedWithParams(key, params, fallback, translate) {
+  return translatedOrFallback(key, fallback,
+    typeof translate === 'function' ? (k) => translate(k, params) : null);
+}
+
+/**
+ * ETP-6206 — the address rule of `ContactsLocationAddressHandler.rejectUnusableCreatePayload`,
+ * checked while the user is still REVIEWING. Flag `structured-address-for-sepa` ON: a row
+ * that says anything about an address needs a street (Calle), a city and a country. Number is
+ * never required (the server falls back to "s/n"). The server's max-length check
+ * (`rejectOversizedFields`) is mirrored too, since it is two comparisons: Calle carries a whole
+ * address when it comes from an old "Dirección" column, which can exceed the street's 60.
+ *
+ * Flag OFF: a Número with no Calle is reported on the Calle cell (the single address line is
+ * built from Calle, so the number would otherwise be dropped in silence), and so is a Calle longer
+ * than Address1's 60 characters. Nothing else, as before (the server only requires the country, and
+ * an unresolved country already fails its row).
+ * With the flag ON the street-required error already covers that row, once.
+ */
+function addressErrors(row, translate) {
+  const street = String(row.streetName ?? '').trim();
+  const streetRequired = () => ({
+    target: 'streetName',
+    message: translatedOrFallback('importErrorAddressStreetRequired',
+      'The address needs a street.', translate),
+  });
+  const streetTooLong = (max) => ({
+    target: 'streetName',
+    message: translatedWithParams('importErrorAddressFieldTooLong', { max },
+      `This value is too long: at most ${max} characters.`, translate),
+  });
+  if (!structuredAddressEnabled()) {
+    if (!street) return String(row.buildingNumber ?? '').trim() ? [streetRequired()] : [];
+    // Calle is the address line itself (C_Location.Address1, 60): longer, it failed the save alone
+    // and was cut at 60 in silence next to a Número (the composer keeps only the street's first 60).
+    return street.length > ADDRESS_LINE_MAX_LENGTH ? [streetTooLong(ADDRESS_LINE_MAX_LENGTH)] : [];
+  }
+  if (!HAS_ADDRESS(row)) return [];
+  const errors = [];
+  if (!street) {
+    errors.push(streetRequired());
+  } else if (street.length > STREET_NAME_MAX_LENGTH) {
+    errors.push(streetTooLong(STREET_NAME_MAX_LENGTH));
+  }
+  if (String(row.buildingNumber ?? '').trim().length > BUILDING_NUMBER_MAX_LENGTH) {
+    errors.push({
+      target: 'buildingNumber',
+      message: translatedWithParams('importErrorAddressFieldTooLong', { max: BUILDING_NUMBER_MAX_LENGTH },
+        `This value is too long: at most ${BUILDING_NUMBER_MAX_LENGTH} characters.`, translate),
+    });
+  }
+  if (!String(row.city ?? '').trim()) {
+    errors.push({
+      target: 'city',
+      message: translatedOrFallback('importErrorAddressCityRequired', 'The address needs a city.', translate),
+    });
+  }
+  if (!String(row.country ?? '').trim()) {
+    errors.push({
+      target: 'country',
+      message: translatedOrFallback('importErrorAddressCountryRequired', 'The address needs a country.', translate),
+    });
+  }
+  return errors;
+}
+
 registerImportRowValidator('contacts', (row, { translate } = {}) => [
   taxIdCellError(row.taxID, translate),
   codedCellError(row.oBTIKTaxIDKey, TAX_ID_KEY_VALUES, {
@@ -446,9 +669,13 @@ registerImportRowValidator('contacts', (row, { translate } = {}) => [
     target: 'etgoIsperson', fieldLabelKey: 'importFieldContactType', fieldLabelFallback: 'Contact Type', translate,
   }),
   // ETP-5544 — a typo in Cliente/Proveedor is flagged while reviewing, not at confirm time.
-  codedCellError(row.customer, YES_NO_VALUES, { ...CUSTOMER_CELL, translate }),
-  codedCellError(row.vendor, YES_NO_VALUES, { ...VENDOR_CELL, translate }),
+  // Flag OFF only: with `contact-category-type` ON the columns are not in the template.
+  ...(contactCategoryTypeEnabled() ? [] : [
+    codedCellError(row.customer, YES_NO_VALUES, { ...CUSTOMER_CELL, translate }),
+    codedCellError(row.vendor, YES_NO_VALUES, { ...VENDOR_CELL, translate }),
+  ]),
   ...contactIdentityErrors(row, translate),
+  ...addressErrors(row, translate),
 ].filter(Boolean));
 
 // ETP-4997 — the CSV export derives its columns from these same import fields, but reads the
@@ -481,7 +708,13 @@ registerExportHints('contacts', {
     position: 'etgoChildData.position',
     // Address (C_Location) — bill-to, then ship-to, then newest, mirroring ETGO_GET_LOCATION so
     // the exported address is the one the grid's Location column already shows.
-    address: 'etgoChildData.address',
+    // ETP-6206 — `street` is the structured street, or the whole address line for an address never
+    // broken down; `buildingNumber` comes only with a structured street (BusinessPartnerHandler
+    // derives both). So a structured address exports as two values and re-imports unchanged, and
+    // a legacy one exports its whole line under Calle with Número empty (flag ON re-import: number
+    // "s/n"; flag OFF: the line verbatim). The number is never written twice.
+    streetName: 'etgoChildData.street',
+    buildingNumber: 'etgoChildData.buildingNumber',
     city: 'etgoChildData.city',
     postal: 'etgoChildData.postal',
     country: 'etgoChildData.country',
@@ -501,8 +734,8 @@ registerExportHints('contacts', {
     },
     oBTIKTaxIDKey: codeLabels(TAX_ID_KEY_VALUES),
     // ETP-5544 — IsCustomer / IsVendor are Yes/No columns too: same two spellings as above.
-    // The list row already carries both under their own names (ContactsTable reads them), so
-    // no `sourceKeys` entry is needed.
+    // Only used while the columns are exported (flag `contact-category-type` OFF); with the flag ON
+    // decisions.json hides them (`hiddenWhenFlag`) and these maps are never read.
     customer: {
       true: YES_NO_VALUES.Y[0], Y: YES_NO_VALUES.Y[0],
       false: YES_NO_VALUES.N[0], N: YES_NO_VALUES.N[0],
@@ -550,7 +783,10 @@ registerImportDescriptor('contacts', async (row, config) => {
       defaultCode: DEFAULT_TAX_ID_KEY, fieldLabelKey: 'importFieldTaxIdType', fieldLabelFallback: 'Tax ID Type', translate: config.translate,
     }),
     etgoIsperson: identity.isPerson,
-    ...resolveCustomerVendor(row, config.translate),
+    // Flag ON: no `customer` / `vendor` here, ever — their absence is what makes the backend
+    // inherit them from the category (ETP-5791, see the note above `YES_NO_VALUES`).
+    // Flag OFF: the Cliente / Proveedor cells (ETP-5544).
+    ...(contactCategoryTypeEnabled() ? {} : resolveCustomerVendor(row, config.translate)),
     searchKey: deriveSearchKey(identity.name),
   };
 

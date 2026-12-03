@@ -1,17 +1,37 @@
 // @covers tools/app-shell/src/windows/custom/contacts/contactsImportDescriptor.js
 // @covers tools/app-shell/src/windows/custom/contacts/contactsFkResolvers.js
-import { describe, it, vi, afterEach } from 'vitest';
+// @covers tools/app-shell/src/lib/importFlagGates.js
+// @covers tools/app-shell/src/lib/importCapabilities.js
+import { describe, it, vi, afterEach, beforeEach } from 'vitest';
 import assert from 'node:assert/strict';
-import { buildOperations } from '@etendosoftware/app-shell-core/lib/import/buildOperations.js';
-import { runImportRowValidator } from '@etendosoftware/app-shell-core/lib/import/rowValidators.js';
-import { runImport, SEND_STATUS } from '@etendosoftware/app-shell-core/lib/import/importEngine.js';
-import { resetImportRun } from '@etendosoftware/app-shell-core/lib/import/importRunState.js';
+import { readFileSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// The descriptor reads the `contact-category-type` flag per row through `readFeatureFlag`. Every
+// case below runs with the flag ON (the category decides the contact type) unless its describe
+// says otherwise; the `flag OFF` describe pins the pre-category-type import.
+const flagState = vi.hoisted(() => ({ values: {} }));
+vi.mock('@/lib/flags/useFeatureFlag.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  readFeatureFlag: (key) => flagState.values[key] ?? false,
+}));
+import { buildOperations } from '@etendo-ai/app-shell-core/lib/import/buildOperations.js';
+import { runImportRowValidator } from '@etendo-ai/app-shell-core/lib/import/rowValidators.js';
+import { runImport, SEND_STATUS } from '@etendo-ai/app-shell-core/lib/import/importEngine.js';
+import { resetImportRun } from '@etendo-ai/app-shell-core/lib/import/importRunState.js';
 import '../contactsFkResolvers.js'; // registers the 'contacts-country' resolver the send path looks up
 import '../contactsImportDescriptor.js';
+import { CONTACT_CATEGORY_TYPE } from '@/lib/flags/flag-keys.js';
+import { applyImportFlagGates } from '@/lib/importFlagGates.js';
+import { publishImportCapabilities, resetImportCapabilitiesForTests } from '@/lib/importCapabilities.js';
+
+const setCategoryTypeFlag = (on) => { flagState.values = { [CONTACT_CATEGORY_TYPE]: on }; };
+beforeEach(() => setCategoryTypeFlag(true));
 
 const baseRow = {
   name: 'Acme Corp', etgoFirstname: 'Lucia', etgoLastname: 'Fernandez', etgoEmail: 'lucia@x.com',
-  address: 'Av. Siempreviva 742', city: 'Springfield', postal: '1000',
+  streetName: 'Av. Siempreviva 742', city: 'Springfield', postal: '1000',
   country: 'Argentina', region: 'Córdoba',
 };
 
@@ -271,39 +291,24 @@ describe('contacts import descriptor', () => {
     });
   });
 
-  // ETP-5544: before the Cliente/Proveedor columns existed every imported row landed on the DB
-  // defaults (IsCustomer='Y', IsVendor='N'), so a supplier list became a list of customers. The
-  // two cells are read TOGETHER: only when both are blank do the old defaults apply.
-  describe('Cliente / Proveedor roles (ETP-5544)', () => {
+  // The contact type comes from the CATEGORY: the backend copies the category's customer /
+  // vendor flags into the new contact only when the create body OMITS `customer` / `vendor`
+  // (key presence counts as an explicit choice). So the import never sends them — not even
+  // from a file built on the older template that still had Cliente / Proveedor columns, whose
+  // cells are neither sent nor validated any more.
+  describe('flag ON: contact type is inherited from the category', () => {
     const config = { spec: 'contacts', descriptorName: 'contacts', token: 't' };
 
     it.each([
-      ['both columns absent (template from before ETP-5544)', {}, 'Y', 'N'],
-      ['both cells blank or whitespace', { customer: '', vendor: '   ' }, 'Y', 'N'],
-      ['only Proveedor = Sí (vendor-only, the reported bug)', { vendor: 'Sí' }, 'N', 'Y'],
-      ['only Proveedor = Sí, Cliente present but blank', { customer: '  ', vendor: 'Sí' }, 'N', 'Y'],
-      ['only Cliente = No', { customer: 'No' }, 'N', 'N'],
-      ['only Cliente = Sí', { customer: 'Sí' }, 'Y', 'N'],
-      ['both Sí', { customer: 'Sí', vendor: 'Sí' }, 'Y', 'Y'],
-      ['both No (neither role is allowed)', { customer: 'No', vendor: 'No' }, 'N', 'N'],
-      ['accent/case variants "si" / "SÍ"', { customer: 'si', vendor: 'SÍ' }, 'Y', 'Y'],
-      ['spreadsheet tick "x" and a lower-case "no"', { customer: ' x ', vendor: 'no' }, 'Y', 'N'],
-      ['raw AD codes from an Etendo export', { customer: 'n', vendor: 'Y' }, 'N', 'Y'],
-    ])('%s -> customer %s / vendor %s', async (_label, cells, customer, vendor) => {
-      const [bp] = await buildOperations({ name: 'Acme Corp', ...cells }, config);
-      // Strict equality to the code also proves the raw cell text ('Sí', 'x', …) never travels.
-      assert.equal(bp.body.customer, customer);
-      assert.equal(bp.body.vendor, vendor);
-    });
-
-    it('flags an unrecognized value against its own cell in review, and fails the row at send', async () => {
-      for (const target of ['customer', 'vendor']) {
-        const row = { name: 'Acme Corp', [target]: 'Quizás' };
-        const errors = runImportRowValidator('contacts', row);
-        assert.deepEqual(errors.map((e) => e.target), [target]);
-        assert.match(errors[0].message, /Quizás.*Accepted values.*Y \(Sí\).*N \(No\)/s);
-        await assert.rejects(() => buildOperations(row, config), /Quizás.*Accepted values/s);
-      }
+      ['no Cliente/Proveedor columns (current template)', {}],
+      ['older template with both cells filled', { customer: 'Sí', vendor: 'No' }],
+      ['older template with an unrecognized value', { customer: 'Quizás', vendor: 'Quizás' }],
+    ])('%s: sends neither customer nor vendor and flags nothing', async (_label, cells) => {
+      const row = { name: 'Acme Corp', ...cells };
+      const [bp] = await buildOperations(row, config);
+      assert.equal('customer' in bp.body, false);
+      assert.equal('vendor' in bp.body, false);
+      assert.deepEqual(runImportRowValidator('contacts', row), []);
     });
   });
 
@@ -361,9 +366,7 @@ describe('contacts import descriptor', () => {
       // BusinessPartnerHandler's server-side domain-shape check now requires.
       etgoWeb: 'acme.example',
       taxID: 'B12345678',
-      // ETP-5544 — no Cliente/Proveedor columns on the row: the pre-ETP-5544 defaults.
-      customer: 'Y',
-      vendor: 'N',
+      // No customer / vendor: the backend inherits them from the category.
       searchKey: 'Acme Iberia',
     });
   });
@@ -377,7 +380,7 @@ describe('contacts import descriptor', () => {
 
     const ops = await buildOperations({
       name: 'Acme Iberia', etgoFirstname: 'Ana', etgoLastname: 'García',
-      address: 'Calle Mayor 1', city: 'Madrid', postal: '28013', country: 'Spain', region: 'Madrid',
+      streetName: 'Calle Mayor 1', city: 'Madrid', postal: '28013', country: 'Spain', region: 'Madrid',
     }, {
       spec: 'contacts', descriptorName: 'contacts', token: 't', resolveCountryFn: resolveCountry,
     });
@@ -469,7 +472,7 @@ describe('contacts import descriptor', () => {
     assert.equal(op.body.searchKey, 'Acme Iberia');
   });
 
-  describe('contact category resolution and auto-creation', () => {
+  describe('flag ON: contact category resolution (existing categories only)', () => {
     const existingCategories = [
       { id: 'BPG-CLIENTS', searchKey: 'CLIENTS', name: 'Clientes' },
       { id: 'BPG-SUPPLIERS', searchKey: 'SUPPLIERS', name: 'Proveedores' },
@@ -507,31 +510,28 @@ describe('contacts import descriptor', () => {
       assert.equal(ops[0].body.businessPartnerCategory, 'BPG-SUPPLIERS');
     });
 
-    it('auto-creates a missing contact category with a deterministic code', async () => {
-      const createCategoryFn = vi.fn(async ({ searchKey, name }) => ({ id: 'BPG-NEW', searchKey, name }));
-      const ops = await buildOperations(
-        { name: 'Acme Corp', category: 'Distribución Especial' },
-        contactConfig('contacts-cat-create', { createCategoryFn }),
+    // An auto-created category would carry neither type flag, so its contacts would land with
+    // no type (refused by the backend). An unknown category fails its own row instead, and the
+    // old create seam (`createCategoryFn`) is never reached.
+    it.each([
+      ['in the session language when ImportDialog injects a translator', true,
+        /ES: no existe "Distribución Especial"$/],
+      ['in English when there is no translator', false,
+        /The contact category "Distribución Especial" does not exist\. Create it first/],
+    ])('fails a row whose category does not exist, %s, and creates nothing', async (_l, withTranslate, expected) => {
+      const createCategoryFn = vi.fn();
+      const translate = vi.fn((key, params) => (key === 'importErrorContactCategoryNotFound'
+        ? `ES: no existe "${params.category}"` : key));
+      await assert.rejects(
+        () => buildOperations(
+          { name: 'Acme Corp', category: '  Distribución Especial ' },
+          contactConfig(`contacts-cat-missing-${withTranslate}`, {
+            createCategoryFn, ...(withTranslate && { translate }),
+          }),
+        ),
+        expected,
       );
-      assert.equal(ops[0].body.businessPartnerCategory, 'BPG-NEW');
-      assert.deepEqual(createCategoryFn.mock.calls[0][0], {
-        searchKey: 'DISTRIBUCION_ESPECIAL', name: 'Distribución Especial',
-      });
-    });
-
-    it('reuses one in-flight category creation across concurrent contact rows', async () => {
-      const createCategoryFn = vi.fn(async ({ searchKey, name }) => ({ id: 'BPG-SHARED', searchKey, name }));
-      const rows = [
-        { name: 'Acme One', category: 'Retail' },
-        { name: 'Acme Two', category: 'Retail' },
-        { name: 'Acme Three', category: 'Retail' },
-      ];
-      const results = await Promise.all(rows.map((row) => buildOperations(
-        row,
-        contactConfig('contacts-cat-concurrent', { createCategoryFn }),
-      )));
-      assert.equal(createCategoryFn.mock.calls.length, 1);
-      for (const ops of results) assert.equal(ops[0].body.businessPartnerCategory, 'BPG-SHARED');
+      assert.equal(createCategoryFn.mock.calls.length, 0);
     });
 
     it('rejects ambiguous normalized category names without guessing', async () => {
@@ -544,24 +544,76 @@ describe('contacts import descriptor', () => {
       );
     });
 
-    it('keeps legacy imports valid when no category column is present', async () => {
+    // No category means the backend's default category, which then decides the type.
+    it.each([
+      ['no category column (legacy file)', {}],
+      ['an empty category cell', { category: '' }],
+      ['a whitespace-only category cell', { category: '   ' }],
+    ])('sends no businessPartnerCategory for %s', async (_label, cells) => {
       const ops = await buildOperations(
-        { name: 'Acme Corp', etgoEmail: 'legacy@example.com' },
+        { name: 'Acme Corp', etgoEmail: 'legacy@example.com', ...cells },
         contactConfig('contacts-cat-legacy-empty'),
       );
-      assert.equal(ops[0].body.businessPartnerCategory, undefined);
+      assert.equal('businessPartnerCategory' in ops[0].body, false);
     });
+  });
+});
 
-    it('surfaces category creation failures as row-level errors', async () => {
-      const createCategoryFn = vi.fn().mockRejectedValue(new Error('Category service unavailable'));
-      await assert.rejects(
-        () => buildOperations(
-          { name: 'Acme Corp', category: 'Blocked Category' },
-          contactConfig('contacts-cat-create-error', { createCategoryFn }),
-        ),
-        /Category service unavailable/,
-      );
-    });
+// Flag OFF — the import as it was before the category decided the contact type: the Cliente /
+// Proveedor columns are in the template and set the roles, and an unknown category is created.
+describe('contacts import descriptor — flag OFF (Cliente/Proveedor columns, category auto-create)', () => {
+  const config = (token, overrides = {}) => ({ spec: 'contacts', descriptorName: 'contacts', token, ...overrides });
+
+  beforeEach(() => setCategoryTypeFlag(false));
+
+  // Both blank keeps the historical default (customer only); once one cell is stated, a blank
+  // one means 'N'.
+  it.each([
+    ['no Cliente/Proveedor cells', {}, { customer: 'Y', vendor: 'N' }],
+    ['only Proveedor = Sí', { vendor: 'Sí' }, { customer: 'N', vendor: 'Y' }],
+    ['both Sí', { customer: 'Sí', vendor: 'Sí' }, { customer: 'Y', vendor: 'Y' }],
+    ['both No', { customer: 'No', vendor: 'No' }, { customer: 'N', vendor: 'N' }],
+  ])('%s: sends the roles the cells state', async (_label, cells, expected) => {
+    const row = { name: 'Acme Corp', ...cells };
+    const [bp] = await buildOperations(row, config('contacts-off-roles'));
+    assert.deepEqual({ customer: bp.body.customer, vendor: bp.body.vendor }, expected);
+    assert.deepEqual(runImportRowValidator('contacts', row), []);
+  });
+
+  it('flags an unrecognized Cliente/Proveedor cell in review and fails the row on send', async () => {
+    const row = { name: 'Acme Corp', customer: 'Quizás', vendor: 'Quizás' };
+    assert.deepEqual(runImportRowValidator('contacts', row).map((e) => e.target), ['customer', 'vendor']);
+    await assert.rejects(() => buildOperations(row, config('contacts-off-invalid')), /Quizás/);
+  });
+
+  it('creates an unknown category and points the contact at the new one', async () => {
+    const createCategoryFn = vi.fn(async ({ searchKey, name }) => ({ id: 'BPG-NEW', searchKey, name }));
+    const [bp] = await buildOperations(
+      { name: 'Acme Corp', category: 'Distribución Especial' },
+      config('contacts-off-autocreate', {
+        existingCategories: [{ id: 'BPG-CLIENTS', searchKey: 'CLIENTS', name: 'Clientes' }],
+        createCategoryFn,
+      }),
+    );
+    assert.equal(createCategoryFn.mock.calls.length, 1);
+    assert.equal(bp.body.businessPartnerCategory, 'BPG-NEW');
+  });
+});
+
+// The import columns follow the same flag through `hiddenWhenFlag` in the shipped decisions.json:
+// with the flag ON the Cliente / Proveedor columns leave the template, the mapping and the export.
+describe('contacts import columns per contact-category-type flag', () => {
+  const artifactsDir = join(dirname(fileURLToPath(import.meta.url)), '..', '..', '..', '..', '..', '..', '..', 'artifacts');
+  const importConfig = JSON.parse(readFileSync(join(artifactsDir, 'contacts', 'decisions.json'), 'utf8')).window.import;
+
+  it.each([
+    ['OFF', false, true],
+    ['ON', true, false],
+  ])('flag %s: Cliente/Proveedor columns present = %s', (_state, on, present) => {
+    const targets = applyImportFlagGates(importConfig, { [CONTACT_CATEGORY_TYPE]: on }).fields.map((f) => f.target);
+    assert.equal(targets.includes('customer'), present);
+    assert.equal(targets.includes('vendor'), present);
+    assert.ok(targets.includes('category'), 'the category column stays in both states');
   });
 });
 
@@ -641,7 +693,6 @@ describe('contacts import descriptor — rows in a multi-row batch (ETP-5676)', 
 
   it('keeps every row\'s ops linked to its own bp when rows have 1, 2 or 3 ops', async () => {
     const { postBatch, requests } = batchServiceLike();
-    const createCategoryFn = vi.fn(async ({ searchKey, name }) => ({ id: 'BPG-NEW', searchKey, name }));
     const rows = [
       { name: 'Solo Name', category: 'Retail' },
       { ...baseRow, name: 'With Address', category: 'Retail' },
@@ -649,8 +700,10 @@ describe('contacts import descriptor — rows in a multi-row batch (ETP-5676)', 
       { ...baseRow, name: 'Full', category: 'Retail' },
     ];
     const config = {
-      spec: 'contacts', descriptorName: 'contacts', token: 'tok-5676-chunk', existingCategories: [],
-      createCategoryFn, resolveCountryFn: async () => countryResolution,
+      spec: 'contacts', descriptorName: 'contacts', token: 'tok-5676-chunk',
+      // Categories are no longer auto-created: the rows point at an existing one.
+      existingCategories: [{ id: 'BPG-RETAIL', searchKey: 'RETAIL', name: 'Retail' }],
+      resolveCountryFn: async () => countryResolution,
     };
     const { results } = await runImport(rows, {
       buildRowOperations: (row) => buildOperations(row, config),
@@ -664,7 +717,148 @@ describe('contacts import descriptor — rows in a multi-row batch (ETP-5676)', 
       assert.match(op.parentRef, /^r\d+\.bp$/);
       assert.equal(op.id.split('.')[0], op.parentRef.split('.')[0], 'a child op must point at its own row\'s bp');
     }
-    // the four rows share one new category: created once, outside the request
-    assert.equal(createCategoryFn.mock.calls.length, 1);
+    for (const op of requests[0].filter((o) => o.entity === 'businessPartner')) {
+      assert.equal(op.body.businessPartnerCategory, 'BPG-RETAIL');
+    }
+  });
+});
+
+// With `structured-address-for-sepa` ON, ContactsLocationAddressHandler requires Street, City and
+// Country on a new address (Number falls back to "s/n"). The import used to send only
+// `addressLine1`: every address-bearing row sat in "Correctas" during review and then failed at
+// confirm with `400 Missing required field(s): streetName, buildingNumber`.
+describe('contacts import descriptor — structured address capability ON', () => {
+  const resolveCountryFn = async () => ({ status: 'auto-resolved', id: 'C-ES', name: 'España' });
+  const row = {
+    name: 'Ponferrada SL', streetName: 'Avenida de la Puebla 42', city: 'Ponferrada', postal: '24402',
+    country: 'España', region: 'León',
+  };
+  beforeEach(() => publishImportCapabilities({ structuredAddressForSepa: true }));
+  afterEach(() => resetImportCapabilitiesForTests());
+
+  // An old "Dirección" column maps onto Calle (its aliases moved there), so a whole address in
+  // Calle with no Número is the shape every pre-existing file arrives in.
+  it('sends a whole address in Calle as the street, with the "s/n" number, like LocationEditorModal', async () => {
+    const ops = await buildOperations(row, {
+      spec: 'contacts', descriptorName: 'contacts', token: 't', resolveCountryFn,
+    });
+    const location = ops.find((op) => op.entity === 'locationAddress');
+    assert.equal(location.body.streetName, 'Avenida de la Puebla 42');
+    assert.equal(location.body.buildingNumber, 's/n');
+    assert.equal(location.body.addressLine1, 'Avenida de la Puebla 42, s/n');
+  });
+
+  // The shape an export of a structured address comes back in (Calle = street, Número = number):
+  // the number the user had must survive the round trip, never replaced by the "s/n" fallback.
+  it('keeps a filled Número as the building number, composing "Calle, Número"', async () => {
+    const ops = await buildOperations({ ...row, streetName: 'Calle Mayor', buildingNumber: ' 12 ' }, {
+      spec: 'contacts', descriptorName: 'contacts', token: 't', resolveCountryFn,
+    });
+    const { body } = ops.find((op) => op.entity === 'locationAddress');
+    assert.deepEqual(
+      { streetName: body.streetName, buildingNumber: body.buildingNumber, addressLine1: body.addressLine1 },
+      { streetName: 'Calle Mayor', buildingNumber: '12', addressLine1: 'Calle Mayor, 12' },
+    );
+    // Neither flag is sent, so the server applies its Y/Y default (ship-to and invoice-to).
+    assert.equal('shipToAddress' in body, false);
+    assert.equal('invoiceToAddress' in body, false);
+  });
+
+  it('flags an address with no city on the city cell while reviewing', () => {
+    const errors = runImportRowValidator('contacts', { ...row, taxID: 'B12345674', city: '' }, {});
+    assert.deepEqual(errors.map((e) => e.target), ['city']);
+  });
+
+  // Mirrors ContactsLocationAddressHandler: street required (number never is) and the 60 / 16
+  // max lengths of EM_OBSEPA_StrtNm / BldgNb. Each limit is pinned on both sides of the boundary.
+  // The translator interpolates `{max}` like useUI does, so the too-long rows also prove the
+  // limit reaches the TRANSLATED message (the other keys echo back and fall to English).
+  const translate = (key, params) => (key === 'importErrorAddressFieldTooLong'
+    ? 'Máximo {max} caracteres.'.replace('{max}', params?.max)
+    : key);
+  it.each([
+    ['street blank, address given by the city', { streetName: '' }, ['streetName']],
+    ['Número without Calle: one error, on Calle', { streetName: '', buildingNumber: '12' }, ['streetName']],
+    ['only the country missing', { country: '' }, ['country']],
+    ['street at 60 characters', { streetName: 'S'.repeat(60) }, []],
+    ['street over 60 characters', { streetName: 'S'.repeat(61) }, ['streetName'], ['Máximo 60 caracteres.']],
+    ['number at 16 characters', { buildingNumber: '1'.repeat(16) }, []],
+    ['number over 16 characters', { buildingNumber: '1'.repeat(17) }, ['buildingNumber'], ['Máximo 16 caracteres.']],
+  ])('%s', (_label, cells, targets, messages) => {
+    const errors = runImportRowValidator('contacts', { ...row, taxID: 'B12345674', ...cells }, { translate });
+    assert.deepEqual(errors.map((e) => e.target), targets);
+    if (messages) assert.deepEqual(errors.map((e) => e.message), messages);
+  });
+
+  // Whole rows, not variations of a full address. HAS_ADDRESS decides both sides: a row with no
+  // address cell is no address (no errors, no location op), while a lone province or a lone Número
+  // IS one, so the whole street/city/country rule applies instead of the row passing silently.
+  it.each([
+    ['no address cells', {}, [], false],
+    ['province only', { region: 'León' }, ['streetName', 'city', 'country'], true],
+    ['Número only', { buildingNumber: '12' }, ['streetName', 'city', 'country'], true],
+  ])('%s', async (_label, cells, targets, hasLocation) => {
+    const addressRow = { name: 'Ponferrada SL', ...cells };
+    assert.deepEqual(runImportRowValidator('contacts', addressRow, {}).map((e) => e.target), targets);
+    const ops = await buildOperations(addressRow, {
+      spec: 'contacts', descriptorName: 'contacts', token: 't', resolveCountryFn,
+    });
+    assert.equal(ops.some((op) => op.entity === 'locationAddress'), hasLocation);
+  });
+});
+
+// Flag OFF (and nothing published, which must read as OFF): the pre-ETP-5806 single address line.
+// Calle is sent as typed, "Calle, Número" when the number is filled, and NO structured keys.
+describe('contacts import descriptor — structured address capability OFF', () => {
+  const resolveCountryFn = async () => ({ status: 'auto-resolved', id: 'C-ES', name: 'España' });
+  const config = { spec: 'contacts', descriptorName: 'contacts', token: 't', resolveCountryFn };
+  const row = { name: 'Ponferrada SL', city: 'Ponferrada', postal: '24402', country: 'España' };
+  const addressOf = async (cells) => {
+    const ops = await buildOperations({ ...row, ...cells }, config);
+    const { addressLine1, addressLine2, streetName, buildingNumber } =
+      ops.find((op) => op.entity === 'locationAddress')?.body ?? {};
+    return { addressLine1, addressLine2, streetName, buildingNumber };
+  };
+  const legacy = (addressLine1, addressLine2) => ({
+    addressLine1, addressLine2, streetName: undefined, buildingNumber: undefined,
+  });
+  beforeEach(() => resetImportCapabilitiesForTests());
+  afterEach(() => resetImportCapabilitiesForTests());
+
+  const longStreet = 'A'.repeat(58); // "<58>, 123" is 63 characters, past the 60 of Address1
+  it.each([
+    ['Calle alone is trimmed, with no "s/n"', { streetName: '  Calle Mayor 1  ' }, legacy('Calle Mayor 1')],
+    ['a blank Número is ignored', { streetName: 'Calle Mayor 1', buildingNumber: '  ' }, legacy('Calle Mayor 1')],
+    ['Calle + Número compose as "Calle, Número"', { streetName: 'Calle Mayor', buildingNumber: '12' }, legacy('Calle Mayor, 12')],
+    ['past 60 characters the number overflows to Address2', { streetName: longStreet, buildingNumber: '123' }, legacy(longStreet, '123')],
+  ])('payload: %s', async (_label, cells, expected) => {
+    assert.deepEqual(await addressOf(cells), expected);
+  });
+
+  it('fails closed: a capability published and then reset is OFF again', async () => {
+    publishImportCapabilities({ structuredAddressForSepa: true });
+    assert.equal((await addressOf({ streetName: 'Calle Mayor 1' })).buildingNumber, 's/n');
+    resetImportCapabilitiesForTests();
+    assert.deepEqual(await addressOf({ streetName: 'Calle Mayor 1' }), legacy('Calle Mayor 1'));
+  });
+
+  it('builds the location op for a row whose only address cell is Número', async () => {
+    const ops = await buildOperations({ name: 'Ponferrada SL', buildingNumber: '12' }, config);
+    assert.ok(ops.find((op) => op.entity === 'locationAddress'));
+  });
+
+  it.each([
+    ['Número without Calle: one error, on Calle', { buildingNumber: '12' }, ['streetName']],
+    ['Calle alone', { streetName: 'Calle Mayor 1' }, []],
+    ['Calle + Número', { streetName: 'Calle Mayor', buildingNumber: '12' }, []],
+    // Address1 holds 60: a longer Calle used to show as Correcta and then roll the row back at save
+    // (alone) or be cut at 60 in silence (with Número).
+    ['Calle of exactly 60', { streetName: 'A'.repeat(60) }, []],
+    ['Calle over 60, alone', { streetName: 'A'.repeat(61) }, ['streetName']],
+    ['Calle over 60, with Número', { streetName: 'A'.repeat(61), buildingNumber: '12' }, ['streetName']],
+  ])('errors: %s', (_label, cells, targets) => {
+    const errors = runImportRowValidator('contacts', { ...row, taxID: 'B12345674', ...cells }, {});
+    assert.deepEqual(errors.map((e) => e.target), targets);
+    if (targets.length && cells.streetName) assert.match(errors[0].message, /\b60\b/);
   });
 });

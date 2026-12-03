@@ -1,5 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/financial-account/EditAccountModal.jsx
-import { render, screen, waitFor, within } from '@testing-library/react';
+// @covers tools/app-shell/src/windows/custom/financial-account/useAccountCreditorId.js
+// @covers tools/app-shell/src/windows/custom/financial-account/SepaCreditorIdSection.jsx
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // Polyfill Pointer Capture / scrollIntoView (not implemented by jsdom) for the Radix-based
@@ -15,6 +17,12 @@ beforeAll(() => {
 // implementation to prove the ETP-4891 translateBackendError wiring on the sync-result toast,
 // while every other test keeps the default key-echoing behavior.
 const uiMock = vi.fn((key) => key);
+// ETP-6151 — flag `psd2-statement-import-settings`. Off by default (the pre-existing suites describe the flag-off panel); the ETP-6151 block turns it on.
+const importSettingsFlag = vi.hoisted(() => ({ on: false }));
+vi.mock('@/hooks/usePsd2ImportSettingsFlag.js', () => ({
+  usePsd2ImportSettingsFlag: () => importSettingsFlag.on,
+}));
+
 vi.mock('@/i18n', () => ({
   useUI: () => uiMock,
   useLocaleSwitch: () => ({ locale: 'es_ES', setLocale: vi.fn() }),
@@ -35,6 +43,17 @@ vi.mock('sonner', () => ({
     warning: (...a) => toastWarning(...a),
     info: (...a) => toastInfo(...a),
   },
+}));
+
+// ETP-6247: the creditor identifier of the account is read/saved through the remittance actions.
+// Rejecting by default = «not eligible», which keeps the «Remesas» section hidden for every suite
+// that is not about it.
+const fetchCreditorIdInfo = vi.fn();
+const saveCreditorId = vi.fn();
+vi.mock('@/lib/sepaCreditorIdApi.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  fetchCreditorIdInfo: (...a) => fetchCreditorIdInfo(...a),
+  saveCreditorId: (...a) => saveCreditorId(...a),
 }));
 
 const updateAccount = vi.fn();
@@ -102,6 +121,9 @@ vi.mock('@/hooks/useMovementLookups.js', () => ({
 }));
 
 import { EditAccountModal, initialEditTab, isDeleteMode } from '../EditAccountModal.jsx';
+import {
+  BankSyncProvider, useBankSync, useBankSyncDone, useBankSyncStatus,
+} from '../BankSyncContext.jsx';
 
 // `countryIso: 'ES'` (the STORED country) makes this account eligible for the Salt Edge
 // connection, which is Spain-only since ETP-4896 — see saltEdgeEligibility.js. `countryId` is
@@ -128,7 +150,7 @@ const CONNECTED_ACCOUNT = {
 };
 
 // ETP-4553 — TabsTrigger now spreads extra props (data-testid, aria-*, etc.) onto its
-// <button> (core fix, see @etendosoftware/app-shell-core's tabs.jsx), so the
+// <button> (core fix, see @etendo-ai/app-shell-core's tabs.jsx), so the
 // `data-testid="edit-account-tab-general/accounting"` set in EditAccountModal.jsx reaches
 // the DOM. Select tabs by their real data-testid instead of the previous role+label workaround.
 const TAB_TESTID_BY_LABEL = {
@@ -260,6 +282,9 @@ describe('EditAccountModal', () => {
     // Reset the capability gate back to its "visible" default before every test.
     hasCapability.mockReset();
     hasCapability.mockReturnValue(true);
+    fetchCreditorIdInfo.mockReset();
+    fetchCreditorIdInfo.mockRejectedValue(Object.assign(new Error('not eligible'), { status: 422 }));
+    saveCreditorId.mockReset();
   });
 
   it('returns null (renders nothing) when no account is given', () => {
@@ -330,6 +355,90 @@ describe('EditAccountModal', () => {
     expect(onSaved).not.toHaveBeenCalled();
   });
 
+  it('shows the inline name-exists error on a 409 with code duplicate_key', async () => {
+    const user = userEvent.setup();
+    const err = new Error('dup');
+    err.status = 409;
+    err.code = 'duplicate_key';
+    updateAccount.mockRejectedValueOnce(err);
+    renderModal();
+
+    const nameInput = screen.getByTestId('edit-account-name');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'BBVA Renamed');
+    await user.click(screen.getByTestId('edit-account-save'));
+
+    await waitFor(() =>
+      expect(screen.getByTestId('edit-account-error')).toHaveTextContent(
+        'financeAccountsNewNameExists',
+      ),
+    );
+  });
+
+  it('toasts the server message and shows no name error on a 409 with code record_in_use', async () => {
+    const user = userEvent.setup();
+    const err = new Error('Account is used by a reconciliation.');
+    err.status = 409;
+    err.code = 'record_in_use';
+    updateAccount.mockRejectedValueOnce(err);
+    renderModal();
+
+    const nameInput = screen.getByTestId('edit-account-name');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'BBVA Renamed');
+    await user.click(screen.getByTestId('edit-account-save'));
+
+    await waitFor(() =>
+      expect(toastError).toHaveBeenCalledWith('Account is used by a reconciliation.'),
+    );
+    expect(screen.queryByText('financeAccountsNewNameExists')).not.toBeInTheDocument();
+  });
+
+  // ETP-6148 — a code-less 409 that names a mapped message key is not a duplicate name
+  // (reportSaveError's hasMappedMessageKey guard): ETGO_RemittanceProvisioningConflict is a
+  // «try again», toasted in the SPA's own words.
+  describe('409 with a mapped message key (ETP-6148)', () => {
+    async function renameAndSave(user) {
+      const nameInput = screen.getByTestId('edit-account-name');
+      await user.clear(nameInput);
+      await user.type(nameInput, 'BBVA Renamed');
+      await user.click(screen.getByTestId('edit-account-save'));
+    }
+
+    it('toasts ETGO_RemittanceProvisioningConflict translated, not as «name already exists»', async () => {
+      const user = userEvent.setup();
+      uiMock.mockImplementation((key) => (key === 'backendError.remittanceProvisioningConflict' ? 'T:provisioningConflict' : key));
+      const err = new Error('Texto del backend.');
+      err.status = 409;
+      err.code = null;
+      err.body = { error: { status: 409, message: 'Texto del backend.', messageKeys: ['ETGO_RemittanceProvisioningConflict'] } };
+      updateAccount.mockRejectedValueOnce(err);
+      const onClose = vi.fn();
+      renderModal({ onClose });
+      await renameAndSave(user);
+
+      await waitFor(() => expect(toastError).toHaveBeenCalledWith('T:provisioningConflict'));
+      expect(screen.queryByTestId('edit-account-error')).not.toBeInTheDocument();
+      expect(screen.queryByText('financeAccountsNewNameExists')).not.toBeInTheDocument();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+
+    it('a real duplicate (duplicate_key, no mapped key) still shows the name-exists error', async () => {
+      const user = userEvent.setup();
+      const err = new Error('duplicate key value violates unique constraint');
+      err.status = 409;
+      err.code = 'duplicate_key';
+      err.body = { error: { status: 409, code: 'duplicate_key', message: err.message, messageKeys: ['SomeUnmappedKey'] } };
+      updateAccount.mockRejectedValueOnce(err);
+      renderModal();
+      await renameAndSave(user);
+
+      await waitFor(() =>
+        expect(screen.getByTestId('edit-account-error')).toHaveTextContent('financeAccountsNewNameExists'));
+      expect(toastError).not.toHaveBeenCalled();
+    });
+  });
+
   it('toasts an error for a non-409 save failure', async () => {
     const user = userEvent.setup();
     const err = new Error('boom');
@@ -343,6 +452,24 @@ describe('EditAccountModal', () => {
     await user.click(screen.getByTestId('edit-account-save'));
 
     await waitFor(() => expect(toastError).toHaveBeenCalledWith('boom'));
+  });
+
+  it('translates a keyed backend refusal by its messageKey (ETP-5693)', async () => {
+    const user = userEvent.setup();
+    uiMock.mockImplementation((key) => (key === 'backendError.accountIsSummary' ? 'Cuenta de nivel' : key));
+    const err = new Error('depositAccount: the account 1000 - Assets is a summary account.');
+    err.status = 400;
+    err.body = { error: { message: err.message, messageKeys: ['ETGO_AccountIsSummary'] } };
+    updateAccount.mockRejectedValueOnce(err);
+    renderModal();
+
+    const nameInput = screen.getByTestId('edit-account-name');
+    await user.clear(nameInput);
+    await user.type(nameInput, 'BBVA Renamed');
+    await user.click(screen.getByTestId('edit-account-save'));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('Cuenta de nivel'));
+    uiMock.mockImplementation((key) => key);
   });
 
   it('calls onConnect (after onClose) when the Connect bank button is clicked', async () => {
@@ -493,6 +620,66 @@ describe('EditAccountModal', () => {
       const banner = await screen.findByTestId('bank-connection-edit-reauth-banner');
       // The expired message key is used rather than the countdown banner.
       expect(banner).toHaveTextContent('financeAccountsBankConnectionReauthExpired');
+    });
+
+    // ETP-5089: still connected, but the connection stopped refreshing. It reuses the re-auth
+    // banner slot and its "Re-autorizar" action, and outranks the consent countdown: that one is a
+    // future failure, this one has already stopped the sync.
+    describe('stale connection (ETP-5089)', () => {
+      const echoParams = (key, params) => (params
+        ? `${key}:${Object.entries(params).map(([k, v]) => `${k}=${v}`).join(',')}`
+        : key);
+      const STALE_STATUS = {
+        connected: true,
+        providerName: 'BBVA',
+        // A calm, far-off consent: on its own it would be a blue informational banner.
+        consentExpiresAt: '2026-12-31',
+        daysUntilExpires: 60,
+        stale: true,
+        staleMessage: 'Error interno del banco.',
+      };
+
+      it('shows the stale copy with the bank reason, in amber, instead of the countdown', async () => {
+        uiMock.mockImplementation(echoParams);
+        fetchStatus.mockResolvedValue(STALE_STATUS);
+        renderModal({ account: CONNECTED_ACCOUNT });
+
+        const banner = await screen.findByTestId('bank-connection-edit-reauth-banner');
+        // The bank's own closing period is dropped: the copy supplies the sentence's period.
+        expect(banner).toHaveTextContent(
+          'financeAccountsBankConnectionStaleBanner:reason=Error interno del banco',
+        );
+        expect(banner).not.toHaveTextContent('financeAccountsBankConnectionReauthBanner');
+        expect(banner).toHaveAttribute('data-tone', 'warning');
+      });
+
+      it('uses the reason-less copy when the bank gave no message', async () => {
+        fetchStatus.mockResolvedValue({ ...STALE_STATUS, staleMessage: undefined });
+        renderModal({ account: CONNECTED_ACCOUNT });
+
+        const banner = await screen.findByTestId('bank-connection-edit-reauth-banner');
+        expect(banner).toHaveTextContent('financeAccountsBankConnectionStaleBannerNoReason');
+      });
+
+      it('reconnects from the stale banner', async () => {
+        const user = userEvent.setup();
+        fetchStatus.mockResolvedValue(STALE_STATUS);
+        renderModal({ account: CONNECTED_ACCOUNT });
+
+        await user.click(await screen.findByTestId('bank-connection-edit-reauth-link'));
+
+        await waitFor(() => expect(launchSaltEdgePopup).toHaveBeenCalled());
+        await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('financeAccountsBankConnectionReauthDone'));
+      });
+
+      it('keeps the plain countdown when the connection is healthy', async () => {
+        fetchStatus.mockResolvedValue({ ...STALE_STATUS, stale: false });
+        renderModal({ account: CONNECTED_ACCOUNT });
+
+        const banner = await screen.findByTestId('bank-connection-edit-reauth-banner');
+        expect(banner).toHaveTextContent('financeAccountsBankConnectionReauthBanner');
+        expect(banner).toHaveAttribute('data-tone', 'info');
+      });
     });
 
     it('toasts an error when reconnect fails', async () => {
@@ -1765,6 +1952,269 @@ describe('EditAccountModal', () => {
   // Type (like Currency) locks the moment real movement history exists. When
   // locked it renders as plain info text (label + value, no input box), not a
   // disabled control; when editable it renders a 3-option Select.
+  // ETP-6148 — there is no per-account «Admite remesas» switch any more: Bank accounts get the SEPA
+  // remittance payment methods when they are created. The modal shows no remittance setting and
+  // never sends the flag, whatever the capability says and whatever the stored row carries.
+  // ETP-6247 — the SEPA creditor identifier is one more field of the form: it reads only what the
+  // account stores, has no button of its own, and is saved by «Guardar cambios».
+  describe('SEPA creditor identifier on the account (ETP-6247)', () => {
+    const VALID = 'ES82000B87654323';
+    const OTHER_VALID = 'ES97000B12345678';
+    const REM_BANK = { ...BANK_ACCOUNT, id: 'acc-cid', name: 'Santander', swiftCode: '' };
+    const info = (extra = {}) => ({
+      accountCreditorId: null, storedCreditorId: null, suggestedCreditorId: 'ES86000A39200019', creditorIdSource: 'suggested', ...extra,
+    });
+    const field = () => screen.getByTestId('edit-account-sepa-creditor-input');
+    const save = () => screen.getByTestId('edit-account-save');
+
+    async function openWith(extra, account = REM_BANK) {
+      fetchCreditorIdInfo.mockResolvedValue(info(extra));
+      renderModal({ account });
+      return screen.findByTestId('sepa-remittances-section');
+    }
+
+    it('starts empty when the account stores none: no proposal, no origin caption, no own buttons', async () => {
+      await openWith({ accountCreditorId: null, suggestedCreditorId: 'ES86000A39200019', creditorId: 'ES86000A39200019' });
+      expect(field()).toHaveValue('');
+      expect(field()).toHaveAttribute('placeholder', 'sepaCreditorIdPlaceholder');
+      expect(screen.queryByTestId('edit-account-sepa-creditor-source')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('edit-account-sepa-creditor-use-suggested')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('edit-account-sepa-creditor-save')).not.toBeInTheDocument();
+      expect(screen.getByTestId('edit-account-sepa-creditor-info')).toBeInTheDocument();
+      expect(save()).toBeDisabled();
+    });
+
+    it('reads the value stored on the account, not the proposed one', async () => {
+      await openWith({ accountCreditorId: VALID, storedCreditorId: VALID, creditorId: VALID, creditorIdSource: 'stored' });
+      expect(field()).toHaveValue(VALID);
+      expect(fetchCreditorIdInfo).toHaveBeenCalledWith(expect.any(Function), '/sws/neo/remittance/remittance', { recordId: 'new', accountId: 'acc-cid' });
+      expect(save()).toBeDisabled();
+    });
+
+    it('is hidden for a Cash account, without the capability, and when the account is not eligible', async () => {
+      fetchCreditorIdInfo.mockResolvedValue(info());
+      const { unmount } = renderModal({ account: { id: 'acc-cash', name: 'Caja', type: 'C', currencyId: '102', bankConnected: false } });
+      await waitFor(() => expect(screen.getByTestId('edit-account-modal')).toBeInTheDocument());
+      expect(screen.queryByTestId('sepa-remittances-section')).not.toBeInTheDocument();
+      expect(fetchCreditorIdInfo).not.toHaveBeenCalled();
+      unmount();
+      fetchCreditorIdInfo.mockClear();
+      hasCapability.mockImplementation((key) => key !== 'sepaRemittances');
+      const second = renderModal({ account: REM_BANK });
+      await waitFor(() => expect(screen.getByTestId('edit-account-modal')).toBeInTheDocument());
+      expect(fetchCreditorIdInfo).not.toHaveBeenCalled();
+      expect(screen.queryByTestId('sepa-remittances-section')).not.toBeInTheDocument();
+      second.unmount();
+      hasCapability.mockReturnValue(true);
+      fetchCreditorIdInfo.mockRejectedValue(Object.assign(new Error('no methods'), { status: 422 }));
+      renderModal({ account: REM_BANK });
+      await waitFor(() => expect(fetchCreditorIdInfo).toHaveBeenCalled());
+      expect(screen.queryByTestId('sepa-remittances-section')).not.toBeInTheDocument();
+    });
+
+    it('typing a valid value enables «Guardar cambios» and saves it on the account with the other fields', async () => {
+      const user = userEvent.setup();
+      saveCreditorId.mockResolvedValue({ accountCreditorId: VALID });
+      await openWith({});
+      const nameInput = screen.getByTestId('edit-account-name');
+      await user.clear(nameInput);
+      await user.type(nameInput, 'Santander 2');
+      await user.type(field(), 'es82 000 b87654323');
+      expect(screen.queryByTestId('edit-account-sepa-creditor-error')).not.toBeInTheDocument();
+      await user.click(save());
+      await waitFor(() => expect(saveCreditorId).toHaveBeenCalledTimes(1));
+      expect(saveCreditorId.mock.calls[0][1]).toBe('/sws/neo/remittance/remittance');
+      expect(saveCreditorId.mock.calls[0][2]).toEqual({ recordId: 'new', accountId: 'acc-cid', creditorId: VALID, saveToAccount: true });
+      expect(updateAccount).toHaveBeenCalledWith('acc-cid', expect.objectContaining({ name: 'Santander 2' }));
+      expect(updateAccount.mock.calls[0][1]).not.toHaveProperty('creditorId');
+      await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('financeAccountsEditSuccess'));
+    });
+
+    it('saves a changed identifier on its own, replacing the stored one', async () => {
+      const user = userEvent.setup();
+      saveCreditorId.mockResolvedValue({ accountCreditorId: OTHER_VALID });
+      await openWith({ accountCreditorId: VALID, storedCreditorId: VALID, creditorIdSource: 'stored' });
+      await user.clear(field());
+      await user.type(field(), OTHER_VALID);
+      await user.click(save());
+      await waitFor(() => expect(saveCreditorId).toHaveBeenCalledTimes(1));
+      expect(saveCreditorId.mock.calls[0][2].creditorId).toBe(OTHER_VALID);
+      expect(updateAccount).not.toHaveBeenCalled();
+    });
+
+    it('does not call the endpoint when the identifier is untouched or only re-typed in another case', async () => {
+      const user = userEvent.setup();
+      await openWith({ accountCreditorId: VALID, storedCreditorId: VALID, creditorIdSource: 'stored' });
+      await user.clear(field());
+      await user.type(field(), VALID.toLowerCase());
+      expect(save()).toBeDisabled();
+      const nameInput = screen.getByTestId('edit-account-name');
+      await user.clear(nameInput);
+      await user.type(nameInput, 'Renamed');
+      await user.click(save());
+      await waitFor(() => expect(updateAccount).toHaveBeenCalledTimes(1));
+      expect(saveCreditorId).not.toHaveBeenCalled();
+    });
+
+    it.each([
+      ['xx', 'sepaCreditorIdInvalidFormat'],
+      ['ES83000B87654323', 'sepaCreditorIdInvalidCheckDigits'],
+    ])('shows an inline error for %s and keeps «Guardar cambios» disabled', async (typed, key) => {
+      const user = userEvent.setup();
+      await openWith({});
+      await user.type(field(), typed);
+      expect(screen.getByTestId('edit-account-sepa-creditor-error')).toHaveTextContent(key);
+      expect(field()).toHaveAttribute('aria-invalid', 'true');
+      expect(save()).toBeDisabled();
+      // Another change does not unblock it: an invalid identifier makes the whole form unsavable.
+      const nameInput = screen.getByTestId('edit-account-name');
+      await user.type(nameInput, ' x');
+      expect(save()).toBeDisabled();
+      expect(saveCreditorId).not.toHaveBeenCalled();
+    });
+
+    it('emptying a saved identifier shows the hint and blocks the save (the backend cannot delete it)', async () => {
+      const user = userEvent.setup();
+      await openWith({ accountCreditorId: VALID, storedCreditorId: VALID, creditorIdSource: 'stored' });
+      await user.clear(field());
+      expect(screen.getByTestId('edit-account-sepa-creditor-error')).toHaveTextContent('sepaCreditorIdCannotClear');
+      expect(save()).toBeDisabled();
+      await user.type(field(), VALID);
+      expect(screen.queryByTestId('edit-account-sepa-creditor-error')).not.toBeInTheDocument();
+    });
+
+    it('an account that never had one may stay empty and still save its other fields', async () => {
+      const user = userEvent.setup();
+      await openWith({});
+      const nameInput = screen.getByTestId('edit-account-name');
+      await user.type(nameInput, ' b');
+      await user.click(save());
+      await waitFor(() => expect(updateAccount).toHaveBeenCalledTimes(1));
+      expect(saveCreditorId).not.toHaveBeenCalled();
+    });
+
+    it('shows the server refusal (translated, with the expected check digits) and keeps the modal open', async () => {
+      const user = userEvent.setup();
+      uiMock.mockImplementation((key, params) => (params ? `${key}:${params.digits}` : key));
+      saveCreditorId.mockRejectedValue(Object.assign(new Error('bad'), {
+        status: 422,
+        body: { error: { status: 422, message: 'bad', messageKeys: ['ETGO_SepaCreditorIdInvalidCheckDigits'], expectedCheckDigits: '82' } },
+      }));
+      const onClose = vi.fn();
+      fetchCreditorIdInfo.mockResolvedValue(info());
+      renderModal({ account: REM_BANK, onClose });
+      await screen.findByTestId('sepa-remittances-section');
+      await user.type(field(), VALID);
+      await user.click(save());
+      await waitFor(() => expect(toastError).toHaveBeenCalledWith('sepaCreditorIdInvalidCheckDigitsExpected:82'));
+      expect(toastError).toHaveBeenCalledTimes(1);
+      expect(toastSuccess).not.toHaveBeenCalled();
+      expect(onClose).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('SEPA remittances: no account setting (ETP-6148)', () => {
+    const REMITTANCE_BANK = {
+      id: 'acc-rem',
+      name: 'Santander',
+      type: 'B',
+      iban: 'ES9121000418450200051332',
+      currencyId: '102',
+      currencyIso: 'EUR',
+      countryIso: 'ES',
+      bankConnected: false,
+      hasTransactions: false,
+      // What a list row / detail record of an account set up before the removal can still carry.
+      eTGOAllowRemittance: true,
+      allowRemittance: true,
+    };
+
+    async function renameAndSave(user) {
+      const nameInput = screen.getByTestId('edit-account-name');
+      await user.clear(nameInput);
+      await user.type(nameInput, 'Santander Renamed');
+      await user.click(screen.getByTestId('edit-account-save'));
+      await waitFor(() => expect(updateAccount).toHaveBeenCalledTimes(1));
+      return updateAccount.mock.calls[0][1];
+    }
+
+    it('shows no remittance setting (and no section while the account is not eligible) on a Bank account', () => {
+      hasCapability.mockReturnValue(true);
+      renderModal({ account: REMITTANCE_BANK });
+      expect(screen.getByTestId('edit-account-name')).toBeInTheDocument();
+      expect(screen.queryByTestId('remittance-settings-section')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('edit-account-allow-remittance')).not.toBeInTheDocument();
+      expect(screen.queryByText('financeAccountsRemittanceAllow')).not.toBeInTheDocument();
+      // Not dirty on open: the stored flag no longer takes part in the dirty check.
+      expect(screen.getByTestId('edit-account-save')).toBeDisabled();
+    });
+
+    it('an edit never sends allowRemittance or eTGOAllowRemittance', async () => {
+      const user = userEvent.setup();
+      renderModal({ account: REMITTANCE_BANK });
+      const payload = await renameAndSave(user);
+      expect(payload).toMatchObject({ name: 'Santander Renamed' });
+      expect(payload).not.toHaveProperty('allowRemittance');
+      expect(payload).not.toHaveProperty('eTGOAllowRemittance');
+    });
+
+    it('a type change never sends the flag either', async () => {
+      const user = userEvent.setup();
+      renderModal({ account: REMITTANCE_BANK });
+      await pickType(user, 'Cash');
+      await user.click(screen.getByTestId('edit-account-save'));
+      await waitFor(() => expect(updateAccount).toHaveBeenCalledTimes(1));
+      const payload = updateAccount.mock.calls[0][1];
+      expect(payload).toMatchObject({ type: 'C' });
+      expect(payload).not.toHaveProperty('allowRemittance');
+      expect(payload).not.toHaveProperty('eTGOAllowRemittance');
+    });
+
+    describe('a type change refused with ETGO_RemittanceAccountTypeChangeBlocked', () => {
+      const UI_KEY = 'backendError.remittanceAccountTypeChangeBlocked';
+      const PROSE = 'No se puede cambiar el tipo de una cuenta bancaria que tiene 2 remesas abiertas.';
+      const blocked = (messageParams) => Object.assign(new Error(PROSE), {
+        status: 422,
+        body: { error: { status: 422, message: PROSE, messageKeys: ['ETGO_RemittanceAccountTypeChangeBlocked'], ...(messageParams ? { messageParams } : {}) } },
+      });
+
+      async function changeTypeAndSave(user, err) {
+        updateAccount.mockRejectedValueOnce(err);
+        renderModal({ account: REMITTANCE_BANK });
+        await pickType(user, 'Cash');
+        await user.click(screen.getByTestId('edit-account-save'));
+      }
+
+      it('shows the translated sentence with the open-remittance count', async () => {
+        const user = userEvent.setup();
+        uiMock.mockImplementation((key, params) => (key === UI_KEY ? `T:typeChangeBlocked ${params?.count}` : key));
+        await changeTypeAndSave(user, blocked({ count: 2 }));
+        await waitFor(() => expect(toastError).toHaveBeenCalledWith('T:typeChangeBlocked 2'));
+        expect(toastSuccess).not.toHaveBeenCalled();
+      });
+
+      it('without messageParams, shows the backend text (count included), never a number-less sentence', async () => {
+        const user = userEvent.setup();
+        uiMock.mockImplementation((key) => (key === UI_KEY ? 'T:typeChangeBlocked {count}' : key));
+        await changeTypeAndSave(user, blocked());
+        await waitFor(() => expect(toastError).toHaveBeenCalledWith(PROSE));
+        expect(toastError.mock.calls[0][0]).toContain('2');
+      });
+
+      it('keeps the modal open with the pending Type', async () => {
+        const user = userEvent.setup();
+        const onClose = vi.fn();
+        updateAccount.mockRejectedValueOnce(blocked({ count: 2 }));
+        renderModal({ account: REMITTANCE_BANK, onClose });
+        await pickType(user, 'Cash');
+        await user.click(screen.getByTestId('edit-account-save'));
+        await waitFor(() => expect(toastError).toHaveBeenCalled());
+        expect(onClose).not.toHaveBeenCalled();
+        expect(screen.getByTestId('edit-account-modal')).toBeInTheDocument();
+      });
+    });
+  });
+
   describe('type field editability (ETP-4581)', () => {
     const TX_BANK_ACCOUNT = {
       id: 'acc-tx',
@@ -3025,4 +3475,324 @@ describe('EditAccountModal', () => {
     });
   });
 
+
+  // ETP-6151 — "Importar desde" and the statement grouping are required on a connection, but only
+  // once the bank section is touched: a connection linked before they were mandatory may still
+  // hold a null date, and that must not block saving the account's other fields. Touching the
+  // section means saving it, and the bridge then requires both.
+  describe('ETP-6151 — required import settings', () => {
+    const FROM_BOX = 'field-date-bank-connection-import-from';
+    const TO_BOX = 'field-date-bank-connection-import-to';
+    const LEGACY_STATUS = {
+      ...BASE_STATUS, importFromDate: null, importToDate: null, statementGrouping: null,
+    };
+
+    beforeAll(() => {
+      Element.prototype.scrollIntoView = vi.fn();
+    });
+
+    beforeEach(() => { importSettingsFlag.on = true; });
+    afterEach(() => { importSettingsFlag.on = false; });
+
+    it('saves the other account fields of a connection with no stored date or grouping', async () => {
+      const user = userEvent.setup();
+      fetchStatus.mockResolvedValue(LEGACY_STATUS);
+      await openConnectedModal();
+
+      // Nothing is flagged on an untouched section.
+      expect(screen.queryByTestId('bank-connection-import-from-required')).toBeNull();
+      expect(screen.queryByTestId('bank-connection-grouping-required')).toBeNull();
+
+      const nameInput = screen.getByTestId('edit-account-name');
+      await user.clear(nameInput);
+      await user.type(nameInput, 'BBVA Renamed');
+      const save = screen.getByTestId('edit-account-save');
+      expect(save).toBeEnabled();
+      await user.click(save);
+
+      await waitFor(() => expect(updateAccount).toHaveBeenCalledTimes(1));
+      expect(updateAccount.mock.calls[0][1]).toMatchObject({ name: 'BBVA Renamed' });
+      // The untouched bank section is not written.
+      expect(saveImportSettings).not.toHaveBeenCalled();
+    });
+
+    it('blocks Save, flagging both fields, once the section of such a connection is touched', async () => {
+      const user = userEvent.setup();
+      fetchStatus.mockResolvedValue(LEGACY_STATUS);
+      await openConnectedModal();
+
+      await typeImportDate(user, TO_BOX, '31122026');
+
+      expect(await screen.findByTestId('bank-connection-import-from-required'))
+        .toHaveTextContent('financeAccountsBankConnectionImportFromRequired');
+      expect(screen.getByTestId('bank-connection-grouping-required'))
+        .toHaveTextContent('financeAccountsBankConnectionGroupingRequired');
+      const save = screen.getByTestId('edit-account-save');
+      expect(save).toBeDisabled();
+      await user.click(save);
+      expect(saveImportSettings).not.toHaveBeenCalled();
+      expect(updateAccount).not.toHaveBeenCalled();
+    });
+
+    it('unblocks Save once both are filled, and saves them', async () => {
+      const user = userEvent.setup();
+      fetchStatus.mockResolvedValue(LEGACY_STATUS);
+      await openConnectedModal();
+
+      await typeImportDate(user, FROM_BOX, '01112026');
+      expect(screen.getByTestId('edit-account-save')).toBeDisabled();
+      expect(screen.queryByTestId('bank-connection-import-from-required')).toBeNull();
+      expect(screen.getByTestId('bank-connection-grouping-required')).toBeInTheDocument();
+
+      await user.click(screen.getByTestId('field-statementGrouping'));
+      await user.click(await screen.findByTestId('option-statementGrouping-1BM'));
+
+      const save = screen.getByTestId('edit-account-save');
+      expect(save).toBeEnabled();
+      expect(screen.queryByTestId('bank-connection-grouping-required')).toBeNull();
+      await user.click(save);
+
+      await waitFor(() => expect(saveImportSettings).toHaveBeenCalledWith(expect.objectContaining({
+        financialAccountId: 'acc-9',
+        importFromDate: '2026-11-01',
+        statementGrouping: '1BM',
+      })));
+    });
+
+    it('blocks Save when the user empties the stored date of a complete connection', async () => {
+      const user = userEvent.setup();
+      await openConnectedModal();
+
+      const fromInput = screen.getByTestId(FROM_BOX);
+      await user.clear(fromInput);
+      await user.tab();
+
+      expect(await screen.findByTestId('bank-connection-import-from-required')).toBeInTheDocument();
+      expect(screen.getByTestId('edit-account-save')).toBeDisabled();
+      // The grouping is still set, so only the date is flagged.
+      expect(screen.queryByTestId('bank-connection-grouping-required')).toBeNull();
+    });
+
+    it('does not block Save for a dirty section whose two fields are set', async () => {
+      const user = userEvent.setup();
+      await openConnectedModal();
+
+      await typeImportDate(user, FROM_BOX, '15012026');
+
+      expect(screen.getByTestId('edit-account-save')).toBeEnabled();
+      expect(screen.queryByTestId('bank-connection-import-from-required')).toBeNull();
+      expect(screen.queryByTestId('bank-connection-grouping-required')).toBeNull();
+    });
+
+    it('offers the four groupings with no empty "Default" option, opening on the stored one', async () => {
+      const user = userEvent.setup();
+      await openConnectedModal();
+
+      await user.click(screen.getByTestId('field-statementGrouping-chip'));
+
+      expect(await screen.findByTestId('option-statementGrouping-1BD')).toHaveAttribute('aria-selected', 'true');
+      for (const id of ['1BW', '1BM', '1BE']) {
+        expect(screen.getByTestId(`option-statementGrouping-${id}`)).toHaveAttribute('aria-selected', 'false');
+      }
+      expect(screen.queryByTestId('option-statementGrouping-__empty__')).toBeNull();
+    });
+  });
+
+  // ETP-6151 flag off (the default here): the panel is the pre-ETP-6151 one — no required rule, no
+  // help text, and the grouping still offers the empty "Por defecto" option.
+  describe('ETP-6151 — flag psd2-statement-import-settings off', () => {
+    beforeAll(() => {
+      Element.prototype.scrollIntoView = vi.fn();
+    });
+
+    it('does not require the date or the grouping, nor flag them, once the section is touched', async () => {
+      const user = userEvent.setup();
+      fetchStatus.mockResolvedValue({
+        ...BASE_STATUS, importFromDate: null, importToDate: null, statementGrouping: null,
+      });
+      await openConnectedModal();
+
+      await typeImportDate(user, 'field-date-bank-connection-import-to', '31122026');
+
+      expect(screen.queryByTestId('bank-connection-import-from-required')).toBeNull();
+      expect(screen.queryByTestId('bank-connection-grouping-required')).toBeNull();
+      expect(screen.queryByTestId('bank-connection-import-from-help')).toBeNull();
+      expect(screen.queryByTestId('bank-connection-grouping-help')).toBeNull();
+      expect(screen.getByTestId('edit-account-save')).toBeEnabled();
+    });
+
+    it('still offers the empty "Por defecto" grouping option', async () => {
+      const user = userEvent.setup();
+      await openConnectedModal();
+
+      await user.click(screen.getByTestId('field-statementGrouping-chip'));
+
+      expect(await screen.findByTestId('option-statementGrouping-__empty__')).toBeInTheDocument();
+    });
+  });
+});
+
+// ETP-6154 — "Sincronizar ahora" goes through the window's shared BankSyncContext: it is disabled
+// and spinning while a sync of the account runs from ANY entry point, the ETP-5104 save-before-sync
+// runs inside that sync (as its beforeSync) so the account already counts as syncing while it
+// saves, and the modal's own reloads are dropped once it is closed.
+describe('EditAccountModal — shared bank-sync state', () => {
+  const sibling = {};
+  function OtherEntryPoint({ onListen }) {
+    sibling.bankSync = useBankSync();
+    useBankSyncDone(sibling.bankSync, null, onListen ?? (() => {}));
+    return null;
+  }
+  function RowStatus() {
+    const { syncing } = useBankSyncStatus('acc-9');
+    return <span data-testid="row-status">{String(syncing)}</span>;
+  }
+
+  let finishSync;
+  beforeEach(() => {
+    [toastSuccess, toastError, toastWarning, toastInfo].forEach((fn) => fn.mockClear());
+    uiMock.mockReset();
+    uiMock.mockImplementation((key) => key);
+    fetchStatus.mockReset();
+    fetchStatus.mockResolvedValue(BASE_STATUS);
+    saveImportSettings.mockReset();
+    saveImportSettings.mockResolvedValue({});
+    updateAccount.mockReset();
+    fetchDefaults.mockReset();
+    fetchDefaults.mockResolvedValue({ currencies: [{ id: '102', iso: 'EUR' }] });
+    hasCapability.mockReset();
+    hasCapability.mockReturnValue(true);
+    sync.mockReset();
+    sync.mockImplementation(() => new Promise((resolve) => { finishSync = resolve; }));
+  });
+
+  function renderInWindow({ onSaved = vi.fn(), onListen, open = true } = {}) {
+    const ui = (shown) => (
+      <BankSyncProvider>
+        <OtherEntryPoint onListen={onListen} />
+        <RowStatus />
+        {shown ? (
+          <EditAccountModal
+            open
+            account={CONNECTED_ACCOUNT}
+            onClose={vi.fn()}
+            onSaved={onSaved}
+            onArchive={vi.fn()}
+            onConnect={vi.fn()}
+          />
+        ) : null}
+      </BankSyncProvider>
+    );
+    const result = render(ui(open));
+    return { ...result, hideModal: () => result.rerender(ui(false)) };
+  }
+
+  it('is enabled and idle, with the bank-sync icon and the PSD2 tooltip', async () => {
+    const user = userEvent.setup();
+    renderInWindow();
+    const button = await screen.findByTestId('bank-connection-edit-sync');
+
+    expect(button).toBeEnabled();
+    expect(button).toHaveAttribute('aria-busy', 'false');
+    expect(screen.getByTestId('bank-connection-edit-sync-icon')).toHaveAttribute('data-spinning', 'false');
+    await user.hover(screen.getByTestId('bank-connection-edit-sync-wrap'));
+    expect((await screen.findAllByText('financeAccountsBankSyncTooltip')).length).toBeGreaterThan(0);
+  });
+
+  it('is disabled and spinning, with the in-progress tooltip, while another entry point syncs the account', async () => {
+    const user = userEvent.setup();
+    renderInWindow();
+    await screen.findByTestId('bank-connection-edit-sync');
+
+    await act(async () => { sibling.bankSync.startSync('acc-9'); });
+
+    const button = screen.getByTestId('bank-connection-edit-sync');
+    expect(button).toBeDisabled();
+    expect(button).toHaveAttribute('aria-busy', 'true');
+    // ETP-6154 follow-up — while fetching the button reads busy: the icon bobs and the label
+    // becomes "Trayendo extractos…".
+    expect(screen.getByTestId('bank-connection-edit-sync-icon')).toHaveAttribute('data-spinning', 'true');
+    expect(button).toHaveTextContent('financeAccountsBankSyncBadge');
+    await user.hover(screen.getByTestId('bank-connection-edit-sync-wrap'));
+    expect((await screen.findAllByText('financeAccountsBankSyncInProgress')).length).toBeGreaterThan(0);
+
+    await user.click(button);
+    expect(sync).toHaveBeenCalledTimes(1);
+
+    await act(async () => { finishSync({ status: 'OK' }); });
+    expect(screen.getByTestId('bank-connection-edit-sync')).toBeEnabled();
+  });
+
+  it('its own sync spins the other entry points too, and reloads the modal only when it ends', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    renderInWindow({ onSaved });
+    await user.click(await screen.findByTestId('bank-connection-edit-sync'));
+
+    await waitFor(() => expect(sync).toHaveBeenCalledWith('acc-9'));
+    expect(screen.getByTestId('row-status')).toHaveTextContent('true');
+    expect(screen.getByTestId('bank-connection-edit-sync')).toBeDisabled();
+    expect(onSaved).not.toHaveBeenCalled();
+
+    await act(async () => { finishSync({ status: 'OK', message: 'done' }); });
+
+    await waitFor(() => expect(onSaved).toHaveBeenCalledTimes(1));
+    expect(fetchStatus).toHaveBeenCalledTimes(2);
+    expect(toastSuccess).toHaveBeenCalledWith('done');
+    expect(screen.getByTestId('row-status')).toHaveTextContent('false');
+  });
+
+  it('ETP-5104 save-before-sync runs inside the shared sync: syncing while it saves, request only after', async () => {
+    const user = userEvent.setup();
+    let finishSave;
+    saveImportSettings.mockImplementation(() => new Promise((resolve) => { finishSave = resolve; }));
+    renderInWindow();
+    await screen.findByTestId('bank-connection-edit-sync');
+
+    await typeImportDate(user, 'field-date-bank-connection-import-from', '15012026');
+    await user.click(screen.getByTestId('bank-connection-edit-sync'));
+
+    await waitFor(() => expect(saveImportSettings).toHaveBeenCalledTimes(1));
+    expect(screen.getByTestId('row-status')).toHaveTextContent('true');
+    expect(sync).not.toHaveBeenCalled();
+
+    // A second entry point cannot start a concurrent sync while the save is still pending.
+    await act(async () => { await sibling.bankSync.startSync('acc-9'); });
+    expect(sync).not.toHaveBeenCalled();
+    expect(toastInfo).toHaveBeenCalledWith('financeAccountsBankSyncInProgress');
+
+    await act(async () => { finishSave({}); });
+    await waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+    expect(saveImportSettings.mock.invocationCallOrder[0]).toBeLessThan(sync.mock.invocationCallOrder[0]);
+  });
+
+  it('a failed pre-sync save ends the shared sync without a request or a second toast', async () => {
+    const user = userEvent.setup();
+    saveImportSettings.mockRejectedValueOnce(Object.assign(new Error('boom'), { status: 500 }));
+    renderInWindow();
+    await screen.findByTestId('bank-connection-edit-sync');
+
+    await typeImportDate(user, 'field-date-bank-connection-import-from', '15012026');
+    await user.click(screen.getByTestId('bank-connection-edit-sync'));
+
+    await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1));
+    expect(toastError).toHaveBeenCalledWith('boom');
+    expect(sync).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByTestId('row-status')).toHaveTextContent('false'));
+  });
+
+  it('drops its reloads once closed mid-sync, and the window listener reloads instead', async () => {
+    const user = userEvent.setup();
+    const onSaved = vi.fn();
+    const onListen = vi.fn();
+    const { hideModal } = renderInWindow({ onSaved, onListen });
+    await user.click(await screen.findByTestId('bank-connection-edit-sync'));
+    await waitFor(() => expect(sync).toHaveBeenCalledTimes(1));
+
+    hideModal();
+    await act(async () => { finishSync({ status: 'OK' }); });
+
+    expect(onSaved).not.toHaveBeenCalled();
+    expect(onListen).toHaveBeenCalledWith('acc-9', { status: 'OK' });
+  });
 });

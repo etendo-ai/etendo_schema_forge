@@ -29,7 +29,7 @@ fi
 
 # Mirrors the Makefile's SF variable: LOCAL_CORE=1 runs the pipeline validator
 # from the sibling schema_forge_core source instead of the published
-# @etendosoftware/schema-forge-cli package. Without this, a developer working
+# @etendo-ai/schema-forge-cli package. Without this, a developer working
 # against a LOCAL_CORE-only generator fix (not yet published) gets blocked
 # committing correct output because the published validator doesn't know
 # about the fix yet.
@@ -41,11 +41,6 @@ fi
 
 cd "$REPO_DIR" && "$SF_BIN" sf-validate-pipeline --staged
 EXIT_CODE=$?
-
-if [ $EXIT_CODE -ne 0 ]; then
-  echo ""
-  echo "Tip: 'git commit --no-verify' to bypass (not recommended)."
-fi
 
 # Record that these checks passed for the tree about to be committed, so
 # commit-msg can stamp the Hooks-Verified trailer. See lib/hooks-proof.sh.

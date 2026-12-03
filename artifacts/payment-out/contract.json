@@ -1,8 +1,8 @@
 {
-  "version": "0.16.0",
+  "version": "0.18.0",
   "generatedAt": "2026-04-29T18:11:46.137Z",
-  "updatedAt": "2026-09-24T10:36:51.931Z",
-  "checksum": "7c16e6750ba55ca0",
+  "updatedAt": "2026-11-25T17:33:23.110Z",
+  "checksum": "57c832d89a4642a1",
   "frontendContract": {
     "window": {
       "id": "6F8F913FA60F4CBD93DC1D3AA696E76E",
@@ -21,6 +21,7 @@
         "RPVOID",
         "PWNC"
       ],
+      "breadcrumb": "Treasury / Payment Out",
       "customComponents": {
         "headerTable": "PaymentHeaderTable",
         "sidePanel": "PaymentDetailSidebar",
@@ -57,11 +58,14 @@
           "columnName": "etprReactivatePayment",
           "label": "processReactivate",
           "style": "ghost-danger",
-          "displayLogicRaw": "@status@ != 'RPAP' & @pisLocked@ = 'N'"
+          "displayLogicRaw": "@status@ != 'RPAP' & @pisLocked@ = 'N' & @status@ != 'REM_SENT' & @status@ != 'REM_CANCEL' & @status@ != 'RPVOID'"
         }
       },
       "detailEntity": null,
       "summaryFields": [],
+      "listViewOptions": {
+        "defaultDatePreset": "last30"
+      },
       "dateFilterKey": "paymentDate",
       "statusEnumLabels": {
         "RPAP": "statusDraft",
@@ -395,8 +399,8 @@
             "apiKey": "financialTransactionConvertRate",
             "column": "Finacc_Txn_Convert_Rate",
             "label": "Exchange Rate",
-            "type": "string",
-            "tsType": "string",
+            "type": "decimal",
+            "tsType": "number",
             "visibility": "editable",
             "required": true,
             "grid": false,
@@ -1038,6 +1042,7 @@
               }
             ],
             "defaultValue": "N",
+            "visibleWhenCapability": "showAccountingFields",
             "validation": {
               "required": true,
               "maxLength": 60
@@ -1230,8 +1235,7 @@
               "source": "N"
             }
           }
-        ],
-        "javaQualifier": "payment-reactivate"
+        ]
       },
       "lines": {
         "tableName": "FIN_Payment_ScheduleDetail",
@@ -1992,6 +1996,7 @@
         "RPVOID",
         "PWNC"
       ],
+      "breadcrumb": "Treasury / Payment Out",
       "customComponents": {
         "headerTable": "PaymentHeaderTable",
         "sidePanel": "PaymentDetailSidebar",
@@ -2028,11 +2033,14 @@
           "columnName": "etprReactivatePayment",
           "label": "processReactivate",
           "style": "ghost-danger",
-          "displayLogicRaw": "@status@ != 'RPAP' & @pisLocked@ = 'N'"
+          "displayLogicRaw": "@status@ != 'RPAP' & @pisLocked@ = 'N' & @status@ != 'REM_SENT' & @status@ != 'REM_CANCEL' & @status@ != 'RPVOID'"
         }
       },
       "detailEntity": null,
       "summaryFields": [],
+      "listViewOptions": {
+        "defaultDatePreset": "last30"
+      },
       "dateFilterKey": "paymentDate",
       "statusEnumLabels": {
         "RPAP": "statusDraft",
@@ -2145,7 +2153,7 @@
             "name": "financialTransactionConvertRate",
             "apiKey": "financialTransactionConvertRate",
             "column": "Finacc_Txn_Convert_Rate",
-            "type": "string",
+            "type": "decimal",
             "visibility": "editable",
             "required": true
           },
@@ -2445,8 +2453,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "payment-reactivate"
+        ]
       },
       "lines": {
         "tableName": "FIN_Payment_ScheduleDetail",
@@ -4947,7 +4954,7 @@
         "entity": "header",
         "field": "financialTransactionConvertRate",
         "runner": "node",
-        "description": "Field 'financialTransactionConvertRate' should have type 'string' in header"
+        "description": "Field 'financialTransactionConvertRate' should have type 'number' in header"
       },
       {
         "id": "t-field-type-header-generatedCredit",

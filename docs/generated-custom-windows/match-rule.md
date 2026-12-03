@@ -14,11 +14,20 @@ Because `match-rule`'s contract carries a real `window.id`, `generate-frontend.j
 
 ## Interaction model
 
-- Route: `/match-rule` — a single list screen. There is **no drill-in detail route**.
+- Route: `/match-rule` — a single list screen. There is **no drill-in detail route**. Since ETP-5978 `/match-rule/<recordId>` (the generic `:windowName/:recordId` route) opens the list with that rule's edit modal already open; closing it returns the URL to `/match-rule` (shared `list-modal` behaviour, see `docs/window-templates.md` → *Deep link*). A read-only role gets the modal in view mode (ETP-6221, see below).
 - Layout: `layoutType: "list-modal"` — a grid (list) plus a create/edit **modal**, rendered by the generic `ListModalWindow` component (`tools/app-shell/src/components/contract-ui/ListModalWindow.jsx`).
-- Visibility: intended for the Finance menu, label "Reglas de matcheo" (`Matching Rules` in `en_US`).
+- Visibility: intended for the Treasury menu section (Finance until ETP-6389; breadcrumb `Treasury / Accounts / Match Rule`, whose **Accounts level links to `/financial-account`** — see *Back navigation and breadcrumb* below), label "Reglas de matcheo" (`Matching Rules` in `en_US`).
 - Window shape: header-only (`detailEntity: null`). The single entity is `etgoMatchRuleHeader`, backed by table `ETGO_Match_Rule`.
 - Backend: **generic NEO Headless W CRUD** (persistence served from the AD tab / `ETGO_SF_FIELD`) plus a thin validation pre-hook (`MatchRuleHandler`, `@Named("match-rule")`).
+
+## Back navigation and breadcrumb
+
+`decisions.json → window.templateConfig.backTo` is `"/financial-account"` (the parent window) and has a **double role**:
+
+- The toolbar **Back / "Cancelar"** button navigates there (a normal push). Without `backTo` the generic `ListModalWindow` falls back to history `-1`, which is wrong when the window is opened by a direct URL or a bookmark (the previous entry could be `/dashboard`).
+- The breadcrumb level **before the last one** links to the same route: `buildListModalBreadcrumb` (`tools/app-shell/src/components/contract-ui/listModalBreadcrumb.js`) turns `Tesorería / Cuentas / Reglas de matcheo` into `[{ label: 'Tesorería' }, { label: 'Cuentas', href: '/financial-account' }, { label: 'Reglas de matcheo' }]`. It needs at least 2 levels, links exactly one level (the first and the last stay plain text), and with more than 3 levels the linked level sits inside the TopBar `⋯` overflow menu. A window without `backTo` keeps a plain-text breadcrumb.
+
+A role that has access to `match-rule` but whose `financial-account` tier is `none` lands on the access-denied panel when it follows either link; that is the parent window's own gate, not a defect of this window.
 
 ## What this window should allow
 
@@ -32,7 +41,7 @@ Because `match-rule`'s contract carries a real `window.id`, `generate-frontend.j
   - Activa — `toggle` (inline `PillToggle`, `PATCH`; the shared pill toggle, same component as the modal footer and the Assets window).
   - Each row also shows a left **drag handle** (visual only; drag-to-reorder is deferred) and, on hover, an **edit** (pencil), a **clone** (Copy, opt-in via `templateConfig.allowClone`) and a **delete** (red trash) icon button. Clone opens the create modal pre-filled with the row's values; delete opens a confirmation dialog, then `DELETE`s the rule.
   - **Multi-select + bulk delete** — a leading checkbox column (the header checkbox selects every *visible* row, and renders indeterminate while partial) plus the floating "N Seleccionados" pill with a trash action: the same affordance the Cuentas / Movimientos / Extractos lists and `ListView`'s own grid already have. See "Multi-select and read-only gating (ETP-4950)" below.
-- **Toolbar**: a **back button** ("Cancelar", navigates to the referrer), a **dropdown filter** "Todas las reglas" (filter by Active: Activas / Inactivas), an **advanced "by conditions" filter** (funnel button → `AdvancedFilterButton`, applied client-side via `applyConditions`), a **search** box ("Buscar…"), the **"Ordenar por"** popover, a **refresh** icon button, and the primary **"+ Nueva regla"** button (yellow `#FFD500` hover, like the Accounts window). Filters and search are applied client-side over the loaded rows.
+- **Toolbar**: a **back button** ("Cancelar", navigates to `templateConfig.backTo` = `/financial-account`, never to the referrer — see *Back navigation and breadcrumb*), a **dropdown filter** "Todas las reglas" (filter by Active: Activas / Inactivas), an **advanced "by conditions" filter** (funnel button → `AdvancedFilterButton`, applied client-side via `applyConditions`), a **search** box ("Buscar…"), the **"Ordenar por"** popover, a **refresh** icon button, and the primary **"+ Nueva regla"** button (yellow `#FFD500` hover, like the Accounts window). Filters and search are applied client-side over the loaded rows. `Activa` is not offered in the advanced filter: since ETP-5978 a list-modal advanced filter includes boolean columns, except one a `toolbarFilters` dropdown already filters — here "Todas las reglas" (see `docs/window-templates.md` → *Advanced filter*). The window has no other boolean column, so its advanced filter is unchanged.
   - The refresh button is the shared `contract-ui/RefreshButton.jsx` (the same one `ListView` renders for a generated list, in the same slot between sort and create) wired to this window's `useNeoResource` `reload`. `ListModalWindow` draws its own toolbar, so it never inherited `ListView`'s. It is paired with `contract-ui/ListProgressBar.jsx` — the thin indeterminate line above the grid, shown under `loading && allRows.length > 0`, i.e. only while refreshing over rows already on screen. On the FIRST fetch the existing skeleton rows are the indicator instead, so the two never appear together.
 - **Banner**: a dismissible info banner (`bannerKey`) explaining that rules are evaluated by ascending priority and only apply to statement lines the standard algorithm could not match.
 - **Search** rules by name or pattern (local filter over the list).
@@ -57,6 +66,8 @@ Because `match-rule`'s contract carries a real `window.id`, `generate-frontend.j
   - `priority` is **not** required to be unique — per the functional spec it is an ordering/ranking key (the highest-priority match is the main suggestion, ties rank as alternatives), so duplicate priorities within a scope are allowed (e.g. a cloned rule may keep the source priority).
   - `priority` **must be a whole number, 1 or greater** (upper bound: what `DECIMAL(10,0)` holds) — HTTP 400. Added because the field had no validation at all: `0` and negatives persisted silently, and a decimal was truncated by the column on the way in. Nothing technically broke with a negative (rules sort `priority ASC`, so it simply ranked first), which is why the range is a product decision rather than a crash fix. Validated on its own, **before** the content gate, because `priority` carries `inlineEdit` — a PATCH can legitimately carry priority and nothing else, and `hasContentFields` (name / condition / pattern) would not fire for it.
   - On a partial `PATCH` (inline Active toggle), content fields absent from the body are not re-validated.
+- **Input length limits (ETP-5978)**: the modal's `Name` and `Pattern to match` inputs stop accepting text at 200 characters (`maxLength: 200`, the DB column length, emitted by the generator from the extracted schema), so an over-long value never reaches the server as a database error.
+- **Translated backend errors (ETP-5978)**: every `list-modal` write — modal save (`POST`/`PUT`, shown in the modal's error box), the inline *Activa* toggle (`PATCH`) and delete (`DELETE`), both as a toast — passes the backend refusal through the shared `lib/backendErrors.js` (`translateBackendError`), so a known message key (e.g. the regex / priority 400s) is shown in the UI language; an untranslated message keeps the backend text.
 
 ## CRUD endpoints (generic W convention)
 
@@ -70,7 +81,7 @@ delete DELETE /sws/neo/match-rule/etgoMatchRuleHeader/{id}
 
 ## Engine integration (ETP-4101 / T7)
 
-The rules maintained here are now **consumed by the bank-reconciliation automatch engine** (`MatchRuleEngine` + `AutoMatchSupport`, invoked from `ReconciliationHandler`, `@Named("bankReconciliation")`):
+The rules maintained here are now **consumed by the bank-reconciliation automatch engine** (`MatchRuleEngine` + `AutoMatchSupport`, invoked from `ReconciliationHandler`, `@NeoExtension(spec = "bank-reconciliation", entity = "bank-reconciliation")`):
 
 - Active rules **of the current tenant** for the account (specific or account-less = all of that tenant's accounts), ordered by ascending `priority`, are evaluated against each pending statement line the standard Etendo algorithm could not match (invoice-backed lines are skipped). `textCondition` (`C`/`S`/`R`) is tested against the line's description + reference + partner name, reusing the same 200 ms regex guard as the validation hook.
 - **Tenant isolation (ETP-4950 QA round).** `MatchRuleEngine.loadRules` reads through the DAL (`OBCriteria` over the `ETGO_Match_Rule` entity), which adds the readable-client / readable-organization predicates by itself. It used to be hand-written JDBC whose `WHERE` filtered on `isactive` and the account but **not** on `ad_client_id`, so an account-less rule of ANY tenant was loaded for EVERY account of EVERY tenant: Automatch matched lines against rules the user could not even see, since the list in this window goes through the DAL-backed generic CRUD and was correctly isolated all along. The DAL filter also survives the `setAdminMode(true)` this whole path runs in — admin mode only skips the entity-access check, not those predicates.
@@ -159,8 +170,10 @@ rounds, while every other list in the app (Cuentas, its Movimientos / Extractos 
 `ListView`) already offered a checkbox column and a bulk delete. Added here with the **same** parts,
 not a second implementation:
 
-- `hooks/useBulkRowDelete` — the confirm dialog, one `DELETE /{entity}/{id}` per row in parallel, and
-  the three-outcome toast (all / partial / none).
+- `hooks/useBulkRowDelete` — the confirm dialog, the delete itself and the three-outcome toast
+  (all / partial / none). Two or more rows on a spec URL are deleted by one server-side batch job
+  with a progress bar (ETP-6143). Otherwise, one `DELETE /{entity}/{id}` is sent per row in
+  parallel.
 - `components/financial-accounts/BulkDeleteSelectionBar` — the floating "N Seleccionados" pill
   (count + trash + close), itself built on the generic `SelectionToolbar` portal.
 
@@ -188,6 +201,16 @@ cell, disables the inline toggle (`ListModalCell` -> `ToggleCell` -> `PillToggle
 offers no selection column or bulk bar at all — there is no action a read-only role could take
 with one.
 
+### Read-only role can open a rule (ETP-6221)
+
+ETP-4950 also disabled the deep link for a read-only role, and the window has no `rowClickEdit`
+(even a full-access role opens a rule through the hover pencil), so a read-only role could not see
+a rule's detail at all. Now a row click (or Enter / Space on a focused row) and
+`/match-rule/<recordId>` open the wide modal in **view mode**: every field disabled, no submit
+pill, a single **Cerrar**
+pill (`list-modal-close-view`), title **Regla de matcheo** (`templateConfig.viewTitleKey` →
+`matchRuleViewTitle`) and no subtitle (the create subtitle "Configura una regla…" is not shown). Full-access roles keep the hover pencil and no row click.
+
 ## Gap assessment
 
 - Inline editing of `priority` directly in the grid is carried as a contract flag (`inlineEdit`) but the primary edit path verified here is the modal; treat in-grid priority editing as future behavior.
@@ -195,7 +218,7 @@ with one.
 
 ## Manual verification
 
-1. After the user runs `push-to-neo` + `export.database` + smartbuild and wires the menu, open `/match-rule` from the Finance menu and confirm the prioritized grid renders with the columns above and the read-only Reconciliations count.
+1. After the user runs `push-to-neo` + `export.database` + smartbuild and wires the menu, open `/match-rule` from the Treasury menu and confirm the prioritized grid renders with the columns above and the read-only Reconciliations count.
 2. Click "Nueva regla", confirm the modal opens with Priority pre-filled to `max + 10`, fill Name + Pattern + Concept condition, save, and confirm the row appears.
 3. Create a Regex-condition rule with a deliberately catastrophic pattern (e.g. `((a+)+)+$` — Java 17 optimizes the single-nested form) and confirm the save is rejected with a 400 error message (shown in Spanish via `translateBackendError`).
 4. Create two rules with the same Priority and the same "Afecta a" account and confirm **both are accepted** (priority is a ranking, not a unique key).
@@ -207,12 +230,14 @@ with one.
 6d. **Multi-tenant**: create an account-less rule ("Todas las cuentas") in client A, then log in as client B and open its bank reconciliation. A statement line matching that rule's pattern must stay `pending` — never `byRule` — and Automatch must not propose it. Repeat between two sibling organizations of the same client. A rule created on the `*` organization must still apply to every organization of its own client.
 7. Hover a row and click the **clone** (Copy) action: the create modal opens pre-filled with the source rule's values (same priority included); save creates an independent copy.
 8. Tick two rules with the row checkboxes, confirm the floating "2 Seleccionados" pill appears, press the trash and confirm: both rules disappear and the list reloads. Then tick one rule and type something in the search that excludes it — the pill must vanish (the selection is pruned, not silently kept).
+8b. Open `/match-rule` by **direct URL** (e.g. after `/dashboard`, or in a fresh tab) and press **Cancelar**: it must land on `/financial-account` (Cuentas), not on the previous history entry. Then click **Cuentas** in the breadcrumb (`Tesorería / Cuentas / Reglas de matcheo`): same destination; "Tesorería" and the last level are not clickable. With a role that has no `financial-account` access, both land on the access-denied panel.
 9. With a role whose `AD_Window_Access` for this window is read-only, open `/match-rule` and confirm the grid renders but "Nueva regla", the row pencil / clone / trash, the checkbox column and the *Activa* toggle are all gone or disabled.
 
 ## Automated evidence
 
-- `artifacts/match-rule/decisions.json` declares `layoutType: "list-modal"`, the `templateConfig` (incl. `toolbarFilters` and `backLabelKey`), the grid/modal field classification, the per-field `cellType` config (`priorityPill`/`nameWithSubline`/`conditionChip`/`percent`/`boldText`/`toggle`), the `transactionType` FK selector with inline create (`allowCreate`/`createSpec`/`createEntity`), and the `inlineToggle`/`inlineEdit` flags.
+- `artifacts/match-rule/decisions.json` declares `layoutType: "list-modal"`, the `templateConfig` (incl. `toolbarFilters`, `backLabelKey` and `backTo`), the grid/modal field classification, the per-field `cellType` config (`priorityPill`/`nameWithSubline`/`conditionChip`/`percent`/`boldText`/`toggle`), the `transactionType` FK selector with inline create (`allowCreate`/`createSpec`/`createEntity`), and the `inlineToggle`/`inlineEdit` flags.
 - `tools/app-shell/src/components/contract-ui/listModalCells.jsx` + `ListModalToolbarFilter.jsx` — the generic cell-renderer registry and toolbar dropdown used by `list-modal` (with `__tests__/listModalCells.vitest.jsx` and `__tests__/ListModalToolbarFilter.vitest.jsx`).
+- `tools/app-shell/src/components/contract-ui/listModalBreadcrumb.js` + `__tests__/listModalBreadcrumb.vitest.js` — the breadcrumb builder (string vs linked array, `backTo` absent, fewer than 2 levels). `e2e/tests/flows/finance/list-modal-read-only-view.mocked.spec.js` (describe "List-modal back navigation — match-rule opened by direct URL") covers Cancel landing on `/financial-account` and the single linked breadcrumb level.
 - `artifacts/match-rule/contract.json` carries `frontendContract.window.layoutType = "list-modal"` + `templateConfig`, the `etgoMatchRuleHeader` fields, and the `apiPrediction` selectors.
 - `artifacts/match-rule/generated/web/match-rule/EtgoMatchRuleHeaderPage.jsx` renders `<ListModalWindow>` with the generated `columns`/`fields`/`sections`/`config`, gated by `useWindowAccess('24963D64E83B4543A7F6BD248CF944EE')`/`WindowAccessGuard` (ETP-4520/ETP-4658).
 - `cli/config/regen-windows.json` — registry entry added by ETP-4658.
@@ -232,3 +257,10 @@ with one.
   source of truth for active accounting dimensions, shared with `FinancialAccountTransactionsHandler`.
 - `tools/app-shell/src/lib/accountingDimensions.js` + `tools/app-shell/src/hooks/useActiveAccountingDimensions.js`
   — the generic column→dimension mapping and the fail-open fetch used by `ListModalWindow`.
+
+## Personal list-column views
+
+The Match Rule list renders through `ListModalWindow`, so it carries the personal
+Columns and Save view controls behind the `grid-column-views` flag. Its row
+selection, actions and filter/sort state are not part of a saved view. Identity
+checks and load/save failures: [shared grid-view policy](../feature-flags.md#personal-business-grid-views).

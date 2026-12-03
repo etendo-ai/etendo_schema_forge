@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+// @covers tools/app-shell/src/pages/OnboardingPage.jsx
+import { test, expect } from '../../helpers/test.js';
 import { declareNoSession } from '../../helpers/auth.js';
 
 /**
@@ -147,23 +148,10 @@ test.describe('Onboarding — Full registration flow', () => {
     await expect(page.getByRole('heading', { name: /crea tu cuenta gratis/i })).toBeVisible();
     await expect(page.locator('#reg-name')).toBeVisible();
     await expect(page.locator('#reg-email')).toBeVisible();
-    await expect(page.locator('#reg-password')).toBeVisible();
+    // ETP-6081: the sign-up asks for no password.
+    await expect(page.locator('#reg-password')).toHaveCount(0);
     await expect(page.getByTestId('action-register-submit')).toBeVisible();
     await expect(page.getByTestId('action-switch-to-login')).toBeVisible();
-
-    // ═══════════════════════════════════════════════════════════════════════
-    // PART 2: Password visibility toggle
-    // ═══════════════════════════════════════════════════════════════════════
-
-    const passwordInput = page.locator('#reg-password');
-    await passwordInput.fill('MySecret123!');
-    await expect(passwordInput).toHaveAttribute('type', 'password');
-
-    await page.getByRole('button', { name: /mostrar|show/i }).click();
-    await expect(passwordInput).toHaveAttribute('type', 'text');
-
-    await page.getByRole('button', { name: /ocultar|hide/i }).click();
-    await expect(passwordInput).toHaveAttribute('type', 'password');
 
     // ═══════════════════════════════════════════════════════════════════════
     // PART 3: Successful registration — advance to profile step
@@ -171,8 +159,8 @@ test.describe('Onboarding — Full registration flow', () => {
 
     await page.locator('#reg-name').fill('QA User');
     await page.locator('#reg-email').fill(`qa-reg-${ts}@example.com`);
-    await passwordInput.clear();
-    await passwordInput.fill(`Qa-${ts}-Pass!42`);
+    await page.getByTestId('sector-select').selectOption('servicios');
+    await page.getByTestId('country-select').selectOption('ES');
     await page.getByTestId('action-register-submit').click();
 
     await expect(page.getByText(/vamos a dejar todo listo/i)).toBeVisible({ timeout: 5_000 });
@@ -232,13 +220,22 @@ test.describe('Onboarding — Full registration flow', () => {
     await page.locator('#fiscalIdValue').fill('B12345674');
     await expect(startBtn).toBeEnabled();
 
-    // Address label carries the "(opcional)" tag. Fiscal id also renders "opcional"
-    // now (core 0.3.8), so scope to the address field's SetupField label
-    // (<label for="address">…(opcional)</label>) instead of a bare text match.
+    // ETP-5806 — CompanyStep only renders the structured Street/Number/Building Name/City
+    // cells when `capabilities.structuredAddressForSepa` is true, and OnboardingFlow.jsx reads
+    // that capability exactly once, from the mount-time `GET /sws/go/session` response — never
+    // from registration (`handleRegisterSuccess` only calls `GET /sws/go/me`, which carries no
+    // capabilities). This test reaches Company step through a genuine register journey (PART 1-4
+    // above), which — like every anonymous registration in production — mounts before any
+    // session exists, so the flag is structurally always off here. It therefore still exercises
+    // the pre-ETP-5806 single-line, optional "address" field, which is the actual, reachable
+    // behavior of this flow (the structured-fields-on case is covered by the dedicated flag
+    // tests in onboarding-length-limits.mocked.spec.js, which land through an authenticated,
+    // capabilities-on session instead of a fresh register).
     await expect(page.locator('label[for="address"]')).toContainText(/opcional/i);
 
-    // Sector dropdown visible
-    await expect(page.locator('#sector')).toBeVisible();
+    // ETP-6082: the business sector is asked at sign-up; the company step asks it only of an
+    // account that has none (an SSO sign-up), which this mocked session is not.
+    await expect(page.locator('#sector')).toHaveCount(0);
 
     // Click "Atrás" — goes back to profile step with data preserved
     await page.getByRole('button', { name: /atr[aá]s|back/i }).click();
@@ -249,8 +246,10 @@ test.describe('Onboarding — Full registration flow', () => {
     await continueBtn.click();
     await expect(page.locator('#clientName')).toHaveValue('Mi Empresa E2E');
 
-    // Fill optional fields
-    await page.getByRole('textbox', { name: /direcci[oó]n|address/i }).fill('Calle QA 123');
+    // Leave "address" untouched — with `structuredAddressForSepa` off (see the capability note
+    // above), it is still the single, independently optional pre-ETP-5806 field. Not filling it
+    // at all is what proves it is genuinely optional — Start stays enabled and the submission
+    // below still goes through with no address data.
 
     // ═══════════════════════════════════════════════════════════════════════
     // PART 7: Start — verify the onboarding request fires
@@ -291,7 +290,8 @@ test.describe('Onboarding — Login & password recovery flow', () => {
 
     await page.locator('#reg-name').fill('QA User');
     await page.locator('#reg-email').fill('existing@example.com');
-    await page.locator('#reg-password').fill('Qa-test-Pass!42');
+    await page.getByTestId('sector-select').selectOption('servicios');
+    await page.getByTestId('country-select').selectOption('ES');
     await page.getByTestId('action-register-submit').click();
 
     // Error message shown

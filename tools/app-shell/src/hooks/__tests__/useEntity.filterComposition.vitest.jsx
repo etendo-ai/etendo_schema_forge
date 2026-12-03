@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/hooks/useEntity.js
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { useEntity } from '../useEntity';
 
@@ -264,6 +265,108 @@ describe('useEntity — list query composition', () => {
   });
 });
 
+describe('useEntity — buildDistinctQuery', () => {
+  beforeEach(() => {
+    globalThis.fetch = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  const crit = (fieldName, extra = {}) =>
+    encodeURIComponent(JSON.stringify({ fieldName, operator: 'equals', value: 'x', ...extra }));
+  const fieldsOf = (query) =>
+    JSON.parse(new URLSearchParams(query).getAll('criteria')[0] ?? '[]').map((c) => c.fieldName);
+
+  async function ready(opts) {
+    const hook = renderList(opts);
+    await waitFor(() => expect(hook.result.current.loading).toBe(false));
+    return hook.result;
+  }
+
+  it('leaves the excluded column filter out and keeps every other layer', async () => {
+    const result = await ready({
+      baseFilter: `criteria=${crit('subsetTab')}&active=true`,
+      columnFilters: {
+        docStatus: { type: 'set', values: ['CO'] },
+        bpartner: { type: 'set', values: ['BP1'] },
+      },
+      columnDefs: { docStatus: { key: 'docStatus' }, bpartner: { key: 'bpartner' } },
+      trailingFilter: `criteria=${crit('advancedField')}`,
+    });
+
+    const query = result.current.buildDistinctQuery(['docStatus']);
+    const fields = JSON.stringify(fieldsOf(query));
+    expect(fields).toContain('subsetTab');
+    expect(fields).toContain('bpartner');
+    expect(fields).toContain('advancedField');
+    expect(fields).not.toContain('docStatus');
+    expect(new URLSearchParams(query).getAll('criteria')).toHaveLength(1);
+    expect(new URLSearchParams(query).get('active')).toBe('true');
+  });
+
+  it('keeps a date-range criteria carried by the base filter', async () => {
+    const range = encodeURIComponent(JSON.stringify([
+      { fieldName: 'orderDate', operator: 'greaterOrEqual', value: '2026-01-01' },
+      { fieldName: 'orderDate', operator: 'lessOrEqual', value: '2026-01-31' },
+    ]));
+    const result = await ready({
+      baseFilter: `criteria=${range}`,
+      columnFilters: { docStatus: { type: 'set', values: ['CO'] } },
+      columnDefs: { docStatus: { key: 'docStatus' } },
+    });
+
+    const parsed = JSON.parse(new URLSearchParams(result.current.buildDistinctQuery(['docStatus'])).get('criteria'));
+    expect(parsed.map((c) => c.operator)).toEqual(['greaterOrEqual', 'lessOrEqual']);
+  });
+
+  it('carries no sort or paging params', async () => {
+    const result = await ready({ baseFilter: 'active=true' });
+    const params = new URLSearchParams(result.current.buildDistinctQuery([]));
+    expect(params.has('_sortBy')).toBe(false);
+    expect(params.has('_startRow')).toBe(false);
+    expect(params.has('_endRow')).toBe(false);
+  });
+
+  it('returns an empty string when there are no filters', async () => {
+    const result = await ready();
+    expect(result.current.buildDistinctQuery(['docStatus'])).toBe('');
+    expect(result.current.buildDistinctQuery()).toBe('');
+  });
+
+  it('returns the same string for the same filters', async () => {
+    const result = await ready({
+      baseFilter: 'active=true',
+      columnFilters: { docStatus: { type: 'set', values: ['CO'] } },
+      columnDefs: { docStatus: { key: 'docStatus' } },
+    });
+    expect(result.current.buildDistinctQuery(['x'])).toBe(result.current.buildDistinctQuery(['x']));
+  });
+
+  it('treats excluding a key that is not set as a no-op', async () => {
+    const result = await ready({
+      baseFilter: 'active=true',
+      columnFilters: { bpartner: { type: 'set', values: ['BP1'] } },
+      columnDefs: { bpartner: { key: 'bpartner' } },
+    });
+    expect(result.current.buildDistinctQuery(['docStatus'])).toBe(result.current.buildDistinctQuery([]));
+    expect(fieldsOf(result.current.buildDistinctQuery(['docStatus']))).toContain('bpartner');
+  });
+
+  it('keeps passthrough params when the only column filter is excluded', async () => {
+    const result = await ready({
+      baseFilter: 'active=true&salesTransaction=Y',
+      columnFilters: { docStatus: { type: 'set', values: ['CO'] } },
+      columnDefs: { docStatus: { key: 'docStatus' } },
+    });
+    const params = new URLSearchParams(result.current.buildDistinctQuery(['docStatus']));
+    expect(params.get('active')).toBe('true');
+    expect(params.get('salesTransaction')).toBe('Y');
+    expect(params.has('criteria')).toBe(false);
+  });
+});
+
 describe('useEntity — list row id derivation', () => {
   beforeEach(() => {
     globalThis.fetch = vi.fn();
@@ -327,5 +430,129 @@ describe('useEntity — list row id derivation', () => {
     const { result } = renderHook(() => useEntity('header', null, defaultOpts));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.items.map(r => r.id)).toEqual(['A', 'B']);
+  });
+});
+
+describe('useEntity — overlapping list loads (latest wins)', () => {
+  /** A fetch response whose resolution the test controls. */
+  function deferredResponse() {
+    let resolve;
+    const promise = new Promise((r) => { resolve = r; });
+    return {
+      promise,
+      resolveWith: (rows) => resolve({ ok: true, json: async () => ({ response: { data: rows } }) }),
+    };
+  }
+
+  const rowsOf = (n, prefix) => Array.from({ length: n }, (_, i) => ({ id: `${prefix}-${i}` }));
+
+  beforeEach(() => {
+    globalThis.fetch = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('keeps the newer filtered page when the older unfiltered load resolves last', async () => {
+    const unfiltered = deferredResponse();
+    const filtered = deferredResponse();
+    globalThis.fetch
+      .mockReturnValueOnce(unfiltered.promise)
+      .mockReturnValueOnce(filtered.promise);
+
+    const criteria = JSON.stringify({ fieldName: 'name', operator: 'iContains', value: 'Vuelo' });
+    const { result, rerender } = renderHook(
+      ({ trailingFilter }) => useEntity('header', null, { ...defaultOpts, trailingFilter }),
+      { initialProps: { trailingFilter: '' } },
+    );
+
+    // The restored filter arrives after mount, as it does when the Table reports its columns.
+    rerender({ trailingFilter: `criteria=${encodeURIComponent(criteria)}` });
+    act(() => { result.current.refresh(); });
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+    expect(criteriaOfCall(0)).toEqual([]);
+    expect(criteriaOfCall(1)).toHaveLength(1);
+
+    await act(async () => { filtered.resolveWith(rowsOf(2, 'filtered')); });
+    await waitFor(() => expect(result.current.items).toHaveLength(2));
+
+    await act(async () => { unfiltered.resolveWith(rowsOf(14, 'all')); });
+
+    expect(result.current.items.map((r) => r.id)).toEqual(['filtered-0', 'filtered-1']);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it('ignores a failure of a superseded load instead of emptying the newer result', async () => {
+    let rejectOld;
+    const old = new Promise((_, reject) => { rejectOld = reject; });
+    const newer = deferredResponse();
+    globalThis.fetch
+      .mockReturnValueOnce(old)
+      .mockReturnValueOnce(newer.promise);
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+
+    const { result } = renderHook(() => useEntity('header', null, defaultOpts));
+    act(() => { result.current.refresh(); });
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(2));
+
+    await act(async () => { newer.resolveWith(rowsOf(3, 'new')); });
+    await act(async () => { rejectOld(new Error('500')); });
+
+    expect(result.current.items).toHaveLength(3);
+    expect(result.current.hasMore).toBe(false);
+  });
+
+  it('keeps hasMore when a superseded next page fails after a reload', async () => {
+    globalThis.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ response: { data: rowsOf(75, 'p0') } }),
+    });
+    vi.spyOn(console, 'error').mockImplementation(() => {});
+    const { result } = renderHook(() => useEntity('header', null, defaultOpts));
+    await waitFor(() => expect(result.current.items).toHaveLength(75));
+
+    let rejectPage;
+    const stalePage = new Promise((_, reject) => { rejectPage = reject; });
+    const reload = deferredResponse();
+    globalThis.fetch
+      .mockReturnValueOnce(stalePage)
+      .mockReturnValueOnce(reload.promise);
+
+    act(() => { result.current.loadMore(); });
+    act(() => { result.current.refresh(); });
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
+
+    await act(async () => { reload.resolveWith(rowsOf(75, 'reload')); });
+    await act(async () => { rejectPage(new Error('500')); });
+
+    expect(result.current.items[0].id).toBe('reload-0');
+    expect(result.current.hasMore).toBe(true);
+    expect(result.current.loadingMore).toBe(false);
+  });
+
+  it('drops a next page that belongs to a query replaced by a reload', async () => {
+    globalThis.fetch.mockResolvedValueOnce({
+      ok: true,
+      json: async () => ({ response: { data: rowsOf(75, 'p0') } }),
+    });
+    const { result } = renderHook(() => useEntity('header', null, defaultOpts));
+    await waitFor(() => expect(result.current.items).toHaveLength(75));
+
+    const stalePage = deferredResponse();
+    const reload = deferredResponse();
+    globalThis.fetch
+      .mockReturnValueOnce(stalePage.promise)
+      .mockReturnValueOnce(reload.promise);
+
+    act(() => { result.current.loadMore(); });
+    act(() => { result.current.refresh(); });
+    await waitFor(() => expect(globalThis.fetch).toHaveBeenCalledTimes(3));
+
+    await act(async () => { reload.resolveWith(rowsOf(3, 'reload')); });
+    await act(async () => { stalePage.resolveWith(rowsOf(10, 'stale')); });
+
+    expect(result.current.items.map((r) => r.id)).toEqual(['reload-0', 'reload-1', 'reload-2']);
+    expect(result.current.loadingMore).toBe(false);
   });
 });

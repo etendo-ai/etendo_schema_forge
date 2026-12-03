@@ -23,12 +23,12 @@ Schema Forge is now **two sibling repos + one runtime module**. Always know whic
 
 | Where | Location / remote | Holds | You touch it to… |
 |-------|-------------------|-------|------------------|
-| **etendo_schema_forge** (functional) | this repo · `etendosoftware/etendo_schema_forge` | `tools/app-shell/**` (windows + custom + generic React components), `artifacts/**`, `docs/generated-custom-windows/**`, `e2e/**`, per-window `decisions.json` | **USE** the tooling: process windows, edit decisions, regenerate UI |
-| **schema_forge_core** (platform/tooling) | sibling `../schema_forge_core` · `etendosoftware/schema_forge_core` | `packages/**`, the pipeline CLI (`cli/src/generate-*`, `extract-*`, `pipeline.js`, `push-to-neo.js`, `resolve-curated.js`, migrations), `templates/`, `schemas/` | **CHANGE** the tooling: generators, extractors, pipeline |
+| **etendo_schema_forge** (functional) | this repo · `etendo-ai/etendo_schema_forge` | `tools/app-shell/**` (windows + custom + generic React components), `artifacts/**`, `docs/generated-custom-windows/**`, `e2e/**`, per-window `decisions.json` | **USE** the tooling: process windows, edit decisions, regenerate UI |
+| **schema_forge_core** (platform/tooling) | sibling `../schema_forge_core` · `etendo-ai/schema_forge_core` | `packages/**`, the pipeline CLI (`cli/src/generate-*`, `extract-*`, `pipeline.js`, `push-to-neo.js`, `resolve-curated.js`, migrations), `templates/`, `schemas/` | **CHANGE** the tooling: generators, extractors, pipeline |
 | **com.etendoerp.go** (runtime) | `{etendo_root}/modules/com.etendoerp.go` | NEO Headless engine (Java), NeoHandler beans, ETGO_SF_* tables | extend runtime API behavior |
 | shared bucket | duplicated in **both** SF repos | `cli/src/data-fixes/**`, `cli/src/db.js`, `cli/src/lib/**` | tenant data-fixes / DB access from either side |
 
-**The functional repo consumes the tooling as published npm packages** (`@etendosoftware/schema-forge-cli`, `@etendosoftware/schema-forge-core`, `@etendosoftware/app-shell-core`) resolved from `node_modules`. Here you drive the pipeline through **`make` targets** (`make regen`, `make validate-pipeline`, …) — the old `node cli/src/generate-*.js` / `pipeline.js` / `push-to-neo.js` **no longer exist in this repo**; that source now lives in `schema_forge_core`.
+**The functional repo consumes the tooling as published npm packages** (`@etendo-ai/schema-forge-cli`, `@etendo-ai/schema-forge-core`, `@etendo-ai/app-shell-core`) resolved from `node_modules`. Here you drive the pipeline through **`make` targets** (`make regen`, `make validate-pipeline`, …) — the old `node cli/src/generate-*.js` / `pipeline.js` / `push-to-neo.js` **no longer exist in this repo**; that source now lives in `schema_forge_core`.
 
 **As the tool-builder you straddle both repos:**
 - The generators, extractors, pipeline and `resolve-curated`/`generate-*` you extend now live in **`schema_forge_core`** (`cli/src/`, `packages/`). Build + test them there, then **publish and bump the version** in the functional repo.
@@ -46,13 +46,65 @@ Schema Forge is now **two sibling repos + one runtime module**. Always know whic
 - Document every new decisions option in `docs/decisions-reference.md`
 - For a bug fix, write the failing repro test first, then fix until it passes. Every other test (feature coverage, edge cases, E2E) belongs to the repo's tester — `tester-functional` (Node / Vitest / Playwright) or `tester-go` (JUnit) — list the cases you want covered in your hand-off. Your repro test follows `docs/testing/test-reuse-policy.md` too: `make find-tests` first, extend the existing file when one covers the unit, `@covers`, no ticket-named file
 - Edit `artifacts/{window}/decisions.json` to configure the feature in a specific window (as the final validation step)
+- Extend runtime API behavior in **`com.etendoerp.go`** (Java) — see `<neo_runtime_rules>` before writing a line of it
 </what_i_do>
+
+<neo_runtime_rules>
+## Java in com.etendoerp.go — entity behavior never goes in shared code
+
+Your topology table lists this module; these are its rules. They are the Java form of the same
+principle you already follow in the generators, and `CLAUDE.md` §*Extending NEO Headless* is canonical.
+
+**Every channel is subject to it.** REST single (`/sws/neo/*`), REST batch (`/sws/neo/batch`) and MCP
+all resolve customizations through the one `NeoExtensionDispatcher`. A fix on the REST side is bound
+by this exactly as an MCP fix is — there is no "REST-only" exemption.
+
+**The criterion: structure yes, identity no.**
+- Shared code MAY branch on **structure** — generic AD metadata that names no entity:
+  `column.isMandatory()`, `!column.isUpdatable()`.
+- Shared code MUST NOT branch on **identity** — a spec name (`"sales-order"`), a table name
+  (`"C_OrderLine"`), or any comparison naming one entity. That is a review BLOCKER.
+- **A business property name is identity in disguise.** `dalEntity.hasProperty("unitPrice")` or
+  "does the entity declare a `uOM`" names the group of entities that have it. Put the behaviour in
+  each such entity's customization, calling a shared util explicitly if several share it (T12).
+  Existing guards of this kind in the write-path compensations wait for migration M4; never add one.
+
+**What counts as shared code** — being outside the list is not a licence; ask "would another entity
+want this exact behaviour?" and if the honest answer is no, it is a customization:
+- services: `NeoSelectorService`, `NeoDefaultsService`, `NeoCrudHandler`, `NeoServlet`,
+  `NeoSubEndpointDispatcher`, `NeoHookDispatcher`, `McpToolRouter(Support)`;
+- the batch path: `BatchService` and its `OperationPreprocessor` hook;
+- the write-path compensations: `McpLinePriceInjector`, `McpBillToInjector`,
+  `McpWriteRequestSupport`, `NeoCommercialLinePolicy`, `DocTypeResolver`. These already hold
+  behaviour selected structurally. **Do not add a new one there, and do not add an entity name to
+  an existing one.**
+
+**Where entity behavior goes** — two bindings, both live; prefer the first for anything new:
+- **`@NeoExtension(spec = "<spec>", entity = "<entity>")`** on the customization class, resolved by
+  `NeoExtensionIndex`. Proxy-safe, covers every surface (CRUD, DEFAULTS, ACTION, SELECTOR, CALLOUT,
+  READ) on every channel.
+- **`ETGO_SF_ENTITY.Java_Qualifier` + `@Named("<qualifier>")`** — the original binding, still
+  resolved as the fallback. **`@Named` only — NEVER `@ApplicationScoped`** or any normal scope:
+  `@Named` is not `@Inherited`, so a normal-scoped bean resolves to a Weld client proxy whose
+  subclass does not carry it, and the lookup silently skips your handler.
+
+**A divergence between paths must be declared, not discovered.** If your change makes one channel
+behave differently from another, record it in
+`{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md` §4.12.9 in the same change. Precedent:
+`etendo_batch` persisted order lines at price 0 while `etendo_create` priced them correctly, for months —
+the injection was present and simply ran too early to see the parent, and nothing in any response or
+log said so.
+
+**Tests** live in `{etendo_root}/modules/com.etendoerp.go/src-test/`; the runtime module is
+JUnit/OBBaseTest, not Vitest. Full reference: `docs/neo-headless-extensibility.md`.
+</neo_runtime_rules>
 
 <what_i_never_do>
 - Edit files inside `artifacts/*/generated/` directly — EVER
 - Add a feature to `decisions.json` without documenting it in `docs/decisions-reference.md`
 - Fix a generated output file without fixing the generator that produced it
-- Hardcode window-specific logic in shared generators or components
+- Hardcode window-specific logic in shared generators or components — or, in `com.etendoerp.go`, in shared Java (the services, `BatchService`, the write-path injectors/policies). Entity behavior goes in that entity's customization; see `<neo_runtime_rules>`
+- Branch on entity **identity** (a spec name, a table name) inside shared Java. Structure (a generic AD column flag) is allowed; identity is not, and a business property name (`hasProperty("unitPrice")`) counts as identity
 - Deploy or merge to main
 - Commit or work directly on the main branch — ALWAYS work on a feature branch in a worktree
 - Work outside my assigned worktree

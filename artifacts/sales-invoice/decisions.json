@@ -3,6 +3,7 @@
   "window": {
     "category": "sales",
     "name": "Sales Invoice",
+    "agentPrompt": "#REF#agent-prompts/sales-invoice/spec.md",
     "documentDateField": "invoiceDate",
     "selectorPriceCurrency": "org",
     "salesTheme": true,
@@ -42,9 +43,10 @@
       {
         "key": "reversedInvoices",
         "labelKey": "rectificationsTab",
-        "component": "ReversedInvoicesPanel",
-        "importFrom": "@/windows/custom/sales-invoice/ReversedInvoicesPanel.jsx",
-        "placement": "tab"
+        "component": "SalesRectificationsTab",
+        "importFrom": "@/windows/custom/sales-invoice/SalesRectificationsTab.jsx",
+        "placement": "tab",
+        "_note": "ETP-6002 (CP-26): shown only when the document type is a rectificative; an original invoice sees its rectificatives as related-documents chips instead (the ETP-5745 CP-12 in-tab view is dropped). An extraTabs entry is always visible unless its component reports onVisibilityChange(false); SalesRectificationsTab does that from the AR subtype (arInvoiceSubtype, or the selected document type on a new invoice). The reversedInvoices entity displayLogic below does NOT govern this tab (renderTab is false)."
       }
     ],
     "menuActions": [
@@ -54,8 +56,7 @@
         "labelKey": "reactivate",
         "visibleWhenStatus": "CO",
         "documentAction": "RE",
-        "successKey": "reactivated",
-        "preUnpost": true
+        "successKey": "reactivated"
       },
       {
         "key": "post",
@@ -83,6 +84,7 @@
         "tabOrder": 50,
         "requireSavedRecord": true,
         "readOnlyLogic": "@Posted@='Y' | @HASREVERSEDINVOICESO@='Y' | @HASREVERSEDINVOICEPO@='Y'",
+        "visibleWhenLogic": "@C_Currency_ID@!'' & @C_Currency_ID@!@#OrgCurrencyId@",
         "_note": "ETP-4837 follow-up: this TAB-level readOnlyLogic (evaluated against the HEADER record via evalTabReadOnly/DetailView.jsx) is the correct place for header-derived flags. A field-level readOnlyLogic on rate/exchangeRates fields is evaluated against the LINE record instead (see DetailView.jsx ~L3799), so @Posted@/@HASREVERSEDINVOICE*@ never resolve there — C_Conversion_Rate_Document rows carry no such columns. Do not re-add per-field readOnlyLogic here for header flags. ETP-5657: @Processed@='Y' was deliberately dropped from this rule, reversing the ETP-4030 completion lock for the tab only — exchange rates stay editable on a completed-but-unposted invoice and lock once it is posted (editable again after unpost) or reversed. Core's C_CONVERSION_RATE_DOCUMENT_TRG still rejects writes on posted invoices server-side. The header currency/rate picker keeps its own @Processed@='Y' lock."
       }
     },
@@ -104,7 +106,8 @@
         "C_DocTypeTarget_ID": "Tipo de documento",
         "PriceList": "Precio",
         "Foreign_Amount": "Importe en Moneda Objetivo",
-        "em_etgo_tbai_status": "Estado TicketBAI"
+        "em_etgo_tbai_status": "Estado TicketBAI",
+        "C_UOM_ID": "Unidad"
       },
       "en_US": {
         "OutstandingAmt": "Outstanding Amount",
@@ -112,10 +115,12 @@
         "em_etgo_delivery_status": "Delivery Status",
         "C_DocTypeTarget_ID": "Document Type",
         "Foreign_Amount": "Target Currency Amount",
-        "em_etgo_tbai_status": "TicketBAI Status"
+        "em_etgo_tbai_status": "TicketBAI Status",
+        "C_UOM_ID": "Unit"
       },
       "es_AR": {
-        "OutstandingAmt": "Saldo pendiente"
+        "OutstandingAmt": "Saldo pendiente",
+        "C_UOM_ID": "Unidad"
       }
     },
     "subsetFilters": [
@@ -151,7 +156,7 @@
   },
   "entities": {
     "header": {
-      "javaQualifier": "salesInvoiceHeaderHandler",
+      "agentPrompt": "To invoice in another currency, send currency on the header create: the exchange rate (eTGOCurrencyRate) is set by the server from the conversion rate valid on the invoice date, and the default price list stays valid (it is in the company's currency; a line's unitPrice is in the invoice's currency). You do not need to read the price lists or the conversion rates first. If no rate exists for that date, the save is refused naming it: ask the user for the rate, then send eTGOCurrencyRate.",
       "namedFilters": [
         {
           "name": "completed",
@@ -188,7 +193,8 @@
           "readOnlyLogic": "@Processed@='Y'",
           "section": "principal",
           "seq": 10,
-          "businessCritical": true
+          "businessCritical": true,
+          "agentPrompt": "The customer, as its id plus the name in businessPartner$_identifier. Names can repeat: to tell two apart, read their searchKey and taxID with one etendo_list on contacts/businessPartner filtered by id: {in: [ids]}."
         },
         "invoiceDate": {
           "grid": true,
@@ -196,7 +202,8 @@
           "searchable": true,
           "section": "principal",
           "seq": 30,
-          "businessCritical": true
+          "businessCritical": true,
+          "agentPrompt": "The invoice date. If omitted the server proposes today, as the form does. When the user names a date, or the invoice copies an earlier document, send that date explicitly."
         },
         "accountingDate": {
           "visibility": "editable",
@@ -205,7 +212,8 @@
           "section": "principal",
           "seq": 35,
           "readOnlyLogic": "@Posted@='Y'",
-          "_note": "ETP-5273: re-reverts ETP-4531 (2026-07-17), which unified accountingDate with invoiceDate and hid the field. accountingDate is independent and editable again, mirroring the original design. Deliberately @Posted@ rather than this window's dominant @Processed@='Y' pattern: Posted='Y' means the entry is already in the GL ledger; Processed='Y' alone would also lock the date during a failed-posting-attempt state, where the user may still need to correct it before retrying the post."
+          "_note": "ETP-5273: re-reverts ETP-4531 (2026-07-17), which unified accountingDate with invoiceDate and hid the field. accountingDate is independent and editable again, mirroring the original design. Deliberately @Posted@ rather than this window's dominant @Processed@='Y' pattern: Posted='Y' means the entry is already in the GL ledger; Processed='Y' alone would also lock the date during a failed-posting-attempt state, where the user may still need to correct it before retrying the post.",
+          "agentPrompt": "The date the invoice is posted to the ledger; it must fall in an open period. If omitted it follows the invoice date (today when that was omitted too)."
         },
         "partnerAddress": {
           "reference": "BusinessPartnerLocation",
@@ -226,7 +234,13 @@
           "inputMode": "selector",
           "section": "principal",
           "seq": 60,
-          "reference": "PaymentTerm"
+          "reference": "PaymentTerm",
+          "allowCreate": true,
+          "createSpec": "payment-term",
+          "createEntity": "header",
+          "createLabelKey": "paymentTermCreate",
+          "createTitleKey": "paymentTermCreateTitle",
+          "createNamePlaceholderKey": "paymentTermDaysPlaceholder"
         },
         "priceList": {
           "visibility": "editable",
@@ -260,7 +274,7 @@
         },
         "documentAction": {
           "visibility": "system",
-          "agentPrompt": "Document workflow action for this sales invoice. Fire it with etendo_action, sending the chosen value as parameters.docAction (e.g. {\"docAction\":\"CO\"}). From documentStatus=DR (Draft): CO completes the invoice — it assigns the final document number, computes taxes and totals and creates the payment plan; VO voids it. From documentStatus=CO (Completed): RE reactivates it back to DR, and the UI unposts the invoice first when it was already posted — so check the posted field and expect the accounting entries to be removed. CL closes it. Preconditions for CO: at least one line, a customer with payment terms, and an open period for the accounting date. Completing does NOT post to the ledger, and posted is not a documentAction value (never send PO here): book a completed, not-posted invoice with etendo_action(action:'post'); remove the accounting entries of a completed AND posted invoice with etendo_action(action:'unpost'). Unposting is NOT reactivation (RE): the invoice stays CO, and only accountingDate, project, costcenter, line project/costcenter and the exchange rates become correctable — then post again. Do unpost, fix and post in one go, since a background accounting process may re-post an unposted invoice within ~5 minutes. Read documentStatus and posted with etendo_get before acting. The remaining values offered in actionValues (AP, PR, RA, RC, RJ, XL) come from the shared AD list and are not part of this window's flow."
+          "agentPrompt": "Document workflow action for this sales invoice. Fire it with etendo_action, sending the chosen value as parameters.docAction (e.g. {\"docAction\":\"CO\"}). From documentStatus=DR (Draft): CO completes the invoice — it assigns the final document number, computes taxes and totals and creates the payment plan; a draft takes CO only (delete it to discard it). From documentStatus=CO (Completed): RE reactivates it back to DR; on a posted invoice the server removes its accounting entries first (un-post) and the answer lists steps [unpost, reactivate] — if the reactivation is then refused, the un-post stays and the answer says so in partial. RE only reopens a completed invoice as a draft to fix it; it does NOT void it. To void an issued invoice, issue a full credit note: a new sales-invoice with the corrective transactionDocument (etendo_selectors), its lines taken with importOriginInvoiceLines, then CO. Only CO and RE are accepted as docAction: any other value is refused with 422 listing the allowed ones. Preconditions for CO: at least one line, a customer with payment terms, and an open period for the accounting date. Completing does NOT post to the ledger, and posted is not a documentAction value (never send PO here): book a completed, not-posted invoice with etendo_action(action:'post'); remove the accounting entries of a completed AND posted invoice with etendo_action(action:'unpost'). post and unpost need the showAccountingFields capability: without it they are refused with 403 and the posted field is not returned. Unposting is NOT reactivation (RE): the invoice stays CO, and only accountingDate, project, costcenter, line project/costcenter and the exchange rates become correctable — then post again. Do unpost, fix and post in one go, since a background accounting process may re-post an unposted invoice within ~5 minutes. Read documentStatus and posted with etendo_get before acting."
         },
         "createLinesFromOrder": {
           "visibility": "discarded"
@@ -324,14 +338,16 @@
         },
         "grandTotalAmount": {
           "visibility": "readOnly",
+          "defaultExpr": "0",
+          "form": false,
           "grid": true,
           "gridOrder": 6,
-          "section": "summary",
           "businessCritical": true
         },
         "summedLineAmount": {
           "visibility": "readOnly",
-          "section": "summary"
+          "defaultExpr": "0",
+          "form": false
         },
         "outstandingAmount": {
           "visibility": "readOnly",
@@ -368,6 +384,13 @@
           "visibility": "readOnly",
           "grid": false,
           "form": false
+        },
+        "etgoRemittedAmt": {
+          "visibility": "readOnly",
+          "grid": false,
+          "form": false,
+          "displayLogic": null,
+          "agentPrompt": "Amount currently in a confirmed remittance (payments in status Remitted, REM_SENT), still outstanding until collected: it stays included in outstandingAmount, but that part cannot be registered as a payment from the invoice (the remittance will collect it). 0 when nothing is remitted. Read-only, computed by the system."
         },
         "totalPaid": {
           "visibility": "discarded"
@@ -467,7 +490,8 @@
         },
         "etgoTotalDiscount": {
           "visibility": "editable",
-          "form": false
+          "form": false,
+          "agentPrompt": "The invoice's total discount: always a percentage (0 to 100), never an amount. It applies to the subtotal of the lines after their own line discounts (each line keeps its line discount). Importing from orders (importOrderLines) and invoicing an order in one step carry the orders' global discount here as the same %. On a draft it can be changed with etendo_update; the totals are recomputed."
         },
         "aeatsiiClaveTipo": {
           "visibility": "editable",
@@ -642,7 +666,11 @@
           "min": false
         },
         "uOM": {
-          "visibility": "system"
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 4,
+          "gridReadOnly": true,
+          "display": "tag"
         },
         "listPrice": {
           "visibility": "editable",
@@ -650,7 +678,7 @@
           "form": true,
           "inputMode": "number",
           "order": 4,
-          "gridOrder": 4,
+          "gridOrder": 5,
           "section": "principal",
           "columnType": "amount",
           "min": false
@@ -661,7 +689,7 @@
           "form": true,
           "inputMode": "number",
           "order": 5,
-          "gridOrder": 5,
+          "gridOrder": 6,
           "section": "principal",
           "derivation": null,
           "readOnlyLogic": "@Processed@='Y'",
@@ -675,12 +703,13 @@
         "tax": {
           "grid": true,
           "order": 6,
-          "gridOrder": 6,
+          "gridOrder": 7,
           "section": "principal",
           "inputMode": "selector",
           "forceCalloutFields": [
             "lineNetAmount"
-          ]
+          ],
+          "agentPrompt": "Normally omit it: the server picks the tax from the product's tax category and the customer's tax category (a customer under 'Recargo de Equivalencia' gets the tax with the surcharge), as the form does. To see or change the options for this line, call etendo_selectors for 'tax' with recordContext {product, businessPartner, invoiceDate} — not the tax/tax catalogue, which lists every rate, including inactive and future ones."
         },
         "lineNetAmount": {
           "visibility": "system",
@@ -707,7 +736,7 @@
         "grossAmount": {
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 7,
+          "gridOrder": 8,
           "form": true,
           "section": "principal",
           "displayLogic": null
@@ -936,9 +965,42 @@
       }
     },
     "accounting": {
-      "exclude": true
+      "readOnly": true,
+      "name": "accounting",
+      "renderTab": false,
+      "_note": "ETP-5852 (M-81): read-only journal lines of the invoice for agents, as purchase-invoice/accounting. renderTab:false — the app shows no accounting tab on either invoice window.",
+      "fields": {
+        "account": {
+          "grid": true,
+          "reference": null,
+          "inputMode": null
+        },
+        "accountingDate": {
+          "grid": true
+        },
+        "postingType": {
+          "visibility": "readOnly"
+        },
+        "debit": {
+          "grid": true
+        },
+        "credit": {
+          "grid": true
+        },
+        "description": {
+          "visibility": "readOnly"
+        },
+        "accountingFact": {
+          "name": "factAcct"
+        },
+        "table": {
+          "name": "adTable"
+        }
+      },
+      "javaQualifier": "factAcctHandler"
     },
     "exchangeRates": {
+      "publicApi": { "readOnly": true },
       "fields": {
         "active": {
           "visibility": "system"
@@ -955,9 +1017,7 @@
           "gridReadOnly": true
         },
         "rate": {
-          "grid": true,
-          "type": "number",
-          "_note": "ETP-5657: explicit numeric type override. C_Conversion_Rate_Document.Rate uses AD reference 800019 'General Quantity', which the core extractor's reference map does not cover, so it is extracted as type 'string' (maxLength 10) and the inline editor treated the rate as plain text (raw '0.68027210884', no locale decimal comma). 'number' (not 'decimal') is used on purpose: generate-frontend maps it to a 'number' table column and, with explicitType, a 'number' form field; InlineLinesPanel only edits types in EDITABLE_TYPES (which has 'number' but not 'decimal') and routes NUMERIC_FIELD_TYPES through MaskedAmountInput without 2-decimal grouping. The string-only maxLength passthrough is dropped on the numeric path. Remove once ref 800019 is mapped in schema_forge_core."
+          "grid": true
         },
         "foreignAmount": {
           "grid": true,

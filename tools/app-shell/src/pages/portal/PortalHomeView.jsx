@@ -1,0 +1,851 @@
+import {
+  ArrowUpRightIcon,
+  CalendarBlankIcon,
+  CaretDownIcon,
+  CaretRightIcon,
+  ChartBarHorizontalIcon,
+  ChartBarIcon,
+  CheckIcon,
+  FileTextIcon,
+  MagnifyingGlassIcon,
+  SmileyIcon,
+} from '@phosphor-icons/react';
+import { useEffect, useState } from 'react';
+
+// The design's own Phosphor icons (spec of 2026-11-17), with the library's `*Icon` names like the
+// rest of the app (`pages/first-steps/firstStepsIcons.js`). Phosphor sizes by its `size` prop.
+
+import { useUI } from '@/i18n';
+import { cn } from '@/lib/utils';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
+import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
+import { niceScale } from '@/lib/dashboardNumberFormat.js';
+import { formatCalendarDate } from '@/lib/dateOnly.js';
+import {
+  PORTAL_CHART_MONTHS, PORTAL_ERROR, searchPortalDocuments,
+} from '@/lib/portal/portalApi.js';
+import {
+  GlobalSearchEmpty, GlobalSearchGroup, GlobalSearchItem, GlobalSearchList,
+} from '@/components/global-search/GlobalSearchPrimitives.jsx';
+import { PORTAL_KIND_ICONS } from './PortalShell.jsx';
+import {
+  PortalDate, PortalDesktopHeader, PortalMain, PortalMoney, PortalRowBadge, PortalSearchPill,
+  PortalConvertedAmount, portalShowsConverted,
+  PortalSection, PortalTag, PORTAL_DASHBOARD_SECTION_TITLE, PORTAL_ROW_FOCUS, usePortalLocale,
+} from './PortalBits.jsx';
+import { PORTAL_HIGHLIGHTS, PORTAL_KIND_META, documentLabelKey } from './portalPresentation.js';
+import PortalMobileHomeSummary from './PortalMobileHomeSummary.jsx';
+
+const SEARCH_DEBOUNCE_MS = 300;
+
+/** The tiles' order in the design (Main / Movil-Inicio): what most often needs the customer first. */
+const TILE_ORDER = Object.freeze(['QUOTATION', 'INVOICE', 'ORDER', 'SHIPMENT']);
+
+/**
+ * "Inicio" (design Main / Movil-Inicio; desktop aligned with the designer's spec of 2026-11-17),
+ * every figure from `GET /sws/portal/home`, aggregated server-side.
+ *
+ * Desktop: the top bar ("Portal del cliente" and the search across every kind); the greeting and
+ * the period button (which drives the "Facturado por mes" chart); "Requiere tu atención" (one tile
+ * per kind) beside "Tu saldo" (paid this year, then pending payment); "Documentos recientes"
+ * beside the chart, which switches between vertical and horizontal bars.
+ * Mobile (light redesign, 2026-12-03): below the shell's Etendo band, the white summary card
+ * (`PortalMobileHomeSummary`), the tiles in one horizontal row and the recent documents.
+ */
+export default function PortalHomeView({
+  apiFetch, token, identity, logoUrl, home, months, onMonthsChange, onNavigate, onInvalid,
+}) {
+  const ui = useUI();
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
+  const search = usePortalSearch(apiFetch, token, onInvalid);
+  const balances = home?.balances ?? [];
+  const tiles = home?.tiles ?? {};
+  const recent = home?.recent ?? [];
+  // ETP-6209 KPIs: an open says where it came from (navigation state, never the URL).
+  const openFrom = (origin) => (document) => onNavigate({ view: 'doc', kind: document.kind, id: document.id }, origin);
+  // "Ver todos" opens the list of the newest document's kind: the recent list mixes every kind,
+  // and that is the list it most likely continues.
+  const viewAll = () => onNavigate({ view: 'list', kind: recent[0]?.kind ?? 'INVOICE' });
+
+  // "Ver todos en …" of the search: that kind's list, opened on the same search (ETP-6209).
+  const searchInKind = (kind) => onNavigate({ view: 'list', kind, q: search.input.trim() });
+
+  const searchBox = (
+    <PortalSearchPill
+      value={search.input}
+      onChange={search.setInput}
+      placeholder={ui('portalSearchAllPlaceholder')}
+      label={ui('portalSearch')}
+      testId="portal-global-search"
+      data-testid="PortalSearchPill__beaeb4">
+      <SearchResults
+        search={search}
+        onOpen={openFrom('search')}
+        onSeeAll={searchInKind}
+        data-testid="SearchResults__beaeb4" />
+    </PortalSearchPill>
+  );
+
+  return (
+    <>
+      <PortalDesktopHeader
+        title={ui('portalPageTitle')}
+        breadcrumb={ui('portalPageTitle')}
+        search={searchBox}
+        size="lg"
+        data-testid="PortalDesktopHeader__beaeb4" />
+
+      <PortalMain
+        className="gap-2 overflow-y-auto bg-[#F3F5F9] px-4 pb-28 md:gap-4 md:rounded-xl md:p-2"
+        testId="portal-home"
+        data-testid="PortalMain__beaeb4">
+        {/* Mobile (light redesign 2026-12-03): the summary card at the top, scrolling with the page. */}
+        <PortalMobileHomeSummary
+          identity={identity}
+          logoUrl={logoUrl}
+          balances={balances}
+          converted={home?.convertedBalance ?? null}
+          convertedOverdue={home?.convertedOverdue ?? null}
+          onSearch={() => setMobileSearchOpen((value) => !value)}
+          onNavigate={onNavigate}
+          data-testid="PortalMobileHomeSummary__beaeb4" />
+        {mobileSearchOpen ? <div className="md:hidden">{searchBox}</div> : null}
+
+        <Greeting
+          identity={identity}
+          months={months}
+          onMonthsChange={onMonthsChange}
+          data-testid="Greeting__beaeb4" />
+
+        {/* Desktop, from both Figma frames: at the 1440px design width the four tiles are 205px
+            and "Requiere tu atención" hugs them (901px), "Tu saldo" takes the rest — 259px with the
+            rail expanded, 443px collapsed. Other widths keep that rail state's proportion (901 :
+            259 or 901 : 443), so the tiles grow or shrink with the window and "Tu saldo" never
+            balloons; "Tu saldo" never goes under 258px. The four tiles share their card equally. A
+            row is at least 226px tall and grows when real content needs it (both cards keep the
+            same height: grid items stretch); it never stretches to the window; the body scrolls. */}
+        <div className="flex flex-wrap items-start gap-3 md:grid md:grid-cols-[minmax(0,901fr)_minmax(258px,259fr)] md:items-stretch md:gap-4 md:group-data-[rail=collapsed]/shell:grid-cols-[minmax(0,901fr)_minmax(258px,443fr)]">
+          <section
+            className="-mx-4 min-w-0 flex-[2_1_560px] md:mx-0 md:flex md:min-h-[226px] md:flex-col md:overflow-hidden md:rounded-lg md:border md:border-border"
+            aria-label={ui('portalAttentionTitle')}
+            data-testid="portal-tiles"
+          >
+            {/* Mobile (light redesign 2026-12-03): the title (padding 16px 16px 8px; the design's
+                header button is invisible, so none is drawn), then the tiles in one horizontal row. */}
+            <h2 className="px-4 pb-2 pt-4 text-base font-medium leading-6 tracking-[-0.005em] text-[#2C3142] md:hidden [font-family:inherit]">
+              {ui('portalAttentionTitle')}
+            </h2>
+            <div className="hidden h-10 items-center border-b border-border bg-muted px-3 py-2 md:flex">
+              <h2 className={PORTAL_DASHBOARD_SECTION_TITLE}>{ui('portalAttentionTitle')}</h2>
+            </div>
+            <div
+              className="flex gap-2 overflow-x-auto px-4 pb-1 md:grid md:min-h-0 md:flex-1 md:grid-cols-4 md:gap-4 md:overflow-visible md:p-4"
+              style={{ scrollbarWidth: 'none' }}
+            >
+              {TILE_ORDER.map((kind) => (
+                <KindTile
+                  key={kind}
+                  kind={kind}
+                  tile={tiles[kind]}
+                  onNavigate={onNavigate}
+                  data-testid="KindTile__beaeb4" />
+              ))}
+            </div>
+          </section>
+
+          <PortalSection
+            title={ui('portalBalanceTitle')}
+            className="hidden flex-[1_1_280px] md:block md:min-h-[226px]"
+            testId="portal-balance"
+            variant="dashboard"
+            data-testid="PortalSection__beaeb4">
+            <Balance
+              balances={balances}
+              converted={home?.convertedBalance ?? null}
+              convertedPaid={home?.convertedPaidThisYear ?? null}
+              paid={home?.paidThisYear ?? []}
+              data-testid="Balance__beaeb4" />
+          </PortalSection>
+        </div>
+
+        {/* A row at least 320px tall (it grows with its content): "Documentos recientes" and the chart keep the design's 520 : 840 at every
+            width (the Figma's 520px card beside a growing chart, as a ratio so neither empties),
+            the documents never under the 440px their widest row needs on one line. */}
+        <div className="grid gap-3 md:grid-cols-[minmax(440px,520fr)_minmax(0,824fr)] md:gap-4">
+          <PortalSection
+            title={ui('portalRecentDocuments')}
+            action={(
+              <>
+                {/* Mobile keeps its "Ver todos" link; desktop has the spec's round arrow button. */}
+                <button
+                  type="button"
+                  onClick={viewAll}
+                  className="text-sm font-medium leading-6 text-[#1B1A1F] underline underline-offset-2 hover:text-primary md:hidden"
+                  data-testid="portal-recent-view-all-mobile"
+                >
+                  {ui('portalViewAll')}
+                </button>
+                <button
+                  type="button"
+                  onClick={viewAll}
+                  aria-label={ui('portalViewAll')}
+                  title={ui('portalViewAll')}
+                  className="hidden h-6 w-6 items-center justify-center rounded-full text-muted-foreground hover:bg-card hover:text-foreground md:flex"
+                  data-testid="portal-recent-view-all"
+                >
+                  <ArrowUpRightIcon size={16} aria-hidden="true" data-testid="ArrowUpRight__beaeb4" />
+                </button>
+              </>
+            )}
+            // Mobile (redesign): the title and "Ver todos" sit above a white rounded card.
+            className="overflow-visible rounded-none border-0 bg-transparent md:flex md:min-h-[320px] md:flex-col md:overflow-hidden md:rounded-lg md:border md:bg-card"
+            headerClassName="h-auto border-0 bg-transparent px-0 pb-2 pt-4 md:border-b md:bg-muted"
+            titleClassName="max-md:text-base max-md:font-medium max-md:normal-case max-md:leading-6 max-md:tracking-[-0.005em] max-md:text-[#2C3142]"
+            testId="portal-recent"
+            variant="dashboard"
+            data-testid="PortalSection__beaeb4">
+            <RecentDocuments recent={recent} onOpen={openFrom('home')} data-testid="RecentDocuments__beaeb4" />
+          </PortalSection>
+
+          <PortalSection
+            title={ui('portalInvoicedPerMonth')}
+            className="hidden md:flex md:min-h-[320px] md:flex-col"
+            testId="portal-chart"
+            variant="dashboard"
+            data-testid="PortalSection__beaeb4">
+            <InvoicedChart
+              chart={home?.chart}
+              year={home?.invoicesThisYear}
+              data-testid="InvoicedChart__beaeb4" />
+          </PortalSection>
+        </div>
+      </PortalMain>
+    </>
+  );
+}
+
+/** The header search across every kind, debounced; 401 ends on the page's re-check. */
+function usePortalSearch(apiFetch, token, onInvalid) {
+  const [input, setInput] = useState('');
+  // `null` until a query is sent; then `{ documents, groups }` (searchPortalDocuments).
+  const [results, setResults] = useState(null);
+
+  useEffect(() => {
+    const query = input.trim();
+    if (!query) {
+      setResults(null);
+      return undefined;
+    }
+    let active = true;
+    const timer = setTimeout(() => {
+      searchPortalDocuments(apiFetch, token, query).then((found) => {
+        if (active) setResults(found);
+      }).catch((error) => {
+        if (!active) return;
+        if (error?.code === PORTAL_ERROR.invalidLink) onInvalid();
+        else setResults({ documents: [], groups: [] });
+      });
+    }, SEARCH_DEBOUNCE_MS);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [apiFetch, token, input, onInvalid]);
+
+  return { input, setInput, results };
+}
+
+/**
+ * The search's dropdown, as the app's global search draws its results (ETP-6209: the
+ * `GlobalSearch*` primitives of `CommandPalette`): one group per document kind, headed by the
+ * kind's plural name, with its matching documents and a last "Ver todos en <kind>" item that opens
+ * that kind's list on the same search — the portal's "which window to go into". A kind the bundle
+ * does not know is left out.
+ */
+function SearchResults({ search, onOpen, onSeeAll }) {
+  const ui = useUI();
+  if (search.results == null) return null;
+  const groups = (search.results.groups ?? []).filter((group) => PORTAL_KIND_META[group.kind]);
+  return (
+    <div
+      className="absolute inset-x-0 top-full z-30 mt-1.5 overflow-hidden rounded-lg border border-border bg-card shadow-lg"
+      data-testid="portal-search-results"
+    >
+      <GlobalSearchList className="max-h-[min(480px,60vh)]" data-testid="GlobalSearchList__beaeb4">
+        {groups.length === 0 ? (
+          <GlobalSearchEmpty data-testid="GlobalSearchEmpty__beaeb4">{ui('portalSearchNoResults')}</GlobalSearchEmpty>
+        ) : groups.map((group) => {
+          const kindKey = group.kind.toLowerCase();
+          const plural = ui(PORTAL_KIND_META[group.kind].pluralKey);
+          // "See all in Invoices" / "Ver todos en facturas": Spanish lowercases the kind mid-sentence.
+          return (
+            <GlobalSearchGroup
+              key={group.kind}
+              heading={plural}
+              data-testid={`portal-search-group-${kindKey}`}>
+              {group.documents.map((document) => (
+                <GlobalSearchItem
+                  key={`${document.kind}:${document.id}`}
+                  onSelect={() => onOpen(document)}
+                  className={`gap-2.5 ${PORTAL_ROW_FOCUS}`}
+                  data-testid="portal-search-result"
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {ui(documentLabelKey(document))} <span className="text-muted-foreground">{document.documentNo}</span>
+                  </span>
+                  <PortalRowBadge document={document} data-testid="PortalRowBadge__beaeb4" />
+                </GlobalSearchItem>
+              ))}
+              <GlobalSearchItem
+                onSelect={() => onSeeAll(group.kind)}
+                className={`text-muted-foreground ${PORTAL_ROW_FOCUS}`}
+                data-testid={`portal-search-see-all-${kindKey}`}
+              >
+                <MagnifyingGlassIcon size={16} aria-hidden="true" className="shrink-0" data-testid="MagnifyingGlass__beaeb4" />
+                <span className="min-w-0 flex-1 truncate">{ui('portalSearchSeeAllIn', { kind: plural, kindLower: plural.toLocaleLowerCase() })}</span>
+                {group.count != null ? (
+                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs tabular-nums" data-testid="portal-search-group-count">
+                    {group.count}
+                  </span>
+                ) : null}
+              </GlobalSearchItem>
+            </GlobalSearchGroup>
+          );
+        })}
+      </GlobalSearchList>
+    </div>
+  );
+}
+
+/** "Hola, …" and the headline, with the period button on desktop. */
+function Greeting({ identity, months, onMonthsChange }) {
+  const ui = useUI();
+  return (
+    <div className="hidden flex-wrap items-center justify-between gap-3 md:flex">
+      <div className="flex items-center gap-3">
+        <div className="hidden h-10 w-10 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground md:flex">
+          <SmileyIcon size={20} aria-hidden="true" data-testid="Smiley__beaeb4" />
+        </div>
+        <div className="flex min-w-0 flex-col gap-1 md:gap-0">
+          {identity?.businessPartnerName ? (
+            <span className="text-sm text-muted-foreground md:text-xs md:leading-4 md:text-foreground" data-testid="portal-greeting">
+              {ui('portalGreeting', { name: identity.businessPartnerName })}
+            </span>
+          ) : null}
+          <h2 className="text-[28px] font-bold leading-9 tracking-[-0.01em] md:hidden">
+            {ui('portalHomeHeadlineGeneric')}
+          </h2>
+          <h2 className="hidden text-lg font-semibold leading-6 md:block" data-testid="portal-headline">
+            {identity?.tenantName
+              ? ui('portalHomeHeadline', { tenantName: identity.tenantName })
+              : ui('portalHomeHeadlineGeneric')}
+          </h2>
+        </div>
+      </div>
+      <DropdownMenu data-testid="DropdownMenu__beaeb4">
+        <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__beaeb4">
+          <button
+            type="button"
+            className="hidden h-10 items-center gap-2 rounded-lg border border-border bg-card px-3 text-sm font-medium md:inline-flex"
+            data-testid="portal-period"
+          >
+            <CalendarBlankIcon size={20} aria-hidden="true" data-testid="CalendarBlank__beaeb4" />
+            {ui('portalPeriodMonths', { count: months })}
+            <CaretDownIcon size={16} aria-hidden="true" data-testid="CaretDown__beaeb4" />
+          </button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="end" data-testid="DropdownMenuContent__beaeb4">
+          {PORTAL_CHART_MONTHS.map((option) => (
+            <DropdownMenuItem
+              key={option}
+              onSelect={() => onMonthsChange(option)}
+              data-testid={`portal-period-${option}`}
+            >
+              {ui('portalPeriodMonths', { count: option })}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  );
+}
+
+/**
+ * "Tu saldo" (desktop, spec of 2026-11-17): "Pagado este año", then a divider, then "Pendiente de
+ * pago" — each with its count pill (a document icon on the muted surface) and one amount badge
+ * per currency, green for paid and red for pending. The overdue detail ("… vencidos desde …")
+ * belongs to the mobile card only, as on the Movil-Inicio board.
+ */
+function Balance({ balances, paid, converted = null, convertedPaid = null }) {
+  const ui = useUI();
+  // One badge per currency; several sit side by side and wrap (never stacked into a clipped column).
+  const badge = 'whitespace-nowrap rounded-lg border px-2 text-sm leading-7 tabular-nums';
+  const countPill = (count, testId) => (
+    <span
+      className="inline-flex items-center gap-1 rounded-lg bg-[#F3F5F9] px-2 py-1 text-xs leading-4 text-[#40465C]"
+      data-testid={testId}
+    >
+      <FileTextIcon size={14} aria-hidden="true" data-testid="FileText__beaeb4" />
+      {count}
+    </span>
+  );
+  const paidTone = `${badge} border-[#B2EECC] bg-[#EEFBF4] text-[#17663A]`;
+  const pendingTone = `${badge} border-[#FBB1C4] bg-[#FEF0F4] text-[#D50B3E]`;
+  return (
+    <div className="flex flex-col gap-4 p-3">
+      <div className="flex flex-col gap-2" data-testid="portal-balance-paid">
+        <span className="flex items-center gap-2 text-sm text-foreground">
+          {ui('portalPaidThisYear')}
+          {countPill(paid.reduce((sum, entry) => sum + entry.count, 0), 'portal-balance-paid-count')}
+        </span>
+        <span className="flex flex-wrap gap-2">
+          <BalanceAmounts
+            entries={paid.map((entry) => ({ currency: entry.currency, amount: entry.paid }))}
+            converted={convertedPaid}
+            toneClass={paidTone}
+            emptyClass={`${badge} border-border text-muted-foreground`}
+            testId="portal-balance-paid-amount"
+            data-testid="BalanceAmounts__beaeb4" />
+        </span>
+      </div>
+      <div className="h-px bg-border" />
+      <div className="flex flex-col gap-2" data-testid="portal-balance-pending">
+        <span className="flex items-center gap-2 text-sm text-foreground">
+          {ui('portalPendingPayment')}
+          {countPill(balances.reduce((sum, balance) => sum + balance.pendingCount, 0), 'portal-balance-pending-count')}
+        </span>
+        <span className="flex flex-wrap gap-2">
+          <BalanceAmounts
+            entries={balances.map((balance) => ({ currency: balance.currency, amount: balance.outstanding }))}
+            converted={converted}
+            toneClass={pendingTone}
+            emptyClass={`${badge} border-border text-muted-foreground`}
+            emptyTestId="portal-balance-empty"
+            testId="portal-balance-outstanding"
+            data-testid="BalanceAmounts__beaeb4" />
+        </span>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * The amount badges of one "Tu saldo" figure: a dash when there is none, ONE converted "≈" badge
+ * when the figure spans several currencies and the backend converted it (QA 24/11 CP-47: the app
+ * never shows a sum per currency), else one badge per currency.
+ */
+function BalanceAmounts({ entries, converted, toneClass, emptyClass, emptyTestId, testId }) {
+  if (entries.length === 0) {
+    return <span className={emptyClass} data-testid={emptyTestId}>—</span>;
+  }
+  if (portalShowsConverted(entries, converted)) {
+    return (
+      <span className={toneClass}>
+        <PortalConvertedAmount
+          converted={converted}
+          testId={`${testId}-converted`}
+          data-testid="PortalConvertedAmount__beaeb4" />
+      </span>
+    );
+  }
+  return entries.map((entry) => (
+    <span key={entry.currency || 'none'} className={toneClass} data-testid={testId}>
+      {formatCurrency(entry.currency, entry.amount)}
+    </span>
+  ));
+}
+
+/** The tile figure's desktop size by its number of digits (the design's 60px up to three). */
+const TILE_FIGURE_SIZES = Object.freeze({ 4: 'md:text-[44px]', 5: 'md:text-[34px]' });
+
+/**
+ * One kind's tile: the figure the kind calls out (or its total), and that figure's badge. Desktop
+ * follows the spec of 2026-11-17 (154px tall, a 24px icon bubble beside the label, a 60px figure
+ * in the heading face, a pill badge). Mobile follows the light redesign of 2026-12-03 ("Widget
+ * Mobile", 152×124): a 44px header (padding 4px 4px 0 16px) with the icon circle and the label,
+ * then the figure (Plus Jakarta Sans 500 30/32) and the bordered badge (padding 0 16px 16px, 8px
+ * apart) at the bottom. The data block is `display: contents` from md up, so desktop is unchanged.
+ */
+function KindTile({ kind, tile, onNavigate }) {
+  const ui = useUI();
+  const Icon = PORTAL_KIND_ICONS[kind];
+  const highlight = tile?.highlight ? PORTAL_HIGHLIGHTS[tile.highlight.code] : null;
+  const shown = Boolean(highlight) && tile.highlight.count > 0;
+  const target = shown && highlight.group
+    ? { view: 'list', kind, group: highlight.group } : { view: 'list', kind };
+  const figure = shown ? tile.highlight.count : (tile?.count ?? 0);
+  return (
+    <button
+      type="button"
+      onClick={() => onNavigate(target)}
+      className={`flex h-[124px] w-[152px] shrink-0 flex-col justify-between rounded-xl border border-[#E3E7EC] bg-white text-left shadow-[0_1px_2px_rgba(27,26,31,0.05)] hover:border-primary md:h-full md:p-3 md:min-h-0 md:w-auto md:shrink md:gap-0 md:rounded-lg md:border-border md:bg-card md:shadow-sm ${PORTAL_ROW_FOCUS}`}
+      data-testid={`portal-tile-${kind.toLowerCase()}`}
+    >
+      <span className="flex h-11 items-center gap-1.5 pl-4 pr-1 pt-1 text-xs leading-4 tracking-[-0.005em] text-[#555B6D] md:h-auto md:gap-2 md:p-0 md:tracking-normal md:text-muted-foreground">
+        <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[#F3F5F9] text-[#81848F] md:bg-muted md:text-current">
+          <Icon size={16} aria-hidden="true" data-testid="Icon__beaeb4" />
+        </span>
+        {ui(PORTAL_KIND_META[kind].pluralKey)}
+      </span>
+      <span className="flex min-w-0 flex-col justify-end gap-2 px-4 pb-4 md:contents">
+        <span
+          // Proportional figures: Plus Jakarta's tabular "1" carries a base bar the design's does not.
+          // The design's 60px fits three digits in the narrowest tile (1280px, rail expanded); a
+          // longer figure steps down so it never overflows its tile.
+          className={cn(
+            "text-[30px] font-medium leading-8 tracking-[-0.015em] text-[#1B1A1F] [font-family:'Plus_Jakarta_Sans','Inter',sans-serif] md:leading-[60px] md:tracking-normal md:text-foreground",
+            TILE_FIGURE_SIZES[Math.min(String(figure).length, 5)] ?? 'md:text-[60px]',
+          )}
+          data-testid="portal-tile-count"
+        >
+          {figure}
+        </span>
+        {shown ? (
+          <PortalTag
+            tone={highlight.tone}
+            palette="figma"
+            // Mobile: the design's 24px badge (1px border + 3px + 16px label, border-box) with its
+            // 0 2px label padding (10px a side), 12/16.
+            className="max-w-full self-start truncate rounded-full font-normal tracking-[-0.005em] max-md:h-6 max-md:box-border max-md:py-[3px] md:whitespace-normal md:tracking-normal"
+            // One wording on both viewports (PO decision, 2026-11-25): the tiles' own copy («Por
+            // responder», «Vencida», «En curso», «Este mes»); the list tabs and badges keep the app's
+            // status labels (CP-16).
+            data-testid="portal-tile-status">
+            <span className="truncate">{ui(highlight.labelKey)}</span>
+          </PortalTag>
+        ) : (
+          <span className="text-xs text-muted-foreground">{ui('portalTileTotal')}</span>
+        )}
+      </span>
+    </button>
+  );
+}
+
+/** The newest documents: desktop rows of chips, mobile two-line rows (design Main / Movil-Inicio). */
+function RecentDocuments({ recent, onOpen }) {
+  const ui = useUI();
+  if (recent.length === 0) {
+    return <p className="px-4 py-6 text-sm text-muted-foreground">{ui('portalNoDocumentsYet')}</p>;
+  }
+  return (
+    <ul className="rounded-xl bg-white px-3 md:rounded-none md:bg-transparent md:px-0 md:py-1">
+      {recent.map((document) => (
+        <li key={`${document.kind}:${document.id}`} className="border-b border-[#E3E7EC] last:border-b-0 md:border-b-0">
+          {/* Desktop (spec of 2026-11-17): the kind, then its pills packed after it — the number
+              (document icon, muted surface), the status as the app labels it, and the amount (a
+              shipment has none, so no pill) — and the caret at the far right. */}
+          <button
+            type="button"
+            onClick={() => onOpen(document)}
+            className={`hidden min-h-10 w-full cursor-pointer items-center gap-2 px-4 py-1 text-left hover:bg-muted md:flex ${PORTAL_ROW_FOCUS}`}
+            data-testid="portal-recent-document"
+          >
+            <span className="shrink-0 text-sm">{ui(documentLabelKey(document))}</span>
+            {/* One line at the design's widths; wraps rather than clips when a row cannot fit. */}
+            <span className="flex min-w-0 flex-1 flex-wrap items-center gap-x-2 gap-y-1">
+              <span
+                className="inline-flex min-w-0 max-w-[10rem] shrink-0 items-center gap-1 rounded-lg bg-[#F3F5F9] px-2 py-1 text-xs leading-4 text-[#40465C]"
+                title={document.documentNo}
+              >
+                <FileTextIcon size={14} className="shrink-0" aria-hidden="true" data-testid="FileText__beaeb4" />
+                <span className="truncate">{document.documentNo}</span>
+              </span>
+              <PortalRowBadge
+                document={document}
+                useServerOverdue
+                palette="figma"
+                // The recent rows' status pills are borderless in the design (the tiles' are not).
+                className="rounded-full border-transparent py-1 font-normal"
+                data-testid="PortalRowBadge__beaeb4" />
+              {document.grandTotal != null ? (
+                <span className="rounded-full border border-[#C7CBD3] px-2 py-1 text-xs leading-4 text-[#6B7280] tabular-nums">
+                  <PortalMoney
+                    currency={document.currency}
+                    value={document.grandTotal}
+                    data-testid="PortalMoney__beaeb4" />
+                </span>
+              ) : null}
+            </span>
+            <CaretRightIcon size={16} className="shrink-0 text-muted-foreground" aria-hidden="true" data-testid="CaretRight__beaeb4" />
+          </button>
+          <button
+            type="button"
+            onClick={() => onOpen(document)}
+            className={`flex w-full cursor-pointer items-center justify-between gap-2 py-3 text-left md:hidden ${PORTAL_ROW_FOCUS}`}
+            data-testid="portal-recent-document-mobile"
+          >
+            <span className="flex min-w-0 flex-1 flex-col">
+              <span className="truncate text-sm font-medium leading-6 text-[#1B1A1F]">{ui(documentLabelKey(document))} {document.documentNo}</span>
+              <span className="text-xs leading-4 tracking-[-0.005em] text-[#6B7280]">
+                {document.kind === 'INVOICE' && document.dueDate
+                  ? <>{ui('portalDueOnPrefix')} <PortalDate value={document.dueDate} data-testid="PortalDate__beaeb4" /></>
+                  : <PortalDate value={document.date} data-testid="PortalDate__beaeb4" />}
+              </span>
+            </span>
+            <span className="flex shrink-0 flex-col items-end">
+              <PortalMoney
+                currency={document.currency}
+                value={document.grandTotal}
+                className="text-sm font-medium leading-6 tabular-nums text-[#1B1A1F]"
+                data-testid="PortalMoney__beaeb4" />
+              {/* The status as coloured text, without a badge (redesign 2026-11-25). */}
+              <PortalRowBadge
+                document={document}
+                useServerOverdue
+                palette="text"
+                className="tracking-[-0.005em]"
+                data-testid="PortalRowBadge__beaeb4" />
+            </span>
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/** The design's sparse dotted gridlines: a 2px dot every 16px, in its border grey. */
+const GRID_DOT = 'radial-gradient(circle, #C7CBD3 1px, transparent 1.2px)';
+const GRID_DOTS_HORIZONTAL = Object.freeze({ backgroundImage: GRID_DOT, backgroundSize: '16px 2px', backgroundRepeat: 'repeat-x' });
+const GRID_DOTS_VERTICAL = Object.freeze({ backgroundImage: GRID_DOT, backgroundSize: '2px 16px', backgroundRepeat: 'repeat-y' });
+
+/** The chart's two orientations (spec of 2026-11-17: a two-button switch in the chart's header). */
+export const PORTAL_CHART_ORIENTATIONS = Object.freeze(['vertical', 'horizontal']);
+
+/**
+ * The vertical chart's column gap, as a share of the plot width: the Figma draws 6 bars of
+ * ~79.33px with 56px gaps in a 756px plot, and every period keeps that bar:gap proportion.
+ */
+const FIGMA_BAR_PX = 756 / 6 - 56 * 5 / 6;
+const FIGMA_GAP_PX = 56;
+function chartColumnGap(count) {
+  const n = Math.max(count, 1);
+  const share = FIGMA_GAP_PX / (n * FIGMA_BAR_PX + (n - 1) * FIGMA_GAP_PX);
+  return `${(share * 100).toFixed(4)}%`;
+}
+
+/**
+ * The chart's series. One: what the customer was invoiced per month, named "Gastos" (PO answer:
+ * for the customer, what they were invoiced is their expense). Kept as a list so a series can be
+ * added without reshaping the chart; every series reads its own amount from a bar. The legend
+ * swatch is the bars' green (user decision: the Figma's red "Gastos" swatch was an artefact of the
+ * generic chart).
+ */
+const CHART_SERIES = Object.freeze([
+  {
+    key: 'invoiced',
+    labelKey: 'expenses',
+    amountOf: (bar) => bar.amount,
+    swatch: 'bg-[hsl(var(--status-done-badge))]',
+    // The spec's gradient (#26A95F → #EEFBF4), from the app's success tokens.
+    vertical: 'bg-gradient-to-t from-[var(--status-success-bg)] to-[hsl(var(--status-done-badge))]',
+    horizontal: 'bg-gradient-to-r from-[var(--status-success-bg)] to-[hsl(var(--status-done-badge))]',
+  },
+]);
+
+/**
+ * "Facturado por mes" (spec of 2026-11-17): one bar per month of the chosen period, in the most
+ * used currency. The header row says how many of the year's invoices are up to date, names the
+ * series and switches between vertical and horizontal bars; dotted gridlines at round ticks (the
+ * app's dashboard helpers, as before), a dark tooltip with the month and the amount on hover or
+ * keyboard focus. Drawn with the same plain HTML as before, like the app's other bespoke charts.
+ */
+function InvoicedChart({ chart, year }) {
+  const ui = useUI();
+  const bcpLocale = usePortalLocale();
+  const [orientation, setOrientation] = useState('vertical');
+  const [active, setActive] = useState(null);
+  const bars = chart?.bars ?? [];
+  const max = Math.max(0, ...bars.flatMap((bar) => CHART_SERIES.map((series) => series.amountOf(bar))));
+  // Round ticks (0 / 500 / 1K / 1,5K), with the app's dashboard helpers: the axis tops at the
+  // nice maximum, not at the largest bar.
+  const { niceMax: top, ticks } = niceScale(max);
+  const share = (amount) => `${top > 0 ? (amount / top) * 100 : 0}%`;
+  // The design's month labels: three letters, capitalised ("Jul", "Ago", "Sep" — not "sept.").
+  const monthShort = (bar) => {
+    const short = formatCalendarDate(`${bar.month}-01`, bcpLocale, { month: 'short' }).replace(/\./g, '').slice(0, 3);
+    return short.charAt(0).toLocaleUpperCase(bcpLocale) + short.slice(1);
+  };
+  const monthLong = (bar) => formatCalendarDate(`${bar.month}-01`, bcpLocale, { month: 'long', year: 'numeric' });
+  // A chart with no currency (no invoices yet) shows plain grouped figures.
+  const amountText = (amount) => (chart?.currency
+    ? formatCurrency(chart.currency, amount)
+    : formatGroupedNumber(amount, { maximumFractionDigits: 2 }));
+  // The design's ticks ("0", "500", "1K", "1,5K"), with the instance's decimal separator.
+  const tick = (value) => (value >= 1000
+    ? `${formatGroupedNumber(value / 1000, { maximumFractionDigits: 1 })}K`
+    : formatGroupedNumber(value));
+  const vertical = orientation === 'vertical';
+
+  /** One bar of one series, with its tooltip while hovered or focused. */
+  const barOf = (bar, series) => {
+    const id = `${bar.month}:${series.key}`;
+    const amount = series.amountOf(bar);
+    const label = `${monthLong(bar)}: ${amountText(amount)}`;
+    return (
+      <span
+        key={series.key}
+        role="img"
+        tabIndex={0}
+        aria-label={label}
+        onMouseEnter={() => setActive(id)}
+        onMouseLeave={() => setActive(null)}
+        onFocus={() => setActive(id)}
+        onBlur={() => setActive(null)}
+        className={cn(
+          'relative block outline-none focus-visible:ring-2 focus-visible:ring-ring',
+          vertical ? `w-full rounded-t ${series.vertical}` : `h-full rounded-r ${series.horizontal}`,
+        )}
+        style={vertical ? { height: share(amount) } : { width: share(amount) }}
+        data-testid="portal-chart-bar"
+      >
+        {active === id ? (
+          <span
+            role="tooltip"
+            className={cn(
+              'pointer-events-none absolute z-10 flex flex-col whitespace-nowrap rounded-lg bg-foreground px-2.5 py-1.5 text-xs text-background shadow-lg',
+              vertical ? 'bottom-full left-1/2 mb-1.5 -translate-x-1/2' : 'left-full top-1/2 ml-1.5 -translate-y-1/2',
+            )}
+            data-testid="portal-chart-tooltip"
+          >
+            <span className="opacity-70">{monthLong(bar)}</span>
+            <span className="font-semibold tabular-nums">{amountText(amount)}</span>
+          </span>
+        ) : null}
+      </span>
+    );
+  };
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col gap-3 px-3 py-3" data-testid="portal-chart-body" data-orientation={orientation}>
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div className="flex min-w-0 flex-wrap items-center gap-4">
+          {year?.total > 0 ? (
+            <span className="flex items-center gap-2 text-xs text-[var(--status-success-fg)]" data-testid="portal-up-to-date">
+              <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-[var(--status-success-bg)]">
+                <CheckIcon size={12} aria-hidden="true" data-testid="Check__beaeb4" />
+              </span>
+              {ui('portalUpToDate', { upToDate: year.upToDate, total: year.total })}
+            </span>
+          ) : null}
+          <span className="flex items-center gap-4" data-testid="portal-chart-legend">
+            {CHART_SERIES.map((series) => (
+              <span key={series.key} className="flex items-center gap-1.5 text-xs text-foreground">
+                <span className={cn('h-1 w-3.5 rounded-sm', series.swatch)} aria-hidden="true" />
+                {ui(series.labelKey)}
+              </span>
+            ))}
+          </span>
+        </div>
+        <div className="flex h-10 items-center gap-1 rounded-xl bg-muted p-1" role="group" aria-label={ui('portalChartOrientation')}>
+          {[['vertical', ChartBarIcon, 'portalChartVertical'], ['horizontal', ChartBarHorizontalIcon, 'portalChartHorizontal']].map(([value, Icon, labelKey]) => (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={orientation === value}
+              aria-label={ui(labelKey)}
+              title={ui(labelKey)}
+              onClick={() => setOrientation(value)}
+              className={cn(
+                'flex h-8 w-[42px] items-center justify-center rounded-lg text-muted-foreground',
+                orientation === value ? 'bg-card text-foreground shadow-sm' : '',
+              )}
+              data-testid={`portal-chart-orientation-${value}`}
+            >
+              <Icon size={20} aria-hidden="true" data-testid="Icon__beaeb4" />
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {vertical ? (
+        // The plot fills what the 320px card leaves below the header row.
+        <div className="grid min-h-0 flex-1 grid-cols-[36px_minmax(0,1fr)] grid-rows-[minmax(0,1fr)_auto] gap-x-2 gap-y-2">
+          <div className="relative h-full min-h-[80px] text-right text-xs text-[#6C6C89]">
+            {ticks.map((value) => (
+              <span key={value} className="absolute right-0 translate-y-1/2 leading-none" style={{ bottom: share(value) }}>
+                {tick(value)}
+              </span>
+            ))}
+          </div>
+          <div className="relative h-full min-h-[80px] border-x border-b border-[#C7CBD3]">
+            {ticks.filter((value) => value > 0).map((value) => (
+              <span
+                key={value}
+                className="absolute inset-x-0 h-0.5 translate-y-1/2"
+                style={{ bottom: share(value), ...GRID_DOTS_HORIZONTAL }}
+                aria-hidden="true"
+              />
+            ))}
+            <div
+              className="relative grid h-full items-end px-2.5"
+              style={{
+                gridTemplateColumns: `repeat(${Math.max(bars.length, 1)}, minmax(0, 1fr))`,
+                columnGap: chartColumnGap(bars.length),
+              }}
+              data-testid="portal-chart-bars"
+            >
+              {bars.map((bar) => (
+                <div key={bar.month} className="flex h-full items-end justify-center gap-1">
+                  {CHART_SERIES.map((series) => barOf(bar, series))}
+                </div>
+              ))}
+            </div>
+          </div>
+          <span />
+          <div
+            className="grid px-2.5 text-center text-xs text-[#6C6C89]"
+            style={{
+              gridTemplateColumns: `repeat(${Math.max(bars.length, 1)}, minmax(0, 1fr))`,
+              columnGap: chartColumnGap(bars.length),
+            }}
+          >
+            {/* Short month names without the trailing dot; with more than 6 bars every other label
+                is shown, so none is ever cut. */}
+            {bars.map((bar, index) => (
+              <span key={bar.month} className="whitespace-nowrap" data-testid="portal-chart-label">
+                {bars.length > 6 && index % 2 === 1 ? '' : monthShort(bar)}
+              </span>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <div className="grid min-h-0 flex-1 grid-cols-[40px_minmax(0,1fr)] content-start gap-x-2 gap-y-1.5 overflow-y-auto">
+          <div className="flex flex-col gap-1.5 text-right text-xs text-muted-foreground">
+            {bars.map((bar) => (
+              <span key={bar.month} className="flex h-5 items-center justify-end whitespace-nowrap" data-testid="portal-chart-label">
+                {monthShort(bar)}
+              </span>
+            ))}
+          </div>
+          <div className="relative mr-16 border-b border-l border-[#C7CBD3]">
+            {ticks.filter((value) => value > 0).map((value) => (
+              <span
+                key={value}
+                className="absolute inset-y-0 w-0.5 -translate-x-1/2"
+                style={{ left: share(value), ...GRID_DOTS_VERTICAL }}
+                aria-hidden="true"
+              />
+            ))}
+            <div className="relative flex flex-col gap-1.5" data-testid="portal-chart-bars">
+              {bars.map((bar) => (
+                <div key={bar.month} className="flex h-5 flex-col justify-center gap-0.5">
+                  {CHART_SERIES.map((series) => barOf(bar, series))}
+                </div>
+              ))}
+            </div>
+          </div>
+          <span />
+          <div className="relative mr-16 h-4 text-xs text-muted-foreground">
+            {ticks.map((value) => (
+              <span key={value} className="absolute -translate-x-1/2 leading-none" style={{ left: share(value) }}>
+                {tick(value)}
+              </span>
+            ))}
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}

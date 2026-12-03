@@ -1,4 +1,5 @@
 // @covers tools/app-shell/src/components/contract-ui/ListView.jsx
+// @covers tools/app-shell/src/components/contract-ui/SegmentedTabs.jsx
 /**
  * ListView — idle toolbar layout (ETP-5509).
  *
@@ -95,7 +96,7 @@ vi.mock('../ListFilterBar.jsx', () => ({
 
 import { noOpExtractQueryParamConditions } from './testUtils/gridQueryMock.js';
 
-vi.mock('@/lib/gridQuery', () => ({
+vi.mock('@etendo-ai/app-shell-core/lib/gridQuery.js', () => ({
   buildAdvancedFilterCriteria: () => null,
   extractQueryParamConditions: noOpExtractQueryParamConditions,
 }));

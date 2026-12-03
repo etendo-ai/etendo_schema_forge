@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { CalendarDays, Check, ChevronDown } from 'lucide-react';
+import { CalendarBlankIcon, CheckIcon, CaretDownIcon } from '@phosphor-icons/react';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Calendar } from '@/components/ui/calendar';
 import { useLocaleSwitch, useUI } from '@/i18n';
@@ -8,18 +8,19 @@ import { cn } from '@/lib/utils';
 // PickerGrid used by the conditional-filter date picker (DateField), so both
 // pickers render identical UI instead of two independently drifting
 // reimplementations.
-import { HeaderRow, PickerTabs, PickerGrid } from '@etendosoftware/app-shell-core/components/ui/date-picker-chrome.jsx';
+import { HeaderRow, PickerTabs, PickerGrid } from '@etendo-ai/app-shell-core/components/ui/date-picker-chrome.jsx';
 // Same header-label formatter DateField uses (ETP-4771) — Intl's combined
 // { month: 'long', year: 'numeric' } format inserts the "de" preposition in
 // es-ES ("agosto de 2026"). formatMonthYearLabel formats month/year
 // separately and joins with a plain space ("Agosto 2026"), so both pickers
 // show identical header text.
-import { formatMonthYearLabel } from '@etendosoftware/app-shell-core/lib/dateMask.js';
+import { formatMonthYearLabel } from '@etendo-ai/app-shell-core/lib/dateMask.js';
 
 /**
  * value shape used by both DateRangePopover and DateRangePopoverContent:
  *   - null                                  → All time (no constraint)
  *   - { presetId: 'today'|'yesterday'|'last7'|'last30'|'last12m' }
+ *     (+ 'last3m'|'last6m' when a caller opts in through `extraPresets`)
  *   - { from: Date, to: Date }              → Custom range
  */
 
@@ -29,36 +30,144 @@ import { formatMonthYearLabel } from '@etendosoftware/app-shell-core/lib/dateMas
 // Re-mounts each time the popover opens, so internal drafts start fresh.
 // ─────────────────────────────────────────────────────────────────────────────
 
+// Presets every consumer gets, in display order.
+const DEFAULT_PRESETS = [
+  { id: 'today',     labelKey: 'dateRangeToday' },
+  { id: 'yesterday', labelKey: 'dateRangeYesterday' },
+  { id: 'last7',     labelKey: 'dateRangeLast7Days' },
+  { id: 'last30',    labelKey: 'dateRangeLast30Days' },
+  { id: 'last12m',   labelKey: 'dateRangeLast12Months' },
+  { id: 'allTime',   labelKey: 'dateRangeAllTime' },
+];
+
+// Opt-in presets (`extraPresets` prop), each with the id it is inserted before so the list stays
+// chronological. Ids that are not here are ignored.
+const OPT_IN_PRESETS = [
+  { id: 'last3m', labelKey: 'dateRangeLast3Months', before: 'last12m' },
+  { id: 'last6m', labelKey: 'dateRangeLast6Months', before: 'last12m' },
+];
+
+/** Preset list for a popover: the default one, plus the opted-in extras in chronological order. */
+export function resolvePresets(extraPresets) {
+  if (!extraPresets?.length) return DEFAULT_PRESETS;
+  const extras = OPT_IN_PRESETS.filter((p) => extraPresets.includes(p.id));
+  return DEFAULT_PRESETS.flatMap((preset) => [
+    ...extras.filter((p) => p.before === preset.id),
+    preset,
+  ]);
+}
+
+/** The Cancel / Apply pair of the custom range. `stretch`: each button takes half the width. */
+function RangeFooterButtons({ onCancel, onApply, canApply, stretch = false }) {
+  const ui = useUI();
+  return (
+    <div className={cn('flex items-center gap-2', stretch && 'w-full [&>button]:flex-1')}>
+      <button
+        type="button"
+        onClick={onCancel}
+        className="inline-flex h-10 items-center justify-center rounded-full border border-border-control bg-card px-3 text-sm font-medium text-foreground shadow-[0px_1px_2px_hsl(var(--foreground) / 0.05)] transition-colors hover:bg-muted"
+      >
+        {ui('dateRangeCancel')}
+      </button>
+      <button
+        type="button"
+        onClick={onApply}
+        disabled={!canApply}
+        className="inline-flex h-10 items-center justify-center rounded-full bg-foreground px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-accent-highlight hover:text-accent-highlight-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
+      >
+        {ui('dateRangeApply')}
+      </button>
+    </div>
+  );
+}
+
+/** One preset of the compact layout: a pill that wraps with the others, checked when active. */
+function PresetChip({ active, onClick, children }) {
+  return (
+    <button
+      type="button"
+      aria-pressed={active}
+      onClick={onClick}
+      className={cn(
+        'inline-flex h-8 max-w-full items-center gap-1 rounded-full border px-3 text-sm leading-6 text-foreground transition-colors',
+        active ? 'border-foreground bg-muted font-medium' : 'border-border-control bg-card hover:bg-muted',
+      )}
+    >
+      {active ? <CheckIcon className="h-3.5 w-3.5 shrink-0" aria-hidden="true" data-testid="Check__482ed1" /> : null}
+      <span className="truncate">{children}</span>
+    </button>
+  );
+}
+
 /**
  * @param {{
  *   value: null | { presetId: string } | { from: Date, to: Date };
  *   onChange: (v: null | { presetId: string } | { from: Date, to: Date }) => void;
  *   onClose: () => void;
+ *   extraPresets?: Array<'last3m'|'last6m'>;
+ *   layout?: 'default'|'compact';
  * }} props
+ *
+ * `layout="compact"` (opt-in, ETP-6209) is for a narrow container — a phone's filter panel, from
+ * 320px: the presets wrap as pills, and "Personalizado" reveals the same two calendars stacked
+ * ("Desde" over "Hasta", each still setting its own end) above a full-width footer. Nothing is
+ * wider than one 244px calendar. The default layout (presets column + side-by-side calendars,
+ * ~680px) is unchanged.
  */
-export function DateRangePopoverContent({ value, onChange, onClose }) {
+export function DateRangePopoverContent({ value, onChange, onClose, extraPresets, layout = 'default' }) {
   const ui = useUI();
+  const datePresets = useMemo(
+    () => resolvePresets(extraPresets).map(({ id, labelKey }) => ({ id, label: ui(labelKey) })),
+    [ui, extraPresets],
+  );
+  const draft = useRangeDraft({ value, onChange, onClose });
+  const Layout = layout === 'compact' ? CompactRangeLayout : DefaultRangeLayout;
+  return <Layout presets={datePresets} draft={draft} onClose={onClose} data-testid="RangeLayout__482ed1" />;
+}
 
-  const datePresets = useMemo(() => ([
-    { id: 'today',     label: ui('dateRangeToday') },
-    { id: 'yesterday', label: ui('dateRangeYesterday') },
-    { id: 'last7',     label: ui('dateRangeLast7Days') },
-    { id: 'last30',    label: ui('dateRangeLast30Days') },
-    { id: 'last12m',   label: ui('dateRangeLast12Months') },
-    { id: 'allTime',   label: ui('dateRangeAllTime') },
-  ]), [ui]);
+const IN_RANGE_CLASS_NAMES = { inRange: 'bg-muted [&>button]:rounded-none' };
 
+/** The left calendar's first month: the custom range's start, else last month. */
+function initialLeftMonth(value, isCustom) {
+  if (isCustom) return new Date(value.from);
+  const d = new Date();
+  d.setMonth(d.getMonth() - 1);
+  return d;
+}
+
+/** "5 ene 2026 – 12 ene 2026", one end alone, or '' while neither is picked. */
+function rangeSummaryText(fromDate, toDate, fmtDay) {
+  if (fromDate && toDate) return `${fmtDay(fromDate)} – ${fmtDay(toDate)}`;
+  if (fromDate) return fmtDay(fromDate);
+  if (toDate) return fmtDay(toDate);
+  return '';
+}
+
+/** Highlights the days strictly between the two ends; null until both are set in order. */
+function inRangeModifierFor(fromDate, toDate) {
+  if (!fromDate || !toDate || fromDate.getTime() >= toDate.getTime()) return null;
+  const fromTs = fromDate.getTime();
+  const toTs = toDate.getTime();
+  return (day) => {
+    const ts = day.getTime();
+    return ts > fromTs && ts < toTs;
+  };
+}
+
+/**
+ * The picker's draft, shared by both layouts: the custom mode, the two ends (seeded from `value`
+ * once at mount — the content remounts when the popover reopens), the props of each calendar
+ * (the left one sets the start, the right one the end) and the preset / apply handlers.
+ */
+function useRangeDraft({ value, onChange, onClose }) {
   const activePresetId = value && 'presetId' in value ? value.presetId : null;
   const isCustom = !!value && 'from' in value && 'to' in value;
   const hasActiveValue = !!value;
 
-  // Drafts seeded from `value` once at mount (content remounts when popover reopens)
   const [customMode, setCustomMode] = useState(isCustom);
   const [fromDate, setFromDate] = useState(isCustom ? value.from : null);
   const [toDate, setToDate] = useState(isCustom ? value.to : null);
-  const [leftMonth, setLeftMonth] = useState(() =>
-    isCustom ? new Date(value.from) : (() => { const d = new Date(); d.setMonth(d.getMonth() - 1); return d; })(),
-  );
+  const [leftMonth, setLeftMonth] = useState(() => initialLeftMonth(value, isCustom));
   const [rightMonth, setRightMonth] = useState(() => (isCustom ? new Date(value.to) : new Date()));
 
   const handlePresetSelect = (presetId) => {
@@ -76,104 +185,138 @@ export function DateRangePopoverContent({ value, onChange, onClose }) {
     onClose?.();
   };
 
-  const inRangeModifier = useMemo(() => {
-    if (!fromDate || !toDate || fromDate.getTime() >= toDate.getTime()) return null;
-    const fromTs = fromDate.getTime();
-    const toTs = toDate.getTime();
-    return (day) => {
-      const ts = day.getTime();
-      return ts > fromTs && ts < toTs;
-    };
-  }, [fromDate, toDate]);
+  const inRangeModifier = useMemo(() => inRangeModifierFor(fromDate, toDate), [fromDate, toDate]);
+  const modifiers = inRangeModifier ? { inRange: inRangeModifier } : undefined;
 
   const { locale: appLocale } = useLocaleSwitch();
   const bcpLocale = (appLocale || 'es_ES').replace('_', '-');
   const fmtDay = (d) =>
     d.toLocaleDateString(bcpLocale, { day: 'numeric', month: 'short', year: 'numeric' });
 
-  const rangeSummary = (() => {
-    if (fromDate && toDate) return `${fmtDay(fromDate)} – ${fmtDay(toDate)}`;
-    if (fromDate) return fmtDay(fromDate);
-    if (toDate) return fmtDay(toDate);
-    return '';
-  })();
+  const presetActive = (presetId) => (presetId === 'allTime'
+    ? (!hasActiveValue && !customMode)
+    : (activePresetId === presetId && !customMode));
 
+  return {
+    customMode,
+    enterCustomMode: () => setCustomMode(true),
+    presetActive,
+    handlePresetSelect,
+    handleApplyCustom,
+    canApplyCustom,
+    rangeSummary: rangeSummaryText(fromDate, toDate, fmtDay),
+    leftCalendar: {
+      month: leftMonth,
+      onMonthChange: setLeftMonth,
+      selected: fromDate ?? undefined,
+      onSelect: (d) => { setFromDate(d || null); setCustomMode(true); },
+      modifiers,
+      modifiersClassNames: IN_RANGE_CLASS_NAMES,
+    },
+    rightCalendar: {
+      month: rightMonth,
+      onMonthChange: setRightMonth,
+      selected: toDate ?? undefined,
+      onSelect: (d) => { setToDate(d || null); setCustomMode(true); },
+      modifiers,
+      modifiersClassNames: IN_RANGE_CLASS_NAMES,
+    },
+  };
+}
+
+/** The compact layout (ETP-6209): wrapping preset pills, then the stacked calendars and footer. */
+function CompactRangeLayout({ presets, draft, onClose }) {
+  const ui = useUI();
+  return (
+    <div className="flex w-full min-w-0 flex-col" data-layout="compact" data-testid="date-range-compact">
+      <div className="flex flex-wrap gap-1.5 p-2">
+        {presets.map((preset) => (
+          <PresetChip
+            key={preset.id}
+            active={draft.presetActive(preset.id)}
+            onClick={() => draft.handlePresetSelect(preset.id)}
+            data-testid="PresetChip__482ed1">
+            {preset.label}
+          </PresetChip>
+        ))}
+        <PresetChip active={draft.customMode} onClick={draft.enterCustomMode} data-testid="PresetChip__482ed1">
+          {ui('dateRangeCustom')}
+        </PresetChip>
+      </div>
+      {draft.customMode ? (
+        <>
+          <div className="flex flex-col items-center border-t border-border-subtle">
+            <p className="w-full px-3 pt-2 text-xs font-semibold leading-4 text-muted-foreground">{ui('filterFrom')}</p>
+            <CalendarWithPicker {...draft.leftCalendar} data-testid="CalendarWithPicker__482ed1" />
+            <p className="w-full border-t border-border-subtle px-3 pt-2 text-xs font-semibold leading-4 text-muted-foreground">{ui('filterTo')}</p>
+            <CalendarWithPicker {...draft.rightCalendar} data-testid="CalendarWithPicker__482ed1" />
+          </div>
+          <div className="flex flex-col gap-2 border-t border-border-subtle px-3 py-3">
+            {draft.rangeSummary ? <span className="text-sm font-medium text-muted-foreground">{draft.rangeSummary}</span> : null}
+            <RangeFooterButtons
+              onCancel={onClose}
+              onApply={draft.handleApplyCustom}
+              canApply={draft.canApplyCustom}
+              stretch
+              data-testid="RangeFooterButtons__482ed1" />
+          </div>
+        </>
+      ) : null}
+    </div>
+  );
+}
+
+/** One row of the default layout's preset column, checked when active. */
+function PresetRow({ active, onClick, children }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={cn(
+        'relative flex h-8 items-center px-2 text-left text-sm leading-6 text-foreground transition-colors',
+        active ? 'bg-muted' : 'hover:bg-muted',
+      )}
+    >
+      <span className="flex-1">{children}</span>
+      {active ? <CheckIcon className="mr-3 h-4 w-4 shrink-0" data-testid="Check__482ed1" /> : null}
+    </button>
+  );
+}
+
+/** The default layout: the presets column beside the two calendars and their footer. */
+function DefaultRangeLayout({ presets, draft, onClose }) {
+  const ui = useUI();
   return (
     <div className="flex">
       {/* Preset list */}
       <div className="flex w-[193px] flex-col border-r border-border-subtle py-1">
-        {datePresets.map((preset) => {
-          const active =
-            preset.id === 'allTime'
-              ? (!hasActiveValue && !customMode)
-              : (activePresetId === preset.id && !customMode);
-          return (
-            <button
-              key={preset.id}
-              type="button"
-              onClick={() => handlePresetSelect(preset.id)}
-              className={cn(
-                'relative flex h-8 items-center px-2 text-left text-sm leading-6 text-foreground transition-colors',
-                active ? 'bg-muted' : 'hover:bg-muted',
-              )}
-            >
-              <span className="flex-1">{preset.label}</span>
-              {active ? <Check className="mr-3 h-4 w-4 shrink-0" data-testid="Check__482ed1" /> : null}
-            </button>
-          );
-        })}
-        <button
-          type="button"
-          onClick={() => setCustomMode(true)}
-          className={cn(
-            'relative flex h-8 items-center px-2 text-left text-sm leading-6 text-foreground transition-colors',
-            customMode ? 'bg-muted' : 'hover:bg-muted',
-          )}
-        >
-          <span className="flex-1">{ui('dateRangeCustom')}</span>
-          {customMode ? <Check className="mr-3 h-4 w-4 shrink-0" data-testid="Check__482ed1" /> : null}
-        </button>
+        {presets.map((preset) => (
+          <PresetRow
+            key={preset.id}
+            active={draft.presetActive(preset.id)}
+            onClick={() => draft.handlePresetSelect(preset.id)}
+            data-testid="PresetRow__482ed1">
+            {preset.label}
+          </PresetRow>
+        ))}
+        <PresetRow active={draft.customMode} onClick={draft.enterCustomMode} data-testid="PresetRow__482ed1">
+          {ui('dateRangeCustom')}
+        </PresetRow>
       </div>
       {/* Calendars + footer */}
       <div className="flex flex-col">
         <div className="flex border-b border-border-subtle">
-          <CalendarWithPicker
-            month={leftMonth}
-            onMonthChange={setLeftMonth}
-            selected={fromDate ?? undefined}
-            onSelect={(d) => { setFromDate(d || null); setCustomMode(true); }}
-            modifiers={inRangeModifier ? { inRange: inRangeModifier } : undefined}
-            modifiersClassNames={{ inRange: 'bg-muted [&>button]:rounded-none' }}
-            data-testid="CalendarWithPicker__482ed1" />
+          <CalendarWithPicker {...draft.leftCalendar} data-testid="CalendarWithPicker__482ed1" />
           <div className="border-l border-border-subtle" />
-          <CalendarWithPicker
-            month={rightMonth}
-            onMonthChange={setRightMonth}
-            selected={toDate ?? undefined}
-            onSelect={(d) => { setToDate(d || null); setCustomMode(true); }}
-            modifiers={inRangeModifier ? { inRange: inRangeModifier } : undefined}
-            modifiersClassNames={{ inRange: 'bg-muted [&>button]:rounded-none' }}
-            data-testid="CalendarWithPicker__482ed1" />
+          <CalendarWithPicker {...draft.rightCalendar} data-testid="CalendarWithPicker__482ed1" />
         </div>
         <div className="flex h-16 items-center justify-between gap-2 px-5 py-3">
-          <span className="text-sm font-medium text-muted-foreground">{rangeSummary}</span>
-          <div className="flex items-center gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex h-10 items-center justify-center rounded-full border border-border-control bg-card px-3 text-sm font-medium text-foreground shadow-[0px_1px_2px_hsl(var(--foreground) / 0.05)] transition-colors hover:bg-muted"
-            >
-              {ui('dateRangeCancel')}
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyCustom}
-              disabled={!canApplyCustom}
-              className="inline-flex h-10 items-center justify-center rounded-full bg-foreground px-3 text-sm font-medium text-primary-foreground transition-colors hover:bg-accent-highlight hover:text-accent-highlight-foreground disabled:pointer-events-none disabled:cursor-not-allowed disabled:opacity-40"
-            >
-              {ui('dateRangeApply')}
-            </button>
-          </div>
+          <span className="text-sm font-medium text-muted-foreground">{draft.rangeSummary}</span>
+          <RangeFooterButtons
+            onCancel={onClose}
+            onApply={draft.handleApplyCustom}
+            canApply={draft.canApplyCustom}
+            data-testid="RangeFooterButtons__482ed1" />
         </div>
       </div>
     </div>
@@ -191,9 +334,15 @@ export function DateRangePopoverContent({ value, onChange, onClose }) {
  *   value: null | { presetId: string } | { from: Date, to: Date };
  *   onChange: (v: null | { presetId: string } | { from: Date, to: Date }) => void;
  *   placeholder?: string;
+ *   extraPresets?: Array<'last3m'|'last6m'>; // opt-in: adds "Last 3 / 6 months" before "Last 12 months"
  * }} props
  */
-export function DateRangePopover({ value, onChange, placeholder }) {
+/**
+ * @param {string} [testId] optional `data-testid` for the trigger button. Only set when given:
+ *   the trigger is a Radix `asChild` slot, where an explicit `undefined` on the child would
+ *   override the slot's own test id for every other caller.
+ */
+export function DateRangePopover({ value, onChange, placeholder, extraPresets, testId }) {
   const ui = useUI();
   const { locale: appLocale } = useLocaleSwitch();
   const bcpLocale = (appLocale || 'es_ES').replace('_', '-');
@@ -207,12 +356,13 @@ export function DateRangePopover({ value, onChange, placeholder }) {
         <button
           type="button"
           className="inline-flex h-10 items-center justify-between gap-1.5 rounded-lg border border-border bg-card px-3 text-sm font-medium leading-6 text-[#121217] transition-colors hover:bg-muted"
+          {...(testId ? { 'data-testid': testId } : {})}
         >
-          <CalendarDays
+          <CalendarBlankIcon
             className="h-5 w-5 shrink-0 text-[#828FA3]"
             data-testid="CalendarDays__482ed1" />
           <span className="mx-1 truncate text-left">{triggerLabel}</span>
-          <ChevronDown
+          <CaretDownIcon
             className="h-4 w-4 shrink-0 text-[#828FA3]"
             data-testid="ChevronDown__482ed1" />
         </button>
@@ -222,6 +372,7 @@ export function DateRangePopover({ value, onChange, placeholder }) {
           value={value}
           onChange={onChange}
           onClose={() => setOpen(false)}
+          extraPresets={extraPresets}
           data-testid="DateRangePopoverContent__482ed1" />
       </PopoverContent>
     </Popover>
@@ -238,6 +389,8 @@ export function computeTriggerLabel(value, placeholder, ui, bcpLocale) {
       yesterday: ui('dateRangeYesterday'),
       last7: ui('dateRangeLast7Days'),
       last30: ui('dateRangeLast30Days'),
+      last3m: ui('dateRangeLast3Months'),
+      last6m: ui('dateRangeLast6Months'),
       last12m: ui('dateRangeLast12Months'),
       // "All time" normally reaches here as `value === null` (see
       // handlePresetSelect), which falls through to the tail return below. This
@@ -246,12 +399,13 @@ export function computeTriggerLabel(value, placeholder, ui, bcpLocale) {
       // stale label, the ETP-4956 failure mode.
       allTime: ui('dateRangeAllTime'),
     };
-    return labels[value.presetId] ?? placeholder ?? ui('dateRangeAnyTime');
+    return labels[value.presetId] ?? placeholder ?? ui('dateRangeAllTime');
   }
   if (value && 'from' in value && 'to' in value) {
     return `${fmtDay(value.from)} – ${fmtDay(value.to)}`;
   }
-  return placeholder ?? ui('dateRangeAnyTime');
+  // ETP-5591: no range is what the "All time" preset picks, so it reads the same name.
+  return placeholder ?? ui('dateRangeAllTime');
 }
 
 // ─────────────────────────────────────────────────────────────────────────────

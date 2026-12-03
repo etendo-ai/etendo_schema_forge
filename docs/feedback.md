@@ -293,7 +293,7 @@ Owner: whoever next touches the goods-shipment window.
 - The "Rejected approach" note above (an expandable per-row detail surface inside `InlineLinesPanel`) is what ETP-4529 ultimately built as the generic, opt-in `dimensionsPanel` column type — it was deferred at ETP-4543 time as "a much larger feature," not permanently rejected.
 - Also discovered while wiring this in: for sales-invoice/purchase-invoice, `InvoiceLinesTable.jsx` (and its per-window wrapper components `SalesInvoiceLinesTable.jsx`/`InvoiceLineTableCustom.jsx`) are **not currently reachable from the running app** — neither window's `decisions.json` sets `window.customLinesComponent`, so `HeaderPage.jsx` renders the plain generated `LinesTable.jsx` (a separate file with its own hardcoded columns, no project/costcenter, no dimensionsPanel) via `DetailTable={LinesTable}`, never `InvoiceLinesTable.jsx` via `CustomLines`. This predates ETP-4529 (the wrapper files exist since ETP-3908/ETP-3569) and is unrelated to this fix's correctness — flagged for the coordinator since it means neither ETP-4543's original columns nor ETP-4529's `dimensionsPanel` column render live for these two windows today without further wiring work (and, per the point above, `customLinesComponent`'s contract doesn't fit `InvoiceLinesTable.jsx` as-is either).
 
-**Resolved (ETP-4529, generator support in `schema_forge_core`):** the "coordinator decision" and the "no equivalent override mechanism" gap called out above are both closed — not by adding a lines-tab override point, but by extending the generator itself. `generate-frontend.js`'s `generateTableComponent` now emits the synthetic `dimensionsPanel` column directly from a new `decisions.json` field flag (`dimensionsPanel: true`, read independently of `grid` — see `docs/decisions-reference.md`), for ANY pipeline-generated lines table. This sidesteps the `InvoiceLinesTable.jsx` reachability gap entirely for sales-invoice/purchase-invoice (that component stays dead code; the fix lives in the ACTUALLY-rendered generated `LinesTable.jsx`) and gives goods-shipment/goods-receipt the column for the first time. All four windows now set `lines.project.dimensionsPanel`/`lines.costcenter.dimensionsPanel` to `true` (grid stays `false`) and were regenerated. Verified additive: `generateTableComponent` on an entity with zero `dimensionsPanel: true` fields (e.g. `physical-inventory`) produces a byte-identical `contract.json`/generated output (same checksum, only `updatedAt` differs). Full generator design + verification: see the ETP-4529 developer delivery report (or `git log` on `cli/src/generate-frontend.js`/`resolve-curated.js`/`generate-contract.js` in `schema_forge_core` for "ETP-4529"). One pre-existing, unrelated item surfaced while regenerating these 4 windows: their committed `apiPrediction.actions` were stale relative to already-published core behavior (a `field` key dropped in favor of richer `name`/`actionType`/`parameters`/etc. metadata) — confirmed to reproduce with the plain published `@etendosoftware/schema-forge-cli@0.3.9` too, unrelated to this change; worth a coordinator-scheduled `make regen` sweep across the repo.
+**Resolved (ETP-4529, generator support in `schema_forge_core`):** the "coordinator decision" and the "no equivalent override mechanism" gap called out above are both closed — not by adding a lines-tab override point, but by extending the generator itself. `generate-frontend.js`'s `generateTableComponent` now emits the synthetic `dimensionsPanel` column directly from a new `decisions.json` field flag (`dimensionsPanel: true`, read independently of `grid` — see `docs/decisions-reference.md`), for ANY pipeline-generated lines table. This sidesteps the `InvoiceLinesTable.jsx` reachability gap entirely for sales-invoice/purchase-invoice (that component stays dead code; the fix lives in the ACTUALLY-rendered generated `LinesTable.jsx`) and gives goods-shipment/goods-receipt the column for the first time. All four windows now set `lines.project.dimensionsPanel`/`lines.costcenter.dimensionsPanel` to `true` (grid stays `false`) and were regenerated. Verified additive: `generateTableComponent` on an entity with zero `dimensionsPanel: true` fields (e.g. `physical-inventory`) produces a byte-identical `contract.json`/generated output (same checksum, only `updatedAt` differs). Full generator design + verification: see the ETP-4529 developer delivery report (or `git log` on `cli/src/generate-frontend.js`/`resolve-curated.js`/`generate-contract.js` in `schema_forge_core` for "ETP-4529"). One pre-existing, unrelated item surfaced while regenerating these 4 windows: their committed `apiPrediction.actions` were stale relative to already-published core behavior (a `field` key dropped in favor of richer `name`/`actionType`/`parameters`/etc. metadata) — confirmed to reproduce with the plain published `@etendo-ai/schema-forge-cli@0.3.9` too, unrelated to this change; worth a coordinator-scheduled `make regen` sweep across the repo.
 
 **Dead code deleted (ETP-5133).** `InvoiceLinesTable.jsx`, `SalesInvoiceLinesTable.jsx`, and `InvoiceLineTableCustom.jsx` — flagged as unreachable above and again by the ETP-4529 generator-support resolution — have now been deleted outright, along with their own test files. A live-browser check during ETP-5133 found that a fix (the new `noTruncate` column flag) had been mistakenly applied to this dead `InvoiceLinesTable.jsx` file instead of the actually-rendered generated `LinesTable.jsx`, which is what finally prompted removing the files rather than continuing to carry them as documented dead weight. Nothing outside their own tests ever imported them (confirmed via a repo-wide reference search before deletion); `sales-invoice`/`purchase-invoice`'s lines grid has rendered exclusively through the pipeline-generated `LinesTable.jsx` (via `InlineLinesPanel`/`DataTable`'s shared `inlineEditable` rendering) since before this fix, so the deletion changes no runtime behavior. A future reader hitting this entry or the ETP-4529 one above should treat the "not currently reachable" language as historical — the files themselves no longer exist. See `docs/generated-custom-windows/purchase-invoice.md` and `sales-invoice.md` for the corrected doc sections, and `docs/ui-customization.md` §14b for the `noTruncate`/`dimensionsPanel` mechanics on the surviving generated component.
 ---
@@ -484,9 +484,9 @@ may be exactly the design the ticket is asking you to move away from.
 
 Found while working ETP-4156, which changes only `decisions.json` (adds `entities.contact.javaQualifier`) and therefore needs a contract regeneration but no DB data.
 
-**Three separate defects, all in the published `@etendosoftware/schema-forge-cli` (and its `schema_forge_core` source):**
+**Three separate defects, all in the published `@etendo-ai/schema-forge-cli` (and its `schema_forge_core` source):**
 
-1. **`resolve-curated.js` ignores `SF_ROOT`.** Line 22 is `const ROOT = join(__dirname, '..', '..')`, while every sibling module (`extract-fields.js`, `extract-from-db.js`, `check-version.js`, …) uses `process.env.SF_ROOT || join(__dirname, '..', '..')`. Consequence: the single-phase command documented in `CLAUDE.md` ("`resolve-curated.js --window <name> --write` — single phase, no extract, no push") cannot work from published packages — it looks for `node_modules/@etendosoftware/artifacts/<window>/schema-raw.json`. `LOCAL_CORE=1` does not help either: `cli/sf-local` correctly keeps the cwd on the functional repo, but `__dirname` then resolves to the core repo, so it looks for `schema_forge_core/artifacts/<window>/rules-raw.json`. **One-line fix**, and it restores the only DB-free path to a contract regeneration.
+1. **`resolve-curated.js` ignores `SF_ROOT`.** Line 22 is `const ROOT = join(__dirname, '..', '..')`, while every sibling module (`extract-fields.js`, `extract-from-db.js`, `check-version.js`, …) uses `process.env.SF_ROOT || join(__dirname, '..', '..')`. Consequence: the single-phase command documented in `CLAUDE.md` ("`resolve-curated.js --window <name> --write` — single phase, no extract, no push") cannot work from published packages — it looks for `node_modules/@etendo-ai/artifacts/<window>/schema-raw.json`. `LOCAL_CORE=1` does not help either: `cli/sf-local` correctly keeps the cwd on the functional repo, but `__dirname` then resolves to the core repo, so it looks for `schema_forge_core/artifacts/<window>/rules-raw.json`. **One-line fix**, and it restores the only DB-free path to a contract regeneration.
 2. **`node_modules/.bin/sf-resolve-curated` is not an executable script.** It is the raw ESM source with no shebang, so the shell tries to interpret it (`/Applications: is a directory`, `AGENTS.md: command not found`, then a syntax error on the JSDoc). Other bins in the same map work, so this is a per-entry packaging problem.
 3. **`sf-regen-all --skip-extract` still hits the database, and swallows the error.** `Skip extract: YES` is printed, then `[F1a] Extracting fields...` runs `extract-fields.js` (a DB reader) and fails. `--skip-extract` apparently only skips `[F0] extract-from-db`. Worse, the failure is reported as a bare `✗ FAILED:` with an empty message, so there is nothing to diagnose — the actual cause (no DB reachable) only becomes visible by running a full `make regen` and watching it die at `[F0]` instead.
 
@@ -513,15 +513,15 @@ Same-shaped file, same generated-`HeaderPage.jsx` import site, same unreachable-
 **Open item surfaced by this correction:** as of this write-up, none of this file's grid columns carry `required: true` (checked all `key:` entries), while `contract.json` marks `documentNo` and `businessPartner` as required. The ETP-4609 fix commit for sales-invoice (`509650592`) only touched `sales-invoice/index.jsx`, not this file — so the required-flag drift this ticket exists to fix may still be present here and was not part of the 13-window pass. Not fixed as part of this DOCS entry (out of scope for Sage); flagged for whoever picks up the open "extend audit to `artifacts/*/custom/` locations" task.
 
 **Lesson:** the registry `customLoaders > windowLoaders` unreachability argument only proves the *generated* `HeaderPage.jsx` import site is dead — it says nothing about whether the same artifact file has a second, independent importer elsewhere (as happened here via the `@generated` alias). Always grep for **all** importers of a suspected-dead file before declaring it dead, even when two sibling windows look identical at a glance; `purchase-invoice` and `sales-invoice` diverged in exactly this way despite having same-named custom files.
-## [2026-07-28] ETP-4610 — "Add dimensions" moved from a fixed grid column to a hover action; regen-gap on goods-receipt/simple-g-l-journal closed
+## [2026-07-28] ETP-4610 — "Add dimensions" moved from a fixed grid column to a hover action; regen-gap on goods-receipt/manual-journals closed
 
 **Follow-up to ETP-4529/ETP-4543.** Scope: move the "+ Añadir dimensiones" trigger out of the `dimensionsPanel` grid column and into `InlineLinesPanel`'s per-row hover-action strip (next to Pencil/Trash), and hide the "Dimensiones contables" column entirely. See `docs/ui-customization.md` §14b/§14c for the resulting UX and the new generic `rowActions` extension slot this introduced.
 
-**No `schema_forge_core` change was needed.** `InlineLinesPanel.jsx`, `DimensionsPanel.jsx`, and `useAccountingDimensionFields` all live only in this functional repo's `tools/app-shell/src/` — none of them are part of `@etendosoftware/app-shell-core` (verified: `diff` against `../schema_forge_core/packages/app-shell-core/src/components/contract-ui/` shows `InlineLinesPanel.jsx`/`DimensionsPanel.jsx` don't exist there at all, and the `@` vite alias always resolves `@/components/contract-ui/*` to this repo's own `./src`, never the core package, even in `LOCAL_CORE=1` mode). `generate-frontend.js`'s `buildDimensionsPanelColumn` still emits the exact same `type: 'dimensionsPanel'` column literal as before — the generator's job (declaring the metadata) didn't change, only how the generic consumer renders it.
+**No `schema_forge_core` change was needed.** `InlineLinesPanel.jsx`, `DimensionsPanel.jsx`, and `useAccountingDimensionFields` all live only in this functional repo's `tools/app-shell/src/` — none of them are part of `@etendo-ai/app-shell-core` (verified: `diff` against `../schema_forge_core/packages/app-shell-core/src/components/contract-ui/` shows `InlineLinesPanel.jsx`/`DimensionsPanel.jsx` don't exist there at all, and the `@` vite alias always resolves `@/components/contract-ui/*` to this repo's own `./src`, never the core package, even in `LOCAL_CORE=1` mode). `generate-frontend.js`'s `buildDimensionsPanelColumn` still emits the exact same `type: 'dimensionsPanel'` column literal as before — the generator's job (declaring the metadata) didn't change, only how the generic consumer renders it.
 
-**Regen-gap discovered and closed while validating:** `goods-receipt` and `simple-g-l-journal`'s generated `<Window>LineTable.jsx` had NOT actually picked up their `decisions.json` `dimensionsPanel: true` flags — `contract.json` for both had zero `dimensionsPanel` references despite the flags being present and committed (likely lost across the `epic/ETP-3504` merges preceding this branch — the earlier ETP-4529 feedback entry above claims all four original windows, including goods-receipt/goods-shipment, were already regenerated). Regenerated both via `make regen ONLY=<window> SKIP_EXTRACT=1 LOCAL_CORE=1`; confirmed clean (`sf-validate-pipeline`, 0 violations) and additive version bumps in both `contract-changelog.json`s.
+**Regen-gap discovered and closed while validating:** `goods-receipt` and `manual-journals`'s generated `<Window>LineTable.jsx` had NOT actually picked up their `decisions.json` `dimensionsPanel: true` flags — `contract.json` for both had zero `dimensionsPanel` references despite the flags being present and committed (likely lost across the `epic/ETP-3504` merges preceding this branch — the earlier ETP-4529 feedback entry above claims all four original windows, including goods-receipt/goods-shipment, were already regenerated). Regenerated both via `make regen ONLY=<window> SKIP_EXTRACT=1 LOCAL_CORE=1`; confirmed clean (`sf-validate-pipeline`, 0 violations) and additive version bumps in both `contract-changelog.json`s.
 
-**goods-shipment hit the already-documented `AD_Ref_List_Trl` translation-stripping issue** (see "`make regen` Silently Strips es_ES Enum Labels..." entry above) on its `etblkpAccountingstatus` field — regenerating it on this sandbox silently dropped 18 `es_ES` option labels, an unrelated local-DB data gap, not a real change. Per that entry's own lesson, the regen was NOT committed for goods-shipment; `sales-invoice`/`purchase-invoice` were left un-regenerated in this pass too (their `decisions.json` flags are already correct — see the ETP-4529 entry above — regenerating them was optional validation, not required to ship this ticket, and re-running risked hitting the same translation-stripping symptom on unrelated fields). `goods-receipt` and `simple-g-l-journal` did not hit this symptom (neither has that reference list on an entity touched by the regen) and were safe to commit as regenerated.
+**goods-shipment hit the already-documented `AD_Ref_List_Trl` translation-stripping issue** (see "`make regen` Silently Strips es_ES Enum Labels..." entry above) on its `etblkpAccountingstatus` field — regenerating it on this sandbox silently dropped 18 `es_ES` option labels, an unrelated local-DB data gap, not a real change. Per that entry's own lesson, the regen was NOT committed for goods-shipment; `sales-invoice`/`purchase-invoice` were left un-regenerated in this pass too (their `decisions.json` flags are already correct — see the ETP-4529 entry above — regenerating them was optional validation, not required to ship this ticket, and re-running risked hitting the same translation-stripping symptom on unrelated fields). `goods-receipt` and `manual-journals` did not hit this symptom (neither has that reference list on an entity touched by the regen) and were safe to commit as regenerated.
 
 **`purchase-invoice`, `goods-shipment` still not validated end-to-end via `make regen` in this pass** — a future task should re-attempt them once the sandbox's `AD_Ref_List_Trl` es_ES rows are backfilled (see the entry above), or regen with the label-restore workaround already documented there.
 
@@ -533,7 +533,7 @@ Same-shaped file, same generated-`HeaderPage.jsx` import site, same unreachable-
 
 **Test coverage added post-QA:** following Sentinel's one recommendation, dedicated coverage was added for both the live label/icon transition and the helper in isolation: `InlineLinesPanel.vitest.jsx` gained a `rowActions — generic hover-action extension slot` describe block (rendering, static `show: false`, per-row `show` function, declared-order rendering) plus explicit "flips from addDimensionsTooltip to editDimensionsTooltip"/"flips back" live-transition tests inside the `dimensionsPanel column` describe block; `hasFilledDimensionValues.js` gained its own dedicated `hasFilledDimensionValues.vitest.js` (7 cases, deliberately not mocking `resolveIdentifier` so the real `''`-vs-`null` contract above is exercised end-to-end).
 
-**`goods-shipment` regen finally resolved, plus the deferred `contract.mcp.json`/`contract.prev.json` drift closed — via the pre-push hook itself.** `git push` on this branch failed its CI-parity "UI / contract drift" check (`make regen`-from-cache against the PINNED published core package + a frozen cached AD snapshot, compared against committed artifacts) with drift on 10 files: `financial-account/contract.mcp.json` (the version-stuck drift from earlier in this entry), `goods-receipt`/`purchase-invoice`'s `contract.mcp.json`+`contract.prev.json` (version/checksum only, catching up to already-committed `contract.json` content), `sales-invoice`/`simple-g-l-journal`'s `contract.mcp.json` (same), and — notably — `goods-shipment`'s `contract.json`, `contract.mcp.json`, AND `GoodsShipmentLineTable.jsx`. Inspected every diff: all 9 non-goods-shipment files were pure version/checksum/sync catch-up, zero structural change. `goods-shipment`'s diff was the expected clean `dimensionsPanel: true` addition on `project`/`costcenter` — **no translation-label loss at all**, because this offline pipeline regenerates from a frozen cached AD snapshot, not the local sandbox's live (translation-incomplete) DB. This confirms the two earlier `goods-shipment` regen failures were purely a local-DB data gap, never a real blocker — the fix was already sitting in the CI-parity codepath the whole time. Accepted this regen output wholesale (`sf-validate-pipeline --scope=goods-shipment`: OK, full suite: 9746 passing), closing both the goods-shipment deferral AND the 3-file deferred drift from the top of this entry in one commit. **Lesson:** when a local-DB `make regen` hits a translation-stripping symptom, the pre-push hook's own offline/cached-snapshot regen (or `sf-validate-pipeline`'s underlying drift check) may succeed cleanly where the live-DB regen can't — worth trying before accepting a window as "regen blocked until the sandbox is backfilled."
+**`goods-shipment` regen finally resolved, plus the deferred `contract.mcp.json`/`contract.prev.json` drift closed — via the pre-push hook itself.** `git push` on this branch failed its CI-parity "UI / contract drift" check (`make regen`-from-cache against the PINNED published core package + a frozen cached AD snapshot, compared against committed artifacts) with drift on 10 files: `financial-account/contract.mcp.json` (the version-stuck drift from earlier in this entry), `goods-receipt`/`purchase-invoice`'s `contract.mcp.json`+`contract.prev.json` (version/checksum only, catching up to already-committed `contract.json` content), `sales-invoice`/`manual-journals`'s `contract.mcp.json` (same), and — notably — `goods-shipment`'s `contract.json`, `contract.mcp.json`, AND `GoodsShipmentLineTable.jsx`. Inspected every diff: all 9 non-goods-shipment files were pure version/checksum/sync catch-up, zero structural change. `goods-shipment`'s diff was the expected clean `dimensionsPanel: true` addition on `project`/`costcenter` — **no translation-label loss at all**, because this offline pipeline regenerates from a frozen cached AD snapshot, not the local sandbox's live (translation-incomplete) DB. This confirms the two earlier `goods-shipment` regen failures were purely a local-DB data gap, never a real blocker — the fix was already sitting in the CI-parity codepath the whole time. Accepted this regen output wholesale (`sf-validate-pipeline --scope=goods-shipment`: OK, full suite: 9746 passing), closing both the goods-shipment deferral AND the 3-file deferred drift from the top of this entry in one commit. **Lesson:** when a local-DB `make regen` hits a translation-stripping symptom, the pre-push hook's own offline/cached-snapshot regen (or `sf-validate-pipeline`'s underlying drift check) may succeed cleanly where the live-DB regen can't — worth trying before accepting a window as "regen blocked until the sandbox is backfilled."
 
 ---
 
@@ -708,7 +708,7 @@ removed, and it produced a form with neither defaults nor callouts at all.
 
 ## [2026-07-31] ETP-4565 — Follow-up: pre-push offline drift check flagged `contacts` checksum-only drift, unrelated to the es_ES label bug above
 
-**Component:** none confirmed as a schema_forge bug — most likely the published `@etendosoftware/schema-forge-cli` (`generate-contract.js`) checksum computation, out of scope to fix in this repo.
+**Component:** none confirmed as a schema_forge bug — most likely the published `@etendo-ai/schema-forge-cli` (`generate-contract.js`) checksum computation, out of scope to fix in this repo.
 
 **Symptom:** `git push` on this branch failed the pre-push hook's offline drift check (mirrors CI's `offline-regen-check.yml`: `make regen-check FROM_CACHE=1` against the pinned published core package + `com.etendoerp.go`'s committed `ETGO_SF_*.xml`, then `git status`). It reported drift on `artifacts/contacts/contract.json`/`contract.mcp.json`: only `checksum` (`e477fa97a11d75f1` → `fc8d658a3248b85d`) and a new `updatedAt` timestamp changed — **zero** structural/content diff anywhere else in either file (confirmed with a full `git diff`, not just a sampled excerpt).
 
@@ -716,7 +716,7 @@ removed, and it produced a form with neither defaults nor callouts at all.
 1. `make regen ONLY=contacts` (live sandbox DB) — DID reproduce the es_ES label-stripping bug again (dropped the 3 `oBTIKVIESStatus` labels, same `AD_Ref_List_Trl` STALE warning). Reverted via `git checkout --`, not committed. This confirms the sandbox's `AD_Ref_List_Trl` gap for this reference list is still present and anyone re-running a live-DB regen on `contacts` will hit it again.
 2. `make regen-check ONLY=contacts FROM_CACHE=1` (the exact command the offline drift check/CI runs — reads the committed AD cache snapshot, not the live sandbox DB) — did **NOT** strip the es_ES labels (the cached snapshot has correct translations) and produced the same isolated checksum/updatedAt-only diff described above. Confirmed **deterministic**: ran twice, got `fc8d658a3248b85d` both times.
 
-**Root cause (partial):** `generate-contract.js`'s `checksumFor()` hashes `JSON.stringify({frontendContract, backendContract, apiPrediction, formState, agentProfile, testManifest})` in whatever key/array insertion order the generator produced that run, but the file actually written to disk goes through a separate canonicalization pass (`reorderKeys`/similar) before serialization. If the generator's internal insertion order for some part of that payload isn't perfectly stable run-to-run (while the *canonicalized* on-disk shape is), two runs can produce byte-identical `contract.json` bodies but different checksums — exactly what was observed here (the currently-committed `contract.json` already had the es_ES labels correctly hand-restored per the entry above; a fresh cached-snapshot regen reproduces that exact body but with a different checksum). Did not chase this further into the checksum algorithm itself since it lives in the published `schema-forge-cli` package (`node_modules/@etendosoftware/schema-forge-cli/src/generate-contract.js`), not this repo — **candidate follow-up for `schema_forge_core`:** make `checksumFor()` hash the same canonicalized/reordered structure that gets written to disk, so the checksum is stable whenever the actual file content is.
+**Root cause (partial):** `generate-contract.js`'s `checksumFor()` hashes `JSON.stringify({frontendContract, backendContract, apiPrediction, formState, agentProfile, testManifest})` in whatever key/array insertion order the generator produced that run, but the file actually written to disk goes through a separate canonicalization pass (`reorderKeys`/similar) before serialization. If the generator's internal insertion order for some part of that payload isn't perfectly stable run-to-run (while the *canonicalized* on-disk shape is), two runs can produce byte-identical `contract.json` bodies but different checksums — exactly what was observed here (the currently-committed `contract.json` already had the es_ES labels correctly hand-restored per the entry above; a fresh cached-snapshot regen reproduces that exact body but with a different checksum). Did not chase this further into the checksum algorithm itself since it lives in the published `schema-forge-cli` package (`node_modules/@etendo-ai/schema-forge-cli/src/generate-contract.js`), not this repo — **candidate follow-up for `schema_forge_core`:** make `checksumFor()` hash the same canonicalized/reordered structure that gets written to disk, so the checksum is stable whenever the actual file content is.
 
 **Fix applied:** accepted `make regen-check ONLY=contacts FROM_CACHE=1`'s output wholesale (this is what CI's offline check itself computes, so it is the authoritative "correct" checksum for the currently-committed content) — committed the checksum/`updatedAt` bump on `contract.json` and `contract.mcp.json`. `npx sf-validate-pipeline --scope=contacts`: OK. A subsequent `make regen-check ONLY=contacts FROM_CACHE=1` run produces zero diff, confirming the branch is drift-free.
 
@@ -1296,10 +1296,10 @@ named in the ticket's acceptance criteria.
 
 **Symptom:** SSO login on the invitation page authenticated the user but never resumed the invitation acceptance flow — the login form stayed on screen and the token was never consumed. The whole test suite was green.
 
-**Root cause:** the page test replaced the entire `@etendosoftware/etendo-go-core/onboarding` barrel — including `LoginStep`, the component whose contract the page depends on — with hand-written stub forms:
+**Root cause:** the page test replaced the entire `@etendo-ai/etendo-go-core/onboarding` barrel — including `LoginStep`, the component whose contract the page depends on — with hand-written stub forms:
 
 ```js
-vi.mock('@etendosoftware/etendo-go-core/onboarding', () => ({
+vi.mock('@etendo-ai/etendo-go-core/onboarding', () => ({
   LoginStep: ({ initialEmail, onAuthenticated }) => (
     <form onSubmit={…}>{/* always calls onAuthenticated(data) */}</form>
   ),
@@ -1544,7 +1544,7 @@ manages its own transaction boundaries is not composable with a wrapper that man
 ## [2026-09-03] ETP-5111 (pre-existing environment debt) — three gaps that block *verification*, not functionality
 
 **Component:** the repo's own test/dev harness — `tools/app-shell` vitest resolution, the installed
-`@etendosoftware/app-shell-core` package, and `make dev`
+`@etendo-ai/app-shell-core` package, and `make dev`
 
 **None of these were introduced by ETP-5111.** All three reproduce on `origin/develop` with no
 ETP-5111 change applied. They are recorded here because this ticket is what surfaced them: the
@@ -1562,7 +1562,7 @@ both:
 
 | Profile | Failure |
 |---|---|
-| Published packages (default) | `Failed to resolve import "@etendosoftware/app-shell-core/lib/import/importFormats.js"` from `components/contract-ui/ListExportButton.jsx:8`. Reproduced: `npx vitest run src/components/contract-ui/__tests__/ListView.bulkDelete.vitest.jsx` → *1 failed, no tests*. |
+| Published packages (default) | `Failed to resolve import "@etendo-ai/app-shell-core/lib/import/importFormats.js"` from `components/contract-ui/ListExportButton.jsx:8`. Reproduced: `npx vitest run src/components/contract-ui/__tests__/ListView.bulkDelete.vitest.jsx` → *1 failed, no tests*. |
 | `LOCAL_CORE=1` | `Failed to resolve import "read-excel-file/universal"` from `schema_forge_core/packages/app-shell-core/src/lib/import/parseXlsx.js`. |
 
 The `LOCAL_CORE` half is an **uninstalled declared dependency**, not a missing declaration:
@@ -1579,7 +1579,7 @@ guarantee therefore has no running vitest coverage today.
 ### Gap 2 — a vitest run without `LOCAL_CORE=1` produces a number that means nothing
 
 With the default published-package profile, **333 of 975 suites fail to load**, because the
-installed `@etendosoftware/app-shell-core@0.3.40` does not serve three paths the source imports:
+installed `@etendo-ai/app-shell-core@0.3.40` does not serve three paths the source imports:
 
 - `./auth/api` — the file *exists* (`src/auth/api.js`) but is not an `exports` key; the package maps
   only `./auth` → `./src/auth/index.js`, so Node/Vite answer `ERR_PACKAGE_PATH_NOT_EXPORTED`. An
@@ -1604,7 +1604,7 @@ failure by adding `LOCAL_CORE=1`; it will not change.
 ### Gap 3 — `make dev` does not boot in either profile, so nothing serves `localhost:3100`
 
 `tools/app-shell/vite-plugins/report-api.js:19` imports
-`@etendosoftware/schema-forge-cli/src/report-filters.js`, which is **absent from the installed
+`@etendo-ai/schema-forge-cli/src/report-filters.js`, which is **absent from the installed
 package** (`require.resolve` → `MODULE_NOT_FOUND`). `vite.config.js` imports that plugin at its line
 8, so the config itself never evaluates and the dev server never starts.
 
@@ -2355,7 +2355,7 @@ fails open and silent, and a sibling handler working in the same window proves n
 
 ## [2026-09-10] ETP-5245 — Entity-level `orderBy` in decisions.json is a dead key
 
-**Component:** `decisions.json` (entity level) / `@etendosoftware/schema-forge-cli`
+**Component:** `decisions.json` (entity level) / `@etendo-ai/schema-forge-cli`
 
 **Symptom:** Four windows declare an entity-level `"orderBy"` in `decisions.json`
 (`chart-of-accounts`, `cost-center`, `matched-purchase-invoices`, `service-project`) and none of
@@ -3073,7 +3073,7 @@ the router's functional `prev`. Read the latest params from a ref. The rule is a
 
 ## [2026-10-05] ETP-5611 — Manual journals: four platform gaps found while fixing the window
 
-Found while fixing `simple-g-l-journal` (window guide: `docs/generated-custom-windows/simple-g-l-journal.md`
+Found while fixing `manual-journals` (window guide: `docs/generated-custom-windows/manual-journals.md`
 → "Manual journal fixes — ETP-5611"). Two are fixed generically, two are only worked around.
 
 **Fixed generically:**
@@ -3168,6 +3168,275 @@ other two ticket items (accent in "Almacén", "Unidad de Medida" capitalization)
 ETP-5492.
 
 **Reference:** `docs/plans/2026-10-13-etp-5573-stock-report-warehouse-selector.md`.
+
+---
+
+## [2026-10-16] ETP-4744 — Initial-callout latch no longer consumed before the defaults land
+
+**Component:** `tools/app-shell/src/components/contract-ui/DetailView.jsx` — the "fire callouts for
+non-dependent selector fields" effect; now backed by `resolveInitialCalloutTriggers`
+(`detailViewHelpers.jsx`).
+
+**Symptom:** same as the pre-existing defect recorded under `[2026-07-31] ETP-4741` below: on a `/new` route
+the backend defaults merge into the form, but the initial callout chain (`businessPartner` → `priceList` /
+`paymentTerms` / address) never runs, so the dependent fields stay empty until the user re-picks a value.
+
+**Root cause:** the effect's one-shot latch (`defaultCalloutsTriggeredRef`) armed on `editing` becoming
+non-empty *for any reason*, not on the defaults session having settled. A keystroke in a plain, non-selector
+field while `GET /{entity}/defaults` was in flight consumed the latch with an empty trigger list; when the
+defaults merged the effect returned early on the already-set latch, and it only resets on `!isNew`, so the
+chain stayed broken for the whole creation session. ETP-4741's 4s gate narrowed the window to
+`4s → late response` but did not close it.
+
+**Fix:** the latch is now armed by the arrival of the defaults session. The new helper waits for
+`hook.defaultsPending` (useEntity's request window, ETP-5002) to clear — and for `editing` to hold a value —
+before reporting `ready`, and computes its trigger list from the merged state. A form left empty never consumes
+the latch; a session that settles with no selector value consumes it (so a later manual pick cannot make the
+effect fire a second callout).
+
+**Lesson:** a "the form has some value" predicate is not a "the async seed has arrived" predicate. When an
+effect must act once, on the completion of an async load, gate it on that load's own lifecycle flag
+(`defaultsPending`), never on a side effect (the form being non-empty) that other actors — the user, a seed —
+can also produce.
+
+**Reference:** `docs/generated-custom-windows/app-shell-functional-flows.md` §4; tests
+`DetailView.newRecordEffects.vitest.jsx` ("initial callout chain is armed by the defaults session") and
+`DetailView.extractedHelpers.vitest.js` (`resolveInitialCalloutTriggers`).
+
+---
+
+## [2026-10-21] ETP-5830 — es_AR is missing most `backendError.*` translations (known gap, one key ported)
+
+**Component:** `tools/app-shell/src/locales/es_AR.json` → `genericLabels`, read by `translateBackendError()`
+(`tools/app-shell/src/lib/backendErrors.js`).
+
+**Symptom:** an es_AR user sees the raw English backend message, or the generic fallback, where an
+es_ES user sees a translated error. Seen first on attachments: a read-only role uploading a file got
+the raw `accessDeniedToSpec` 403 text.
+
+**Root cause:** es_AR does not fall back to es_ES key by key, and 86 `backendError.*` keys present in
+es_ES are absent from es_AR (count measured 2026-10-21, after this ticket ported one).
+
+**Fix in ETP-5830:** only `backendError.accessDeniedToSpec` was ported (voseo: "No tenés acceso para
+realizar esta acción."), because that is the one the new read-only gating surfaces. The other 86 are
+**not fixed**. They need a translation pass, not a copy, because es_AR uses voseo.
+
+**Lesson:** when adding a `backendError.*` key, add it to es_AR too. A guardrail test comparing the
+`backendError.*` sets of es_ES and es_AR would stop the gap from growing.
+
+---
+
+## [2026-10-28] ETP-5978 — Two `make regen` quirks found while regenerating payment-term (known, not fixed)
+
+**Component:** `sf-regen-all` (`cli/src/regen-all.js` in `schema_forge_core`), driven by `make regen`.
+
+### 1. `SKIP_EXTRACT=1` still reads the DB
+
+**Symptom:** `make regen ONLY=<window> SKIP_EXTRACT=1` (seen with `LOCAL_CORE=1`) still logs
+`[F1a] Extracting fields...` / `[F1b] Extracting rules...` and rewrites `schema-raw.json` /
+`rules-raw.json` from the live DB, although `make regen-help` describes the flag as "Skip the DB
+extraction step (reuse existing schema-raw.json)". Already noticed, and not chased, in the
+`dimensionsPanel` regen entry above.
+
+**Root cause:** not specific to `LOCAL_CORE`. `--skip-extract` only guards step F0 (the raw CSV dump
+into `raw-query-results/`). F1a (`extract-fields.js`) and F1b (`extract-rules.js`) always open a DB
+pool. The published `@etendo-ai/schema-forge-cli` (0.3.84) has the same code.
+
+**Workaround (not fixed):** to keep the DB out of the run, use `FROM_CACHE=1`, which reads the
+cached AD snapshot the same way CI's offline check does. Otherwise review the `schema-raw.json` /
+`rules-raw.json` diff before committing. A local DB with incomplete data can change them without
+any warning.
+
+### 2. The contract version moves on a regen that changes no content
+
+**Symptom:** regenerating a window with no new decisions change still bumps the minor `version`
+(and `updatedAt`) of `contract.mcp.json`. Commit `9c64f814c` ("Sync payment-term MCP contract
+version") was nothing but that bump. Across ETP-5978's regens payment-term went from `0.8.0` to
+`0.12.0` (`contract.json`), and the two files do not always land on the same number in the working
+tree.
+
+**Root cause:** not diagnosed. Start with `splitWindowContractArtifacts()` in
+`cli/src/generate-contract.js`, where the MCP contract takes its version from `contract.version`,
+as called from `regen-all.js`.
+
+**Workaround (not fixed):** before committing, check that a regen diff on `contract.mcp.json` is
+version / `updatedAt` / checksum only. Treat `make regen-check ONLY=<window> FROM_CACHE=1` (what the
+pre-push hook and CI's offline drift check compute) as the authoritative result, and commit what it
+produces.
+
+## [2026-11-02] ETP-5831 — Two known gaps left open (root fix deferred)
+
+### 1. Dev server loads `@radix-ui/react-dismissable-layer` twice (page freeze after a menu → dialog)
+
+**Symptom:** in `make dev` only, confirming "Cambiar SIF" in Fiscal Configuration left
+`pointer-events: none` on `<body>`; the wizard appeared but nothing responded until a full reload.
+Production builds are not affected.
+
+**Root cause:** `@radix-ui/react-dialog` is pre-bundled by Vite (something in `src/` imports it
+directly, e.g. via `FileLightbox`), while `@radix-ui/react-dropdown-menu` is served raw through
+`@etendo-ai/app-shell-core`, which `tools/app-shell/vite.config.js` excludes from
+`optimizeDeps`. The two therefore load separate copies of `@radix-ui/react-dismissable-layer`, each
+with its own layer stack. The modal menu locked the body, the dialog saved that lock as the
+"original" value and restored it on close.
+
+**Workaround (in place):** the fiscal-config kebab is `DropdownMenu modal={false}`, so it never takes
+the lock. Any other hand-written menu that opens a dialog needs the same (see
+`docs/ui-customization.md` → kebab menu gotcha). Covered by TC2 in
+`e2e/tests/flows/fiscal/fiscal-config.mocked.spec.js`.
+
+**Root fix (deferred by the user to another ticket):** add the `@radix-ui/*` packages to
+`optimizeDeps.include` in `tools/app-shell/vite.config.js`, so dev resolves a single copy.
+
+### 2. `FiscalDefaultsSection` reads the full fiscal config on every contact view (QA F-3)
+
+**Symptom:** none visible; a cost. Contacts → Financiero now gates its "Valores por Defecto SIF"
+blocks on the active SIF of the selected organization (see `generated-custom-windows/contacts.md`
+→ "ETP-5831 (CP-20) — SIF-gated blocks"), and reads it through `useFiscalConfig`, which fetches the
+three fiscal config entities (SII, TicketBAI, VERI\*FACTU) each time a contact's Financial tab is
+mounted. There is no cache shared across contacts.
+
+**Status:** accepted for now, deferred. A shared, org-keyed cache (or a single lightweight
+"active SIF" read) would remove the repeated requests.
+
+## [2026-11-10] ETP-5831 — NEO tenant write guard vs. core preferences (catalog save lost, QA CP-22)
+
+**Component:** `NeoFiscalModelsCatalogService` (`com.etendoerp.go`) + `FmListPage.jsx` catalog `onSave`.
+
+**Symptom:** deactivating Modelo 390 (or 303) in Modelos fiscales → Catálogo de modelos looked saved,
+but after a reload the change was gone, and the Organization window kept showing "Actividades IAE"
+and "Representante legal / Modelo 390". The Tomcat access log showed `PUT
+/sws/neo/fiscal-models-catalog → 403`; the last stored value predated ETP-5819.
+
+**Root cause:** core's `Preferences.setPreferenceValue` creates (or updates) the `AD_Preference` row at
+client `0` / org `0`, visible at the tenant. ETP-5819's `NeoTenantWriteGuard`, wrapped around every
+NEO dispatch, refuses on flush any row whose client is not the request's → `OBSecurityException` →
+403. The SPA swallowed the failed `PUT` after an optimistic update, so nothing told the user.
+
+**Fix:** the service writes the preference **and flushes** inside
+`NeoTenantWriteGuard.allowingSystemRows` (client `0` only, never another tenant; the check runs on
+flush, so the flush must be inside the scope). `FmListPage` now undoes the optimistic update and
+shows `fm.catalog.save_failed` (or the `NetworkError` message) on any failed `PUT`.
+
+**Lesson:** any NEO code that writes through a core helper storing System rows (preferences, role
+template accesses, client-0 audit records) must do it inside `allowingSystemRows`. Other NEO
+preference writers through the same helper — `NeoFavoritesService`, `NeoFiltersService`,
+`NeoGridViewsService` — were not checked here and may hit the same 403. And never swallow a failed
+save after an optimistic update: it turns a backend refusal into silent data loss.
+
+## [2026-11-10] ETP-5831 — `FmCatalogPage.toggleModel` relies on `getSiiStatus` never rejecting
+
+**Component:** `tools/app-shell/src/windows/custom/fiscal-models/FmCatalogPage.jsx` (`toggleModel`)
+and `useOrgSiiStatus.js` (`fetchOrgSiiStatus`).
+
+**Observation (review/QA of the CP-22 fixes):** when a `siiWarningOnActivate` model (the 390) is
+switched on, `toggleModel` awaits `getSiiStatus()` inside a `try { … } finally { … }` with **no
+`catch`**. The `finally` releases the per-model double-click lock (`siiCheckInFlight`), but a
+rejection would still propagate out of the async switch handler as an **unhandled promise
+rejection**: the switch would stay off, nothing would be saved and the user would get no toast.
+
+**Why it is safe today:** `fetchOrgSiiStatus` never rejects. It catches every failure (no
+organization, non-ok answer, network error, bad JSON) and resolves `SII_STATUS_OFF`, so the
+documented "status unknown → activate right away" path is always taken.
+
+**Risk:** the safety is an implicit contract of `fetchOrgSiiStatus`, not something `toggleModel`
+enforces. If that function (or `useOrgSiiStatus`'s memoised `getSiiStatus`) is ever changed to
+reject, the catalog toggle breaks silently.
+
+**Status:** noted, not fixed (no behaviour change in ETP-5831). The fix, if the contract ever
+changes, is a `catch` in `toggleModel` that treats a failed read as "not in the SII" (same as
+`fetchOrgSiiStatus` does now) or shows an error toast.
+
+## [2026-11-13] ETP-6229 — Popover inside a modal Dialog is dead under `make dev` (Radix split in the dev server)
+
+**Component:** `tools/app-shell/vite.config.js` (`optimizeDeps`, `resolve.dedupe`). Dev tooling only; no
+behaviour or window change.
+
+**Symptom:** in `make dev`, a Radix Popover opened inside a modal Radix Dialog never receives clicks.
+Seen in the `DateField` calendar of Cuenta → Nuevo movimiento, Editar cuenta (Importar desde/hasta) and
+Nuevo extracto (header and line): the picked day was not applied. The popper wrapper had
+`pointer-events: none`, `elementFromPoint` over a day returned the dialog body, and Escape did not
+dismiss layer by layer. Production builds are not affected (Rollup bundles one copy).
+
+**Root cause:** `@etendo-ai/app-shell-core` is in `optimizeDeps.exclude`, so Vite never discovers
+its Radix dependencies. A direct `@radix-ui/react-dialog` import in app code
+(`tools/app-shell/src/windows/custom/shared/FileLightbox.jsx`, ETP-5518) made Vite pre-bundle only the
+Dialog, while the Popover was served raw from `node_modules`. That leaves two instances of
+`react-dismissable-layer`, hence two layer registries: the popover never learns it sits above the
+modal and inherits the `pointer-events: none` that the modal Dialog sets on `<body>`. Same family as
+the ETP-5831 dropdown-menu freeze above.
+
+**Fix:** `CORE_RADIX_DEPS` in `tools/app-shell/vite.config.js` (the 10 `@radix-ui/*` packages of
+app-shell-core, also read from core's `peerDependencies`) is spread into both `resolve.dedupe` and
+`optimizeDeps.include`, so they are pre-bundled in one esbuild pass and share the layer chunks. A
+guardrail test in `tools/app-shell/test/report-api-session-auth.test.js` fails if core adds a Radix
+package missing from either list. After pulling the fix, clear `tools/app-shell/node_modules/.vite`
+once.
+
+**How to recognise it again:** a popover, select or tooltip that is dead only inside a modal and only
+under `make dev`. Check
+`getComputedStyle(document.querySelector('[data-radix-popper-content-wrapper]')).pointerEvents`, and
+which URL core's `popover.jsx` / `dialog.jsx` load `@radix-ui/*` from
+(`/node_modules/.vite/deps/...` vs `/@fs/.../node_modules/@radix-ui/...`).
+
+**Known residual gaps (not fixed here, separate tickets):**
+- A new direct `@radix-ui/*` import in app code that is not in the core's list could re-create the split.
+- A hand-rolled menu (`FooterSplitButton` in `EditAccountModal.jsx`) closes the whole modal on Escape.
+- Clicking the already-selected day in `DateField` deselects it (needs `required` on the Calendar in
+  core's `date-field.jsx`).
+
+## [2026-11-16] ETP-5716 — AEAT endpoint preferences cannot be created from the Preference window
+
+**Component:** `org.openbravo.module.aeat303.es` — `AEAT303SubmissionService.getEndpoint`
+(`AEAT303_ValidationEndpoint`, `AEAT303_ProdEndpoint`).
+
+**Observation (manual testing of the 390 validation against a local stub):** the service reads
+the endpoint overrides as property-list preferences (`ISPROPERTYLIST = 'Y'`), but neither property
+is registered in the property list, so the Preference window does not offer them; a row created
+there as a free attribute is silently ignored and the official AEAT endpoint is used. The override
+had to be inserted by SQL.
+
+**Status:** documented, no code change in ETP-5716. SQL and the stub procedure:
+`modules/org.openbravo.module.aeat303.es/doc/aeat-303-electronic-submission.md` ("AEAT protocol
+summary") and `modules/com.etendoerp.go/docs/aeat-390-endpoints.md` ("Manual test against a
+stub"). The fix is to register both properties in the property list of the aeat303 module.
+
+## [2026-11-25] ETP-6179 — Confirm + create invoice is still two steps outside the customer return
+
+**Component:** `ConfirmInOutModal` (`validateInvoiceFirst`) and the confirm popups that create an
+invoice after `documentAction`.
+
+**Observation (QA CP-12):** confirming the document and creating its invoice are two requests, and
+the first cannot be undone; a refused invoice (contact without payment terms/method, no price list,
+unpriced product) leaves the document completed without it. ETP-6179 closes this only for the
+customer return: `createReturnInvoice` accepts `validateOnly:true` on the draft, and both its
+form Confirmar (`ConfirmWithCreditButton`) and its row-hover Confirmar
+(`ReturnMaterialReceiptRowConfirmModal`) send it first.
+
+**Still two-step (not fixed, outside the localization team's scope):**
+- return to vendor (`return-to-vendor-shipment`): its `createReturnInvoice` does not declare
+  `validateOnly` (`ReturnInvoiceKind.acceptsValidateOnly` is false);
+- goods shipment and goods receipt confirm-and-invoice popups (`GoodsShipmentConfirmModal`,
+  `ConfirmGoodsReceiptModal`).
+
+**Fix path:** add a `validateOnly` dry run to the invoice action (backend), then pass
+`validateInvoiceFirst` to its `ConfirmInOutModal`. Never pass the prop to an action without the dry
+run: it would be refused on the draft. Reference: `docs/ui-customization.md` → *Dry run before
+completing*, `modules/com.etendoerp.go/docs/neo-headless.md` → ETP-6179.
+
+## [2026-11-30] ETP-6428 — BP tax category follow-ups left open
+
+**Context:** ETP-6428 restored "Categoría de impuestos de proveedor" on the System taxes and moved
+`C_BP_TaxCategory` to System (see `docs/etendo-ad/onboarding-gaps.md` → U3). Three related gaps
+were found and deliberately left out of scope:
+
+- **Customer-side category not exposed in GO.** Contactos → Financiero → Proveedor shows the vendor
+  category (`PO_BP_TaxCategory_ID`); the customer one (`SO_BP_TaxCategory_ID`) is still not shown,
+  so a sales-side withholding variant cannot be selected from GO.
+- **Cash VAT (IVA de caja) taxes are absent from the GO dataset** (`Spanish_Fiscal_Taxes_Go.xml`).
+  Product decision pending.
+- **144 active leftover taxes from ETP-4944 on pre-ETP-4944 installs.** Environments installed from
+  dataset 1.0.x still hold active System taxes that ETP-4944 dropped from the XML; R59 links their
+  BP category but does not deactivate them.
 
 ---
 

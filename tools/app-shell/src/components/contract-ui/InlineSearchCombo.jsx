@@ -1,10 +1,15 @@
 import { useState, useMemo, useRef, useEffect, useLayoutEffect, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import { ChevronDown } from 'lucide-react';
+import { CaretDownIcon, CheckIcon } from '@phosphor-icons/react';
 import { buildUrlWithParams } from '@/lib/buildUrlWithParams.js';
 import { shouldAnchorDropdownRight } from '@/lib/dropdownAnchor.js';
 import { useUI } from '@/i18n';
 import { SelectorChip } from './SelectorChip.jsx';
+import {
+  resolveSelectedIndex, prependCurrentSelection, nextActiveIndex, arrowStartIndexFor, pinSearchTerms, firstPageLimit,
+} from './selectorSelection.js';
+import { useLocateCommittedValue } from './useLocateCommittedValue.js';
+import { LocatingNotice, locatingOverflowClass, locatingRowsClass } from './LocatingNotice.jsx';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
 // Page size for the server-side search's paginated fetches (initial load, search, and
@@ -22,6 +27,16 @@ const SERVER_SEARCH_PAGE = 50;
 // second and re-open the very "nothing happens when I click" hole `loadingFirstPage` exists to
 // close.
 const TYPED_SEARCH_DEBOUNCE_MS = 1000;
+// ETP-5846 — page size for the ONE extra request that resolves the committed value when it is
+// not on any loaded page (see `fetchCurrentSelection`). Deliberately much smaller than
+// SERVER_SEARCH_PAGE: it is a lookup of a single known id, not a page of the browsable list, and
+// it must not move `offsetRef`/`hasMoreRef` (see the effect on open). It is not 1 either — the
+// backend's `q` is a substring match (`lower(display) LIKE :search`), so a label can legitimately
+// match several rows and the exact id may be behind a look-alike; the response is filtered by id.
+const CURRENT_SELECTION_SEARCH_LIMIT = 20;
+
+// Kept exported from here: existing callers and tests import it from this module.
+export { resolveSelectedIndex };
 
 /**
  * Compact inline combobox for search-type FK fields in rapid line entry.
@@ -60,7 +75,27 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
   const [anchorRight, setAnchorRight] = useState(false);
   // Keyboard-nav highlight over `filtered` (ETP-4600 Gap A parity, ported from
   // CreatableSearchSelect). -1 = nothing highlighted (mouse-only interaction so far).
+  //
+  // ETP-5846 — this is the KEYBOARD/HOVER focus only. It is deliberately NOT the current
+  // selection: opening resets it to -1 (see the effect below), so it can never double as "the value
+  // you already chose". That state is derived from `value` instead (`resolveSelectedIndex`).
   const [activeIndex, setActiveIndex] = useState(-1);
+  // ETP-5846 — the committed value's row(s) when they are NOT on any loaded page (a catalog that
+  // pages 50 at a time). Resolved once per open by `fetchCurrentSelection` and prepended to the
+  // list so reopening a cell identifies what it holds. Cleared whenever `value` changes, when a new
+  // search starts, and on close — a previous selection must never be shown as the current one.
+  const [pinnedOptions, setPinnedOptions] = useState([]);
+  // ETP-5903 — bumped every time a page fetch has fully settled. The walk that looks for the
+  // committed value keys on it: `fetchInFlightRef` is cleared in the fetch's `finally`, AFTER the
+  // page was applied, so an effect keyed on the rows alone runs in between, is turned away by the
+  // in-flight guard, and never runs again — stalling the walk and, with it, the ETP-5846 pin. A
+  // counter (not an in-flight boolean, whose true->false React may batch into "no change")
+  // guarantees one more run after the guard is down.
+  const [settledFetches, setSettledFetches] = useState(0);
+  // ETP-5903 — the walk for the committed value ended (found, list exhausted, cap reached, or the
+  // user took over). The ETP-5846 pin waits for it, so it only covers a value the walk could not
+  // bring into view in its own place.
+  const [locateDone, setLocateDone] = useState(false);
   const rootRef = useRef(null);
   const dropdownRef = useRef(null);
   // ETP-4600: `inputRef` is caller-supplied and OPTIONAL — DataTable only wires it up for the
@@ -110,6 +145,20 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
   // a stale in-flight request from an already-superseded search can never overwrite/append onto a
   // newer one's results.
   const searchGenerationRef = useRef(0);
+  // ETP-5846 — `{ id, generation }` of the current-selection resolution in flight, so a late
+  // answer is discarded once the committed value (or the search) changed under it. Mirrors the
+  // generation guard `fetchServerResults` applies to its own results.
+  const pinRequestRef = useRef(null);
+  // ETP-5846 — id whose resolution was already requested during this open. Every "load more" page
+  // changes `serverResults` and re-runs the resolution effect; without this guard a value that is
+  // on none of the loaded pages would be looked up again on every page. Cleared on open/close and
+  // whenever `value` or the query changes (see the reset effect), so each open resolves at most once.
+  const pinAttemptedRef = useRef(null);
+  // ETP-5903 — the user typed or pressed a key during this open: the walk stops and the list is not
+  // re-centred under them. Reset on every open.
+  const interactedRef = useRef(false);
+  const valueRef = useRef(value);
+  valueRef.current = value;
 
   // Resets pagination state before a fresh search (new typed query, or reopening with an
   // empty query) — mirrors the resets CreatableSearchSelect.jsx performs at each of its
@@ -131,10 +180,10 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
   // click, chevron toggle, clear) fetches at once, while TYPING waits out
   // TYPED_SEARCH_DEBOUNCE_MS. They used to share one 300ms debounce, which made both wrong at
   // once: too slow to open, too eager while typing.
-  const fetchServerResults = useCallback((q, offset = 0, { immediate = false } = {}) => {
+  const fetchServerResults = useCallback((q, offset = 0, { immediate = false, limit: requestedLimit } = {}) => {
     // ETP-4576 - no `!token` here: under the cookie scheme the client holds none.
     if (!selectorUrl) { setServerResults(null); setLoadingFirstPage(false); return; }
-    if (offset > 0 && (!hasMoreRef.current || fetchInFlightRef.current)) return;
+    if (offset > 0 && (!hasMoreRef.current || fetchInFlightRef.current)) return false;
     clearTimeout(fetchTimer.current);
     // ETP-4975 BUG-2 fix: offset===0 always starts a NEW search generation (typed, or via
     // focus/open/toggle); offset>0 (scroll-triggered "load more") is tagged with whatever
@@ -151,25 +200,39 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
     if (offset === 0) setLoadingFirstPage(true);
     const trimmed = (q || '').trim();
     const queryParams = trimmed ? { ...selectorContext, q: trimmed } : { ...selectorContext };
-    queryParams.limit = SERVER_SEARCH_PAGE;
+    // ETP-6103 — the opening page is the larger walk page when a value is committed; the walk
+    // asks for its own size. `hasMore` below is the server's value, else judged against THIS limit.
+    const limit = requestedLimit
+      ?? (offset === 0 ? firstPageLimit(SERVER_SEARCH_PAGE, valueRef.current, trimmed) : SERVER_SEARCH_PAGE);
+    queryParams.limit = limit;
     queryParams.offset = offset;
     const runFetch = () => {
       fetchInFlightRef.current = true;
       apiFetch(buildUrlWithParams(selectorUrl, queryParams), { baseUrl: '' })
-        .then(r => r.ok ? r.json() : null)
+        .then(r => {
+          if (!r.ok) throw new Error(`Selector request failed: ${r.status}`);
+          return r.json();
+        })
         .then(data => {
           if (!data?.items) return;
           if (searchGenerationRef.current !== requestGeneration) return;
           const items = data.items.map(it => ({ id: it.id, name: it.label || it.name, ...it }));
           setServerResults(prev => (offset === 0 ? items : [...(prev ?? []), ...items]));
           offsetRef.current = offset + items.length;
-          const more = items.length >= SERVER_SEARCH_PAGE;
+          const more = items.length > 0 && (data.hasMore ?? items.length >= limit);
           hasMoreRef.current = more;
           setHasMore(more);
         })
-        .catch(() => {})
+        .catch(() => {
+          // ETP-5948 — a failed "load more" ends the paging, as in CreatableSearchSelect: left
+          // `true`, the ETP-5903 walk re-requested the same page after every failure, forever.
+          if (offset === 0 || searchGenerationRef.current !== requestGeneration) return;
+          hasMoreRef.current = false;
+          setHasMore(false);
+        })
         .finally(() => {
           fetchInFlightRef.current = false;
+          setSettledFetches(n => n + 1);
           // Only the CURRENT generation's first page may lower the flag. A stale request
           // resolving after a newer search started would otherwise hide the spinner while
           // that newer search is still in flight — the same reasoning as the result guard
@@ -188,6 +251,55 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
       runFetch();
     }
   }, [selectorUrl, selectorContext, token, apiFetch]);
+
+  // ETP-5846 — resolves the committed value's row when it is not on any loaded page, so
+  // reopening a cell identifies what it holds without the user typing anything.
+  //
+  // The combo already knows the value's LABEL (`resolvedLabel`, from the caller's `$_identifier`,
+  // the catalog or `displayLabel`), so it asks the SAME selector endpoint for that label, with the
+  // SAME `selectorContext` — an id the caller's context forbids (a tax from the wrong `IsSOTrx`
+  // direction, one filtered out by a validation rule) simply never comes back and nothing is
+  // pinned. That is what keeps this from widening what the user may pick.
+  //
+  // It is a LOOKUP, not a page: `offsetRef`, `hasMoreRef`, `hasMore`, `fetchInFlightRef` and
+  // `loadingFirstPage` are all left alone, so scroll-triggered paging and the first-page skeleton
+  // behave exactly as they did before (the panel must not fall back to a skeleton over rows the
+  // user can already act on). Results are filtered STRICTLY by id — `q` is a LIKE match, so a
+  // label such as "IVA 4%" can also match "IVA 4% Recargo".
+  const fetchCurrentSelection = useCallback(() => {
+    const id = value == null ? '' : String(value);
+    const label = (resolvedLabel || '').trim();
+    if (!selectorUrl || !id || !label) return;
+    if (pinAttemptedRef.current === id) return;
+    pinAttemptedRef.current = id;
+    const generation = searchGenerationRef.current;
+    pinRequestRef.current = { id, generation };
+    // ETP-5948 — a "<code> - <name>" label finds nothing as a whole; the code retry does.
+    const lookup = async () => {
+      for (const term of pinSearchTerms(label)) {
+        const queryParams = { ...selectorContext, q: term, limit: CURRENT_SELECTION_SEARCH_LIMIT, offset: 0 };
+        const r = await apiFetch(buildUrlWithParams(selectorUrl, queryParams), { baseUrl: '' });
+        const data = r.ok ? await r.json() : null;
+        const match = (data?.items ?? []).filter(it => String(it.id) === id);
+        if (match.length) return match;
+      }
+      return [];
+    };
+    lookup()
+      .then(match => {
+        const request = pinRequestRef.current;
+        // Abandoned: the value changed, a new search started, or this answer is late.
+        if (!request || request.id !== id || request.generation !== generation) return;
+        if (searchGenerationRef.current !== generation) return;
+        setPinnedOptions(match.map(it => ({ id: it.id, name: it.label || it.name, ...it })));
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (pinRequestRef.current?.id === id && pinRequestRef.current?.generation === generation) {
+          pinRequestRef.current = null;
+        }
+      });
+  }, [selectorUrl, selectorContext, value, resolvedLabel, apiFetch]);
 
   const filtered = useMemo(() => {
     let base;
@@ -210,8 +322,13 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
     // Drop the excluded value (e.g. the document currency) from both the local
     // catalog and any server-side results so it can never be chosen here.
     if (excludeId != null) base = base.filter(o => o.id !== excludeId);
-    return base;
-  }, [query, options, serverResults, excludeId]);
+    // ETP-5846 — a resolved current-selection row is subject to the SAME exclusion as any other
+    // option (an excluded value must never be offered back), and it is only prepended while the
+    // committed id is genuinely absent from the loaded rows — which is re-evaluated on every page
+    // append, so "load more" can never produce a duplicate.
+    if (excludeId != null) return prependCurrentSelection(base, pinnedOptions.filter(o => o.id !== excludeId), value);
+    return prependCurrentSelection(base, pinnedOptions, value);
+  }, [query, options, serverResults, excludeId, pinnedOptions, value]);
 
   const handleSelect = (opt) => {
     onChange(opt.id, opt.name || opt.label || opt._identifier || '', opt);
@@ -219,6 +336,9 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
     setQuery('');
     setServerResults(null);
     setLoadingFirstPage(false);
+    // ETP-5846 — the row resolved for the PREVIOUS value is stale the moment the value changes.
+    setPinnedOptions([]);
+    pinRequestRef.current = null;
   };
 
   // Chip body click → re-enter edit mode, mirroring CreatableSearchSelect's handleChipClick:
@@ -284,6 +404,9 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
           bottom: window.innerHeight - rect.top + 4,
           maxHeight,
           zIndex: 1000,
+          // Portaled to <body>: inside a modal Radix dialog (the invoice-inbox review drawer) body has
+          // `pointer-events: none`, so without this the options cannot be clicked (as CreatableSearchSelect).
+          pointerEvents: 'auto',
         }
       : {
           position: 'fixed',
@@ -294,6 +417,9 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
           top: rect.bottom + 4,
           maxHeight,
           zIndex: 1000,
+          // Portaled to <body>: inside a modal Radix dialog (the invoice-inbox review drawer) body has
+          // `pointer-events: none`, so without this the options cannot be clicked (as CreatableSearchSelect).
+          pointerEvents: 'auto',
         };
     setDropdownStyle(style);
   }, [anchorRight]);
@@ -332,12 +458,66 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
     setActiveIndex(-1);
   }, [open, query]);
 
+  // ETP-5846 — a resolved current-selection row belongs to ONE committed value, ONE search and ONE
+  // open. Drop it when the value changes (including being cleared), when a new typed query starts,
+  // and on open/close, so a previous selection can never keep being shown as the current one and
+  // the next open re-resolves from scratch.
+  useEffect(() => {
+    setPinnedOptions([]);
+    pinRequestRef.current = null;
+    pinAttemptedRef.current = null;
+    setLocateDone(false);
+  }, [value, query, open]);
+
+  // ETP-5903 — locate the committed value in place (walk), then centre it; see the hook.
+  const selectedIndex = resolveSelectedIndex(filtered, value);
+  const { locating } = useLocateCommittedValue({
+    open, query, value, excludeId, dropdownRef, interactedRef, selectorUrl, rows: serverResults,
+    panelLoading: loadingFirstPage, hasMore, pageSize: SERVER_SEARCH_PAGE, settledFetches, locateDone, setLocateDone,
+    fetchPage: fetchServerResults, offsetRef,
+    selectedIndex, renderedCount: filtered.length, layoutKey: dropdownStyle,
+  });
+
+  // ETP-5846 — when the combo OPENS with a committed value that is nowhere in what it can already
+  // show, resolve its row. "Nowhere" covers BOTH catalogs, because the option list is fed by
+  // whichever is available: the caller's static `options` (a preloaded catalog) and the pages
+  // fetched from `selectorUrl`. Waiting for the first page to land before asking is what keeps the
+  // resolution to ONE request per open: a value that IS on page 0 — the overwhelmingly common
+  // case — needs no lookup at all, and one that is not gets resolved right after the list the user
+  // is looking at has been established. The opening page fetch has its own generation, so a `q`
+  // result arriving after the user started typing is discarded by the guard inside
+  // `fetchCurrentSelection`.
+  const currentValueIsShown = useMemo(
+    () => resolveSelectedIndex(options, value) !== -1
+      || (serverResults != null && resolveSelectedIndex(serverResults, value) !== -1),
+    [options, serverResults, value]
+  );
+  useEffect(() => {
+    // The lookup exists to make the OPENED dropdown identify what the cell holds. Every other
+    // situation is deliberately out of its scope:
+    //  - closed, or the value is already in the local catalog or a loaded page -> nothing to do;
+    //  - no selector -> there is nothing to ask (the local catalog is the only catalog);
+    //  - the opening page has not landed -> resolving against an empty list would fire on every
+    //    open of a cell whose value is perfectly visible on page 0. `serverResults` stays null
+    //    until that page resolves;
+    //  - the user has typed -> a query is its own explicit search, its results are what the list
+    //    shows, and the pin is cleared anyway (see the reset effect above).
+    //  - ETP-5903: the walk for the value has not finished -> it may still find it in place.
+    if (!open || currentValueIsShown || !locateDone) return;
+    if (!selectorUrl || serverResults == null || query.trim() !== '') return;
+    fetchCurrentSelection();
+  }, [open, currentValueIsShown, locateDone, serverResults, selectorUrl, query, fetchCurrentSelection]);
+
   // Keep the highlighted option scrolled into view (mirrors CreatableSearchSelect).
   useEffect(() => {
     if (activeIndex < 0) return;
     const el = dropdownRef.current?.querySelector(`[data-option-index="${activeIndex}"]`);
     el?.scrollIntoView?.({ block: 'nearest' });
   }, [activeIndex]);
+
+  // ETP-5903 — arrows start from the committed option while no search is typed; with a query the
+  // list is that search's results, from the top (AC4).
+  const arrowStartIndex = arrowStartIndexFor(query, selectedIndex);
 
   useEffect(() => {
     if (!open) {
@@ -378,6 +558,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
         type="text"
         value={inputValue}
         onChange={(e) => {
+          interactedRef.current = true;
           setQuery(e.target.value);
           setOpen(true);
           setServerResults(null);
@@ -416,6 +597,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
           setQuery('');
         }, 150)}
         onKeyDown={(e) => {
+          interactedRef.current = true;
           // ArrowUp/Down/Home/End/Enter are only intercepted while the dropdown panel is
           // actually rendered (ETP-4600 Gap A parity, ported from CreatableSearchSelect's
           // handleInputKeyDown). Escape, and every key while the combo is closed or has no
@@ -428,12 +610,12 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
               case 'ArrowDown':
                 e.preventDefault();
                 e.stopPropagation();
-                setActiveIndex((i) => Math.min(i + 1, filtered.length - 1));
+                setActiveIndex((i) => nextActiveIndex(i, arrowStartIndex, 1, filtered.length));
                 return;
               case 'ArrowUp':
                 e.preventDefault();
                 e.stopPropagation();
-                setActiveIndex((i) => Math.max(i - 1, 0));
+                setActiveIndex((i) => nextActiveIndex(i, arrowStartIndex, -1, filtered.length));
                 return;
               case 'Home':
                 e.preventDefault();
@@ -448,9 +630,25 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
               case 'Enter': {
                 e.preventDefault();
                 e.stopPropagation();
+                // ETP-5846 — reopening a cell that ALREADY holds a value and pressing Enter with
+                // nothing typed and nothing highlighted is not a choice, so it must not be turned
+                // into one: it closes the panel and leaves `value` exactly as it was. Before this,
+                // `activeIndex` was -1 (opening resets it) and the fallback below took filtered[0],
+                // so confirming a reopen silently rewrote the user's own selection with whatever
+                // sorted first — measured on the unmodified component: committed "iva21", Enter,
+                // onChange("iva10").
+                const hasCommittedValue = value != null && value !== '';
+                if (activeIndex < 0 && hasCommittedValue && query.trim() === '') {
+                  setOpen(false);
+                  setQuery('');
+                  return;
+                }
                 // Deliberate divergence from CreatableSearchSelect (which requires
                 // activeIndex >= 0): falls back to filtered[0] so the fast "type + Enter"
-                // grid entry flow keeps working when no arrow key was pressed at all.
+                // grid entry flow keeps working when no arrow key was pressed at all — and,
+                // with no committed value, the one-shot "just Enter the first option" flow.
+                // Both remain reachable: typing is explicit intent (the user is picking among
+                // matches) and so is any arrow/Home/End key.
                 const opt = activeIndex >= 0 ? filtered[activeIndex] : filtered[0];
                 if (opt) handleSelect(opt);
                 return;
@@ -499,7 +697,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
         }}
         aria-label={`Toggle ${placeholder} options`}
       >
-        <ChevronDown className="h-4 w-4" data-testid={"ChevronDown__" + field.id} />
+        <CaretDownIcon className="h-4 w-4" data-testid={"ChevronDown__" + field.id} />
       </button>
       {open && (filtered.length > 0 || loadingFirstPage) && dropdownStyle && createPortal(
         <div
@@ -507,7 +705,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
           id={`inline-options-${field.key}`}
           role="listbox"
           data-testid={`inline-add-options-${field.key}`}
-          className="bg-card border rounded-md shadow-lg overflow-auto"
+          className={`bg-card border rounded-md shadow-lg ${locatingOverflowClass(locating)}`}
           style={dropdownStyle}
           data-open-up={openUp ? 'true' : 'false'}
           data-inline-add-portal="true"
@@ -545,6 +743,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
               shrink-to-fit sizing inflates the panel to ~2x its content width in Chrome — see
               CreatableSearchSelect's identical comment for the full root cause. */}
           <div className="min-w-full w-max">
+            {locating && <LocatingNotice data-testid={`inline-add-options-${field.key}-locating`} />}
             {/* ETP-5005 — first-page skeleton. Shown only while nothing is displayable yet, so
                 it never replaces options the user can already act on: once the first page lands
                 (or the local catalog has entries) the list below takes over. Three rows rather
@@ -568,29 +767,59 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
                 ))}
               </div>
             )}
-            {filtered.map((opt, index) => (
-              <button
-                key={opt.id}
-                id={`${field.key}-inline-option-${opt.id}`}
-                type="button"
-                role="option"
-                aria-selected={index === activeIndex}
-                data-option-index={index}
-                data-testid={`inline-add-option-${field.key}-${opt.id}`}
-                className={`w-full block text-left px-2 py-1.5 text-sm hover:bg-status-info cursor-pointer whitespace-nowrap${index === activeIndex ? ' bg-status-info' : ''}`}
-                onMouseDown={(e) => { e.preventDefault(); handleSelect(opt); }}
-                onMouseEnter={() => setActiveIndex(index)}
-              >
-                {opt.name || opt.label || opt._identifier || opt.id}
-              </button>
-            ))}
+            <div className={locatingRowsClass(locating)}>
+            {filtered.map((opt, index) => {
+              // ETP-5846 — TWO INDEPENDENT per-row states, deliberately never derived from one
+              // another:
+              //  - `isSelected`: this row IS the committed value. It is what `aria-selected`
+              //    reports, and what the bold label + check icon show. It does NOT move with the
+              //    mouse or the keyboard.
+              //  - `isHighlighted`: keyboard/hover focus (`data-highlighted` + the info
+              //    background). `aria-activedescendant` on the input is its accessible
+              //    counterpart; a screen reader must not read it as "this is your selection".
+              // A row can be both (the user arrowed onto their own value), which is correct.
+              const isSelected = index === selectedIndex;
+              const isHighlighted = index === activeIndex;
+              // The label span carries `whitespace-nowrap`, NOT `truncate`: the panel sizes itself to
+              // `width: max-content` so it grows to fit its longest option instead of truncating it
+              // (ETP-4600 Gap C), and `truncate`'s `overflow: hidden` would let the row's intrinsic
+              // width collapse instead of growing with the content.
+              return (
+                <button
+                  key={opt.id}
+                  id={`${field.key}-inline-option-${opt.id}`}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  {...(isHighlighted ? { 'data-highlighted': 'true' } : {})}
+                  data-option-index={index}
+                  data-testid={`inline-add-option-${field.key}-${opt.id}`}
+                  className={`w-full flex text-left px-2 py-1.5 text-sm hover:bg-status-info cursor-pointer whitespace-nowrap items-center gap-2${isHighlighted ? ' bg-status-info' : ''}${isSelected ? ' font-medium text-foreground' : ''}`}
+                  onMouseDown={(e) => { e.preventDefault(); handleSelect(opt); }}
+                  onMouseEnter={() => setActiveIndex(index)}
+                >
+                  {isSelected && (
+                    <CheckIcon
+                      aria-hidden="true"
+                      className="h-4 w-4 shrink-0 text-primary"
+                      data-testid={`inline-add-option-${field.key}-${opt.id}-selected-indicator`} />
+                  )}
+                  <span className="whitespace-nowrap">
+                    {/* ETP-5902: render-only prefix (e.g. the tax rate); never part of the saved name */}
+                    {opt.labelPrefix ? `${opt.labelPrefix} - ` : ''}
+                    {opt.name || opt.label || opt._identifier || opt.id}
+                  </span>
+                </button>
+              );
+            })}
+            </div>
             {/* "Loading more" footer while a scroll-triggered next page fetches. Gated on
                 `serverResults != null` rather than a separate loading flag — that's also true
                 exactly while the INITIAL page is still in flight (serverResults stays null
                 until the first page resolves), so this never flashes during that load —
                 mirrors SelectorInput.jsx's `{hasMore && selectorUrl && (...)}` /
                 CreatableSearchSelect.jsx's `{serverSearch && !loading && hasMore && ...}` footer. */}
-            {serverResults != null && hasMore && (
+            {serverResults != null && hasMore && !locating && (
               <div className="py-1 text-center text-xs text-muted-foreground select-none pointer-events-none">
                 {ui('loading')}
               </div>

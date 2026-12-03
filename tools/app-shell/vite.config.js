@@ -6,8 +6,10 @@ import { readFileSync } from 'fs';
 import schemaApiPlugin from './vite-plugins/schema-api.js';
 import reportApiPlugin from './vite-plugins/report-api.js';
 import mcpRetryProxy from './vite-plugins/mcp-proxy.js';
+import singleCoreInstancePlugin from './vite-plugins/single-core-instance.js';
 import appsSpikePlugin from './vite-plugins/apps-spike.js';
 import sliceLabelsPlugin from './vite-plugins/slice-labels.js';
+import printablesPublishPlugin from './vite-plugins/printables-publish.js';
 
 // Read ETENDO_URL from .env.local for the dev proxy and report API (not exposed to client)
 function readEnvFile() {
@@ -140,51 +142,15 @@ function mcpWellKnownPlugin() {
   };
 }
 
-/**
- * Dev server only: one module instance per published app-shell-core source file.
- *
- * The package is served as raw source (`optimizeDeps.exclude`, see below), and Vite stamps those
- * URLs with the deps hash (`?v=`). A relative import from a core `.jsx` file comes back WITHOUT
- * the stamp, while `index.js` imports the same file WITH it, so the browser instantiates the file
- * twice. For a context module that is fatal: `WalkthroughLauncher.jsx` imports
- * `./WalkthroughProvider.jsx` unstamped, reads a context no provider fills, and renders nothing,
- * so the topbar guide launcher never appeared under `make dev` (LOCAL_CORE serves the core from
- * outside node_modules, unstamped everywhere, and was unaffected). The served core modules get
- * their unstamped core imports stamped, so every importer asks for the same URL. A redirect does
- * not work: the browser keys modules by the requested URL. Builds bundle each file once.
- */
-function singleCoreInstancePlugin() {
-  const CORE_SRC = '/@etendosoftware/app-shell-core/src/';
-  const UNSTAMPED_CORE_IMPORT =
-    /(["'])(\/@fs\/[^"'?]*\/@etendosoftware\/app-shell-core\/src\/[^"'?]+\.jsx?)\1/g;
-  return {
-    name: 'single-app-shell-core-instance',
-    apply: 'serve',
-    configureServer(server) {
-      server.middlewares.use((req, res, next) => {
-        const hash = server.environments?.client?.depsOptimizer?.metadata?.browserHash;
-        if (!hash || !req.url.includes(CORE_SRC)) {
-          next();
-          return;
-        }
-        const chunks = [];
-        const { write, end } = res;
-        res.write = (chunk) => { chunks.push(Buffer.from(chunk)); return true; };
-        res.end = (chunk, ...rest) => {
-          if (chunk) chunks.push(Buffer.from(chunk));
-          const body = Buffer.concat(chunks).toString('utf8')
-            .replace(UNSTAMPED_CORE_IMPORT, `$1$2?v=${hash}$1`);
-          res.removeHeader('Content-Length');
-          res.removeHeader('Etag');
-          res.write = write;
-          res.end = end;
-          return res.end(body, ...rest);
-        };
-        next();
-      });
-    },
-  };
-}
+// Every `@radix-ui/*` package that @etendo-ai/app-shell-core depends on. Used for both
+// `resolve.dedupe` and `optimizeDeps.include`, so they cannot drift apart.
+const CORE_RADIX_DEPS = [
+  '@radix-ui/react-collapsible', '@radix-ui/react-dialog',
+  '@radix-ui/react-dropdown-menu', '@radix-ui/react-label',
+  '@radix-ui/react-popover', '@radix-ui/react-select',
+  '@radix-ui/react-separator', '@radix-ui/react-slot',
+  '@radix-ui/react-switch', '@radix-ui/react-tooltip',
+];
 
 export default defineConfig(({ mode }) => {
   const env = loadEnv(mode, process.cwd(), '');
@@ -203,13 +169,16 @@ export default defineConfig(({ mode }) => {
   // environment its own pair so several SPAs run side by side (docs/local-env-plugin.md).
   const SPA_PORT = Number(process.env.SPA_PORT) || 3100;
   const BFF_PORT = Number(process.env.BFF_PORT) || 3400;
+  // Opt-in: bind the dev server to another interface (e.g. VITE_HOST=0.0.0.0 to reach it by the LAN
+  // address). Unset, vite keeps its default (localhost only), so nothing is exposed by accident.
+  const SPA_HOST = env.VITE_HOST || process.env.VITE_HOST || '';
   // Origin only (no path) — `vite preview` proxies the built bundle's *relative*
   // VITE_API_BASE (e.g. "/etendo") verbatim to Tomcat, so the target here must not
   // duplicate the context path already baked into the request.
   const ETENDO_ORIGIN = new URL(ETENDO_URL).origin;
 
   // LOCAL_CORE dev mode: when set (via `make dev-local-core`), resolve
-  // @etendosoftware/app-shell-core from the sibling ../schema_forge_core source
+  // @etendo-ai/app-shell-core from the sibling ../schema_forge_core source
   // instead of the published node_modules package, for live hot-reload while
   // developing the shared React runtime. Strictly opt-in and env-gated — when
   // LOCAL_CORE is unset (servers, CI, normal `make dev`) this adds nothing and
@@ -283,6 +252,8 @@ export default defineConfig(({ mode }) => {
     react(),
     singleCoreInstancePlugin(),
     sliceLabelsPlugin(),
+    // ETP-6013 — dist/printables/<document>.json for the server-side document render.
+    printablesPublishPlugin(),
     schemaApiPlugin(),
     reportApiPlugin({ etendoUrl: ETENDO_URL, jsreportUrl: JSREPORT_URL }),
     mcpWellKnownPlugin(),
@@ -335,17 +306,20 @@ export default defineConfig(({ mode }) => {
       { find: '@', replacement: resolve(__dirname, './src') },
       // LOCAL_CORE dev mode only — point the shared runtime at local core source.
       ...(LOCAL_CORE ? [
-        { find: /^@etendosoftware\/app-shell-core$/, replacement: resolve(CORE_APP_SHELL_SRC, 'index.js') },
-        { find: /^@etendosoftware\/app-shell-core\/(.*)$/, replacement: resolve(CORE_APP_SHELL_SRC, '$1') },
+        // ETP-6513: the report modules the views import (report-grouping.js, report-periods.js) from local core source.
+        { find: /^@etendo-ai\/schema-forge-cli\/src\/(.*)$/, replacement: resolve(CORE_REPO, 'cli/src/$1') },
+        { find: /^@etendo-ai\/app-shell-core$/, replacement: resolve(CORE_APP_SHELL_SRC, 'index.js') },
+        { find: /^@etendo-ai\/app-shell-core\/(.*)$/, replacement: resolve(CORE_APP_SHELL_SRC, '$1') },
         // etendo-go-core (onboarding / auth screens) from local source — mirrors app-shell-core.
         // Its exports map two kebab-case subpaths to camelCase files, so those need explicit
         // aliases before the generic catch-all (which handles onboarding/api|sso|state as-is).
-        { find: /^@etendosoftware\/etendo-go-core$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'index.js') },
-        { find: /^@etendosoftware\/etendo-go-core\/onboarding\/password-policy$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/passwordPolicy.js') },
-        { find: /^@etendosoftware\/etendo-go-core\/onboarding\/password-strength-checklist$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/components/PasswordStrengthChecklist.jsx') },
-        { find: /^@etendosoftware\/etendo-go-core\/onboarding\/oauth-return-to$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/oauthReturnTo.js') },
-        { find: /^@etendosoftware\/etendo-go-core\/onboarding$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/index.js') },
-        { find: /^@etendosoftware\/etendo-go-core\/(.*)$/, replacement: resolve(CORE_ETENDO_GO_SRC, '$1') },
+        { find: /^@etendo-ai\/etendo-go-core$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'index.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding\/password-policy$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/passwordPolicy.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding\/password-strength-checklist$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/components/PasswordStrengthChecklist.jsx') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding\/oauth-return-to$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/oauthReturnTo.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding\/hubspot-attribution$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/hubspotAttribution.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/index.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/(.*)$/, replacement: resolve(CORE_ETENDO_GO_SRC, '$1') },
         // Force a single React instance: the linked source would otherwise resolve
         // react/react-dom from schema_forge_core's own node_modules (a separate
         // install tree) → two React copies → "Invalid hook call". Pin both to this
@@ -356,27 +330,23 @@ export default defineConfig(({ mode }) => {
       ] : []),
     ],
     // Single-instance guarantee. The first five are always relevant; the rest are
-    // the shared runtime deps that @etendosoftware/app-shell-core imports. In
+    // the shared runtime deps that @etendo-ai/app-shell-core imports. In
     // LOCAL_CORE dev mode the linked core source is served from the sibling
     // ../schema_forge_core tree, which has no node_modules of its own — listing
     // these in dedupe forces Vite to resolve them from THIS repo's root
     // node_modules (same mechanism that already makes react-router-dom resolve).
     // Harmless when LOCAL_CORE is unset: these deps already resolve from root.
     dedupe: [
-      'react', 'react-dom', 'react-router-dom', 'sonner', 'lucide-react',
+      'react', 'react-dom', 'react-router-dom', 'sonner', '@phosphor-icons/react',
       'clsx', 'cmdk', 'next-themes', 'date-fns', 'react-day-picker',
       'class-variance-authority', 'tailwind-merge',
-      '@radix-ui/react-collapsible', '@radix-ui/react-dialog',
-      '@radix-ui/react-dropdown-menu', '@radix-ui/react-label',
-      '@radix-ui/react-popover', '@radix-ui/react-select',
-      '@radix-ui/react-separator', '@radix-ui/react-slot',
-      '@radix-ui/react-switch', '@radix-ui/react-tooltip',
+      ...CORE_RADIX_DEPS,
     ],
     // Ensure modules imported from artifacts/ resolve to app-shell node_modules
     modules: [resolve(__dirname, 'node_modules'), 'node_modules'],
   },
   optimizeDeps: {
-    // `@etendosoftware/app-shell-core` gets pre-bundled for its `/runtime` and `.`
+    // `@etendo-ai/app-shell-core` gets pre-bundled for its `/runtime` and `.`
     // entry points (discovered via static imports), but this repo's local shims
     // (src/hooks/useCurrency.jsx, src/hooks/use-mobile.jsx) reach the package via
     // deep subpath imports esbuild's `include` cannot pre-bundle on their own
@@ -394,8 +364,8 @@ export default defineConfig(({ mode }) => {
     // the currency double-instantiation in the DEFAULT published-package path,
     // and also gives LOCAL_CORE the exclude it needs for live HMR.
     exclude: LOCAL_CORE
-      ? ['@etendosoftware/app-shell-core', '@etendosoftware/etendo-go-core']
-      : ['@etendosoftware/app-shell-core'],
+      ? ['@etendo-ai/app-shell-core', '@etendo-ai/etendo-go-core']
+      : ['@etendo-ai/app-shell-core'],
     // react-day-picker (used by app-shell-core's Calendar) ships ~87 translated
     // per-locale wrapper files, each importing the date-fns/locale barrel. Since
     // it's only reachable through the excluded app-shell-core, Vite never
@@ -404,7 +374,13 @@ export default defineConfig(({ mode }) => {
     // extra requests, 30+ seconds just for page.goto() to settle in CI (ETP-4431
     // / ETP-4433). Explicitly including it forces pre-bundling (and therefore
     // tree-shaking) regardless of the exclusion above.
-    include: ['react-day-picker'],
+    //
+    // Radix needs the same, ALL packages together: they keep open layers in a module-level
+    // registry. A direct `@radix-ui/react-dialog` import makes Vite pre-bundle the Dialog while
+    // the Popover stays raw, so they get separate registries and a popover inside a modal keeps
+    // the `pointer-events: none` Radix puts on <body> (ETP-6229: date clicks in a modal did
+    // nothing). One esbuild pass shares the layer chunks. Dev only; Rollup bundles one copy.
+    include: ['react-day-picker', ...CORE_RADIX_DEPS],
   },
   server: {
     allowedHosts: env.VITE_ALLOWED_HOSTS ? env.VITE_ALLOWED_HOSTS.split(',') : [],
@@ -413,6 +389,7 @@ export default defineConfig(({ mode }) => {
     // resolve and then 403, so the dev profile fails at request time rather than
     // at config time. Only widened when LOCAL_CORE is set.
     ...(LOCAL_CORE ? { fs: { allow: [resolve(__dirname, '../..'), CORE_REPO] } } : {}),
+    ...(SPA_HOST ? { host: SPA_HOST } : {}),
     port: SPA_PORT,
     // Fail loudly instead of silently drifting to 3101/3102/... when 3100 is already
     // taken (e.g. a leftover `preview` or a stale dev server from another checkout) —

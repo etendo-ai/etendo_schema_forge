@@ -1,4 +1,4 @@
-import { test, expect } from '@playwright/test';
+import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
 /**
@@ -23,7 +23,7 @@ import { login } from '../../helpers/auth.js';
  *
  * ── Why ──────────────────────────────────────────────────────────────────────────────────
  * `updated` is a per-record optimistic-locking token. `apiFetch`
- * (`@etendosoftware/app-shell-core/auth/api.js`) injects it into every PATCH from a
+ * (`@etendo-ai/app-shell-core/auth/api.js`) injects it into every PATCH from a
  * client-side cache keyed by `(entity, id)`, and refreshes that cache only from a CRUD
  * read/write response.
  *

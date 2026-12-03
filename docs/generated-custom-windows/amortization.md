@@ -43,7 +43,7 @@ Records are typically created from the **Assets** window via the **Create Amorti
 - **Independent accounting date (ETP-4531)**: scope was explicitly confirmed to keep `accountingDate` fully read-only here — no change made. Verified against live AD metadata: `A_Amortization` has zero `AD_Column.AD_Callout_ID` entries on any column (no callouts wired at all), so no field edit — in Classic or in `com.etendoerp.go`'s callout cascade — can ever write into `accountingDate`. Combined with its `readOnly` visibility, this field is immutable by construction; nothing else in this window can recalculate it.
 - **Line lock**: all line fields carry `readOnlyLogic: @Processed@='Y'` and become read-only once the document is processed.
 - **Confirmar button**: wired via `draftMode.processField: "Processed"`. Only visible while draft; disabled when no lines; opens the confirm modal. The modal fetches the record and line count independently, calculates the total from line amounts (not from the stored header field), shows a warning, and submits `POST /action/Processed`. On success, the detail view refetches the header.
-- **Reactivar menu action**: appears in the three-dot menu only when `processed='Y'`, regardless of the accounting `posted` value. It uses `preUnpost: true`, so posted records first call `/action/unpost` and then `/action/Processed`; unposted records skip the unpost step and only call `/action/Processed`. After success, the page reloads. The independent **Descontabilizar** menu action is intentionally not exposed for amortizations.
+- **Reactivar menu action**: appears in the three-dot menu only when `processed='Y'`, regardless of the accounting `posted` value. It calls `/action/Processed` alone; for a posted record the server un-posts it first, inside the reactivation (`AmortizationHeaderHandler` → `ReactivationUnpost`, ETP-5684). After success, the page reloads. The independent **Descontabilizar** menu action is intentionally not exposed for amortizations.
 - **Status pill**: `statusField: "processed"` in `decisions.json` causes DetailView to render a `DocumentStatusPill` next to the Cancel button. Values: `'Y'` → "✓ Procesado" (green/success), `'N'` → "Borrador" (neutral/grey). Tone mapping lives in `tools/app-shell/src/lib/statusBadge.js` (`getStatusTone`).
 - **Lines total footer**: computed from visible lines (`lines.reduce()`) so it updates immediately on any mutation — no server round-trip needed. `TOTALAMORTIZATION` on the header is kept in sync by `ETGO_A_AMORTLINE_TOTAL_TRG` (AFTER trigger on `A_AMORTIZATIONLINE`) and is the authoritative value shown in the list view column.
 - **New record currency default**: the `currency` field defaults to the org's functional currency via `defaultExpr: "@$C_Currency_ID@"` in decisions.json. Currency is classified `readOnly`, so it is displayed but never editable from this window.
@@ -104,7 +104,7 @@ Records are typically created from the **Assets** window via the **Create Amorti
   - `statusField: "processed"` — drives the `DocumentStatusPill` in the toolbar (green for 'Y', grey for 'N').
   - `asset.grow: true` and `amortizationPercentage.grow: true` for balanced column distribution.
   - `draftMode: { processField: "Processed", label: "confirm", confirmModal: "AmortizationConfirmModal", disableWhenEmpty: true }`.
-  - `menuActions: [{ key: "reactivate", visibleWhenFieldTrue: "processed", preUnpost: true, columnName: "Processed" }]`; there is no standalone `unpost` action for amortizations.
+  - `menuActions: [{ key: "reactivate", visibleWhenFieldTrue: "processed", columnName: "Processed" }]`; there is no standalone `unpost` action for amortizations.
   - `hideDeleteButton: true`, `hideCreate: true`, `summaryFields: []`, `hidePrint: true`, `hideLink: true`.
   - `currency.defaultExpr: "@$C_Currency_ID@"`; `currency.visibility: "readOnly"`.
   - Header fields `name`, `accountingDate`, `startingDate`, `currency`: `visibility: "readOnly"`. Only `description` stays editable.
@@ -142,7 +142,7 @@ Changes landed in `feature/ETP-4103`. Covers visual polish, sidebar simplificati
 
 - `customLinesComponent: "AmortizationLinesTable"` in `decisions.json` — the standard InlineLinesPanel is replaced by a custom component at `tools/app-shell/src/windows/custom/amortization/AmortizationLinesTable.jsx`.
 - Table shows columns: Asset | Amortization % | Amount | Accounting dimensions. _(Superseded by ETP-4610: the "Accounting dimensions" column was removed — see the ETP-4610 section below.)_
-- **Multi-select checkboxes**: every row has a checkbox; the header has a select-all checkbox (indeterminate when partially selected). In read-only/processed mode checkboxes remain visible but are disabled (matching Sales Order behaviour). Selecting ≥1 row shows the shared `SelectionToolbar` (same as Sales Order; ETP-4972 — a true viewport-fixed portal, not anchored to a scrolled element) — a floating bar pinned bottom-center of the screen with the selection count, a red icon-only trash/delete button, and an × cancel button. Bulk delete issues concurrent DELETE requests via `Promise.all`.
+- **Multi-select checkboxes**: every row has a checkbox; the header has a select-all checkbox (indeterminate when partially selected). In read-only/processed mode checkboxes remain visible but are disabled (matching Sales Order behaviour). Selecting ≥1 row shows the shared `SelectionToolbar` (same as Sales Order; ETP-4972 — a true viewport-fixed portal, not anchored to a scrolled element) — a floating bar pinned bottom-center of the screen with the selection count, a red icon-only trash/delete button, and an × cancel button. Bulk delete (ETP-5758) goes through the app's generic `useBatchDeleteDialog`: the trash button opens the shared "Eliminar registros" confirm dialog (`DeleteConfirmDialog`, testids `batch-delete-*` — before ETP-5758 it deleted with no confirmation), and after confirming the dialog stays open and locked (spinner + "Eliminando…", "Eliminando N registro(s). Esto puede tardar unos segundos.", Cancel disabled, not dismissible) while one `DELETE /lines/{id}` per row runs in parallel. Then a single outcome toast fires (a one-line 4xx refusal shows the backend's reason); if at least one line was deleted the failed ids stay selected and the table + parent refresh, and if all failed nothing changes.
 - **Circular expand toggle**: each row has a circular icon button (24 px, border `#D1D4DB`, rounded-full, shadow xs, `ChevronDown #828FA3`) that toggles the accounting dimensions panel. Rotates 180° when expanded. _(Still current — ETP-4610 added a second, equivalent entry point next to it; see below.)_ Since ETP-5593 the button is the shared `RowExpandToggle` (`components/contract-ui/RowExpandToggle.jsx`, 28 px, semantic `border-control` / `muted-foreground` tokens) instead of inline markup; behavior is unchanged.
 - **Inline editing** (pencil icon): clicking the pencil on a row makes the 3 core fields (Asset, %, Amount) editable inline within the same row. Save happens on blur — no confirm button needed. Same pattern as Sales Order.
 - **Expandable dimensions panel**: expanding a row reveals a white-background panel (no section title, no filled-count counter) with a read-only Organisation field and dimension selectors. Selectors have a hover background (`#F5F7F9`) on pointer-over. _(Superseded by ETP-4429: the selector set was trimmed to Project, Cost Center, and Contact — see the ETP-4429 section below.)_
@@ -361,7 +361,7 @@ keys through as explicit props).
 ## ETP-4538 — Reactivate replaces Unpost on posted amortizations
 
 - The three-dot menu no longer exposes the independent **Descontabilizar** (`unpost`) action for amortization documents.
-- **Reactivar** is visible whenever the document is processed (`processed='Y'`), including records whose accounting status is posted (`posted='Y'`). For posted records, `preUnpost: true` makes the UI call the existing unpost endpoint before triggering the `Processed` action; for unposted records, only the `Processed` action runs. This matches the Etendo Go document lifecycle rule: reactivation is the single user action and accounting reversal is part of that flow. **ETP-5302:** that behaviour is unchanged, but it is no longer implemented inline in `DetailMoreActionsMenu.jsx` — the rule now lives in `tools/app-shell/src/lib/preUnpost.js` (`isPosted(row)` + `runPreUnpost({recordId, record, enabled, execute})`), shared with the list's bulk bar. **Update (ETP-5414):** Amortization now DOES mount `preUnpostActions` for its bulk "Reactivar" (`preUnpostActions={['reactivate']}` in `AmortizationBulkActions.jsx`) and its row-kebab "Reactivar" (`preUnpost: true` on the `menuActions` entry in `tools/app-shell/src/windows/custom/amortization/index.jsx`) — see the ETP-5414 section below for the full mechanism, including the residual grid-vs-DB race this introduces.
+- **Reactivar** is visible whenever the document is processed (`processed='Y'`), including records whose accounting status is posted (`posted='Y'`). For posted records the server un-posts before running the reactivation (ETP-5684); the UI only ever sends `Processed`. This matches the Etendo Go document lifecycle rule: reactivation is the single user action and accounting reversal is part of that flow. **ETP-5302:** that behaviour is unchanged, but it is no longer implemented inline in `DetailMoreActionsMenu.jsx` — the rule now lives in `tools/app-shell/src/lib/preUnpost.js` (`isPosted(row)` + `runPreUnpost({recordId, record, enabled, execute})`), shared with the list's bulk bar. **Update (ETP-5414):** Amortization now DOES mount `preUnpostActions` for its bulk "Reactivar" (`preUnpostActions={['reactivate']}` in `AmortizationBulkActions.jsx`) and its row-kebab "Reactivar" (`preUnpost: true` on the `menuActions` entry in `tools/app-shell/src/windows/custom/amortization/index.jsx`) — see the ETP-5414 section below for the full mechanism, including the residual grid-vs-DB race this introduces. **ETP-5684 removed all of it:** the un-post moved to the server, so the bulk bar and both kebabs send `Processed` alone and a role without *Show Accounting Fields* can reactivate a posted amortization.
 - Role-based access restrictions for **Reactivar** are deferred until the role permissions model exists.
 
 ## ETP-4979 — List column-sort click was dead on the "Fecha contable" (desc-default) column
@@ -394,7 +394,7 @@ descending. Click the "Fecha contable" column header once — confirm the sort f
 ## ETP-4610 — "Add dimensions" moved from a fixed grid column to a hover action
 
 **Scope addition to ETP-4610**, aligning `AmortizationLinesTable` with the 5 pipeline-generated
-windows (sales-invoice, purchase-invoice, goods-shipment, goods-receipt, simple-g-l-journal)
+windows (sales-invoice, purchase-invoice, goods-shipment, goods-receipt, manual-journals)
 that already moved their "Add dimensions"/dimensions-summary entry point out of a permanent grid
 column and into the row hover-action strip via `InlineLinesPanel`'s generic `rowActions`/
 `dimensionsPanel` mechanism (see `docs/ui-customization.md` §14b/§14c and the corresponding
@@ -547,8 +547,8 @@ Because both intents share one wire action, `BulkDocumentAction.jsx` (the shared
 component) gained an optional `neoActionName` field per offered action, decoupling the
 dropdown/UI identity (`value: 'confirm'` / `value: 'reactivate'`) from the literal URL segment
 both map to (`neoActionName: 'Processed'`). `RowQuickActions.jsx` (the shared per-row kebab
-component) gained the same `neoActionName` field for symmetry, plus an optional `preUnpost` flag
-on a `neoAction`-typed `menuActions` entry (see Reactivar below).
+component) gained the same `neoActionName` field for symmetry (its `preUnpost` flag was removed
+in ETP-5684, see Reactivar below).
 
 **Contabilizar has no such ambiguity** — its wire action (`neoAction: 'post'`) is a real, distinct
 button/process, handled generically by `DocumentPostingService.handleAction` (the same bean
@@ -570,12 +570,11 @@ already proven in production by amortization's own pre-existing detail-kebab **P
   `AmortizationConfirmModal.jsx` (the single-record confirm dialog) already checked client-side —
   see "Known debt" below for why this validation exists ONLY on the client.
 - **Reactivar** — offered only for a row that IS confirmed (`processed === 'Y'`). No lines check.
-  If the row is also `posted === 'Y'`, the UI unposts first (`preUnpostActions={['reactivate']}`
-  on the bulk `<BulkDocumentAction>`, `preUnpost: true` on the row-kebab's `menuActions` entry) via
-  the shared `runPreUnpost`/`unpost` mechanism (`tools/app-shell/src/lib/preUnpost.js`) —
-  `POST /header/{id}/action/unpost`, handled by the same `DocumentPostingService` bean, which
-  deletes the `Fact_Acct` rows and sets `Posted='N'`. Only after that succeeds does the
-  `Processed` call run. **If the unpost genuinely cannot happen (accounting already settled,
+  If the row is also `posted === 'Y'`, the server un-posts it first, inside the reactivation
+  (ETP-5684: `AmortizationHeaderHandler` calls `ReactivationUnpost.unpostFirst` when the
+  `Processed` button hits an already-processed row), through the same `DocumentPostingService`
+  bean, which deletes the `Fact_Acct` rows and sets `Posted='N'`. Only after that succeeds does
+  the reactivation run; the UI sends `Processed` alone. **If the unpost genuinely cannot happen (accounting already settled,
   irreversible), the row fails naturally** — it lands in the bulk toast's "failed" bucket (or a
   row-kebab error toast) with the server's own message; it is never pre-filtered out as
   ineligible. This is a deliberate reversal from an earlier version of this feature, which
@@ -683,3 +682,13 @@ Full convention: `docs/ui-customization.md` §5, *Posting actions follow "Show A
 ## Period not open (ETP-5577)
 
 A refusal because the document's date has no open accounting period (`PeriodNotAvailable`) reads "El período contable de la fecha del documento no está abierto." The **Confirmar amortización** modal shows the refusal under its error with an **Ir al calendario** link, dated by the amortization's accounting date. See `calendar.md` ("New productive tenants start with every period never-opened") for the recovery rules: the action opens `/calendar/<yearId>` of the fiscal year containing the date, or sends the owner to the calendar review while it is pending.
+
+## Read-only role tier — ETP-5830
+
+The amortization-lines `CustomLines` receive `editing=false` when the role tier is `read-only`. Full list of gates: [`app-shell-functional-flows.md`](app-shell-functional-flows.md) → *Read-only role access — every write path is gated*.
+
+## Bespoke grid personal views
+
+The bespoke `AmortizationLinesTable` uses `GRID_COLUMN_VIEWS` and the existing personal-view contract for `amortization` / `lines`. Explicitly saved preferences cover data-column visibility, order and widths. Expansion, selection, inline editing and row actions remain intact; structural cells stay fixed.
+
+The full app-shell `npm run test:all` suite and `npm run build` passed. Browser smoke covered Sales Order only, not this grid; authenticated preference persistence and human QA remain pending. See [the bespoke-grid inventory](../bespoke-grid-views.md) for verification boundaries.

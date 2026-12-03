@@ -1,6 +1,6 @@
 import { toast } from 'sonner';
 
-import { apiFetch } from '@etendosoftware/app-shell-core/auth/api';
+import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
 import { translateBackendError } from '@/lib/backendErrors.js';
 /**
  * ETP-4656 — shared, UI-agnostic core of the "checkbox selection → confirm →
@@ -35,7 +35,16 @@ import { translateBackendError } from '@/lib/backendErrors.js';
  * @template T
  */
 export async function runBatchDelete(items, deleteOneFn) {
-  const results = await Promise.allSettled(items.map((item) => deleteOneFn(item)));
+  // A `deleteOneFn` that throws synchronously (rather than returning a rejected promise) is
+  // recorded as that item's failure instead of escaping before `allSettled` runs — the dialog
+  // owner (`useBatchDeleteDialog`) relies on this function never rejecting.
+  const results = await Promise.allSettled(items.map((item) => {
+    try {
+      return deleteOneFn(item);
+    } catch (err) {
+      return Promise.reject(err);
+    }
+  }));
   const succeeded = [];
   const failed = [];
   const errors = [];
@@ -50,18 +59,31 @@ export async function runBatchDelete(items, deleteOneFn) {
 }
 
 /**
- * Deletes selected child rows using the detail entity's configured endpoint.
- * Selection state and outcome handling remain with the calling component.
+ * Per-row `deleteOneFn` for a document's child rows (primary lines or a secondary tab), using the
+ * entity's configured `api.crud[entityKey].detailUrl` when present and `{apiBaseUrl}/{entityKey}/{id}`
+ * otherwise. Meant to be handed to `useBatchDeleteDialog`'s `requestBatchDelete(rows, { deleteOneFn })`
+ * (ETP-5758 — replaces the former `deleteSelectedChildRows`, which ran the batch itself after a
+ * confirm prompt that had already closed).
+ *
+ * A failure rejects with the backend's own message (via `extractErrorMessage`) AND the HTTP
+ * status, the shape `toastBatchDeleteOutcome` needs to name the reason of a one-row refusal.
+ *
+ * @param {{ api?: object, entityKey: string, apiBaseUrl: string, token?: string,
+ *           extractErrorMessage?: (res: Response) => Promise<string> }} deps
+ * @returns {(row: {id: string}) => Promise<{id: string}>}
  */
-export function deleteSelectedChildRows({ selectedChildRows, api, detailEntity, apiBaseUrl, token }) {
-  return runBatchDelete(selectedChildRows, (row) => {
-    const childUrl = api?.crud?.[detailEntity]?.detailUrl?.replace('{id}', row.id)
-      || `${apiBaseUrl}/${detailEntity}/${row.id}`;
-    return apiFetch(childUrl, { method: 'DELETE', baseUrl: '', token }).then(res => {
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
+export function buildChildRowDeleteFn({ api, entityKey, apiBaseUrl, token, extractErrorMessage }) {
+  return (row) => {
+    const childUrl = api?.crud?.[entityKey]?.detailUrl?.replace('{id}', row.id)
+      || `${apiBaseUrl}/${entityKey}/${row.id}`;
+    return apiFetch(childUrl, { method: 'DELETE', baseUrl: '', token }).then(async (res) => {
+      if (!res.ok) {
+        const message = extractErrorMessage ? await extractErrorMessage(res) : null;
+        throw Object.assign(new Error(message || `HTTP ${res.status}`), { status: res.status });
+      }
       return row;
     });
-  });
+  };
 }
 
 /** A bare `HTTP 409` / `409 Conflict` tells the user nothing they can act on, so it never qualifies
@@ -157,4 +179,84 @@ export function toastBatchDeleteOutcome(ui, { succeeded, failed, total, errors }
   toast.warning(ui('bulkDeletePartialFailure', {
     succeeded: succeeded.length, total, failed: failed.length,
   }));
+}
+
+/**
+ * ETP-6143 — op id of the `index`-th record of a bulk delete. Positional, so the job's per-row
+ * results map back to the selection without trusting anything else the server echoes.
+ */
+function bulkDeleteOpId(index) {
+  return `del-${index}`;
+}
+
+/**
+ * ETP-6143 — the `/sws/neo/batch` operations that delete `items` in ONE request instead of one
+ * `DELETE /{entity}/{id}` per row. Sent with `async: true`, each operation is its own job row, so a
+ * record still in use fails alone and the job reports progress row by row.
+ *
+ * @param {Array<{id: string}>} items
+ * @param {{spec: string, entity: string}} target
+ * @returns {Array<object>}
+ */
+export function buildBulkDeleteOperations(items, { spec, entity }) {
+  return items.map((item, index) => ({
+    id: bulkDeleteOpId(index),
+    spec,
+    entity,
+    method: 'DELETE',
+    recordId: item.id,
+  }));
+}
+
+function bulkDeleteRowError(row) {
+  const message = row?.error?.message;
+  const status = row?.error?.status;
+  return Object.assign(new Error(message || (status ? `HTTP ${status}` : 'not processed')),
+    typeof status === 'number' ? { status } : {});
+}
+
+/**
+ * ETP-6143 — turns the envelope `useBatch().runBatch(ops, { async: true })` resolves with into the
+ * `{ succeeded, failed, errors }` triage `runBatchDelete` produces, so the outcome toast and the
+ * host's `onOutcome` cannot tell the two transports apart.
+ *
+ *   - `committed: true` → every record was deleted;
+ *   - `partial: true` → per row: committed rows succeeded, refused rows failed with the server's own
+ *     status and message, rows the job never reached (cancelled / interrupted) failed with no status;
+ *   - anything else (a synchronous, atomic failure) → nothing was deleted.
+ *
+ * @param {Array<T>} items the records, in the order the operations were built
+ * @param {object} envelope
+ * @returns {{succeeded: Array<T>, failed: Array<T>, errors: Array<Error>}}
+ * @template T
+ */
+export function outcomeFromBulkDeleteEnvelope(items, envelope) {
+  if (envelope?.committed === true) {
+    return { succeeded: [...items], failed: [], errors: [] };
+  }
+  const succeeded = [];
+  const failed = [];
+  const errors = [];
+  if (envelope?.partial && Array.isArray(envelope.rows)) {
+    const rowByOpId = new Map();
+    envelope.rows.forEach((row) => {
+      (Array.isArray(row?.ids) ? row.ids : []).forEach((opId) => rowByOpId.set(opId, row));
+    });
+    items.forEach((item, index) => {
+      const row = rowByOpId.get(bulkDeleteOpId(index));
+      if (row?.committed === true) {
+        succeeded.push(item);
+      } else {
+        failed.push(item);
+        errors.push(bulkDeleteRowError(row));
+      }
+    });
+    return { succeeded, failed, errors };
+  }
+  const error = bulkDeleteRowError(envelope);
+  items.forEach((item) => {
+    failed.push(item);
+    errors.push(error);
+  });
+  return { succeeded, failed, errors };
 }

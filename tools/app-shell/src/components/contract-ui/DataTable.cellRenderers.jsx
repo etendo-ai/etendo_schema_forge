@@ -2,14 +2,15 @@ import { ProgressCircle } from './ProgressCircle.jsx';
 import { Switch } from '@/components/ui/switch';
 import { StatusTag } from '@/components/ui/status-tag';
 import { Tag } from '@/components/ui/tag';
-import { BoxIcon } from '@/components/ui/box-icon';
+import { PackageIcon } from '@phosphor-icons/react';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useNeoImage } from '@/hooks/useNeoImage';
 import { formatAmount } from '@/lib/formatAmount.js';
 import { resolveRowCurrency } from '@/lib/rowCurrency.js';
 import { formatSignedDelta } from '@/lib/formatSigned.js';
 import { resolveColumnLabel } from '@/lib/resolveColumnLabel.js';
-import { getStatusDotColor, getStatusTone, statusLabel } from '@/lib/statusBadge.js';
+import { getStatusDotColor, statusLabel } from '@/lib/statusBadge.js';
+import { resolveStatusTone } from '@/lib/statusToneOverride.js';
 import {
   resolvePostedStatus, postedStatusLabel, postedStatusTone, isPostedStatusColumn, isPostedBooleanValue,
 } from '@/lib/postedStatus.js';
@@ -154,7 +155,8 @@ export function renderStatusCell({ row, col, dictionary, ui }) {
       </span>
     );
   }
-  return <StatusTag status={raw} label={label} tone={getStatusTone(raw)} data-testid="StatusTag__eb5261" />;
+  // ETP-6148 — a column's own per-code tones (`enumVariants`) win over the global catalog.
+  return <StatusTag status={raw} label={label} tone={resolveStatusTone(raw, col.enumVariants)} data-testid="StatusTag__eb5261" />;
 }
 
 export function renderPercentCell({ row, col }) {
@@ -270,7 +272,7 @@ export function MultiFieldCell({ row, col, token, apiBaseUrl }) {
         <div className="w-10 h-10 rounded-lg bg-[hsl(var(--muted))] flex items-center justify-center overflow-hidden flex-shrink-0">
           {imgSrc
             ? <img src={imgSrc} alt={titleValue} className="w-full h-full object-cover" />
-            : <BoxIcon data-testid="BoxIcon__fed565" />
+            : <PackageIcon size={24} color="#828FA3" data-testid="BoxIcon__fed565" />
           }
         </div>
       )}
@@ -282,7 +284,11 @@ export function MultiFieldCell({ row, col, token, apiBaseUrl }) {
           : <span className="text-sm font-semibold text-[hsl(var(--foreground))] leading-5">{titleValue}</span>}
         {subtitleValue && (
           <span className="inline-flex max-w-full items-center px-2 py-0.5 bg-[hsl(var(--muted))] rounded-full text-xs text-[hsl(var(--muted-foreground))] leading-4 w-fit">
-            <span className="min-w-0 truncate">{subtitleValue}</span>
+            {/* ETP-5572 — a long identifier ellipsises inside the chip and, like the title,
+                reveals its full value in a tooltip. `w-auto` keeps the chip sized to its text. */}
+            {typeof subtitleValue === 'string'
+              ? <TruncatedText text={subtitleValue} className="w-auto min-w-0" data-testid="TruncatedText__mf5572" />
+              : <span className="min-w-0 truncate">{subtitleValue}</span>}
           </span>
         )}
       </div>
@@ -301,7 +307,21 @@ export function renderMultiFieldCell({ row, col, token, apiBaseUrl }) {
   );
 }
 
+/**
+ * `display: 'tag'` (decisions.json) on a foreign-key / text column: the value is shown as the
+ * same pill the "Estado doc." column uses (`StatusTag`), always in the NEUTRAL (grey) tone —
+ * never `getStatusTone(value)`, which would colour it by whatever code happens to match (ETP-5696,
+ * the unit of measure of a document line). An empty value renders nothing, so a line with no
+ * product shows an empty cell instead of an empty pill.
+ */
+export function renderNeutralTagCell(value) {
+  if (value === null || value === undefined || value === '') return null;
+  const label = String(value);
+  return <StatusTag status={label} label={label} tone="neutral" data-testid="StatusTag__neutral-tag" />;
+}
+
 export function renderDefaultCell({ row, col, display, visibleColumns }) {
+  if (col.display === 'tag') return renderNeutralTagCell(display);
   // ETP-5281 capped every text cell at 200px so a long value truncates instead of
   // overflowing into the next column — correct for a fixed-basis column, but it also
   // clobbered a `col.grow` column's whole reason for existing: `columnFlex()` already
@@ -342,6 +362,10 @@ export function renderDefaultCell({ row, col, display, visibleColumns }) {
     );
   }
   const val = display;
+  // ETP-6516 — opt-in `display: 'singleLine'`: one line, ellipsis, tooltip only when clipped (no 2-line wrap).
+  if (col.display === 'singleLine' && typeof val === 'string') {
+    return <TruncatedText text={val} className={capClass} data-testid="TruncatedText__singleLine" />;
+  }
   if (typeof val === 'string' && val.length > 30) {
     // ETP-5510 — up to 2 lines then ellipsis (tooltip only when actually clipped).
     return <TruncatedText text={val} lines={2} className={capClass} data-testid="TruncatedText__a91437" />;

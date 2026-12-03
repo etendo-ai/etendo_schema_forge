@@ -1,5 +1,5 @@
 import { useEffect, useMemo } from 'react';
-import { Loader2 } from 'lucide-react';
+import { CircleNotchIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { useCurrency } from '@/hooks/useCurrency';
 import { formatCurrency } from '@/lib/formatCurrency';
@@ -28,7 +28,7 @@ export default function WarehouseProductsTab({ parentId, token, apiBaseUrl, onCo
   if (loading) {
     return (
       <div className="flex items-center gap-2 py-8 text-sm text-muted-foreground">
-        <Loader2 className="h-4 w-4 animate-spin" data-testid="Loader2__215b73" />
+        <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__215b73" />
         {ui('warehouseLoadingStock')}
       </div>
     );
@@ -60,10 +60,10 @@ export default function WarehouseProductsTab({ parentId, token, apiBaseUrl, onCo
             <td className="py-3 pr-4 text-muted-foreground">{p.uom || '—'}</td>
             <td className="py-3 pr-4 text-right tabular-nums text-[hsl(var(--foreground))]">{fmtQty(p.qty)}</td>
             <td className="py-3 pr-4 text-right tabular-nums text-[hsl(var(--foreground))]">
-              {p.cost ? formatCurrency(currencyCode, p.cost) : '—'}
+              {p.cost == null ? '—' : formatCurrency(currencyCode, p.cost)}
             </td>
             <td className="py-3 text-right tabular-nums text-[hsl(var(--foreground))]">
-              {p.valuation ? formatCurrency(currencyCode, p.valuation) : '—'}
+              {p.valuation == null ? '—' : formatCurrency(currencyCode, p.valuation)}
             </td>
           </tr>
         ))}

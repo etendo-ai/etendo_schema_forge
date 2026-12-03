@@ -22,24 +22,27 @@
  *   }
  *
  * `record` is always the DETAIL record (GET /<entity>/<id>): several fields read here
- * (`linkedShipments`, `sourceInvoice`, `originInvoices`, goods-shipment `linked*`) are
+ * (`linkedShipments`, `linkedOrders`, `originInvoices`, `rectifyingInvoices`, goods-shipment `linked*`) are
  * injected by the backend handlers on the detail GET only. `apiBaseUrl` is the
  * spec-scoped base (`.../sws/neo/<spec>`); cross-spec calls go through neoBase().
  *
  * Purchase documents live in purchaseRelatedDocs.js (ETP-5539), same shape.
  * Payments (cobros) are deliberately NOT related documents either: a sales order or
  * invoice never lists its payments as chips (functional decision, ETP-5527).
+ *
+ * A sales invoice relates to other invoices only through the official C_Invoice_Reverse
+ * link (ETP-6002): `originInvoices` (what a rectificative rectifies) and `rectifyingInvoices`
+ * (what rectifies an original). Nothing is deduced — not "the other invoices of the same
+ * order" (it listed invoices the rectificative does not rectify), not the invoice reached
+ * through return → shipment → invoice (a bare {id, documentNo} that won the dedupe over the
+ * full origin record, so the chip lost its amount and status).
  */
-import { getArSubtype } from '@generated/sales-invoice/custom/invoiceSubtype.js';
 import { fetchByCriteria, fetchById } from './helpers.js';
 import {
   criteriaSource,
   listInvoicesSource,
-  selectSource,
-  originInvoicesSource,
-  originInvoicesDepsKey,
-  movementDefinition,
-  returnDefinition,
+  invoiceOrdersFetch,
+  invoiceFlowDefinitions,
 } from './relatedSources.js';
 
 /**
@@ -73,17 +76,6 @@ async function fetchInvoiceOrigin({ record, token, apiBaseUrl }) {
   return order ? [order] : [];
 }
 
-/**
- * For a rectificative invoice (ETP-4737 unified subtype), the invoices it rectifies:
- * the other invoices of the same order.
- */
-async function fetchRectifiedInvoices({ id, record, token, apiBaseUrl }) {
-  const orderId = record?.salesOrder;
-  if (!orderId || getArSubtype(record) !== 'RECTIFICATIVA') return [];
-  const invoices = await fetchByCriteria('sales-invoice', 'header', 'salesOrder', orderId, token, apiBaseUrl);
-  return invoices.filter(inv => inv.id !== id);
-}
-
 export const SALES_RELATED_DOCS = {
   'sales-quotation': {
     spec: 'sales-quotation',
@@ -92,7 +84,10 @@ export const SALES_RELATED_DOCS = {
     refreshEvent: 'sales-quotation:document-created',
     sources: [
       criteriaSource('orders', 'sales-order', 'sales-order', 'header', 'quotation'),
-      listInvoicesSource('invoices', 'sales-invoice', 'sales-quotation', 'quotation'),
+      listInvoicesSource('invoices', 'sales-invoice', 'sales-quotation', 'quotation', { excludeRectificatives: true }),
+      // ETP-6002 CP-14 (QA criterion): a quotation's direct relations are its orders and invoices
+      // only. A shipment made from an invoice that came straight from the quotation relates to that
+      // invoice, never to the quotation, so there is no shipment / return source here.
     ],
   },
 
@@ -105,60 +100,40 @@ export const SALES_RELATED_DOCS = {
     sources: [
       { key: 'quotation', type: 'sales-quotation', fetch: fetchSourceQuotation },
       criteriaSource('shipments', 'shipment', 'goods-shipment', 'goodsShipment', 'salesOrder'),
-      listInvoicesSource('invoices', 'sales-invoice', 'sales-order', 'header'),
+      // ETP-6002: a Pedido never lists a factura rectificativa (QA criterion).
+      listInvoicesSource('invoices', 'sales-invoice', 'sales-order', 'header', { excludeRectificatives: true }),
     ],
   },
 
-  'sales-invoice': {
-    spec: 'sales-invoice',
-    entity: 'header',
-    // ETP-5576 — dispatched by the follow-up flow (useFollowUpDocuments) after it creates
-    // the shipment; the record re-read that follows also refreshes `linkedShipments`.
+  // The invoice, the goods shipment and the customer return (the flow shared with purchases):
+  // - the invoice's origin is every order its lines come from (`linkedOrders`, ETP-5828), plus the
+  //   header origin (order or quotation) when it is not one of them; its shipments are resolved
+  //   server-side (SalesInvoiceHeaderHandler#enrichLinkedShipments) from each invoice line's own
+  //   M_InOutLine_ID, deliveries and customer returns alike. ETP-5576: the follow-up flow
+  //   (useFollowUpDocuments) dispatches the refresh event after it creates the shipment.
+  // - the shipment's lists are injected by GoodsShipmentHeaderHandler on the detail GET; ETP-6002
+  //   CP-14: `linkedOrders` never holds a quotation (DocSubTypeSO = 'OB' is left out), so every
+  //   entry is an order chip.
+  // - the customer return's lists are injected by ReturnMaterialReceiptHeaderHandler.
+  ...invoiceFlowDefinitions({
+    invoiceSpec: 'sales-invoice',
     refreshEvent: 'sales-invoice:document-created',
-    depsKey: record => [
-      record?.salesOrder ?? '',
-      getArSubtype(record),
-      originInvoicesDepsKey(record),
-    ].join('|'),
-    sources: [
-      {
-        key: 'origin',
-        type: doc => (doc._isQuotation ? 'sales-quotation' : 'sales-order'),
-        fetch: fetchInvoiceOrigin,
-      },
-      // Resolved server-side (SalesInvoiceHeaderHandler#enrichLinkedShipments) from each
-      // invoice line's own M_InOutLine_ID: normal deliveries AND customer returns, told
-      // apart by `isReturn` (ETP-4534). Never derived from `salesOrder`.
-      selectSource('shipments', doc => (doc.isReturn === true ? 'return-material-receipt' : 'shipment'), 'linkedShipments'),
-      { key: 'rectified', type: 'sales-invoice', fetch: fetchRectifiedInvoices },
-      {
-        // Injected only when this invoice traces back through a return to the original
-        // invoice being reversed (SalesInvoiceHeaderHandler#enrichSourceInvoice).
-        key: 'sourceInvoice',
-        type: 'sales-invoice',
-        select: record => (record?.sourceInvoice ? [record.sourceInvoice] : []),
-      },
-      originInvoicesSource('sales-invoice'),
-    ],
-  },
-
-  // Injected by GoodsShipmentHeaderHandler on the detail GET.
-  'goods-shipment': movementDefinition({
-    spec: 'goods-shipment',
-    entity: 'goodsShipment',
+    orderSource: {
+      key: 'origin',
+      type: doc => (doc._isQuotation || doc.isQuotation === true ? 'sales-quotation' : 'sales-order'),
+      fetch: invoiceOrdersFetch(fetchInvoiceOrigin),
+    },
+    movementsKey: 'shipments',
+    movementsField: 'linkedShipments',
+    movementChip: 'shipment',
+    returnChip: 'return-material-receipt',
+    movementSpec: 'goods-shipment',
+    movementEntity: 'goodsShipment',
     orderType: 'sales-order',
-    invoiceType: 'sales-invoice',
-    returnType: 'return-material-receipt',
     returnsField: 'returnReceipts',
-  }),
-
-  // Injected by ReturnMaterialReceiptHeaderHandler (list and detail GET).
-  'return-material-receipt': returnDefinition({
-    spec: 'return-material-receipt',
-    entity: 'returnMaterialReceipt',
-    sourceField: 'sourceShipments',
-    sourceType: 'shipment',
-    invoiceType: 'sales-invoice',
+    returnSpec: 'return-material-receipt',
+    returnEntity: 'returnMaterialReceipt',
+    returnSourceField: 'sourceShipments',
   }),
 };
 

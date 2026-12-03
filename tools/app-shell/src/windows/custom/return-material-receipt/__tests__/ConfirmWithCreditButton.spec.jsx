@@ -1,5 +1,6 @@
 // @vitest-environment jsdom
 // @covers tools/app-shell/src/windows/custom/return-material-receipt/ConfirmWithCreditButton.jsx
+// @covers tools/app-shell/src/windows/custom/shared/ConfirmWithCreditButtonBase.jsx
 import { render, screen, act, fireEvent } from '@testing-library/react';
 
 vi.mock('@/i18n', () => ({
@@ -25,8 +26,8 @@ vi.mock('@/components/contract-ui/ConfirmResultModal', () => ({
 }));
 
 vi.mock('@/components/contract-ui/CreateInvoiceConfirmModal', () => ({
-  default: ({ onConfirm }) => (
-    <div data-testid="create-invoice-confirm-modal">
+  default: ({ onConfirm, title }) => (
+    <div data-testid="create-invoice-confirm-modal" data-title={title ?? ''}>
       <button type="button" data-testid="create-invoice-confirm" onClick={() => onConfirm()} />
     </div>
   ),
@@ -79,6 +80,14 @@ describe('ConfirmWithCreditButton', () => {
     expect(modal).toHaveAttribute('data-spec-name', 'return-material-receipt');
     expect(modal).toHaveAttribute('data-entity-name', 'returnMaterialReceipt');
     expect(modal).toHaveAttribute('data-confirm-label', 'processReceipt');
+  });
+
+  // ETP-6179 — a return receipt confirmed with its rectificative invoice dry-runs the invoice
+  // first, so a refused invoice leaves the receipt in Borrador instead of completing it alone.
+  it('asks ConfirmInOutModal to dry-run the rectificative invoice before confirming', () => {
+    render(<ConfirmWithCreditButton {...BASE_PROPS} data={{ documentStatus: 'DR', linesCount: 2 }} />);
+    fireConfirm();
+    expect(screen.getByTestId('confirm-inout-modal')).toHaveAttribute('data-validate-invoice-first', 'true');
   });
 
   // ETP-5408: empty documents are blocked by the generic Confirm button itself
@@ -169,6 +178,13 @@ describe('ConfirmWithCreditButton', () => {
     );
     const btn = screen.getByTestId('action-create-return-invoice');
     expect(btn).toHaveTextContent('returnReceipt.createRectificativeInvoice');
+  });
+
+  // ETP-5688 — the CO popup says "Generate rectificative invoice", not the generic invoice title.
+  it('passes its own rectificative-invoice title key to the CO create-invoice popup', () => {
+    render(<ConfirmWithCreditButton {...BASE_PROPS} data={{ documentStatus: 'CO', returnInvoices: [] }} />);
+    fireEvent.click(screen.getByTestId('action-create-return-invoice'));
+    expect(screen.getByTestId('create-invoice-confirm-modal')).toHaveAttribute('data-title', 'returnReceipt.createRectificativeInvoiceTitle');
   });
 
   it('announces the created invoice as a facturaRectificativa in the result popup', async () => {

@@ -1,4 +1,6 @@
 import { KPI_BOOLEAN_KEYS, KPI_NUMERIC_RANGES, isNumberInRange } from './propertyPolicy.js';
+import { ROLE_GROUP_VALUES } from './roleGroups.js';
+import { TENANT_TYPE_VALUES } from './tenantType.js';
 
 const DENYLISTED_PROPERTY_KEYS = new Set([
   'authCode',
@@ -24,15 +26,21 @@ const DENYLISTED_PROPERTY_KEYS = new Set([
 
 export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'account_id',
+  'internal_user',
   'action',
   'accuracy',
+  'ad_client_id',
+  'ad_user_id',
   'app',
   'attempt',
+  'auto_opened',
   'branch',
   'category',
   'channel',
   'client',
   'component',
+  // ETP-6557: the copilot conversation's external id, a random UUID.
+  'conversationId',
   'correctCount',
   'count',
   'critical',
@@ -44,10 +52,14 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'environment',
   'errorClass',
   'errorCode',
+  'etgo_account_id',
   'event',
+  'filter_type',
+  'filter_value',
   'hasComment',
   'flagKey',
   'flow',
+  'featureKey',
   'flowId',
   'functional_area',
   'hostname',
@@ -57,6 +69,9 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'mockMode',
   'operation',
   'orgId',
+  'pairs_checked_at_close',
+  'pairs_preselected',
+  'pairs_shown',
   'rowsTotal',
   'rowsCreated',
   'rowsFailed',
@@ -73,21 +88,30 @@ export const SAFE_EVENT_PROPERTY_KEYS = new Set([
   'fkAutoResolved',
   'fkCreated',
   'outcome',
+  'panelState',
   'position',
   'provider',
   'reason',
+  'reportSessionId',
+  'role_groups',
   'route',
   'routePattern',
   'score',
   'specName',
+  'sort_column',
+  'sort_direction',
   'source',
   'status',
   'step',
   'stepId',
   'supportRequested',
+  'support_session',
   'tags',
+  'target',
+  'tenant_type',
   'timestamp',
   'total',
+  'trigger',
   'type',
   'upgradeAction',
   // 'username' is intentionally allowlisted here even though the ETP-4352 GDPR
@@ -122,15 +146,41 @@ const NUMERIC_EVENT_PROPERTY_KEYS = new Map([
   ['columnsManuallyMapped', { min: 0, max: 1000000000 }],
   ['fkAutoResolved', { min: 0, max: 1000000000 }],
   ['fkCreated', { min: 0, max: 1000000000 }],
+  // Bounce suggestions of the automatch modal (ETP-5581): pair counts, integers only
+  // (INTEGER_EVENT_PROPERTY_KEYS).
+  ['pairs_shown', { min: 0, max: 1000000 }],
+  ['pairs_preselected', { min: 0, max: 1000000 }],
+  ['pairs_checked_at_close', { min: 0, max: 1000000 }],
 
   ...KPI_NUMERIC_RANGES,
 ]);
 
+// Numeric keys that are counts of whole things: a fractional value is dropped, not sent.
+const INTEGER_EVENT_PROPERTY_KEYS = new Set([
+  'pairs_shown',
+  'pairs_preselected',
+  'pairs_checked_at_close',
+]);
+
 const BOOLEAN_EVENT_PROPERTY_KEYS = new Set([
   ...KPI_BOOLEAN_KEYS,
+  'auto_opened',
   'enabled',
+  'internal_user',
   'mockMode',
   'supportRequested',
+]);
+
+// The only keys that may carry a list, each with its closed set of values (ETP-6043).
+const LIST_EVENT_PROPERTY_VALUES = new Map([
+  ['role_groups', ROLE_GROUP_VALUES],
+]);
+
+// String keys with a closed set of values (ETP-6072): any other value, or a non-string, is dropped.
+export const ENUM_EVENT_PROPERTY_VALUES = new Map([
+  ['tenant_type', TENANT_TYPE_VALUES],
+  // ETP-6557: the copilot surface of a copilot event.
+  ['target', new Set(['agent-chat', 'page-help'])],
 ]);
 
 const SKIP_PROPERTY = Symbol('skip-property');
@@ -235,6 +285,14 @@ function sanitizeEventProperty(key, value) {
   }
   if (value == null) return SKIP_PROPERTY;
 
+  if (LIST_EVENT_PROPERTY_VALUES.has(key)) {
+    return sanitizeListProperty(key, value);
+  }
+
+  if (ENUM_EVENT_PROPERTY_VALUES.has(key)) {
+    return sanitizeEnumProperty(key, value);
+  }
+
   if (NUMERIC_EVENT_PROPERTY_KEYS.has(key)) {
     return isSafeNumberForKey(key, value) ? value : SKIP_PROPERTY;
   }
@@ -250,7 +308,19 @@ function sanitizeEventProperty(key, value) {
   return typeof value === 'string' || typeof value === 'boolean' ? value : SKIP_PROPERTY;
 }
 
+function sanitizeListProperty(key, value) {
+  if (!Array.isArray(value)) return SKIP_PROPERTY;
+  const allowed = LIST_EVENT_PROPERTY_VALUES.get(key);
+  const kept = [...new Set(value.filter(item => allowed.has(item)))];
+  return kept.length > 0 ? kept : SKIP_PROPERTY;
+}
+
+function sanitizeEnumProperty(key, value) {
+  return ENUM_EVENT_PROPERTY_VALUES.get(key).has(value) ? value : SKIP_PROPERTY;
+}
+
 function isSafeNumberForKey(key, value) {
+  if (INTEGER_EVENT_PROPERTY_KEYS.has(key) && !Number.isInteger(value)) return false;
   return isNumberInRange(value, NUMERIC_EVENT_PROPERTY_KEYS.get(key));
 }
 

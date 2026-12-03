@@ -1,15 +1,21 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Loader2 } from 'lucide-react';
+import { DownloadSimpleIcon, CircleNotchIcon, TrashIcon } from '@phosphor-icons/react';
 import { DataTable } from '@/components/contract-ui/DataTable.jsx';
 import {
   ROW_ACTION_BUTTON_NEUTRAL,
   ROW_ACTION_BUTTON_DESTRUCTIVE,
 } from '@/components/contract-ui/rowVisuals.js';
-import { IconicTrashIcon } from '@/components/ui/custom-icons';
 import { useClientSort } from '@/hooks/useClientSort';
 import { useLocaleSwitch, useUI } from '@/i18n';
 
 const UPLOADING_ID_PREFIX = 'uploading:';
+
+// ETP-5833 — explicit width for both date columns: this table lives in a narrow side panel and its
+// labels are short, so it keeps the compact 130px instead of the 176px date tier (which pushed the
+// row's download action out of reach). The headers wrap (`headerWrap`) instead of widening the
+// column: a list header otherwise floors its column at the label width (ETP-5833 QA), and
+// "Última actualización" would push it back past 160px.
+const ATTACHMENT_DATE_WIDTH_PX = 130;
 
 const DATE_PARTS = new Set(['weekday', 'day', 'month']);
 
@@ -97,7 +103,7 @@ function AttachmentRowActions({ row, onDownload, onDelete }) {
           aria-label={ui('attachmentsDownload')}
           title={ui('attachmentsDownload')}
           data-testid={`attachment-download-${row.id}`}>
-          <Download className="h-5 w-5" aria-hidden="true" data-testid="Download__e868a0" />
+          <DownloadSimpleIcon className="h-5 w-5" aria-hidden="true" data-testid="Download__e868a0" />
         </button>
       )}
       {onDelete && (
@@ -108,7 +114,7 @@ function AttachmentRowActions({ row, onDownload, onDelete }) {
           aria-label={ui('delete')}
           title={ui('delete')}
           data-testid={`attachment-delete-${row.id}`}>
-          <IconicTrashIcon className="h-5 w-5" aria-hidden="true" data-testid="IconicTrashIcon__e868a0" />
+          <TrashIcon className="h-5 w-5" aria-hidden="true" data-testid="IconicTrashIcon__e868a0" />
         </button>
       )}
     </div>
@@ -226,7 +232,7 @@ export default function AttachmentsTable({
       render: (row) => (row.uploading
         ? (
           <span className="flex items-center gap-2 font-medium text-muted-foreground" data-testid={`attachment-uploading-${row.id}`}>
-            <Loader2 className="h-4 w-4 animate-spin" aria-hidden="true" data-testid="Loader2__e868a0" />
+            <CircleNotchIcon className="h-4 w-4 animate-spin" aria-hidden="true" data-testid="Loader2__e868a0" />
             <span>{row.name}</span>
           </span>
         )
@@ -245,6 +251,8 @@ export default function AttachmentsTable({
       key: 'uploadedAt',
       label: ui('attachmentsUploadedAt'),
       type: 'date',
+      minWidth: ATTACHMENT_DATE_WIDTH_PX,
+      headerWrap: true,
       dot: false,
       render: (row) => (row.uploading ? null : formatAttachmentDate(row.uploadedAt, locale)),
     },
@@ -252,6 +260,8 @@ export default function AttachmentsTable({
       key: 'updatedAt',
       label: ui('attachmentsUpdatedAt'),
       type: 'date',
+      minWidth: ATTACHMENT_DATE_WIDTH_PX,
+      headerWrap: true,
       dot: false,
       render: (row) => (row.uploading ? null : formatAttachmentDate(row.updatedAt, locale)),
     },
@@ -291,7 +301,7 @@ export default function AttachmentsTable({
             onClick={onDownloadAll}
             className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors whitespace-nowrap"
           >
-            <Download className="h-3.5 w-3.5" data-testid="Download__e868a0" />
+            <DownloadSimpleIcon className="h-3.5 w-3.5" data-testid="Download__e868a0" />
             {ui('attachmentsDownloadAll')}
           </button>
         </div>

@@ -28,6 +28,12 @@
  * so returning to it — the back button, a Related Documents chip — refetches it instead of
  * showing the pre-completion status for `recordStaleTime`.
  *
+ * ETP-5729 — the shipment shows values derived from its customer returns: `canCreateReturn`
+ * (the «Crear devolución» button) and the `returnReceipts` Related Documents chips. Deleting,
+ * editing or completing a return therefore marks the shipment stale, so going back to it no
+ * longer shows the deleted return and a hidden button for `recordStaleTime`. The Purchase side
+ * (`return-to-vendor-shipment` → `goods-receipt`) is owned by the Purchase cell.
+ *
  * ETP-5571 adds a second map, `WRITE_INVALIDATES_ENTITIES`, for caches keyed by entity rather
  * than by spec — see its own comment below.
  */
@@ -35,6 +41,7 @@ export const WRITE_INVALIDATES_SPECS = Object.freeze({
   'goods-shipment': Object.freeze(['sales-order', 'sales-invoice']),
   'sales-invoice': Object.freeze(['sales-order']),
   'goods-receipt': Object.freeze(['purchase-invoice']),
+  'return-material-receipt': Object.freeze(['goods-shipment']),
 });
 
 /**
@@ -53,12 +60,20 @@ export const WRITE_INVALIDATES_SPECS = Object.freeze({
  * ETP-5681 — the accounting dimensions: deactivating (or renaming) a cost center or a project
  * left the document Cost Center / Project selectors listing it until the cache window ran out.
  * `project` and `service-project` both write `C_Project`.
+ *
+ * ETP-5826 — payment terms can be created from any payment-term selector ("+ Crear condición de
+ * pago", a POST to `payment-term/header`). The selector that created it shows the new term, but the
+ * same column in another form (a contact's Condiciones de pago, then a purchase invoice's) kept its
+ * cached page without it. A selector entry is keyed by the selector URL of the document that shows
+ * it, which names no target table, so the whole `selector` entity is marked stale, like the specs
+ * above.
  */
 export const WRITE_INVALIDATES_ENTITIES = Object.freeze({
   contacts: Object.freeze(['selector']),
   'cost-center': Object.freeze(['selector']),
   project: Object.freeze(['selector']),
   'service-project': Object.freeze(['selector']),
+  'payment-term': Object.freeze(['selector']),
 });
 
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
@@ -66,11 +81,15 @@ const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 /**
  * NEO sub-endpoints that are POSTed to but never change server state: `evaluate-display`
  * (`useDisplayLogic`, fired on every record open) and `callout` (`useCallout`, `DetailView`,
- * `SifTab`, fired on field edits). Treating them as writes made merely opening a contact wipe
- * every cached selector page, and a callout on a shipment field mark the sales order stale.
- * Add an entry only for a sub-endpoint shown to be read-only.
+ * `SifTab`, fired on field edits) and `sifDefaults` (the `InvoiceSifStep` preview of the invoice
+ * SIF fields, fired when an invoice-creating modal opens; `InvoiceSifPreset.preview()` only builds
+ * JSON). Treating them as writes made merely opening a contact wipe every cached selector page, a
+ * callout on a shipment field mark the sales order stale, and opening "Crear Factura" re-read the
+ * environment list. Add an entry only for a sub-endpoint shown to be read-only.
  */
-export const READ_ONLY_SUB_ENDPOINTS = Object.freeze(new Set(['evaluate-display', 'callout']));
+export const READ_ONLY_SUB_ENDPOINTS = Object.freeze(
+  new Set(['evaluate-display', 'callout', 'sifDefaults']),
+);
 
 /** True for a request method that can change server state. Defaults to GET like `fetch`. */
 export function isWriteMethod(method) {

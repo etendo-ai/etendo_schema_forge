@@ -1,5 +1,16 @@
 # Not Posted Documents
 
+## Personal grid view
+
+With `GRID_COLUMN_VIEWS` enabled, the grid exposes the existing column
+visibility/order/width controls and explicit personal-view save action for
+`not-posted-documents/header`. This is the configured projection entity, regardless of the
+source document type of an individual row. URL-backed filters, client-side sorting, row
+navigation/posting, bulk selection/posting, and loading/error/empty behavior remain owned
+by this page. Saving the view does not save filters or selected documents. See the
+[standalone DataTable inventory](../standalone-datatable-grid-views.md) for the complete
+surface inventory and pending validation status.
+
 ## Intent
 
 Use this window to find and mass-post all accounting documents that are still pending posting across the organization. It aggregates unposted documents of every **supported** type into a single cross-document list, lets the user filter by type, accounting status and date range (auto-applied, last 12 months by default), shows each row's accounting status as a badge, and exposes **Abrir documento** / **Contabilizar** per row (hover) plus a bulk **Contabilizar** in the floating selection toolbar.
@@ -171,12 +182,14 @@ plus the **"Todos los errores"** shortcut. The request sends search keys (`N`, `
 
 The badges are `StatusTag`s whose tone is NOT declared by the page: `STATUS_DEFS` takes it from
 `postedStatusTone()` in `lib/postedStatus.js`, the one colour source for posting statuses, so a
-status reads the same colour here as in the lists and the detail view (ETP-5647).
+status reads the same colour here as in the lists and the detail view (ETP-5647). "Período
+cerrado" is the `caution` tone (orange, core `TONE_STYLES`, ETP-5591 QA): it needs action, but on
+the calendar, not on the document.
 
 | UI label (es_ES / i18n key) | Tone | Search key(s) | `ad_ref_list_id` | Notes |
 |---|---|---|---|---|
 | No contabilizado (`notPostedStatusUnposted`) | warning (yellow) | `N` | `D16B6411F4CB4708AE05E7F6E109920E` | |
-| Periodo cerrado (`postedStatusPeriodClosed`) | destructive (red) | `p` | `D1EAA8BCC3E649C398D4E544282E5292` | Orange until ETP-5647, now red like everywhere else |
+| Período cerrado (`postedStatusPeriodClosed`) | caution (orange) | `p` | `D1EAA8BCC3E649C398D4E544282E5292` | Red under ETP-5647; orange again, on every surface, since ETP-5591 QA |
 | Cuenta no válida (`notPostedStatusInvalidAccount`) | destructive (red) | `i` | `A12420CC6D4144768EEC57143859EFD6` | |
 | Coste no calculado (`postedStatusCostNotCalculated`) | destructive (red) | `NC` | `EF3E057A84CD4BE88A9EF57BE9598DA3` | Added by ETP-5591 (see below) |
 | Error (`notPostedStatusError`) | destructive (red) | `E`, `C` | `420D49CD77304D32BE49582002C315BE`, `4AE29BF062D4484E976B1BEEF34A7913` | Unified: Error + Error-No-Cost |
@@ -188,7 +201,7 @@ the page meant to surface exactly that. It is now a curated option and part of
 `DEFAULT_ACCOUNTING_STATUS_KEYS` (`N, E, C, i, p, NC`).
 
 **"Todos los errores" shortcut.** First row of the dropdown (after "Todos los estados"). Ticking it
-selects every status that means a posting attempt **failed** — Periodo cerrado, Cuenta no válida,
+selects every status that means a posting attempt **failed** — Período cerrado, Cuenta no válida,
 Coste no calculado, Error (`ERROR_TOKENS`, i.e. all but "No contabilizado") — and unticking it
 clears them. It is not a status of its own: it is ticked exactly when all of them are, the trigger
 then reads "Todos los errores", and it is never written to the URL (`applyStatusSelection` in
@@ -413,7 +426,7 @@ Two layers now:
 
 - Breadcrumb: `Finanzas / Documentos no contabilizados` (`` `${ui('finance')} / ${ui('notPostedDocuments')}` ``, passed to `useSetPageMeta`). Previously this window passed no `breadcrumb` key at all — `TopBar` renders nothing when `breadcrumb` is falsy.
 - The record-count badge is republished whenever the row count changes (`useSetPageMeta(meta, [rows.length, accessDenied])`). Before ETP-5591 it was published once, so it kept showing the count at mount (usually 0).
-- Document-type names: the row's `documentTypeCode` is looked up in the already-translated `{value, label}` pairs `filter-options` returns (`documentTypeLabels`); a code whose GO window was renamed (`DOC_TYPE_LABEL_KEYS`: `MI` → "Relación albarán-factura") uses our own key instead. A row without a code keeps the raw datasource label. The filter dropdown and the rows go through the same `docTypeLabel()`.
+- Document-type names: `DOC_TYPE_LABEL_KEYS` names **all 23 codes** with our own i18n keys (`docType<Name>`, sentence case: "Factura (cliente)", "Cobro", "Asiento manual", "Conciliación", "Costes de importación", `MI` → "Relación albarán-factura"…), because core's `AD_Ref_List_Trl` labels are inconsistent ("Factura (Cliente)" next to "Albarán (cliente)", "Landed Cost" untranslated) — ETP-5591 QA CP-1b. A code the map lacks falls back to the translated `{value, label}` pairs `filter-options` returns; a row without a code keeps the raw datasource label. The filter dropdown and the rows go through the same `docTypeLabel()`. A guard test fails when the map and core's 23 codes diverge.
 
 ### Layout (ETP-5591)
 
@@ -425,12 +438,12 @@ paged NEO entity grid, and this handler serves a custom, unpaged contract):
 |---|---|---|
 | Tipo de documento | core `DistinctValuesFilter` (single, `heading`, search) | Options sorted A→Z by translated name; "Todos los documentos" |
 | Estado | core `DistinctValuesFilter` (`multiple`, `heading`, `searchable={false}`, `renderLabel` → `Tag`) | See "Accounting status filter" |
-| Fecha | `DateRangePopover` | Default **Últimos 12 meses** (`last12m`) |
+| Fecha | `DateRangePopover` | Default **Últimos 12 meses** (`last12m`). Picking "Todo el tiempo" leaves the trigger reading "Todo el tiempo" (ETP-5591: it read "Cualquier fecha") |
 | Limpiar filtros | `Button` | Only when filters differ from the defaults; resets to them (date back to 12 months) |
 | Share (link icon) | — | Copies `window.location.href` (filters are in the URL); `linkCopied` / `copyFailed` toasts. Uses the shared `useCopyPageLink()` hook (`hooks/useCopyLinkAction.js`), the same one behind `ListView`'s Share (ETP-5593) |
 | Ordenar | `ListSortPopover` + `useClientSort` | Client-side: the handler returns every row at once. Sorts the displayed (translated) values |
 | Actualizar | `RefreshButton` | Refetches with the same filters |
-| Table | `DataTable` | Columns: Tipo de documento (bold), Estado (`Tag`), Descripción, Fecha contable (`date`, `dot: false`), Organización |
+| Table | `DataTable` | Columns: Tipo de documento (bold, 208px), Estado (`Tag`, 184px), Descripción (`grow`: takes the rest, 320px floor), Fecha contable (`date`, `dot: false`, 136px), Organización (176px). With the 260px row actions the table needs 1324px, so it fits a 1440px screen without a horizontal scrollbar (ETP-5591 QA; it needed 1468px). Narrower screens still scroll |
 | Row hover | `rowQuickActions.render` → `NotPostedRowActions` | "Abrir documento" + "Contabilizar" text links (`Button variant="link"`), hover-revealed like `RowQuickActions` |
 | Selection | `SelectionToolbar` | "{n} Seleccionados" · Contabilizar · ✕ |
 | Empty | `DataTable` `emptyState` | Default filters: "No hay documentos sin contabilizar". Other filters: "No encontramos documentos" + description + Limpiar filtros. Load error: translated message |
@@ -448,7 +461,7 @@ and what "Share" copies always agree.
 `SI` sales-invoice, `PI` purchase-invoice, `GS` goods-shipment, `GR` goods-receipt, `RMR`
 return-material-receipt, `RVS` return-to-vendor-shipment, `INV` physical-inventory, `M`
 goods-movements, `MI` matched-purchase-invoices, `IC` internal-consumption, `GLJ`
-simple-g-l-journal, `A` amortization — route `/{spec}/{documentId}` (each window's header table is
+manual-journals, `A` amortization — route `/{spec}/{documentId}` (each window's header table is
 the posting table). `T` (transaction) opens `/financial-account/{financialAccountId}`. Any other
 code, or a missing id, shows no link. It opens in the same tab; Back restores the filters.
 
@@ -464,8 +477,19 @@ code, or a missing id, shows no link. It opens in the same tab; Back restores th
    post, or "Actualizar") uses the filters in effect **when it runs**, so a post that finishes
    after the user changed a filter never brings back the old results.
 4. **Contabilizar (selection)** — `POST /header/0/action/bulk-post` (`timeout: 0`); outcome via
-   the shared `showBulkActionToast` (same toast as every other list's bulk "Contabilizar"; a single
-   failed row shows its real backend error). Selected rows without `tableId` are never sent and are
+   the shared `showBulkActionToast` with `listFailures: true` (ETP-6286). A single failed row
+   (nothing else selected) shows its real backend error. Otherwise the count summary
+   ("Proceso ejecutado: …") carries, as description, the failed documents grouped by translated
+   reason, one line per reason: `INV-1, INV-2 +3 — <motivo>`. The reason is the same text the
+   per-row **Contabilizar** shows (same `messageKeys`/`messageParams` translation). Caps: 3 reason
+   lines, 3 labels per line (`+N` for the rest), labels clipped to 40 characters, reasons to 200
+   (whitespace collapsed); the documents of further reasons are counted in one
+   `bulkFailuresMore` line ("Y {n} documentos más; usa Contabilizar en la fila para ver el
+   motivo"). The Estado column only shows the coarse bucket (e.g. "Error"), so the per-row action
+   is the way to see a hidden reason. The label is the row's `description` (joined by `recordId`),
+   else its document-type label, never the UUID. A plan-quota refusal (ETP-5051) still replaces
+   the listing. The listing toast stays 10 s. Other lists keep the ETP-5316 default (counts only,
+   plus the ETP-5591 shared reason). Selected rows without `tableId` are never sent and are
    reported in the toast's **omitted** count (ETP-5209 bucket), not silently dropped. Then:
    selection cleared, reload. Leaving the page aborts an in-flight rows request.
 
@@ -481,7 +505,8 @@ document windows: `NotPostedDocumentsHandler` forwards `messageKeys` + `messageP
 
 This is exactly the text Relación albarán-factura shows (see `matched-purchase-invoices.md`).
 The bulk **Contabilizar** goes through `showBulkActionToast`: when exactly one row was sent and it
-failed, it shows that row's translated error (same identity); otherwise only the ok/failed counts.
+failed, it shows that row's translated error (same identity); otherwise the counts plus the
+failed documents grouped by that same translated reason (ETP-6286, see step 4 above).
 
 ### Locked-record posting error (ETP-5529)
 
@@ -499,6 +524,29 @@ text came back in English) is in `com.etendoerp.go` `docs/neo-headless.md` (ETP-
 Only `en_US` and `es_ES` have the copy; an `es_AR` user gets core's English text.
 
 ---
+
+### Disabled-for-accounting posting error (ETP-5591)
+
+Core answers `STATUS_DocumentDisabled` when a document generates no accounting, for a reason that
+depends on the document class. The toast used to show core's text in the classic session language
+("Document disabled for accounting" in a Spanish UI). `DocumentPostingService` now names the reason
+in `messageKeys`, and `backendErrors.js` renders it in the UI locale. A reason is named only when
+`DocumentDisabledReason` can re-check it:
+
+| Case | `messageKeys` | es_ES |
+|---|---|---|
+| Transaction without payment, deposit (`BPD`), its financial account has no deposit account | `ETGO_PostingDisabledNoDepositAccount` (+ `financialAccount`) | "La cuenta financiera {cuenta} no tiene cuenta de depósito…" |
+| Same for withdrawal / bank fee (`BPW`, `BF`) and the withdrawal account | `ETGO_PostingDisabledNoWithdrawalAccount` | "…no tiene cuenta de retirada…" |
+| Payment-linked transaction whose payment method, on that account, posts to the deposit (`DEP`) / withdrawal (`WIT`) account, and that account is missing | the same two keys | same texts |
+| Invoice whose total, lines and taxes are all zero | `TotalGrossIsZero` | "El total de la factura es cero…" |
+| Anything else (payment posting in transit / cleared, payment, other tables) | `DocumentDisabled` | "Este documento está deshabilitado para contabilidad…" |
+
+After that failed post core leaves the row `posted = 'D'`, which is not one of the page's statuses.
+A missing deposit or withdrawal account is a configuration error, not a document without
+accounting, so for those two reasons `DocumentDisabledReason.markInvalidAccount` turns the `D` into
+`i`: the row stays in the list as **Cuenta no válida** (red, under "Todos los errores") and posts
+once the account is configured. The other reasons keep `D` and leave the list on reload — `D`
+means "this document has no accounting", not "pending".
 
 ## Manual verification
 
@@ -521,7 +569,7 @@ Only `en_US` and `es_ES` have the copy; an `es_AR` user gets core's English text
 - `artifacts/not-posted-documents/decisions.json` — `layoutType: "custom"`, `javaQualifier: "not-posted-documents"`, Finance category.
 - `tools/app-shell/src/windows/registry.js` — `not-posted-documents` in `customLoaders`.
 - `tools/app-shell/src/windows/custom/not-posted-documents/NotPostedDocumentsPage.jsx` — main component; `notPostedDocumentsFilters.js` (filter state, URL form, status table — `__tests__/notPostedDocumentsFilters.vitest.js`); `NotPostedRowActions.jsx` (hover actions, "Abrir documento" targets). Page behaviour: `__tests__/NotPostedDocumentsPage.vitest.jsx`, real-locale copy: `__tests__/NotPostedDocumentsPage.breadcrumb.i18n.vitest.jsx`, browser flows: `e2e/tests/flows/accounting/not-posted-documents.mocked.spec.js`.
-- `tools/app-shell/src/components/contract-ui/DataTable.jsx` — opt-in `emptyState` prop (ETP-5591), `__tests__/DataTable.emptyState.vitest.jsx`. Multi-select / heading / badge options of `DistinctValuesFilter` come from `@etendosoftware/app-shell-core` (documented in schema_forge_core `docs/list-filters.md`).
+- `tools/app-shell/src/components/contract-ui/DataTable.jsx` — opt-in `emptyState` prop (ETP-5591), `__tests__/DataTable.emptyState.vitest.jsx`. Multi-select / heading / badge options of `DistinctValuesFilter` come from `@etendo-ai/app-shell-core` (documented in schema_forge_core `docs/list-filters.md`).
 - `tools/app-shell/src/windows/custom/not-posted-documents/index.jsx` — route entry wrapped in `ProcessAccessGuard` (ETP-5485); covered by `__tests__/index.access.vitest.jsx`, `components/access/__tests__/ProcessAccessGuard.vitest.jsx`, the 403/error cases in `__tests__/NotPostedDocumentsPage.vitest.jsx`, and the "direct route without process access" block of `e2e/tests/flows/accounting/not-posted-documents.mocked.spec.js`.
 - `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/handlers/NotPostedDocumentsHandler.java` — `@Named("not-posted-documents")`; dynamic `c_acctschema_table` check + `APRM_DISABLED_TYPES` static exclusion set (includes BS, PIN, POT, R plus the ETP-4452 global exclusions BMP, DD, LC, LCC, CA); `DS_LABEL_TO_DOCUMENT_TYPE_CODE` + `tableIdForLabel` row enrichment (ETP-5591; replaced `DOCUMENT_TYPE_TO_TABLE_ID`), `enrichWithAccountingState` / `loadAccountingStates` (row status + transaction account), all covered by `NotPostedDocumentsHandlerTest`; `ACCOUNTING_STATUS_KEY_TO_ID` UUID map; `DEFAULT_ACCOUNTING_STATUS_KEYS`; `AccessibleDS` inner subclass.
 - `modules/com.etendoerp.go/src-db/database/sourcedata/ETGO_SF_ENTITY.xml` — `isget=Y, ispost=Y`.

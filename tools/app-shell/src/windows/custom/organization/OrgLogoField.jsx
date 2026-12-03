@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Loader2 } from 'lucide-react';
+import { CircleNotchIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
 import { useUI } from '@/i18n';
 import { Button } from '@/components/ui/button';
@@ -47,7 +47,7 @@ function fileToBase64(file) {
  * Display: GET /sws/neo/image/{imageId} (same NEO image endpoint as ImageField).
  * Upload: POST /sws/neo/image with base64 body, returns { imageId }.
  */
-export default function OrgLogoField({ imageId, orgName, token, apiBaseUrl, onChange, readOnly = false }) {
+export default function OrgLogoField({ imageId, orgName, token, apiBaseUrl, onChange, readOnly = false, uploadAnchorId }) {
   const ui = useUI();
   const [blobUrl, setBlobUrl] = useState(null);
   const [uploading, setUploading] = useState(false);
@@ -116,7 +116,7 @@ export default function OrgLogoField({ imageId, orgName, token, apiBaseUrl, onCh
 
   let previewContent;
   if (uploading) {
-    previewContent = <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" data-testid="Loader2__orglogo" />;
+    previewContent = <CircleNotchIcon className="h-5 w-5 animate-spin text-muted-foreground" data-testid="Loader2__orglogo" />;
   } else if (blobUrl) {
     previewContent = <img src={blobUrl} alt={orgName || 'Logo'} className="h-full w-full object-contain" />;
   } else {
@@ -141,6 +141,7 @@ export default function OrgLogoField({ imageId, orgName, token, apiBaseUrl, onCh
               type="button"
               variant="outline"
               size="sm"
+              id={uploadAnchorId}
               onClick={openFilePicker}
               disabled={uploading}
               data-testid="OrgLogoField__upload">

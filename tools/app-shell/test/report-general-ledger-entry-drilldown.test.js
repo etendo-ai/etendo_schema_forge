@@ -1,3 +1,6 @@
+// @covers artifacts/report-general-ledger/report-contract.json
+// @covers artifacts/report-general-ledger/template.hbs
+// @covers artifacts/report-journal-entries/report-contract.json
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -81,6 +84,26 @@ describe('report-journal-entries — factAcctGroupId drill-down parameter (ETP-5
 // Both the grouped-by-dimension branch (.dim-group/.acct-card) and the flat
 // branch render their own date <td>, so the link has to be present in BOTH or
 // the feature silently disappears whenever the user toggles grouping.
+describe('report-general-ledger — accountId drill-down parameter (ETP-6080)', () => {
+  // The interactive P&L opens one leaf account's ledger. Filtering by the code alone goes through the
+  // c_elementvalue join and reads the client's whole history (production opening: 21 → 7 ms by id).
+  const param = (GL_CONTRACT.parameters || []).find((p) => p.name === 'accountId');
+
+  it('is a hidden, optional text parameter, translated in both locales', () => {
+    assert.ok(param, 'accountId not declared');
+    assert.equal(param.type, 'text');
+    assert.equal(param.hidden, true);
+    assert.ok(!param.required);
+    assert.ok(param.label.en_US && param.label.es_ES);
+  });
+
+  it('filters fact_acct.account_id in the ledger and its opening, blank = no filter', () => {
+    for (const kind of ['query', 'openingQuery']) {
+      assert.ok(GL_CONTRACT.sql[kind].includes("AND ('__ACCOUNTID__' = '' OR fa.account_id = '__ACCOUNTID__')"), kind);
+    }
+  });
+});
+
 const DATE_LINK_LINES = GL_TEMPLATE_SRC
   .split('\n')
   .filter((line) => line.includes('gl-entry-drilldown'));
@@ -191,5 +214,116 @@ describe('report-general-ledger — rendered date link output (ETP-5013)', () =>
     const html = Handlebars.compile(DATE_LINK_LINES[0].trim())({ ...ROW, dateacct: null });
     assert.match(html, /dateDisplay:''/);
     assert.doesNotMatch(html, /Invalid Date/);
+  });
+});
+
+// ── ETP-6080: a parent org includes its children, as in Profit & Loss ───────
+//
+// The interactive Profit & Loss drills into these two reports. P&L scopes the
+// org with ad_isorgincluded (a parent covers its children, like Classic), so a
+// ledger opened from a parent-org P&L row must too, or its total differs from
+// the amount the user clicked. Every query that filters by org counts, the
+// GL opening balance included. The tree is resolved once over ad_org, not once
+// per fact_acct line (the same orgs, far fewer calls); org 0 belongs to client 0.
+describe('General Ledger / Journal Entries — org scope includes child orgs (ETP-6080)', () => {
+  const TREE = "('__ORGID__' = '' OR fa.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1))";
+  for (const [label, sql] of [
+    ['General Ledger query', GL_CONTRACT.sql.query],
+    ['General Ledger openingQuery', GL_CONTRACT.sql.openingQuery],
+    ['Journal Entries query', JE_CONTRACT.sql.query],
+  ]) {
+    it(`${label} filters the org through ad_isorgincluded, never an exact match`, () => {
+      assert.ok(sql.includes(TREE), sql);
+      assert.doesNotMatch(sql, /fa\.ad_org_id = '__ORGID__'/);
+      assert.doesNotMatch(sql, /ad_isorgincluded\(fa\./, 'never once per fact_acct line');
+    });
+  }
+});
+
+// ETP-6084 — the Trial Balance drill passes its opening-entry toggle so the panel matches the clicked cell.
+describe('report-general-ledger openingEntryAmount', () => {
+  const contract = JSON.parse(readFileSync(resolve(import.meta.dirname, '../../../artifacts/report-general-ledger/report-contract.json'), 'utf8'));
+  const param = contract.parameters.find((p) => p.name === 'openingEntryAmount');
+  const O_ON_DATE_FROM = "fa.dateacct = '__DATEFROM__'::date AND fa.factaccttype = 'O' AND '__OPENINGENTRYAMOUNT__' = 'true'";
+
+  it('defaults to off, so the standalone ledger and its MCP twin are unchanged', () => {
+    assert.equal(param.default, false);
+    assert.equal(param.type, 'toggle');
+  });
+
+  it('moves O entries dated on dateFrom from movement to opening, in both queries', () => {
+    assert.ok(contract.sql.query.includes(`NOT (${O_ON_DATE_FROM})`));
+    assert.ok(contract.sql.openingQuery.includes(`OR (${O_ON_DATE_FROM})`));
+  });
+
+  it('keeps R/C entries in the opening (no factaccttype exclusion there)', () => {
+    assert.doesNotMatch(contract.sql.openingQuery, /NOT IN \('R', 'C'\)/);
+  });
+});
+
+// ETP-6512 — the interactive General Ledger: contract surface the view and the engine rely on.
+describe('report-general-ledger — interactive ledger contract (ETP-6512)', () => {
+  const frag = (sql) => {
+    const m = sql.match(/\/\* entry-number:begin \*\/[\s\S]*?\/\* entry-number:end \*\//);
+    assert.ok(m, 'entry-number fragment markers');
+    return m[0];
+  };
+  const param = (name) => GL_CONTRACT.parameters.find((p) => p.name === name);
+
+  it('declares the ledger body, which the engine keys the meta.ledger render on', () => {
+    assert.equal(GL_CONTRACT.body, 'ledger');
+  });
+
+  it('the entry-number fragment is byte-identical to the Journal contract (parity guard)', () => {
+    assert.equal(frag(GL_CONTRACT.sql.query), frag(JE_CONTRACT.sql.query));
+  });
+
+  it('the document_type fallback chain is the Journal\'s, step for step (entry type, then window name, then Journal)', () => {
+    const chain = (sql) => sql.match(/COALESCE\(([^()]*(?:\([^()]*\)[^()]*)*)\) AS document_type/)[1].replace(/MAX\(([^)]*)\)/g, '$1');
+    assert.equal(chain(GL_CONTRACT.sql.query), "rlt.name, rl.name, dt.name, fatlt.name, fatl.name, adwt.name, adw.name, 'Journal'");
+    assert.equal(chain(JE_CONTRACT.sql.query), chain(GL_CONTRACT.sql.query));
+  });
+
+  it('accountIds filters ev.value in both queries', () => {
+    const clause = "('__ACCOUNTIDS__' = '' OR ev.value = '__ACCOUNTIDS__')";
+    assert.ok(GL_CONTRACT.sql.query.includes(clause));
+    assert.ok(GL_CONTRACT.sql.openingQuery.includes(clause));
+  });
+
+  it('selects the columns the ledger lines need', () => {
+    const select = GL_CONTRACT.sql.query.slice(GL_CONTRACT.sql.query.lastIndexOf('SELECT je.value'));
+    for (const c of ['entry_no', 'documentno', 'document_type', 'docbasetype', 'isreturn', 'description', 'account_id', 'ad_table_id', 'record_id', 'bpartner_id']) {
+      assert.match(select, new RegExp(`\\b${c}\\b`), c);
+    }
+  });
+
+  it('opening rows carry the account id', () => {
+    assert.match(GL_CONTRACT.sql.openingQuery, /ev\.c_elementvalue_id AS account_id/);
+  });
+
+  it('accountIds is a multi account picker, dynamic only', () => {
+    const p = param('accountIds');
+    assert.equal(p.selector, 'account');
+    assert.equal(p.multi, true);
+    assert.equal(p.dynamicOnly, true);
+  });
+
+  it('includeClosingEntries is a toggle off by default; includeZero is a dynamic-only toggle off by default', () => {
+    assert.deepEqual([param('includeClosingEntries').type, param('includeClosingEntries').default], ['toggle', false]);
+    assert.deepEqual([param('includeZero').type, param('includeZero').default, param('includeZero').dynamicOnly], ['toggle', false, true]);
+  });
+
+  it('the view state params are hidden and translated', () => {
+    for (const name of ['expandedAccounts', 'ledgerSearch', 'ledgerSort', 'ledgerGroupBy']) {
+      const p = param(name);
+      assert.equal(p.hidden, true, name);
+      assert.ok(p.label.en_US && p.label.es_ES, name);
+    }
+  });
+
+  it('the labels the templates read exist in both locales', () => {
+    for (const k of ['ledgerNoValue', 'ledgerEntryNo', 'ledgerDocument']) {
+      assert.ok(GL_CONTRACT.labels[k].en_US && GL_CONTRACT.labels[k].es_ES, k);
+    }
   });
 });

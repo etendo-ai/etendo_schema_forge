@@ -1,8 +1,8 @@
 {
-  "version": "0.28.0",
+  "version": "0.36.0",
   "generatedAt": "2026-06-26T16:40:04.731Z",
-  "updatedAt": "2026-07-22T10:47:48.949Z",
-  "contractChecksum": "bfd80f66609db10e",
+  "updatedAt": "2026-11-13T21:06:13.383Z",
+  "contractChecksum": "0e5e0f8d2b1066ed",
   "apiPrediction": {
     "specName": "sales-quotation",
     "baseUrl": "/sws/neo/sales-quotation",
@@ -149,6 +149,14 @@
             }
           ]
         }
+      },
+      {
+        "entity": "quotationLine",
+        "field": "uOM",
+        "column": "C_UOM_ID",
+        "reference": "UOM",
+        "inputMode": "selector",
+        "url": "/sws/neo/sales-quotation/quotationLine/selectors/uOM"
       }
     ],
     "actions": [
@@ -744,12 +752,14 @@
         "C_BPartner_ID": "Contacto",
         "C_Reject_Reason_ID": "Razón de rechazo",
         "DateOrdered": "Fecha de presupuesto",
-        "PriceList": "Precio"
+        "PriceList": "Precio",
+        "C_UOM_ID": "Unidad"
       },
       "en_US": {
         "C_BPartner_ID": "Contact",
         "C_Reject_Reason_ID": "Reject Reason",
-        "DateOrdered": "Quotation Date"
+        "DateOrdered": "Quotation Date",
+        "C_UOM_ID": "Unit"
       }
     }
   },
@@ -795,8 +805,7 @@
             "readOnlyLogic": "@Processed@='Y'"
           },
           "rejectReason": {
-            "readOnly": true,
-            "readOnlyLogic": "@DocStatus@='CJ'|@DocStatus@='CA'"
+            "readOnlyLogic": "@DocStatus@!'CJ'"
           },
           "documentStatus": {
             "readOnly": true,
@@ -851,6 +860,11 @@
           "lineGrossAmount": {
             "readOnly": true,
             "defaultValue": "0"
+          },
+          "uOM": {
+            "readOnly": true,
+            "required": true,
+            "readOnlyLogic": "@UomManagement@='Y'"
           },
           "unitPrice": {
             "required": true,
@@ -1020,5 +1034,5 @@
       "confirmcancelandreplace"
     ]
   },
-  "checksum": "f98136a725d5400b"
+  "checksum": "60d541922de4c03d"
 }

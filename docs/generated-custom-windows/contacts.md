@@ -16,7 +16,7 @@ The Contacts window should let users maintain a shared business-partner master r
 - Start from an empty state when the tenant has **no contacts at all**: a file drop zone, a title and subtitle, **"Pídeselo a Copilot"**, **"Nuevo contacto"**, and a banner whose **"Ver guía"** link starts the guided tutorial for creating a contact (ETP-5600, details below).
 - Inline-edit a contact directly from the list by hovering a row and clicking the pencil icon. The active row's editable cells become inputs without navigating to the detail view.
 - Delete a single contact from the list by hovering a row and clicking the trash icon; a confirmation dialog appears before the DELETE is sent. If the record has associated elements the API error message is shown as a toast.
-- Select multiple contacts with checkboxes and use the selection bar to bulk-delete them. All selected rows are deleted in parallel, so a record that cannot be deleted (e.g. it has associated elements) does not block the others from being deleted. Exactly one outcome toast is shown: a success toast when every row was deleted, an error toast when none were, or a single warning toast reporting how many were deleted and how many were not on a partial failure. On a partial failure the rows that failed stay selected/checked so the user can retry; rows that succeeded are deselected and the list refetches. While the deletes run, the confirmation dialog stays open and read-only (Cancel/Delete disabled, Esc and click-outside ignored) and the selection bar's delete button is disabled, so a second batch cannot be launched over the same rows (ETP-5758). Error messages are shown translated to Spanish, including a specific "cannot be deleted because it has associated records" message for FK-violation failures.
+- Select multiple contacts with checkboxes and use the selection bar to bulk-delete them. Two or more selected rows are deleted by one server-side batch job (ETP-6143), one row at a time and each in its own transaction, and the confirmation dialog shows *"Eliminando N de M registros…"* with a progress bar while it runs. A record that cannot be deleted (e.g. it has associated elements) therefore does not block the others from being deleted. A single row is deleted with a plain `DELETE`. If the job's result cannot be confirmed, a warning toast says so, the list refetches and the selection is cleared. Exactly one outcome toast is shown: a success toast when every row was deleted, an error toast when none were, or a single warning toast reporting how many were deleted and how many were not on a partial failure. On a partial failure the rows that failed stay selected/checked so the user can retry; rows that succeeded are deselected and the list refetches. While the deletes run, the confirmation dialog stays open and read-only (Cancel/Delete disabled, Esc and click-outside ignored) and the selection bar's delete button is disabled, so a second batch cannot be launched over the same rows (ETP-5758). Error messages are shown translated to Spanish, including a specific "cannot be deleted because it has associated records" message for FK-violation failures.
 - Open a detail view with a General tab for the core record and a Financial tab for billing and credit preferences.
 - Add and maintain child people in the Person area.
 - Add and maintain bank accounts in the Bank Account area.
@@ -37,6 +37,7 @@ The Contacts window should let users maintain a shared business-partner master r
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
 - Detail tab styling (ETP-5600): the inactive General/Financial pill tab gets a light fill on hover (`hover:bg-card/60`, shared `renderPrimaryTabButtons`). The bottom tab strip shows an icon per tab, resolved from the shared `components/contract-ui/tabIcons.js` map: Persona `Users`, Cuenta bancaria `Landmark`, Dirección `MapPin`, Contabilidad cliente/proveedor `ReceiptText`, Attachments its own icon (see `docs/ui-customization.md` → *Bottom tab-strip icons*).
 - Secondary tab layout: the three child work areas use `window.linesLayout = "inlineEditable"`. Rows render at 40 px with pencil and trash hover-action icons on the right. For `contact` (Persona) and `bankAccount` (Cuenta Bancaria), clicking pencil flips the row into inline edit. For `locationAddress` (Dirección), clicking pencil opens the `LocationEditorModal` instead of inline editing, and so does clicking the row's content; ticking the row's **selection checkbox** only selects the row and never opens the modal (ETP-5029 — the checkbox cell stops the click from reaching the row-body handler, the same way `DataTable` does). When one or more rows are checked, a compact selection bar (28 px buttons) appears anchored below the add-line button. When the add-row form is open, existing rows stay in `InlineLinesPanel` so column widths remain stable; the form renders in a header-hidden `DataTable` below that handles callouts, selectors, and focus. See `docs/ui-customization.md` section 13 for the full reference.
+- **Create a payment term from Billing Preferences (ETP-5826):** both **Condiciones de pago** selectors of the Financial tab — `paymentTerms` (customer side, `C_PaymentTerm_ID`) and `pOPaymentTerms` (vendor side, `PO_PaymentTerm_ID`) — show the same pinned `+ Crear condición de pago` row as the document windows (sales/purchase invoice, order, quotation). `BillingPreferencesForm.jsx` is hand-built, so it spreads the shared `PAYMENT_TERM_CREATE_FIELD_PROPS` from `tools/app-shell/src/lib/inlineCreateVariants.js` instead of declaring the keys in `decisions.json`. It opens a small modal that asks only for the number of days until due — a whole number from 1 to 365, validated client-side (`lib/paymentTermDays.js`) — and POSTs `{ overduePaymentDaysRule: N }` to `/sws/neo/payment-term/header`; the backend derives the name ("N Días" / "1 Día"), the search key and the rest of the term. The new term is auto-selected on the field. If a term with the same number of days or the same name already exists, the server answers 409 (`ETGO_PaymentTermDaysDuplicate` / `ETGO_PaymentTermNameDuplicate`) and the modal names that term, or asks to reactivate it in Condiciones de pago when it is inactive (translated by the shared `lib/backendErrors.js`, like the Payment Term window); nothing is created and the existing term is not selected. A server failure never shows raw backend text. The selector's options are sorted by days, with terms whose name has no leading number (e.g. "Inmediato") first. A successful create marks every cached selector page stale, so the new term also appears in the other payment-term selectors on their next open. The row is shown only to roles that may write the Payment Term window (141) — tier `full` or admin / client-admin; the Sales and Purchasing templates hold 141 read-only, so their roles see a plain selector. Full reference: `docs/decisions-reference.md` (`allowCreate`, *Inline-create variants*) and `docs/ui-customization.md` §19c.
 
 ## Reactive behavior and dependencies
 
@@ -50,7 +51,7 @@ The Contacts window should let users maintain a shared business-partner master r
   - **Banner** (`contactsEmptyGuideBanner`) with a **"Ver guía"** link that launches the `create-contact` walkthrough through `useLaunchWalkthrough('contacts_empty_state')`, the same steps as the topbar "Tutoriales guiados" menu. The banner is hidden when that tutorial is not available.
 - The list supports hover actions (`hoverRowActions={true}`): hovering a row reveals a circular pencil icon (edit) and a circular trash icon (delete) at the right end of the row. When a row is in edit mode the pencil becomes a ✓ (confirm save) and the trash becomes an ✗ (cancel edit). Clicking the row while it is in edit mode does not navigate to the detail view.
 - Inline editing is conditional on contact type (`etgoIsperson`): for **Persona** records only `etgoFirstname`, `etgoLastname`, `etgoWeb`, `etgoEmail`, and `etgoPhone` become inputs — `name` (Razón Social) remains read-only because `ContactNameSyncHandler` rebuilds it server-side from first + last. For **Empresa** records only `name`, `etgoWeb`, `etgoEmail`, and `etgoPhone` become inputs — `etgoFirstname` and `etgoLastname` remain read-only. The PATCH payload therefore contains different fields per type.
-- The "Tipo" column in the advanced filter panel maps to a hidden virtual enum column (`__contactType`) that accepts "Cliente" and "Proveedor" as values and translates them via a `buildCriteria` hook into real backend boolean criteria (`customer = true/false`, `vendor = true/false`). The visible "Tipo" table column is separate and only displays the business-role badges.
+- The "Tipo" column in the advanced filter panel maps to a hidden virtual enum column (`__contactType`) that accepts "Cliente" and "Proveedor" as values and translates them via a `buildCriteria` hook into real backend boolean criteria (`customer = true/false`, `vendor = true/false`). The visible "Tipo" table column is separate and only displays the business-role badges. The enum picker is multi-select, so the hook (`buildContactTypeCriteria` in `ContactsTable.jsx`) receives an **array** of codes (a scalar is still accepted for presets saved before multi-select). **Es** with several values ORs `= true` (`Tipo es Cliente, Proveedor` lists every contact that is either); **No es** ANDs `= false`. One value is sent as a flat clause; several are wrapped in their own `AdvancedCriteria` junction, so an outer OR between filter rows cannot turn the AND into an OR. `Tipo es Proveedor` includes contacts that are both Cliente and Proveedor. An empty or unknown value adds no criteria. Before ETP-6474 the hook only compared scalars, so every value the picker sent returned `null` and the filter showed its "1" indicator while filtering nothing. The MCP was never affected: `etendo_list` filters on the real `customer`/`vendor` properties.
 - When one or more rows are selected, the shared floating `SelectionToolbar` (ETP-4972) appears as a viewport-fixed dark pill pinned bottom-center of the screen — additive, not a replacement of the idle toolbar above it — showing: count on the left; ListView's generic "Delete selected" button (`data-testid="bulk-delete-selected"`, ETP-5758 — the window's former bespoke trash button rendered via `selectionBarRightActions` was removed) on the right; `SelectionToolbar` renders its own trailing close (×) button. The **Imprimir** button is hidden for this window via `listViewOptions.hidePrint: true` (the **Vista Previa** button was removed unconditionally from every window's selection bar in ETP-4644, so it no longer needs a per-window flag). The X clears the selection immediately and also resets the DataTable's internal checkbox state via a `clearSelectionTrigger` counter passed from `ListView`.
 - Single-row delete goes through the app's shared row-quick-actions pipeline (`RowQuickActions`'s `onDelete` → `ListView`'s `defaultRequestDelete` → `useRowDelete`, `tools/app-shell/src/hooks/useRowDelete.jsx`) — **not** `ContactsTable`'s own `confirmDelete`, which is unreachable dead code for this window (see the `ContactsTable.jsx` bullet in "Automated evidence" below). Bulk delete is ListView's generic action (`useBulkRowDelete`, `tools/app-shell/src/hooks/useBulkRowDelete.jsx`, since ETP-5758), which uses the shared `runBatchDelete`/`toastBatchDeleteOutcome` utilities (`tools/app-shell/src/lib/batchDelete.js`). Both single-row and bulk delete parse NEO Headless / Etendo JsonDataService error bodies through `extractErrorMessage` from `tools/app-shell/src/hooks/useEntity.js`, which maps FK-violation error shapes to the translated `deleteBlockedByReferences` message and displays it via `toast.error` (single-row) or `toast.warning`/`toast.error` (bulk, per outcome). Before ETP-3660, failed DELETEs were silently swallowed.
 - The detail top bar exposes a Company/Person toggle backed by local contacts window context. Each option is a radio (ETP-5600, Figma `_Base Radio`): a 16px circle with an inset 1.5px ring and an exactly centred 8px dot when selected, a darker ring on hover, and a focus ring on the circle when the radio has keyboard focus. That toggle changes which header fields are rendered: Company mode excludes first/last name; Person mode excludes commercial name and marks first/last name as required. The required constraint is frontend-only — the backend concatenates first + last name into the `name` column on save, so both fields must be filled for that to work correctly.
@@ -68,19 +69,36 @@ The Contacts window should let users maintain a shared business-partner master r
   - the Customer and Vendor flags are rendered by the shared `SquareCheckbox` (`windows/custom/shared/SquareCheckbox.jsx`: square box, label to its right, one row), each heading its own muted card (`bg-muted rounded-lg p-3`) that holds that side's billing fields;
   - customer and vendor blocking are rendered as a `PillToggle` switch labelled **"Bloquear"** (label to the right of the switch), placed right after Condiciones de pago, not as checkboxes or radios (ETP-5519, see below);
   - the billing fields per side (Price List, Payment Method, Account, Condiciones de pago and the Bloquear switch — on both the customer and the vendor side) are rendered by ONE EntityForm in its default 3-column grid, Bloquear being the grid's `trailing` cell, so all five controls share the same column width and stay aligned (ETP-5519). The third selector in the top row uses `FIN_Financial_Account_ID` for customer and `PO_Financial_Account_ID` for vendor. Both are labelled **"Cuenta" / "Account"** (ETP-5328 reverted ETP-4017's vendor-side rename to "Cuenta contable de gastos" / "Expense Account"). The two labels are declared independently in `decisions.json → window.labelOverrides` and happen to share copy — they are still two different AD columns, so changing one does not change the other.
+  - the vendor side has one more selector after Condiciones de pago: **"Categoría de impuestos de proveedor" / "Vendor Tax Category"** (`taxCategory`, `PO_BP_TaxCategory_ID`, ETP-6428), so its grid reads Tarifa de compra, Método de pago, Cuenta / Condiciones de pago, Categoría de impuestos de proveedor, Bloquear. C_GETTAX reads it to propose the withholding tax on purchase documents (e.g. "Servicios Profesionales Normal" proposes "21% -15%R"); the options are the System-level BP tax categories. The panel writes through the `businessPartner` entity, so `decisions.json → entities.businessPartner.fields.taxCategory` is `editable` (`form: false`, rendered only by `BillingPreferencesForm`) and the label comes from `window.labelOverrides.PO_BP_TaxCategory_ID`. The customer counterpart (`sOBPTaxCategory`, `SO_Bp_Taxcategory_ID`) is still not shown in this panel.
 - Before the header is saved, the financial panel suppresses effective billing-preference editing and clears prefilled billing values from the unsaved draft so those values are not posted too early.
+- The two type checkboxes of the financial panel read **Cliente** and **Proveedor** — with the `contact-category-type` flag on, **Cliente** and **Proveedor/Acreedor** (`contactVendorCreditor`, ETP-5791; the generic `vendor` key stays "Proveedor" for every other use), and on a saved contact changing the Contact Category overwrites both with the new category's flags — see *ETP-5791* below.
 - The discount selector (native `<select>`) is only visible after the header exists **and** there is at least one available discount option in the catalog. If the catalog returns no options the selector is not rendered, so the "Ninguno" empty state never appears without meaningful choices.
 - Customer-side and vendor-side account selectors are filtered by the selected payment method, mirroring Etendo Classic. The `selectorContext` passes `Fin_Paymentmethod_ID` (for customer) and `PO_Paymentmethod_ID` (for vendor) to the selector request, so the eligible financial account list is filtered in real time as the payment method changes. The filter is applied in NEO Headless by a dedicated selector policy (`FinancialAccountPaymentMethodSelectorPolicy` in `com.etendoerp.go`), which emits an HQL `EXISTS` over the `FinancialMgmtFinAccPaymentMethod` link table — the generic SQL→HQL validation-rule fallback cannot translate the Classic subquery rule, so it is handled by the policy instead.
 - Changing the payment method clears the account selection on that side (customer/vendor). `BillingPreferencesForm` wraps `EntityForm`'s `onChange` so that editing `paymentMethod`/`pOPaymentMethod` resets `account`/`pOFinancialAccount` (and its `$_identifier`), preventing a stale account that is no longer compatible with the new method. The wrapper fires only on user edits, so a compatible saved pair is preserved on initial load.
 - The payment method fields also carry a payment-method callout in the contract, so account-related behavior reacts to payment-method choice.
 - In the Location modal, country is required; choosing a country clears the region, reloads region options through country-filtered selectors, and keeps country/region option loading paginated behind searchable pickers.
 - New locations default shipping address and invoicing address to true, and the modal creates or updates the business-partner location plus underlying location data through the same `locationAddress` endpoint.
-- `LocationEditorModal` accepts an optional `initialValues` prop (`{ address, postalCode, city, countryName }`, ETP-5654) that prefills a NEW address only (ignored when editing). The Copilot OCR "Crear nuevo contacto" popup supplies it through `initialChildData`, and the modal opens automatically right after the contact's first save (the user reviews it and presses Guardar; nothing is created automatically); the country name is resolved against the selector and falls back to España, Región is never seeded, and the prefill does not count as an unsaved edit. Other callers omit it and behave as before. Reference: `docs/ui-customization.md` §19b.
-- The OCR "Crear nuevo contacto" popup also seeds the Contact Category from the document type (`CONTACT_CATEGORY_KEY_BY_DOCUMENT_TYPE` in `lookupCreateTargets.js`: purchase -> "Proveedor", sale -> "Cliente"). Limitation: the lookup matches the category by its exact name (the onboarding convention where `Name == Value`). A tenant that renamed or localized those groups gets no seed, and the form default applies.
+- **Structured address fields (ETP-5806), gated behind `structured-address-for-sepa`.** This is a backend-only flag (TTL 2026-11-15, see `docs/feature-flags.md` and `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md`); the modal never evaluates it itself, it reads `capabilities.structuredAddressForSepa` (off `SFWindowAccessMap`, surfaced on `AuthContext` at role-selection time). **While off** (default pre-launch), the modal renders exactly the pre-ETP-5806 single-line editor: a free-text Address line, City, Country, Region, and Save is blocked only on a blank address or country — none of the behavior below applies, and the 3 structured fields are never rendered, requested or sent. **While on**, the modal no longer asks for Address Line 1/2 directly. It asks for **Calle** (Street, mandatory), **Número** (Number, optional — auto-filled with "s/n" if left blank once Street has content), **Nombre de edificio** (Building Name, optional) and the existing City/Country/Region. Address Line 1/2 are read-only, computed client-side as a live preview (`composeAddressLines` from `@etendo-ai/app-shell-core/lib/locationAddress.js`, shared with the Contacts import since ETP-6206) and recomputed/persisted server-side by `ContactsLocationAddressHandler` through `StructuredAddressComposer` (`com.etendoerp.go`), the exact algorithm Classic's `LocationSEPA.java::fillAddressLines` uses: everything fits on line 1 up to 60 characters, overflow moves to line 2. Save is blocked (button disabled) until Street, City and Country are all filled — Number is no longer part of this gate, since it is auto-completed with "s/n" when left empty; the inline "Este campo es obligatorio" messages only appear after a first failed save attempt, never on a freshly opened create form. An **existing address created before this change** (free-text Address1/Address2, none of the 3 structured fields filled) shows a legacy-address warning banner with the old free text as reference and a Copy button, and the same banner appears on a NEW address seeded from OCR free text (see `initialValues` below) until the user fills in the structured fields.
+
+**Street length is communicated, never silently cut (ETP-5806 CP-6, QA pass 3).** The Calle input is capped at **60** characters — `STREET_NAME_MAX_LENGTH` in `@etendosoftware/app-shell-core/lib/locationAddress.js`, mirrored by `StructuredAddressComposer` in `com.etendoerp.go` — because that is the width of the composed `C_Location.Address1` line the street feeds, not the width of `EM_OBSEPA_StrtNm` (still `VARCHAR(70)`, deliberately). The cap used to be enforced only by the input's own `maxLength`, which drops the extra characters with no feedback whatsoever. The field now states the limit continuously with a character counter next to the label (`data-testid="location-field-streetName-counter"`), and says so explicitly once it is reached (`location-field-streetName-at-limit`). **Editing a pre-existing over-length address:** QA found real records created on 2026-11-20 whose Calle is 69-70 characters (Classic and the column both allow it; only the composer's cap is 60), and whose first line was already cut server-side. Opening one of those for editing does **not** silently truncate it and does **not** let the save fail with the backend's opaque 400: the counter turns red, an explicit message (`location-field-streetName-over-limit`) says the street must be shortened, and **Save stays blocked** until it is — even when the user only came to change the city. The same modal serves Organization and Warehouse, so the behavior applies there too.
+
+**Número and Edificio say the same thing, from one component (ETP-5806 CP-13, QA pass 4).** CP-6 above was implemented for Calle only, so **Número** (16) and **Nombre del edificio** (35) kept enforcing their caps through the input's bare `maxLength` — pasting a long value still cut it mid-word with no signal. All three fields now render through `LimitedTextField.jsx` (`tools/app-shell/src/windows/custom/shared/`), which owns the counter, the "limit reached" note and the over-limit error; the modal keeps owning how they look (it passes a `styles` bundle). Testids follow the same shape for every field: `location-field-<name>-counter`, `-at-limit`, `-over-limit`. `isSaveBlocked` gates on all three caps now, not only Calle's — unreachable for Número/Edificio today, since their caps ARE their column widths, but a rendered over-limit error next to an enabled Save is exactly the contradiction CP-6 removed. **Accessibility (nit N2):** the counter is wired into the input's `aria-describedby` rather than being a live region (it changes on every keystroke, and announcing "31/60", "32/60"… buries everything else); both limit messages are `role="status"` / `aria-live="polite"`, and the input carries `aria-invalid` while over the limit — so a screen reader now explains why Guardar is blocked. i18n keys are generic and interpolate the field name: `charactersUsedCounter`, `fieldMaxLengthReached`, `fieldOverLimitMessage` (both `en_US.json` and `es_ES.json`; the earlier street-only `streetNameMaxLengthReached`/`streetNameOverLimitMessage` are gone).
+
+**MCP reads of `contacts/locationAddress` no longer contradict themselves (ETP-5806 CP-12h, QA pass 3).** `etendo_list`/`etendo_get` with `fields:[streetName, buildingNumber, buildingName, cityName, addressLine1]` returned every value and simultaneously listed all of them in `unknownFields`. The spec's curated fields describe `C_BPartner_Location`; the address lives in `C_Location` and only reaches the response because `ContactsLocationAddressHandler.afterHandle` injects it, so the MCP projection validator had no way to know those names were emittable. The handler now declares them via `NeoHandler#responseEnrichedFields()`. Full rationale: `com.etendoerp.go/docs/neo-headless.md`, ETP-5806 CP-12h.
+
+**Legacy-address banner (ETP-5806 QA round, Isa) — styling and dismiss contract.** The banner is restyled to match the shared status-info tokens (left accent border, `bg-status-info`/`text-status-info-foreground`) instead of the earlier ad hoc `TONE_STYLES.info` box; its old-text copy button stays icon-only (no `label`, matching the `CopyButton` primitive's only other call site, `CopyBlock`). The banner carries a dismiss "X" (`data-testid="location-legacy-banner-dismiss"`) backed by local component state (`legacyBannerDismissed`), not persisted anywhere: it resets to `false` every time the modal is reset on open (the same effect that re-seeds `isLegacyAddress`), so dismissing it and reopening the modal on the same unsaved record brings the banner back — nothing was saved, so the warning must come back. The modal's own `maxWidth` (`modalMaxWidth`) is no longer a fixed value — ETP-5806 follow-up round 3 (Ruben) made it DYNAMIC: `measurePreviewTextWidth` (`canvas.measureText`) measures the rendered width of both preview pills ("Primera línea"/"Segunda línea") and `modalMaxWidth` clamps the result to `[MODAL_MIN_WIDTH, MODAL_MAX_WIDTH]` = `[560, 900]` — narrow for a short address, wide only when the content actually needs it, so a short address no longer forces the full 900px-worst-case card. The two pills themselves never truncate with an ellipsis: the full value is always shown on one line (an earlier QA requirement from Isa), and `modalMaxWidth` is what keeps that true without always paying the 900px-wide cost. The Guardar button uses the standard primary-action blue (`bg-primary`/`text-primary-foreground`, matching `InlineCreateModal`'s submit button) rather than the black/lime pair other primary actions in this window use.
+
+**The "s/n" fallback is applied by the backend too (ETP-5806 follow-up), not just by this modal.** `ContactsLocationAddressHandler` resolves the same fallback server-side via `StructuredAddressComposer.effectiveBuildingNumber`, so a caller that bypasses this UI entirely — an MCP `etendo_create`/`etendo_update`, or a direct REST call — and omits `buildingNumber` with `streetName` present no longer gets a `400 Missing required field: buildingNumber`. The contract is the same on every channel; see `com.etendoerp.go/docs/neo-headless.md` §4.12.9.
+- `LocationEditorModal` accepts an optional `initialValues` prop (`{ address, postalCode, city, countryName }`, ETP-5654) that prefills a NEW address only (ignored when editing). The Copilot OCR "Crear nuevo contacto" popup supplies it through `initialChildData`, and the modal opens automatically right after the contact's first save (the user reviews it and presses Guardar; nothing is created automatically); the country name is resolved against the selector and falls back to España, Región is never seeded, and the prefill does not count as an unsaved edit. Other callers omit it and behave as before. Since ETP-5806, an OCR-seeded `address` only fills the free-text reference shown by the legacy-address banner above — it does **not** fill Street/Number, so the user still has to break the OCR'd text down into the structured fields before Save unblocks. Reference: `docs/ui-customization.md` §19b.
+- **Shared address composer (ETP-6206):** the modal and the Contacts import both take `composeAddressLines`, `effectiveBuildingNumber` and the field-length constants from the core helper `@etendo-ai/app-shell-core/lib/locationAddress.js` ("s/n" number fallback, no-street early return). The former local duplicate under `tools/app-shell/src/lib/` is gone, so the two payload builders cannot drift.
+- No optimistic-locking/concurrent-edit protection exists on this modal's save path (`ContactsLocationAddressHandler`): two users editing the same address at the same time can silently overwrite each other's change. Accepted limitation of this ticket, not addressed here.
+- The structured address fields (`streetName`/`buildingNumber`/`buildingName`) are injected into the GET response from Java (`ContactsLocationAddressHandler`) and are **not** published in `etendo_schema` for this entity — an MCP agent exploring the schema "blind" will not discover them; it must already know the field names (see `com.etendoerp.go/docs/neo-headless.md`'s entity-level `AGENT_PROMPT` note on `contacts/locationAddress`). This is independent of the flag: with `structured-address-for-sepa` off, the 3 fields are additionally omitted from the GET response and from `etendo_schema`/`etendo_selectors` entirely (`AddressVirtualSelectorPolicy`), not merely undiscoverable.
+- The OCR "Crear nuevo contacto" popup also seeds the Contact Category from the document type (`CONTACT_CATEGORY_KEY_BY_DOCUMENT_TYPE` in `lookupCreateTargets.js`: purchase -> "Proveedor", sale -> "Cliente"). The popup also seeds `vendor: true` (purchase) / `customer: true` (sale). With the `contact-category-type` flag on (ETP-5791) it seeds no `customer`/`vendor`: the seeded category is what makes the new contact a vendor or a customer, and the popup refuses a category that does not grant the document's type — see *ETP-5791* below. Limitation: the lookup matches the category by its exact name (the onboarding convention where `Name == Value`). A tenant that renamed or localized those groups gets no seed, and the form default applies.
 - The same `LocationEditorModal` is also reused by the shared partner-address picker for inline "+ Add address" flows in other windows. That reuse is proved in code/tests, but it is not a distinct extra screen inside `/contacts` itself.
 - The Location tab's own add-line button reads **"+ Añadir dirección"** (ETP-5021) — `secondaryTabs.locationAddress.addLineLabelKey: "addAddress"` in `decisions.json` swaps in the same standardized text used by the header-level partner-address picker mentioned above, instead of the generic tab-name-derived "Añadir Dirección". See `docs/decisions-reference.md`'s `addLineLabelKey` row for the mechanism.
+- **IBAN normalized on save (ETP-6247):** whatever the user types in the bank account's IBAN, the backend stores it without spaces and upper-cased (`ContactBankAccountHandler` in com.etendoerp.go, every channel: the inline row, `/batch` and the MCP). It applies to every tenant, whether or not the `sepa-remittances` flag is on: a normalized IBAN is correct data with or without remittances, so it is deliberately not gated (declared in `flags-registry.json`, `sepa-remittances` → `$gatingComment`, «NOT gated»). So `es91 2100 0418 4502 0005 1332` is saved as `ES9121000418450200051332`, and the row shows that value after the save. The reason is that SEPA remittance files carry the IBAN verbatim and the bank's schema rejects spaces. IBANs saved before this change keep their spaces until the account is edited and saved again, and the remittance's «Antes de confirmar» check lists them as an invalid IBAN.
 - Bank account defaults are partially visible in current evidence: country defaults from configuration and bank format defaults to `GENERIC`. A bank-account format field exists, but current evidence does not prove how the form reacts between generic, IBAN, SWIFT, and Spanish modes.
-- The detail view shows a **horizontal financial summary** in both primary tabs (no right-side sidebar): above the General form and at the top of the Financial tab. The summary widget shows three KPIs — **Balance Neto** (Net Balance, computed client-side as Income − Expenses), **Ingresos** (Income), and **Gastos** (Expenses) — each with a variation chip. Since the ETP-5600 QA fix the **amounts follow the period**: `ContactsFinanceContext` requests `bp-stats?businessPartnerId=…&months=3|6` (3M → 3, 6M → 6) and refetches it when the period changes, and the widget reads the `revenue` / `expenses` entries of the response (`{ value, previousValue, trend, hasPrevious }`; current window = last N calendar months including the current one, previous = the N months before; amounts net of VAT). Balance Neto = Ingresos − Gastos. **Variation chip** (Figma "Badge sm": pill, no border, 24px high, 4px/8px padding, 16px icon then Inter 400 12/16 text, rendered with the shared `StatusTag` `success`/`destructive` tones `#EEFBF4`/`#17663A` and `#FEF0F4`/`#D50B3E`): text "+8% vs últimos 3 meses" / "−5% vs últimos 6 meses" (real sign, rounded integer %). The **arrow** follows the real direction; the **colour** follows good/bad: Ingresos and Balance Neto up = green, down = red; Gastos up = red, down = green. The arrows are the Figma "Iconic" `IconicArrowUpIcon`/`IconicArrowDownIcon` (app-shell-core `custom-icons.jsx`, 16px, `currentColor`, so they take the chip text colour). A variation that rounds to 0% hides the chip (ETP-5600 QA round 2). Ingresos/Gastos use the backend `trend` and are shown only when `hasPrevious`; Balance Neto is computed client-side as `((revCur − expCur) − (revPrev − expPrev)) / |revPrev − expPrev| * 100` and hidden when the previous net is 0. A hidden chip is never replaced by "0%" or "∞". `bp-trend` (fixed 6 months) is **not** refetched on a period change; the chart slices it.
+- The detail view shows a **horizontal financial summary** in both primary tabs (no right-side sidebar): above the General form and at the top of the Financial tab. The summary widget shows three KPIs — **Balance Neto** (Net Balance, computed client-side as Income − Expenses), **Ingresos** (Income), and **Gastos** (Expenses) — each with a variation chip. **Narrow widths (ETP-5600, e.g. a 1280px viewport):** in each KPI block the amount stays on the first line; when amount and chip do not fit side by side, the chip (or the no-previous text) wraps below the amount, left-aligned (`flex-wrap`, 2px row gap); on wide screens the layout is one line as before. If even that line is too narrow the chip shrinks and its " vs últimos N meses" suffix truncates with an ellipsis (the `title` has the full text), and each block clips its own content, so a chip never paints over the next KPI; the period selector and "Ver gráfico" keep their size on the right. Since the ETP-5600 QA fix the **amounts follow the period**: `ContactsFinanceContext` requests `bp-stats?businessPartnerId=…&months=3|6` (3M → 3, 6M → 6) and refetches it when the period changes, and the widget reads the `revenue` / `expenses` entries of the response (`{ value, previousValue, trend, hasPrevious }`; current window = last N calendar months including the current one, previous = the N months before; amounts net of VAT). Balance Neto = Ingresos − Gastos. **Variation chip** (Figma "Badge sm": pill, no border, 24px high, 4px/8px padding, 16px icon then Inter 400 12/16 text, rendered with the shared `StatusTag` `success`/`destructive` tones `#EEFBF4`/`#17663A` and `#FEF0F4`/`#D50B3E`): text "+8% vs últimos 3 meses" / "−5% vs últimos 6 meses" (real sign, integer %, grouped with the instance thousands separator through `formatGroupedNumber` in `lib/formatCurrency.js`). **Digit cap (ETP-5600 QA pass 2):** up to |9.999| % the value shows in full; from |10.000| % only the **number** is cut with an ellipsis, inside a box exactly as wide as the rendered cap "±9.999%" (an invisible in-flow copy of the cap sizes it; the real number sits on top, `absolute inset-0 truncate`, both `tabular-nums`, so any 4-digit value fits and a 5-digit one always overflows); the "vs últimos N meses" suffix stays whole and the full value is the `title` tooltip. A `ch`-based max-width was tried first and never truncated (most glyphs are narrower than "0"). The **arrow and the colour both follow the sign**, for every KPI including Gastos (ETP-5600 QA pass 2): a positive % is green, a negative % red. The % is **rounded once**, to a whole number, half away from zero (−54.5 → −55), from the raw ratio of `value`/`previousValue` — never from the backend `trend`, which bp-stats pre-rounds to one decimal (−54.545 → −54.5, which a second rounding turned into −54). The arrows are the Figma "Iconic" `IconicArrowUpIcon`/`IconicArrowDownIcon` (app-shell-core `custom-icons.jsx`, 16px, `currentColor`, so they take the chip text colour). A variation that rounds to 0% hides the chip (ETP-5600 QA round 2). Ingresos/Gastos are computed client-side as `(value − previousValue) / |previousValue| * 100` and shown only when `hasPrevious` (the backend `trend` field is not read); Balance Neto is computed client-side as `((revCur − expCur) − (revPrev − expPrev)) / |revPrev − expPrev| * 100`. **No previous period (ETP-5600 QA pass 2):** when there is nothing to compare with — `hasPrevious` false, a previous value of 0, or a previous net of 0 — the chip is replaced by the muted text "Sin datos del período anterior" (`ui('financialSummaryNoPrevious')`, `data-testid="contacts-summary-no-trend"`), mirroring the dashboard `FinancialSummaryCard`'s `financial-summary-no-trend`: 24px box, 4px/8px padding, 12/16, muted foreground, no pill, no arrow, ellipsis. A variation that rounds to 0% still shows nothing. A chip is never "0%" or "∞". `bp-trend` (fixed 6 months) is **not** refetched on a period change; the chart slices it.
 - **Period selector** ("Últimos 3 meses" / "Últimos 6 meses", `ContactsPeriodButton.jsx`, ETP-5600). It sits **inside the summary widget**, at the right end, immediately left of **Ver gráfico**, so it appears in both the General and the Financial tab. Before ETP-5600 it sat in the tabs bar through the `DetailView` `tabsBarAfter` slot, which Contacts no longer uses. It is a 32px trigger (calendar icon, label, chevron) that keeps its focus ring while the list is open. The list marks the selected option with a check and is fully keyboard-operable: ArrowUp/ArrowDown on the trigger opens it; inside, ArrowUp/ArrowDown wrap, Home/End jump, Enter selects, Escape closes and returns focus to the trigger, Tab closes. Both widget instances share the period and the fetched data through `ContactsFinanceContext`, so changing it updates badges and chart everywhere.
 - **Ver gráfico** opens the "Ventas y compras" dialog (720px wide, popover surface `bg-popover`, `rounded-md`). Order is title, legend, chart. The dialog has **no** period toggle of its own: the chart shows the last 3 or 6 months of the summary's selected period. The hover tooltip is near-black (`--eg-ink`) with the floating-toolbar light text tokens, readable in both themes. Chart axis labels are localized based on the active locale.
 - Vertical spacing of the General tab (ETP-5600): 8px from the tabs bar to the summary (the widget has no top padding) and 20px from the summary to the first inputs (`pb-3` on the widget plus the form card's own 8px padding); header inputs are 20px apart (see `contacts.css` above).
@@ -111,7 +129,7 @@ The Contacts window should let users maintain a shared business-partner master r
 7. In the Financial tab, verify the Credit section shows as a horizontal row: descriptive text on the left, stepper on the right. Click + rapidly five times; confirm the UI updates immediately on each click but only **one PATCH request** is sent to the backend after you stop clicking (verify in the Network tab). Confirm − does not go below 0.
 8. Verify a horizontal separator line (`<hr>`) appears between the Credit section and the Billing Preferences section.
 9. In the Financial tab, verify the Customer and Vendor flags are square checkboxes with the label to their right, each at the top of its own grey card.
-10. When Customer is enabled, verify billing fields appear in two rows: top row (Tarifa, Método de pago, Cuenta); bottom row (Condiciones de pago, then the **Bloquear** switch). When Vendor is enabled, verify the equivalent block shows: top row (Tarifa de compra, Método de pago, Cuenta); bottom row (Condiciones de pago, **Bloquear** switch).
+10. When Customer is enabled, verify billing fields appear in two rows: top row (Tarifa, Método de pago, Cuenta); bottom row (Condiciones de pago, then the **Bloquear** switch). When Vendor is enabled, verify the equivalent block shows: top row (Tarifa de compra, Método de pago, Cuenta); bottom row (Condiciones de pago, Categoría de impuestos de proveedor, **Bloquear** switch). Open Categoría de impuestos de proveedor and confirm it lists the System BP tax categories and, on a contact that already has one, opens on that value.
 11. Verify customer and vendor blocking show as a `[switch] Bloquear` toggle, not as checkboxes or radios. Default is off (not blocked).
 12. In the Financial tab, verify customer and vendor flags control the related billing-preference sections.
 13. Select a payment method in the financial section and confirm the eligible financial account selector is filtered to only accounts compatible with that payment method.
@@ -119,7 +137,7 @@ The Contacts window should let users maintain a shared business-partner master r
 11. Add or edit a location and confirm the saved address is reflected back in the contact detail and list enrichment.
 11. In the Dirección tab, tick a row's selection checkbox and confirm the row is marked as selected (and the selection bar appears) while the `LocationEditorModal` stays **closed**; untick it and confirm the modal stays closed. Tick the header select-all and confirm the same. Then click the row's content (outside the checkbox) and confirm the modal **does** open for that address. Repeat the checkbox check in the Persona and Cuenta Bancaria tabs to confirm pencil/inline-edit is unaffected.
 12. Add a bank account and confirm the saved row stays linked to the current contact.
-13. In both the General and Financial tabs, confirm the horizontal summary shows three KPIs — Balance Neto, Ingresos (green), and Gastos (red) — each with a trend badge. Click the period selector inside the summary (left of **Ver gráfico**), switch between "Últimos 3 meses" and "Últimos 6 meses", and confirm the three KPI amounts AND the chips update ("vs últimos 3/6 meses"). Confirm chip colours: Ingresos rising = green, Gastos rising = red, Balance Neto rising = green; a contact with no activity in the previous window, or whose change rounds to 0%, shows no chip (never "0%"). Confirm the trigger keeps a focus ring while the list is open, the selected option shows a check, and the list works with the keyboard alone (ArrowDown on the trigger opens it, arrows move, Enter selects, Escape closes). Click **Ver gráfico** and confirm the dialog shows title, legend, then chart, has **no** 3/6-month toggle, and shows as many months as the selected period; hover a month and confirm a near-black tooltip. Confirm Balance Neto equals Ingresos − Gastos.
+13. In both the General and Financial tabs, confirm the horizontal summary shows three KPIs — Balance Neto, Ingresos (green), and Gastos (red) — each with a trend badge. Click the period selector inside the summary (left of **Ver gráfico**), switch between "Últimos 3 meses" and "Últimos 6 meses", and confirm the three KPI amounts AND the chips update ("vs últimos 3/6 meses"). Confirm chip colours follow the sign on all three KPIs: any positive % green, any negative % red (Gastos rising = green too); a variation of −54.545% reads −55%; a contact with no activity in the previous window shows the muted "Sin datos del período anterior" instead of a chip, and one whose change rounds to 0% shows nothing (never "0%"); a variation of 10.000% or more is cut with an ellipsis at the 4-digit chip width and shows its full value on hover. Confirm the trigger keeps a focus ring while the list is open, the selected option shows a check, and the list works with the keyboard alone (ArrowDown on the trigger opens it, arrows move, Enter selects, Escape closes). Click **Ver gráfico** and confirm the dialog shows title, legend, then chart, has **no** 3/6-month toggle, and shows as many months as the selected period; hover a month and confirm a near-black tooltip. Confirm Balance Neto equals Ingresos − Gastos.
 14. Reopen an existing person-like contact and verify the toggle shows Person mode (persisted via `EM_Etgo_IsPerson`). Create a new contact in Person mode, save it, and confirm the toggle stays in Person mode after the record is saved.
 15. Change the toggle on an existing contact, press **Save**, then reload the page; confirm the selection persists. Also confirm that changing the toggle and reloading WITHOUT pressing Save does NOT persist the change (the toggle no longer auto-PATCHes on click — it is saved with the explicit Save alongside the name fields).
 16. In **Person** mode, type a First Name and Last Name, then switch the toggle to **Empresa** (Company). Confirm **Razón Social** is pre-filled with `First Last`. Do NOT press Save yet and confirm no PATCH of `name` is sent on the switch (verify in the Network tab); the value persists only after pressing **Save**. Re-sync check: switch back to Person, **correct** the First/Last Name (without editing Razón Social manually), then switch to Empresa again — confirm Razón Social **updates** to match the corrected names. Manual-edit check: now **manually edit** Razón Social to a custom value, switch back to Person, change the First/Last Name, and switch to Empresa again — confirm the manually edited Razón Social is **NOT overwritten**. Also verify that opening an existing record whose Razón Social was entered directly (never auto-generated) and switching Person→Company does not clobber that value. Field-clearing check: in Person mode with First/Last Name filled, switch to Empresa and confirm First Name and Last Name are cleared (empty). Then switch back to Person and confirm Razón Social is cleared. Confirm neither clear is persisted until **Save**.
@@ -133,7 +151,7 @@ The Contacts window should let users maintain a shared business-partner master r
 24. Select two rows where one cannot be deleted (e.g. test9 + test6). Click the bulk trash button in the selection bar, confirm the dialog. Confirm neither row is deleted and a toast shows the error. Confirm the other row (test6) was NOT deleted.
 25. Select two rows that can both be deleted. Click the bulk trash button, confirm. Confirm both rows disappear and the selection is cleared.
 26. With rows selected, click the X button in the selection bar. Confirm the selection bar disappears AND all row checkboxes are visually unchecked.
-27. In the advanced filter panel, confirm "Tipo" appears as a filterable field with "Cliente" and "Proveedor" options. Apply `Tipo = Cliente` and confirm only customer contacts are shown. Apply `Tipo = Proveedor` and confirm only vendor contacts are shown.
+27. In the advanced filter panel, confirm "Tipo" appears as a filterable field with "Cliente" and "Proveedor" options. Apply `Tipo = Cliente` and confirm only customer contacts are shown. Apply `Tipo = Proveedor` and confirm only vendor contacts are shown, including those that are also customers. Apply `Tipo = Cliente, Proveedor` and confirm every contact with either role is shown; apply `Tipo ≠ Cliente` and confirm no customer remains.
 28. Confirm the Tipo column shows **Cliente** in purple (`#F4F1FD` bg / `#4316CA` text) and **Proveedor** in blue (`#F0FAFF` bg / `#0075AD` text).
 29. Open a saved record and confirm the **Attachments** tab is visible in the tab strip. Upload a file and verify it appears in the table. Download it and delete it. When multiple files exist, tick two rows and confirm the selection bar appears with the selected count, that its ZIP download brings only the ticked files, and that its delete asks for confirmation first. The table header carries no 'Download all (ZIP)' or 'Delete all' control any more (ETP-5526).
 30. **New split button (ETP-5600).** In the list toolbar confirm there is no standalone import icon; open the chevron of **"Nuevo contacto"** and confirm **"Importar contactos"** opens the import dialog. With a read-only role, confirm the New button is gone and the standalone import icon is back.
@@ -148,19 +166,19 @@ The Contacts window should let users maintain a shared business-partner master r
 - `artifacts/contacts/generated/web/contacts/BusinessPartnerForm.jsx` and `BusinessPartnerPage.jsx` confirm the header fields, top-bar slot usage, General/Financial tabs, and the Person/Bank Account/Location child areas. `BusinessPartnerForm.jsx` declares `required: true` on `etgoFirstname` and `etgoLastname`; `ContactsBusinessPartnerForm.jsx` excludes those fields in Company mode, so the `*` indicator only appears in Person mode.
 - `tools/app-shell/src/components/contract-ui/DetailView.jsx` confirms the new-header auto-save flow before opening require-saved secondary tabs. It also exposes `hideAddLineChevron` (hides the dropdown chevron on the Add Line button), `addLineButtonPaddingX` (left-padding wrapper around the button), `formScrollPaddingB` (bottom padding of the form scroll container), and `secondaryTabContentPaddingT` (top padding of secondary tab content areas). The previously inline nested ternary for `formScrollPaddingX` is extracted to `formScrollPaddingXResolved` before the JSX return to satisfy SonarQube's cognitive complexity rule.
 - `tools/app-shell/src/components/ui/add-line-button.jsx` exposes a `hideChevron` prop (default `false`). When `true`, the divider and dropdown trigger are omitted and the primary button receives `borderRadius: 7` on all corners. The contacts window passes `hideAddLineChevron={true}` and `addLineButtonPaddingX="pl-2"` via `DetailView` to achieve a flat, left-padded "Añadir…" button without a split-button chevron.
-- `tools/app-shell/src/windows/custom/contacts/contacts.css` provides scoped styles via the `.contacts-rows` class applied to the contacts wrapper. Key rules: `th button[role="checkbox"][aria-checked="false"]` receives `background-color: transparent` to prevent the unchecked select-all checkbox from covering the column header's `border-b` separator line; hover and focus-visible styles for inputs inside `.contacts-rows` use `rounded-lg` selectors consistent with Shadcn inputs. The file holds no list-row rules: the row hover (white + Shadows/lg, instant, top separator kept), the checked colour and the quick-actions fade are the shared `DataTable` default for every list since ETP-5600 (`docs/ui-customization.md` §13 → *List row visuals*), so the former Contacts-only rules (core `.contacts-rows tr:hover` drop-shadow, `transition: none`, `--row-hover-bg`, the inset top separator) were removed.
-- `tools/app-shell/src/windows/custom/contacts/ContactsTable.jsx` confirms list enrichment and the following behavior: (a) eight always-visible columns — Commercial Name, First Name, Last Name, Type, Location, Website, Email, Phone; (b) hover actions (pencil/trash) for inline edit and single-row delete; (c) conditional inline editing where Persona rows expose `etgoFirstname`/`etgoLastname` inputs and Empresa rows expose the `name` input, with `etgoWeb`/`etgoEmail`/`etgoPhone` editable for both types; (d) a hidden virtual `__contactType` enum column with a `buildCriteria` hook that maps Cliente/Proveedor enum values to real backend boolean criteria (`customer`/`vendor`); (e) `TypeBadge` renders only the business-role badges (Cliente = purple, Proveedor = blue); (f) since ETP-5600, Razón Social renders semibold and the Website column renders `WebsiteCell` (a neutral `Tag` link built with `contactsWebUrl.js`: `stripUrlScheme` for the label, `toWebsiteHref` for an always-`https://` href, so a stored value can never become a `javascript:`/`data:` link; `target="_blank"`, `rel="noopener noreferrer"`, click and keydown stop propagation so the row does not navigate; an empty value falls back to the plain text cell; Figma "Página web" chip: radius md, 16px `#828FA3` link icon, `#3F3F50` 12/16 text on `#F5F7F9`, no border or underline, and on hover a `#121217` @ 5% overlay drawn as an inset box-shadow — the `Tag` sets its colours inline — 300ms ease-out; the Tipo chips have no hover change); (g) when `ListView` passes a non-null `emptyListContext`, the component returns `ContactsEmptyState` instead of the grid. `ContactsTable.jsx` still declares its own `confirmDelete`/`handleDeleteRow` (using `extractApiErrorMessage` and `toast.error`) and wires them into its internal `DataTable` as `onDeleteRow`, but this code path is unreachable in practice for this window: `hoverRowActions` is never set to `true` here (it defaults to `false` in `ListView.jsx`), and `rowQuickActions` is enabled, so `DataTable`'s `legacyDeleteEnabled` gate (`!!onDeleteRow && (hoverRowActions || !quickActionsEnabled)`) always resolves to `false` — the legacy hover-delete button is never rendered and `onDeleteRow` is never invoked. The pencil/trash icons actually visible in the UI (manual verification steps 19–23) are `RowQuickActions`'s overlay instead, whose `onDelete` resolves to `ListView`'s shared `defaultRequestDelete` (`useRowDelete`) — the same `extractErrorMessage`/`toast.error` pipeline bulk delete now uses (see the "Reactive behavior and dependencies" note above).
+- `tools/app-shell/src/windows/custom/contacts/contacts.css` provides scoped styles via the `.contacts-rows` class applied to the contacts wrapper. Key rules: `th button[role="checkbox"][aria-checked="false"]` receives `background-color: transparent` to prevent the unchecked select-all checkbox from covering the column header's `border-b` separator line; hover and focus-visible styles for inputs inside `.contacts-rows` use `rounded-lg` selectors consistent with Shadcn inputs. The file holds no list-row rules: the row hover (white + Shadows/lg, instant, no borders: its own and the previous row's line turn transparent; QA pass 2 reverted the earlier "top separator kept"), the checked colour and the quick-actions fade are the shared `DataTable` default for every list since ETP-5600 (`docs/ui-customization.md` §13 → *List row visuals*), so the former Contacts-only rules (core `.contacts-rows tr:hover` drop-shadow, `transition: none`, `--row-hover-bg`, the inset top separator) were removed.
+- `tools/app-shell/src/windows/custom/contacts/ContactsTable.jsx` confirms list enrichment and the following behavior: (a) eight always-visible columns — Commercial Name, First Name, Last Name, Type, Location, Website, Email, Phone; (b) hover actions (pencil/trash) for inline edit and single-row delete; (c) conditional inline editing where Persona rows expose `etgoFirstname`/`etgoLastname` inputs and Empresa rows expose the `name` input, with `etgoWeb`/`etgoEmail`/`etgoPhone` editable for both types; (d) a hidden virtual `__contactType` enum column with a `buildCriteria` hook that maps Cliente/Proveedor enum values to real backend boolean criteria (`customer`/`vendor`); (e) `TypeBadge` renders only the business-role badges (Cliente = purple, Proveedor = blue); (e2) the Location column renders `eTGOLocation$_identifier` (the DAL-resolved address text, not the raw stored FK) sanitized through `sanitizeDashJoinedIdentifier` (`@/lib/locationAddress.js`, shared with Warehouse's `locationAddress` column) before display, so an empty segment (e.g. a missing building name) no longer shows as a double dash — `TextCell` still falls back to `—` for a genuinely absent address, since the sanitizer is only applied when an identifier string is present; (f) since ETP-5600, Razón Social renders semibold and the Website column renders `WebsiteCell` (a neutral `Tag` link built with `contactsWebUrl.js`: `stripUrlScheme` for the label, `toWebsiteHref` for an always-`https://` href, so a stored value can never become a `javascript:`/`data:` link; `target="_blank"`, `rel="noopener noreferrer"`, click and keydown stop propagation so the row does not navigate; an empty value falls back to the plain text cell; Figma "Página web" chip: radius md, 16px `#828FA3` link icon, `#3F3F50` 12/16 text on `#F5F7F9`, no border or underline, and on hover a `#121217` @ 5% overlay drawn as an inset box-shadow — the `Tag` sets its colours inline — 300ms ease-out; the Tipo chips have no hover change); (g) when `ListView` passes a non-null `emptyListContext`, the component returns `ContactsEmptyState` instead of the grid. `ContactsTable.jsx` still declares its own `confirmDelete`/`handleDeleteRow` (using `extractApiErrorMessage` and `toast.error`) and wires them into its internal `DataTable` as `onDeleteRow`, but that code path is normally unreachable: `hoverRowActions` is never set to `true` here (it defaults to `false` in `ListView.jsx`), and `rowQuickActions` is enabled, so `DataTable`'s `legacyDeleteEnabled` gate (`!!onDeleteRow && (hoverRowActions || !quickActionsEnabled)`) resolves to `false` — the legacy hover-delete button is not rendered. It is also closed by the read-only gate (ETP-5830): when the role tier is `read-only` (`rowQuickActions.readOnly` or `windowReadOnly`, both passed by `ListView`), `DataTable` drops `onDeleteRow`/`onEditRow` at its entry, so no legacy trash column, no hover trash and no hover pencil render, whatever the gates above say; a row click still opens the record to view. A read-only Contactos list also offers no import (toolbar icon, New split-menu item or empty-state import). `confirmDelete` passes `ui` to `extractApiErrorMessage(res, ui)`, so a backend 403 such as "Access denied to spec for current role" shows the translated `backendError.accessDeniedToSpec` text instead of the raw English message (`BillingPreferencesForm` does the same). The pencil/trash icons actually visible in the UI (manual verification steps 19–23) are `RowQuickActions`'s overlay instead, whose `onDelete` resolves to `ListView`'s shared `defaultRequestDelete` (`useRowDelete`) — the same `extractErrorMessage`/`toast.error` pipeline bulk delete now uses (see the "Reactive behavior and dependencies" note above).
 - `tools/app-shell/src/windows/custom/contacts/ContactsFinancialPanel.jsx` and `BillingPreferencesForm.jsx` confirm post-save financial editing, customer/vendor-dependent sections, credit-limit persistence, and discount-row maintenance. The Financial tab layout uses a horizontal two-column design (descriptive text fixed-width on the left, interactive widget on the right) for both the Credit and Billing Preferences sections. `ContactsFinancialPanel.jsx` includes an inline `CreditLimitStepper` sub-component that renders a numeric input with − and + buttons; rapid clicks are debounced (400 ms via `useRef + setTimeout + clearTimeout`) so at most one PATCH is sent per burst. An `<hr>` separator divides the Credit section from the Billing Preferences section. The container uses `space-y-2` for tight vertical rhythm. `BillingPreferencesForm.jsx` renders each side's billing fields in a single EntityForm 3-column grid: price list, payment method and financial account on the first row; payment terms and the blocking `PillToggle` (passed as the grid's `trailing` cell, label to its right) on the second (ETP-5519). The Customer and Vendor flags are the shared `SquareCheckbox` (`windows/custom/shared/SquareCheckbox.jsx`), each at the top of its side's muted card; ticking one expands that side's billing fields.
 - `tools/app-shell/src/windows/custom/contacts/LocationEditorModal.jsx` confirms saved-header dependency, country/region selector dependency, paginated searchable country/region pickers, and atomic create/update/delete behavior through the `locationAddress` endpoint. All user-facing labels including the close button are i18n-driven via `useUI`.
 - `tools/app-shell/src/components/contract-ui/PartnerAddressPicker.jsx` and `tools/app-shell/src/components/contract-ui/__tests__/PartnerAddressPicker.test.js` confirm that the same contacts location modal now supports inline "+ Add address" creation for partner-address selectors outside the Contacts window.
 - `CreateContactModal.jsx` (and its `EntityCreationModal.jsx`/`AddressSection.jsx`/`FinancialSection.jsx`/`contactModalConfig.js` supporting files) — the shared quick-create flow's former hand-rolled reimplementation of this window — was deleted in ETP-5332. The "+ Crear contacto" affordance in other windows' partner/contact selectors now mounts this Contacts window itself via `RecordCreateModal` (`docs/ui-customization.md` §19b), so person/company create payload semantics for that flow are exercised through this window's own tests rather than a separate quick-create test suite; no contacts-window-specific automated test was found for the main detail-route save behavior.
 - `tools/app-shell/src/menu.json` and `tools/app-shell/src/windows/registry.js` confirm menu visibility and route-to-loader registration for `/contacts`.
-- `tools/app-shell/src/windows/custom/contacts/ContactsSummaryWidget.jsx`, `ContactsPeriodButton.jsx`, `ContactsFinanceContext.jsx`, and `ContactsFinancialPanel.jsx` implement the horizontal financial summary that replaced the former right-side sidebar (`BusinessPartnerSidebar.jsx`, deleted). `ContactsFinanceContext` holds the shared period state and fetches `bp-stats` (by record id AND `months`, part of the cache key's `filters`, refetched on a period change) and `bp-trend` (by record id only). `ContactsSummaryWidget` renders the three KPIs from the `bp-stats` `revenue` / `expenses` entries with good/bad-coloured variation chips (shared `StatusTag`, direction icon isolated in `TREND_ICONS`) and the "Ver gráfico" dialog (reusing the local `BPChartSVGContent` in `contacts/BPChartSVGContent.jsx`; `onOpenAutoFocus` is prevented so the close X shows no focus ring on open); Net Balance value and trend are computed client-side from the two blocks. In the General tab the widget is wired through `DetailView` `headerContent`; in the Financial tab it is rendered at the top of `ContactsFinancialPanel`, so the same summary is visible in both tabs. Since ETP-5600 `ContactsSummaryWidget` also renders `ContactsPeriodButton` (the period selector) left of its "Ver gráfico" button, so the selector appears wherever the widget does; `index.jsx` no longer passes `tabsBarAfter`. The chart dialog has no period state of its own and slices the `bp-trend` series to the context's `period`. The sidebar is removed by setting `window.sidebarLayout: false` in `decisions.json`, which stops the generator from emitting `sidebarContent`.
+- `tools/app-shell/src/windows/custom/contacts/ContactsSummaryWidget.jsx`, `ContactsPeriodButton.jsx`, `ContactsFinanceContext.jsx`, and `ContactsFinancialPanel.jsx` implement the horizontal financial summary that replaced the former right-side sidebar (`BusinessPartnerSidebar.jsx`, deleted). `ContactsFinanceContext` holds the shared period state and fetches `bp-stats` (by record id AND `months`, part of the cache key's `filters`, refetched on a period change) and `bp-trend` (by record id only). `ContactsSummaryWidget` renders the three KPIs from the `bp-stats` `revenue` / `expenses` entries with sign-coloured variation chips (positive green, negative red, rounded once from the raw values) (shared `StatusTag`, direction icon isolated in `TREND_ICONS`) and the "Ver gráfico" dialog (reusing the local `BPChartSVGContent` in `contacts/BPChartSVGContent.jsx`; `onOpenAutoFocus` is prevented so the close X shows no focus ring on open); Net Balance value and trend are computed client-side from the two blocks. In the General tab the widget is wired through `DetailView` `headerContent`; in the Financial tab it is rendered at the top of `ContactsFinancialPanel`, so the same summary is visible in both tabs. Since ETP-5600 `ContactsSummaryWidget` also renders `ContactsPeriodButton` (the period selector) left of its "Ver gráfico" button, so the selector appears wherever the widget does; `index.jsx` no longer passes `tabsBarAfter`. The chart dialog has no period state of its own and slices the `bp-trend` series to the context's `period`. The sidebar is removed by setting `window.sidebarLayout: false` in `decisions.json`, which stops the generator from emitting `sidebarContent`.
 - `tools/app-shell/src/components/contract-ui/__tests__/DetailView.autoSaveOnBlur.test.js` is a static regression guard (ETP-3660) that reads `DetailView.jsx` as a string and asserts: `autoSaveOnBlur` prop has a `false` default; `handleFieldBlur` exists alongside `hook.editing`, `hook.selected`, and `hook.handleSave` usage; `onFieldBlur={autoSaveOnBlur ? handleFieldBlur : undefined}` appears on both Form instances (principal and collapsed sections).
 - `modules/com.etendoerp.go/src-test/src/com/etendoerp/go/schemaforge/ContactNameSyncHandlerTest.java` contains 14 JUnit 5 unit tests (>80 % coverage) for `ContactNameSyncHandler`: happy paths (first-name-only change, last-name-only, both changed, trimming, null partial names), isPerson guards (false, null), no-changes guard, blank-name guard, isValidEvent guards (TriggerHandler disabled, wrong entity), and getObservedEntities caching. Uses `MockedStatic<ModelProvider>` and `MockedStatic<TriggerHandler>`; resets the static `entities` field via reflection in `@BeforeEach`.
 - `tools/app-shell/src/lib/apiError.js` is the shared utility for parsing non-ok fetch Responses into human-readable error messages. It supports NEO Headless format (`{error: {message}}`), Etendo JsonDataService format (`{response: {error: {message|string}}}`), top-level `{message}`, and falls back to `Error ${status}` for non-JSON bodies. `ContactsTable.jsx` is the only place in the app-shell that still imports it (its own `confirmDelete`), and that path is unreachable dead code for this window (see the `ContactsTable.jsx` bullet above) — bulk delete never uses it (it goes through `extractErrorMessage` from `useEntity.js` in the generic `useBulkRowDelete`, see above).
 - `tools/app-shell/src/components/contract-ui/DataTable.jsx` now accepts `clearSelectionTrigger` (number, default 0); a `useEffect` watching it resets the internal `selectedRows` Set when the value increments. `ListView.jsx` owns a `clearSelectionCounter` state, increments it as part of its `clearSelection` callback, and passes it as `clearSelectionTrigger`. This ensures checkboxes are visually cleared when the X button is pressed, not just the parent's array state.
-- `tools/app-shell/src/lib/__tests__/apiError.test.js`, `tools/app-shell/src/components/ui/__tests__/checkbox.test.js`, `tools/app-shell/src/components/ui/__tests__/custom-icons.test.js`, and a new `buildCriteria` describe block in `tools/app-shell/src/lib/__tests__/gridQuery.test.js` provide automated regression coverage for the ETP-3660 additions.
+- `tools/app-shell/src/lib/__tests__/apiError.test.js`, `tools/app-shell/src/components/ui/__tests__/checkbox.test.js`, `tools/app-shell/src/components/ui/__tests__/custom-icons.test.js`, and a new `buildCriteria` describe block in schema_forge_core `packages/app-shell-core/src/lib/__tests__/gridQuery.test.js` provide automated regression coverage for the ETP-3660 additions.
 - `tools/app-shell/src/windows/custom/contacts/__tests__/ContactsFinancialPanel.test.js` (ETP-3660) — 9 source-read assertions covering `CreditLimitStepper` debounce behavior (debounceRef declaration, clearTimeout before scheduling, 400 ms delay, null reset after firing, useEffect cleanup on unmount, absence of the old direct `setTimeout(onBlur, 0)`), the `<hr>` separator presence, and `BillingPreferencesForm` props wiring.
 - `tools/app-shell/src/components/ui/__tests__/add-line-button-hide-chevron.test.js` (ETP-3660) — 5 source-read assertions verifying the `hideChevron` prop default, the `!hideChevron` guard around divider and dropdown, full `borderRadius: 7` when chevron is hidden, primary button always rendered, and `DIVIDER_STYLE` rendered only inside the `!hideChevron` block.
 - No contacts-window-specific E2E test was found in the current repo. Generic route-loading and shared entity-flow evidence lives in `docs/generated-custom-windows/app-shell-functional-flows.md`, including registry-backed window loading and shared child-refresh/defaults behavior.
@@ -241,13 +259,15 @@ The following issues in the **Cuenta Bancaria** inline add-row form were resolve
 
 ## ETP-4905 — Contact category resolution during import
 
+⚠️ **With the `contact-category-type` flag on (ETP-5791) auto-creation is off:** an unknown category fails its row (`importErrorContactCategoryNotFound`); only existing categories are resolved. With the flag off (default) this section applies unchanged. See *ETP-5791* below.
+
 The Contacts CSV import supports the same dependent-category behavior as the Product import. ⚠️ **Superseded by ETP-4995:** the three columns described here (`categoryCode`, `categoryName`, `category`) collapsed into a single `category` column, whose cell is matched as an exact `C_BP_Group.Value` first and as an accent/case/whitespace-insensitive `C_BP_Group.Name` otherwise. The resolution and auto-creation semantics below are unchanged. The descriptor resolves an existing `businessPartnerCategory` and writes its ID into the `businessPartner` operation before the composite batch is sent.
 
 When no category matches, the descriptor creates one through the `business-partner-category` endpoint using a deterministic uppercase code derived from the category name. The resolver cache stores in-flight promises per import token, so concurrent rows with the same new category create one record and reuse its ID. Ambiguous normalized names fail the individual row without guessing; category-creation failures also remain row-level errors, while valid rows in the same file continue. Files without any category column preserve legacy behavior and let the backend defaults apply.
 
 The import mapping exposes aliases for Spanish compact and spaced headers: `codigocategoria`, `nombrecategoria`, and `categoria` (plus accented/spaced variants). The complete functional and visual evidence is in [`artifacts/delivery-evidence/ETP-4905/README.md`](../../artifacts/delivery-evidence/ETP-4905/README.md), including the happy path, category reuse, ambiguous-category error, and category-creation failure.
 
-**Company data and partial files.** The import also accepts company email, phone, website, tax-ID type, CIF/NIF, contact-person fields, and address/city/postal/country/region. Address-bearing rows create the location operation only after country resolution. First name, last name, and tax-ID type are optional at import level, so a file containing only legal name plus optional email is valid; the descriptor applies the technical tax-ID-type default and leaves absent person fields empty. The E2E evidence opens the saved Contact detail and verifies the imported header fields and location instead of relying only on the list grid.
+**Company data and partial files.** The import also accepts company email, phone, website, tax-ID type, CIF/NIF, contact-person fields, and street/number/city/postal/country/region (the address columns, see ETP-6206). Address-bearing rows create the location operation only after country resolution. First name, last name, and tax-ID type are optional at import level, so a file containing only legal name plus optional email is valid; the descriptor applies the technical tax-ID-type default and leaves absent person fields empty. The E2E evidence opens the saved Contact detail and verifies the imported header fields and location instead of relying only on the list grid.
 
 **Review queue is a real per-field data grid.** Instead of collapsing a row into one cell, the queue renders one column per declared field with a frozen leading Status column (line number, status pill, inline Retry/Copy/Skip icons, and — for an already-skipped row — an "Edit again" action that brings it back for another look). A field that failed FK matching (e.g. `country`) renders as a click-to-open popover backed by the same SimSearch candidates already computed for it, with a live, debounced re-search as the user types and a "browse all" fallback when there were no close candidates at all — fixing the row is picking the right record, not retyping text and hoping "Re-validate" matches this time.
 
@@ -283,7 +303,7 @@ The import mapping exposes aliases for Spanish compact and spaced headers: `codi
 
 ## ETP-4564 — Shared cache lifecycle and invalidation (SEC T-01 3/3)
 
-**All Contacts reads now go through the shared `@etendosoftware/app-shell-core` cache.** This closes finding T-01 (no shared client-side cache): reopening a contact, returning to the list, or reopening a tab reuses previously loaded data instead of refetching. The cache is provided app-wide by `DataProvider` (composed in `AppShellRuntime`) and is memory-only — no business data is written to `localStorage`.
+**All Contacts reads now go through the shared `@etendo-ai/app-shell-core` cache.** This closes finding T-01 (no shared client-side cache): reopening a contact, returning to the list, or reopening a tab reuses previously loaded data instead of refetching. The cache is provided app-wide by `DataProvider` (composed in `AppShellRuntime`) and is memory-only — no business data is written to `localStorage`.
 
 **What is cached, and its freshness policy:**
 
@@ -415,9 +435,9 @@ pending manual verification (steps below) rather than a follow-up ticket.
 
 | Classic field | Go field (camelCase) | Entity | Where it lives in Go |
 |---|---|---|---|
-| "Clave por Defecto" | `aeatsiiDefaultsiikey` | `customer` | Toggle in the Financial tab → **Default fiscal values** section, "SII" sub-block, `FiscalDefaultsSection.jsx` — shown only when `data.customer` is true (see part 3 below) |
+| "Clave por Defecto" | `aeatsiiDefaultsiikey` | `customer` | Toggle in the Financial tab → **Default fiscal values** section, "SII" sub-block, `FiscalDefaultsSection.jsx` — shown only when SII is active for the organization AND `data.customer` is true (ETP-5831, see "SIF-gated blocks" below) |
 | "Clave tipo factura" | `aeatsiiSiikeylist` | `customer` | Enum selector (`R`/`F1`/`F2`/`F4`) in the same "SII" sub-block, visible only when `aeatsiiDefaultsiikey` is checked |
-| "Factura Simplificada" | `tbaiIssimplifiedinv` | `businessPartner` | Toggle in the "TicketBAI" sub-block, `FiscalDefaultsSection.jsx` — always shown, unconditional (see part 3 below) |
+| "Factura Simplificada" | `tbaiIssimplifiedinv` | `businessPartner` | Toggle in the "TicketBAI" sub-block, `FiscalDefaultsSection.jsx` — shown only when TicketBAI is active for the organization (ETP-5831, see "SIF-gated blocks" below) |
 
 **SII (`aeatsiiDefaultsiikey` / `aeatsiiSiikeylist`):** both fields were already `editable`
 and already pushed to NEO from earlier work — only the UI wiring was missing. **Correction
@@ -496,6 +516,9 @@ and all Contacts vitest suites (`BillingPreferencesForm.vitest.jsx`,
 
 ## ETP-4784 (part 3) — Simplified back to Classic parity, no "SII/TBAI active" gating
 
+> **Superseded by ETP-5831 (CP-20)** — see "SIF-gated blocks" right after this section. Kept
+> for the history of the decision.
+
 Parts 3 and 4 of this ticket (see git history for the discarded intermediate design)
 explored gating the "SII"/"TicketBAI" blocks on whether the contact's organization actually
 had SII/TicketBAI configured — first by fetching and filtering the `sii-config`/`tbai-config`
@@ -536,6 +559,34 @@ custom-component revert. Verified with `npx vitest run src/windows/custom/contac
 Contacts suites pass; `FiscalDefaultsSection.vitest.jsx` rewritten to cover: SII block
 visible/hidden by `data.customer`, TicketBAI block always visible, and both toggles' wiring
 to `onChange`).
+
+## ETP-5831 (CP-20) — SIF-gated blocks
+
+QA (ETP-5831 CP-20) reported the section offering SII and TicketBAI options to tenants where
+those SIF are not active. Product decision (this ticket): **each option depends on its own SIF
+being active for the organization**, deliberately departing from Classic's AD DisplayLogic (part
+3 above). `FiscalDefaultsSection.jsx` now reads the organization's active fiscal configuration
+through the existing `useFiscalConfig(orgId, apiBaseUrl)` (`fiscal-config/useFiscalConfig.js` —
+the same reader the invoice windows and the Organization window's fiscal sections use; no new
+reader). `orgId` is the organization selected in the top-nav (`useAuth().selectedOrg`), the same
+source as the invoice lists' SIF columns: a business partner usually lives at org `*`, which never
+carries a SIF config. `ContactsFinancialPanel.jsx` now passes `apiBaseUrl` down.
+
+The rule is the exported pure `resolveFiscalDefaultsBlocks({ fiscal, isCustomer })`:
+
+- **"SII" block** (`aeatsiiDefaultsiikey` + `aeatsiiSiikeylist`) — an active SII config
+  (`siiRecord`) **and** `data.customer` true (the customer gate is unchanged).
+- **"TicketBAI" block** (`tbaiIssimplifiedinv`) — an active TicketBAI config (`tbaiRecord`).
+- **VERI\*FACTU** — the section has no VERI\*FACTU-specific option, so nothing to gate.
+- **Neither block → no section at all**: the component returns `null`, title, description and
+  divider included. The divider (`<hr>`) moved from `ContactsFinancialPanel.jsx` into the
+  section for that reason, so a hidden section leaves no stray rule.
+- **Fail closed, no flash:** until `useFiscalConfig` has settled (a resolved `profile` or an
+  `error` — it starts at `loading: false, profile: null`), and after a failed read, no block is
+  shown. Same "settled" rule as `organization/useFiscalSectionVisibility.js`.
+
+Hidden is not stripped: hiding a block never clears the stored values; they reappear when the SIF
+is activated again.
 
 ## ETP-4784 (part 4) — SII fields silently discarded on save (fix)
 
@@ -709,7 +760,7 @@ Spain-specific fiscal-terminology fix.
 
 The import field-mapping entry (`window.import.fields`, `target: "taxID"`) also had its
 `label` changed from `"CIF/NIF"` to `"NIF"`, since `ImportColumnMapping.jsx` and
-`ImportReviewQueue.jsx` (both in the published `@etendosoftware/app-shell-core` import
+`ImportReviewQueue.jsx` (both in the published `@etendo-ai/app-shell-core` import
 components) render `field.label` directly in the column-mapping dropdown and the review
 queue's column header — both are part of this window's own Import flow.
 
@@ -772,7 +823,7 @@ inconsistent with the form (missing the website check there).
 components (`EntityForm`, `useEntity`, `DataTable`, `InlineLinesPanel`) cannot affect any
 other window. This was a deliberate tradeoff over wiring the repo-wide `validation` object
 already resolved in every window's `contract.json` (via the generic `validateRecord` engine
-published in `@etendosoftware/app-shell-core`) — that would have turned on `maxLength`
+published in `@etendo-ai/app-shell-core`) — that would have turned on `maxLength`
 enforcement across all 47+ windows at once, out of scope for this fix.
 
 **Length limits are hardcoded**, sourced directly from `artifacts/contacts/contract.json`'s
@@ -887,6 +938,8 @@ round-trip test in both languages.
 **The ten child-scoped columns are filled by the handler, not by the list row.** `email`,
 `firstName`, `lastName`, `phone`, `position` (scope `contact`) and `address`, `city`, `postal`,
 `country`, `region` (scope `address`) live on `AD_User` and `C_BPartner_Location` + `C_Location`.
+(Since ETP-6206 the single `address` column is replaced by `streetName` / `buildingNumber`, read
+from `etgoChildData.street` / `etgoChildData.buildingNumber`; see the ETP-6206 section at the end.)
 A `C_BPartner` row carries none of them: of its 45 contract fields the only address-shaped one is
 `eTGOLocation`, an AD virtual column (`SQLLOGIC = select etgo_get_location(c_bpartner_id)`)
 returning ONE concatenated display string that cannot be split back into columns. There is no
@@ -953,7 +1006,7 @@ That mock now reads `BusinessPartnerHandler.LOCATION_COLUMNS` / `CONTACT_COLUMNS
 arrays `queryChildData()` walks — so it can no longer disagree with the code it exercises, but a
 mock still cannot say whether those names exist in the database.
 
-`BusinessPartnerHandlerDbTest` (OBBaseTest) answers that half: it executes both statements against
+`BusinessPartnerHandlerChildDataSqlIntegrationTest` (OBBaseTest) answers that half: it executes both statements against
 the live schema with the same `= ANY(?)` varchar-array binding the handler uses, and asserts each
 result set exposes `c_bpartner_id` plus every column name read by name, and that each returned row
 is readable through them. A wrong column name now fails a test instead of silently emptying a
@@ -970,7 +1023,7 @@ The rule applies **inside** the import popup too, which is the half that was mis
 button the user had just clicked. It now renders `Download`, and
 `ImportDropzone.test.jsx` asserts the icon directly — an icon swap is invisible to every other
 test in that file, which is how the mismatch survived. The component lives in
-`schema_forge_core`, so the fix arrives here as a published `@etendosoftware/app-shell-core`
+`schema_forge_core`, so the fix arrives here as a published `@etendo-ai/app-shell-core`
 bump (see `docs/repo-topology.md`).
 
 ### Excel (.xlsx), on both ends — ETP-4997
@@ -1033,7 +1086,7 @@ parity and a full re-import round trip asserted against `buildTemplateCsv`/`mapC
 a Spanish and an English session), `ListViewExport.vitest.js`, the `baseUrl` and
 non-CSV-response cases in `useCsvExport.vitest.jsx`, the `codeLabels` block in `codedValue.vitest.js`, the child-data block
 in com.etendoerp.go `BusinessPartnerHandlerTest` (attachment, a partner with no children, the
-flag absent, a failing query, and a single-record GET), `BusinessPartnerHandlerDbTest` (both child
+flag absent, a failing query, and a single-record GET), `BusinessPartnerHandlerChildDataSqlIntegrationTest` (both child
 statements executed against the live schema), and `NeoCsvExportServiceTest` — which now covers the flat list envelope, an absent
 column key, a `$_identifier` companion, a non-list GET that must still decline, value
 translation, and an unmapped/blank/malformed `valueMaps`.
@@ -1334,6 +1387,11 @@ ETP-5205 commit history for the fix and its test).
 
 ## ETP-5544 — Import: Customer / Vendor columns
 
+⚠️ **Hidden by the `contact-category-type` flag (ETP-5791):** with the flag on both columns leave the
+template, the review validator, the row resolution and the export (`"hiddenWhenFlag":
+"contact-category-type"` on the two `window.import.fields` entries), and the contact's type comes
+from its category. With the flag off (default) this section applies unchanged.
+
 **The bug.** The import template had no column for the business partner's role, and the
 descriptor never wrote `customer` / `vendor`. Every imported row therefore landed on the AD
 defaults (`IsCustomer='Y'`, `IsVendor='N'`), so a supplier list imported via CSV silently became a
@@ -1472,6 +1530,7 @@ the report filters use for "Desde la cuenta") instead of a dropdown that cut lon
 popup is titled with the translated field label, shows each `"<code> - <name>"` in full, searches
 by code or name and lists **posting accounts only** (`PostingAccountCombinationSelectorPolicy` in
 `com.etendoerp.go` hides summary headings).
+Reopening the popup on a field that already holds an account opens on that account: it is marked with a check and centred, and arrows start from it (ETP-5948, see `docs/ui-customization.md`).
 
 ## ETP-5758 — Bulk delete uses ListView's generic action
 
@@ -1499,6 +1558,14 @@ within its 30 s stale time.
 behavior itself is covered generically in `hooks/__tests__/useBulkRowDelete.vitest.jsx`. The
 E2E bulk-delete step in `e2e/tests/flows/contacts/contacts-integration.spec.js` now drives the
 generic `bulk-delete-selected` / `bulk-delete-confirm` testids.
+
+**In-progress state (ETP-5758, QA follow-up).** While the batch runs, the generic dialog's
+destructive button shows a spinner and *"Eliminando…"*, the description switches to
+*"Eliminando {count} registro(s). Esto puede tardar unos segundos."*, Cancel is disabled and the
+dialog carries `aria-busy`. This lives in the shared `DeleteConfirmDialog`, which every bulk delete
+in the app now goes through (`useBulkRowDelete` became a thin wrapper over `useBatchDeleteDialog`),
+so Contacts needs no window code for it — see `docs/ui-customization.md` §9c.
+
 ## ETP-5515 — Bottom tabs: "Más" menu with a dynamic slot
 
 At 1280x720 the six bottom tabs (Persona, Cuenta bancaria, Dirección, Contabilidad cliente,
@@ -1517,6 +1584,471 @@ with and without the sidebar variants.
 At narrower widths (browser zoom, side panel open) fewer than 4 tabs may fit; the strip then moves
 the extra tabs into "Más" and never overlaps the side panel. Manual check: zoom the browser in
 until a tab would not fit and confirm "Más" count grows and nothing overlaps.
+
+## ETP-5791 — The contact category defines the contact type
+
+**Behind the `contact-category-type` feature flag (default off).** Everything in this section is
+the flag-on behaviour. With the flag **off** Contacts behaves as before ETP-5791: the vendor
+checkbox reads "Proveedor"; changing the category does not touch the type checkboxes and no
+category is refused; the create popups (document Contacto selector, OCR) seed `customer` / `vendor`
+from the document's nature, POST every key and run no category check; the import keeps its Cliente /
+Proveedor columns (ETP-5544) and auto-creates an unknown category (ETP-4905). The backend evaluates
+the same key independently. Toggle points: `ContactsBusinessPartnerForm` (category sync),
+`BillingPreferencesForm` (label), `useContactCreateTypeGate` (both create popups),
+`contactsImportDescriptor.js` (`contactCategoryTypeEnabled`) and the `hiddenWhenFlag` import fields.
+Registry entry: `flags-registry.json` → `contact-category-type`.
+
+`C_BP_Group` carries two new flags, `EM_Etgo_Iscustomer` / `EM_Etgo_Isvendor` (NEO properties
+`etgoIscustomer` / `etgoIsvendor` on the `business-partner-category` spec). On contact **create**
+(REST single, `/batch`, MCP) the backend (`ContactTypeRules`, `com.etendoerp.go`) copies them into the
+new contact's `customer` / `vendor` **unless the request body carries the key** — key presence is
+what counts as explicit. A contact with neither type is refused
+(`ETGO_BPartnerContactTypeRequired`). A category with neither flag (legacy, before data-fix R55)
+defines nothing and is not inherited from.
+
+### Import (block D)
+
+- The **Cliente / Proveedor columns are hidden** (`hiddenWhenFlag: "contact-category-type"` on
+  `decisions.json → window.import.fields`, filtered at runtime by `lib/importFlagGates.js`), and the
+  review validator and the row resolution skip them. The descriptor never puts `customer` /
+  `vendor` in the `businessPartner` body, so every imported contact inherits its type from its
+  category. A template downloaded before ETP-5791 that still has those columns imports fine: the
+  headers map to no field and are ignored.
+- **Category resolution is lookup-only.** `allowCreate: false`, no `createFn`: the cell is matched
+  against the existing categories (exact code first, then accent/case-insensitive name — unchanged),
+  and an unknown category fails its row with `importErrorContactCategoryNotFound` ("La categoría de
+  contacto "X" no existe. Créala primero en Categoría de contacto o usa una existente."). An
+  auto-created category would carry neither flag, so every row pointing at it would be refused by the
+  backend anyway. An **empty** category cell still sends no category, so the backend default applies.
+- The template's category example is now **Cliente** (`importExampleContactCategory`), the name of
+  the category onboarding creates — "Clientes" would fail the template's own example row now that
+  categories are not created.
+
+### Contact form (block E)
+
+- **Label.** The vendor checkbox in Financiero reads **Proveedor/Acreedor** (`contactVendorCreditor`).
+- **Create payload.** On a new contact the type checkboxes are not on screen (billing preferences
+  show "Guarda el contacto…"), and `useEntity`'s create rule 1 drops a key no mounted form registers
+  unless it is user-authored — so the `/defaults` value `customer: 'Y'` never reaches the POST. The
+  leak was the create-from-document SEED: `buildContactSeed` put `vendor: true` / `customer: true` in
+  `initialData`, `useEntity.handleNew` marks seeded keys user-changed, and they always rode into the
+  POST, disabling inheritance. The seed now carries only the name (and the category from
+  `useContactCategorySeed`). The dormant fallback form of `RecordCreateModal` (used only when the
+  window module fails to load) posts everything `/defaults` returned; the contact target declares
+  `createOmitUntouched: ['customer', 'vendor']` so those two keys are sent only if the user set them.
+- **Category change on a saved contact** (`useContactCategoryTypeSync.js`, run by
+  `ContactsBusinessPartnerForm` for the `principal` section only): the new category's flags are read
+  with `GET /sws/neo/business-partner-category/businessPartnerCategory/{id}`
+  (`contactCategoryFlags.js`) and written onto `customer` / `vendor` with ordinary `onChange` calls,
+  without a prompt. The user can still flip either box before saving, and Save sends what is on
+  screen. A category with neither flag, or one whose flags cannot be read, leaves the boxes alone.
+  Unticking a type only hides its billing block; Tarifa, Método de pago, Cuenta and Condiciones de
+  pago stay in the record (nothing in the window clears them).
+- **Create from a document** (`useCreateContactModal`, OCR `CreateContactModalAdapter`): the flow
+  wraps `RecordCreateModal` in `ContactTypeRequirementContext` (`contactTypeRequirement.js`) —
+  purchase → `vendor`, sale → `customer`. Inside it, the Contacts header form **holds** a category
+  selection until its flags are known and applies it only when it grants the type; otherwise it
+  shows `contactCategoryNotVendor` / `contactCategoryNotCustomer` as a **toast only** and the field
+  keeps its previous value. No error is put under the field in that case: the value on screen is
+  still valid, and an inline error there outlived the successful save that followed, so the user
+  read it as a failed create. A category that arrived another way (the `/defaults` default when
+  the seed could not be resolved) is checked too and, if it does not grant the type, cleared with
+  the error under the field, so the required-field gate keeps Save disabled; that inline error is
+  cleared as soon as a granting category is accepted. Unknown flags (the
+  category read was refused) and a category with neither flag (legacy, before R55 — it defines
+  nothing, as on the backend) are let through; the backend still refuses a contact with no type.
+  `RecordCreateModal` and `EmbeddedWindowRoute` are unaware of any of this: the context crosses the
+  dialog portal and the embedded router on its own.
+- **Fallback form.** `RecordCreateModal` falls back to the generated `BusinessPartnerForm` whenever
+  the dynamic import of the Contacts window rejects (a stale chunk after a deploy, a network cut), so
+  the path is reachable. That form never runs `useContactCategoryTypeSync`, and its category is the
+  `/defaults` one (usually "Cliente"). The flow therefore also sets the target's
+  `validateBeforeCreate` (`buildContactTypeCreateCheck` in `contactTypeRequirement.js`): on Crear it
+  reads the chosen category's flags and, if they do not grant the type, shows the same
+  `contactCategoryNotVendor` / `contactCategoryNotCustomer` message and does not POST. Same rules:
+  unknown flags and a category with neither flag pass.
+
+### MCP schema hints
+
+`businessPartner.vendor` and `businessPartner.customer` declare a field `agentPrompt`
+(`agent-prompts/contacts/business-partner.vendor.md` / `business-partner.customer.md`, persisted to
+`ETGO_SF_FIELD.AGENT_PROMPT`). `etendo_schema` returns it on both fields. The prompt is
+flag-agnostic, because a static prompt cannot read the flag: on create the agent reads the category it
+sends (or the `default` category when it sends none) and sends `customer` / `vendor` matching its
+`etgoIscustomer` / `etgoIsvendor`, unless the user asked for a different type; on update, when it changes
+`businessPartnerCategory` it sends both flags matching the new category. Explicit values are honoured in
+both states, so with the flag on this gives the same result as inheritance, and with the flag off (no
+inheritance, AD defaults customer=Y / vendor=N) it still saves a vendor as a vendor. The prompt says a
+contact should end up with a type, without claiming the server always refuses one with neither.
+
+`etendo_schema view:"create"` lists `vendor` under `optional`. `IsVendor` is mandatory in AD with no
+AD default, so `McpSchemaFieldBuilder.addVisibility` would compute `userRequired: true`; the
+`ETGO_SF_FIELD` row of `contacts/businessPartner.vendor` carries
+`MCP_CONFIG = {"fields":{"userRequired":false,"reason":…}}` (com.etendoerp.go sourcedata), the generic
+override described in `neo-headless.md` §4.12.6. `customer` is optional with `serverDefaulted: true`
+because of its AD default `'Y'`. The raw `required` key (AD NOT NULL) is unchanged on both.
+
+### Category change through the API / MCP (parity with the form)
+
+An update of `businessPartner` that changes `businessPartnerCategory` to a different category and
+carries **neither** `customer` nor `vendor` gets **both** flags from the new category on the
+backend (`ContactTypeRules.inheritOnCategoryChangeAndValidateUpdate`), on REST PATCH/PUT and MCP
+`etendo_update` alike. A category with neither flag leaves them as they are. A request that carries
+either flag decides the type itself and nothing is inherited — the two travel together. The form is
+unaffected: `useContactCategoryTypeSync` already writes the differing flags with `onChange`, so its
+PATCH (a diff against the saved record) carries at least one flag whenever the category changes the
+type; a flag the user restores by hand to its saved value is dropped from the diff, and the
+"either flag" rule is what keeps the backend from overwriting it. The one case the backend cannot
+tell apart: the user changes the category and then restores **both** boxes by hand to their saved
+values — the PATCH then carries only the category and the backend applies the new category's flags.
+
+## ETP-5795 — "+ New Contact" on the Contacts overview points to /contacts
+
+The default action of the Contacts overview page (`artifacts/contacts/aggregate-contract.json`,
+`actions[0]`, label "+ New Contact") used to route to `/business-partner`. That path is the
+hidden raw Business Partner window, which is no longer reachable through URL routing (it is
+redirected through the menu, see `RedirectWindow`), so the button now routes to `/contacts`, the
+window this guide describes.
+
+Manual verification: open the Contacts overview, click "+ New Contact" and confirm the app lands
+on the Contacts window (`/contacts`), not on a Business Partner page or a redirect.
+
+## ETP-5693 — Posting accounts only, on write
+
+Saving an account field of the Customer Accounting and Vendor Accounting areas now refuses a summary (heading) account, an inactive account or combination, and an account of another accounting schema than the row's; on update the row's accounting schema cannot change. The account selectors already hide those accounts (ETP-5681), so in the UI this only shows up in a race, as a translated toast (`backendError.accountIsSummary` / `accountIsInactive` / `accountWrongLedger` / `ledgerNotUpdatable`); REST and MCP callers get a 400 whose text names the field and the account. A value already stored is not re-checked, so existing rows stay saveable. Backend: `PostingAccountGuard` via `CustomerAccountingHandler` / `VendorAccountingHandler` (`com.etendoerp.go`, see `neo-headless.md`).
+
+`employeeAccounting` (`C_BP_Employee_Acct`) is not guarded: both its account fields are `discarded`, so it accepts no write. Exposing them requires wiring the guard for `contacts/employeeAccounting` first.
+
+## Read-only role tier: sub-tabs, Financiero and attachments — ETP-5830
+
+With a `read-only` tier on Contactos:
+
+- **Persona / Cuenta bancaria / Dirección:** no "+ Añadir", no inline edit, no delete, no hover pencil.
+- **Dirección:** clicking a row opens nothing. `LocationEditorModal` has no read-only mode, so a read-only role cannot open the address popup at all; the row in the table is what it sees. Accepted trade-off.
+- **Financiero:** credit limit, Cliente/Proveedor, discount, payment selects, *Bloquear* and the SII/TicketBAI defaults are all disabled (`BillingPreferencesForm` and `FiscalDefaultsSection` read `editing === false`).
+- **Attachments:** files are listed and downloadable; no upload, no delete.
+- **`/contacts/new` by URL** redirects to the list.
+
+Full list of gates: [`app-shell-functional-flows.md`](app-shell-functional-flows.md) → *Read-only role access — every write path is gated*.
+
+## ETP-5824 — Missing postal code and TicketBAI: completion block + address warning
+
+**Problem.** For a contact **not** flagged as *Factura simplificada* (`tbaiIssimplifiedinv = N`,
+the default for contacts created from GO), TicketBAI requires a postal code and address line 1 on
+the invoice partner address, and a tax ID on the contact. The check only ran while the TicketBAI XML was being built, after
+the invoice had already been completed. The invoice was completed but never sent, the error only
+went to the TicketBAI sync log (and Datadog, `tbai-tercero-sin-codigo-postal`), and the user got
+no feedback.
+
+**Backend (com.smf.ticketbai) — completion is blocked.** `ProcessInvoiceTbaiHook.preProcess` now
+runs the same rules (`XMLUtils.findRecipientDataError`) before an invoice is completed (`CO`). It
+returns an error, so the document stays in draft and the user sees `TBAI_EmptyPostalCode` /
+`TBAI_EmptyDir` / `TBAI_EmptyNifCode` (checked in that order; only the first failure is
+reported). A value made only of spaces counts as missing (a postal code `' '` used to slip
+through), and an invoice with no partner address at all is reported as a missing postal code.
+These three messages exist only in Spanish (the module's base language is `es_ES`), so a user on
+an English UI sees them in Spanish; an English translation needs a translation module and is out
+of scope for ETP-5824. The check applies when all of these hold:
+- it is a sales invoice;
+- the invoice organization resolves a TicketBAI configuration up the organization tree;
+- the invoice date is not earlier than the TicketBAI system date.
+
+The hook also runs the check on a void (`RC`), but that only matters in Classic: GO offers no void
+for TicketBAI invoices, by design. In Classic, this means an invoice that this bug left completed but never
+sent cannot be voided until the partner address is fixed: the reversal invoice is sent to
+TicketBAI and needs the recipient block.
+
+It does **not** depend on *auto-send*: an invoice sent later, with the send button or by the
+background process, fails just the same. Auto-send still decides only whether postProcess sends
+the invoice right away; that decision now also resolves the configuration by the invoice's
+organization, not the client. The same check still runs while the XML is built, as a last line of
+defence.
+
+**Address modal — non-blocking warning.** `LocationEditorModal` in `'bpartner'` mode (its
+default) shows the note wherever it is opened with a business partner: the Contactos *Dirección*
+tab, the invoice "+ Añadir dirección" picker (`PartnerAddressPicker`, sales and purchase invoice),
+and the fiscal monitor's contact detail (`ContactDetailModal`). The note is shown only for
+**customers**, because only sales invoices are blocked: a supplier-only contact (for example, an
+address added from the purchase invoice picker) never sees it, and a contact that is both customer
+and supplier does. The modal shows an inline note under *Código postal*
+(`data-testid="location-postalCode-tbai-warning"`, key `tbaiPostalCodeMissingWarning`) when all of
+these hold:
+- the contact is a customer (`/contacts/businessPartner/{bpId}` → `customer`, AD `IsCustomer`);
+- the contact is not simplified invoice (same record → `tbaiIssimplifiedinv`);
+- TicketBAI is in use: at least one ACTIVE `tbai-config/header` row is readable by the user;
+- the postal code is empty or only spaces.
+
+Why "TicketBAI is in use" and not the contact's organization: neither spec gives the browser an
+organization to match on. The contacts record has no organization field, and the `tbai-config`
+list ignores an `organization` parameter. A GO tenant normally has a single legal organization, so
+the simple criterion is right in practice. The note is advisory; the hard guarantee is the
+completion block above, which resolves the invoice's organization up the tree.
+
+The note disappears as soon as a postal code is typed. **It never blocks the save**: the postal code
+is not part of the save gate (address line 1 + country with the `structured-address-for-sepa` flag
+off, ETP-5103; street, city + country with it on, ETP-5806). The `'location'` mode (Warehouse) has no business
+partner and never asks for this data. A contact that is not a customer, or is simplified, never
+triggers the configuration lookup. If a lookup fails, or the record does not carry the customer or
+simplified flag, the note stays hidden. Logic:
+`tools/app-shell/src/windows/custom/shared/tbaiPostalCodeWarning.js`.
+
+**Manual check.**
+1. In a tenant with TicketBAI configured, open a customer contact with *Factura simplificada* off.
+   Add an address without a postal code (or with only spaces): the note appears, and Guardar still
+   works.
+2. Type a postal code: the note disappears.
+3. Create a sales invoice for that contact using the address without a postal code (or with a
+   postal code of only spaces), and complete it. Completion is refused with the postal code
+   message, and the invoice stays in draft.
+4. From a purchase invoice, use "+ Añadir dirección" on a supplier-only contact (not a customer)
+   and leave the postal code empty: no note appears.
+
+## Contact searchKey over MCP — ETP-5852
+
+As in the app (whose form does not show it), a contact's `searchKey` is its number (`etgoIdentifier`). `etendo_schema(view:"create")` lists it as optional, `serverDefaulted` (`BusinessPartnerHandler#serverResolvedCreateFields`), and the placeholder the save needs is put before MCP's mandatory pre-check (`resolveServerCreateFields`), so a create without it is no longer refused. A value the agent sends is still replaced by the number, and the answer says so in `searchKeyNote`. Field `agentPrompt` tells agents not to send it. Feedback M-107.
+
+## Contact address name over MCP — ETP-5852
+
+An address created over MCP without `name` gets the name the address editor gives (city and address line, else region and country, else "Location"), not the AD default ".". Feedback M-168.
+
+Since ETP-6206 the server caps the stored name at the 60 characters of `C_BPartner_Location.Name` on every channel (app form, import, MCP), on create and on update, trimming a trailing ", " or spaces left by the cut (`ContactAddressName`). Before, a long street pushed "city, address line" past the column and the save failed.
+
+## Agent prompts on accounting accounts — ETP-5852
+
+The account fields of `customerAccounting` and `vendorAccounting` tell agents they take an accounting combination id, found with `etendo_selectors` by account number, not a chart-of-accounts `elementValue` id. Feedback M-129.
+
+## Billing preferences of a new contact over MCP — ETP-5852
+
+As in the app, a new contact is saved without billing preferences (`priceList`, `paymentTerms`, `paymentMethod`, `account`, `customerBlocking` and their purchase twins): the form fills them in after the contact exists. Over MCP a value the agent itself sends on create is now kept (it was dropped without a word); the defaults pass still does not fill them. `etendo_schema(view:"create")` no longer marks them `serverDefaulted` and `etendo_defaults` no longer offers them (`BusinessPartnerHandler#createUnsetFields`). The entity `agentPrompt` says so. REST and the app are unchanged. Feedback M-106.
+
+## Where a contact's email goes, for agents — ETP-5848
+
+The OKR O2 sweep (`docs/mcp-evaluation/okr-o2-sweep-analysis.md`, H4) found an agent spending 20 calls of a 25-call "add this customer with their email" deciding between `businessPartner.etgoEmail`, a `contact` row and a user. Three agent-facing texts now settle it, with no change of behavior:
+
+- the spec prompt (`agent-prompts/contacts/spec.md`) says the contact itself is `businessPartner`, with its name, tax ID, email (`etgoEmail`), phone and website, and that `contact` holds the people who work for it;
+- `businessPartner.etgoEmail` (`agent-prompts/contacts/business-partner.etgo-email.md`): the contact's own address, the one documents are sent to;
+- `contact.email` (`agent-prompts/contacts/contact.email.md`): a person's email, not the contact's.
+
+The agentic docs served by the `docs` tool (`etendo-go-docs/agentic/contacts/index.md`) carry the same field map for customers and vendors.
+
+**Verify:** `etendo_schema(spec: "contacts", view: "create")` lists `etgoEmail` with that `agentPrompt`; re-run the okr probe `w-customer-crud` and compare its calls with the sweep (25).
+
+## Public API — payment methods and their lookups — ETP-6160
+
+`decisions.json` publishes the contact's payment methods through the public API, both writable (`inout`):
+`payment_method` (internal `paymentMethod`, the one a sales order inherits) and `purchase_payment_method`
+(internal `pOPaymentMethod`, the one a purchase order inherits). Each declares a lookup, so the manifest publishes:
+
+| Route | Field | Fixed context |
+|-------|-------|---------------|
+| `GET /api/v1/contacts/lookups/payment_method` | Payment method as a customer | `FIN_ISRECEIPT=Y` |
+| `GET /api/v1/contacts/lookups/purchase_payment_method` | Payment method as a vendor | `FIN_ISRECEIPT=N` |
+
+Each lists the tenant's active payment methods, the same list the app offers: the values come from the same
+selectors as the contact form (`/sws/neo/contacts/businessPartner/selectors/...`). The fixed context is forwarded to
+the field's selector; whether it narrows the list depends on that field's validation rule, as in the app. Integrators
+must not rely on the list being filtered by sales or purchase.
+An integrator looks a value up, sets it with a `PATCH` (with `If-Match`) and every order created afterwards for the
+contact inherits it, which lets the order be completed through the API.
+
+The window itself is unchanged: `publicApi` only affects the public API manifest.
+
+Evidence: `gateway/e2e/support/orders.ts`, `gateway/test/public-api-manifest.test.ts`. Contract: `docs/public-api.md` §4.2.2.
+
+## Public API — a contact as a person or a company — ETP-6175
+
+The public API publishes the same Company/Person choice the detail top bar offers. `decisions.json`
+exposes on `businessPartner` (all writable, `inout`):
+
+| Public field | Internal field | Notes |
+|--------------|----------------|-------|
+| `is_person` | `etgoIsperson` | JSON boolean. A contact created without it is a company (column default N). |
+| `first_name` | `etgoFirstname` | Required for a person, refused for a company. |
+| `last_name` | `etgoLastname` | Required for a person, refused for a company. |
+| `name` | `name` | Required for a company. For a person it is derived from first and last name, as the form does; a value other than that derivation is refused. No longer `required` in the manifest. |
+| `tax_id_key` | `oBTIKTaxIDKey` | AD list, published as an enum with its codes and labels. Defaulted before `tax_id` is validated. |
+| `category` | `businessPartnerCategory` | Relationship to `contact-category`; lookup `GET /api/v1/contacts/lookups/category`, no context. |
+
+The rules live on the server (Etendo GO), not in the manifest: the manifest `required` flag cannot express a
+condition, so none of these fields is `required` and each carries a `publicApi.description` that states the rule
+in the OpenAPI document. `phone`, `email` and `web` apply to both kinds. A create that sends `first_name` or
+`last_name` without `is_person: true` is a company and is refused; switching a contact to a company clears its
+stored first and last name.
+
+The app maps the four server refusals (`ETGO_BPartnerPersonNamesRequired`, `ETGO_BPartnerPersonNameNotAllowed`,
+`ETGO_BPartnerCompanyNameRequired`, `ETGO_BPartnerCompanyPersonNamesNotAllowed`) by message key in
+`BACKEND_ERROR_KEY_MAP` (`tools/app-shell/src/lib/backendErrors.js`) to `backendError.bpartner*` texts in
+`en_US.json` and `es_ES.json`. The Company/Person toggle sends the right fields, so a user meets them only with
+a stale form; the company one tells the user to mark the contact as a person, matching the server's hint.
+
+The category lookup forwards no context: the form's category selector has no validation rule and sends none,
+so the list is the tenant's active categories the key's role can read. Omitting `category` on create keeps the
+form's default (the organization's default category). Contact categories are a public resource
+(`contact-category`, published from the Business Partner Category window), so `category` is a relationship: it is
+written and read under `relationships` with `type` `contact-category`, the type the lookup values carry.
+
+The window itself is unchanged: `publicApi` only affects the public API manifest (the regen only bumps the
+contract version, `0.9.0` to `0.13.0`; the generated frontend does not change).
+
+Evidence: `gateway/e2e/contacts.e2e.ts` (cases marked `[GO]` need the server rules), `gateway/test/public-api-manifest.test.ts`.
+Contract: `docs/public-api.md` §4.3 (*Person or company*) and §4.2.2.
+
+## Public API — customer and vendor flags — ETP-6373
+
+The public API publishes the Cliente / Proveedor checkboxes of the Financial tab, so an integrator can do what
+the app lets a user do. `decisions.json` exposes on `businessPartner` (writable, `inout`):
+
+| Public field | Internal field | Notes |
+|--------------|----------------|-------|
+| `is_customer` | `customer` (`IsCustomer`) | JSON boolean. The contact can be used on sales documents. Omitted on create: `true` (AD default `Y`). |
+| `is_vendor` | `vendor` (`IsVendor`) | JSON boolean. The contact can be used on purchase documents. Omitted on create: `false`. |
+
+Why: the API validates reference fields with the app's selectors, and the purchase order's contact selector only
+offers vendors, so a contact created through the API without `is_vendor: true` cannot be used on a purchase order
+(`422` `reference_not_allowed`). With the `contact-category-type` flag on, a flag omitted on create is taken from the
+contact's category (`ContactTypeRules`, `com.etendoerp.go`), as in the app; the field descriptions say so.
+With the flag on, a create or `PATCH` that leaves both flags `false` is refused by `ContactTypeRules`
+(message key `ETGO_BPartnerContactTypeRequired`): the public API answers `400` with code `bad_request` and Etendo's
+message as `detail`.
+
+The window itself is unchanged: `publicApi` only affects the public API manifest.
+Contract: `docs/public-api.md` §4.3 (*Customer and vendor*).
+
+## SEPA mandate (Financiero → «Mandato SEPA», ETP-6148, behind `sepa-remittances`)
+
+A customer's SEPA direct-debit mandate is edited in the **Financial** tab, in a **Mandato SEPA** section right after the SIF defaults. It reuses the two columns the OBSEPAD module (`org.openbravo.sepa.iso20022.coredirectdebit.customertobank`) adds to `C_BPartner`; Etendo GO adds no column.
+
+| UI label (es_ES) | Field | Column | Notes |
+|---|---|---|---|
+| ID de mandato | `obsepadMandateIdentifier` | `EM_Obsepad_Mandate_Identifier` (NVARCHAR 35) | Max 35 characters |
+| Fecha de firma | `obsepadMandateDate` | `EM_Obsepad_Mandate_Date` (Date) | |
+
+**When it shows.** Only for a customer (`data.customer`) and only while the account has the `sepaRemittances` capability (`SEPA_REMITTANCES_CAPABILITY`, published by `SFWindowAccessMap` from the per-account flag `sepa-remittances`). Fails closed. Rule: the exported `shouldShowSepaMandate({ capabilities, isCustomer })` in `tools/app-shell/src/windows/custom/contacts/SepaMandateSection.jsx`. The section reuses `FiscalDefaultsSection`'s layout and rides the panel's `onChange`, so the values are saved with the record by the header **Guardar**, like the SIF defaults. Only edited keys are sent (the generic update diff), so an untouched mandate is not part of the save body.
+
+**UI text.** No placeholder inside either input and no per-field hint. One muted line (`text-xs text-muted-foreground`) under both fields, on their left edge, explains them: «Si están vacíos, al guardar se completan con el CIF y la fecha de alta. Puedes editarlos.» (`sepaMandateAutofillHint`; es_AR in voseo with «identificación fiscal», en_US equivalent). The left column keeps only the title and its short description.
+
+**decisions.json.** On `businessPartner`, both fields are `visibility: editable`, `form: false`, `grid: false`, `visibleWhenCapability: sepaRemittances`: the generated form never renders them, `SepaMandateSection` is their only editor. On `customer`, `vendorCreditor` and `employee` (other tabs over the same `C_BPartner` row) they are `discarded`, so the mandate has one write path, the one whose customization applies the flag.
+
+**The rule (`BusinessPartnerHandler` → `ContactSepaMandateDefaults`, com.etendoerp.go).** The values are stored by the server on every CRUD create or update, REST and MCP alike. The browser never fills the ID itself.
+
+- *Flag on, create of a customer:* an empty mandate ID stores the contact's tax ID (`TaxID`, the CIF, cut to 35); an empty signature date stores today. `IsCustomer` defaults to `Y` in AD, so a create that does not send `customer` counts as a customer. The new form already receives the date from `GET /contacts/businessPartner/defaults`; the ID stays empty until the save.
+- *Flag on, any later save of a customer:* each mandate field that is empty in the database AND not sent in the body is filled: the ID with the current tax ID (the one the body sends, else the stored one), the date with the contact's creation date (`Created`). So a customer created before the feature, or while the flag was off, gets its mandate on its next save.
+- A non-empty value that is sent always wins.
+- *Mandate ID sent empty (CP-7, ETP-6148):* a customer with a tax ID gets the tax ID back in that same save (the current one, as above), exactly as a create does, so a customer with a CIF never keeps an empty mandate reference. Without a tax ID the empty value is saved.
+- *Signature date sent empty:* a clear for that save only. Nothing remembers it, so the next save that does not send the key fills it again with the creation date.
+- A stored value is never overwritten, so a change of the tax ID never moves a stored mandate ID.
+- A non-customer is never filled. A create of a non-customer drops the two keys (only the form's DEFAULTS put them there); an update of a non-customer keeps what it carries. On an instance without OBSEPAD (the DAL model has no `obsepadMandateIdentifier`) the rule is a no-op.
+- *Flag off:* both keys are dropped from the write body, silently: never persisted, never rejected. Same contract as `structured-address-for-sepa` on the address (`BpLocationHandler`), chosen over a 403 because the MCP schema still advertises the two fields while the flag is off, and a 403 would refuse the whole contact save for two stray keys.
+
+**Binding (ETP-6148).** `BusinessPartnerHandler` moved from `@Named("businessPartnerHandler")` + `ETGO_SF_ENTITY.Java_Qualifier` to `@NeoExtension(spec = "contacts", entity = "businessPartner")`. The row's `JAVA_QUALIFIER` and the `javaQualifier` of `entities.businessPartner` in `decisions.json` / `contract.json` are gone. No behaviour changed: every hook the class answers (`handle`, `afterHandle`, `serverResolvedCreateFields`, `createUnsetFields`, `resolveServerCreateFields`) already had an annotation-aware reader.
+
+**Manual check.**
+1. Flag off for the account: the section does not appear; a `PATCH /sws/neo/contacts/businessPartner/{id}` carrying `obsepadMandateIdentifier` saves the rest and leaves the mandate untouched.
+2. Flag on: create a customer with a tax ID and no mandate: the saved record has mandate ID = tax ID and signature date = today. Type another ID and date: they are kept.
+3. Flag on, an existing customer with an empty mandate: edit any other field and save: the mandate takes the tax ID and the creation date.
+4. Flag on: clear the mandate ID of a customer with a tax ID and save: it is saved with the tax ID (CP-7). Without a tax ID it is saved empty.
+5. Flag on: change the tax ID of a customer with a mandate ID: the mandate ID does not change.
+6. A vendor-only contact: no section, and nothing is filled.
+
+## ETP-6206 — Import: structured address (Calle / Número) under `structured-address-for-sepa`
+
+**Bug.** With the per-account flag `structured-address-for-sepa` on, `ContactsLocationAddressHandler` requires Street, City and Country on every new address (Number falls back to "s/n"). The import still sent only `addressLine1`, so every address-bearing row was shown as "Correcta" in the review and then failed at confirm with `400 Missing required field(s): streetName, buildingNumber`, rolling back the whole row.
+
+**Template.** `window.import.fields` has two address columns, **Calle** (`streetName`) and **Número** (`buildingNumber`), in the address group (`headerScope: "address"`). The old **Dirección** (`address`) column is gone. Calle inherited its aliases (`direccion`, `dirección`, `address`), so an old template or an earlier export with a "Dirección" header maps onto Calle. The whole address then arrives as the street with Número blank. With the flag off it is sent verbatim as the address line, as Dirección was before. With the flag on it imports as street = that text and number "s/n"; before ETP-6206 such a row failed at confirm with a 400.
+
+If a file carries BOTH a "Calle" and a "Dirección" header, `mapColumns` gives the field to the header that comes first in the file. The other one is left unmapped (shown as "not imported" in the mapping step), with no error and no warning.
+
+**How the flag reaches the descriptor.** The flag is only exposed as `capabilities.structuredAddressForSepa` on AuthContext, which a plain descriptor cannot read. `useWindowImportDialog` (the hook every import dialog is built from) publishes the live `capabilities` map into `tools/app-shell/src/lib/importCapabilities.js`. `contactsImportDescriptor.js` reads it per row through `hasImportCapability`, never at module load. Before anything is published, every capability counts as off.
+
+**Payload of the `locationAddress` op.**
+
+| Flag | Body |
+|---|---|
+| ON | Mirrors `LocationEditorModal.buildSavePayload`. `streetName` = Calle. `buildingNumber` = Número, or `"s/n"` when it is blank and there is a street. `addressLine1`/`addressLine2` = the composed lines (`composeAddressLines`), which the server recomputes from the structured fields anyway. |
+| OFF | `addressLine1` = Calle verbatim when Número is blank ("s/n" is a flag-ON convention), "Calle, Número" otherwise (overflowing into `addressLine2` past 60 characters). Calle itself may not exceed 60 characters (`C_Location.Address1`); see validation below. |
+
+In both cases the location `name` is `"<city>, <addressLine1>"`. Calle and Número count as "the row has an address".
+
+**Review-time validation.** With the flag on, a row with any address data must have a street (Calle), a city and a country. Each missing value is reported on its own cell (Calle, Ciudad, País) with `importErrorAddressStreetRequired`, `importErrorAddressCityRequired` or `importErrorAddressCountryRequired`. Número is never required. The server's length check is mirrored too: a Calle longer than 60 characters (easy to hit with a whole old Dirección) or a Número longer than 16 fails with `importErrorAddressFieldTooLong`. With the flag off there are two address rules, both on the Calle cell: a Número with no Calle fails with `importErrorAddressStreetRequired`, because the single address line is built from Calle and the number would otherwise be dropped (with the flag on, the same row gets the street-required error from the rule above, once); and a Calle longer than 60 characters (`C_Location.Address1`/`Address2` are both 60) fails with `importErrorAddressFieldTooLong` (`{max: 60}`). Before, such a Calle showed as "Correcta" and then rolled the row back at save when alone, or was cut at 60 without notice next to a Número. With the flag on, the street limit is also 60: the whole street is kept in `streetName` (`EM_OBSEPA_StrtNm`), and the composed `addressLine1` is separately cut at 60, with the number moved to `addressLine2`, exactly as the server's `StructuredAddressComposer` does.
+
+**Export.** `BusinessPartnerHandler` (com.etendoerp.go) attaches two derived keys under `etgoChildData` for the export: `street`, the structured street (`EM_OBSEPA_StrtNm`) or the whole address line for an address never broken down, and `buildingNumber`, only alongside a structured street. Calle exports `street` and Número exports `buildingNumber`.
+- A structured address ("Calle Mayor" / "12") exports as those two values and re-imports unchanged in both flag states (flag off: "Calle Mayor, 12" as the address line).
+- A legacy address exports its whole line under Calle with Número empty. Re-imported with the flag on, that line becomes the street and the number "s/n"; with the flag off it is sent back verbatim.
+- The number is never written twice. The keys are not gated by the flag: where it was never on, the structured columns are empty and Calle carries the same address line as before.
+
+**Shared composer.** `composeAddressLines` and the field-length constants come from the core helper `@etendo-ai/app-shell-core/lib/locationAddress.js`, imported by both `LocationEditorModal.jsx` and the import descriptor, so the modal and the import build the same address (see "Shared address composer" above).
+
+## Agent prompt: portal link — ETP-5850
+
+The `businessPartner` entity's `agentPrompt` adds that a link for a customer to see their documents
+is the customer portal link (contacts action `portalLink`, com.etendoerp.go
+`ContactPortalLinkAction`), and that the contact's record URL only opens for users of the app. In the
+first pilots of MCP test `w-portal-link` the agent handed over the record URL instead. The text lives
+in this window's `decisions.json` and in `com.etendoerp.go`'s `ETGO_SF_ENTITY` sourcedata; keep both
+equal.
+
+## ETP-6225 — Import: phones with spaces, and the phone error on its column
+
+**The `isPhone` flag.** `window.import.fields[etgoPhone]` declares `"isPhone": true`. The core import
+dialog (`@etendo-ai/app-shell-core`, `lib/import/normalizePhone.js`) only normalizes the columns that
+declare it, never by guessing from the field name. On those columns it removes whitespace before the
+review-time check and before sending: `+34 910 565 400` is sent as `+34910565400`, and a numeric Excel
+cell comes back as plain digits (no `.0`, no exponent). A leading apostrophe is kept, so
+`'+34 910 565 400` is still refused. Without the flag none of this runs, and every spaced phone reached
+the backend as typed. QA pass 2 caught exactly that: the core change had shipped, but this window never
+declared the flag. `importTemplateRoundTrip.vitest.js` now fails if the flag is dropped. The contact
+person's `phone` (`AD_User.Phone`, `headerScope: contact`) deliberately has no flag: the backend applies
+no 15-character rule to it.
+
+The review-time message is the `importErrorInvalidPhone` key, in `en_US`, `es_ES` and `es_AR`. The core
+PR used the key without adding it, so the cell showed the English fallback until the manual QA of this fix.
+
+**Server side.** `BusinessPartnerHandler` (com.etendoerp.go) also strips whitespace from an incoming
+`etgoPhone` (`stripPhoneWhitespace`) before the format check and before the value is stored. That covers
+every channel (form, import, `/batch`, MCP): `+34 (910) 565-400` is accepted and stored as
+`+34(910)565-400` (15 characters). A persisted phone is compared without its spaces too, so a legacy
+`+34 910 565 400` sent back unchanged by an edit form is still treated as unchanged. A rejected phone,
+NIF, email or website comes back as a 400 keyed by field (`response.errors.<field>`), and the import
+review marks that column in red with the message instead of showing a generic row error.
+
+**Export.** The CSV export writes the phone without spaces and without a leading `'`. Formula
+neutralization still applies to real formula payloads (`docs/security/csv-neutralization-fixtures.md`
+in com.etendoerp.go), so an exported file re-imports unchanged.
+
+## ETP-6474 — Same header order for Persona and Empresa; address popup inside "Nuevo contacto"
+
+**Header field order.** The General header form is limited to two rows behind "Mostrar más datos"
+(`DetailView` passes `initialRows={2}`). When the fields overflow those rows, `partitionInitialRows`
+(`components/contract-ui/formResponsiveLayout.js`) moves required, non-read-only fields first. Persona has
+one field more than Empresa (Nombre + Apellidos instead of Razón Social), so Persona overflowed and was
+reordered while Empresa kept the declared order: the two layouts differed.
+
+The rule now: **declare the required fields first** in `decisions.json → entities.businessPartner.fields[*].order`,
+so the collapse never has anything to move and both modes share one order. Current order:
+`name` (2) | `etgoFirstname` (3) · `etgoLastname` (4) · `businessPartnerCategory` (5) · `oBTIKTaxIDKey` (6) ·
+`etgoIdentifier` (7, read-only) · `taxID` (8) · `oBTIKVIESStatus` (9, only for NIF Intracomunitario) ·
+`etgoWeb` (10) · `etgoEmail` (11) · `etgoPhone` (12). `searchKey` keeps order 1 but is not on the form.
+At 4 columns:
+
+| Mode | Row 1 | Row 2 | Behind "Mostrar más datos" |
+|---|---|---|---|
+| Persona | Nombre · Apellidos · Categoría de contacto · Clave NIF País Residencia | Identificador · NIF · Página web · Correo electrónico | Teléfono |
+| Empresa | Razón Social · Categoría de contacto · Clave NIF País Residencia · Identificador | NIF · Página web · Correo electrónico · Teléfono | — |
+
+At 3 columns the same order is cut after six fields. When adding a field to this form, give a required
+field an `order` before `etgoIdentifier`, or the collapse will start reordering the form again. No field's
+mandatory flag changed; the form `order` is not pushed to NEO (`push-to-neo` only pushes grid order).
+
+**Address popup inside "Nuevo contacto".** The Dirección tab's "+ Añadir dirección" opens
+`LocationEditorModal` (`windows/custom/shared/`), a hand-rolled `position: fixed` overlay rendered in place,
+not portaled. Inside the "Nuevo contacto" popup (`RecordCreateModal`, the Contacts window embedded from a
+document's Contacto selector) its fixed positioning resolves against the Radix `DialogContent`, which is
+centred with a CSS translate. The box was capped at `calc(100vh - 64px)` only, so it was taller than the dialog
+and the dialog clipped its title, X and the Calle field (only the buttons could be reached by scrolling).
+The box is now capped at `min(calc(100vh - 64px), calc(100% - 32px))`: at page level `100%` is the viewport,
+so nothing changes there; nested, the box fits the dialog and only its body scrolls. Header (title + X) and
+footer (Cancelar / Guardar) sit outside the scrolling body and stay visible. The "Nuevo contacto" dialog
+itself keeps its size.
 
 ## ETP-5673 — Changing the payment method left the form permanently dirty
 

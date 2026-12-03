@@ -1,4 +1,5 @@
-import { test, expect } from '@playwright/test';
+// @covers tools/app-shell/src/pages/OnboardingPage.jsx
+import { test, expect } from '../../helpers/test.js';
 import { declareNoSession } from '../../helpers/auth.js';
 
 /**
@@ -18,6 +19,8 @@ import { declareNoSession } from '../../helpers/auth.js';
  *               instead of being silently truncated — ETP-5638)
  *   fiscalId    20  → C_BPARTNER.TAXID
  *   address     60  → C_LOCATION.ADDRESS1
+ *   streetName  60  → STREET_NAME_MAX_LENGTH (ETP-5806; composed into C_LOCATION.ADDRESS1,
+ *               so it is capped at that column's 60, not at EM_OBSEPA_StrtNm's 70)
  *
  * Mock mode only — no backend required.
  */
@@ -32,6 +35,17 @@ const LIMITS = {
   clientNameInput: 60,
   fiscalId: 20,
   address: 60,
+  // ETP-5806 — the free-text address field was replaced by structured Street/Number/Building
+  // Name/City cells; streetName is the closest conceptual replacement for this length-limit
+  // check. Its limit is `STREET_NAME_MAX_LENGTH` from `@etendo-ai/etendo-go-core`
+  // (`onboarding/fieldLimits.js`), which is deliberately 60 — the width of
+  // `C_LOCATION.ADDRESS1`, the column the composed address line lands in — and NOT the 70 of
+  // `EM_OBSEPA_StrtNm`. Like clientName, the input itself caps at a looser
+  // `STREET_NAME_INPUT_MAX_LENGTH` (70, ETP-5806 CP-13) so an overflow is kept and flagged
+  // instead of silently dropped. e2e specs never import app code, so the values are mirrored
+  // here: when the constants move, these literals move with them.
+  streetName: 60,
+  streetNameInput: 70,
 };
 
 // ── Mock installer ───────────────────────────────────────────────────────────
@@ -95,7 +109,8 @@ async function registerAndReachProfile(page, ts) {
   await page.getByTestId('action-switch-to-register').click();
   await page.locator('#reg-name').fill('QA User');
   await page.locator('#reg-email').fill(`qa-len-${ts}@example.com`);
-  await page.locator('#reg-password').fill(`Qa-${ts}-Pass!42`);
+  await page.getByTestId('sector-select').selectOption('servicios');
+  await page.getByTestId('country-select').selectOption('ES');
   await page.getByTestId('action-register-submit').click();
   await expect(page.getByText(/vamos a dejar todo listo/i)).toBeVisible({ timeout: 5_000 });
 }
@@ -104,14 +119,13 @@ async function registerAndReachProfile(page, ts) {
 
 test.describe('ETP-4665 — Step 1 length limits', () => {
 
-  test('caps name, email and password at their column sizes', async ({ page }) => {
+  test('caps name and email at their column sizes', async ({ page }) => {
     await installMocks(page);
     await page.goto('/onboarding');
     await page.getByTestId('action-switch-to-register').click();
 
     await expect(page.locator('#reg-name')).toHaveAttribute('maxlength', String(LIMITS.accountName));
     await expect(page.locator('#reg-email')).toHaveAttribute('maxlength', String(LIMITS.email));
-    await expect(page.locator('#reg-password')).toHaveAttribute('maxlength', String(LIMITS.password));
   });
 
   test('silently blocks an email past 60 characters — the exact reported overflow', async ({ page }) => {
@@ -137,9 +151,14 @@ test.describe('ETP-4665 — Step 1 length limits', () => {
     await page.goto('/onboarding');
     await page.getByTestId('action-switch-to-register').click();
 
+    // The register error is resolved with ui() at submit time: before the lazily loaded locale
+    // dictionary arrives it returns the raw key, and that string is kept. Wait for translated copy.
+    await expect(page.getByRole('heading', { name: /Crea tu cuenta gratis/i })).toBeVisible();
+
     await page.locator('#reg-name').fill('QA User');
     await page.locator('#reg-email').fill('qa@example.com');
-    await page.locator('#reg-password').fill('Qa-Pass!42x');
+    await page.getByTestId('sector-select').selectOption('servicios');
+    await page.getByTestId('country-select').selectOption('ES');
     await page.getByTestId('action-register-submit').click();
 
     await expect(page.getByText(`El campo no puede superar los ${LIMITS.email} caracteres.`))
@@ -169,8 +188,9 @@ test.describe('ETP-4665 — Step 2 length limits', () => {
     await expect(regName).toHaveValue(longName.slice(0, LIMITS.accountName));
 
     await page.locator('#reg-email').fill(`qa-prefill-${ts}@example.com`);
-    await page.locator('#reg-password').fill(`Qa-${ts}-Pass!42`);
-    await page.getByTestId('action-register-submit').click();
+    await page.getByTestId('sector-select').selectOption('servicios');
+    await page.getByTestId('country-select').selectOption('ES');
+      await page.getByTestId('action-register-submit').click();
     await expect(page.getByText(/vamos a dejar todo listo/i)).toBeVisible({ timeout: 5_000 });
 
     await expect(page.locator('#fullName')).toHaveValue(longName.slice(0, LIMITS.fullName));
@@ -216,7 +236,39 @@ test.describe('ETP-4665 — Step 2 length limits', () => {
 test.describe('ETP-4665 — Step 3 length limits', () => {
 
   async function reachCompanyStep(page) {
-    await registerAndReachProfile(page, Date.now());
+    // ETP-5806 — CompanyStep's structured Street/Number/Building Name fields render only when
+    // `capabilities.structuredAddressForSepa` is true. OnboardingFlow.jsx reads `capabilities`
+    // exactly once, from the mount-time `GET /sws/go/session` response, and never re-reads it
+    // after registration (`handleRegisterSuccess` only calls `GET /sws/go/me`, which carries no
+    // capabilities) — confirmed by tracing the core package. A fresh register journey (the
+    // declareNoSession 401 `registerAndReachProfile` path) can therefore never see the flag on.
+    // Reaching Company step with it on requires landing through an authenticated session
+    // bootstrap instead, which skips the register/login screens entirely and lands straight on
+    // the Profile step — Profile's own required field (fullName) is filled in manually since
+    // there is no registration call to prefill it from.
+    await page.route('**/sws/go/session', async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({
+          csrfToken: 'csrf-test',
+          account: { name: 'QA User', email: 'qa-len@example.com' },
+          capabilities: { structuredAddressForSepa: true },
+        }),
+      });
+    });
+    await page.route('**/sws/go/me', route =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ name: 'QA User', email: 'qa-len@example.com' }),
+      })
+    );
+
+    await page.goto('/onboarding');
+    await expect(page.getByText(/vamos a dejar todo listo/i)).toBeVisible({ timeout: 5_000 });
+    await page.locator('#fullName').fill('QA User');
     await page.getByRole('button', { name: /continuar|continue/i }).click();
     await expect(page.getByText(/datos para empezar a facturar/i)).toBeVisible({ timeout: 5_000 });
   }
@@ -229,17 +281,37 @@ test.describe('ETP-4665 — Step 3 length limits', () => {
     const start = page.getByRole('button', { name: /empezar|start/i });
 
     await clientName.fill('E'.repeat(100));
-    await page.locator('#address').fill('D'.repeat(200));
+    const streetName = page.locator('#streetName');
+    await streetName.fill('D'.repeat(200));
 
     // Over the AD limit but inside the input cap: kept, flagged inline, and not submittable.
     await expect(clientName).toHaveValue('E'.repeat(LIMITS.clientNameInput));
     await expect(clientName).toHaveAttribute('aria-invalid', 'true');
     await expect(page.getByText(new RegExp(`${LIMITS.clientName} (caracteres|characters)`))).toBeVisible();
     await expect(start).toBeDisabled();
-    await expect(page.locator('#address')).toHaveValue('D'.repeat(LIMITS.address));
+    // ETP-5806 CP-13 — streetName behaves the same way, and deliberately NOT the way it used to.
+    // Its maxLength was the enforced cap itself, so a pasted 200-character street was truncated to
+    // 60 mid-word by the browser with no signal of any kind; this spec asserted that truncation as
+    // if it were the contract. The input now accepts up to the real column width, keeps the
+    // over-long value, flags it inline and blocks Start — the same deal clientName has had since
+    // ETP-5638.
+    await expect(streetName).toHaveValue('D'.repeat(LIMITS.streetNameInput));
+    await expect(streetName).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.getByText(new RegExp(`${LIMITS.streetName} (caracteres|characters)`))).toBeVisible();
+    await expect(start).toBeDisabled();
+
+    // Back inside the enforced cap: the flag clears and the street stops blocking Start.
+    await streetName.fill('D'.repeat(LIMITS.streetName));
+    await expect(streetName).not.toHaveAttribute('aria-invalid', 'true');
 
     await clientName.fill('E'.repeat(LIMITS.clientName));
+    await page.locator('#streetName').fill('D'.repeat(LIMITS.streetName));
     await expect(clientName).not.toHaveAttribute('aria-invalid', 'true');
+    // ETP-5806 — filling streetName starts the address block, which makes buildingNumber and
+    // city mandatory together with it (isAddressBlockStarted/isCompanyStepValid); fill them too
+    // so Start enables on the same submittable state the old single-field address test reached.
+    await page.locator('#buildingNumber').fill('123');
+    await page.locator('#city').fill('Buenos Aires');
     await expect(start).toBeEnabled();
 
     const onboardingPromise = page.waitForRequest(
@@ -250,7 +322,7 @@ test.describe('ETP-4665 — Step 3 length limits', () => {
 
     const body = (await onboardingPromise).postDataJSON();
     expect(body.clientName.length).toBeLessThanOrEqual(LIMITS.clientName);
-    expect(body.address.length).toBeLessThanOrEqual(LIMITS.address);
+    expect(body.streetName.length).toBeLessThanOrEqual(LIMITS.streetName);
   });
 });
 

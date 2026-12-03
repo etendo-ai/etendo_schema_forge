@@ -125,6 +125,9 @@ Delegate all branch operations to Clerk. See `docs/branch-workflow.md` for full 
 Code change + doc update = one atomic unit. REVIEW must reject PRs that change behavior without updating docs. Full checklist and trigger list: `docs/self-documentation-policy.md`.
 Window-specific changes MUST update the matching `docs/generated-custom-windows/<window>.md` guide in the same change.
 
+## Module Repos and Branch Policy
+The README tables "Base repos" and "Module repos" are the team's record of which repos are base (`main`/`develop`) and which are **fixed on epic**. When you add a module, or a module stops being fixed on epic (its epic work merged to `develop`/`main`), or becomes fixed on epic, update in the same change: the README tables, `scripts/modules-policy.json` (used by `make check-modules`) and the clone commands in the README. Feature/hotfix branches must be cut from the base of their group (fixed on epic: the epic; others: features from `develop`, hotfixes from `main`). Run `make check-modules` to verify.
+
 ## Commit Conventions
 All commits MUST follow Etendo Git Police conventions as defined by the `/etendo-workflow-manager` skill.
 **This skill MUST be installed.** If it is not available, ask the user to install it before proceeding with any commits.
@@ -142,7 +145,8 @@ All commits MUST follow Etendo Git Police conventions as defined by the `/etendo
 - Branch naming: `feature/ETP-1234`, `hotfix/#N-ETP-1234`, `epic/ETP-1234`
 
 ## Resolving GitHub Issues
-Create a Jira task inside the current epic, then delegate branch + PR creation to Clerk. PR must reference the GitHub issue (e.g., `Fixes #141`).
+Create a Jira task inside the current epic, then delegate branch + PR creation to Clerk. PR must reference the GitHub issue (e.g., `Fixes etendo-ai/etendo-ai#141`; plain `#141` only for a same-repo issue).
+Only public ideas/bugs/features get a GitHub issue (internal work stays Jira-only). Etendo-product issues (schema_forge, schema_forge_core, com.etendoerp.go) are filed in `etendo-ai/etendo-ai`, Classic ones in their own repo; every one lands on the Etendo Roadmap with Product set. An accepted issue gets one or more cross-linked Jira tasks; a Jira task needs no issue. Procedure and IDs: the `etendo-roadmap` skill.
 
 </pipeline_rules>
 
@@ -178,6 +182,7 @@ Create a Jira task inside the current epic, then delegate branch + PR creation t
 | Assign Jira issue | ✅ |
 | Create / merge PR | ✅ |
 | Check epic status | ✅ |
+| Create / triage GitHub issue (Etendo → `etendo-ai`) + add to Etendo Roadmap, per `etendo-roadmap` skill | ✅ |
 
 Clerk agent file: `.claude/agents/workflow.md`
 Spawn with: `subagent_type="workflow"` and the operation to perform.
@@ -294,6 +299,16 @@ A computed column that reads a table from **another module** needs that module d
 
 **Every user-visible string MUST be translated.** The app is primarily used in Spanish by real clients. Hardcoded English strings are treated as bugs. See `docs/i18n-guide.md` for the full reference (hooks, locale JSON structure, rules for adding keys). Key hooks: `useUI()` for generic labels, `useLabel()` for AD fields, `useMenuLabel()` for menus/tabs. All new keys must be added to BOTH `en_US.json` and `es_ES.json`.
 
+**A Classic `AD_MESSAGE` that reads wrong in GO** (it names a Classic tab, process or field label) is reworded in `com.etendoerp.go`, never by editing the Classic row (shared with Classic) and never in `backendErrors.js`: add it to `ClassicMessageRemap` and both `neo_hints_{es,en}.properties`, only if a GO user can trigger it. Full rule: `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md` §4.17.
+
+## Document Status (docStatus) Checks
+
+**Never compare a document status against a raw literal (`documentStatus === 'DR'`, `status !== 'CO'`).** The lifecycle (DR draft -> CO completed -> VO voided, plus UE) and the rule "editable only in draft" live in one place: `tools/app-shell/src/lib/docStatus.js` (`isDraftStatus`, `isCompletedStatus`, `isVoidedStatus`, `isEditableStatus`, `docStatusCode`, `DOC_STATUS`). A new edge status (VO, UE, IP) must change behaviour there, not in dozens of files.
+
+- Guardrail: `tools/app-shell/test/no-raw-doc-status.test.js` fails on new raw comparisons. Opt out only with a visible `doc-status-ok: <reason>` comment on or above the line.
+- "Editable only in draft" lives only in `isEditableStatus`: use it wherever the question is "can the user edit"; use `isDraftStatus` for lifecycle checks (print exclusion, PDF caching). Modules loaded by plain `node --test` must import the helper by relative path, not `@/`.
+- Filter payloads (`value: 'CO'`) and action codes (`docAction: 'CO'`) are not comparisons and are unaffected.
+
 ## Currency & Amount Formatting
 
 **Every monetary value MUST be formatted through the canonical currency utilities — never a hand-rolled `Intl.NumberFormat`/`toLocaleString` call.** A hardcoded locale (`'en-US'`, unpinned `undefined`) or a missing `useGrouping: true` silently drops the thousands separator or renders the wrong decimal comma — this exact bug shipped repeatedly across the codebase before ETP-4314 centralized it. Treat any new ad-hoc money formatter as a bug, not a style nit.
@@ -301,6 +316,7 @@ A computed column that reads a table from **another module** needs that module d
 - **Browser (React components):** `formatCurrency(currencyCode, value)` and `getCurrencySymbol(currencyCode)` from `tools/app-shell/src/lib/formatCurrency.js`. Never format an amount with `.toFixed()`, `toLocaleString()`, or your own `Intl.NumberFormat` for currency/amount display.
 - **jsreport / PDF / printed reports:** `buildJsreportHelpersString()` from `templates/reports/helpers/report-html-helpers.js` — this is the only helper string that may cross the HTTP boundary into the jsreport container. Never write a second `formatCurrency`/`formatNumber` Handlebars helper by hand.
 - Both read the instance-wide thousands/decimal separators from one shared NEO config source (`GET /sws/neo/currency-format`, `currencyFormatConfig.js`) — see `docs/plans/2026-07-28-currency-format-centralization-proposal.md` for the full architecture.
+- **Quantities, counts, ratios and percentages that are NOT money** (stock units, order quantities, a %): `formatGroupedNumber(value, { minimumFractionDigits, maximumFractionDigits })` (grouped with the instance thousands separator) or `formatPlainDecimal(value)` (ungrouped, for field values), both from `tools/app-shell/src/lib/formatCurrency.js`. Never `toLocaleString`/`Intl.NumberFormat`. Both read the same instance-wide separators as `formatCurrency` through `getCurrencyFormatConfig()`, so panel, modal and tooltip agree. **Trap:** `formatGroupedNumber` defaults to 0 decimals, so a quantity that can be fractional (kg, m, hours) must pass an explicit `maximumFractionDigits` (the Movements tab uses 2) or it is silently rounded to an integer.
 - Before adding a new component or report that displays an amount, **grep for `formatCurrency` first** — there is almost certainly an existing pattern to copy in a sibling window/component.
 
 ## Date-Only Parsing & Formatting
@@ -316,20 +332,30 @@ A computed column that reads a table from **another module** needs that module d
 
 **Every CSV cell MUST go through the canonical neutralization policy — never a hand-rolled escape.** A value starting with `=`, `+`, `-`, `@`, TAB, CR, LF or a full-width variant is executed as a **formula** when the file is opened in Excel, Calc or Sheets (CWE-1236). The victim is not the user who exports, it is whoever opens the file — so this is an output-encoding problem, and quoting alone does not fix it. This shipped repeatedly (ETP-4559/4560 fixed two paths, then ETP-5032 found four more, including the list Print → CSV, which had no escaping at all, and nine accounting reports that had each hand-copied a quoting-only `csvField`). Treat any new ad-hoc CSV escaper as a bug, not a style nit.
 
-- **React component / plain module:** `csvField(value)` from `@etendosoftware/app-shell-core/lib/csv/csvSerializer.js` — neutralize plus RFC 4180 quoting, in that order.
+- **React component / plain module:** `csvField(value)` from `@etendo-ai/app-shell-core/lib/csv/csvSerializer.js` — neutralize plus RFC 4180 quoting, in that order.
 - **A builder that must keep its own quoting style** (e.g. fiscal-monitor's always-quote `buildCsvAndDownload`): use `neutralizeSpreadsheetCell(value)` from the same module — the policy without the quoting. Do NOT write a second policy.
 - **Handlebars / jsreport templates** (`template-csv.hbs`, `ReportDrawer.CSV_TEMPLATE`): the `csvField` helper from `templates/reports/helpers/report-html-helpers.js` is shipped automatically by `buildJsreportHelpersString()`. **Always TRIPLE-stash it** — `{{{csvField x}}}`, never `{{ }}`: double-stash HTML-escapes the helper's own `""` into `&quot;&quot;` and corrupts the file. Never declare a `csvField` in a per-report `helpers.js`; it is canonical, so a local copy is silently stripped and becomes dead code.
 - **xlsx / Excel exports are deliberately EXEMPT.** A workbook string cell is inert (a formula is a different cell type), so an apostrophe there is visible garbage, not a defence. See `NeoXlsxExportWriter.java` and `buildTemplateXlsx.js`.
 - The policy, the trigger set and the expected output for every input are normative: `{etendo_root}/modules/com.etendoerp.go/docs/security/csv-neutralization-fixtures.md` (contract) and `{etendo_root}/modules/com.etendoerp.go/docs/adr/0004-csv-formula-neutralization.md` (rationale). Add a trigger to the table FIRST, then to all three implementations (Java, `csvSerializer.js`, the jsreport source text). Before writing anything that emits CSV, **grep for `csvField` first**.
+
+## Pickers Open on the Committed Value
+
+**Every selector, drawer or popup that offers options MUST open on the value the field already holds**: marked with a check and `aria-selected`, centred, and with the arrow keys starting from it (ETP-5846/5903/5948). The behaviour lives in shared pieces that each picker has to wire in: `contract-ui/selectorSelection.js` and `useLocateCommittedValue`. Each caller also has to pass `value` / `valueLabel` (and `committedItem` for the stock drawer). Leaving either out fails silently: the picker just opens at the top. Both gaps found live during ETP-5948 were exactly that.
+
+- Building a new picker: reuse an existing one (`InlineSearchCombo`, `CreatableSearchSelect`, `SearchPopup`, a `ProductDrawerShell` variant) before writing one, and copy the wiring from a sibling.
+- Guardrail: `tools/app-shell/test/committed-selection-policy.test.js` fails the build on a `role="option"` file that does not use `selectorSelection`, and on a shared picker tag without `value=`. Opt-out: a `committed-selection-ok: <reason>` comment, only for lists with no single committed value or short lists that already set `aria-selected` from their value.
+
+Full reference: `docs/ui-customization.md` (inline edit → "The same reopen contract…").
 
 ## Authenticated Requests (MANDATORY)
 
 **Every request to the backend MUST go through the shared helper — never a bare `fetch`.** A raw `fetch` re-decides the headers, the base URL, `credentials`, the `FormData` boundary and what an expired session does, and getting the headers wrong is SILENT: a missing `Accept-Language` makes the backend resolve reference data (`*_Trl` names: countries, UoMs, `AD_Ref_List`) in the user's AD language instead of the UI locale, with no error anywhere. That shipped three times (ETP-4685, then ETP-5022 across País / UOM / UOM for Weight) before ETP-5022 migrated all 293 raw calls across 121 files.
 
 - **Component or hook:** `const apiFetch = useApiFetch(apiBaseUrl)` from `@/auth/useApiFetch.js`. Put `apiFetch` in the dependency array of any callback/effect that uses it.
-- **Plain module:** `import { apiFetch } from '@etendosoftware/app-shell-core/auth/api'` — the core subpath, NEVER the `@/auth/api.js` barrel (it re-exports `.jsx`, which plain `node --test` cannot load).
+- **Plain module:** `import { apiFetch } from '@etendo-ai/app-shell-core/auth/api'` — the core subpath, NEVER the `@/auth/api.js` barrel (it re-exports `.jsx`, which plain `node --test` cannot load).
 - Options beyond `fetch`'s own: `on401: 'ignore'` (the 401 is a domain answer, not an expired session), `baseUrl: ''` (the URL is already complete or points outside the base), `token` (a plain module was handed one), `credentials`.
-- A test that needs a token supplies a **session**, not a `token` prop — mock `useAuthOptional` from `@etendosoftware/app-shell-core/auth`, spreading the original, and return a stable object.
+- A test that needs a token supplies a **session**, not a `token` prop — mock `useAuthOptional` from `@etendo-ai/app-shell-core/auth`, spreading the original, and return a stable object.
+- A request with no HTTP answer rejects with a `NetworkError` whose `message` is already translated (`networkErrorRetry`) — show `err.message`, detect it with `isNetworkError(err)`, never match `'Failed to fetch'`. `timeout` defaults to 60 s on `GET`/`HEAD`/`OPTIONS` only (writes wait, so a cut-off write cannot become a double submit); pass `timeout: 0` for a long read (a server-side export, a walk over thousands of rows, an on-demand archive). See `docs/request-policy.md` → *Network failures and the timeout* (ETP-5424).
 - Two guardrails fail the build on regression: `tools/app-shell/test/auth-header-policy.test.js` (hand-rolled `Authorization`) and `tools/app-shell/test/no-raw-fetch.test.js` (bare `fetch`). Genuine non-API calls (`blob:` URLs, the `/jsreport/*` container proxy) opt out with a `raw-fetch-ok: <reason>` comment; unauthenticated-by-design files are listed in the second test.
 
 Full reference (why, the 401-to-logout wiring, working without an `AuthProvider`, the documented exceptions): `docs/request-policy.md`.
@@ -360,7 +386,7 @@ Before writing or asking `tester-functional` to write a Playwright spec, the age
 
 ## Pipeline Validation
 
-`sf-validate-pipeline` (the `@etendosoftware/schema-forge-cli` bin, published from `schema_forge_core` — see `docs/repo-topology.md`) enforces consistency across the artifact pipeline (decisions → contract → generated → registry). Runs without DB access. Defined rules: F1–F10, full table in `docs/pipeline-validator-reference.md`. The validator's source no longer lives in this repo post-split; this repo only consumes the published bin (or the `LOCAL_CORE` dispatcher, per the two dev profiles).
+`sf-validate-pipeline` (the `@etendo-ai/schema-forge-cli` bin, published from `schema_forge_core` — see `docs/repo-topology.md`) enforces consistency across the artifact pipeline (decisions → contract → generated → registry). Runs without DB access. Defined rules: F1–F10, full table in `docs/pipeline-validator-reference.md`. The validator's source no longer lives in this repo post-split; this repo only consumes the published bin (or the `LOCAL_CORE` dispatcher, per the two dev profiles).
 
 **Three integration points:**
 - **Manual:** `make validate-pipeline` (whole repo, published bin) or `npx sf-validate-pipeline --scope=<window>` (single window). Core developers running from local source (`LOCAL_CORE=1`, see `docs/repo-topology.md`) use `./cli/sf-local sf-validate-pipeline --scope=<window>` instead.
@@ -390,8 +416,8 @@ live in `.claude/hooks/`.
 
 Why: `--no-verify` skips `.githooks/pre-push`, the only local gate that catches
 failing tests and Sonar regressions before CI (coverage drops are caught by the
-PR's `Sonar Build` check, `docs/coverage-gate.md`). Bypassing it converts a seconds-long local failure into a 1h+ Jenkins
-cycle. When the gate blocks a push, **fixing what it reports is the task** — do
+PR's `Unit tests + Sonar + coverage` check, `docs/coverage-gate.md`). Bypassing it converts a seconds-long local failure into a
+full CI cycle. When the gate blocks a push, **fixing what it reports is the task** — do
 not route around it. If the gate itself is broken, say so and stop.
 
 The hook denies a segment only when it is a real invocation: it blanks quoted
@@ -443,7 +469,7 @@ The script scans, waits for the report to process, and prints issues sorted by s
 
 ### Per-file line coverage (core: `make sonar-file-coverage` / `cli/sonar-coverage.sh`)
 
-`cli/sonar-coverage.sh` reads EXISTING SonarQube analysis (it does NOT run a scan) and reports, for given files, which lines remain uncovered — collapsed into ranges. It works for files in BOTH repos (schema_forge and com.etendoerp.go): each file's repo and project key are auto-detected from its on-disk location (override with `--project schema-forge|etendo-go`). Use `NEW_ONLY=1` to show only new-code uncovered lines — the "coverage dropped in this PR" review case. Other flags: `BRANCH=`, `PR=`, plus `--partial` (also list partial branches) and `-q`. Exit 0 = fully covered, 1 = uncovered lines found, 2 = error.
+`cli/sonar-coverage.sh` reads EXISTING SonarQube analysis (it does NOT run a scan) and reports, for given files, which lines remain uncovered — collapsed into ranges. It works for files in every repo of its roster (schema_forge, schema_forge_core and com.etendoerp.go, found as siblings): each file's repo and project key are auto-detected from its on-disk location (override with `--project schema-forge|schema-forge-core|etendo-go`; add other checkouts with `SONAR_PROJECT_ROOTS=name=/path[,name=/path]`). Use `NEW_ONLY=1` to show only new-code uncovered lines — the "coverage dropped in this PR" review case. Other flags: `BRANCH=`, `PR=`, plus `--partial` (also list partial branches) and `-q`. Exit 0 = fully covered, 1 = uncovered lines found, 2 = error.
 
 ```bash
 make sonar-file-coverage FILES="cli/src/push-to-neo.js"
@@ -573,9 +599,25 @@ Auto-memory (NOT committed) only for: GitHub usernames, local paths, personal pr
 
 ## Extending NEO Headless — NeoHandler Pattern (com.etendoerp.go)
 
-**Never add window-specific logic to generic Java services** (`NeoSelectorService`, `NeoDefaultsService`, `NeoCrudHandler`, `NeoServlet`). Any custom behavior for a specific window must live in a dedicated `NeoHandler` CDI bean.
+**Never add window-specific logic to shared Java code.** Any behavior belonging to a specific entity must live in that entity's own customization. This applies to **every channel** — REST single (`/sws/neo/*`), REST batch (`/sws/neo/batch`) and MCP — because all three resolve customizations through the one `NeoExtensionDispatcher`. A fix made on the REST side is subject to this rule exactly as an MCP fix is.
 
-**How it works:**
+**The criterion: structure yes, identity no.**
+- Shared code MAY branch on **structure** — generic AD metadata that means the same on every entity and names none: `column.isMandatory()`, `!column.isUpdatable()`.
+- Shared code MUST NOT branch on **identity** — a spec name (`"sales-order"`), a table name (`"C_OrderLine"`), or any comparison that names one entity. An identity literal in shared code is a review BLOCKER whatever it is guarding.
+- **A business property name is identity in disguise.** `dalEntity.hasProperty("unitPrice")` or "does the entity declare a `uOM`" looks structural but is an indirect way of naming a group of entities. That behaviour belongs in the customization of each entity that has the property (calling a shared util explicitly if several do the same — T12). The existing guards of this kind in the compensations below are tolerated until migration M4; do not write a new one.
+
+**What counts as shared code** (longer than the obvious services — being outside this list is not a licence; ask "would another entity want this exact behaviour?" and if the honest answer is no, it is a customization):
+- services: `NeoSelectorService`, `NeoDefaultsService`, `NeoCrudHandler`, `NeoServlet`, `NeoSubEndpointDispatcher`, `NeoHookDispatcher`, `McpToolRouter(Support)`;
+- the batch path: `BatchService` and its `OperationPreprocessor` hook;
+- the write-path compensations and policies: `McpLinePriceInjector`, `McpBillToInjector`, `McpWriteRequestSupport`, `NeoCommercialLinePolicy`, `DocTypeResolver`. These already hold behaviour selected by a property-name guard, pending migration M4. **Do not add a new one there, and do not add an entity name to an existing one.**
+
+**A divergence between paths must be declared, not discovered.** If two channels must genuinely behave differently, record it in `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md` §4.12.9 in the same change. Precedent: `etendo_batch` persisted order lines at price 0 while `etendo_create` priced them correctly, for months — the injection was present and simply ran too early to see the parent, and nothing in any response or log said so.
+
+**Two binding mechanisms, but only one is for new code.**
+- **`@NeoExtension(spec = "<spec>", entity = "<entity>")`** on the customization class, resolved by `NeoExtensionIndex`. **Use this for anything new.** Proxy-safe, annotation-first, the binding is visible in the file, splitting a handler needs no data change, and it covers every surface (CRUD, DEFAULTS, ACTION, SELECTOR, CALLOUT, READ) on every channel.
+- **`ETGO_SF_ENTITY.Java_Qualifier` + `@Named`** — the original binding. **On its way out.** Still resolved as the fallback, so existing handlers keep working, but **do not add a new one**, and **if you touch a qualifier-bound handler for any reason, migrate its pair to `@NeoExtension` in the same PR** (ETP-5588: "migrate when convenient" let the legacy keep growing, because every fix lands on the binding that exists). Recipe, reader inventory, audit catalog and traps: the `neo-extension-migration` skill. CI enforces it in com.etendoerp.go (`.github/workflows/extension-guardrails.yml`: `make extension-parity` ratchet + `scripts/check-extension-guardrails.py`). Code that needs an entity's customization outside a hook dispatch uses `NeoHandlerLookup.forEntity` / `hasCustomization`, never `SFEntity.getJavaQualifier()`. Full rule: `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md` §5.3.a.
+
+**How the qualifier binding works:**
 1. Set `Java_Qualifier` on the `ETGO_SF_ENTITY` record (e.g. `"internal-consumption-line"`).
 2. `NeoServlet` reads it and routes through `handleWithHooks(qualifier, context)`.
 3. Discovers handlers via `WeldUtils.getInstances(NeoHandler.class)`, matched by `@Named(qualifier)`.
@@ -588,13 +630,16 @@ public class InternalConsumptionLineHandler implements NeoHandler {
     @Override public NeoResponse afterHandle(NeoContext context) { return null; } // post-hook
 }
 ```
-**⚠️ `@Named` only — NEVER `@ApplicationScoped` (or any normal scope).** `lookupHandler()` reads `@Named` off `handler.getClass()`; a normal-scoped bean resolves to a Weld client proxy whose subclass does not carry the (non-`@Inherited`) `@Named`, so it is silently skipped. `@Named`-only defaults to `@Dependent` (no proxy). See `docs/neo-headless-extensibility.md` §2.2.
+**⚠️ `@Named` only — NEVER `@ApplicationScoped` (or any normal scope).** `lookupHandler()` reads `@Named` off `handler.getClass()`; a normal-scoped bean resolves to a Weld client proxy whose subclass does not carry the (non-`@Inherited`) `@Named`, so it is silently skipped. `@Named`-only defaults to `@Dependent` (no proxy). This trap is one of the reasons `@NeoExtension` exists: it binds by annotation index, not by reading `@Named` off the instance class. See `docs/neo-headless-extensibility.md` §2.2.
 
 - `handle()` → `null` continues to default CRUD; `NeoResponse` short-circuits.
 - `afterHandle()` → `null` keeps default result; `NeoResponse` replaces it.
 - Place handlers in: `{etendo_root}/modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/handlers/`
 
-Full reference: `docs/neo-headless-extensibility.md`
+Full reference: `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md` §5.3.a — **start there**, it is
+the one that covers `@NeoExtension`. `docs/neo-headless-extensibility.md` documents the hook
+lifecycle (`handle`/`afterHandle`, contexts, examples) but predates the annotation, so its
+registration steps still describe the legacy binding only.
 
 ## Adding a New Etendo GO Webhook — NEO Pseudo-Spec Bridge Pattern (com.etendoerp.go)
 

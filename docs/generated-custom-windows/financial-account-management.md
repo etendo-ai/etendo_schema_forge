@@ -195,7 +195,7 @@ Field editability in the top section:
   so past balances and journal entries stay consistent. `useAccountFields` exposes this as
   `fields.currencyEditable`.
 - **Connection block** (General tab, non-cash only): connected → live bank connection panel (provider, Sync
-  now, Import from/to dates, Statement grouping, re-authorization banner) + a Disconnect footer
+  now, Import from/to dates, Statement grouping — both import-from and grouping required with flag `psd2-statement-import-settings` ON, ETP-6151; with it OFF the pre-ETP-6151 panel —, re-authorization banner) + a Disconnect footer
   button; not connected → a single "Connect bank" button.
 - **Import date range** (ETP-5104). `Importar desde` / `Importar hasta` are validated as a pair by
   `isImportRangeInvalid`, which compares the ISO `yyyy-mm-dd` strings `DateInput` emits — in that
@@ -207,11 +207,14 @@ Field editability in the top section:
   `handleImportSettings` (400, `The import from date cannot be later than the import to date`) for
   callers that skip the form; it validates the *resulting* pair before touching the entity, since a
   body may carry only one bound and a managed instance would be flushed at commit even after a
-  rejection. That 400 is deliberately NOT mapped in `lib/backendErrors.js`: the modal is the only
-  caller of `import-settings` and it refuses the range before the request fires, so the message
-  cannot reach a toast — and every addition to that map lands inside a pre-existing CPD block
-  (~150 homogeneous `'string': 'key'` lines, 20.8% duplication), which fails the Sonar new-code
-  gate. Map it only once a surface exists that can actually surface it.
+  rejection. ETP-5104 left that 400 deliberately unmapped in `lib/backendErrors.js`: the edit modal was
+  the only caller of `import-settings` and refused the range before the request fired, so the
+  message could not reach a toast (and every addition to that map lands inside a pre-existing CPD
+  block that fails the Sonar new-code gate). **ETP-6151 created that surface** (with flag `psd2-statement-import-settings` ON) — `link` /
+  `createAndLink` toast the bridge's 400s (`link` no longer raises this one: it clears a stale "Importar
+  hasta" instead) — so the message is now mapped
+  to `financeAccountsBankConnectionImportRangeInvalid`, together with the four required/invalid
+  import-settings messages below.
 
   Why it is worth guarding twice: nothing downstream catches an inverted range usefully. The PSD2
   module validates it only at synchronization time
@@ -219,6 +222,94 @@ Field editability in the top section:
   `processProviderTransactions` and re-wrapped into
   `PSD2_ErrorRetrievingRransactionsForTheAccount` — so the user got an untranslated toast carrying
   the Salt Edge connection id and raw Java timestamps, far away from the field that caused it.
+- **Required import settings and the shared field block (ETP-6151, behind the flag
+  `psd2-statement-import-settings`).** **Everything in this bullet applies only when the per-account
+  flag is ON** (default OFF; see *Feature flag* below). **With the flag OFF the behaviour is that of
+  `develop`**: the connect modal asks only for the account (no date, no grouping; the link payload
+  carries neither key and `link` / `createAndLink` return the bridge's plain `data`, no advisory), the
+  Edit-account bank panel is the old one (`LegacyBankImportSettings.jsx`: Importar desde / Importar hasta
+  / grouping with the empty "Por defecto" option, key `financeAccountsBankConnectionGroupingNone`, no
+  help text, no required rule, `requiredMissing` always false), the ETP-5181 fetch-interval notice
+  is derived in `EditAccountModal` from `status.maxFetchInterval` as before, and the backend ignores the
+  import keys on `link` / `createAndLink`, validates nothing on `import-settings` and the
+  `PUT`/`PATCH`, and does not return `maxFetchInterval` from `accounts`. With the flag ON, connecting a bank account asks for the two
+  settings that decide what the first sync imports, so no synchronization — not even
+  the scheduled one — can run on a new connection without a lower bound:
+  - **"Importar desde"** — required, defaults to the first day of the current month
+    (`defaultImportFromDate()`, built from local calendar getters, never a parsed string).
+  - **Statement grouping** — required, one of `1BD` / `1BW` / `1BM` / `1BE`
+    (`GROUPING_OPTIONS`). With the flag ON there is no empty "Default" option (the
+    key `financeAccountsBankConnectionGroupingNone` stays in the locales for the OFF panel); in the connect modal it starts
+    on `1BD` ("Diaria", Classic's default, constant `DEFAULT_STATEMENT_GROUPING` in `bankImportSettingsShared.js`)
+    and stays selectable among the four options. Each field has a help line (`…ImportFromHelp`, `…GroupingHelp`, and
+    one per option `…GroupingHelp_1BD|1BW|1BM|1BE`) that says what it does: the grouping is decided
+    by the day the sync RUNS, not by the transaction dates — `1BD` joins syncs made the same day,
+    `1BW` the same Monday-based week, `1BM` the same month, `1BE` creates a statement per sync.
+    Changing the grouping later does not regroup statements already imported.
+
+  With the flag ON both surfaces render the same component, **`BankImportSettingsFields`**
+  (`windows/custom/financial-account/BankImportSettingsFields.jsx`), which also exports
+  `GROUPING_OPTIONS`, `defaultImportFromDate`, `importSettingsIncomplete` and
+  `importFromBeyondFetchInterval` (moved here from `EditAccountModal`). Props: `importFromDate`,
+  `statementGrouping`, `onChange(patch)`, `maxFetchInterval`, `showRequiredErrors`, `testIdPrefix`,
+  `gridClassName`, and the `children` (the edit panel slots "Importar hasta" between the two) and
+  `footer` (the range error) slots. It returns a fragment so the provider-history advisory stays an
+  immediate sibling of the re-authorization banner in the edit panel. A field shows its required
+  error once the user has emptied it, or for every empty field when `showRequiredErrors` is set.
+  - **Connect flow** (`BankConnectionFlowUI` account-selection modal; the block and the
+    required-field gate on "Vincular cuenta" render only with the flag ON, via `usePsd2ImportSettingsFlag()`): the block sits under the
+    account list, is reset on every new selection (date back to day 1, grouping back to `1BD`), and "Vincular cuenta" is
+    enabled as soon as an account is selected (date and grouping carry defaults; emptying the date disables it again). `confirmSelection(saltEdgeAccountId, { importFromDate,
+    statementGrouping })` forwards them to `link` / `createAndLink`. The modal warns BEFORE confirming
+    when the date reaches further back than the bank serves, using `maxFetchInterval` from `accounts`.
+    A failed link is now toasted through `translateBackendError(err.message, ui)` (it used to show
+    `err.message` raw), so the bridge's 400s above and the client's `BANK_CONNECTION_TIMEOUT` sentinel
+    (45 s) reach the user translated (`financeAccountsBankConnectionTimeout`); anything unmapped is
+    still shown as the bridge wrote it.
+  - **Edit panel** (`EditAccountModal` via `useBankConnectionPanel`; flag OFF renders
+    `LegacyBankImportSettings` instead): `bankConnection.requiredMissing
+    = importSettingsEnabled && settingsDirty && importSettingsIncomplete(form)` is OR-ed into `saveBlocked`. It applies **only
+    when the bank section is dirty**: a connection linked before the settings were mandatory may hold
+    a null date or an empty grouping, and that must not block saving the account's other fields.
+    Touching the section means saving it, and the bridge then requires both.
+
+  Server side — **flag ON only, evaluated per request by `Psd2ImportSettingsFlag` with the ETGO_ACCOUNT
+  email** (`FinancialAccountBankConnectionHandler`, rules in `BankImportSettingsRules`, shared by
+  four entry points so they answer with the same messages):
+  - `link` and `createAndLink` require `importFromDate` (`yyyy-MM-dd`) and `statementGrouping`
+    (one of the four codes); a missing or invalid value answers 400 **before** anything is written or
+    any Salt Edge call is made (`createAndLink` validates before it creates the account, so a bad
+    request leaves no account behind). Both are stored on the account in the same transaction as the
+    link. When the date is after the account's stored import-to date, `link` does not refuse: it clears
+    that stale import-to (sets it to null) in the same transaction and goes on.
+  - `import-settings` keeps "omitted key keeps its stored value", but the configuration it would
+    save must have an import-from date and a valid grouping (validated on the RESULTING values), and a
+    malformed date is now a 400 instead of a 500.
+  - The generic `PUT`/`PATCH` of `financial-account/account` validates `pSD2StatementFrequency` (a value
+    outside the four codes is refused on every account) and, on a connected account, refuses sending
+    it or `pSD2ImportFromDate` null/blank only when the stored value is non-null (it would clear a
+    real value). Echoing a null over a null passes, and accounts that are not connected may clear both.
+  - Wire messages (fixed English text, mapped by exact match in `lib/backendErrors.js`):
+
+    | Bridge message | SPA key |
+    |---|---|
+    | `The import from date is required` | `financeAccountsBankConnectionImportFromRequired` |
+    | `The import from date is not a valid date (expected yyyy-MM-dd)` | `financeAccountsBankConnectionImportFromRequired` |
+    | `The statement grouping is required` | `financeAccountsBankConnectionGroupingRequired` |
+    | `The statement grouping must be one of 1BD, 1BW, 1BM, 1BE` | `financeAccountsBankConnectionGroupingRequired` |
+    | `The import from date cannot be later than the import to date` | `financeAccountsBankConnectionImportRangeInvalid` |
+
+    The modal and the edit panel enforce both fields before sending, so these are a safety net.
+  - **Hook and keys.** The SPA reads the flag through `hooks/usePsd2ImportSettingsFlag.js`
+    (`useFeatureFlag(PSD2_STATEMENT_IMPORT_SETTINGS) === true`, key in `lib/flags/flag-keys.js`, default
+    `false`); toggle points: `BankConnectionFlowUI`, `EditAccountModal`, `ImportedStatementsTab`,
+    `StatementsTable`, `StatementRowKebab`, `useBankConnectionFlow`, `useBankConnectionActions`
+    (`includeMessages` only with the flag ON). The restored OFF keys are
+    `financeAccountsBankConnectionGroupingNone` and `backendError.statementBankConnectedNotDeletable`;
+    the edit-tooltip key `financeAccountStatementsRowBankSyncedEditTooltip` is new (ON only).
+  - An account linked before ETP-6151 with no import-from date keeps syncing without a lower bound;
+    it only has to provide one the next time it saves this configuration.
+
 - **Provider max fetch interval** (ETP-5181). PSD2 providers publish a `max_fetch_interval` — the
   most days of history they will serve (90 under the regulation's baseline, more for some banks) —
   stored on `PSD2_PROVIDER.MAX_FETCH_INTERVAL` and browsable in the AD window **Bank Provider**.
@@ -232,7 +323,12 @@ Field editability in the top section:
   disagree. The key sits **inside** the `connection != null` block (an account with no active
   connection cannot sync at all — `fetchAccountTransactions` throws
   `PSD2_NoActiveConnectionForAccount` before the interval check) and is **omitted**, never
-  defaulted, when the provider declares no limit or stores 0.
+  defaulted, when the provider declares no limit or stores 0. **ETP-6151 (flag ON only; OFF: no `maxFetchInterval`, the logo through the single plain
+  `providers/{code}` call as before):** `GET accounts` exposes the
+  same `maxFetchInterval` (a connection being linked has no account yet, so there is no `status`):
+  from the `PSD2_PROVIDER` row of the connection's provider code, else from the `max_fetch_interval`
+  of the Salt Edge `providers/{code}?include_ais_fields=true` answer that already carries the logo
+  (one call serves both, `fetchProviderDisplay`). Omitted when unknown, like in `status`.
 
   The SPA renders `bank-connection-import-fetch-interval-warning` as a **banner at the foot of the
   panel, stacked immediately above the re-authorization banner**, mirroring that banner's shape
@@ -263,8 +359,9 @@ Field editability in the top section:
   provider's history deepens. The sync-side warning needed no new code: the module already
   downgrades `SUCCESS` to `WARNING` and appends `PSD2_ImportDateBeyondMaxInterval`, which
   `lib/backendErrors.js` already translates — ETP-5181 only changed the toast **type** from
-  `toast.info` to `toast.warning` in `notifySyncResult` and in `ImportedStatementsTab`, since a
-  WARNING is something the user has to act on. QA then rejected the *copy*: "sólo pueden estar
+  `toast.info` to `toast.warning` in `notifySyncResult` and in `ImportedStatementsTab` (both
+  replaced since ETP-6154 by the single notifier `bankSyncNotify.js`, which keeps
+  `toast.warning`, see *Bank sync* below), since a WARNING is something the user has to act on. QA then rejected the *copy*: "sólo pueden estar
   disponibles los movimientos de ese período" left it ambiguous whether the sync would still run, so
   `backendError.psd2ImportDateBeyondMaxInterval` now states the outcome — "**sólo se sincronizarán**
   los movimientos de ese período" (en_US: "only transactions from that period **will be
@@ -273,6 +370,26 @@ Field editability in the top section:
   (`useUI` replaces only the first occurrence). Known gap: the same branch in
   `AccountsHeaderTable.jsx` is being rewritten on the ETP-5140 branch and was left untouched here
   to avoid a conflict.
+
+  **Server-side advisory (ETP-5805).** The same rule now also runs in the backend, so agents
+  (MCP) and REST callers get the warning the SPA banner shows: a `PUT`/`PATCH` of
+  `pSD2ImportFromDate` on `financial-account/account` and `POST import-settings` still save, and
+  the response carries a `messages: [{type: "warning", text}]` entry when `importFrom < today − N`
+  (strict, same boundary as the banner; the PUT path compares the calendar day sent in the request,
+  never the stored `Date`, so the server time zone cannot shift it). It is computed by
+  `FinancialAccountBankConnectionSupport.findImportFromBeyondFetchInterval` from the same N as
+  `GET status` → `maxFetchInterval`; no UI change, the SPA keeps its live as-you-type banner.
+  **ETP-6151 (flag ON only):** `link` and `createAndLink` return the same advisory (all three write actions share
+  `addFetchIntervalAdvisory`). `useBankConnectionActions` opts those two calls into `includeMessages`,
+  so their result carries the top-level `messages: [{ type, text }]`, and `useBankConnectionFlow`
+  toasts each `warning` after the link (`linkAdvisories`) — covering a bank never linked on this
+  instance, for which `accounts` could not publish the limit before the modal confirmed.
+  `import-settings` evaluates the resulting from-date (also when only `importToDate` is sent), while
+  the PUT branch is gated on the field being sent and skipped on a failed write.
+  Placement: MCP puts `messages` inside core's `response` wrapper (flattened to the top level for the
+  agent); REST puts it at the body root — for `import-settings`, whose body is `{"response":{"data":…}}`,
+  that is next to `response`. There is no `warnings[]` key. Silent when there is no active connection,
+  no declared limit, or the request date is unparseable.
 
   Caveat worth knowing: `fetchAndRegisterProvider` upserts a **hard-coded 90** when the Salt Edge
   provider-details call fails, so the advisory can confidently cite 90 for a bank that actually
@@ -294,6 +411,19 @@ Field editability in the top section:
   published no countdown) stays informational rather than guessing at urgency. The two banners share
   `BANNER_TONE_CLASSES`, whose entries are whole literal class strings — Tailwind's scanner only
   sees literals, so a `bg-[var(--status-${tone}-bg)]` template would emit no CSS at all.
+- **Stale connection banner** (ETP-5089, ported to Etendo GO in ETP-5836). Salt Edge can keep a
+  connection `active` while every fetch attempt fails at the bank (e.g. an expired PSU token), so
+  the data freezes and the status alone never says so. `GET status` therefore also carries
+  **`stale`** (`SaltEdgeAccountLinkHelper.isConnectionStale`: the last failed fetch is newer than
+  the last success, or it failed and never succeeded) and, when the bank gave one, the failure text
+  as **`staleMessage`**. A stale connection reuses `bank-connection-edit-reauth-banner` and its
+  "Re-autorizar" action, which runs the ordinary reconnect flow. It **outranks the consent
+  countdown** (an expiry is a future failure; this one already stopped the sync) and is **always
+  amber**. Copy: `financeAccountsBankConnectionStaleBanner` with the bank text as `{reason}`, its own
+  closing period stripped because the copy supplies one, or `…StaleBannerNoReason` when there is no
+  text. The account stays **connected**: being stale is not being deactivated, so nothing here
+  touches `reconnectable` (see *Three connection states* below). The reconnect callback refreshes
+  the connection health, which is what makes the banner disappear right after reconnecting.
 - **"Sincronizar ahora" saves first** (ETP-5104). The button persists the whole form — the same
   `persistAccountEdits` call "Guardar cambios" makes, via the shared `persistAll()` — before it
   calls the bridge `sync` action, and does NOT close the modal afterwards. Before the fix it synced
@@ -303,14 +433,16 @@ Field editability in the top section:
   save step reaches `useBankConnection` as a **ref** (`beforeSyncRef`), because that hook is
   declared before the hooks holding the rest of the form. If the form cannot be saved (blank name,
   invalid IBAN/tolerance/range) the sync is aborted rather than run against stale values, and a
-  failure is reported once — `runSync` skips its own toast for an error flagged `handled`.
+  failure is reported once: the save step is passed to the shared `startSync` as its `beforeSync`,
+  and an error flagged `handled` is not toasted a second time (ETP-6154, see *Bank sync* below).
 - **Save** persists every changed field across both tabs in one call: account fields via
   `updateAccount(id, payload)`, bank import settings via the bridge `import-settings` action, and
   (ETP-4530, extended ETP-4872) the accounting configuration via `saveAccountingConfiguration`.
   Enabled purely on `dirty && !saving && !saveBlocked`, where `saveBlocked` is
   `fields.name.trim() === '' || fields.ibanInvalid || recon.amountToleranceInvalid ||
-  bankConnection.rangeInvalid` (ETP-5104 added the last term and split the predicate out so the
-  sync path can reuse it) — **no accounting field can block Save** (ETP-4872 dropped the
+  bankConnection.rangeInvalid || bankConnection.requiredMissing` (ETP-5104 added `rangeInvalid` and
+  split the predicate out so the sync path can reuse it; ETP-6151 added `requiredMissing`, which is
+  only true with the flag ON, when the bank section is dirty and "Importar desde" or the grouping is empty) — **no accounting field can block Save** (ETP-4872 dropped the
   old `fINAssetAcct`-required check). The former `accounting.assetAcctMissing` state, the
   field-level error inside `AccountingConfigurationSection`, and the cross-tab summary line
   (`edit-account-accounting-error-summary`, QA BUG-1) were all removed with it — see "Accounting
@@ -725,7 +857,9 @@ native app-shell UI; only the bank login is an external popup.
 - **Sync statements:** bank-synced accounts run the PSD2 module per-account statement fetch (the
   Classic "Get Bank Statement" equivalent) from the row-hover sync icon, the kebab "Sincronizar
   ahora", the Edit modal "Sincronizar ahora", and — on the Imported Statements tab — a dedicated
-  "Sincronizar extractos" button that replaces the manual import/create split-button.
+  "Sincronizar extractos" button that replaces the manual import/create split-button. Since
+  ETP-6154 the four entry points share one state, so only one sync of an account runs at a time;
+  see [Bank sync: one at a time, shared by the four entry points](#bank-sync-one-at-a-time-shared-by-the-four-entry-points-etp-6154).
 - **Sync result messages are translated in the frontend, not by Core (ETP-4891, ETP-5109).** The
   bridge returns HTTP 200 with `{status, message}`, where `message` is the raw `AD_MESSAGE` text
   built by `SaltEdgeAccountLinkHelper.fetchAccountTransactions`. `com.etendoerp.psd2.bank.integration`
@@ -735,39 +869,75 @@ native app-shell UI; only the bank login is an external popup.
   `tools/app-shell/src/lib/backendErrors.js` (`translateBackendError`), covering
   `PSD2_TransactionsObtained`, `PSD2_NoNewTransactionsFound`, the bank-error wrapper,
   `PSD2_ConnectionWentInactive`, `PSD2_ConsentExpiredReconnect`,
+  `PSD2_ConnectionStaleReconnect` (ETP-5089 — two slots, the account and the bank's own failure
+  text; a missing text switches to the reason-less key instead of rendering an empty slot),
   `PSD2_ImportDateBeyondMaxInterval` and `PSD2_NoActiveConnectionForAccount`. Two consequences worth
   knowing before touching either side: those English strings are a **de facto wire contract** —
   rewording one on the Java side silently un-translates the toast — and because the helper can
   append several messages into one newline-joined buffer, `translateBackendError` resolves the
-  string **line by line**.
-- **An empty account list explains itself with a CODE, not a sentence (ETP-5179).** Connecting a USD
+  string **line by line**. Since ETP-6154 the outcomes that did not come from a finished fetch
+  (another sync running, the lock unavailable, a failed duplicate check) arrive with the bridge's own
+  translated wording and a stable `code`, and every entry point toasts through one notifier,
+  `bankSyncNotify.js` (see *Bank sync* below).
+- **An empty account list explains itself with a CODE, not a sentence (ETP-5179, reshaped by ETP-6517).** Connecting a USD
   Financial Account to a bank that only exposes EUR accounts used to raise the very same generic
   toast ("No se encontraron cuentas bancarias compatibles para esta conexión") as a wrong account
-  type or an account already linked elsewhere, so the user had no way to learn that the currency was
-  the cause. The connection *was* correctly refused — what was missing was the why.
-  `handleAccounts` had chained its three filters (`filterAccountsByFAType` →
-  `filterUnlinkedAccounts` → `filterAccountsByCurrency`) by reassigning one variable, so by the time
-  the list came out empty the stage that emptied it was unrecoverable. Each stage now keeps its own
-  array (`fromBank` → `typeFiltered` → `unlinked` → the currency-filtered result), and when the
-  final list is empty `putEmptyDiagnosis` adds a machine-readable `emptyReason` to the payload —
-  plus `accountCurrency` for the one reason that carries a parameter:
+  type, so the user had no way to learn that the currency was the cause. The connection *was*
+  correctly refused — what was missing was the why. `handleAccounts` keeps each filter stage in its
+  own array (`fromBank` → `typeFiltered` → the currency-filtered result), and when the final list is
+  empty `putEmptyDiagnosis` adds a machine-readable `emptyReason` to the payload — plus
+  `accountCurrency` for the one reason that carries a parameter:
 
   | The list was emptied by | `emptyReason` | `accountCurrency` |
   |---|---|---|
   | the bank returned nothing at all | `noAccounts` | absent |
   | the Financial Account **type** filter | `typeMismatch` | absent |
-  | the **already-linked** filter | `allLinked` | absent |
   | the **currency** filter | `currencyMismatch` | the FA's ISO code, e.g. `USD` |
 
   **Cascade rule:** the FIRST stage that emptied the list wins — `emptyReasonOf` tests
-  `fromBank` → `typeFiltered` → `unlinked` in that order and falls through to `currencyMismatch`
-  as the last resort (the currency filter only runs in case 1, where the FA already exists and
-  therefore already has a currency). Note the bridge's order is type → already-linked → currency,
-  which is *not* Classic's order (type → currency → already-linked), so a list that both the
-  currency and the already-linked filter would have emptied is reported here as `allLinked`.
-  Neither key appears when the list is non-empty — that branch resolves `providerName` /
-  `providerLogoUrl` instead. The status code is unchanged in every case: still **HTTP 200 with
-  `{accounts: []}`**, never an error.
+  `fromBank` → `typeFiltered` and falls through to `currencyMismatch` as the last resort (the
+  currency filter only runs in case 1, where the FA already exists and therefore already has a
+  currency). The type filter runs first, then the currency filter. Neither key appears when the
+  list is non-empty — that branch resolves `providerName` / `providerLogoUrl` instead. The status
+  code is unchanged in every case: still **HTTP 200 with `{accounts: []}`**, never an error.
+
+  **Already-linked accounts are listed, not hidden (ETP-6517).** The former `unlinked` filter stage
+  and the `allLinked` reason are gone: `accounts` is empty only when nothing is offered
+  (`noAccounts` | `typeMismatch` | `currencyMismatch`). Every row is
+  `{saltEdgeAccountId, name, currency, nature, iban, linked}`, and `linkedAccountName` is present
+  only when `linked` is `true` (it can be `""` when that financial account has no name). An account
+  counts as **already linked** when either holds:
+  - the same Salt Edge account id sits on another financial account (any organization); or
+  - the same IBAN, compared normalized on both sides (trimmed, spaces removed, upper-case), sits on
+    another **active** financial account of the **same organization** that is actually linked to the
+    bank (it has a Salt Edge account id). A **soft-disconnected** account (the default disconnect,
+    `permanentDeletion=false`) keeps its Salt Edge id so it can be reconnected, so it STILL blocks, by
+    id and by IBAN. Only a **permanent** disconnect (which clears the PSD2 fields) or an account that
+    never was linked (e.g. created by hand with that IBAN) does not block.
+
+  The financial account being linked is excluded from both checks. The organization is the FA's own
+  for `link` and the current organization for `createAndLink`. The lookup fails closed: a lookup
+  error refuses the link.
+
+  **Known limitations.** The IBAN check compares the IBAN stored on the financial account
+  (`FIN_FinancialAccount.iban`), which is filled at link time only when the bank IBAN passes MOD-97
+  and its country matches the account's. An account linked without a stored IBAN (validation failed,
+  or the IBAN was edited by hand afterwards), a Card-type account (no IBAN), or one whose bank
+  returns no `extra.iban` is protected only by the Salt Edge account id; if the bank is reconnected
+  (new Salt Edge ids) such an account is not detected as a duplicate. There is no database
+  uniqueness constraint, so two simultaneous links can both pass the check.
+
+  **`link` / `createAndLink` refuse an already-linked account** with **HTTP 400** and the message key
+  `psd2BankAccountAlreadyLinked` (`{0}` = name of the financial account that holds it). The text tells the user to remove the connection of that account; it no longer says "disconnect first".
+  `createAndLink` checks BEFORE creating the account, so a refusal creates no financial account. The
+  classic `AisConnectionCallback` flow now also hides IBAN duplicates in its selection page.
+
+  **Popup behavior ("Cuentas de {banco}", `BankConnectionFlowUI.jsx`).** Linked rows are shown
+  **disabled** with an "Ya vinculada" badge (`financeAccountsBankConnectionAlreadyLinked`) and the
+  name of the financial account that holds them. When every row is linked, the hint
+  `financeAccountsBankConnectionAllLinked` is shown (`data-testid="bank-connection-all-linked-hint"`)
+  and "Vincular cuenta" stays disabled. The option title is the IBAN grouped by 4 (the account name
+  as a secondary line when it does not contain the IBAN), with the currency shown separately.
 
   **Why a code and not an English message.** The obvious alternative was an `AD_MESSAGE` from
   `com.etendoerp.psd2.bank.integration`, which is what Etendo Classic does — `AisConnectionCallback`
@@ -786,9 +956,10 @@ native app-shell UI; only the bank login is an external popup.
   **Frontend side.** `useBankConnectionActions.fetchAccounts` passes both fields through
   *without* defaulting them to `''` — the bridge omits them when there is nothing to explain, so
   `undefined` is semantic and an empty string would read as "a reason is present but unknown".
-  `useBankConnectionFlow` maps them in `NO_ACCOUNTS_REASON_KEYS` /
+  `fetchAccounts` also passes `maxFetchInterval` through (ETP-6151; `undefined` unless it is a finite
+  number, so the advisory stays silent when the bridge omits it; `useBankConnectionFlow` forwards it to the modal only with the flag ON). `useBankConnectionFlow` maps them in `NO_ACCOUNTS_REASON_KEYS` /
   `noAccountsMessage(emptyReason, accountCurrency, ui)` to
-  `financeAccountsBankConnectionNoAccountsCurrency` / `…Type` / `…AllLinked`, added to `en_US.json`,
+  `financeAccountsBankConnectionNoAccountsCurrency` / `…Type`, added to `en_US.json`,
   `es_ES.json` and `es_AR.json`. Two deliberate fall-backs to the generic
   `financeAccountsBankConnectionNoAccounts` label: `noAccounts` is **not** in the table (the generic
   wording already says exactly that), and a `currencyMismatch` that arrives without an
@@ -797,9 +968,178 @@ native app-shell UI; only the bank login is an external popup.
   fall-through covers an unknown or absent reason, so the SPA keeps working against a backend that
   predates ETP-5179.
 - **Row actions:** account rows show on hover a pencil (Edit account) and, for connected accounts,
-  a sync icon, both with tooltips.
+  a sync button with the `BankSyncIcon` (ETP-6154, see *Bank sync* below), both with tooltips.
 - **Sidebar:** the "Pendientes por conciliar" card shows only "Cuentas con pendientes" (the former
   "Sugerencias listas" / "Por regla" indicators were removed).
+
+### Bank sync: one at a time, shared by the four entry points (ETP-6154)
+
+**The problem.** A manual sync runs synchronously inside the HTTP request. The SPA gave up after 45 s
+while the server kept going, so a retry started a second sync of the same account that overlapped
+the first, and both imported the same movements. Each of the four entry points also fired its own
+request with no idea the others existed, and the row button and the kebab item had no busy state
+at all. A double click was enough to start two syncs.
+
+**Backend, in one paragraph.** The PSD2 module now runs every sync of an account under a
+per-account, non-waiting advisory lock (`AccountSyncLock`) and commits the imported lines before
+releasing it. This covers this window, the MCP, Classic's *Get Bank Statement* and the scheduled
+processes. A second sync of a locked account does not wait: the bridge answers `IN_PROGRESS` at
+once. A new `syncStatus` action of the bridge tells, per account, whether a sync is running and how
+the last fetch ended. Contract and codes: `com.etendoerp.go/docs/neo-headless.md` §4.12.1.8. Lock,
+duplicate check and timeouts: the PSD2 module's `README.md` → *One synchronization per account*.
+
+**Entry points.** All four read and drive the same per-account state, so they disable and spin
+together, whichever one started the sync:
+
+| Entry point | Component | Test ids | Label | Tooltip |
+|---|---|---|---|---|
+| List row, sync button (on hover) | `components/financial-accounts/AccountRowActions.jsx` | `account-row-refresh-{id}` (button), `account-row-refresh-wrap-{id}` (tooltip trigger), `account-row-refresh-icon-{id}` | `aria-label` = the tooltip text | `financeAccountsBankSyncTooltip`, or `financeAccountsBankSyncInProgress` while syncing |
+| Row kebab, "Sincronizar ahora" | `SyncNowMenuItem` in `components/financial-accounts/AccountRowMenu.jsx` | `account-row-menu-sync-{id}`, `account-row-menu-sync-icon-{id}` | `financeAccountsMenuSyncNow`, or `financeAccountsBankSyncInProgress` while syncing | a native `title` with the same two texts (a Radix tooltip inside a menu item would fight the menu for focus and hover) |
+| Imported statements toolbar, "Sincronizar extractos" | `SyncStatementsButton` in `windows/custom/financial-account/StatementsToolbar.jsx`, driven by `ImportedStatementsTab.jsx` | `statements-bank-sync-button`, `statements-bank-sync-wrap`, `statements-bank-sync-icon` | `financeAccountStatementsBankConnectionSync` | `financeAccountsBankSyncTooltip` / `financeAccountsBankSyncInProgress` |
+| Edit account modal, "Sincronizar ahora" | `BankSyncButton` in `windows/custom/financial-account/EditAccountModal.jsx` | `bank-connection-edit-sync`, `bank-connection-edit-sync-wrap`, `bank-connection-edit-sync-icon` | `financeAccountsMenuSyncNow` | `financeAccountsBankSyncTooltip` / `financeAccountsBankSyncInProgress` |
+
+While a sync of the account runs, each entry point is `disabled` with `aria-busy="true"` and its
+icon badge spinning. The modal button is also disabled, as before, while the modal is `busy` or the
+account is not connected. A disabled button fires no pointer events, so the row, toolbar and modal
+buttons sit inside a `<span>` that is the Radix tooltip trigger: without it, the "in progress"
+tooltip would never show exactly when it matters.
+
+The account's status line says it too. `SyncStatusInline` (list row and detail header) shows
+`financeAccountsBankSyncInProgress` with a pulsing dot (`account-sync-in-progress-{id}`,
+`aria-live="polite"`) instead of the last-sync age, which is about to change. The detail header is
+rendered in the page chrome through `useSetPageMeta`, outside the provider, so
+`FinancialAccountDetail` passes it the state explicitly through the `syncing` prop.
+
+**What is NOT disabled, by decision.** Only the sync actions are locked. Edit, disconnect, delete
+connection, reconnect, import settings, Save in the modal and every other action stay available
+during a sync.
+
+**Shared state: `BankSyncContext.jsx`.** `windows/custom/financial-account/BankSyncContext.jsx`
+owns "is this account syncing?" for the whole window. `FinancialAccountWindow` (`index.jsx`) mounts
+`BankSyncProvider` once at its root, so the list, the detail tabs and the Edit modal share it.
+
+| Export | Used by | What it does |
+|---|---|---|
+| `BankSyncProvider` | `index.jsx` | Mounts one controller for the window |
+| `useBankSync()` | `AccountsHeaderTable`, `FinancialAccountDetail`, `ImportedStatementsTab`, `EditAccountModal` | `{isSyncing(id), startSync(id, options), track(ids), subscribe(id, cb)}`. Its `startSync` drops the caller's `onDone` once the caller unmounts. Outside a provider (a component rendered on its own, as in unit tests) it falls back to a controller private to the caller: same behaviour, not shared |
+| `useBankSyncStatus(id)` | the row button, the kebab item, `SyncStatusInline` | Read-only `{syncing}`, no request, no fallback controller. Outside a provider it is always "not syncing" |
+| `useBankSyncTracking(bankSync, ids)` | `AccountsHeaderTable` (bank-connected rows on screen), `FinancialAccountDetail` (its account, when connected) | Declares the accounts a host shows, for discovery (below) |
+| `useBankSyncDone(bankSync, id, cb)` | `AccountsHeaderTable` (every account: reload the list), `FinancialAccountDetail` (its account: `reloadAccountAndList`) | Host-level reload for a finished sync nobody else reloads for |
+
+Lifecycle of one account:
+
+```
+startSync(id)
+  │  already running for id?  ── yes ──▶ no request; the caller's onDone joins the running sync;
+  │                                      info toast "in progress"; returns {status: IN_PROGRESS}
+  ▼ no (the Map entry is written synchronously, before any await: a double click cannot pass)
+beforeSync?()  ── throws ──▶ drop; toast unless the error is flagged `handled`; no callbacks
+  ▼
+POST ?action=sync
+  ├─ OK / WARNING / ERROR ─────────────▶ finish: callbacks, then ONE result toast
+  ├─ IN_PROGRESS (another tab, user, ──▶ info toast, then poll
+  │   MCP or scheduled run holds it)
+  ├─ BANK_CONNECTION_TIMEOUT (45 s) ───▶ poll silently (the server keeps going)
+  └─ any other error ──────────────────▶ finish: error toast, no callbacks
+
+poll: GET ?action=syncStatus every 3 s, paused while the tab is hidden
+  ├─ inProgress === false ─────────────▶ finish with resultOfFinishedSync(state, startedAt)
+  └─ 10 min elapsed, or 3 consecutive ─▶ give up: finish with no result (the timeout toast if the
+     failed or empty reads                request had timed out, nothing otherwise); reloads still run
+```
+
+- **Re-entry guard.** The controller keeps a `Map` of running syncs in a ref and writes the entry
+  before the first `await`. A second `startSync` for the same account, from the same button or any
+  other entry point, sends nothing.
+- **Polling.** `BANK_SYNC_POLL_INTERVAL_MS` = 3 s, `BANK_SYNC_POLL_GIVE_UP_MS` = 10 min,
+  `BANK_SYNC_POLL_MAX_FAILURES` = 3 consecutive reads that failed or omitted the account. It stops
+  while `document.visibilityState` is `hidden` and resumes on `visibilitychange`.
+- **What a polled sync ended with: `resultOfFinishedSync`.** The bridge's `lastResult` is the Salt
+  Edge fetch health, not the outcome of our import, so it can describe an older fetch. It is
+  trusted only when its `at` is not older than the moment this tab started (or discovered) the sync,
+  with 60 s of tolerance for clock skew. Otherwise a `lastSyncDate` that moved since then means the
+  import ran (`OK`). Neither: the outcome is unknown, no toast is shown, and the reloads show
+  whatever landed. These are instant comparisons, not calendar days, so there is no timezone trap.
+  A polled result never carries a `code`: `BANK_SYNC_DUPLICATE_CHECK_FAILED` only arrives on the
+  direct `sync` answer, so a sync followed after the 45 s timeout cannot report it.
+- **Discovery on mount.** The first time a host tracks an account id, its status is read once
+  (`syncStatus` for the new ids). An account found `inProgress` is marked as syncing and polled, so
+  reloading the page in the middle of a sync still shows it running. A sync discovered this way
+  finishes **silently** (this tab did not ask for it), but its reloads run. A failed discovery read
+  un-marks the ids, so the next tracking change retries them. Discovery is one read per id: a sync
+  started elsewhere after the page loaded is only noticed when someone here starts one (the bridge
+  then answers `IN_PROGRESS` and this tab joins it).
+- **Who reloads what.** When a sync finishes, the `onDone` callbacks of the components that asked
+  for it or joined it, and are still mounted, run. Only when there is none do the host listeners
+  (`useBankSyncDone`) run instead, so each reload runs once:
+
+  | Started from | `onDone` | Reload |
+  |---|---|---|
+  | List row or kebab | none | the list's `useBankSyncDone` → `reload()` |
+  | Imported statements toolbar | `refreshStatements()` + `onSynced()` | statements, lines and the account's `lastSyncDate` |
+  | Edit account modal | `refresh()` + `onSaved()` | the modal's status, then the host's own `onSaved` |
+  | Discovered (reload, another user, MCP, scheduled) | none | the host listeners: list reload, or `reloadAccountAndList` in the detail |
+
+**`syncStatus` on the client.** `useBankConnectionActions().syncStatus(ids)` sends
+`GET ?action=syncStatus&financialAccountIds=a,b`, not the `POST` form: a `POST` on this report spec
+needs write access to the Financial Account window, so read-only roles got 403 and never saw
+"in progress". The ids are deduplicated and split into chunks of `SYNC_STATUS_MAX_IDS` (200, the
+bridge's limit; it answers 400 above that), the chunks run in parallel and their maps are merged.
+The accounts list can grow past 200 through "load more", which is why chunking exists. Each read has
+a 15 s timeout: it runs every few seconds while a sync is pending, so a slow answer is dropped and
+retried on the next tick. The bridge omits the ids this session cannot read. A refused request now
+also carries the `code` of its error body as `err.code`.
+
+**One notifier: `bankSyncNotify.js`.** `windows/custom/financial-account/bankSyncNotify.js` is the
+only place a sync outcome becomes a toast. It replaces three hand-copied handlers that had drifted
+apart (the list toasted a WARNING with `toast.info`, the statements tab showed
+`BANK_CONNECTION_TIMEOUT` raw):
+
+| Outcome | Toast | Text |
+|---|---|---|
+| `IN_PROGRESS` (or a second click joining a running sync) | `toast.info` | always our own `financeAccountsBankSyncInProgress`, never the bridge's |
+| `ERROR` | `toast.error` | the translated message, else `financeAccountsBankConnectionSyncError` |
+| `WARNING` | `toast.warning` (ETP-5181) | the translated message, else `financeAccountsBankConnectionSyncDone` |
+| `OK` or no status | `toast.success` | the translated message, else `financeAccountsBankConnectionSyncDone` |
+| A request that threw (network, HTTP error, client timeout) | `toast.error` | through `notifyBankSyncError` |
+
+`translateBankSyncMessage(message, code, ui)` decides the text. A message that the
+`lib/backendErrors.js` map knows word for word is shown in its own translation. Any other prose
+gives way to the code's label, so the raw text of a coded result is never shown. Codes are
+translated by identity (`CODE_ONLY_KEYS`): `BANK_SYNC_LOCK_UNAVAILABLE` →
+`backendError.bankSyncLockUnavailable`, `BANK_SYNC_DUPLICATE_CHECK_FAILED` →
+`backendError.bankSyncDuplicateCheckFailed`. The client's own timeout sentinel
+`BANK_CONNECTION_TIMEOUT` is now in the message map (`financeAccountsBankConnectionTimeout`), and a
+bare code with no label yields the generic text, so no protocol token ever reaches the user.
+
+**The icon: `BankSyncIcon`.** `components/financial-accounts/BankSyncIcon.jsx` is the icon of the
+four entry points: a `Landmark` (the glyph this window already uses for the bank connection) with a
+small `ArrowDownUp` badge in its bottom-right corner. It replaces `RefreshCw`, which read as "reload
+the screen" and looked the same as the toolbar's refresh button next to it. While syncing
+(`spinning`), only the badge turns, so the bank stays legible. It is `aria-hidden`: the button that
+hosts it carries the accessible name. The badge's backdrop (`badgeClassName`) must match the surface
+behind it so the badge reads as cut out of the bank: the hovered row's `--row-hover-bg` on the
+list, `bg-popover` (focused: `bg-accent`) in the kebab, `bg-primary` on the toolbar's primary
+button, and the default `bg-card` in the modal. Rows and the toolbar size it `h-5 w-5`; the kebab
+and the modal use `h-4 w-4`.
+
+**i18n.** New keys, in `en_US.json`, `es_ES.json` and `es_AR.json`:
+
+| Key | es_ES | en_US |
+|---|---|---|
+| `financeAccountsBankSyncTooltip` | Sincronizar movimientos bancarios | Sync bank transactions |
+| `financeAccountsBankSyncInProgress` | Sincronización en curso, por favor espere… | Sync in progress, please wait… |
+| `backendError.bankSyncLockUnavailable` | No se pudo iniciar la sincronización bancaria en este momento. Inténtalo de nuevo en unos instantes. | The bank sync could not start right now. Try again in a moment. |
+| `backendError.bankSyncDuplicateCheckFailed` | No se pudo comprobar si algunos movimientos bancarios ya estaban importados y no se importaron. Vuelve a sincronizar. | Some bank transactions could not be checked for duplicates and were not imported. Try syncing again. |
+
+Reused: `financeAccountsMenuSyncNow`, `financeAccountStatementsBankConnectionSync`,
+`financeAccountsBankConnectionSyncDone`, `financeAccountsBankConnectionSyncError`,
+`financeAccountsBankConnectionTimeout`. The bridge's own `IN_PROGRESS` message
+(`psd2BankSyncInProgress` in com.etendoerp.go's `neo_hints_es.properties`) carries the same es_ES
+text, but the SPA never shows it: the notifier uses its own key.
+
+All of this is custom window code: no `decisions.json` change and no `make regen`. Every request
+goes through `useApiFetch` (via `useBankConnectionActions`).
 
 ### Disconnecting: two modes (ETP-4764)
 
@@ -821,6 +1161,12 @@ It is a separate flag rather than a tri-state `bankConnected` because several SP
 `bankConnected === true`.
 
 - connected → sync, import settings, Desconectar / Borrar conexión
+- connected but stale (`bankConnectionStale`, ETP-5089) → the connected actions **plus Reconectar**
+  (`account-row-menu-reconnect-stale-{id}`), and the stale banner in Editar Cuenta. It is a fourth
+  flag, never folded into `bankReconnectable`: the account is still linked, so it keeps sync and
+  disconnect and its transfers are not blocked. The list reads it from an `EXISTS` appended as the
+  last column of `ACCOUNTS_SQL`, with the same rule as `isConnectionStale` and the Classic header's
+  Reconnect logic (`AD_AUXILIARINPUT`) — change one, change the three.
 - deactivated (`bankReconnectable`) → **Reconectar** + Borrar conexión. Offering a from-scratch
   "Conectar banco" here would create a second connection and orphan the surviving one.
 - no link → Conectar banco
@@ -845,13 +1191,30 @@ mark the connection active again and refresh the consent expiry. Classic does no
 Edge redirects straight into `AisConnectionCallback`, which does the same work server-side. Without
 the follow-up call the connection stays inactive and a deactivated account can never be revived.
 
-Bridge actions: `connect` (optional `financialAccountId` → provider preselect) · `accounts` ·
-`providers` · `link` · `createAndLink` · `reconnect` · `reconnect-callback` · `disconnect`
-(optional `permanentDeletion`, default `false`) · `sync` · `import-settings` · `status` (returns
-`reconnectable`).
+Bridge actions: `connect` (optional `financialAccountId` → provider preselect) · `accounts` (returns
+`maxFetchInterval` with flag `psd2-statement-import-settings` ON, ETP-6151) · `providers` · `link` and `createAndLink` (both require `importFromDate`
+and `statementGrouping` with the flag ON, ETP-6151; ignored with it OFF) · `reconnect` · `reconnect-callback` · `disconnect`
+(optional `permanentDeletion`, default `false`) · `sync` (`status` `OK|WARNING|ERROR|IN_PROGRESS`,
+ETP-6154) · `syncStatus` (`POST` with `financialAccountIds[]` or `GET` with
+`?financialAccountIds=a,b`, at most 200 ids, ETP-6154) · `import-settings` (needs a resulting from-date and a valid grouping with the flag ON, ETP-6151) · `status` (returns
+`reconnectable`). Contract of `sync` and `syncStatus`: `com.etendoerp.go/docs/neo-headless.md`
+§4.12.1.8.
+
+**Feature flag `psd2-statement-import-settings` (ETP-6151).** The import-settings fields of the
+connect flow, their validation and the `maxFetchInterval` of `accounts`, and the delete of statements
+of a bank-connected account (see `financial-account.md`) are all behind one boolean flag, evaluated per
+account (targeting key = the account email, lowercase `email` attribute) on the backend
+(`Psd2ImportSettingsFlag`) and in the SPA (`usePsd2ImportSettingsFlag`), default OFF; absent in the
+control plane means OFF for everyone, and OFF reproduces the pre-ETP-6151 behaviour. Registry entry
+`psd2-statement-import-settings` in `flags-registry.json` (TTL placeholder 2026-12-31); rollout
+prerequisite and local switches: `docs/feature-flags.md` and `com.etendoerp.go`
+`docs/feature-flags-and-tenant-upgrade.md`.
+
 Frontend: `hooks/useBankConnectionActions.js`, `hooks/useBankConnectionFlow.js`,
 `pages/BankConnectionCallbackPage.jsx`, `windows/custom/financial-account/BankConnectionFlowUI.jsx`,
-`windows/custom/financial-account/BankConnectionDeleteConfirmModal.jsx`.
+`windows/custom/financial-account/BankConnectionDeleteConfirmModal.jsx`; for the sync (ETP-6154)
+`windows/custom/financial-account/BankSyncContext.jsx`, `windows/custom/financial-account/bankSyncNotify.js`
+and `components/financial-accounts/BankSyncIcon.jsx`.
 
 ### Widget language and the waiting overlay (ETP-5102)
 
@@ -965,7 +1328,7 @@ options available.
 
 ## Backend endpoint — `financial-account` spec (W, generic CRUD + hook)
 
-**ETP-4239 converted the spec from report-style (`SPEC_TYPE=R`, `?action=` routing) to a generic W (window) spec** over the core Financial Account AD window (`94EAA455D2644E04AB25D93BE5157B6D`). The `account` header entity is served by the generic NEO CRUD, with `FinancialAccountHandler` (`@Named("financialAccountHeaderHandler")`, wired via `ETGO_SF_ENTITY.Java_Qualifier`) running as a **pre/post hook** — the same pattern as `SalesInvoiceHeaderHandler`. This also makes the entity **agentic**: MCP agents can `etendo_list` / `etendo_create` financial accounts of the 3 types (Bank `B` / Cash `C` / Card `CA`).
+**ETP-4239 converted the spec from report-style (`SPEC_TYPE=R`, `?action=` routing) to a generic W (window) spec** over the core Financial Account AD window (`94EAA455D2644E04AB25D93BE5157B6D`). The `account` header entity is served by the generic NEO CRUD, with `FinancialAccountHandler` running as a **pre/post hook** — the same pattern as `SalesInvoiceHeaderHandler`. Since ETP-5588 it is bound by `@NeoExtension(spec = "financial-account", entity = "account")` only (no `Java_Qualifier`, no `@Named`; see `neo-headless.md` §5.3.a). This also makes the entity **agentic**: MCP agents can `etendo_list` / `etendo_create` financial accounts of the 3 types (Bank `B` / Cash `C` / Card `CA`).
 
 | Operation | HTTP | URL | Notes |
 |-----------|------|-----|-------|
@@ -1168,10 +1531,12 @@ redirects there) with active accounts in two currencies, e.g. EUR + USD under an
 `C_Country_ID` used to be backend-only: `FinancialAccountHandler` derived it from the IBAN's ISO prefix and silently overwrote whatever was there, so a Cash/Card/IBAN-less-Bank account was always left with no country and no way to set one, and Salt Edge-connected accounts could never disagree with their own IBAN. Country is now a normal, always-editable field — required on create by `NewAccountWizard`/`AccountFormStep` (all three account types) and, since ETP-5473, by the backend for every caller. `EditAccountModal` does **not** require it: it can be cleared on edit except on a Bank account that keeps an IBAN (the backend applies the same rule) — pre-filled with the active organization's country (`defaults.country` above) but never locked, unlike Type/Currency which lock once the account has transactions or a bank link.
 
 - **Server-side country rule (ETP-5473)** — the backend now mirrors the UI exactly (the New Account form on create, `EditAccountModal` on update), so an API/MCP caller can no longer create an account the UI would refuse:
-  - **Create** (Bank, Cash and Card alike): a missing, `null` or blank `country` → 400 `Country is required`; an id that does not resolve → 400 `Invalid country`.
-  - **Update**: a `country` id that does not resolve → 400 `Invalid country`. Sending `country: null` or blank **clears** it, and the handler normalizes the value to JSON `null` so it persists as `NULL`, never `''`. That is allowed for Cash and Card accounts and for a Bank account whose effective IBAN (the body's, else the stored one) is blank. On a Bank account that keeps a non-blank IBAN it is rejected with 400 `A bank account with an IBAN must have a country.`, the same rule `EditAccountModal` enforces client-side (`missingCountry` → `financeAccountsNewCountryRequiredForIban`). A PUT/PATCH that carries neither `iBAN` nor `country` skips all of this, so legacy rows stored without a country (seed data, pre-ETP-4896 accounts) keep accepting unrelated edits (rename, tolerances, archive, …).
+  - **Create** (Bank, Cash and Card alike): a missing, `null` or blank `country` → 400 `Country is required`.
+  - **A `country` id that does not resolve** (create or update) is refused **before** `FinancialAccountHandler` runs, by the ETP-5785 write preflight (`NeoWritePreflight` / `NeoReferenceOwnership`): `unknown_reference`, "A referenced record does not exist or is not accessible." — 400 on REST, 422 on MCP (`McpToolResponses.classifiedEnvelope`). On MCP a value that is not an id at all (a name) gets `McpFkResolver`'s 422 `not_found`. Both shared refusals stay in **English** for now — localizing them is a separate cross-cutting MCP-messages ticket. The handler's own 400 `Invalid country` (`ETGO_FinAccInvalidCountry`) is only a defensive fallback for when the preflight fails open.
+  - **Update**: sending `country: null` or blank **clears** it, and the handler normalizes the value to JSON `null` so it persists as `NULL`, never `''`. That is allowed for Cash and Card accounts and for a Bank account whose effective IBAN (the body's, else the stored one) is blank. On a Bank account that keeps a non-blank IBAN it is rejected with 400 `A bank account with an IBAN must have a country.`, the same rule `EditAccountModal` enforces client-side (`missingCountry` → `financeAccountsNewCountryRequiredForIban`). A PUT/PATCH that carries neither `iBAN` nor `country` skips all of this, so legacy rows stored without a country (seed data, pre-ETP-4896 accounts) keep accepting unrelated edits (rename, tolerances, archive, …).
   - **No IBAN→country derivation**. Until ETP-5473 a body carrying an IBAN but no country got its country filled in from the IBAN prefix (a fallback kept by ETP-4896 for API/MCP callers). The UI never derived it, so the backend no longer does either. A create with an IBAN and no country is rejected with `Country is required`. A PATCH that adds an IBAN to a legacy Bank account with no stored country, without sending a country in the same body, is rejected with `A bank account with an IBAN must have a country.`.
-  - Both messages are translated in the SPA through `lib/backendErrors.js`: `Country is required` → `backendError.countryRequired` (new), and `A bank account with an IBAN must have a country.` → `backendError.countryIban` (existing). See the "Backend error messages are translated in the SPA" note under "Not implemented yet". The New Account form requires Country, so it never reaches `Country is required`. `EditAccountModal` pre-checks the IBAN-without-country case (`financeAccountsNewCountryRequiredForIban`, blocks Save). That check fires when Country is actively cleared during the edit, **or** when the IBAN is edited while Country is empty (a legacy country-less Bank account). A rename-only edit of such an account leaves the IBAN untouched and still saves. The backend messages remain the safety net for what slips past (a stale/empty `countryIbanRules`, a race with another tab).
+  - **The handler's refusals are answered in the caller's language and keyed** (ETP-5473 QA reject: REST/MCP returned English to an es_ES user). They are `AD_MESSAGE`s of `com.etendoerp.go` — `ETGO_FinAccCountryRequired` ("Country is required" / "El país es obligatorio"), `ETGO_FinAccIbanRequiresCountry` ("A bank account with an IBAN must have a country." / "Se necesita el País para una cuenta IBAN.") and the fallback `ETGO_FinAccInvalidCountry` ("Invalid country" / "País no válido") — resolved in the request language by `NeoMessageText` and published in `error.messageKeys`; HTTP statuses are unchanged (400). The Spanish text is the SPA's own es_ES `backendError.countryRequired` / `countryIban` / `invalidCountry` copy verbatim, so an MCP caller and the UI read the same sentence — change both together. Backend reference: `neo-headless.md` §4.12.1.9.
+  - The SPA maps them **by key** through `lib/backendErrors.js` `BACKEND_ERROR_KEY_MAP`: `ETGO_FinAccCountryRequired` → `backendError.countryRequired`, `ETGO_FinAccInvalidCountry` → `backendError.invalidCountry`, `ETGO_FinAccIbanRequiresCountry` → `backendError.countryIban`, so the toast is the SPA's own wording whatever language the prose arrived in. `NewAccountWizard` and `EditAccountModal` both pass `messageKeys: extractBackendMessageKeys(err.body)`. The English exact-match entries in `BACKEND_ERROR_MAP` stay only as the fallback for a backend that predates the keys. The New Account form requires Country, so it never reaches `Country is required`. `EditAccountModal` pre-checks the IBAN-without-country case (`financeAccountsNewCountryRequiredForIban`, blocks Save). That check fires when Country is actively cleared during the edit, **or** when the IBAN is edited while Country is empty (a legacy country-less Bank account). A rename-only edit of such an account leaves the IBAN untouched and still saves. The backend messages remain the safety net for what slips past (a stale/empty `countryIbanRules`, a race with another tab).
   - **API/MCP callers:** when updating the IBAN of a Bank account whose stored record has no country, send `country` in the same body. A full-record PUT that re-sends the IBAN without a country is rejected with `A bank account with an IBAN must have a country.`
   - No data-fix: existing accounts stored without a country are left as they are.
 - **Validation** (`FinancialAccountCountrySupport.validateIbanCountryPair`, Java) runs whenever the body touches `iBAN` or `country` on a Bank account with a non-blank effective IBAN, mirroring trigger `FIN_FINANCIAL_ACCOUNT_TRG2`'s own `IF (:NEW.TYPE='B') ... IF (:NEW.IBAN IS NOT NULL)` guards so Cash/Card accounts and IBAN-less Bank accounts are never rejected. A mismatched pair now returns a **readable 400** instead of the trigger's raw `@20259@`/`@20257@`/`@COUNTRY_IBAN@` message, which `NeoErrorSanitizer` would otherwise flatten into a generic 500. The frontend runs the same checks client-side first (`@/lib/countryIban.js`'s `validateIbanForCountry`, mirrored against the `countryIbanRules` catalog) so the 400 is a safety net, not the primary UX.
@@ -1191,9 +1556,68 @@ redirects there) with active accounts in two currencies, e.g. EUR + USD under an
 
   Unchanged by this: `SaltEdgeAccountLinkHelper.populateBankIBANField` still reconciles a linked account's country against the IBAN Salt Edge returns and surfaces a mismatch as a **warning toast** (via `data.warning`) rather than blocking — that path now only matters for already-linked accounts, and no change was made to that helper.
 
+### SEPA remittances on Bank accounts (ETP-6148)
+
+There is no per-account «Admite remesas» switch and no `EM_ETGO_Allow_Remittance` column. The column,
+the `eTGOAllowRemittance` field, the «Remesas SEPA» section of «Editar cuenta» and its refusals were
+removed by a product decision; an earlier iteration of ETP-6148 had them.
+
+- **Automatic.** Creating a **Bank** (`B`) account while the `sepa-remittances` flag is on for the
+  user links the two SEPA remittance payment methods (collection and payment) to it. The client is
+  provisioned the first time. Both the manual create and the bank-connection `createAndLink` do
+  it, server-side (com.etendoerp.go). Cash and Card accounts are untouched.
+- **The only new create refusal** is 409 `ETGO_RemittanceProvisioningConflict` (a concurrent
+  provisioning; retry). It is mapped to `backendError.remittanceProvisioningConflict`.
+- **No backfill.** An account created before the feature, or while the flag was off, has no
+  remittance methods. The remittance header refuses it (see [remittance.md](remittance.md)).
+- **SEPA creditor identifier (AT-02), ETP-6247.** In **Edit account → Remittances** (a Bank account
+  for a role with the `sepaRemittances` capability) the «Identificador del acreedor» field is **one
+  more field of the form**, saved by «Guardar cambios» together with name, IBAN and BIC.
+  - It shows **only the value stored on the account** (`accountCreditorId` of the remittance
+    `sepaFileData` action) and is **empty** when there is none, with a neutral placeholder like
+    BIC/SWIFT. The modal has **no** origin caption, **no** proposal computed from the organization
+    and **no** «Usar el calculado» or own «Guardar» button: the proposal lives only in the remittance
+    window (see [remittance.md](remittance.md)). The (i) tooltip is kept.
+  - Format is checked inline (`lib/sepaCreditorId.js`, a mirror of the backend `SepaCreditorId`;
+    the server stays the authority). An invalid value blocks «Guardar cambios».
+  - On save it calls `saveCreditorId` on the record `new` with `accountId` and `saveToAccount: true`,
+    **only when the normalized value changed and is not empty**, after the account update. A server
+    refusal is shown translated (the check-digits refusal names the digits the server expects) and
+    keeps the modal open.
+  - **A saved identifier cannot be emptied**: the backend has no delete, so clearing the field shows
+    the hint `sepaCreditorIdCannotClear` and blocks the save (restore or retype a value). An account
+    with none saved may stay empty and saves its other fields as usual.
+  - If the read is refused (no remittance payment methods, flag off), the section is hidden. The state
+    lives in `useAccountCreditorId.js`; `SepaCreditorIdSection.jsx` only renders it.
+  - The value is the default for new collections; a draft collection may override its own copy and
+    optionally update the account's (remittance window).
+- The remittance window that uses these accounts is described in [remittance.md](remittance.md).
+
+#### Transaction status: remittance codes (ETP-6148)
+
+The Remittance module adds two codes to the payment status list (the AD reference shared by
+`FIN_Finacc_Transaction.Status` and `FIN_Payment.Status`), so the transaction status enum now has
+11 codes.
+
+- **`enumValues` for all 11 codes.** `decisions.json` → `entities.transaction.fields.status`
+  declares every code, in AD order, with its genericLabels key as `name`: `statusRpap`,
+  `statusRpae`, `statusRpvoid`, `statusRemSent`, `statusPpm`, `statusRpr`, `statusRemCancel`,
+  `statusRdnc`, `statusPwnc`, `statusRppc` and `statusEtgoerr`.
+  - The grid column already used these keys.
+  - The override also makes the read-only form select resolve them (`tMenu`) in every locale. Before it, the select showed the AD names that have no es_ES translation: «Remitted», «Settled in Remittance» and «Payment Error».
+  - An override replaces the whole list, so a new code in the list has to be added here too.
+- **`REM_SENT`** («Remesado» / «Remitted», key `statusRemSent`) and **`REM_CANCEL`** («Liquidado en
+  remesa» / «Settled in remittance», key `statusRemCancel`) are in the global catalog of
+  `lib/statusBadge.js`. The codes are unique, so they belong there.
+  - `statusLabel` maps each code to its key.
+  - `getStatusTone` gives `REM_SENT` the **warning** tone (sent, waiting for the bank) and `REM_CANCEL` the **success** tone (settled).
+  - The same entries cover Payment In / Payment Out, whose hand-written status column (`PaymentHeaderTableBase`) has no entry for these codes.
+- Not covered: the Movements tab badge (`movementStatusConfig.js`) has no entry for either code, so it
+  shows no badge for them.
+
 Server-side IBAN/country validation helpers live in `FinancialAccountCountrySupport` (`com.etendoerp.go`), extracted out of `FinancialAccountHandler` to keep it under Sonar's method-count ceiling — same rationale as `FinancialAccountDeleteSupport`.
 
-**MCP hook parity (ETP-4239, runtime change):** `McpToolRouter` now resolves the entity's `NeoHandler` by `Java_Qualifier` and runs `handle()` (pre, may mutate the body) / `afterHandle()` (post) around `etendo_create` / `etendo_update` / `etendo_delete` — previously MCP writes bypassed ALL entity hooks (no validation, no derivation). This applies to every W spec, not just financial-account.
+**MCP hook parity (ETP-4239, runtime change):** `McpToolRouter` now resolves the entity's `NeoHandler` (annotation first, `Java_Qualifier` as fallback, through `NeoExtensionDispatcher`) and runs `handle()` (pre, may mutate the body) / `afterHandle()` (post) around `etendo_create` / `etendo_update` / `etendo_delete` — previously MCP writes bypassed ALL entity hooks (no validation, no derivation). This applies to every W spec, not just financial-account.
 
 **MCP delete response + unknown-id status (ETP-5474, runtime change):** `FinancialAccountHandler.deleteAccount` answers a successful account `DELETE` with `204 No Content`, which `etendo_delete` used to render as `{}` — so an agent read a successful delete as a failure. `McpToolRouter.handleDelete` now returns `{"deleted": true, "id": "<id>"}` for any handler 2xx (other than 202) with an empty body, the same shape as the generic delete path; REST and the SPA are unchanged (still 204). An **unknown** account id on `DELETE` now answers `404 not_found` ("Account not found") instead of 400; a blank id stays 400 and dependency blockers stay 409 with the reason sentence (e.g. "Cannot delete this account. This account has registered transactions. …"). No UI impact: `useBulkRowDelete`/`batchDelete` treat any 4xx as a refusal alike, and `useAccountMutations().deleteAccount` only special-cases 409. Out of scope: `guardArchive` (the `PATCH {active: false}` path) still answers 400 for a missing account. Verified live via MCP on 2026-09-28 (delete → confirmation and row gone; second delete → 404; "Caja", with transactions → 409 with reason, row kept). Platform reference: `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md` §4.12.16.
 
@@ -1212,7 +1636,7 @@ etendo_action {spec:"financial-account", entity:"account", id:<financial account
 
 | Action | Kind | Parameters (required in **bold**) | What the UI allows, and so the action |
 |---|---|---|---|
-| `listMovements` | read | — | the Movements list: `transactions[]` (`processed`, `posted`, `paymentId`, `transferTxnId`, …) and `totals` |
+| `listMovements` | read | optional `fromDate`/`toDate` (inclusive), `limit`/`offset` | the Movements list, newest first: `transactions[]` (`processed`, `posted`, `paymentId`, `transferTxnId`, …) narrowed to the range and paged, `totals`, `totalRows` (movements in the range) and `balanceAtToDate` (balance at the end of `toDate`; the current balance without it) |
 | `movementGlItems` | read | `search` | the G/L item picker |
 | `createMovement` | write | **`trxType`** (`BPD`\|`BPW`), **`amount`** (> 0), **`date`**, **`glItemId`**, `description` (≤ 255), `bpartnerId`, `projectId`, `costcenterId`, `productId`, `process` (`true` = *Confirmar*; default = *Guardar*, a draft) | no bank fee, a G/L item is mandatory, the date is also the accounting date |
 | `updateMovement` | write | **`movementId`** + only what changes | not on a posted movement nor on one of a payment/collection; a processed one takes only description, G/L item, contact and dimensions |
@@ -1260,6 +1684,41 @@ Posting stays on `financial-account/transaction` (`post` / `unpost`). Runtime re
 `com.etendoerp.go/docs/neo-headless.md` §4.12.1.4 (movements), §4.12.1.5 (transfers) and §4.12.9
 (differences with the SPA's route).
 
+## MCP / agent access to the bank connection (ETP-5804, ETP-6154)
+
+The two disconnect options of "Editar cuenta" and the row kebab (see "Disconnecting: two modes
+(ETP-4764)" above) and, since ETP-6154, the sync and its status are declared actions of
+`financial-account/account`, called with
+`etendo_action {spec:"financial-account", entity:"account", id:<financial account id>, action:...}`:
+
+| Action | Mode | Effect |
+|---|---|---|
+| `disconnectBank` | soft, reversible (`permanentDeletion=false`) | Sync stops; normally the account keeps its link and history and can be reconnected from the UI; a connection shared by several accounts is unlinked instead (`permanent:true, reconnectable:false`), so the agent reads `reconnectable`. Repeating it while the account is still soft-disconnected is safe (200); once the account is unlinked there is nothing left to disconnect and it answers 404. Releases the account for manual bank statements, which a connected account rejects with 409 |
+| `deleteBankConnection` | permanent, irreversible (`permanentDeletion=true`) | Deletes the connection at Salt Edge and unlinks the account; the bank connection then no longer blocks deleting it (other delete blockers may still apply). Its description instructs the agent to ask the user first and call it only after they confirm |
+| `syncBank` | write | Imports the account's new bank movements, exactly as the Sincronizar buttons do, synchronously. Answers `{status: OK\|WARNING\|ERROR\|IN_PROGRESS, code?, message, lastSyncDate}`. `IN_PROGRESS` means another sync of the account is running (from the UI, the scheduled import or another agent): none is started, and the agent polls `bankSyncStatus`. `code` is `BANK_SYNC_LOCK_UNAVAILABLE` or `BANK_SYNC_DUPLICATE_CHECK_FAILED`, both retriable |
+| `bankSyncStatus` | read | `{inProgress, lastSyncDate, lastResult: {status: OK\|ERROR\|null, message, at}}` for the account, without starting a sync. `lastResult` is the bank connection's last attempt to reach the bank, not the outcome of the import |
+
+The disconnect actions answer `{disconnected, permanent, reconnectable}`; an account with no
+connection answers 404.
+
+**There is no server-side MCP timeout.** `syncBank` waits for the bank, so the agent's client may
+give up while the sync keeps running on the server. The action descriptions and the entity's
+`AGENT_PROMPT` (`agent-prompts/financial-account/account.md`) tell the agent to poll
+`bankSyncStatus` every few seconds until `inProgress` is `false` after an `IN_PROGRESS` answer or a
+timeout, instead of calling `syncBank` again. `pSD2GetBankstatement` stays hidden
+(`MCP_CONFIG.actions.hidden`); it is protected by the same per-account lock anyway.
+
+**Role gate (ETP-6154).** All four actions now pass the check the SPA's own request passes:
+report-spec access to `financial-account-bank-connection`, as a `POST` for `syncBank`,
+`disconnectBank` and `deleteBankConnection` and as a `GET` for `bankSyncStatus`, else **403**. This
+closes a gap open since ETP-5804: the MCP authorizes `etendo_action` as a read of
+`financial-account`, so a role with read-only access to the Financial Account window could
+disconnect or delete a bank connection through the MCP although the UI never offers it to that
+role.
+
+Connecting and reconnecting stay hidden from the MCP: they need the account holder to authenticate at
+the bank (SCA). Runtime reference: `com.etendoerp.go/docs/neo-headless.md` §4.12.1.8.
+
 ## MCP / agent access to bank statements (ETP-5447, ETP-5469)
 
 Bank statements are reachable from the MCP as **declared actions of the R spec
@@ -1284,7 +1743,7 @@ and reads the catalogue (descriptions, `idDescription`, JSON-Schema parameters) 
 | `updateStatement` | write | bank statement (`FIN_BankStatement`) | `POST ?action=update` — drafts only; replaces the unmatched lines |
 | `processStatement` | write | bank statement | `POST ?action=process` |
 | `reactivateStatement` | write | bank statement | `POST ?action=reactivate` — does not reverse reconciliations |
-| `deleteStatement` | write | bank statement | `POST ?action=delete` — drafts only; 409 on a PSD2-connected account, 400 while matched lines remain |
+| `deleteStatement` | write | bank statement | `POST ?action=delete` — a draft; on a PSD2-connected account 409 with flag `psd2-statement-import-settings` OFF, and with it ON (ETP-6151) also a processed one (reactivated and deleted in one step); 400 when posted or while matched lines remain (a processed one on an unconnected account is 400 too). The action description is static and states both rules |
 
 Parameters, line shape and refusals are documented once, in the runtime reference
 (`com.etendoerp.go/docs/neo-headless.md` §4.12.1.2) and in the catalogue itself; this guide does not
@@ -1441,6 +1900,11 @@ financeAccountsArchiveSuccess        "Account archived"
 financeAccountsArchiveOpenRecon      "Cannot archive an account with open reconciliations"
 financeAccountsMenuEdit              "Edit account"
 financeAccountsMenuArchive           "Archive account"
+financeAccountsRemittanceSection     "SEPA remittances"                (ETP-6148)
+financeAccountsRemittanceAllow       "Allows remittances"              (ETP-6148)
+financeAccountsRemittanceAllowHint   "Turning it on requires a valid IBAN and enables the remittance payment methods on this account." (ETP-6148)
+backendError.remittanceAccountNotBank, backendError.remittanceAccountIbanRequired,
+backendError.sepaRemittancesDisabled                                   (ETP-6148, see the refusals table above)
 ```
 
 ## Not implemented yet (follow-up tasks)
@@ -1460,6 +1924,6 @@ financeAccountsMenuArchive           "Archive account"
 - **Remaining `FIN_Financial_Account_Acct` columns** (ETP-4530/ETP-4872): `receivePaymentAccount`, `makePaymentAccount`, `creditAccount`, `debitAccount` stay `discarded` in `decisions.json` — explicitly out of scope per the ETP-4872 ticket, unlike the deposit/withdrawal/bank-fee/revaluation accounts it moved to `editable`.
 - **"No field required" is an inference, not a confirmed product decision** (ETP-4872): the ticket's field tables carry no "required" marker for any of the 9 accounting fields, so the old `fINAssetAcct`-required validation was dropped entirely rather than moved to one of the new fields. This is flagged as pending product/PM confirmation in the implementation plan's Open Questions — do not treat it as permanently settled without checking whether that confirmation has since landed.
 - **New-account "Con conexión" path is NOT country-gated** (ETP-4896): the Spain-only restriction applies to *accounts*, which is what Test Cases 5–7 specify ("una cuenta … tiene como país X"). In the New Account wizard's CONNECTION step no account and no country exist yet — the account is created *from* whichever bank account Salt Edge returns — so there is nothing to gate on. Consequence worth knowing: a user can still reach Salt Edge from that step and pick a non-Spanish provider via the BankPicker's country filter (`BANK_COUNTRIES` offers ES/IT/FR/DE/PT/GB/NL/BE/IE/AT). Whether that filter should also be restricted to ES is a **product decision left open**, deliberately not assumed here.
-- **Backend error messages are translated in the SPA, not the backend** (ETP-4896 QA follow-up): `NeoResponse.error` carries only `{message, status}` — no machine-readable `code` — so this window routes `err.message` through the shared `lib/backendErrors.js#translateBackendError`, which recognises Etendo's English literals by text (exact-match table plus prefix/suffix matchers for the interpolated ones) and maps them to `backendError.*` locale keys. Both surfaces use it: `EditAccountModal` (which previously had its own ad-hoc one-entry table, now deleted) and `NewAccountWizard` (which previously showed raw English on create). **Consequence: the Java message literals in `FinancialAccountCountrySupport` are a de facto wire contract** — rewording one silently drops the user back to English, so its matcher and locale key must change in the same commit. The frontend pre-checks are meant to catch these before the request fires; this is the safety net for what slips past (a stale/empty `countryIbanRules`, a race with another tab, an API/MCP-shaped body). A stable `error.code` contract would be sturdier — there is precedent (`MISSING_REQUIRED_FIELDS` in `NeoCrudHandler` ↔ `useEntity`) — but it touches the wire format and its MCP/API consumers, so it stays a **follow-up option**, not part of this fix.
+- **Backend error messages are translated in the SPA, not the backend** (ETP-4896 QA follow-up): `NeoResponse.error` carries only `{message, status}` — no machine-readable `code` — so this window routes `err.message` through the shared `lib/backendErrors.js#translateBackendError`, which recognises Etendo's English literals by text (exact-match table plus prefix/suffix matchers for the interpolated ones) and maps them to `backendError.*` locale keys. Both surfaces use it: `EditAccountModal` (which previously had its own ad-hoc one-entry table, now deleted) and `NewAccountWizard` (which previously showed raw English on create). **Consequence: the Java message literals in `FinancialAccountCountrySupport` are a de facto wire contract** — rewording one silently drops the user back to English, so its matcher and locale key must change in the same commit. The frontend pre-checks are meant to catch these before the request fires; this is the safety net for what slips past (a stale/empty `countryIbanRules`, a race with another tab, an API/MCP-shaped body). A stable `error.code` contract would be sturdier — there is precedent (`MISSING_REQUIRED_FIELDS` in `NeoCrudHandler` ↔ `useEntity`) — but it touches the wire format and its MCP/API consumers, so it stays a **follow-up option**, not part of this fix. **Partly done by ETP-5473:** the three country refusals (`ETGO_FinAcc*`) now travel with `error.messageKeys` and are mapped by key, so their prose is no longer a contract (see "Server-side country rule" above). The remaining `FinancialAccountCountrySupport` IBAN-pair texts (too short, prefix/length/checksum mismatch) are still matched by their English literal.
 - **Country name inside the IBAN validation messages is not localized** (known gap, out of ETP-5579's scope): `FinancialAccountCountrySupport.validateIbanCountryPair` builds its no-IBAN-config / prefix-mismatch / length-mismatch messages as English sentences around `country.getName()`. The SPA translates the sentence (`backendError.countryNoIbanConfig` / `ibanPrefixCountryMismatch` / `ibanCountryLengthMismatch`), but the interpolated `{country}` stays the base English name ("…el país seleccionado es Spain (ES)").
 - **SWIFT/BIC format validation** (ETP-4896): intentionally untouched. Classic has no SWIFT format validation either — no regex, no length check, no cross-check against country — only a presence check (`FIN_FINACC_SHOWSWIFT_CHK`) when "Using the SWIFT Code" is on, unrelated to this ticket's scope. This is why the ticket's Test Case 9 ("la validación del SWIFT se aplica según el país configurado") is not implementable as written: it asks an *existing* validation to start reading the Country field, and there is no existing rule to feed it into. The **field itself** is editable in both creation and edition (the QA follow-up added it to `EditAccountModal`); only the format rule is absent.

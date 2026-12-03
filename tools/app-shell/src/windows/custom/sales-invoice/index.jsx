@@ -4,6 +4,7 @@ import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { todayCalendarISO } from '@/lib/dateOnly.js';
 import { ListView } from '@/components/contract-ui/ListView.jsx';
 import { useUI, useMenuLabel } from '@/i18n';
+import { salesInvoiceSendDocumentType } from '@generated/sales-invoice/custom/invoiceSubtype.js';
 import { useWindowAccess, WindowAccessGuard } from '@/auth/AuthContext.jsx';
 import BulkDocumentAction, { buildPostActions, postRowFilter } from '@/components/contract-ui/BulkDocumentAction';
 import CopyLinkButton from '@/components/contract-ui/CopyLinkButton';
@@ -116,10 +117,6 @@ function SalesInvoiceBulkAction(props) {
       <BulkDocumentAction
         {...props}
         labelKey="process"
-        // ETP-5302 — Core's C_INVOICE_POST refuses RE while Posted='Y'. The detail kebab
-        // already unposts first (`preUnpost: true` in decisions.json); this makes the bulk
-        // bar run the same two steps instead of failing with "Factura contabilizada".
-        preUnpostActions={['RE']}
         rowFilter={reactivateRowFilter}
         data-testid="BulkDocumentAction__c01c21" />
       {/* ETP-5209 — bulk Contabilizar (post), gated to processed & not-yet-posted rows */}
@@ -353,7 +350,7 @@ export default function SalesInvoiceWindow(props) {
       {sifModal}
       {emailRow && createPortal(
         <SendDocumentModal
-          documentType={tMenu('Sales Invoice')}
+          documentType={salesInvoiceSendDocumentType(emailRow, { tMenu, ui })}
           documentNo={emailRow.documentNo}
           bpName={emailRow['businessPartner$_identifier']}
           bPartnerId={emailRow.businessPartner}

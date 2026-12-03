@@ -6,12 +6,13 @@
 // unchanged). Mirrors FmListPage.rowActions.vitest.jsx's ETP-5187 Delete
 // coverage but for the reactivate action.
 
+import { allIconsAs } from '@/test/iconMock.js';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { registerApiSession, resetApiSessionForTests } from '@/auth/api.js';
 
-vi.mock('@etendosoftware/app-shell-core', () => ({
+vi.mock('@etendo-ai/app-shell-core', () => ({
   useUI: () => (key) => key,
 }));
 vi.mock('sonner', () => ({
@@ -43,15 +44,7 @@ vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
   CheckboxField: ({ checked, onToggle }) =>
     React.createElement('input', { type: 'checkbox', checked: !!checked, onChange: e => onToggle?.(e.target.checked) }),
 }));
-vi.mock('lucide-react', () => ({
-  LayoutGrid: () => null, Settings: () => null, ListFilter: () => null,
-  ArrowUpDown: () => null, ChevronDown: () => null, MoreHorizontal: () => null,
-  MoreVertical: () => null, Calendar: () => null, Clock: () => null,
-  TriangleAlert: () => null, OctagonAlert: () => null, ArrowUpRight: () => null,
-  Search: () => null, Play: () => null, Check: () => null,
-  Pencil: () => null, Trash2: () => null, Loader2: () => null,
-  RotateCcw: () => null, X: () => null,
-}));
+vi.mock('@phosphor-icons/react', async importOriginal => allIconsAs(() => null, importOriginal));
 vi.mock('../FmCommon.jsx', () => ({
   StatusPillMenu: () => null,
   ResultPill: () => null,
@@ -252,6 +245,82 @@ describe('FmListPage — Reactivar confirm dialog flow', () => {
 
     // The row keeps showing the reactivate action — status was NOT patched to draft.
     expect(screen.getByTestId('FmRowActions__reactivate')).toBeInTheDocument();
+  });
+
+  // ETP-5725 (QA CP-20) — the confirmation dialog must close on BOTH outcomes. It used to
+  // be dismissed only inside the `result.ok` branch, so every rejected reactivation left the
+  // modal open behind its own error toast and the user had to cancel it by hand. The dialog
+  // is now cleared in `.finally`, alongside the busy flag.
+  it.each([
+    ['generic failure',             { ok: false, error: 'http_409' }],
+    ['corrective_sibling_presented', { ok: false, error: 'http_409', reason: 'corrective_sibling_presented' }],
+    ['sibling_exists',               { ok: false, error: 'http_409', reason: 'sibling_exists' }],
+  ])('closes the confirm dialog after a rejected reactivate (%s)', async (_desc, result) => {
+    globalThis.fetch = mockCatalogFetch();
+    persistDeclarationStatus.mockResolvedValue(result);
+    render(<FmListPage declarations={[makeDecl({ id: 'react-cp20', status: 'submitted' })]} {...withCatalogProps} />);
+    await waitForCatalogLoad();
+
+    fireEvent.click(screen.getByTestId('FmRowActions__reactivate'));
+    fireEvent.click(screen.getByTestId('fm-reactivate-confirm'));
+
+    const { toast } = await import('sonner');
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    // The modal is gone …
+    await waitFor(() => expect(screen.queryByTestId('fm-reactivate-confirm')).not.toBeInTheDocument());
+    // … and the row is untouched, so the action can be retried.
+    expect(screen.getByTestId('FmRowActions__reactivate')).toBeInTheDocument();
+  });
+
+  // ETP-5725 (reopened QA fix, UX follow-up) — `persistDeclarationStatus` now parses the
+  // backend's `[reason=...]`-tagged 409 message (FiscalDeclCrudHandler#rejectReactivationWithSibling)
+  // and returns it as `result.reason`; `handleConfirmReactivate` branches on it for a more
+  // specific toast than the generic fallback.
+  it('shows the specific "corrective sibling presented" toast when reason=corrective_sibling_presented', async () => {
+    globalThis.fetch = mockCatalogFetch();
+    persistDeclarationStatus.mockResolvedValue({
+      ok: false, error: 'http_409', reason: 'corrective_sibling_presented',
+    });
+    render(<FmListPage declarations={[makeDecl({ id: 'react-5', status: 'submitted' })]} {...withCatalogProps} />);
+    await waitForCatalogLoad();
+
+    fireEvent.click(screen.getByTestId('FmRowActions__reactivate'));
+    fireEvent.click(screen.getByTestId('fm-reactivate-confirm'));
+
+    const { toast } = await import('sonner');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('fm.list.reactivate_failed_corrective_exists'));
+    expect(toast.error).not.toHaveBeenCalledWith('fm.list.reactivate_failed');
+  });
+
+  it('shows the specific "sibling exists" toast when reason=sibling_exists', async () => {
+    globalThis.fetch = mockCatalogFetch();
+    persistDeclarationStatus.mockResolvedValue({
+      ok: false, error: 'http_409', reason: 'sibling_exists',
+    });
+    render(<FmListPage declarations={[makeDecl({ id: 'react-6', status: 'submitted' })]} {...withCatalogProps} />);
+    await waitForCatalogLoad();
+
+    fireEvent.click(screen.getByTestId('FmRowActions__reactivate'));
+    fireEvent.click(screen.getByTestId('fm-reactivate-confirm'));
+
+    const { toast } = await import('sonner');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('fm.list.reactivate_failed_sibling_exists'));
+    expect(toast.error).not.toHaveBeenCalledWith('fm.list.reactivate_failed');
+  });
+
+  it('falls back to the generic toast when no reason is present (e.g. a network error)', async () => {
+    globalThis.fetch = mockCatalogFetch();
+    persistDeclarationStatus.mockResolvedValue({ ok: false, error: 'network' });
+    render(<FmListPage declarations={[makeDecl({ id: 'react-7', status: 'submitted' })]} {...withCatalogProps} />);
+    await waitForCatalogLoad();
+
+    fireEvent.click(screen.getByTestId('FmRowActions__reactivate'));
+    fireEvent.click(screen.getByTestId('fm-reactivate-confirm'));
+
+    const { toast } = await import('sonner');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('fm.list.reactivate_failed'));
+    expect(toast.error).not.toHaveBeenCalledWith('fm.list.reactivate_failed_corrective_exists');
+    expect(toast.error).not.toHaveBeenCalledWith('fm.list.reactivate_failed_sibling_exists');
   });
 
   it('closing the confirm dialog without confirming never calls persistDeclarationStatus', async () => {

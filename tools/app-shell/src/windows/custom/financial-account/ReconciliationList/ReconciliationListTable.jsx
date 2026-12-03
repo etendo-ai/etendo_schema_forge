@@ -1,5 +1,6 @@
+import { FinancialGridView, FinancialGridRow } from '../FinancialGridView.jsx';
 import { Fragment, useMemo, useState } from 'react';
-import { Scale } from 'lucide-react';
+import { ScalesIcon } from '@phosphor-icons/react';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { cn } from '@/lib/utils';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -13,6 +14,7 @@ import { SortableHeaderLabel } from '@/components/financial-accounts/SortableHea
 import { ClearedItemsInline } from './ClearedItemsInline.jsx';
 import { RowExpandToggle } from '@/components/contract-ui/RowExpandToggle.jsx';
 import { postedStatusTone, resolvePostedStatus, postedStatusLabel } from '@/lib/postedStatus.js';
+import { isCompletedStatus } from '../../../../lib/docStatus.js';
 
 /**
  * Read-only list of the reconciliation documents of an account (ETP-4795) — Classic's
@@ -81,7 +83,7 @@ const CELL_RENDERERS = {
     render: (r, ctx) => (
       <span>
         <StatusTag
-          tone={r.documentStatus === 'CO' ? 'success' : 'neutral'}
+          tone={isCompletedStatus(r.documentStatus) ? 'success' : 'neutral'}
           label={ctx.ui(`financeAccountReconciliationsDocStatus_${r.documentStatus}`) || r.documentStatus || '—'}
           data-testid="StatusTag__d80a75" />
       </span>
@@ -200,34 +202,45 @@ export function ReconciliationListTable({
   return (
     // Full-bleed like the Imported Statements grid: no card border/radius, the rows' own bottom
     // borders carry the structure.
-    <div role="table" className={cn('w-full', dimWhileRefreshing)} data-testid="reconciliation-list-table">
-      {/* Header styled like the Movements table: sentence case, semibold, foreground colour —
-          not the uppercase muted small-caps used elsewhere. */}
-      <div
-        role="row"
-        style={layout.gridStyle}
-        className={cn(
-          GRID_CLASS,
-          'items-center border-b border-[hsl(var(--border-subtle))] bg-card px-4',
-          'h-10 text-xs font-semibold leading-4 text-[hsl(var(--foreground))]',
-        )}
-      >
-        <span aria-hidden="true" />
-        {layout.columns.map((col) => (
-          <span key={col.name} className={amountAligned(col.name) ? 'text-right' : undefined}>
-            <SortableHeaderLabel
-              label={CELL_RENDERERS[col.name] ? ui(CELL_RENDERERS[col.name].labelKey) : col.label}
-              sortKey={col.name}
-              activeKey={sortKey}
-              direction={sortDirection}
-              onSort={onSort}
-              align={amountAligned(col.name) ? 'right' : undefined}
-              data-testid="SortableHeaderLabel__d80a75" />
-          </span>
-        ))}
+    <FinancialGridView
+      spec="financial-account"
+      entity="reconciliations"
+      columns={[
+        { key: 'expand', gridConfigurable: false, gridTrack: '28px' },
+        ...layout.columns.map((col) => ({ ...col, key: col.name, labelKey: CELL_RENDERERS[col.name]?.labelKey, gridTrack: CELL_RENDERERS[col.name]?.width })),
+      ]}
+      data={reconciliations}
+      data-testid="FinancialGridView__d80a75">
+      <div role="table" className={cn('w-full', dimWhileRefreshing)} data-testid="reconciliation-list-table">
+        {/* Header styled like the Movements table: sentence case, semibold, foreground colour —
+            not the uppercase muted small-caps used elsewhere. */}
+        <FinancialGridRow
+          header
+          role="row"
+          style={layout.gridStyle}
+          className={cn(
+            GRID_CLASS,
+            'items-center border-b border-[hsl(var(--border-subtle))] bg-card px-4',
+            'h-10 text-xs font-semibold leading-4 text-[hsl(var(--foreground))]',
+          )}
+          data-testid="FinancialGridRow__d80a75">
+          <span aria-hidden="true" />
+          {layout.columns.map((col) => (
+            <span key={col.name} className={amountAligned(col.name) ? 'text-right' : undefined}>
+              <SortableHeaderLabel
+                label={CELL_RENDERERS[col.name] ? ui(CELL_RENDERERS[col.name].labelKey) : col.label}
+                sortKey={col.name}
+                activeKey={sortKey}
+                direction={sortDirection}
+                onSort={onSort}
+                align={amountAligned(col.name) ? 'right' : undefined}
+                data-testid="SortableHeaderLabel__d80a75" />
+            </span>
+          ))}
+        </FinancialGridRow>
+        {renderBody({ loading, reconciliations, ui, currency, cellCtx, openId, toggle, layout })}
       </div>
-      {renderBody({ loading, reconciliations, ui, currency, cellCtx, openId, toggle, layout })}
-    </div>
+    </FinancialGridView>
   );
 }
 
@@ -235,21 +248,21 @@ export function ReconciliationListTable({
 function renderBody({ loading, reconciliations, ui, currency, cellCtx, openId, toggle, layout }) {
   if (loading && reconciliations.length === 0) {
     return SKELETON_ROWS.map((n) => (
-      <div
+      <FinancialGridRow
         key={n}
         role="row"
         style={layout.gridStyle}
         className={cn(GRID_CLASS, 'border-b border-[hsl(var(--border-subtle))] px-4 py-3')}
-      >
+        data-testid="FinancialGridRow__d80a75">
         {layout.skeletonCellKeys.map((k) => <Skeleton key={k} className="h-4 w-full" data-testid="Skeleton__d80a75" />)}
-      </div>
+      </FinancialGridRow>
     ));
   }
   if (reconciliations.length === 0) {
     return (
       <div className="flex flex-col items-center gap-2 px-4 py-16 text-center">
         <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[hsl(var(--muted))]">
-          <Scale
+          <ScalesIcon
             className="h-5 w-5 text-[hsl(var(--text-disabled))]"
             data-testid="Scale__d80a75" />
         </div>
@@ -279,7 +292,7 @@ function renderBody({ loading, reconciliations, ui, currency, cellCtx, openId, t
 function ReconciliationRow({ row, currency, cellCtx, layout, ui, open, onToggle }) {
   return (
     <>
-      <div
+      <FinancialGridRow
         role="row"
         style={layout.gridStyle}
         className={cn(
@@ -309,7 +322,7 @@ function ReconciliationRow({ row, currency, cellCtx, layout, ui, open, onToggle 
             </Fragment>
           );
         })}
-      </div>
+      </FinancialGridRow>
       {open ? (
         // Symmetric py-3: the inner grid already ends on its own border, so the 32px bottom pad
         // this started with (copied from StatementsTable) just read as a dead band under the last

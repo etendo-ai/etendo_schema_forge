@@ -1,8 +1,9 @@
 import { resolveIdentifier } from '@/lib/resolveIdentifier.js';
 import { useUI } from '@/i18n';
-import { BoxIcon } from './ProductListCells';
+import { PackageIcon } from '@phosphor-icons/react';
 import { useNeoImage } from '@/hooks/useNeoImage';
 import GalleryGrid from '@/components/ui/gallery-grid';
+import { TruncatedText } from '@/components/ui/truncated-text';
 
 /* eslint-disable react/prop-types */
 
@@ -22,20 +23,26 @@ function ProductCard({ row, onNavigate, token, apiBaseUrl }) {
           <img src={imgSrc} alt={row.name} className="w-full h-full object-cover" />
         ) : (
           <div className="absolute inset-0 flex items-center justify-center">
-            <BoxIcon size={64} color="hsl(var(--text-disabled))" data-testid="BoxIcon__a29533" />
+            <PackageIcon size={64} color="hsl(var(--text-disabled))" data-testid="BoxIcon__a29533" />
           </div>
         )}
       </div>
       {/* Text area */}
       <div className="flex flex-col p-3 gap-1">
-        <span className="text-sm font-semibold text-[hsl(var(--foreground))] leading-5 truncate">{row.name}</span>
+        <TruncatedText
+          text={row.name}
+          className="text-sm font-semibold text-[hsl(var(--foreground))] leading-5"
+          data-testid="ProductCard__name" />
         {row.searchKey && (
-          <span className="inline-flex items-center px-2 py-1 bg-[hsl(var(--muted))] rounded-full text-xs text-[hsl(var(--muted-foreground))] leading-4 w-fit max-w-full truncate">
-            {row.searchKey}
+          <span className="inline-flex items-center px-2 py-1 bg-[hsl(var(--muted))] rounded-full text-xs text-[hsl(var(--muted-foreground))] leading-4 w-fit max-w-full min-w-0">
+            <TruncatedText text={row.searchKey} data-testid="ProductCard__searchKey" />
           </span>
         )}
         {categoryLabel && (
-          <span className="text-sm text-[hsl(var(--muted-foreground))] leading-5 truncate">{categoryLabel}</span>
+          <TruncatedText
+            text={categoryLabel}
+            className="text-sm text-[hsl(var(--muted-foreground))] leading-5"
+            data-testid="ProductCard__category" />
         )}
       </div>
     </div>
@@ -47,7 +54,7 @@ export default function ProductGallery({ data, onNavigate, token, apiBaseUrl }) 
   if (!data || data.length === 0) {
     return (
       <div className="flex flex-col items-center justify-center py-16 text-muted-foreground">
-        <BoxIcon size={48} color="hsl(var(--text-disabled))" data-testid="BoxIcon__a29533" />
+        <PackageIcon size={48} color="hsl(var(--text-disabled))" data-testid="BoxIcon__a29533" />
         <p className="text-sm mt-3">{ui('noProductsFound')}</p>
       </div>
     );

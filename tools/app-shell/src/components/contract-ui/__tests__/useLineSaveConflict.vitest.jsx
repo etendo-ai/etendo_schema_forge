@@ -9,7 +9,7 @@
 import { renderHook, act } from '@testing-library/react';
 import { toast } from 'sonner';
 import { openSaveConflict, dismissSaveConflict } from '@/lib/saveConflict.js';
-import { rememberRecordVersion } from '@etendosoftware/app-shell-core/lib/recordVersions.js';
+import { rememberRecordVersion } from '@etendo-ai/app-shell-core/lib/recordVersions.js';
 import { isStaleRecordResponse, useLineSaveConflict } from '../useLineSaveConflict.js';
 
 vi.mock('sonner', () => ({
@@ -21,7 +21,7 @@ vi.mock('@/lib/saveConflict.js', () => ({
   dismissSaveConflict: vi.fn(),
 }));
 
-vi.mock('@etendosoftware/app-shell-core/lib/recordVersions.js', () => ({
+vi.mock('@etendo-ai/app-shell-core/lib/recordVersions.js', () => ({
   rememberRecordVersion: vi.fn(),
 }));
 
@@ -54,6 +54,16 @@ describe('isStaleRecordResponse', () => {
   it('is true when the body carries error: "stale_record"', async () => {
     const res = jsonResponse({ status: 409, error: 'stale_record', message: 'OBJSON_StaleDate' });
     expect(await isStaleRecordResponse(res)).toBe(true);
+  });
+
+  it('is true for the nested thrown shape error.code = "stale_record" (ETP-5782)', async () => {
+    const res = jsonResponse({ error: { code: 'stale_record', status: 409, message: 'changed' } });
+    expect(await isStaleRecordResponse(res)).toBe(true);
+  });
+
+  it('is false for a nested 409 of another class', async () => {
+    const res = jsonResponse({ error: { code: 'duplicate_key', status: 409, message: 'exists' } });
+    expect(await isStaleRecordResponse(res)).toBe(false);
   });
 
   it('is false for a different error discriminator on the same 409 status', async () => {

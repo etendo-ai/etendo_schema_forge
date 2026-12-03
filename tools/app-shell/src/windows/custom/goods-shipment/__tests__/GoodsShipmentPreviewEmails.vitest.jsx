@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/goods-shipment/GoodsShipmentPreview.jsx
 // ETP-5069 — email-history wiring for the goods-shipment preview.
 //
 // This lives in its own file (mirroring OrderPreviewEmailLink.vitest.jsx) because
@@ -7,6 +8,8 @@
 // the two mock strategies cannot share a module registry.
 
 // Mocks must come before imports (Vitest hoisting)
+
+import { dateOnlyWithFormatter } from '@/test/dateOnlyMock.js';
 
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
@@ -18,9 +21,9 @@ vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
 }));
 
-vi.mock('@/lib/dateOnly', () => ({
-  formatCalendarDate: (date) => date || '—',
-}));
+// Keep every real `@/lib/dateOnly` export; stub only the formatter (see the helper).
+vi.mock('@/lib/dateOnly', async (importOriginal) =>
+  dateOnlyWithFormatter(importOriginal, (date) => date || '—'));
 
 vi.mock('../useShipmentPdf.js', () => ({
   useShipmentPdf: vi.fn(() => ({ pdfUrl: null, pdfBlob: null, loading: false, error: null })),
@@ -87,10 +90,10 @@ vi.mock('@/components/ui/button.jsx', () => ({
   ),
 }));
 
-vi.mock('lucide-react', () => ({
-  Download: () => <span data-testid="icon-download" />,
-  Edit2: () => <span data-testid="icon-edit2" />,
-  Mail: () => <span data-testid="icon-mail" />,
+vi.mock('@phosphor-icons/react', () => ({
+  DownloadSimpleIcon: () => <span data-testid="icon-download" />,
+  PencilSimpleIcon: () => <span data-testid="icon-edit2" />,
+  EnvelopeSimpleIcon: () => <span data-testid="icon-mail" />,
 }));
 
 vi.mock('../../shared/preview-cards/SummaryCard.jsx', () => ({

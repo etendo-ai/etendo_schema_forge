@@ -1,5 +1,6 @@
 import { track } from '@/lib/observability.js';
 import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
+import { getSessionIdentity } from '@/lib/sessionIdentity.js';
 
 const PRODUCT_USAGE_CATEGORY = 'product_usage';
 
@@ -33,6 +34,57 @@ export function trackSearchResultSelected(properties = {}) {
   send(OBSERVABILITY_EVENTS.SEARCH_RESULT_SELECTED, {
     source: 'table',
     type: 'filter',
+    ...properties,
+  });
+}
+
+// ETP-5889. `source` is 'tab' (the user opened the tab) or 'side_panel_link' (the "Ver movimientos"
+// link of the stock side panel); the account is the tenant from the session, never a person.
+export function trackProductMovementsTabOpened(properties = {}) {
+  const { clientId } = getSessionIdentity();
+  send(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_TAB_OPENED, {
+    source: 'tab',
+    account_id: clientId || undefined,
+    ...properties,
+  });
+}
+
+// ETP-5889 (MV-59). One user-initiated change of a Movements filter: `filterType` is one of
+// PRODUCT_MOVEMENTS_FILTER_TYPES, `filterValue` the new value. Never fired for the initial load, the
+// side panel's "Ver movimientos" period or a value that did not change.
+export const PRODUCT_MOVEMENTS_FILTER_TYPES = Object.freeze({
+  DIRECTION: 'direction',
+  PERIOD: 'period',
+  WAREHOUSE: 'warehouse',
+});
+
+export function trackProductMovementsFiltered({ filterType, filterValue, ...properties } = {}) {
+  const { clientId } = getSessionIdentity();
+  send(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_FILTERED, {
+    account_id: clientId || undefined,
+    filter_type: filterType,
+    filter_value: filterValue,
+    ...properties,
+  });
+}
+
+// ETP-5889 (MV-60). One user-initiated change of the Movements sort (column + new direction).
+export function trackProductMovementsSorted({ sortColumn, sortDirection, ...properties } = {}) {
+  const { clientId } = getSessionIdentity();
+  send(OBSERVABILITY_EVENTS.PRODUCT_MOVEMENTS_SORTED, {
+    account_id: clientId || undefined,
+    sort_column: sortColumn,
+    sort_direction: sortDirection,
+    ...properties,
+  });
+}
+
+// ETP-6050. One opening of the Invoice Inbox page; the tenant from the session, never a person.
+export function trackInvoiceInboxOpened(properties = {}) {
+  const { clientId } = getSessionIdentity();
+  send(OBSERVABILITY_EVENTS.INVOICE_INBOX_OPENED, {
+    account_id: clientId || undefined,
+    specName: 'invoice-inbox',
     ...properties,
   });
 }

@@ -1,5 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/fiscal-models/models/303/AeatSubmitFlow.jsx
+// @covers tools/app-shell/src/windows/custom/fiscal-models/models/303/AeatResultBanner.jsx
 // @covers tools/app-shell/src/windows/custom/fiscal-models/fiscalModelsUtils.js
+// @covers tools/app-shell/src/windows/custom/fiscal-models/models/390/submission390.js
 // Vitest tests for AeatSubmitFlow — the ETP-4456 Phase 2 AEAT 303 electronic
 // submission flow. Covers the pure helpers (response-status branching,
 // NRC/test-mode body shape, error-code-to-message mapping) plus the
@@ -13,23 +15,21 @@ vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => stableApiFetch }));
 vi.mock('@/auth/AuthContext.jsx', () => ({ useAuth: () => ({ selectedOrg: { id: 'org-1' } }) }));
 vi.mock('@/components/related-documents/helpers.js', () => ({ neoBase: (u) => u ?? '' }));
 vi.mock('react-router-dom', () => ({ useNavigate: () => navigateMock }));
-vi.mock('lucide-react', () => ({
-  Loader2: () => null,
-  TriangleAlert: () => null,
-  OctagonAlert: () => null,
-  CircleCheck: () => null,
-  Download: () => null,
-  Landmark: () => null,
-}));
+import { allIconsAs } from '@/test/iconMock.js';
+vi.mock('@phosphor-icons/react', async importOriginal => allIconsAs(() => null, importOriginal));
 
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { AEAT_SUBMIT_390 } from '../../390/submission390.js';
 import AeatSubmitFlow, {
+  AEAT_SUBMIT_303,
   buildAeatSubmitBody,
   buildLocalDeclarationData,
   classifySubmitOutcome,
   resolveErrorCodeKey,
+  submitErrorTitle,
 } from '../AeatSubmitFlow.jsx';
+import { AeatResultBanner } from '../AeatResultBanner.jsx';
 
 // ── Pure helpers ────────────────────────────────────────────────────────────
 
@@ -132,6 +132,21 @@ describe('resolveErrorCodeKey', () => {
     expect(resolveErrorCodeKey('SUBMISSION_FAILED')).toBeNull();
     expect(resolveErrorCodeKey(undefined)).toBeNull();
     expect(resolveErrorCodeKey('SOMETHING_ELSE')).toBeNull();
+  });
+
+  // ETP-5716: the validator has not loaded the model / exercise (AEAT EV0) — not a rejection.
+  it('maps NOT_VALIDATED to its own message', () => {
+    expect(resolveErrorCodeKey('NOT_VALIDATED')).toBe('fm.aeat.error.notValidated');
+  });
+});
+
+describe('submitErrorTitle (ETP-5716 OBS-15)', () => {
+  const t = (k) => k;
+  it('titles a failed test-mode run as a validation, a production one as a presentation', () => {
+    expect(submitErrorTitle({ testMode: true }, null, t)).toBe('fm.aeat.result.test_error.title');
+    expect(submitErrorTitle({ testMode: false }, null, t)).toBe('fm.aeat.result.error.title');
+    expect(submitErrorTitle({ testMode: false, stage: 'validation' }, null, t))
+      .toBe('fm.aeat.result.validation_rejected.title');
   });
 });
 
@@ -717,6 +732,206 @@ describe('AeatSubmitFlow — onIncidentsChanged (Incidencias tab refresh, ETP-44
   });
 });
 
+// ETP-5716 — the server presented without a verdict from the validation that precedes it
+// (`preValidation: "NOT_VALIDATED"`: no answer, or EV0 "model not available"). The result says so.
+describe('AeatSubmitFlow — presented without pre-validation (ETP-5716)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('success keeps "Presentado" and adds the info note', async () => {
+    const onSuccess = vi.fn();
+    stableApiFetch.mockReturnValueOnce(jsonResponse({ status: 'SUCCESS', testMode: false, preValidation: 'NOT_VALIDATED' }));
+    renderFlow({ onSuccess });
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.success.title')).toBeInTheDocument());
+    const note = screen.getByTestId('Banner__aeatPreValidationSkipped');
+    expect(note).toHaveTextContent('fm.aeat.result.pre_validation_skipped.success');
+    expect(note.style.color).toBe('var(--fm-info-fg)');
+    expect(onSuccess).toHaveBeenCalled();
+  });
+
+  it('a validated success shows no note', async () => {
+    stableApiFetch.mockReturnValueOnce(jsonResponse({ status: 'SUCCESS', testMode: false }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.success.title')).toBeInTheDocument());
+    expect(screen.queryByTestId('Banner__aeatPreValidationSkipped')).not.toBeInTheDocument();
+  });
+
+  it('a failed presentation says it was not presented, plus the failure note', async () => {
+    stableApiFetch.mockReturnValueOnce(jsonResponse({
+      status: 'ERROR', testMode: false, preValidation: 'NOT_VALIDATED', errors: ['E0100803 - Razón social'],
+    }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.error.title')).toBeInTheDocument());
+    expect(screen.getByText('E0100803 - Razón social')).toBeInTheDocument();
+    expect(screen.getByTestId('Banner__aeatPreValidationSkipped'))
+      .toHaveTextContent('fm.aeat.result.pre_validation_skipped.failure');
+  });
+
+  it('a failed presentation without the field shows no note', async () => {
+    stableApiFetch.mockReturnValueOnce(jsonResponse({ status: 'ERROR', testMode: false, errors: ['E1 - x'] }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.error.title')).toBeInTheDocument());
+    expect(screen.queryByTestId('Banner__aeatPreValidationSkipped')).not.toBeInTheDocument();
+  });
+
+  it('an unexpected status reads as "could not be confirmed", never as "not presented"', async () => {
+    stableApiFetch.mockReturnValueOnce(jsonResponse({ status: 'WEIRD' }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.unknown.title')).toBeInTheDocument());
+    expect(screen.queryByText('fm.aeat.result.error.title')).not.toBeInTheDocument();
+  });
+});
+
+// BUG-1 (ETP-5716) — the flow closed mid-request through the ✕, the overlay or Cancelar (only
+// Escape was guarded), so the result and attach callbacks landed on an unmounted flow.
+describe('AeatSubmitFlow — no way out while the request is in flight (BUG-1)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  it('the ✕, the overlay, Cancelar and Escape do not close it while submitting', async () => {
+    const onClose = vi.fn();
+    let resolveFetch;
+    stableApiFetch.mockReturnValueOnce(new Promise((resolve) => { resolveFetch = resolve; }));
+    renderFlow({ onClose });
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.action.validating_submitting')).toBeInTheDocument());
+
+    const closeX = screen.getByTestId('AeatSubmitFlow__closeX');
+    const cancel = screen.getByTestId('AeatSubmitFlow__cancel');
+    expect(closeX).toBeDisabled();
+    expect(cancel).toBeDisabled();
+    fireEvent.click(closeX);
+    fireEvent.click(cancel);
+    fireEvent.click(screen.getByRole('dialog'));
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    resolveFetch({ ok: true, json: async () => ({ status: 'SUCCESS' }) });
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.success.title')).toBeInTheDocument());
+    // Once the answer is in, every way out works again.
+    fireEvent.click(screen.getByRole('dialog'));
+    expect(onClose).toHaveBeenCalledTimes(1);
+    fireEvent.click(screen.getByTestId('AeatSubmitFlow__cancel'));
+    expect(onClose).toHaveBeenCalledTimes(2);
+  });
+});
+
+// ETP-5716 — a real presentation is validated first by the server, in the same request: the
+// loading text says so, and a validator rejection is told apart from a presentation error.
+describe('AeatSubmitFlow — validation before the presentation (ETP-5716)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  /** The banner (AeatResultBanner root) that holds the given title. */
+  const bannerOf = (titleKey) => screen.getByText(titleKey).parentElement.parentElement;
+
+  it('a real presentation says "validating and presenting" while the request is in flight', async () => {
+    let resolveFetch;
+    stableApiFetch.mockReturnValueOnce(new Promise((resolve) => { resolveFetch = resolve; }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.action.validating_submitting')).toBeInTheDocument());
+    expect(screen.queryByText('fm.aeat.action.submitting')).not.toBeInTheDocument();
+    expect(screen.getByTestId('AeatSubmitFlow__submit')).toBeDisabled();
+    resolveFetch({ ok: true, json: async () => ({ status: 'SUCCESS' }) });
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.success.title')).toBeInTheDocument());
+  });
+
+  it('test mode keeps the plain "submitting" text while the request is in flight', async () => {
+    let resolveFetch;
+    stableApiFetch.mockReturnValueOnce(new Promise((resolve) => { resolveFetch = resolve; }));
+    renderFlow();
+    fireEvent.click(screen.getByTestId('AeatSubmitFlow__testMode'));
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.action.submitting')).toBeInTheDocument());
+    expect(screen.queryByText('fm.aeat.action.validating_submitting')).not.toBeInTheDocument();
+    resolveFetch({ ok: true, json: async () => ({ status: 'TEST_SUCCESS' }) });
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.test.title')).toBeInTheDocument());
+  });
+
+  it('stage "validation": the "not presented, the AEAT found errors while validating" title with the error list', async () => {
+    const onSuccess = vi.fn();
+    stableApiFetch.mockReturnValueOnce(jsonResponse({
+      status: 'ERROR', stage: 'validation',
+      errors: ['390E01 - Casilla 33 incorrecta', '390E02 - Casilla 47 incorrecta'],
+    }));
+    renderFlow({ onSuccess });
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.validation_rejected.title')).toBeInTheDocument());
+    expect(screen.queryByText('fm.aeat.result.error.title')).not.toBeInTheDocument();
+    expect(bannerOf('fm.aeat.result.validation_rejected.title').style.color).toBe('var(--fm-danger-fg)');
+    const items = [...bannerOf('fm.aeat.result.validation_rejected.title').querySelectorAll('li')].map(li => li.textContent);
+    expect(items).toEqual(['390E01 - Casilla 33 incorrecta', '390E02 - Casilla 47 incorrecta']);
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('VALIDATION_UNAVAILABLE shows its own message under the ordinary error title, not the validator title', async () => {
+    stableApiFetch.mockReturnValueOnce(jsonResponse({
+      status: 'ERROR', stage: 'validation', errorCode: 'VALIDATION_UNAVAILABLE', errors: ['ignored'],
+    }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.error.validationUnavailable')).toBeInTheDocument());
+    expect(resolveErrorCodeKey('VALIDATION_UNAVAILABLE')).toBe('fm.aeat.error.validationUnavailable');
+    expect(screen.getByText('fm.aeat.result.error.title')).toBeInTheDocument();
+    expect(screen.queryByText('fm.aeat.result.validation_rejected.title')).not.toBeInTheDocument();
+    expect(screen.queryByText('ignored')).not.toBeInTheDocument();
+  });
+
+  it('an ordinary presentation error keeps the previous title', async () => {
+    stableApiFetch.mockReturnValueOnce(jsonResponse({
+      status: 'ERROR', errorCode: 'SUBMISSION_FAILED', errors: ['E0100803 - Razón social del Declarante'],
+    }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.error.title')).toBeInTheDocument());
+    expect(screen.queryByText('fm.aeat.result.validation_rejected.title')).not.toBeInTheDocument();
+    expect(screen.getByText('E0100803 - Razón social del Declarante')).toBeInTheDocument();
+  });
+
+  it('a presentation-stage error keeps the previous title too', async () => {
+    stableApiFetch.mockReturnValueOnce(jsonResponse({ status: 'ERROR', stage: 'submission', errors: ['E1 - x'] }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.error.title')).toBeInTheDocument());
+    expect(screen.queryByText('fm.aeat.result.validation_rejected.title')).not.toBeInTheDocument();
+  });
+});
+
+// The banner every AEAT result is shown in (the direct presentation and the 390 file validation).
+describe('AeatResultBanner', () => {
+  it.each([
+    ['success', 'var(--fm-success-fg)'],
+    ['warning', 'var(--fm-warning-fg)'],
+    ['danger', 'var(--fm-danger-fg)'],
+    ['info', 'var(--fm-info-fg)'],
+    ['something-else', 'var(--fm-info-fg)'],
+    [undefined, 'var(--fm-info-fg)'],
+  ])('tone %s is drawn in %s', (tone, colour) => {
+    render(<AeatResultBanner tone={tone} title="banner-title" />);
+    expect(screen.getByText('banner-title').parentElement.parentElement.style.color).toBe(colour);
+  });
+
+  it('shows the icon, the title, the body and its children', () => {
+    render(
+      <AeatResultBanner tone="danger" icon={<span data-testid="banner-icon" />} title="banner-title" body="banner-body">
+        <ul><li>child-line</li></ul>
+      </AeatResultBanner>,
+    );
+    expect(screen.getByTestId('banner-icon')).toBeInTheDocument();
+    expect(screen.getByText('banner-title')).toBeInTheDocument();
+    expect(screen.getByText('banner-body')).toBeInTheDocument();
+    expect(screen.getByText('child-line')).toBeInTheDocument();
+  });
+
+  it('renders no body block without a body', () => {
+    render(<AeatResultBanner tone="info" title="banner-title" />);
+    expect(screen.getByText('banner-title').parentElement.children).toHaveLength(1);
+  });
+});
+
 describe('AeatSubmitFlow — double-submit protection (Sentinel QA, ETP-4456)', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
@@ -889,5 +1104,111 @@ describe('AeatSubmitFlow — NRC required marker (ETP-5027)', () => {
     expect(container.querySelector('.fm-aeat-required-mark')).toBeNull();
     fireEvent.click(checkbox);
     expect(container.querySelector('.fm-aeat-required-mark')).toBeInTheDocument();
+  });
+});
+
+// ETP-5716 — the flow is parameterised by a model adapter; the 303 page passes none and keeps the
+// default (AEAT_SUBMIT_303). The Modelo 390 adapter posts to /fiscal390/submit, has no NRC, no
+// client pre-flight and requires the conformity check.
+describe('AeatSubmitFlow — model adapters (ETP-5716)', () => {
+  beforeEach(() => { vi.clearAllMocks(); });
+
+  const DECL_390 = { id: 'decl-390', year: 2026, period: '0A', model: '390' };
+
+  function render390(props = {}) {
+    return render(
+      <AeatSubmitFlow
+        decl={DECL_390}
+        adapter={AEAT_SUBMIT_390}
+        orgIdent={ORG_IDENT}
+        identChecks={{ sustitutiva: true, formerStatement: '3901234567890' }}
+        summary={{ result: 360 }}
+        token="tok"
+        apiBaseUrl="/sws/neo/fiscal-models"
+        onSuccess={vi.fn()}
+        onClose={vi.fn()}
+        {...props} />,
+    );
+  }
+
+  it('defaults to the 303 adapter (no conformity check rendered)', () => {
+    renderFlow();
+    expect(screen.queryByTestId('AeatSubmitFlow__conformity')).toBeNull();
+    expect(AEAT_SUBMIT_303.requireConformity).toBe(false);
+  });
+
+  it('390: no NRC field, Sustitutiva type label, submit disabled until the conformity check is marked', () => {
+    render390();
+    expect(screen.queryByTestId('AeatSubmitFlow__nrc')).toBeNull();
+    expect(screen.getByText('fm.m349.type.substitutive')).toBeInTheDocument();
+    const submit = screen.getByTestId('AeatSubmitFlow__submit');
+    expect(submit).toBeDisabled();
+    // Looks disabled (no `--active`) and says what is missing.
+    expect(submit.className).not.toContain('fm-btn--save-pill--active');
+    expect(submit.getAttribute('title')).toBe('fm.aeat.submit_hint.conformity');
+    fireEvent.click(screen.getByTestId('AeatSubmitFlow__conformity'));
+    expect(submit).not.toBeDisabled();
+    expect(submit.className).toContain('fm-btn--save-pill--active');
+    expect(submit.getAttribute('title')).toBeNull();
+  });
+
+  it('390: the conformity check comes before "Validar sin presentar", whose slot collapses while unchecked', () => {
+    render390();
+    const conformity = screen.getByTestId('AeatSubmitFlow__conformity');
+    const testMode = screen.getByTestId('AeatSubmitFlow__testMode');
+    expect(conformity.compareDocumentPosition(testMode) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByTestId('AeatSubmitFlow__testModeSlot').className).toContain('fm-aeat-testmode-slot--collapsible');
+  });
+
+  it('303: the test-mode slot keeps its reserved space (not collapsible)', () => {
+    renderFlow();
+    expect(screen.getByTestId('AeatSubmitFlow__testModeSlot').className).not.toContain('--collapsible');
+  });
+
+  it('303: the enabled submit button keeps the active look and has no hint', () => {
+    renderFlow();
+    const submit = screen.getByTestId('AeatSubmitFlow__submit');
+    expect(submit).not.toBeDisabled();
+    expect(submit.className).toContain('fm-btn--save-pill--active');
+    expect(submit.getAttribute('title')).toBeNull();
+  });
+
+  it('390: posts to /fiscal390/submit with year, period and id only, and reports the result', async () => {
+    const onResult = vi.fn();
+    const onSuccess = vi.fn();
+    stableApiFetch.mockReturnValueOnce(jsonResponse({
+      status: 'SUCCESS', testMode: false, csv: 'CSV1', justificanteNumber: '3909999999999', errors: [], warnings: [],
+    }));
+    render390({ onResult, onSuccess });
+    fireEvent.click(screen.getByTestId('AeatSubmitFlow__conformity'));
+    fireEvent.click(screen.getByTestId('AeatSubmitFlow__submit'));
+    await waitFor(() => expect(onResult).toHaveBeenCalledTimes(1));
+    const [path, init] = stableApiFetch.mock.calls[0];
+    expect(path).toBe('/fiscal390/submit?year=2026&period=0A&id=decl-390');
+    expect(JSON.parse(init.body)).toMatchObject({ testMode: false, nrc: '', presenterNif: 'B20868352' });
+    expect(onResult.mock.calls[0][0].justificanteNumber).toBe('3909999999999');
+    expect(onSuccess).toHaveBeenCalledWith('submitted_ack');
+    expect(screen.getByText('3909999999999')).toBeInTheDocument();
+  });
+
+  it('390: an AEAT error is shown with its code and does not report a success', async () => {
+    const onSuccess = vi.fn();
+    stableApiFetch.mockReturnValueOnce(jsonResponse({
+      status: 'ERROR', testMode: false, errors: ['E390001 NIF del declarante no identificado'], warnings: [],
+    }));
+    render390({ onSuccess });
+    fireEvent.click(screen.getByTestId('AeatSubmitFlow__conformity'));
+    fireEvent.click(screen.getByTestId('AeatSubmitFlow__submit'));
+    expect(await screen.findByText('E390001 NIF del declarante no identificado')).toBeInTheDocument();
+    expect(onSuccess).not.toHaveBeenCalled();
+  });
+
+  it('390: BLOCKING_INCIDENTS maps to its own message', () => {
+    expect(resolveErrorCodeKey('BLOCKING_INCIDENTS')).toBe('fm.aeat.error.blockingIncidents');
+  });
+
+  it('390 adapter: download names carry the model and the exercise', () => {
+    expect(AEAT_SUBMIT_390.pdfName(DECL_390, 'justificante')).toBe('390_justificante_2026.pdf');
+    expect(AEAT_SUBMIT_390.showNrc()).toBe(false);
   });
 });

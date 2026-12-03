@@ -1,5 +1,5 @@
 import React, { useRef } from 'react';
-import { ChevronDown } from 'lucide-react';
+import { CaretDownIcon } from '@phosphor-icons/react';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu.jsx';
 import { useUI } from '@/i18n';
 import TabStripButton, { tabStripButtonBaseCls, TAB_COUNT_CHIP_CLS } from './TabStripButton.jsx';
@@ -18,16 +18,21 @@ function GhostText({ text }) {
 }
 
 /** Width-only twin of a tab button: same box classes, icon and chip, text as generated content. */
-function ProbeTab({ iconKey, label, count, buttonProps }) {
+function ProbeTab({ iconKey, icon, label, count, buttonProps }) {
   return (
     <span className={tabStripButtonBaseCls(buttonProps.paddingY, buttonProps.showHoverLine)}>
-      {React.createElement(resolveTabIcon(iconKey), { className: 'h-4 w-4' })}
+      {React.createElement(resolveTabIcon(iconKey, icon), { className: 'h-4 w-4' })}
       <GhostText text={label} data-testid="GhostText__detailTabStripProbeLabel" />
       {count != null && (
         <span className={COUNT_CHIP_CLS}><GhostText text={String(count)} data-testid="GhostText__detailTabStripProbeCount" /></span>
       )}
     </span>
   );
+}
+
+/** The strip is clipped, not scrollable: undo any programmatic scroll (focus, scrollIntoView). */
+function resetScroll(event) {
+  if (event.currentTarget.scrollLeft) event.currentTarget.scrollLeft = 0;
 }
 
 /**
@@ -51,13 +56,22 @@ export default function DetailTabStrip({
   return (
     // min-w-0 + overflow-hidden: the strip takes the room its container gives it and can
     // never paint over a neighbour (e.g. the side panel) even when nothing more can be hidden.
-    <div ref={wrapperRef} className="relative flex flex-1 min-w-0 items-center gap-0 overflow-hidden" data-testid="detail-tab-strip">
-      {/* Invisible natural-width probe for useFittingTabCount: every tab + the More trigger. */}
-      <div ref={measureRef} aria-hidden="true" className="invisible pointer-events-none absolute left-0 top-0 flex w-max items-center gap-0">
+    <div
+      ref={wrapperRef}
+      className="relative flex flex-1 min-w-0 items-center gap-0 overflow-hidden"
+      data-testid="detail-tab-strip"
+      onScroll={resetScroll}>
+      {/* Invisible natural-width probe for useFittingTabCount: every tab + the More trigger.
+          Wrapped in its own clip box: an absolutely positioned w-max row (wider than the strip)
+          would otherwise count as scrollable overflow of the strip, letting focus or
+          scrollIntoView scroll it and keeping scrollWidth inflated so it never scrolls back. */}
+      <div aria-hidden="true" className="invisible pointer-events-none absolute inset-0 overflow-hidden">
+      <div ref={measureRef} className="absolute left-0 top-0 flex w-max items-center gap-0">
         {tabs.map((tab) => (
           <ProbeTab
             key={tab.key}
             iconKey={tab.key}
+            icon={tab.icon}
             label={tMenu(tab.label)}
             count={tab.count}
             buttonProps={buttonProps}
@@ -66,13 +80,15 @@ export default function DetailTabStrip({
         <span className={MORE_TRIGGER_CLS}>
           <GhostText text={ui('more')} data-testid="GhostText__detailTabStripProbeMore" />
           <span className={COUNT_CHIP_CLS}><GhostText text={String(tabs.length)} data-testid="GhostText__detailTabStripProbeMoreCount" /></span>
-          <ChevronDown className="h-4 w-4" data-testid="ChevronDown__detailTabStripProbe" />
+          <CaretDownIcon className="h-4 w-4" data-testid="ChevronDown__detailTabStripProbe" />
         </span>
+      </div>
       </div>
       {visible.map(({ tab, index }) => (
         <TabStripButton
           key={tab.key}
           iconKey={tab.key}
+          icon={tab.icon}
           label={tab.label}
           count={tab.count}
           isActive={activeIndex === index}
@@ -94,7 +110,7 @@ export default function DetailTabStrip({
             >
               {ui('more')}
               <span className={COUNT_CHIP_CLS}>{hidden.length}</span>
-              <ChevronDown className="h-4 w-4" data-testid="ChevronDown__detailTabStrip" />
+              <CaretDownIcon className="h-4 w-4" data-testid="ChevronDown__detailTabStrip" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" className="min-w-[200px]" data-testid="detail-tab-more-menu">
@@ -108,7 +124,7 @@ export default function DetailTabStrip({
                   onSelect={() => onSelect(index)}
                   data-testid={`detail-tab-more-item-${tab.key}`}
                 >
-                  {React.createElement(resolveTabIcon(tab.key), { className: 'h-4 w-4' })}
+                  {React.createElement(resolveTabIcon(tab.key, tab.icon), { className: 'h-4 w-4' })}
                   <span className="flex-1 whitespace-nowrap">{tMenu(tab.label)}</span>
                   {tab.count != null && <span className={COUNT_CHIP_CLS}>{tab.count}</span>}
                 </DropdownMenuItem>

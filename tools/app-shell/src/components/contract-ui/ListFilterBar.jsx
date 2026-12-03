@@ -1,21 +1,83 @@
 import { useMemo, useState } from 'react';
 import { Button } from '@/components/ui/button.jsx';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover.jsx';
-import { ChevronDown, CalendarDays, Filter, Loader2 } from 'lucide-react';
-import { useLocale, useUI } from '@etendosoftware/app-shell-core';
+import {
+  CaretDownIcon,
+  CalendarBlankIcon,
+  FunnelSimpleIcon,
+  CircleNotchIcon,
+} from '@phosphor-icons/react';
+import { useLocale, useUI } from '@etendo-ai/app-shell-core';
 import { useDistinctValues } from '@/hooks/useDistinctValues.js';
 import { compareStatusCodes, statusLabel } from '@/lib/statusBadge.js';
+import { resolveStatusTone } from '@/lib/statusToneOverride.js';
+import { StatusTag } from '@/components/ui/status-tag';
 import { AdvancedFilterBuilder } from './AdvancedFilterBuilder.jsx';
 import { DistinctValuesList } from './DistinctValuesList.jsx';
+import { TOOLBAR_SELECT_CLASS } from './listToolbarStyles.js';
+import { normalizeSearchText } from '@/lib/searchText.js';
 import { DateRangePopoverContent } from '@/components/ui/date-range-popover.jsx';
+import { computePresetRange, toIsoDate } from './datePresetFilter.js';
 
-// ETP-5601 — Figma's toolbar type: text-sm/leading-6/font-medium in #121217 for every text
-// control, idle or active. An active filter is told apart by its border alone. `text-[#121217]`
-// already has a dark-mode remap in the core stylesheet. Icons are 20px in
-// #828FA3; `[&_svg]:` is needed because the core Button forces `[&_svg]:size-4` on its children.
-// The chevron is the exception: `!size-4` (16px box, ~8px glyph as in Figma) must beat the
-// parent `[&_svg]:size-5` selector, which outranks a plain class on the icon itself.
-const TOOLBAR_SELECT_CLASS = 'gap-1.5 text-sm leading-6 font-medium text-[#121217] h-10 px-3 rounded-lg bg-card [&_svg]:size-5 [&_svg]:text-[#828FA3]';
+
+// The toolbar button look (ETP-5601) lives in listToolbarStyles.js, shared with the portal.
+
+const ADVANCED_FILTER_BUTTON_BASE_CLASS = 'relative inline-flex h-10 items-center rounded-lg border border-border bg-card text-sm leading-6 font-medium text-[#121217] transition-colors hover:bg-[hsl(var(--muted))]';
+
+// The advanced-filter button either shows the funnel plus its label, or only the funnel as a
+// 40x40 square (icon-only), in which case aria-label/title keep the accessible name.
+function getAdvancedFilterButtonView(iconOnly, label) {
+  if (iconOnly) {
+    return {
+      a11yProps: { 'aria-label': label, title: label },
+      className: `${ADVANCED_FILTER_BUTTON_BASE_CLASS} w-10 justify-center`,
+      labelNode: null,
+    };
+  }
+  return {
+    a11yProps: {},
+    className: `${ADVANCED_FILTER_BUTTON_BASE_CLASS} gap-1.5 px-3`,
+    labelNode: <span>{label}</span>,
+  };
+}
+
+// Count bubble on the advanced-filter button; nothing when no condition is active.
+function ActiveFilterCountBadge({ count }) {
+  if (!count) return null;
+  return (
+    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-[hsl(var(--foreground))] text-primary-foreground text-[10px] font-semibold leading-none">
+      {count}
+    </span>
+  );
+}
+
+// `originalValue` of a date filter is tagged `preset:<id>` or `custom:<range>`; the part after the
+// tag, or null when the value is not a string carrying it.
+function stripValuePrefix(original, prefix) {
+  if (typeof original !== 'string' || !original.startsWith(prefix)) return null;
+  return original.slice(prefix.length);
+}
+
+// The committed [from, to] ISO pair of a date filter as local-midnight Dates, or null when absent/invalid.
+function parseActiveDateRange(dateFilter) {
+  if (!dateFilter) return null;
+  const v = dateFilter.value;
+  if (Array.isArray(v) && v.length === 2) {
+    const from = v[0] ? new Date(`${v[0]}T00:00:00`) : null;
+    const to = v[1] ? new Date(`${v[1]}T00:00:00`) : null;
+    if (from && to && !Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime())) {
+      return { from, to };
+    }
+  }
+  return null;
+}
+
+// Text of the date selector: the active preset's label, "Custom" for a custom range, else "Any time".
+function resolveActiveDateLabel(presetId, isCustomRange, presets, ui) {
+  if (presetId) return presets.find(p => p.id === presetId)?.label || ui('dateRangeAnyTime');
+  if (isCustomRange) return ui('dateRangeCustom');
+  return ui('dateRangeAnyTime');
+}
 
 /**
  * Quick-filter toolbar rendered above the list table.
@@ -46,12 +108,19 @@ export function ListFilterBar({
   onDeletePreset = null,
   labelOverrides = null,
   hideStatusFilter = false,
+  // decisions.json -> window.listViewOptions.filterButtonVariant. 'icon' renders the advanced-filter
+  // button as a 40x40 funnel-only square (aria-label/title keep the name). Default: icon + label.
+  filterButtonVariant = 'label',
   // ETP-5509 — render the controls as items of the PARENT flex container (`display: contents`)
   // instead of a nowrap row of their own, so a wrapping parent (the list toolbar's filters
   // cluster) can move them onto a new line one by one when space runs out.
   flowInParent = false,
+  // (excludeKeys) => URL-params string of the list's current filters minus those column
+  // filters (ETP-5561). Absent -> the status options are not narrowed (previous behaviour).
+  buildDistinctQuery = null,
 }) {
   const ui = useUI();
+  const filterButtonView = getAdvancedFilterButtonView(filterButtonVariant === 'icon', ui('filters'));
   const dictionary = useLocale();
 
   const statusCol = useMemo(
@@ -100,14 +169,34 @@ export function ListFilterBar({
   }, [rows, statusCol]);
 
   const [statusMenuOpen, setStatusMenuOpen] = useState(false);
+  // The status search is client-side only: the backend matches the stored CODE, not the
+  // translated label, so the typed text is never sent as `_distinctSearch`. The status
+  // value set is small and is fetched whole once per menu open / extraParams change.
+  const [statusSearch, setStatusSearch] = useState('');
 
-  // Backend distinct fetch: paginated, server-side search, ignores active
-  // columnFilters (so the dropdown shows all values available for the
-  // unfiltered dataset).
+  // Backend distinct fetch: paginated, server-side search. Options follow the current view
+  // (subset tab, date range, advanced filter, other column filters) but exclude the status
+  // filter itself, so picking one status keeps the others listed.
+  const statusExtraParams = useMemo(
+    () => (statusCol && buildDistinctQuery ? buildDistinctQuery([statusCol.key]) : ''),
+    [statusCol, buildDistinctQuery],
+  );
   const statusDistinct = useDistinctValues(entity, statusCol?.key, {
     enabled: !!(statusCol && entity && apiBaseUrl && statusMenuOpen),
     apiBaseUrl,
+    extraParams: statusExtraParams,
   });
+  // What DistinctValuesList receives: the hook's state, but with the search box bound to the
+  // LOCAL state. Its unmount cleanup (`setSearch('')`) therefore resets the local text, and
+  // the hook's own search stays '' so typing never refetches.
+  const { values: statusValues, loading: statusLoading, hasMore: statusHasMore,
+    loadMore: statusLoadMore, loadingMore: statusLoadingMore } = statusDistinct;
+  const statusDistinctView = useMemo(() => ({
+    ...statusDistinct,
+    search: statusSearch,
+    setSearch: setStatusSearch,
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [statusValues, statusLoading, statusHasMore, statusLoadMore, statusLoadingMore, statusSearch]);
 
   const activeType = columnFilters?.[typeCol?.key]?.value;
   const activeTypeCode = Array.isArray(activeType) ? activeType[0] : null;
@@ -175,12 +264,18 @@ export function ListFilterBar({
   // rows first or reorders once the (uncached) backend distinct-values fetch
   // resolves. Without this, the two sources arrive in different orders and
   // the user sees the options visibly reshuffle on every open.
-  // Local search also filters client-side so in-memory-only codes are hidden
-  // when they don't match what the user typed.
   const normalizeCode = (c) => {
     if (c === true) return 'true';
     if (c === false) return 'false';
     return c;
+  };
+  // ETP-5561 — a code is listed only if it produces a visible label. Whitespace-only
+  // codes (or codes whose label resolves to blank) would otherwise render as empty rows
+  // in the menu, e.g. a window with no records for its status column.
+  const isListableStatusCode = (c) => {
+    if (c == null || String(c).trim() === '') return false;
+    const label = labelForStatus(c);
+    return label != null && String(label).trim() !== '';
   };
   const mergedStatusCodes = useMemo(() => {
     if (!statusCol) return [];
@@ -188,27 +283,47 @@ export function ListFilterBar({
     const out = [];
     for (const entry of statusDistinct.values) {
       const c = normalizeCode(entry?.id);
-      if (c == null || c === '') continue;
+      if (!isListableStatusCode(c)) continue;
       if (!seen.has(c)) { seen.add(c); out.push(c); }
     }
-    const q = statusDistinct.search.trim().toLowerCase();
     for (const c of inMemoryStatusCodes) {
-      if (seen.has(c)) continue;
-      if (q && !labelForStatus(c).toLowerCase().includes(q) && !String(c).toLowerCase().includes(q)) continue;
+      if (seen.has(c) || !isListableStatusCode(c)) continue;
       seen.add(c);
       out.push(c);
     }
-    if (activeStatusCode && !seen.has(activeStatusCode)) {
+    if (activeStatusCode && !seen.has(activeStatusCode) && isListableStatusCode(activeStatusCode)) {
       seen.add(activeStatusCode);
       out.push(activeStatusCode);
     }
-    return out.slice().sort(compareStatusCodes);
-  }, [statusCol, statusDistinct.values, statusDistinct.search, inMemoryStatusCodes, activeStatusCode, dictionary]);
+    // Search applies to every merged source (including the active code: when it does not
+    // match the query it is filtered out like any other option). Matches the displayed
+    // label only: raw codes are never shown to the user, so matching them would list
+    // options for reasons the user cannot see.
+    const q = normalizeSearchText(statusSearch.trim());
+    const matched = q
+      ? out.filter((c) => normalizeSearchText(labelForStatus(c)).includes(q))
+      : out;
+    return matched.slice().sort(compareStatusCodes);
+  }, [statusCol, statusValues, statusSearch, inMemoryStatusCodes, activeStatusCode, dictionary]);
 
   const activeStatusLabel = useMemo(() => {
     if (!activeStatusCode) return ui('allStatuses');
     return labelForStatus(activeStatusCode);
   }, [activeStatusCode, dictionary, ui]);
+
+  // Same tag (StatusTag + resolveStatusTone) the grid's status column renders. The wrapper reserves
+  // the right gutter for the selected-row check on every row (no shift) and lets a long label
+  // truncate with an ellipsis instead of overflowing the menu.
+  const renderStatusOption = (code, label) => (
+    <span className="flex min-w-0 max-w-full pr-4" title={label} data-testid="StatusTag__filter-option">
+      <StatusTag
+        status={code}
+        label={label}
+        tone={resolveStatusTone(code, statusCol?.enumVariants)}
+        className="!inline-block min-w-0 max-w-full truncate tracking-[-0.005em]"
+        data-testid="StatusTag__6d5e90" />
+    </span>
+  );
 
   const handleStatusSelect = (code) => {
     if (!statusCol) return;
@@ -220,22 +335,9 @@ export function ListFilterBar({
 
   const activeDateFilter = columnFilters?.[dateCol?.key] || null;
   const activeDateOriginal = activeDateFilter?.originalValue;
-  const activeDatePresetId = typeof activeDateOriginal === 'string' && activeDateOriginal.startsWith('preset:')
-    ? activeDateOriginal.slice('preset:'.length)
-    : null;
-  const isCustomRange = typeof activeDateOriginal === 'string' && activeDateOriginal.startsWith('custom:');
-  const activeDateRange = (() => {
-    if (!activeDateFilter) return null;
-    const v = activeDateFilter.value;
-    if (Array.isArray(v) && v.length === 2) {
-      const from = v[0] ? new Date(`${v[0]}T00:00:00`) : null;
-      const to = v[1] ? new Date(`${v[1]}T00:00:00`) : null;
-      if (from && to && !Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime())) {
-        return { from, to };
-      }
-    }
-    return null;
-  })();
+  const activeDatePresetId = stripValuePrefix(activeDateOriginal, 'preset:');
+  const isCustomRange = stripValuePrefix(activeDateOriginal, 'custom:') !== null;
+  const activeDateRange = parseActiveDateRange(activeDateFilter);
 
   const datePresets = useMemo(() => ([
     { id: 'today', label: ui('dateRangeToday') },
@@ -246,33 +348,7 @@ export function ListFilterBar({
     { id: 'allTime', label: ui('dateRangeAllTime') },
   ]), [ui]);
 
-  const activeDateLabel = activeDatePresetId
-    ? (datePresets.find(p => p.id === activeDatePresetId)?.label || ui('dateRangeAnyTime'))
-    : isCustomRange
-      ? ui('dateRangeCustom')
-      : ui('dateRangeAnyTime');
-
-  const computePresetRange = (presetId) => {
-    const today = new Date();
-    today.setHours(0, 0, 0, 0);
-    const to = new Date(today);
-    const from = new Date(today);
-    if (presetId === 'today') { /* from = to = today */ }
-    else if (presetId === 'yesterday') { from.setDate(from.getDate() - 1); to.setDate(to.getDate() - 1); }
-    else if (presetId === 'last7') from.setDate(from.getDate() - 6);
-    else if (presetId === 'last30') from.setDate(from.getDate() - 29);
-    else if (presetId === 'last12m') from.setMonth(from.getMonth() - 12);
-    else return null;
-    return { from, to };
-  };
-
-  const toIsoDate = (d) => {
-    if (!(d instanceof Date) || Number.isNaN(d.getTime())) return '';
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, '0');
-    const day = String(d.getDate()).padStart(2, '0');
-    return `${y}-${m}-${day}`;
-  };
+  const activeDateLabel = resolveActiveDateLabel(activeDatePresetId, isCustomRange, datePresets, ui);
 
   const emitDateFilter = (range, originalValue) => {
     if (!dateCol) return;
@@ -337,6 +413,7 @@ export function ListFilterBar({
           <PopoverTrigger asChild data-testid="PopoverTrigger__6d5e90">
             <Button
               data-testid="filter-status"
+              aria-haspopup="listbox"
               variant="outline"
               size="sm"
               className={[
@@ -345,21 +422,22 @@ export function ListFilterBar({
               ].join(' ')}
             >
               {activeStatusLabel}
-              {statusDistinct.loading && (
-                <Loader2
+              {statusLoading && (
+                <CircleNotchIcon
                   className="h-3.5 w-3.5 animate-spin text-muted-foreground"
                   data-testid="Loader2__6d5e90" />
               )}
-              <ChevronDown className="!size-4" data-testid="ChevronDown__6d5e90" />
+              <CaretDownIcon className="!size-4" data-testid="ChevronDown__6d5e90" />
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="start" className="w-64 p-0" data-testid="PopoverContent__6d5e90">
+          <PopoverContent align="start" className="w-60 p-0" data-testid="PopoverContent__6d5e90">
             <DistinctValuesList
               activeCode={activeStatusCode}
               allLabel={ui('allStatuses')}
               codes={mergedStatusCodes}
               labelFor={labelForStatus}
-              distinct={statusDistinct}
+              renderOption={renderStatusOption}
+              distinct={statusDistinctView}
               onSelect={(code) => {
                 handleStatusSelect(code);
                 setStatusMenuOpen(false);
@@ -377,6 +455,7 @@ export function ListFilterBar({
           <PopoverTrigger asChild data-testid="PopoverTrigger__6d5e90">
             <Button
               data-testid="filter-type"
+              aria-haspopup="listbox"
               variant="outline"
               size="sm"
               className={[
@@ -386,14 +465,14 @@ export function ListFilterBar({
             >
               {activeTypeLabel}
               {typeDistinct.loading && (
-                <Loader2
+                <CircleNotchIcon
                   className="h-3.5 w-3.5 animate-spin text-muted-foreground"
                   data-testid="Loader2__6d5e90" />
               )}
-              <ChevronDown className="!size-4" data-testid="ChevronDown__6d5e90" />
+              <CaretDownIcon className="!size-4" data-testid="ChevronDown__6d5e90" />
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="start" className="w-64 p-0" data-testid="PopoverContent__6d5e90">
+          <PopoverContent align="start" className="w-60 p-0" data-testid="PopoverContent__6d5e90">
             <DistinctValuesList
               activeCode={activeTypeCode}
               allLabel={ui('allTypes')}
@@ -424,9 +503,9 @@ export function ListFilterBar({
                 hasActiveDate ? 'border-primary/40' : '',
               ].join(' ')}
             >
-              <CalendarDays className="h-3.5 w-3.5" data-testid="CalendarDays__6d5e90" />
+              <CalendarBlankIcon className="h-3.5 w-3.5" data-testid="CalendarDays__6d5e90" />
               {activeDateLabel}
-              <ChevronDown className="!size-4" data-testid="ChevronDown__6d5e90" />
+              <CaretDownIcon className="!size-4" data-testid="ChevronDown__6d5e90" />
             </Button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-auto p-0" data-testid="PopoverContent__6d5e90">
@@ -446,15 +525,14 @@ export function ListFilterBar({
           <button
             type="button"
             data-testid="filter-advanced"
-            className="relative inline-flex h-10 items-center gap-1.5 rounded-lg border border-border bg-card px-3 text-sm leading-6 font-medium text-[#121217] transition-colors hover:bg-[hsl(var(--muted))]"
+            {...filterButtonView.a11yProps}
+            className={filterButtonView.className}
           >
-            <Filter className="h-5 w-5 text-[#828FA3]" data-testid="Filter__6d5e90" />
-            <span>{ui('filters')}</span>
-            {hasActiveAdvancedFilter && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-[hsl(var(--foreground))] text-primary-foreground text-[10px] font-semibold leading-none">
-                {advancedFilter.conditions.length}
-              </span>
-            )}
+            <FunnelSimpleIcon className="h-5 w-5 text-[#828FA3]" data-testid="Filter__6d5e90" />
+            {filterButtonView.labelNode}
+            <ActiveFilterCountBadge
+              count={advancedFilter?.conditions?.length}
+              data-testid="ActiveFilterCountBadge__6d5e90" />
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-auto p-4" data-testid="PopoverContent__6d5e90">

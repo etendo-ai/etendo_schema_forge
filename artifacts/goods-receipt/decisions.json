@@ -3,6 +3,7 @@
   "window": {
     "category": "purchases",
     "name": "Goods Receipt",
+    "agentPrompt": "#REF#agent-prompts/goods-receipt/spec.md",
     "menuActions": [
       {
         "key": "post",
@@ -55,18 +56,22 @@
     ],
     "labelOverrides": {
       "en_US": {
-        "EM_ETGO_Currency_ID": "Currency"
+        "EM_ETGO_Currency_ID": "Currency",
+        "C_UOM_ID": "Unit"
       },
       "es_ES": {
-        "EM_ETGO_Currency_ID": "Moneda"
+        "EM_ETGO_Currency_ID": "Moneda",
+        "C_UOM_ID": "Unidad"
       }
     }
   },
   "entities": {
     "header": {
       "name": "goodsReceipt",
-      "javaQualifier": "goodsReceiptHeaderHandler",
       "fields": {
+        "invoice": {
+          "agentPrompt": "Legacy column, always empty: a receipt can be invoiced by several invoices and an invoice can cover several receipts, so nothing fills it. Whether the receipt is invoiced is invoiceStatus (0-100); which invoices cover it is linkedInvoices, on etendo_list and etendo_get."
+        },
         "processed": {
           "visibility": "readOnly",
           "form": false,
@@ -105,7 +110,8 @@
           "section": "principal",
           "seq": 30,
           "defaultValue": "@#Date@",
-          "readOnlyLogic": "@Processed@='Y'"
+          "readOnlyLogic": "@Processed@='Y'",
+          "agentPrompt": "The date the goods arrived. It can be changed only while the receipt is a draft: a completed receipt cannot be reactivated or edited, in the app either. To correct one, return the goods (action createPurchaseReturn) and make a new receipt with the right date, or tell the user it stays as it is."
         },
         "orderReference": {
           "grid": true,
@@ -226,13 +232,15 @@
           "required": true,
           "section": "principal",
           "seq": 10,
-          "readOnlyLogic": null
+          "readOnlyLogic": null,
+          "gridOrder": 1
         },
         "movementQuantity": {
           "grid": true,
           "section": "principal",
           "seq": 20,
-          "readOnlyLogic": null
+          "readOnlyLogic": null,
+          "gridOrder": 2
         },
         "orderQuantity": {
           "grid": true,
@@ -241,14 +249,20 @@
           "visibility": "readOnly",
           "section": "principal",
           "seq": 30,
-          "readOnlyLogic": null
+          "readOnlyLogic": null,
+          "gridOrder": 4
         },
         "attributeSetValue": {
           "visibility": "discarded"
         },
         "uOM": {
           "form": false,
-          "readOnlyLogic": null
+          "readOnlyLogic": null,
+          "visibility": "readOnly",
+          "grid": true,
+          "gridOrder": 3,
+          "gridReadOnly": true,
+          "display": "tag"
         },
         "storageBin": {
           "form": false,
@@ -276,7 +290,8 @@
         "salesOrderLine": {
           "visibility": "editable",
           "form": false,
-          "grid": false
+          "grid": false,
+          "agentPrompt": "The purchase order line this receipt line receives. A receipt line has no price of its own: the price is on this order line (read it in purchase-order/lines). An invoice created from the receipt takes its prices from these order lines."
         },
         "invoiceQuantity": {
           "grid": false,
@@ -325,7 +340,8 @@
           "visibility": "discarded",
           "displayLogic": null
         }
-      }
+      },
+      "agentPrompt": "Lots, serial numbers and expiry dates are not handled in Etendo GO yet: a receipt line cannot carry them. Tell the user they cannot be recorded here."
     },
     "accounting": {
       "javaQualifier": "factAcctHandler",

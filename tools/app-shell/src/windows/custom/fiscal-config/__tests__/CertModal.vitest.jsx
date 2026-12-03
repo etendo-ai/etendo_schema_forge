@@ -1,8 +1,12 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-config/CertModal.jsx
+// @covers tools/app-shell/src/windows/custom/fiscal-config/CircularProgress.jsx
 // Vitest render tests for CertModal (replaces source-reading tests)
 
 const stableApiFetch = vi.fn(() => Promise.resolve({ ok: true, json: async () => ({}) }));
 
-vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+// `localeState.value` is the UI locale; es_ES unless a test switches it.
+const localeState = vi.hoisted(() => ({ value: 'es_ES' }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key, useLocaleSwitch: () => ({ locale: localeState.value }) }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => stableApiFetch }));
 vi.mock('@/components/related-documents/helpers.js', () => ({ neoBase: (u) => u }));
 vi.mock('@/components/ui/button', () => ({
@@ -10,21 +14,21 @@ vi.mock('@/components/ui/button', () => ({
     <button onClick={onClick} disabled={disabled} {...rest}>{children}</button>
   ),
 }));
-vi.mock('lucide-react', () => ({
-  FileText: () => null,
-  Upload: () => null,
-  Eye: () => null,
-  EyeOff: () => null,
-  Lock: () => null,
-  TriangleAlert: () => null,
-  Check: () => null,
-  Info: () => null,
+vi.mock('@phosphor-icons/react', () => ({
+  FileTextIcon: () => null,
+  UploadSimpleIcon: () => null,
+  EyeIcon: () => null,
+  EyeSlashIcon: () => null,
+  LockIcon: () => null,
+  WarningIcon: () => null,
+  CheckIcon: () => null,
+  InfoIcon: () => null,
 }));
 vi.mock('../FiscalStepItem.jsx', () => ({
   default: ({ n, label }) => <span data-testid={`step-${n}`}>{label}</span>,
 }));
 
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 import CertModal from '../CertModal.jsx';
 
 const baseProps = {
@@ -111,6 +115,63 @@ describe('CertModal', () => {
     expect(screen.getByText('fiscal.cert.btn.use')).toBeInTheDocument();
   });
 
+  // ETP-6053 — the upload details carry ISO dates; 1 July must read 01/07, not 07/01.
+  it('formats the ISO validity dates of the done step in the UI locale', () => {
+    render(
+      <CertModal
+        {...baseProps}
+        debugInitialState={{
+          step: 'done',
+          file: { name: 'cert.p12', size: 1024 },
+          certDetails: { subject: 'CN=Test', issuer: 'CN=CA', validFrom: '2025-07-01', validTo: '2027-07-01', algorithm: 'SHA256' },
+        }}
+      />
+    );
+    expect(screen.getByText('01/07/2025')).toBeInTheDocument();
+    expect(screen.getByText('01/07/2027')).toBeInTheDocument();
+    expect(screen.queryByText('2027-07-01')).not.toBeInTheDocument();
+  });
+
+  // The UI locale is passed through, not pinned to es_ES: en_US reads the same days month-first.
+  it('formats the done-step validity dates month-first for en_US', () => {
+    localeState.value = 'en_US';
+    try {
+      render(
+        <CertModal
+          {...baseProps}
+          debugInitialState={{
+            step: 'done',
+            file: { name: 'cert.p12', size: 1024 },
+            certDetails: { subject: 'CN=Test', issuer: 'CN=CA', validFrom: '2025-07-02', validTo: '2027-07-01', algorithm: 'SHA256' },
+          }}
+        />
+      );
+      expect(screen.getByText('07/02/2025')).toBeInTheDocument();
+      expect(screen.getByText('07/01/2027')).toBeInTheDocument();
+    } finally {
+      localeState.value = 'es_ES';
+    }
+  });
+
+  // Missing validity dates drop their rows instead of rendering a dash.
+  it('omits the validity rows of the done step when the details carry no dates', () => {
+    render(
+      <CertModal
+        {...baseProps}
+        debugInitialState={{
+          step: 'done',
+          file: { name: 'cert.p12', size: 1024 },
+          certDetails: { subject: 'CN=Test', issuer: 'CN=CA', validFrom: '', algorithm: 'SHA256' },
+        }}
+      />
+    );
+    expect(screen.getByText('fiscal.cert.detail.file')).toBeInTheDocument();
+    expect(screen.getByText('fiscal.cert.detail.algorithm')).toBeInTheDocument();
+    expect(screen.queryByText('fiscal.cert.detail.validFrom')).not.toBeInTheDocument();
+    expect(screen.queryByText('fiscal.cert.detail.validTo')).not.toBeInTheDocument();
+    expect(screen.queryByText('—')).not.toBeInTheDocument();
+  });
+
   it('renders confirmNif step when debugInitialState has step=confirmNif', () => {
     render(
       <CertModal
@@ -134,6 +195,39 @@ describe('CertModal', () => {
       />
     );
     expect(screen.getByText('fiscal.cert.verifying.title')).toBeInTheDocument();
+  });
+
+  // The ring (CircularProgress + useSimulatedProgress): the backend reports no real progress, so
+  // it advances on its own to 90 % and waits there.
+  it('the verify ring starts at 0 %, advances while it waits and stops at 90 %', () => {
+    vi.useFakeTimers();
+    try {
+      const { container } = render(
+        <CertModal
+          {...baseProps}
+          debugInitialState={{ step: 'verify', file: { name: 'cert.p12', size: 1024 } }}
+        />
+      );
+      const percent = () => container.ownerDocument.querySelector('svg text').textContent;
+      const arc = () => container.ownerDocument.querySelectorAll('svg circle')[1];
+      const circumference = 2 * Math.PI * 54;
+      expect(percent()).toBe('0%');
+      expect(Number(arc().getAttribute('stroke-dashoffset'))).toBeCloseTo(circumference);
+
+      act(() => { vi.advanceTimersByTime(80 * 10); });
+      expect(percent()).toBe('40%');
+      expect(Number(arc().getAttribute('stroke-dashoffset'))).toBeCloseTo(circumference * 0.6);
+
+      act(() => { vi.advanceTimersByTime(80 * 100); });
+      expect(percent()).toBe('90%');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('shows no ring outside the verify step', () => {
+    render(<CertModal {...baseProps} />);
+    expect(document.querySelector('svg text')).toBeNull();
   });
 
   it('shows info warning box in pick step', () => {
@@ -213,5 +307,33 @@ describe('CertModal — anti-autofill hardening (ETP-5338)', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('CertModal — upload 422 handling', () => {
+  async function uploadRejectedWith(body) {
+    vi.useFakeTimers();
+    try {
+      stableApiFetch.mockResolvedValueOnce({ ok: false, status: 422, json: async () => body });
+      render(<CertModal {...baseProps} />);
+      const file = new File(['dummy'], 'cert.p12', { type: 'application/x-pkcs12' });
+      fireEvent.change(screen.getByTestId('cert-file-input'), { target: { files: [file] } });
+      fireEvent.change(document.getElementById('cert-passphrase'), { target: { value: 'pw' } });
+      fireEvent.click(screen.getByText('fiscal.cert.btn.verify').closest('button'));
+      await vi.advanceTimersByTimeAsync(2000);
+    } finally {
+      vi.useRealTimers();
+    }
+  }
+
+  it('shows the NIF-mismatch message for a code-less 422', async () => {
+    await uploadRejectedWith({ error: { message: 'NIF differs', status: 422 } });
+    expect(screen.getByText('fiscal.cert.err.nifMismatch')).toBeInTheDocument();
+  });
+
+  it('shows the server message for a coded 422', async () => {
+    await uploadRejectedWith({ error: { message: 'Certificate rejected', status: 422, code: 'business_rule' } });
+    expect(screen.getByText('Certificate rejected')).toBeInTheDocument();
+    expect(screen.queryByText('fiscal.cert.err.nifMismatch')).not.toBeInTheDocument();
   });
 });

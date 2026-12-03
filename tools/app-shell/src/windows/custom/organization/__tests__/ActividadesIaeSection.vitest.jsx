@@ -1,3 +1,13 @@
+const gridBoundary = await vi.hoisted(async () => (await import('@/test/gridViewTestDoubles.jsx')).createGridBoundary());
+vi.mock('@/lib/flags', async () => (await import('@/test/gridViewTestDoubles.jsx')).gridFlagsMock(() => gridBoundary.enabled));
+vi.mock('@/hooks/useGridView.js', async () => (await import('@/test/gridViewTestDoubles.jsx')).gridViewHookMock(gridBoundary));
+vi.mock('@/components/contract-ui/GridViewControls.jsx', async () => (await import('@/test/gridViewTestDoubles.jsx')).gridViewControlsMock());
+import { resetGridBoundary } from '@/test/gridViewTestDoubles.jsx';
+
+beforeEach(() => resetGridBoundary(gridBoundary));
+
+// @covers tools/app-shell/src/windows/custom/organization/ActividadesIaeSection.jsx
+// @covers tools/app-shell/src/windows/custom/organization/useActividadesIae.js
 // Vitest component tests for ActividadesIaeSection — the "Actividades del IAE"
 // editable grid in the Organization window (ETP-4975).
 //
@@ -26,7 +36,7 @@ vi.mock('sonner', () => ({
   toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
 }));
 
-// Checkbox/AddLineButton re-export from @etendosoftware/app-shell-core, which is
+// Checkbox/AddLineButton re-export from @etendo-ai/app-shell-core, which is
 // not resolvable in this test environment — mocked as plain native elements
 // preserving the props ActividadesIaeSection actually relies on (same pattern as
 // AmortizationLinesTable.vitest.jsx).
@@ -45,8 +55,8 @@ vi.mock('@/components/ui/checkbox', () => ({
 }));
 
 vi.mock('@/components/ui/add-line-button', () => ({
-  AddLineButton: ({ onClick, label, 'data-testid': testId }) => (
-    <button type="button" data-testid={testId} onClick={onClick}>{label}</button>
+  AddLineButton: ({ onClick, label, disabled, 'data-testid': testId }) => (
+    <button type="button" data-testid={testId} onClick={onClick} disabled={disabled}>{label}</button>
   ),
 }));
 
@@ -77,6 +87,7 @@ vi.mock('@/components/contract-ui/CreatableSearchSelect', () => ({
 }));
 
 import ActividadesIaeSection from '../ActividadesIaeSection.jsx';
+import { iaeCapState } from '../useActividadesIae.js';
 
 const API_BASE_URL = '/sws/neo/organization';
 const ORG_ID = 'org-1';
@@ -195,7 +206,7 @@ describe('ActividadesIaeSection — add row', () => {
     const [postUrl, postOpts] = methodCalls(fetchMock, 'POST')[0];
     expect(postUrl).toContain('/actividadesDelIae');
     expect(JSON.parse(postOpts.body)).toEqual({
-      epgrafeIAE: 'epgrafeIAE-new-id', epiaeType: null, epiaeCode: null, default: false, parentId: ORG_ID,
+      epgrafeIAE: 'epgrafeIAE-new-id', epiaeCode: null, default: false, parentId: ORG_ID,
     });
     // No single-default sweep for a non-default new row.
     expect(methodCalls(fetchMock, 'PATCH')).toHaveLength(0);
@@ -339,7 +350,7 @@ describe('ActividadesIaeSection — single-default rule persists via real PATCH'
 
     await waitFor(() => expect(methodCalls(fetchMock, 'POST')).toHaveLength(1));
     expect(JSON.parse(methodCalls(fetchMock, 'POST')[0][1].body)).toEqual({
-      epgrafeIAE: null, epiaeType: null, epiaeCode: null, default: true, parentId: ORG_ID,
+      epgrafeIAE: null, epiaeCode: null, default: true, parentId: ORG_ID,
     });
 
     await waitFor(() => expect(methodCalls(fetchMock, 'PATCH')).toHaveLength(1));
@@ -424,5 +435,154 @@ describe('ActividadesIaeSection — missing-code warning on the default row', ()
     render(<ActividadesIaeSection {...baseProps} />);
     await screen.findByTestId('ActividadesIaeSection__row-row-1');
     expect(screen.queryByTestId('TriangleAlert__iaeMissingCode')).not.toBeInTheDocument();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Modelo 390 cap — 1 main + 5 others (the classic generator fails beyond that)
+// ---------------------------------------------------------------------------
+
+describe('ActividadesIaeSection — Modelo 390 cap (1 main + 5 others)', () => {
+  const rowsOf = (n, { defaults = 1 } = {}) => Array.from({ length: n }, (_, i) => ({
+    id: `row-${i}`, default: i < defaults, epgrafeIAE: `e${i}`,
+  }));
+
+  it('computes the cap state from the main / other split', () => {
+    expect(iaeCapState(rowsOf(5))).toEqual({ atCap: false, overCap: false });
+    expect(iaeCapState(rowsOf(6))).toEqual({ atCap: true, overCap: false });
+    expect(iaeCapState(rowsOf(6, { defaults: 0 }))).toEqual({ atCap: true, overCap: true });
+    expect(iaeCapState(rowsOf(8))).toEqual({ atCap: true, overCap: true });
+    expect(iaeCapState(undefined)).toEqual({ atCap: false, overCap: false });
+  });
+
+  it('keeps "Añadir" enabled below the cap', async () => {
+    global.fetch = makeFetchMock({ rows: rowsOf(5) });
+    render(<ActividadesIaeSection {...baseProps} />);
+    await screen.findByTestId('ActividadesIaeSection__row-row-4');
+    expect(screen.getByTestId('ActividadesIaeSection__addButton')).not.toBeDisabled();
+    expect(screen.queryByTestId('ActividadesIaeSection__capHint')).not.toBeInTheDocument();
+  });
+
+  it('disables "Añadir" with a hint at 1 main + 5 others', async () => {
+    global.fetch = makeFetchMock({ rows: rowsOf(6) });
+    render(<ActividadesIaeSection {...baseProps} />);
+    await screen.findByTestId('ActividadesIaeSection__row-row-5');
+    expect(screen.getByTestId('ActividadesIaeSection__addButton')).toBeDisabled();
+    expect(screen.getByTestId('ActividadesIaeSection__capHint')).toHaveTextContent('orgIaeCapHint');
+    expect(screen.queryByTestId('ActividadesIaeSection__overCapWarning')).not.toBeInTheDocument();
+  });
+
+  it('shows every existing row plus a warning when an organization is already over the cap', async () => {
+    global.fetch = makeFetchMock({ rows: rowsOf(8) });
+    render(<ActividadesIaeSection {...baseProps} />);
+    await screen.findByTestId('ActividadesIaeSection__row-row-7');
+    expect(screen.getAllByTestId(/^ActividadesIaeSection__row-/)).toHaveLength(8);
+    expect(screen.getByTestId('ActividadesIaeSection__overCapWarning')).toHaveTextContent('orgIaeOverCapWarning');
+    expect(screen.getByTestId('ActividadesIaeSection__addButton')).toBeDisabled();
+  });
+});
+
+describe('ActividadesIaeSection personal columns', () => {
+  it('keeps inline selectors and the required default checkbox aligned in existing and new rows', async () => {
+    gridBoundary.enabled = true;
+    gridBoundary.active = true;
+    gridBoundary.keys = ['default', 'epgrafeIAE'];
+    gridBoundary.widths = { epgrafeIAE: 245 };
+    const fetchMock = makeFetchMock({ rows: [{ id: 'row-1', default: false, epgrafeIAE: 'e1', 'epgrafeIAE$_identifier': 'Epigraph 1' }] });
+    global.fetch = fetchMock;
+    render(<ActividadesIaeSection {...baseProps} />);
+    const row = await screen.findByTestId('ActividadesIaeSection__row-row-1');
+    const headers = screen.getAllByRole('columnheader');
+    expect(headers).toHaveLength(3);
+    expect(headers[0]).toHaveTextContent('orgIaeDefaultLabel');
+    expect(headers[1]).toHaveTextContent('orgIaeEpigraphLabel');
+    expect(headers[1]).toHaveStyle({ width: '245px' });
+    expect(row.children).toHaveLength(3);
+    expect(within(row.children[0]).getByRole('checkbox')).toBeInTheDocument();
+    expect(within(row).getByTestId('ActividadesIaeSection__delete').closest('td')).toBe(row.lastElementChild);
+    fireEvent.click(within(row).getByTestId('selector-epgrafeIAE'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, options]) => options.method === 'PATCH'
+      && JSON.parse(options.body).epgrafeIAE === 'epgrafeIAE-new-id')).toBe(true));
+
+    fireEvent.click(screen.getByTestId('ActividadesIaeSection__addButton'));
+    const draft = screen.getByTestId('ActividadesIaeSection__addRow');
+    expect(draft.children).toHaveLength(3);
+    expect(within(draft.children[0]).getByRole('checkbox')).toBeInTheDocument();
+    fireEvent.click(within(draft).getByTestId('selector-epgrafeIAE'));
+    fireEvent.click(screen.getByTestId('ActividadesIaeSection__saveNew'));
+    await waitFor(() => expect(fetchMock.mock.calls.some(([, options]) => options.method === 'POST'
+      && JSON.parse(options.body).epgrafeIAE === 'epgrafeIAE-new-id')).toBe(true));
+    expect(gridBoundary.last).toMatchObject({ spec: 'organization', entity: 'actividadesDelIae', enabled: true });
+    expect(gridBoundary.last.columns.find(column => column.key === 'default').required).toBe(true);
+  });
+
+  // ETP-5831 CP-17 — three data columns (Epígrafe, Código, Principal): "Clave" is not offered.
+  it('keeps the three data columns when the personal view is unavailable', async () => {
+    gridBoundary.enabled = true;
+    gridBoundary.keys = ['default'];
+    global.fetch = makeFetchMock({ rows: [] });
+    render(<ActividadesIaeSection {...baseProps} />);
+    await screen.findByTestId('ActividadesIaeSection__empty');
+    expect(screen.getAllByRole('columnheader')).toHaveLength(4);
+    expect(screen.getByTestId('ActividadesIaeSection__empty')).toHaveAttribute('colspan', '4');
+  });
+
+  it('does not offer the "Clave" (IAE type) column, nor send it on create', async () => {
+    const rows = [{ id: 'row-1', default: true, epiaeCode: 'C1', epiaeType: 't1', 'epiaeType$_identifier': 'Type 1' }];
+    const fetchMock = makeFetchMock({ rows });
+    global.fetch = fetchMock;
+    render(<ActividadesIaeSection {...baseProps} />);
+    const row = await screen.findByTestId('ActividadesIaeSection__row-row-1');
+
+    expect(screen.getAllByRole('columnheader').map(header => header.textContent)).not.toContain('Clave');
+    expect(screen.getAllByRole('columnheader')).toHaveLength(4);
+    expect(within(row).queryByTestId('selector-epiaeType')).not.toBeInTheDocument();
+    expect(gridBoundary.last.columns.map(column => column.key)).toEqual(['epgrafeIAE', 'epiaeCode', 'default']);
+
+    fireEvent.click(screen.getByTestId('ActividadesIaeSection__addButton'));
+    const addRow = await screen.findByTestId('ActividadesIaeSection__addRow');
+    expect(within(addRow).queryByTestId('selector-epiaeType')).not.toBeInTheDocument();
+    fetchMock.mockClear();
+    fireEvent.click(within(addRow).getByTestId('ActividadesIaeSection__saveNew'));
+    await waitFor(() => expect(methodCalls(fetchMock, 'POST')).toHaveLength(1));
+    expect(JSON.parse(methodCalls(fetchMock, 'POST')[0][1].body)).not.toHaveProperty('epiaeType');
+    // The existing row's value is never touched.
+    expect(methodCalls(fetchMock, 'PATCH').some(([, opts]) => 'epiaeType' in JSON.parse(opts.body))).toBe(false);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// AEAT IAE heading search link (Epígrafe column header)
+// ---------------------------------------------------------------------------
+
+describe('ActividadesIaeSection — AEAT IAE heading search link', () => {
+  it('links to the AEAT IAE search in a new tab, without opener or referrer', async () => {
+    global.fetch = makeFetchMock({ rows: [] });
+    render(<ActividadesIaeSection {...baseProps} />);
+
+    const link = await screen.findByTestId('ActividadesIaeSection__epigraphSearchLink');
+    expect(link.tagName).toBe('A');
+    expect(link).toHaveAttribute('href', 'https://sede.agenciatributaria.gob.es/Sede/buscador-iae.html');
+    expect(link).toHaveAttribute('target', '_blank');
+    const rel = link.getAttribute('rel').split(/\s+/);
+    expect(rel).toEqual(expect.arrayContaining(['noopener', 'noreferrer']));
+  });
+
+  it('shows a translated text and a translated accessible name', async () => {
+    global.fetch = makeFetchMock({ rows: [] });
+    render(<ActividadesIaeSection {...baseProps} />);
+
+    const link = await screen.findByTestId('ActividadesIaeSection__epigraphSearchLink');
+    expect(link).toHaveTextContent('orgIaeEpigraphSearchLink');
+    expect(link).toHaveAttribute('aria-label', 'orgIaeEpigraphSearchLinkAria');
+    expect(screen.getByRole('link', { name: 'orgIaeEpigraphSearchLinkAria' })).toBe(link);
+  });
+
+  it('sits in the Epígrafe column header, also while the grid is still loading', () => {
+    global.fetch = vi.fn(() => new Promise(() => {}));
+    render(<ActividadesIaeSection {...baseProps} />);
+
+    const link = screen.getByTestId('ActividadesIaeSection__epigraphSearchLink');
+    expect(link.closest('th')).toHaveTextContent('orgIaeEpigraphLabel');
   });
 });

@@ -6,6 +6,7 @@
  *
  * ETP-5571 adds the entity map: a write to `contacts` marks every cached selector page stale.
  * ETP-5681 maps the accounting dimensions too: `cost-center`, `project`, `service-project`.
+ * ETP-5826 maps `payment-term` (terms created inline from a selector).
  *
  * Contracts, each table-driven:
  *   1. `specsInvalidatedByWrite(url)` — which parent specs a URL writes into, matched by WHOLE
@@ -14,8 +15,8 @@
  *   3. Both lookups ignore inherited Object.prototype keys (`constructor`, `__proto__`).
  *   4. `invalidateAfterWrite(cache, request)` — when the cache is actually touched (write methods
  *      only, any case; never without a cache) and with which pattern (`{ spec }` vs `{ entity }`).
- *      `isWriteMethod` and `isReadOnlySubEndpoint` (POSTs to `evaluate-display` / `callout`
- *      are reads) are exercised through it.
+ *      `isWriteMethod` and `isReadOnlySubEndpoint` (POSTs to `evaluate-display` / `callout` /
+ *      `sifDefaults` are reads) are exercised through it.
  * The `useApiFetch` wiring (base-URL composition, ok-only) is covered in
  * `src/auth/__tests__/useApiFetch.vitest.jsx`.
  */
@@ -40,6 +41,10 @@ describe('specsInvalidatedByWrite', () => {
       ['sales-order', 'sales-invoice']],
     ['goods-receipt process → purchase-invoice (not purchase-order: Purchase cell)',
       '/sws/neo/goods-receipt/goodsReceipt/1/action/complete', ['purchase-invoice']],
+    // ETP-5729: the shipment shows `canCreateReturn` and its `returnReceipts` chips, both derived
+    // from its returns, so deleting / editing / completing a return marks the shipment stale.
+    ['return-material-receipt delete → goods-shipment',
+      '/sws/neo/return-material-receipt/returnMaterialReceipt/1', ['goods-shipment']],
     ['sales-invoice action on an absolute URL → sales-order',
       'https://erp.example/sws/neo/sales-invoice/header/1/action/complete', ['sales-order']],
     ['spec name only in the query string → nothing', '/sws/neo/sales-order/header?criteria=goods-shipment', []],
@@ -73,7 +78,10 @@ describe('entitiesInvalidatedByWrite', () => {
     ['cost-center write → selector (ETP-5681)', '/sws/neo/cost-center/costCenter/ABC', ['selector']],
     ['project write → selector (ETP-5681)', '/sws/neo/project/project/ABC', ['selector']],
     ['service-project write → selector (ETP-5681)', '/sws/neo/service-project/project/ABC', ['selector']],
-    ['cost-center only in the query string → nothing', '/sws/neo/simple-g-l-journal/gLJournal?x=cost-center', []],
+    ['cost-center only in the query string → nothing', '/sws/neo/manual-journals/gLJournal?x=cost-center', []],
+    // ETP-5826: a payment term created from a selector must reach the same column in other forms.
+    ['payment-term create → selector', '/sws/neo/payment-term/header', ['selector']],
+    ['payment-term only in the query string → nothing', '/sws/neo/contacts-x/header?spec=payment-term', []],
     ['a spec mapped to no entity → nothing', '/sws/neo/sales-order/header', []],
     ['empty string → nothing', '', []],
     ['null → nothing', null, []],
@@ -115,6 +123,12 @@ describe('invalidateAfterWrite', () => {
     });
   }
 
+  it('POST creating a payment term invalidates the selector entity only', () => {
+    const cache = fakeCache();
+    invalidateAfterWrite(cache, { url: '/sws/neo/payment-term/header', method: 'POST' });
+    assert.deepEqual(cache.calls, [{ entity: 'selector' }]);
+  });
+
   // ETP-5571: the exact `calls` array proves the entity map emits `{ entity }` only — no `{ spec }`.
   for (const method of ['PATCH', 'DELETE']) {
     it(`${method} to contacts invalidates the selector entity only`, () => {
@@ -131,6 +145,10 @@ describe('invalidateAfterWrite', () => {
     ['contacts evaluate-display', '/sws/neo/contacts/businessPartner/evaluate-display'],
     ['contacts callout (query + fragment stripped)', '/sws/neo/contacts/businessPartner/callout?x=1#y'],
     ['goods-shipment callout', '/sws/neo/goods-shipment/header/callout'],
+    // ETP-6179: the invoice SIF preview (`InvoiceSifStep`) POSTs `sifDefaults` when an
+    // invoice-creating modal opens — it builds JSON only, it creates nothing.
+    ['goods-shipment sifDefaults', '/sws/neo/goods-shipment/header/REC-001/action/sifDefaults'],
+    ['sales-order sifDefaults', '/sws/neo/sales-order/header/SO-1/action/sifDefaults'],
   ]) {
     it(`POST to a read-only sub-endpoint (${label}) is not a write — cache untouched`, () => {
       const cache = fakeCache();

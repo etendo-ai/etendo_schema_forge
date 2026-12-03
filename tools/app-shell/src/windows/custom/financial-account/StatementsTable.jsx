@@ -1,5 +1,6 @@
+import { FinancialGridView, FinancialGridRow } from './FinancialGridView.jsx';
 import { Fragment, useState } from 'react';
-import { FileText, Pencil, Trash2 } from 'lucide-react';
+import { FileTextIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -10,6 +11,7 @@ import { StatementLinesInline } from './StatementLinesInline';
 import { StatementRowKebab } from './StatementRowKebab';
 import { getContractGridColumns } from '@/components/financial-accounts/contractColumns';
 import { SortableHeaderLabel } from '@/components/financial-accounts/SortableHeaderLabel.jsx';
+import { usePsd2ImportSettingsFlag } from '@/hooks/usePsd2ImportSettingsFlag.js';
 import { isDraftStatement } from './statementStatus.js';
 import { RowExpandToggle } from '@/components/contract-ui/RowExpandToggle.jsx';
 
@@ -152,6 +154,8 @@ function formatMoney(amount, currency) {
 //   PENDING    → neutral (no lines reconciled yet)
 //   PARTIAL    → warning (some lines reconciled)
 //   RECONCILED → success (all lines reconciled)
+// "Reconciled" here means RESOLVED: since ETP-5581 a discarded line (only ever part of a bounce
+// pair) counts as resolved, exactly as the backend derives the status from matched + discarded.
 // ─────────────────────────────────────────────────────────────────────────────
 const STATUS_TO_TONE = {
   DRAFT: 'neutral',
@@ -230,6 +234,14 @@ export function buildStatementSortColumns(ui) {
   ];
 }
 
+const PERSONAL_COLUMNS = [
+  { key: 'expand', gridConfigurable: false, gridTrack: '28px' },
+  { key: 'select', gridConfigurable: false, gridTrack: '36px' },
+  ...STATEMENT_COLUMNS.map((col) => ({ ...col, key: col.name, labelKey: STATEMENT_CELL_RENDERERS[col.name]?.labelKey, gridTrack: STATEMENT_CELL_RENDERERS[col.name]?.width })),
+  ...Object.entries(TAIL_SORT).map(([key, tail], index) => ({ key, labelKey: tail.labelKey, gridTrack: ['64px', '100px', '100px', '120px'][index] })),
+  { key: 'actions', labelKey: 'financeAccountStatementsRowActions', gridConfigurable: false, gridTrack: 'minmax(36px,auto)' },
+];
+
 export function StatementsTable({
   statements, loading, currency = 'EUR', actions = null,
   selectedIds = new Set(), onSelectionChange = () => {},
@@ -238,7 +250,8 @@ export function StatementsTable({
   // instead of keeping the ones fetched when it was first opened (ETP-4921). Purely a pass-down
   // to StatementLinesInline; nothing in this component reads it.
   linesRefreshToken = 0,
-  // PSD2-connected account: its statements are read-only (ETP-4921). Pass-down to RowActions.
+  // PSD2-connected account: its statements cannot be edited by hand (ETP-4921) but can be deleted,
+  // processed ones included (ETP-6151). Pass-down to RowActions.
   bankConnected = false,
   // The window's "read-only" access tier (ETP-5457) — see the JSDoc above. Distinct from
   // `bankConnected`: that one is about where the statements come from, this one about the role.
@@ -271,58 +284,66 @@ export function StatementsTable({
     : 'transition-opacity duration-200';
 
   return (
-    <div role="table" className={cn('w-full', dimWhileRefreshing)}>
-      {/* Header — same style as MovementsTable headers (xs / semibold / hsl(var(--foreground))). */}
-      <div
-        role="row"
-        style={GRID_STYLE}
-        className={cn(
-          GRID_CLASS,
-          'h-10 items-center border-b border-[hsl(var(--border-subtle))] px-4 text-xs font-semibold leading-4 text-[hsl(var(--foreground))]',
-        )}
-      >
-        <span aria-hidden="true" />
-        {/* The cell stays even when the checkbox does not, so the grid columns keep lining up. */}
-        <span>
-          {windowReadOnly ? null : (
-            <Checkbox
-              checked={allSelected}
-              indeterminate={someSelected}
-              onChange={handleSelectAll}
-              data-testid="Checkbox__3acaeb" />
+    <FinancialGridView
+      spec="financial-account"
+      entity="importedBankStatements"
+      columns={PERSONAL_COLUMNS}
+      data={statements}
+      data-testid="FinancialGridView__3acaeb">
+      <div role="table" className={cn('w-full', dimWhileRefreshing)}>
+        {/* Header — same style as MovementsTable headers (xs / semibold / hsl(var(--foreground))). */}
+        <FinancialGridRow
+          header
+          role="row"
+          style={GRID_STYLE}
+          className={cn(
+            GRID_CLASS,
+            'h-10 items-center border-b border-[hsl(var(--border-subtle))] px-4 text-xs font-semibold leading-4 text-[hsl(var(--foreground))]',
           )}
-        </span>
-        {STATEMENT_COLUMNS.map((col) => (
-          <span key={col.name}>
-            <SortableHeaderLabel
-              label={STATEMENT_CELL_RENDERERS[col.name] ? ui(STATEMENT_CELL_RENDERERS[col.name].labelKey) : col.label}
-              sortKey={col.name}
-              activeKey={sortKey}
-              direction={sortDirection}
-              onSort={onSort}
-              data-testid="SortableHeaderLabel__3acaeb" />
+          data-testid="FinancialGridRow__3acaeb">
+          <span aria-hidden="true" />
+          {/* The cell stays even when the checkbox does not, so the grid columns keep lining up. */}
+          <span>
+            {windowReadOnly ? null : (
+              <Checkbox
+                checked={allSelected}
+                indeterminate={someSelected}
+                onChange={handleSelectAll}
+                data-testid="Checkbox__3acaeb" />
+            )}
           </span>
-        ))}
-        {Object.entries(TAIL_SORT).map(([key, tail]) => (
-          <span key={key} className={tail.numeric ? 'text-right' : undefined}>
-            <SortableHeaderLabel
-              label={ui(tail.labelKey)}
-              sortKey={key}
-              activeKey={sortKey}
-              direction={sortDirection}
-              onSort={onSort}
-              align={tail.numeric ? 'right' : undefined}
-              data-testid="SortableHeaderLabel__3acaeb" />
-          </span>
-        ))}
-        <span aria-hidden="true" />
+          {STATEMENT_COLUMNS.map((col) => (
+            <span key={col.name}>
+              <SortableHeaderLabel
+                label={STATEMENT_CELL_RENDERERS[col.name] ? ui(STATEMENT_CELL_RENDERERS[col.name].labelKey) : col.label}
+                sortKey={col.name}
+                activeKey={sortKey}
+                direction={sortDirection}
+                onSort={onSort}
+                data-testid="SortableHeaderLabel__3acaeb" />
+            </span>
+          ))}
+          {Object.entries(TAIL_SORT).map(([key, tail]) => (
+            <span key={key} className={tail.numeric ? 'text-right' : undefined}>
+              <SortableHeaderLabel
+                label={ui(tail.labelKey)}
+                sortKey={key}
+                activeKey={sortKey}
+                direction={sortDirection}
+                onSort={onSort}
+                align={tail.numeric ? 'right' : undefined}
+                data-testid="SortableHeaderLabel__3acaeb" />
+            </span>
+          ))}
+          <span aria-hidden="true" />
+        </FinancialGridRow>
+        {/* Body */}
+        {renderBody({
+          loading, statements, ui, currency, bcpLocale, openId, toggle, actions,
+          selectedIds, onSelectionChange, linesRefreshToken, bankConnected, windowReadOnly,
+        })}
       </div>
-      {/* Body */}
-      {renderBody({
-        loading, statements, ui, currency, bcpLocale, openId, toggle, actions,
-        selectedIds, onSelectionChange, linesRefreshToken, bankConnected, windowReadOnly,
-      })}
-    </div>
+    </FinancialGridView>
   );
 }
 
@@ -337,18 +358,23 @@ function renderBody({
 }) {
   if (loading && statements.length === 0) {
     return [1, 2, 3, 4, 5].map((n) => (
-      <div key={n} role="row" style={GRID_STYLE} className={cn(GRID_CLASS, 'border-b border-[hsl(var(--border-subtle))] px-4 py-3')}>
+      <FinancialGridRow
+        key={n}
+        role="row"
+        style={GRID_STYLE}
+        className={cn(GRID_CLASS, 'border-b border-[hsl(var(--border-subtle))] px-4 py-3')}
+        data-testid="FinancialGridRow__3acaeb">
         {SKELETON_CELL_KEYS.map((k) => (
           <Skeleton key={k} className="h-4 w-full" data-testid="Skeleton__3acaeb" />
         ))}
-      </div>
+      </FinancialGridRow>
     ));
   }
   if (statements.length === 0) {
     return (
       <div className="flex flex-col items-center gap-2 px-4 py-16 text-center">
         <div className="flex h-12 w-12 items-center justify-center rounded-full bg-[hsl(var(--muted))]">
-          <FileText className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="FileText__3acaeb" />
+          <FileTextIcon className="h-5 w-5 text-[hsl(var(--text-disabled))]" data-testid="FileText__3acaeb" />
         </div>
         <p className="text-sm font-medium text-[hsl(var(--foreground))]">
           {ui('financeAccountStatementsEmpty')}
@@ -387,18 +413,26 @@ function renderBody({
 // Trailing per-row actions: Edit + Delete reveal on hover (drafts only, mirroring
 // the sales-order grid), with the kebab in the middle holding Procesar / Reactivar.
 //
-// On a PSD2-connected account they never reveal at all (ETP-4921): its statements come from the
-// bank and must not be hand-edited or deleted. They are hidden rather than shown disabled because
-// that is what this row already does for a processed statement — the explanation lives on the
-// kebab's disabled Reactivar, the one affordance that stays visible.
+// On a PSD2-connected account Edit never reveals (ETP-4921): its statements come from the bank and
+// must not be hand-edited. It is hidden rather than shown disabled because that is what this row
+// already does for a processed statement — the explanation lives on the kebab's disabled
+// Reactivar. Delete, on the other hand, reveals on EVERY row of such an account, processed ones
+// included (ETP-6151): the backend reactivates and deletes a bank statement in one step, refusing
+// only a posted one or one with matched lines, and the confirm dialog warns that the movements
+// come back on the next sync unless "Importar desde" is moved.
 //
 // Under the window's "read-only" access tier (ETP-5457) StatementRow does not render this at all.
 function RowActions({ statement: s, actions, ui, bankConnected = false }) {
-  const isDraft = isDraftStatement(s) && !bankConnected;
+  // Flag `psd2-statement-import-settings` off: a bank-connected account shows neither Edit nor
+  // Delete, as before ETP-6151.
+  const importSettingsEnabled = usePsd2ImportSettingsFlag();
+  const isDraft = isDraftStatement(s);
+  const canEdit = isDraft && !bankConnected;
+  const canDelete = importSettingsEnabled ? (isDraft || bankConnected) : canEdit;
   const iconBtn = 'inline-flex h-8 w-8 items-center justify-center rounded-full transition-colors';
   return (
     <>
-      {isDraft ? (
+      {canEdit ? (
         <button
           type="button"
           data-testid={`statement-row-edit-${s.id}`}
@@ -407,7 +441,7 @@ function RowActions({ statement: s, actions, ui, bankConnected = false }) {
           onClick={(e) => { e.stopPropagation(); actions.onEdit(s); }}
           className={cn(iconBtn, 'text-[hsl(var(--text-disabled))] hover:bg-[hsl(var(--border-subtle))] hover:text-[hsl(var(--foreground))]')}
         >
-          <Pencil className="h-4 w-4" data-testid="Pencil__3acaeb" />
+          <PencilSimpleIcon className="h-4 w-4" data-testid="Pencil__3acaeb" />
         </button>
       ) : null}
       <StatementRowKebab
@@ -417,7 +451,7 @@ function RowActions({ statement: s, actions, ui, bankConnected = false }) {
         onDelete={actions.onDelete}
         bankConnected={bankConnected}
         data-testid="StatementRowKebab__3acaeb" />
-      {isDraft ? (
+      {canDelete ? (
         <button
           type="button"
           data-testid={`statement-row-delete-${s.id}`}
@@ -426,7 +460,7 @@ function RowActions({ statement: s, actions, ui, bankConnected = false }) {
           onClick={(e) => { e.stopPropagation(); actions.onDelete(s); }}
           className={cn(iconBtn, 'text-[hsl(var(--destructive))] hover:bg-[var(--status-destructive-bg)] hover:text-[hsl(var(--destructive))]')}
         >
-          <Trash2 className="h-4 w-4" data-testid="Trash2__3acaeb" />
+          <TrashIcon className="h-4 w-4" data-testid="Trash2__3acaeb" />
         </button>
       ) : null}
     </>
@@ -477,7 +511,7 @@ function StatementRow({
 
   return (
     <>
-      <div
+      <FinancialGridRow
         role="row"
         data-testid={`statement-row-${s.id}`}
         style={GRID_STYLE}
@@ -522,7 +556,9 @@ function StatementRow({
         <span>
           <StatusPill
             status={s.status}
-            matched={s.matchedCount ?? 0}
+            // ETP-5581 — discarded lines are resolved too (`discardedCount`, disjoint from
+            // `matchedCount`), so "Parcial 3/4" agrees with the status the backend derived.
+            matched={(Number(s.matchedCount) || 0) + (Number(s.discardedCount) || 0)}
             total={s.lineCount ?? 0}
             ui={ui}
             data-testid="StatusPill__3acaeb" />
@@ -530,6 +566,7 @@ function StatementRow({
         <span aria-hidden="true" />
         {actions && !windowReadOnly ? (
           <div
+            data-financial-grid-overlay
             className="absolute right-3 top-1/2 z-10 flex -translate-y-1/2 items-center gap-0.5 rounded-lg bg-card px-1 opacity-0 transition-opacity group-hover:opacity-100 focus-within:opacity-100"
             onClick={(e) => e.stopPropagation()}
           >
@@ -541,7 +578,7 @@ function StatementRow({
               data-testid="RowActions__3acaeb" />
           </div>
         ) : null}
-      </div>
+      </FinancialGridRow>
       {open ? (
         <div className="relative z-10 border-b border-[hsl(var(--border-subtle))] bg-[hsl(var(--muted))] px-11 pb-8 pt-3 shadow-[0px_10px_15px_-3px_hsl(var(--foreground) / 0.08),0px_4px_6px_-2px_hsl(var(--foreground) / 0.05)]">
           <StatementLinesInline

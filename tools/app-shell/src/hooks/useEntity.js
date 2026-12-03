@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
-import { resolveBackendSort, buildBackendFilter } from '@/lib/gridQuery.js';
-import { translateBackendError, extractBackendMessageKeys, extractBackendMessageParams } from '@/lib/backendErrors.js';
-import { toast } from 'sonner';
+import { resolveBackendSort, buildBackendFilter } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
+import { translateBackendError, translateMappedImportRefusal, extractBackendMessageKeys, extractBackendMessageParams, extractBackendErrorCode } from '@/lib/backendErrors.js';
+import { extractQuotaExceeded, isQuotaCheckFailed } from '@/lib/planQuotas.js';
+import { toast } from '@/lib/notify.jsx';
 import { useUI } from '@/i18n';
 import { trackDocumentCreated, trackTransactionPosted } from '@/lib/observability/health-events.js';
 import { OBSERVABILITY_EVENTS } from '@/lib/observability/events.js';
@@ -16,7 +17,7 @@ import { incrementSurveyCounter } from '@/lib/surveys/survey-state.js';
 import { isInvoiceSpec, isOrderSpec } from '@/lib/surveys/surveys.js';
 import { emitSurveyTrigger } from '@/lib/surveys/survey-engine.js';
 import { isEmailField, getEmailFieldError, getWebsiteFieldError, getPhoneFieldError } from '@/components/contract-ui/recipientEdits.js';
-import { createQueryKey, useOptionalDataCache } from '@etendosoftware/app-shell-core/data';
+import { createQueryKey, useOptionalDataCache } from '@etendo-ai/app-shell-core/data';
 import {
     getContactsTextFieldError,
     getContactsTaxIdError,
@@ -24,6 +25,7 @@ import {
     CONTACTS_TAX_ID_KEY_FIELD,
 } from '@/components/contract-ui/contactsFieldValidation.js';
 import { clampNumericFieldMax, getNumericFieldError, numericFieldToastId, trackSaveBlockToast, dismissSaveBlockToasts } from '@/lib/numericValidation.js';
+import { dateFieldToastId, getDateFieldError } from '@/lib/dateFieldValidation.js';
 import { getReadOnly, getVisible, getMissingRequiredFields, mergeValidationFields } from '@/lib/requiredFields.js';
 import { useFormValidity, fieldsSignature } from '@/hooks/useFormValidity.js';
 import { detectBlockingBpCondition } from '@/lib/blockingBpConditions.js';
@@ -36,10 +38,11 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 // ETP-5073 / DOC-04: the optimistic-locking token is remembered here (the one place every
 // record and every list row is parsed) and injected by apiFetch on the way out, so no call
 // site has to thread `updated` through by hand.
-import { rememberRecordVersion, forgetRecordVersion } from '@etendosoftware/app-shell-core/lib/recordVersions.js';
+import { rememberRecordVersion, forgetRecordVersion } from '@etendo-ai/app-shell-core/lib/recordVersions.js';
 // ETP-5073 / DOC-04: the conflict prompt is a dialog, not a toast — it is a blocking decision
 // with a destructive option. See lib/saveConflict.js for why the toast was abandoned.
 import { openSaveConflict, dismissSaveConflict } from '@/lib/saveConflict.js';
+import { isPlaceholderCompanionKey } from '@/lib/fieldPlaceholder.js';
 // Re-exported for back-compat: isEmailField lives in recipientEdits.js (the
 // dependency-light email util) so the grid components can reuse it without
 // importing this heavy hook module.
@@ -74,6 +77,20 @@ export function pickMessage(node) {
         return null;
     }
     return pickMessageFromObject(node);
+}
+
+// ETP-6140 — `pickMessage` of a NEO `error` node, minus its machine code: the flat code string
+// itself, or the `code` key of the nested object (which `pickMessageFromObject` would otherwise
+// return when the object has no message).
+function pickReadableError(node, code) {
+    if (!code) return pickMessage(node);
+    if (node === code) return null;
+    if (node && typeof node === 'object' && !Array.isArray(node)) {
+        const rest = { ...node };
+        delete rest.code;
+        return pickMessage(rest);
+    }
+    return pickMessage(node);
 }
 
 /**
@@ -251,15 +268,30 @@ export async function extractErrorMessage(res, ui) {
             const raw = decoded.replace(/\s+/g, ' ').trim();
             // ETP-5692 — the body's identity rides along: the invoice write fence answers in
             // English plus `messageKeys`, and only the key can be translated.
+            // ETP-5051 — and so does a plan-quota refusal (403 QUOTA_EXCEEDED): its sentence is
+            // built from the quota the body carries, not from the English prose. A failed quota
+            // check (500 QUOTA_CHECK_FAILED) gets its own "nothing was saved" sentence.
             return translateBackendError(raw, ui, {
                 messageKeys: extractBackendMessageKeys(data),
                 messageParams: extractBackendMessageParams(data),
+                quota: extractQuotaExceeded(data),
+                quotaCheckFailed: isQuotaCheckFailed(data),
             }) || raw;
         };
 
 
+        // ETP-6140 — the error code (flat IMP-5 `{error:"stale_record", message}` or nested
+        // `{error:{code, message}}`) is a discriminator for the caller, not text for the user:
+        // it is skipped while a readable message exists and only shown as the last resort.
+        const errorCode = extractBackendErrorCode(data);
+
+        // ETP-6002 CP-30 — a line saved above what its source line has pending: the server's text
+        // is English, the code and its details render the sentence in the active locale.
+        const importRefusal = translateMappedImportRefusal(data, ui);
+        if (importRefusal) return importRefusal;
+
         // NEO Headless top-level error: { error: { message, status } }
-        const neoError = pickMessage(data?.error);
+        const neoError = pickReadableError(data?.error, errorCode);
         if (neoError) return normalizeServerError(neoError) || neoError;
 
         // Etendo JsonDataService wraps errors in response.error
@@ -276,6 +308,8 @@ export async function extractErrorMessage(res, ui) {
         if (data?.response?.status === -4) {
             return translate('validationError', 'Validation error');
         }
+
+        if (errorCode) return normalizeServerError(errorCode) || errorCode;
     } catch { /* body not JSON */
     }
     return `${translate('error', 'Error')} ${res.status}`;
@@ -545,7 +579,9 @@ export function isSequencePlaceholder(value) {
 export function shouldSkipPayloadField(key, value, backendDefaultKeysRef, userChangedKeysRef, requiredFormKeys, isFieldExcluded, editing) {
     // Always skip ID fields, identifier companions, and legacy FK keys (e.g. ad_org_id)
     // managed by the backend — these should never be sent by the client on create/update.
-    if (key === 'id' || key.includes('$_identifier') || /^[a-zA-Z]+_[A-Z]{2,4}$/.test(key)) {
+    // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
+    if (key === 'id' || key.includes('$_identifier') || isPlaceholderCompanionKey(key)
+        || /^[a-zA-Z]+_[A-Z]{2,4}$/.test(key)) {
         return true;
     }
     if (value === '' || value == null) {
@@ -671,6 +707,23 @@ export function getNumericFieldViolation(fields, editing) {
     return null;
 }
 
+// ETP-6148 — generic `minDate` hard save-block for date fields, same shape and surface as
+// getNumericFieldViolation (all registered, visible, editable fields). `loaded` is the record
+// as it was loaded (null on create): a value equal to the loaded one passes even when it is
+// already in the past, so only a NEW date earlier than `minDate` blocks the save. A no-op for
+// every field that declares no `minDate`.
+export function getDateFieldViolation(fields, editing, loaded) {
+    const isReadOnly = getReadOnly(editing);
+    const isVisible = getVisible(editing);
+    const original = editing?.id ? loaded : null;
+    for (const f of fields) {
+        if (!f?.minDate || isReadOnly(f) || !isVisible(f)) continue;
+        const err = getDateFieldError(f, editing?.[f.key], original?.[f.key]);
+        if (err) return { key: f.key, errorKey: err.key, errorParams: err.params };
+    }
+    return null;
+}
+
 // ETP-5031 — Contacts-only text-field hard save-block (length + unsafe chars),
 // mirroring getNumericFieldViolation's shape/contract. A no-op for every window
 // other than 'contacts' — getContactsTextFieldError gates on `windowName` as its
@@ -725,6 +778,23 @@ export function getContactsTaxIdViolation(windowName, fields, editing, changedKe
     return null;
 }
 
+// ETP-6233: lifecycle of the mutually-exclusive in-flight work (save POST vs header process POST).
+const INFLIGHT_STATUS = Object.freeze({ IDLE: 'idle', SAVING: 'saving', PROCESS: 'process' });
+const IDLE_INFLIGHT = Object.freeze({ status: INFLIGHT_STATUS.IDLE, processId: null });
+const SAVING_INFLIGHT = Object.freeze({ status: INFLIGHT_STATUS.SAVING, processId: null });
+
+// Saving starts only from idle and finishing clears only a `saving` status, so it can never
+// overwrite or clear a running `process`. Exported for tests.
+export function nextInflightForSaving(prev, saving) {
+    if (saving) return prev.status === INFLIGHT_STATUS.IDLE ? SAVING_INFLIGHT : prev;
+    return prev.status === INFLIGHT_STATUS.SAVING ? IDLE_INFLIGHT : prev;
+}
+
+// A finished process clears only its own `process` status. Exported for tests.
+export function nextInflightAfterProcess(prev, processId) {
+    return prev.status === INFLIGHT_STATUS.PROCESS && prev.processId === processId ? IDLE_INFLIGHT : prev;
+}
+
 // Block the save on a format-invalid field (email, website, …) and surface a
 // toast ONLY — unlike the required-field path, format errors deliberately do NOT
 // set an inline fieldError under the input (the toast is the single signal).
@@ -773,6 +843,30 @@ export function getMethod(isNew) {
 }
 
 /**
+ * True for a key the PATCH diff never ships, whatever its value: the id, an FK's display
+ * companions, a sequence placeholder, and a field the form marks read-only (rule 2 only).
+ */
+function shouldSkipPatchKey(key, value, isFieldExcluded, userChangedKeysRef, calloutAppliedKeysRef) {
+    if (key === 'id') return true;
+    // ETP-5537 — an FK's `$_identifier` companion is the DISPLAY LABEL the backend sends
+    // alongside the id ("Tarifa de compra principal" next to the price-list id). It is not a
+    // writable column, and the create path has always known that: `shouldSkipPayloadField`
+    // drops it there, with a comment that says "on create/update". The PATCH diff never got
+    // the same skip, so every PATCH touching an FK shipped its label too — harmless while the
+    // backend discarded unknown fields, and a hard failure since ETP-5347 began rejecting
+    // them: `PATCH /contacts/businessPartner` answered 422 read_only_field for
+    // `purchasePricelist$_identifier`. Generic — any window with an FK field hits it.
+    if (key.includes('$_identifier')) return true;
+    // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
+    if (isPlaceholderCompanionKey(key)) return true;
+    // A sequence placeholder is a display hint, never a user-authored value: the backend
+    // strips it as read-only anyway, and sending it makes the server read the field as
+    // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).
+    if (isSequencePlaceholder(value)) return true;
+    return Boolean(isFieldExcluded?.(key, userChangedKeysRef, calloutAppliedKeysRef));
+}
+
+/**
  * ETP-5537 — read-only filter for the PATCH (existing-record) payload.
  *
  * Same trigger as the create-side exclusion below: com.etendoerp.go PR 1220 (ETP-5347) made
@@ -799,29 +893,29 @@ export function getMethod(isNew) {
  * Keeps the create path's escape hatch, with the same correction: a value the app deliberately
  * forced through (a custom panel calling onChange) is never swallowed silently, but a value a
  * CALLOUT applied does not count as user-authored — see isUserAuthoredKey.
+ *
+ * ETP-5840 CP-B1 — the one case where a value EQUAL to `selected[key]` is still sent: the key
+ * is in `calloutTouchedKeysRef` (a callout wrote it since the last save) AND the user then
+ * authored it by hand (isUserAuthoredKey). Reason: the backend replays the invoice-date
+ * callout for API clients (com.etendoerp.go `mirrorInvoiceDateOnUpdate`) — when invoiceDate
+ * changes and accountingDate is ABSENT from the body, it copies invoiceDate into it. A user who
+ * let the form callout move accountingDate and then typed the stored value back ends with no
+ * diff, so the key was omitted and the server overwrote the retyped date. Sending it states the
+ * user's choice explicitly. A key only the callout touched (not retyped) that ends equal to
+ * stored is still NOT sent. `calloutTouchedKeysRef` is optional; null keeps the plain diff.
+ * A custom panel that echoes a value through onChange after a callout also counts as a retype
+ * and resends the value; that is harmless, since it is the value the record already holds.
  */
-export function buildPatchPayload(editing, selected, formFieldsRef, userChangedKeysRef, calloutAppliedKeysRef, contractFields = null) {
+export function buildPatchPayload(editing, selected, formFieldsRef, userChangedKeysRef, calloutAppliedKeysRef, contractFields = null, calloutTouchedKeysRef = null) {
     const isFieldExcluded = formFieldsRef && userChangedKeysRef
         ? buildPatchFieldExclusion(formFieldsRef, editing, contractFields)
         : null;
     const payload = {};
     for (const [key, value] of Object.entries(editing)) {
-        if (key === 'id') continue;
-        // ETP-5537 — an FK's `$_identifier` companion is the DISPLAY LABEL the backend sends
-        // alongside the id ("Tarifa de compra principal" next to the price-list id). It is not a
-        // writable column, and the create path has always known that: `shouldSkipPayloadField`
-        // drops it there, with a comment that says "on create/update". The PATCH diff never got
-        // the same skip, so every PATCH touching an FK shipped its label too — harmless while the
-        // backend discarded unknown fields, and a hard failure since ETP-5347 began rejecting
-        // them: `PATCH /contacts/businessPartner` answered 422 read_only_field for
-        // `purchasePricelist$_identifier`. Generic — any window with an FK field hits it.
-        if (key.includes('$_identifier')) continue;
-        // A sequence placeholder is a display hint, never a user-authored value: the backend
-        // strips it as read-only anyway, and sending it makes the server read the field as
-        // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).
-        if (isSequencePlaceholder(value)) continue;
-        if (isFieldExcluded && isFieldExcluded(key, userChangedKeysRef, calloutAppliedKeysRef)) continue;
-        if (value !== selected[key]) payload[key] = value;
+        if (shouldSkipPatchKey(key, value, isFieldExcluded, userChangedKeysRef, calloutAppliedKeysRef)) continue;
+        if (value !== selected[key] || isRetypedAfterCallout(key, userChangedKeysRef, calloutAppliedKeysRef, calloutTouchedKeysRef)) {
+            payload[key] = value;
+        }
     }
     return payload;
 }
@@ -898,6 +992,15 @@ export function isUserAuthoredKey(key, userChangedKeysRef, calloutAppliedKeysRef
 }
 
 /**
+ * ETP-5840 CP-B1 — a callout wrote this key since the last save and the user then retyped it.
+ * See buildPatchPayload for why such a key travels even when it equals the stored value.
+ */
+function isRetypedAfterCallout(key, userChangedKeysRef, calloutAppliedKeysRef, calloutTouchedKeysRef) {
+    if (!calloutTouchedKeysRef?.current?.has(key)) return false;
+    return isUserAuthoredKey(key, userChangedKeysRef, calloutAppliedKeysRef);
+}
+
+/**
  * ETP-5537 — builds the create-time field-exclusion predicate that replaces the old
  * per-window allowlist (`CONTACTS_PRECREATE_BILLING_FIELDS`).
  *
@@ -960,9 +1063,10 @@ export function buildSavePayload({
     formFieldsRef,
     calloutAppliedKeysRef,
     contractFields,
+    calloutTouchedKeysRef = null,
 }) {
     if (!isNew && selected) {
-        return buildPatchPayload(editing, selected, formFieldsRef, userChangedKeysRef, calloutAppliedKeysRef, contractFields);
+        return buildPatchPayload(editing, selected, formFieldsRef, userChangedKeysRef, calloutAppliedKeysRef, contractFields, calloutTouchedKeysRef);
     }
 
     const payload = {};
@@ -1079,7 +1183,8 @@ export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveEr
         // Keyed off the machine-readable discriminator, never the status alone — a duplicate-key
         // rejection is also a 409 and its remedy is the opposite (change your data, not your
         // baseline).
-        staleConflict = body?.error === 'stale_record';
+        // Both shapes: flat IMP-5 `{error:"stale_record"}` and nested `{error:{code}}` (ETP-5782).
+        staleConflict = extractBackendErrorCode(body) === 'stale_record';
         // ETP-5577 — read here: the body is consumed below, so a later clone() would fail.
         messageKeys = extractBackendMessageKeys(body);
     } catch {
@@ -1127,8 +1232,15 @@ export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveEr
     else toast.error(msg);
 }
 
-export function getSaveSuccessMessage(isNew, ui) {
-    return isNew ? ui('recordCreated') : ui('recordSaved');
+// A spec can word its own save confirmation without window code: a `recordCreated.<spec>` / `recordSaved.<spec>`
+// entry in the locale files (ETP-6516, the remittance «Remesa creada correctamente.») wins over the generic text.
+export function getSaveSuccessMessage(isNew, ui, specName) {
+    const base = isNew ? 'recordCreated' : 'recordSaved';
+    if (specName) {
+        const override = ui(`${base}.${specName}`);
+        if (override && override !== `${base}.${specName}`) return override;
+    }
+    return ui(base);
 }
 
 export function buildCreatePayload(editing, backendDefaultKeysRef, userChangedKeysRef, requiredFormKeys, isFieldExcluded, payload) {
@@ -1215,7 +1327,7 @@ export function mergeSavedRecord(prev, saved) {
 // atomic update — no race window at all.
 export const RECORD_SAVE_TOAST_ID = 'record-save-toast';
 
-export function showSaveSuccessToast(silent, isNew, ui) {
+export function showSaveSuccessToast(silent, isNew, ui, specName) {
     if (silent) return;
     // ETP-5002: retire the save-blocking error toasts this success supersedes BEFORE
     // showing the confirmation. RECORD_SAVE_TOAST_ID's in-place update (ETP-4830) does
@@ -1244,7 +1356,7 @@ export function showSaveSuccessToast(silent, isNew, ui) {
     // undefined` here IS a key present in `data`, so the merge above does overwrite it.
     // This stays a single atomic id-based `toast.success()` call — it does not
     // reintroduce the dismiss()-then-create() race documented above RECORD_SAVE_TOAST_ID.
-    toast.success(getSaveSuccessMessage(isNew, ui), { id: RECORD_SAVE_TOAST_ID, action: undefined });
+    toast.success(getSaveSuccessMessage(isNew, ui, specName), { id: RECORD_SAVE_TOAST_ID, action: undefined });
 }
 
 function afterSaveNotifications(data, { silent, isNew, entity, specName, ui }) {
@@ -1260,7 +1372,7 @@ function afterSaveNotifications(data, { silent, isNew, entity, specName, ui }) {
             else if (title) toast.info(title, { description });
         }
     } else {
-        showSaveSuccessToast(silent, isNew, ui);
+        showSaveSuccessToast(silent, isNew, ui, specName);
     }
     if (isNew) {
         trackDocumentCreated();
@@ -1361,11 +1473,28 @@ export function useEntity(entity, childEntity, {
     // until we actually know whether the value is coming.
     const [defaultsPending, setDefaultsPending] = useState(false);
     const [loadingMore, setLoadingMore] = useState(false);
-    const [isSaving, setIsSaving] = useState(false);
-    // ETP-4542: identifier of the header process currently running (POST in flight),
-    // or null when idle. A per-process id (not a global boolean) gives per-button
-    // granularity so only the button that was clicked reflects the loading state.
-    const [runningProcess, setRunningProcess] = useState(null);
+    // ETP-6233: the mutually-exclusive in-flight work (save POST vs header process POST)
+    // lives in one status so `saving` and `process` can never be reported together.
+    // ETP-4542: the process status carries the id of the running header process; a
+    // per-process id (not a global boolean) gives per-button granularity so only the
+    // button that was clicked reflects the loading state.
+    const [inflight, setInflight] = useState(IDLE_INFLIGHT);
+    // Mirror of `inflight`, updated synchronously so two starts in the same tick cannot both see idle.
+    const inflightRef = useRef(IDLE_INFLIGHT);
+    // Resolves when the running header process settles; a save waits on it instead of overwriting it.
+    const processPromiseRef = useRef(null);
+    const transitionInflight = useCallback((fn) => {
+        const next = fn(inflightRef.current);
+        if (next !== inflightRef.current) {
+            inflightRef.current = next;
+            setInflight(next);
+        }
+    }, []);
+    const isSaving = inflight.status === INFLIGHT_STATUS.SAVING;
+    const runningProcess = inflight.status === INFLIGHT_STATUS.PROCESS ? inflight.processId : null;
+    const setIsSaving = useCallback((saving) => {
+        transitionInflight((prev) => nextInflightForSaving(prev, saving));
+    }, [transitionInflight]);
     const [hasMore, setHasMore] = useState(true);
     const [saveError, setSaveError] = useState(null);
     // ETP-3894: per-field error map. Set when handleSave fails because mandatory fields
@@ -1389,6 +1518,12 @@ export function useEntity(entity, childEntity, {
     const [sortColumn, setSortColumn] = useState(initialSortColumn);
     const [sortDirection, setSortDirection] = useState(initialSortDirection);
     const startRowRef = useRef(0);
+    // ETP-6166: monotonic id of the current page-0 list load. Two loads can overlap (e.g. on
+    // remount a list fetch without `criteria` is followed by one with the restored filter once
+    // the Table reports its columns); only the latest may write `items`, otherwise whichever
+    // response resolves last wins and an unfiltered page can overwrite the filtered one.
+    // loadMore captures it too, so a page of a superseded query is never appended.
+    const listSeqRef = useRef(0);
     const sampleRowRef = useRef(null);
     // Keys returned by the backend /defaults endpoint for the current new-record session.
     const backendDefaultKeysRef = useRef(new Set());
@@ -1398,6 +1533,12 @@ export function useEntity(entity, childEntity, {
     // RESPONSE rather than by the user. `handleChange` is the single entry point for both, so
     // without this the two are indistinguishable — see handleChange's `origin` option.
     const calloutAppliedKeysRef = useRef(new Set());
+    // ETP-5840 CP-B1: keys a callout response wrote since the last save. Unlike
+    // calloutAppliedKeysRef, a later user edit does NOT remove the key — this records that the
+    // callout happened, not who wrote last. A successful save removes the keys its body carried
+    // (performSave), so it only affects the save right after a callout + retype sequence.
+    // See buildPatchPayload.
+    const calloutTouchedKeysRef = useRef(new Set());
     // `initialData` behind a ref so `handleNew` keeps a stable identity. It is read only at
     // the moment handleNew runs, and putting it in that callback's dependency array would
     // rebuild handleNew on every render for any caller passing an object literal — which
@@ -1454,6 +1595,22 @@ export function useEntity(entity, childEntity, {
     // True when editing has diverged from the last-saved selected state.
     const isDirtyHeader = useMemo(() => dirtyHeaderFieldKeys.length > 0, [dirtyHeaderFieldKeys]);
 
+    // ETP-5888: what the unsaved-changes guard asks — would leaving lose something the USER did?
+    // For a saved record it is the same answer as isDirtyHeader. For a new one it is not: the
+    // /defaults response and the callouts that run when the form opens fill fields before the
+    // user touches anything, so isDirtyHeader is true from the first render and every way out of
+    // an untouched new record prompted. Here a new record counts every key the user authored —
+    // seeded keys included, as handleNew marks them user-changed — and counts it even when the
+    // user EMPTIED it: clearing a defaulted field is an edit, while isDirtyHeader's "has a value"
+    // rule would miss it. isDirtyHeader itself is left alone, so the Save button and every other
+    // reader keep their current behaviour. The refs are read inside the memo safely: every write
+    // to them goes with a setEditing, and `editing` is a dependency.
+    const hasUserHeaderEdits = useMemo(() => {
+        if (selected) return dirtyHeaderFieldKeys.length > 0;
+        return [...userChangedKeysRef.current].some(
+            key => key !== 'id' && isUserAuthoredKey(key, userChangedKeysRef, calloutAppliedKeysRef));
+    }, [dirtyHeaderFieldKeys, editing, selected]);
+
     // ETP-4563: shared client-side cache (app-shell-core). Null when no
     // DataProvider is mounted (e.g. isolated unit tests) — every read below then
     // falls back to a direct fetch, preserving the pre-cache behavior exactly.
@@ -1501,9 +1658,33 @@ export function useEntity(entity, childEntity, {
         return queryParams;
     }, [sortColumn, sortDirection, baseFilter, columnFilters, columnDefs, trailingFilter]);
 
+    /**
+     * The filter layers of the list query as a plain URL-params string, WITHOUT sort or paging
+     * and without the column filters named in `excludeKeys` (ETP-5561). Feeds the options of a
+     * column's filter dropdown so they reflect the current view (subset tab, date range,
+     * advanced filter, other column filters) while leaving out the dropdown's own filter —
+     * otherwise picking one option would collapse the list to that option.
+     *
+     * Returns a string so callers can use it as a dependency: its content only changes when
+     * the filters do.
+     */
+    const buildDistinctQuery = useCallback((excludeKeys = []) => {
+        const skip = new Set(excludeKeys || []);
+        const filters = {};
+        for (const [key, parsed] of Object.entries(columnFilters || {})) {
+            if (!skip.has(key)) filters[key] = parsed;
+        }
+        const queryParams = new URLSearchParams();
+        applyFilterParams(queryParams, baseFilter, filters, columnDefs, trailingFilter);
+        return queryParams.toString();
+    }, [baseFilter, columnFilters, columnDefs, trailingFilter]);
+
     // Shared list loader. `force=false` (mount) reuses a fresh cached page;
     // `force=true` (explicit refresh) always reaches the backend.
     const loadList = useCallback((force) => {
+        const seq = listSeqRef.current + 1;
+        listSeqRef.current = seq;
+        const isCurrent = () => listSeqRef.current === seq;
         startRowRef.current = 0;
         setHasMore(true);
         setLoading(true);
@@ -1530,6 +1711,7 @@ export function useEntity(entity, childEntity, {
 
         runQuery(buildListKey(), fetcher, { force })
             .then(({ rows, meta }) => {
+                if (!isCurrent()) return;
                 setItems(rows);
                 setMeta(meta);
                 startRowRef.current = rows.length;
@@ -1537,6 +1719,7 @@ export function useEntity(entity, childEntity, {
                 setLoading(false);
             })
             .catch((e) => {
+                if (!isCurrent()) return;
                 console.error('refresh error', e);
                 setItems([]);
                 setMeta(null);
@@ -1569,6 +1752,8 @@ export function useEntity(entity, childEntity, {
         if (!hasMore || loadingMore || loading) return;
         setLoadingMore(true);
         const start = startRowRef.current;
+        const listSeqAtStart = listSeqRef.current;
+        const isCurrentList = () => listSeqRef.current === listSeqAtStart;
 
         const colDef = columnDefs[sortColumn] || { key: sortColumn };
         const sortKey = resolveBackendSort(colDef, sortDirection);
@@ -1586,6 +1771,7 @@ export function useEntity(entity, childEntity, {
                 return res.json();
             })
             .then(data => {
+                if (!isCurrentList()) { setLoadingMore(false); return; }
                 const rows = normalizeRows(data?.response?.data ?? (Array.isArray(data) ? data : []), entity);
                 setItems(prev => [...prev, ...rows]);
                 // Aggregates are computed over the whole collection server-side, so each
@@ -1597,8 +1783,9 @@ export function useEntity(entity, childEntity, {
                 setLoadingMore(false);
             })
             .catch((e) => {
-                console.error('loadMore error', e);
                 setLoadingMore(false);
+                if (!isCurrentList()) return;
+                console.error('loadMore error', e);
                 setHasMore(false);
             });
     }, [entity, sortColumn, sortDirection, hasMore, loadingMore, loading, baseFilter, columnFilters, columnDefs, trailingFilter, apiFetch]);
@@ -1616,6 +1803,25 @@ export function useEntity(entity, childEntity, {
         loadList(false);
     }, [loadList, skipListFetch]);
 
+    // The child rows of `parentId` (normalized), through the cache like every read. Shared by
+    // fetchChildren and the forced fetchById, which must commit them with the header.
+    const childrenKey = useCallback((parentId) => (cacheScope
+        ? createQueryKey({ ...cacheScope, apiBase: apiBaseUrl, spec: specName, entity: childEntity, parentId, filters: { childSortBy } })
+        : null), [cacheScope, apiBaseUrl, specName, childEntity, childSortBy]);
+
+    const queryChildren = useCallback((parentId, { force = false } = {}) => {
+        // NEO Headless uses ?parentId= to filter child entity records
+        const key = childrenKey(parentId);
+        const sortParam = childSortBy ? `&_sortBy=${childSortBy}` : '';
+        const fetcher = (signal) => apiFetch(`/${childEntity}?parentId=${parentId}${sortParam}`, { signal })
+            .then(res => {
+                if (!res.ok) throw new Error(`${res.status}`);
+                return res.json();
+            })
+            .then(data => normalizeRows(data?.response?.data ?? (Array.isArray(data) ? data : []), childEntity));
+        return runQuery(key, fetcher, { force });
+    }, [childEntity, apiFetch, childSortBy, runQuery, childrenKey]);
+
     const fetchChildren = useCallback((parentId, { silent = false, force = false } = {}) => {
         if (!childEntity || !parentId) {
             setChildren([]);
@@ -1632,24 +1838,13 @@ export function useEntity(entity, childEntity, {
         // purchase-invoice-import-from-receipt.mocked.spec.js and
         // return-to-vendor-shipment.mocked.spec.js.
         if (!silent) setChildrenLoading(true);
-        // NEO Headless uses ?parentId= to filter child entity records
-        const key = cacheScope
-            ? createQueryKey({ ...cacheScope, apiBase: apiBaseUrl, spec: specName, entity: childEntity, parentId, filters: { childSortBy } })
-            : null;
-        const sortParam = childSortBy ? `&_sortBy=${childSortBy}` : '';
-        const fetcher = (signal) => apiFetch(`/${childEntity}?parentId=${parentId}${sortParam}`, { signal })
-            .then(res => {
-                if (!res.ok) throw new Error(`${res.status}`);
-                return res.json();
-            })
-            .then(data => normalizeRows(data?.response?.data ?? (Array.isArray(data) ? data : []), childEntity));
-        runQuery(key, fetcher, { force })
+        queryChildren(parentId, { force })
             .then(rows => setChildren(rows))
             // Silent refreshes must not blank a table the user is already looking
             // at just because one background request failed transiently (ETP-4512).
             .catch(() => { if (!silent) setChildren([]); })
             .finally(() => { if (!silent) setChildrenLoading(false); });
-    }, [apiBaseUrl, childEntity, apiFetch, childSortBy, cacheScope, specName, runQuery]);
+    }, [childEntity, queryChildren]);
 
     // HandleDefaults: fetch backend-resolved defaults for a NEW child line under the
     // given parent and normalize them (dates, booleans, enum ints) exactly as
@@ -1742,13 +1937,39 @@ export function useEntity(entity, childEntity, {
         // promise handed out always settles as fulfilled and can never surface as an
         // unhandled rejection in a caller that ignores it. The `if (!id) return;` guard
         // above still returns undefined, exactly as before.
+        // ETP-5828 (QA UI-1) — a forced re-read follows a server-side change that usually rewrote
+        // header AND lines together (an import, a document action). Committing the header first
+        // and the lines one round trip later left a frame where the totals panel mixed the new
+        // header totals with the old lines (subtotal 0 next to the new grand total, ~1 s). The
+        // lines are therefore read IN PARALLEL with the header and committed in the same tick.
+        // `null` = the lines read failed: they are cleared, as a non-silent fetchChildren does.
+        // Known window: while this forced lines GET is in flight, a NON-forced reader of the same
+        // lines key (fetchChildren without force, a plain fetchById/handleSelect) is handed this
+        // same in-flight request by the cache's dedup, so after a mutation it can still show the
+        // pre-mutation lines; evicting the entry below cannot help once the promise is shared.
+        // Starting the lines read with the header widened that window by about one header round
+        // trip. The proper fix belongs in schema_forge_core `queryCache.fetchQuery` (do not hand a
+        // non-forced reader an in-flight request started before an invalidation).
+        const linesRead = force && childEntity
+            ? queryChildren(id, { force: true }).catch(() => null)
+            : undefined;
+        // The lines entry this forced read populated, evicted whenever its lines are dropped
+        // instead of committed: the cache stores the response even when the read is discarded,
+        // and an entry written after an invalidation is fresh, so the next reader would get the
+        // pre-mutation lines (an invalidation only marks the entries already stored).
+        const dropLinesEntry = () => {
+            const linesKey = linesRead ? childrenKey(id) : null;
+            if (linesKey) dataCache?.cache?.remove(linesKey);
+        };
         return runQuery(key, fetcher, { force })
-            .then(row => {
+            .then(row => (linesRead ? linesRead.then(lines => ({ row, lines })) : { row, lines: undefined }))
+            .then(({ row, lines }) => {
                 if (!isCurrent()) return;
                 // ETP-4563: a mutation superseded this read while it was in flight: drop the
                 // (now stale) result and evict the cache entry it just populated.
                 if (opSeqRef.current !== seqAtStart) {
                     if (key) dataCache?.cache?.remove(key);
+                    dropLinesEntry();
                     setLoading(false);
                     return;
                 }
@@ -1758,6 +1979,7 @@ export function useEntity(entity, childEntity, {
                 // staleTime, so the next navigation re-asks (matches pre-cache behavior).
                 if (!row || row.id == null) {
                     if (key) dataCache?.cache?.remove(key);
+                    dropLinesEntry();
                     setRecordError('notFound');
                     setSelected(null);
                     setEditing(null);
@@ -1769,8 +1991,10 @@ export function useEntity(entity, childEntity, {
                 // ETP-5602: a forced re-read follows a server-side change (a document action,
                 // a process), which may have rewritten the lines too — reactivating an invoice
                 // bumps UPDATED on every line. Serving the cached lines kept their old version,
-                // so the first line edit failed with 409 stale_record.
-                fetchChildren(row.id, { force });
+                // so the first line edit failed with 409 stale_record. The forced path already
+                // re-read them above (same tick as the header); the plain one reads them now.
+                if (lines !== undefined) setChildren(lines ?? []);
+                else fetchChildren(row.id, { force });
                 setLoading(false);
             })
             .catch(err => {
@@ -1783,7 +2007,7 @@ export function useEntity(entity, childEntity, {
                 setEditing(null);
                 setLoading(false);
             });
-    }, [apiBaseUrl, entity, apiFetch, fetchChildren, cacheScope, specName, runQuery, dataCache, neutralizePendingDefaults]);
+    }, [apiBaseUrl, entity, apiFetch, fetchChildren, queryChildren, childrenKey, childEntity, cacheScope, specName, runQuery, dataCache, neutralizePendingDefaults]);
 
     // Lightweight header refresh used after line add/update/delete operations.
     // Unlike fetchById, this preserves fields the user has explicitly edited (tracked in
@@ -1898,6 +2122,7 @@ export function useEntity(entity, childEntity, {
     const clearUserChangedKey = useCallback((key) => {
         userChangedKeysRef.current.delete(key);
         calloutAppliedKeysRef.current.delete(key);
+        calloutTouchedKeysRef.current.delete(key);
     }, []);
 
     const handleSelect = useCallback((row, { force = false } = {}) => {
@@ -1909,6 +2134,7 @@ export function useEntity(entity, childEntity, {
         neutralizePendingDefaults();
         userChangedKeysRef.current = new Set();
         calloutAppliedKeysRef.current = new Set();
+        calloutTouchedKeysRef.current = new Set();
         // ETP-5034: a record is being handed to us directly (list row click) — any
         // not-found state from a previous route is stale, and an in-flight fetchById for the
         // PREVIOUS record must not land on top of the one we are selecting now.
@@ -1941,6 +2167,7 @@ export function useEntity(entity, childEntity, {
         // dropping a seeded legacy-looking FK id out of the POST payload.
         userChangedKeysRef.current = new Set(Object.keys(seed));
         calloutAppliedKeysRef.current = new Set();
+        calloutTouchedKeysRef.current = new Set();
         setFieldErrors({});
         // ETP-5034: the creation route must never inherit a previous route's not-found state,
         // nor let an in-flight fetchById resolve into the empty creation form.
@@ -1949,6 +2176,11 @@ export function useEntity(entity, childEntity, {
         // ETP-5024: same as handleSelect — a fresh/new record starts with no blocking banner.
         setBlockingCondition(null);
         setSelected(null);
+        // The record route and `/new` share one mounted component, so the record shown before
+        // (e.g. reached through the locked banner's "create new" link) would otherwise leave
+        // its lines on the creation form. A new record has none.
+        setChildren([]);
+        setChildrenLoading(false);
         setEditing({ ...seed }); // Start with just the seed so UI is responsive
 
         // ETP-4741 — the defaults GET races the user, who can already be typing
@@ -2029,8 +2261,10 @@ export function useEntity(entity, childEntity, {
      * genuine user edit and reclaims the key.
      */
     const handleChange = useCallback((field, value, { origin } = {}) => {
-        if (origin === 'callout') calloutAppliedKeysRef.current.add(field);
-        else calloutAppliedKeysRef.current.delete(field);
+        if (origin === 'callout') {
+            calloutAppliedKeysRef.current.add(field);
+            calloutTouchedKeysRef.current.add(field);
+        } else calloutAppliedKeysRef.current.delete(field);
         userChangedKeysRef.current.add(field);
         setEditing(prev => ({ ...prev, [field]: value }));
         // ETP-3894: clear the field-level error as soon as the user touches the field.
@@ -2098,6 +2332,7 @@ export function useEntity(entity, childEntity, {
             // leaving them would keep scoping format validation to fields nobody touched.
             userChangedKeysRef.current.clear();
             calloutAppliedKeysRef.current.clear();
+            calloutTouchedKeysRef.current.clear();
             setSaveError(null);
             setFieldErrors({});
             // Belt and braces: sonner already dismisses a toast when its action is clicked, but
@@ -2155,6 +2390,18 @@ export function useEntity(entity, childEntity, {
                 setIsSaving,
                 numericFieldToastId(numericViolation.key),
                 numericViolation.errorParams,
+            );
+        }
+        // ETP-6148 — `minDate` on date fields; same stable toast id as EntityForm's commit toast.
+        const dateViolation = getDateFieldViolation(allFormFields, clampedEditing, selected);
+        if (dateViolation) {
+            return reportInvalidFormatField(
+                dateViolation.errorKey,
+                ui,
+                setSaveError,
+                setIsSaving,
+                dateFieldToastId(dateViolation.key),
+                dateViolation.errorParams,
             );
         }
         // Format validation (email/website/phone) is scoped to fields the user
@@ -2226,7 +2473,11 @@ export function useEntity(entity, childEntity, {
             formFieldsRef,
             calloutAppliedKeysRef,
             contractFields,
+            calloutTouchedKeysRef,
         });
+        // ETP-5840 CP-B1: the callout-touched keys this body actually carries, snapshotted NOW.
+        // Only these are forgotten on success — see the res.ok branch.
+        const travelledCalloutTouchedKeys = Object.keys(payload).filter(k => calloutTouchedKeysRef.current.has(k));
         try {
             // getUrl already returns the full ${apiBaseUrl}/... path, so baseUrl: ''
             // keeps it from being prefixed a second time. NEO Headless expects flat field
@@ -2235,6 +2486,12 @@ export function useEntity(entity, childEntity, {
             // filters missed gets dropped and the save retried once the backend names it.
             const res = await saveWithReadOnlyFieldRetry(apiFetch, url, method, payload);
             if (res.ok) {
+                // ETP-5840 CP-B1: a callout-touched key that travelled in this body must not keep
+                // forcing itself into later saves of this same visit, so it is forgotten here.
+                // Deliberately NOT clear(): a callout + retype that happened while this save was
+                // in flight was not in this body, and clearing the whole set would make the next
+                // save omit it again — the very bug this set exists to prevent.
+                travelledCalloutTouchedKeys.forEach(k => calloutTouchedKeysRef.current.delete(k));
                 const data = await res.json();
                 const saved = normalizeRecord(data?.response?.data?.[0] ?? data, entity);
                 const resolvedSaved = await resolveSavedRecordAfterSave(saved, {
@@ -2283,6 +2540,21 @@ export function useEntity(entity, childEntity, {
             setIsSaving(false);
         }
     }, [editing, selected, apiBaseUrl, entity, specName, refetchAfterSave, ui, fetchChildren, apiFetch, discardChangesAndReload, invalidateEntityCache]);
+    const performSaveRef = useRef(performSave);
+    performSaveRef.current = performSave;
+    // ETP-6233: a save requested while a header process runs waits for it, so it never overwrites
+    // the `process` status. The process may have refreshed the record (`updated`, status), so the
+    // save restarts from the latest render's `editing` instead of the stale closure.
+    const performSaveWhenIdle = useCallback(async (opts) => {
+        while (processPromiseRef.current) {
+            await processPromiseRef.current;
+            await new Promise((resolve) => { setTimeout(resolve, 0); });
+        }
+        return performSaveRef.current(opts);
+    }, []);
+    const runSave = useCallback((opts) => (
+        processPromiseRef.current ? performSaveWhenIdle(opts) : performSave(opts)
+    ), [performSave, performSaveWhenIdle]);
 
     /**
      * ETP-5081: one create in flight at a time.
@@ -2319,7 +2591,7 @@ export function useEntity(entity, childEntity, {
         const creating = !editing?.id;
         if (creating) {
             if (saveInFlightRef.current) return saveInFlightRef.current;
-            const promise = performSave(opts);
+            const promise = runSave(opts);
             saveInFlightRef.current = promise;
             promise.finally(() => {
                 if (saveInFlightRef.current === promise) saveInFlightRef.current = null;
@@ -2329,7 +2601,7 @@ export function useEntity(entity, childEntity, {
         const previous = updateChainRef.current;
         // No save in flight: run immediately, so the common single-save case keeps issuing its
         // request in the same tick it always did.
-        const next = previous ? previous.then(() => performSave(opts)) : performSave(opts);
+        const next = previous ? previous.then(() => runSave(opts)) : runSave(opts);
         // The tail must never reject or the chain would stay poisoned for every later save;
         // `performSave` already reports its own failures and resolves to null.
         const tail = next.catch(() => null);
@@ -2340,7 +2612,7 @@ export function useEntity(entity, childEntity, {
             if (updateChainRef.current === tail) updateChainRef.current = null;
         });
         return next;
-    }, [performSave, editing?.id]);
+    }, [runSave, editing?.id]);
 
     // Returns true on success, false on failure — callers (e.g. DetailView's
     // confirmHeaderDelete) MUST check this before navigating away, otherwise a
@@ -2615,7 +2887,13 @@ export function useEntity(entity, childEntity, {
     const handleProcessSuccess = useCallback((process) => {
         const specificKey = `${process.columnName ?? process.name}Completed`;
         const specificMsg = ui(specificKey);
-        const fallbackMsg = process.label ? `${ui(process.label) || process.label} completed` : 'Process completed';
+        const defaultProcessCompleted = ui('processCompleted');
+        const fallbackDefault = defaultProcessCompleted !== 'processCompleted'
+            ? defaultProcessCompleted
+            : 'Process completed';
+        const fallbackMsg = process.label
+            ? `${ui(process.label) || process.label} ${ui('completed')}`
+            : fallbackDefault;
         toast.success(specificMsg !== specificKey ? specificMsg : fallbackMsg);
         window.dispatchEvent(new CustomEvent('neo:processSuccess', {
             detail: {
@@ -2680,7 +2958,13 @@ export function useEntity(entity, childEntity, {
         // to render (columnName ?? name). Cleared in the finally block below on both
         // success and error, so the button always returns to its normal state.
         const processId = process.columnName ?? process.name;
-        setRunningProcess(processId);
+        // ETP-6233: only start from idle; a process requested while saving (or while another
+        // runs) is rejected without a POST. DetailView disables the buttons, this is the backstop.
+        if (inflightRef.current.status !== INFLIGHT_STATUS.IDLE) return false;
+        transitionInflight(() => ({ status: INFLIGHT_STATUS.PROCESS, processId }));
+        let release;
+        const settled = new Promise((resolve) => { release = resolve; });
+        processPromiseRef.current = settled;
         // Build field values: start with hidden params from process definition, then merge user-supplied values
         const fieldValues = {};
         for (const p of (process.params ?? [])) {
@@ -2702,9 +2986,11 @@ export function useEntity(entity, childEntity, {
         } catch (err) {
             toast.error(err?.message || ui('networkErrorRetry'));
         } finally {
-            setRunningProcess(null);
+            transitionInflight((prev) => nextInflightAfterProcess(prev, processId));
+            if (processPromiseRef.current === settled) processPromiseRef.current = null;
+            release();
         }
-    }, [selected, entity, apiFetch, handleProcessSuccess, handleProcessFailure, ui]);
+    }, [selected, entity, apiFetch, handleProcessSuccess, handleProcessFailure, ui, transitionInflight]);
 
     // Prime the hook state with a freshly-saved record so consumers (DetailView) can
     // navigate /new → /:id without triggering a redundant GET /<entity>/:id. The POST
@@ -2763,7 +3049,7 @@ export function useEntity(entity, childEntity, {
         recordError,
         runningProcess,
         blockingCondition, completionSignal,
-        isDirtyHeader, dirtyHeaderFieldKeys,
+        isDirtyHeader, dirtyHeaderFieldKeys, hasUserHeaderEdits,
         isValid, missingRequired, missingRequiredFields,
         fieldErrors, registerFields,
         handleSelect, handleNew, handleChange, handleSave, handleSaveAndProcess, handleDelete, handleProcess,
@@ -2775,6 +3061,7 @@ export function useEntity(entity, childEntity, {
         // cache that the collection they just changed is no longer what it holds.
         invalidateChildrenCache,
         buildListQuery,
+        buildDistinctQuery,
         sortColumn, sortDirection, setSortColumn, setSortDirection,
     };
 }

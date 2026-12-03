@@ -9,6 +9,8 @@ vi.mock('sonner', () => ({
 }));
 
 import { toast } from 'sonner';
+import enUS from '@/locales/en_US.json';
+import esES from '@/locales/es_ES.json';
 import {
   pickMessage,
   pickMessageFromObject,
@@ -404,6 +406,11 @@ describe('useEntity helpers', () => {
       expect(shouldSkipPayloadField('bp$_identifier', 'Acme', defaultRefs, userRefs, reqKeys, false, {})).toBe(true);
     });
 
+    // ETP-6516: the server's suggested placeholder is display-only data, never a payload field.
+    it('skips <field>$_placeholder companion fields', () => {
+      expect(shouldSkipPayloadField('name$_placeholder', 'Cobros diciembre 2026', defaultRefs, userRefs, reqKeys, false, {})).toBe(true);
+    });
+
     it('skips empty string values', () => {
       expect(shouldSkipPayloadField('name', '', defaultRefs, userRefs, reqKeys, false, {})).toBe(true);
     });
@@ -557,6 +564,13 @@ describe('useEntity helpers', () => {
       const payload = buildPatchPayload(editing, selected);
       expect(payload.id).toBeUndefined();
     });
+
+    // ETP-6516: a `<field>$_placeholder` companion never reaches a PATCH.
+    it('never sends a <field>$_placeholder companion', () => {
+      const editing = { id: '1', name: 'New', 'name$_placeholder': 'Cobros diciembre 2026' };
+      const selected = { id: '1', name: 'Old' };
+      expect(buildPatchPayload(editing, selected)).toEqual({ name: 'New' });
+    });
   });
 
   // -------------------------------------------------------------------
@@ -601,6 +615,39 @@ describe('useEntity helpers', () => {
       await handleSaveErrorResponse(res, uiFn, setFieldErrors, setSaveError);
       expect(setFieldErrors).not.toHaveBeenCalled();
       expect(setSaveError).toHaveBeenCalled();
+    });
+
+    // ETP-6148 — a remittance header save (create, or an update that sets financialAccount)
+    // refused by RemittanceHeaderHandler with a 422 + `messageKeys`: the save error DetailView
+    // shows is the SPA's own sentence for the key, through the real locales, whatever language
+    // the backend prose is in.
+    describe('remittance header account refusals (ETP-6148)', () => {
+      const LOCALES = { en_US: enUS, es_ES: esES };
+      const localeUi = (json) => (key, params) => {
+        let text = json.genericLabels[key] ?? key;
+        for (const [name, value] of Object.entries(params ?? {})) text = text.replace(`{${name}}`, value);
+        return text;
+      };
+      const remittanceRefusal = (messageKey) => {
+        const body = { error: { status: 422, message: 'Texto del backend en otro idioma.', messageKeys: [messageKey] } };
+        return { clone: () => ({ json: async () => body }), json: async () => body, status: 422 };
+      };
+
+      it.each([
+        ['ETGO_RemittanceAccountNotBank', 'backendError.remittanceAccountNotBank'],
+        ['ETGO_RemittanceAccountIbanRequired', 'backendError.remittanceAccountIbanRequired'],
+        ['ETGO_RemittanceAccountNotAllowed', 'backendError.remittanceAccountNotAllowed'],
+      ])('%s becomes the translated save error', async (messageKey, uiKey) => {
+        for (const [loc, json] of Object.entries(LOCALES)) {
+          const expected = json.genericLabels[uiKey];
+          expect(expected, `${loc} ${uiKey}`).toEqual(expect.stringMatching(/\S/));
+          const setFieldErrors = vi.fn();
+          const setSaveError = vi.fn();
+          await handleSaveErrorResponse(remittanceRefusal(messageKey), localeUi(json), setFieldErrors, setSaveError);
+          expect(setSaveError, loc).toHaveBeenCalledWith(expected);
+          expect(setFieldErrors).not.toHaveBeenCalled();
+        }
+      });
     });
   });
 
@@ -1842,6 +1889,41 @@ describe('useEntity helpers', () => {
       expect(isUserAuthoredKey('description', userChangedKeysRef, calloutAppliedKeysRef)).toBe(false);
       calloutAppliedKeysRef.current.delete('description');
       expect(isUserAuthoredKey('description', userChangedKeysRef, calloutAppliedKeysRef)).toBe(true);
+    });
+
+    // ETP-5840 CP-B1 — the invoice-date callout moved accountingDate, the user typed the stored
+    // value back. No diff, so the key used to be omitted and the backend (which replays the
+    // callout when invoiceDate changes without accountingDate) overwrote the retyped date.
+    // Matched pair: the first pins the retyped key travels, the second that a key ONLY the
+    // callout touched and that ends equal to stored still does not.
+    const invoiceDatePatch = (overrides) => buildSavePayload({
+      isNew: false,
+      selected: { id: '1', invoiceDate: '2026-09-09', accountingDate: '2026-09-09' },
+      editing: { id: '1', invoiceDate: '2026-11-04', accountingDate: '2026-09-09' },
+      entity: 'invoice',
+      apiBaseUrl: '/sws/neo/sales-invoice',
+      backendDefaultKeysRef: emptyRef(),
+      formFieldsRef: formFieldsRefWith([{ key: 'invoiceDate' }, { key: 'accountingDate' }]),
+      calloutTouchedKeysRef: { current: new Set(['accountingDate']) },
+      ...overrides,
+    });
+
+    it('sends a callout-touched key the user retyped back to its stored value', () => {
+      const payload = invoiceDatePatch({
+        userChangedKeysRef: { current: new Set(['invoiceDate', 'accountingDate']) },
+        // the retype reclaimed the key (handleChange deletes it on a non-callout write)
+        calloutAppliedKeysRef: emptyRef(),
+      });
+      expect(payload).toEqual({ invoiceDate: '2026-11-04', accountingDate: '2026-09-09' });
+    });
+
+    it('does not send a key only the callout touched when it ends equal to stored', () => {
+      const payload = invoiceDatePatch({
+        userChangedKeysRef: { current: new Set(['invoiceDate', 'accountingDate']) },
+        // last write was the callout's — not user-authored
+        calloutAppliedKeysRef: { current: new Set(['accountingDate']) },
+      });
+      expect(payload).toEqual({ invoiceDate: '2026-11-04' });
     });
 
     // The case that actually broke the Purchase Order confirm, and that formFieldsRef alone

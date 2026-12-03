@@ -1,4 +1,18 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { gridViewColumnId } from '@/hooks/useGridView.js';
+import { getContractGridColumns } from '@/components/financial-accounts/contractColumns';
+
+// Exercise personal views through the real shared hook; only the session/API boundary is mocked.
+const personalGrid = vi.hoisted(() => ({ enabled: false, apiFetch: vi.fn() }));
+vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => personalGrid.apiFetch }));
+// ETP-6151 — flag `psd2-statement-import-settings`. Defaults to on; the flag-off tests flip it.
+const importSettingsFlag = vi.hoisted(() => ({ on: true }));
+vi.mock('@/hooks/usePsd2ImportSettingsFlag.js', () => ({
+  usePsd2ImportSettingsFlag: () => importSettingsFlag.on,
+}));
+vi.mock('@/lib/flags', () => ({ GRID_COLUMN_VIEWS: 'grid-column-views', useFeatureFlag: () => personalGrid.enabled }));
+
+// @covers tools/app-shell/src/windows/custom/financial-account/StatementsTable.jsx
+import { render, screen, fireEvent, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@/i18n', () => ({
@@ -135,6 +149,25 @@ describe('StatementsTable', () => {
     expect(partial.getAttribute('data-label')).toContain('4/10');
   });
 
+  // ETP-5581 — a discarded line (only ever half of a bounce pair) is resolved, exactly as the
+  // backend derives the status from matched + discarded; the two counts are disjoint.
+  it('counts matched + discarded lines as resolved in the PARTIAL pill', () => {
+    const rows = [{ ...ROWS[1], matchedCount: 4, discardedCount: 2 }];
+    render(<StatementsTable statements={rows} loading={false} />);
+    expect(screen.getByTestId('status-warning').getAttribute('data-label')).toMatch(/ 6\/10$/);
+  });
+
+  it('keeps the matched count alone when the backend sends no discardedCount', () => {
+    render(<StatementsTable statements={[ROWS[1]]} loading={false} />);
+    expect(screen.getByTestId('status-warning').getAttribute('data-label')).toMatch(/ 4\/10$/);
+  });
+
+  it('reads numeric-string counts and a missing matchedCount as 0', () => {
+    const rows = [{ ...ROWS[1], matchedCount: undefined, discardedCount: '3' }];
+    render(<StatementsTable statements={rows} loading={false} />);
+    expect(screen.getByTestId('status-warning').getAttribute('data-label')).toMatch(/ 3\/10$/);
+  });
+
   it('expands an accordion row on click and mounts the lines view for the row id', async () => {
     const user = userEvent.setup();
     render(<StatementsTable statements={ROWS} loading={false} currency="USD" />);
@@ -213,9 +246,10 @@ describe('StatementsTable', () => {
     });
 
     // ETP-4921 — on a PSD2-connected account the statements come from the bank, so even a DRAFT
-    // one offers no Edit and no Delete. Hidden rather than disabled, matching what this row
-    // already does for a processed statement; the reason is shown on the kebab's Reactivar.
-    it('hides inline Edit + Delete on a bank-connected account, even for a draft', () => {
+    // one offers no Edit. Hidden rather than disabled, matching what this row already does for a
+    // processed statement; the reason is shown on the kebab's Reactivar. ETP-6151 — Delete is
+    // offered there now (the backend reactivates and deletes a bank statement in one step).
+    it('hides inline Edit but keeps Delete on a bank-connected account', () => {
       render(
         <StatementsTable
           statements={[DRAFT]}
@@ -225,8 +259,96 @@ describe('StatementsTable', () => {
         />,
       );
       expect(screen.queryByTestId('statement-row-edit-d1')).not.toBeInTheDocument();
-      expect(screen.queryByTestId('statement-row-delete-d1')).not.toBeInTheDocument();
+      expect(screen.getByTestId('statement-row-delete-d1')).toBeInTheDocument();
       expect(screen.getByTestId('statement-row-menu-d1')).toBeInTheDocument();
+    });
+
+    // ETP-6151 — the backend reactivates and deletes a processed statement of a bank-connected
+    // account in one step, so the trash reveals on a PROCESSED row there too. Edit stays hidden
+    // and Reactivar stays closed: deleting a bank statement does not reopen it for hand edits.
+    describe('processed statement of a bank-connected account', () => {
+      const PROCESSED = ROWS[0];
+
+      function renderConnectedProcessed(actions = {}) {
+        const handlers = {
+          onEdit: vi.fn(), onDelete: vi.fn(), onProcess: vi.fn(), onReactivate: vi.fn(), ...actions,
+        };
+        render(
+          <StatementsTable statements={[PROCESSED]} loading={false} bankConnected actions={handlers} />,
+        );
+        return handlers;
+      }
+
+      it('reveals the trash and fires onDelete with the statement', async () => {
+        const user = userEvent.setup();
+        const { onDelete } = renderConnectedProcessed();
+
+        await user.click(screen.getByTestId('statement-row-delete-s1'));
+
+        expect(onDelete).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
+      });
+
+      it('still hides Edit', () => {
+        renderConnectedProcessed();
+
+        expect(screen.queryByTestId('statement-row-edit-s1')).not.toBeInTheDocument();
+      });
+
+      it('still keeps Reactivar closed in the kebab', async () => {
+        const user = userEvent.setup();
+        const { onReactivate } = renderConnectedProcessed();
+
+        await user.click(screen.getByTestId('statement-row-menu-s1'));
+        const reactivate = await screen.findByTestId('statement-row-reactivate');
+        expect(reactivate).toHaveAttribute('aria-disabled', 'true');
+        await user.click(reactivate);
+
+        expect(onReactivate).not.toHaveBeenCalled();
+      });
+    });
+
+    // ETP-6151 flag off: a bank-connected account shows neither Edit nor Delete, as before.
+    describe('flag psd2-statement-import-settings off', () => {
+      beforeEach(() => { importSettingsFlag.on = false; });
+      afterEach(() => { importSettingsFlag.on = true; });
+
+      it('hides inline Edit and Delete on a bank-connected draft', () => {
+        render(
+          <StatementsTable
+            statements={[DRAFT]}
+            loading={false}
+            bankConnected
+            actions={{ onEdit: vi.fn(), onDelete: vi.fn(), onProcess: vi.fn(), onReactivate: vi.fn() }}
+          />,
+        );
+        expect(screen.queryByTestId('statement-row-edit-d1')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('statement-row-delete-d1')).not.toBeInTheDocument();
+        expect(screen.getByTestId('statement-row-menu-d1')).toBeInTheDocument();
+      });
+
+      it('hides the trash on a processed statement of a bank-connected account', () => {
+        render(
+          <StatementsTable
+            statements={[ROWS[0]]}
+            loading={false}
+            bankConnected
+            actions={{ onEdit: vi.fn(), onDelete: vi.fn(), onProcess: vi.fn(), onReactivate: vi.fn() }}
+          />,
+        );
+        expect(screen.queryByTestId('statement-row-delete-s1')).not.toBeInTheDocument();
+      });
+
+      it('keeps the draft affordances on an unconnected account', () => {
+        render(
+          <StatementsTable
+            statements={[DRAFT]}
+            loading={false}
+            actions={{ onEdit: vi.fn(), onDelete: vi.fn(), onProcess: vi.fn(), onReactivate: vi.fn() }}
+          />,
+        );
+        expect(screen.getByTestId('statement-row-edit-d1')).toBeInTheDocument();
+        expect(screen.getByTestId('statement-row-delete-d1')).toBeInTheDocument();
+      });
     });
 
     // Guard against over-correcting: an unconnected account keeps the draft affordances.
@@ -606,5 +728,42 @@ describe('StatementsTable — numeric header alignment', () => {
     expect(btn.className).toContain('flex-row-reverse');
     expect(screen.getByTestId('column-header-sort-documentNo').className)
       .not.toContain('flex-row-reverse');
+  });
+});
+
+describe('StatementsTable — personal column views', () => {
+  beforeEach(() => {
+    personalGrid.enabled = true;
+    const nameColumn = getContractGridColumns('importedBankStatements').find((column) => column.name === 'name');
+    personalGrid.apiFetch.mockReset().mockResolvedValue({ ok: true, status: 200, json: async () => ({
+      version: 1, surface: 'list', columns: [
+        { id: gridViewColumnId({ ...nameColumn, key: 'name' }), visible: false, order: 0 },
+        { id: 'list:field:expand', visible: false, order: 30 },
+        { id: 'list:field:select', visible: false, order: 29 },
+        { id: 'list:field:actions', visible: false, order: -1 },
+      ],
+    }) });
+  });
+  afterEach(() => { personalGrid.enabled = false; });
+
+  it('hides the chosen data column while retaining row selection, actions and the nested accordion', async () => {
+    const onSelectionChange = vi.fn();
+    const onEdit = vi.fn();
+    const statement = { ...ROWS[0], status: 'DRAFT', processed: 'N' };
+    render(<StatementsTable statements={[statement]} loading={false} onSelectionChange={onSelectionChange}
+      actions={{ onEdit, onDelete: vi.fn(), onProcess: vi.fn(), onReactivate: vi.fn() }} />);
+    await waitFor(() => expect(screen.getByTestId('grid-view-columns-trigger')).toBeEnabled());
+    expect(personalGrid.apiFetch).toHaveBeenCalledWith('/sws/neo/grid-views/financial-account/importedBankStatements', { baseUrl: '' });
+    expect(screen.queryByText('Mayo')).toBeNull();
+    const row = screen.getByTestId('statement-row-s1');
+    fireEvent.click(within(row).getByRole('checkbox'));
+    expect(onSelectionChange).toHaveBeenCalledWith('s1');
+    expect(screen.queryByTestId('stub-inline-s1')).toBeNull();
+    fireEvent.click(screen.getByTestId('statement-row-edit-s1'));
+    expect(onEdit).toHaveBeenCalledWith(expect.objectContaining({ id: 's1' }));
+    fireEvent.click(row);
+    expect(screen.getByTestId('stub-inline-s1')).toBeInTheDocument();
+    fireEvent.click(row);
+    expect(screen.queryByTestId('stub-inline-s1')).toBeNull();
   });
 });

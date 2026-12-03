@@ -27,7 +27,7 @@ Use this window to register and complete outbound customer shipments. The functi
 - Implementation type: custom route entry in `tools/app-shell/src/windows/registry.js` that loads a generated `GoodsShipmentPage` plus shipment-specific custom actions (`GoodsShipmentActions`, `BulkInvoiceFromShipment`, `RelatedDocuments`).
 - Window shape: master-child window. The header entity is `goodsShipment` and the child entity is `goodsShipmentLine`.
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
-- Lines tab layout: this window uses `window.linesLayout = "inlineEditable"`. Rows render at 40 px with pencil and trash hover-action icons on the right; clicking pencil flips the row into inline edit; trash removes the row after confirmation. When the add-row form is open, existing rows stay in `InlineLinesPanel` so column widths remain stable; the form renders in a header-hidden `DataTable` below that handles callouts, selectors, and focus. Clicking "Añadir línea" while a form is already open saves the current line and opens a fresh form scrolled into view. See `docs/ui-customization.md` section 13 for the full reference.
+- Lines tab layout: this window uses `window.linesLayout = "inlineEditable"`. Rows render at 40 px with pencil and trash hover-action icons on the right; clicking pencil flips the row into inline edit; trash removes the row after confirmation. When the add-row form is open, existing rows stay in `InlineLinesPanel` so column widths remain stable; the form renders in a header-hidden `DataTable` below that handles callouts, selectors, and focus. Clicking "Añadir línea" while a form is already open saves the current line and opens a fresh form scrolled into view. See `docs/ui-customization.md` section 13 for the full reference. **ETP-5133:** the `product` column is a lookup selector, so it never ellipsizes — it widens to the longest product name of the loaded lines and of the product just picked in the open add-row, and the grid scrolls horizontally on overflow; see the `noTruncate` row in `docs/decisions-reference.md`.
 - **Create a product from the line's product selector (ETP-5254):** the product lookup drawer opened from a line shows a pinned `+ Crear producto` row at the top. It opens a popup that **mounts the Products window itself** — its own form, its own primary tabs and its own **Precio / Costo / Contabilidad / Adjuntos** strip — on a private memory router inside this page, with the app chrome dropped. Nothing is reimplemented, so a tab or field added to the Products window appears here with no change. Saving happens with the window's own `Guardar`; `Completado` then closes the popup and selects the new product in the line. Cancelling before saving leaves the shipment untouched, and Escape closes only the popup — the drawer comes back with the search intact. The line still arrives at **price 0** unless a price is set for the document's tariff, in which case the user types it on the line. The popup creates no cost line: that rule belongs to the Products window, which states and enforces it there (ETP-5245), so a stockable product created here still needs its cost set. The create row is reachable by pointer and Tab, not through the arrow-key ring. Full mechanism, why nesting a router is legal, the seven in-scope specs and the known limitations: `docs/ui-customization.md` section 19.
 
 ## Reactive behavior and dependencies
@@ -39,15 +39,22 @@ Use this window to register and complete outbound customer shipments. The functi
 - Shipment lines react to processing state as well. Product and quantities become read-only after processing, and `orderQuantity` only appears when the UOM-related display logic evaluates true.
 - Completing is the primary status-driven action exposed through the document action override: the UI labels the action as `Complete` when the shipment is in draft status.
 - **Complete confirmation popup's invoice price-list picker (ETP-4942)**: the popup opened by the `Confirm` button (`GoodsShipmentConfirmModal` → the generic `ConfirmInOutModal`) already showed a "Crear factura de venta en borrador" toggle. When that toggle is ON, a **Tarifa** (price list) selector now also appears — the exact same fetch/filter/default-selection behavior `CreateInvoiceConfirmModal` already offered on the post-completion `Create Invoice` button (ETP-4028), extracted into a shared `usePriceListPicker`/`PriceListSelectField` pair (`tools/app-shell/src/components/contract-ui/PriceListPicker.jsx`) so both modals fetch `/price-list/priceList` once, not twice. The selector is **required** (blocks "Confirmar y crear factura") when the shipment has no linked sales order (`data.linkedOrders` empty) — without an order, the backend's `createInvoiceHeaderFromShipment` falls back to the Business Partner's own price list, which is frequently unset and previously crashed with an unguarded 500. It is **optional/pre-filled** when the shipment does have a linked order, since the backend already derives the tariff from it. Backend: `CreateDraftInvoiceHandler.createFromShipments` calls the new `ensurePriceListResolved` right after `applyPriceListOverride`, turning that crash into a clear 400 (`backendError.shipmentPriceListRequired` on the frontend, via `translateBackendError`).
+- **ETP-5051 — plan-quota refusal on the document actions:** when a plan quota refuses one of this window's document-creating actions (403 `QUOTA_EXCEEDED`, or 500 `QUOTA_CHECK_FAILED`), the action shows the translated quota sentence instead of "Error (403)" or the raw backend text, and the quota banner refreshes at once. Paths: the Confirm popup's invoice leg (`ConfirmInOutModal`), Create Invoice (`GoodsShipmentActions.jsx`) and its bulk version (`BulkInvoiceFromShipment.jsx`), and Clone (`CloneOrderModal`). Mechanism and the full list: `app-shell-functional-flows.md` §3.2a-ter.
 - The detail top bar exposes shipment-specific downstream actions. `Create Invoice` appears only for completed shipments that are not considered fully invoiced by the current page logic; `Create Return` appears for completed shipments; `Send Document` (`SendDocumentButton` in `GoodsShipmentActions.jsx`) is gated by `isCompleted` — it does not render while the shipment is still `DR`.
+- Toolbar order (ETP-5690): `Create Return` (secondary, left), then `Create Invoice` (primary, rightmost). The primary action always sits on the right, the position of highest visual hierarchy.
 - **Single unified kebab (ETP-4702, fixed 2026-08-04):** the detail top bar shows exactly one kebab (⋮) menu, containing Post/Unpost plus Download PDF for a completed shipment. Previously `GoodsShipmentActions.jsx` (the `topbarRight` component) rendered its own private "⋮" popover with only Download PDF, right next to the platform's generic kebab that already lists Post/Unpost — two separate dropdown buttons side by side after "Imprimir". Download PDF is now declared through `decisions.json → window.customComponents.moreMenuContent`, the platform's convention for an instant, no-confirmation kebab action (same pattern as `internal-consumption`'s Void and `physical-inventory`'s "Actualizar conteo de sistema") — it fires the download immediately on click, no dialog. See `docs/plans/2026-08-04-etp-4702-duplicate-kebab-menu.md` for the full diagnosis and decision trail (including why `menuActions[].component`, used for confirm-dialog actions like Close Year / New Sub-account, was ruled out in favor of `moreMenuContent`).
 - **Currency (ETP-4028)**: header field `etgoCurrency` (`M_InOut.EM_Etgo_Currency_ID`, mandatory). Defaults to the organization's currency (`defaultExpr: "@C_Currency_ID@"`), editable while the shipment is in draft, and becomes read-only once the shipment is processed (`readOnlyLogic: "@Processed@='Y'"`). Changing the currency after lines already exist does **not** recalculate those existing lines' prices — it only applies to newly added lines going forward. When a shipment is created from a sales order (via `NeoCommercialDocumentFactory.createShipmentReceiptHeader`), it inherits the order's currency; other shipment-creation paths (from an invoice, return receipts) inherit the currency of their respective source document. There is deliberately **no** total/amount display that converts the shipment's currency into the organization's currency — `M_InOutLine` carries no monetary columns at all (a shipment is a pure goods movement), so no reliable "document total" exists to convert; this was scoped out of ETP-4028 and left as an open question on the ticket (see comment 2026-07-29).
-- Currency filter on line import (ETP-4028): the shipment's own `etgoCurrency` value determines which source documents appear in **Import from Sales Order** and **Import from Sales Invoice**. Each modal's `fetchDocuments` self-fetches the current shipment header to read its currency, then filters candidates so only documents in the same currency are selectable; when the filter excludes all candidates, the modal shows a dedicated empty-state message (`noSalesOrdersMatchShipmentCurrency` / `noSalesInvoicesMatchShipmentCurrency`).
+- Currency filter on line import (ETP-4028): the shipment's own `etgoCurrency` value determines which source documents appear in **Import from Sales Order** and **Import from Sales Invoice**. Since ETP-6099 the currency filter is applied server-side by the shipment's `availableOrders` / `availableInvoices` actions. Only when the action lists nothing does the modal read the shipment header and the customer's completed source documents, to tell «nothing in this currency» apart from «nothing at all». In the first case it shows a dedicated empty-state message (`noSalesOrdersMatchShipmentCurrency` / `noSalesInvoicesMatchShipmentCurrency`).
+- No save on opening an import popup of a clean shipment (ETP-6099): **Import from Sales Order** and **Import from Sales Invoice** in `GoodsShipmentBottomPanel.jsx` now pass the shared frozen `IMPORT_SAVE_OPTIONS` (`{ skipSaveWhenClean: true }`, `tools/app-shell/src/windows/custom/shared/importSaveOptions.js`) to DetailView's shared `handleImportClick`, whether opened from the empty-state buttons or from the «+ Añadir línea» menu (`lineMenuActions` → `importRef.current.open*Modal`). On an existing shipment with no unsaved header edits the popup opens without saving or re-reading the shipment, so the «Registro guardado» toast no longer appears. With pending header edits the header is saved first, and on a new shipment the header is created and the popup reopens after navigation (`forceOpen`), both exactly as before. Same opt-in as sales-invoice «Importar desde pedido» (ETP-5828), now applied to every import popup of sales/purchase invoice, goods shipment and goods receipt.
+- Server-backed listing of the import popups (ETP-6099): **Import from Sales Order** (`ImportFromSalesOrderModal.jsx`) and **Import from Sales Invoice** (`ImportFromSalesInvoiceModal.jsx`) read their candidates from the shipment's own read actions through `tools/app-shell/src/windows/custom/shared/inOutImport.js`. That is the same channel the MCP `etendo_action` uses. On opening, each popup sends ONE `POST /goods-shipment/goodsShipment/{id}/action/availableOrders` (or `availableInvoices`) with `limit: 1000, includeCovered: true, detail: true`, following `nextOffset` while `hasMore`. Before, it sent the company-wide order/invoice list (500 rows), the shipment header, the shipment list (100), and one lines GET per draft shipment of the customer. Expanding a document sends ONE `availableOrderLines` / `availableInvoiceLines` (`orderId` / `invoiceId`, `includeCovered: true`); lines are no longer loaded for every document on open (`eagerLoadLines={false}`). The server computes the pending quantity: drafts are deducted, this shipment included. **Invoice lines (ETP-6002 CP-22, review M2):** the pending is exactly the one the invoice's own «Crear albarán» (`createShipment`) uses (`InvoicePendingResolver`): what the shipment lines linked to THAT invoice line leave (`C_InvoiceLine.M_InOutLine_ID` or `M_MatchSI`, draft or completed), never what another invoice's shipments of the same order line delivered, capped by its order line's ordered − delivered − draft shipment lines. The popup, the MCP listing and «Crear albarán» therefore show the same pending for the same invoice. A sales invoice already shipped is therefore not offered again — before, an invoice made straight from a quotation and shipped through the MCP (which does not copy `salesOrderLine`) stayed at its full pending, because the quotation line was never delivered — and the second invoice of a shared order line is no longer hidden by the first one's shipment. `inDraftDocuments` feeds the `inDraftShipment` note («en albarán: …»). Fully covered documents (`pendingLines: 0`) are listed and then hidden from their own row by `isDocumentCovered`, so «all invoices already imported» (`allSalesInvoicesAlreadyImported`) still shows without reading their lines. The order row total comes from the order's `amount`: the pending total, sent because the popup asks `detail: true` (`getDocumentTotal`). **Since ETP-6002 (CP-27) the invoice rows do too:** `availableInvoices` sends `amount` (unit price × pending over the lines still pending, at the currency precision) and the popup reads it with `pendingDocumentTotal`, instead of the fixed 0,00 of `zeroDocumentTotal` (removed in ETP-5828 QA UI-9, when the goods receipt's invoice popup moved to `pendingDocumentTotal` too); `availableInvoiceLines` sends each line's `unitPrice`, so once a document is expanded its total follows the selected quantities, as on the order popup. A refused read shows a toast (`describeLoadFailure`, `useImportLoadFailureToast.js`) and an empty list. The import itself is unchanged: one `goodsShipmentLine` POST per selected line.
+- Quantity cap against the invoice line (ETP-6002 CP-30): the server now enforces what the popup limits (`ShipmentLineInvoiceCap`, called by `GoodsShipmentLineHandler` on REST, `/batch` and MCP). A create with `invoiceLineId` accepts a quantity above 0 and up to the invoice line's pending; a create without a quantity takes the pending. Editing the quantity of a line linked to an invoice line accepts up to the pending plus what the line already holds; lowering it, down to 0, is allowed and a negative quantity is refused. Outside those limits the write is refused with a 422 `importQuantityExceedsPending` and nothing is saved; on an edit the message names the maximum for the line (`backendError.importQuantityExceedsLineMaximum`), and a quantity of 0 or below (create) or below 0 (edit) says that the quantity must be greater than 0 (`backendError.importQuantityMustBePositive`, the refusal carries `quantityNotPositive: true`). Of two racing creates on the same invoice line that together exceed what is pending, exactly one keeps its line; the other is refused with the same 422 and its line is removed. Which one stays depends on the cap that binds (the invoice line's or its order line's), not on which request arrived first. The refusal is shown translated in the popup (`ImportLinesModal`, next to the «imported with errors» notice) and when editing the line in the grid or form (`translateBackendErrorResponse`, `useEntity`). A line added by hand, with no invoice link, is not capped: that is how extra units are shipped.
+- Invoice-line link of an imported line (ETP-6002 CP-22): `invoiceLineId` on a `goodsShipmentLine` create (the popup's POST, REST or MCP) is a declared create directive of `GoodsShipmentLineHandler` (now bound by `@NeoExtension(spec="goods-shipment", entity="goodsShipmentLine")`), so the MCP no longer reports it in `unknownFields`. The first shipment of an invoice line is recorded in `C_InvoiceLine.M_InOutLine_ID`; a later partial one now gets its `M_MatchSI` row at once (before it was not linked at all), so the rest of a partially shipped invoice line is computed right. The popup still sends the invoice line's `salesOrderLine`; since CP-14 `GoodsShipmentLineHandler` drops it on any write (REST, `/batch`, MCP) when it is a QUOTATION line (`DocSubTypeSO = 'OB'`), so completing the shipment no longer marks the quotation delivered, while a sales-order line is kept (order ↔ shipment is direct). The pending does not depend on it either way. **MCP parity (QA BUG-1):** a create that carries `invoiceLineId` and no `salesOrderLine` (an MCP agent is never offered that system field) now takes the invoice line's order line server-side (`GoodsShipmentLineHandler#deriveOrderLineFromInvoiceLine`, never a quotation's, only for the caller's own invoice line), so a line made through the MCP from an invoice of a regular order marks the order delivered and shows the Pedido chip exactly like the popup's; before, the order stayed undelivered and its units were offered again by «Añadir desde pedido».
+- Draft-time invoice matches and the invoicing price list (ETP-6002): completing a shipment first brings the `M_MatchSI` rows its later-partial lines got at draft time to the lines' current quantity (`InvoiceLineLinker.refreshDraftMatchQuantities`), so the invoice's delivery % and the line's invoiced quantity use the final figure; deleting the draft line or shipment removes those rows (cascade) and voiding leaves them on a voided shipment no reader counts. The create-invoice modal's preselected tarifa (`resolvedPriceListId`) now falls back to the first linked invoice's price list when the shipment has no linked order — the case of a shipment made from an invoice that came straight from a quotation (CP-14) — before the customer's.
 - Single-shipment invoicing opens a preview modal that loads shipment lines, enriches them with unit prices from the related sales order lines, lets the user reduce quantities per line, warns when a draft invoice already exists (a hand-made one — generated invoices are no longer drafts, see ETP-5381 below), and posts to `createDraftInvoice`, which since ETP-5381 creates and confirms the invoice in the same request. The visible total in that modal is a preview derived from selected lines and prices, not a shipment-header total. Since ETP-4028, confirming the invoice also requires an explicit **Tarifa** (price list) selection in `CreateInvoiceConfirmModal` — the shipment's currency is shown read-only (inherited, not editable) while the price list is a required, user-selectable dropdown; the chosen `priceListId` is sent to `createDraftInvoice` and applied to the generated invoice before its lines are created, so every line prices off that price list (if a product has no price there, its price field is left blank for the user to fill in).
 - Batch invoicing from the list is constrained by current UI logic: only completed shipments with `invoiceStatus < 100` are counted as invoiceable, and all selected invoiceable shipments must belong to the same business partner before `Create Invoice` is enabled. Since ETP-4028, batch invoicing also requires all selected shipments to share the same currency (`currencyCheck` guard) — mixed-currency selections disable `Create Invoice` with an explanatory tooltip. **Since the bulk unification (2026-09):** the batch flow opens the SAME shared `CreateInvoiceConfirmModal` ("Gestionar documentos") the single-shipment flow uses, with a required **Tarifa** (price list) selector — a full price-list picker was previously unimplemented for this flow; it is now the same one. This trades away per-line selection and quantity editing: the batch invoice now always takes the **full pending quantity** of every line in the selected shipments (the backend's pending-quantity cap still prevents double-invoicing), and there is no more "existing draft invoice" warning banner in this flow. Partial-quantity batch invoicing remains available only from the single-shipment flow described above.
 - **The card shows a real quote, not a "N envíos" count (2026-09).** `BulkInvoiceFromShipment.jsx` computes it per line — for a line with a linked sales order line, the **order line's own `unitPrice`** (`GET /sales-order/lines/{orderLineId}`), never the chosen Tarifa; for a line with no linked order, the **selected Tarifa's price** for that product (`GET /sales-invoice/lines/selectors/M_Product_ID?priceList=…`, the same `ProductPriceSelectorPolicy` selector the manual line-entry callout cascade uses). This mirrors Core's own `UpdatePricesAndAmounts.java` (`createlinesfromprocess` package) exactly: `exec()` copies the order line's `unitPrice` whenever the line has (or is) a related order line, and only falls back to the invoice's price list otherwise — verified directly in that file, not inferred. The number shown is therefore not an estimate: it is the real amount the created invoice will carry (rounding aside), and only the order-unlinked portion of it reacts to changing the Tarifa dropdown. A line whose price cannot be resolved from either source contributes nothing to the total — the same "left blank for the user to fill in" gap the single-shipment flow already has for a priceless product. Falls back to the plain "N envíos" count only while the quote hasn't resolved yet (no Tarifa chosen, or the per-line fetches are still in flight).
-- Related documents are read from the detail record, where `GoodsShipmentHeaderHandler` injects `linkedOrders`, `linkedInvoices` and `returnReceipts`; the form tab and the list preview render the same `SALES_RELATED_DOCS['goods-shipment']` definition (ETP-5527).
-- **Invoiced progress badge:** the `Invoiced <N>%` badge in `artifacts/goods-shipment/custom/GoodsShipmentBillingBadge.jsx` is a thin wrapper over the shared `ProgressFieldBadge` (`tools/app-shell/src/windows/custom/shared/ProgressFieldBadge.jsx`, rendered with `DocumentStatusPill` and a 16px `ProgressRing` passed through its `icon` prop, tone from `getProgressTone`: 0% neutral, 1-99% neutral, 100% success) as a single label `<Label> <N>%`. It is shown when the document is completed (`documentStatus === 'CO'`), including at 0% (neutral), or in any other status (e.g. a draft) when `invoiceStatus > 0` (`showWhenPositive`); it is hidden otherwise or when `invoiceStatus` is missing (`data-testid="billing-badge"` preserved).
+- Related documents are read from the detail record, where `GoodsShipmentHeaderHandler` injects `linkedOrders`, `linkedInvoices` and `returnReceipts`; `linkedInvoices` comes only from the invoice-line ↔ shipment-line link (`C_InvoiceLine.M_InOutLine_ID` or `M_MatchSI`) — since ETP-6002 never from a shared order line, which made a shipment list every invoice of its order (CP-15 / IMP-5: Albarán 1000060 showed FV1000189) and rectificatives whose lines were copied with the order line (IMP-3: FVR1000041). Purchase (goods receipt) keeps the order-line arm for now. `linkedOrders` never holds a QUOTATION (ETP-6002 CP-14, QA criterion: quotation → invoice → shipment does not relate the quotation and the shipment): the reader leaves out every order with `DocSubTypeSO = 'OB'`, also for older shipments whose lines still carry a quotation line, and the entries carry no `isQuotation`; the quotation does not list this shipment either. "Añadir desde factura" (`ImportFromSalesInvoiceModal.jsx`) offers plain invoices only — server-side criteria `transactionDocument$documentCategory = ARI` and `transactionDocument$etsgIsRectificative ≠ true`, as "Import from Source Invoice" — so a rectificative (e.g. FVR1000041) is never offered; the form tab and the list preview render the same `SALES_RELATED_DOCS['goods-shipment']` definition (ETP-5527).
+- **Invoiced progress badge:** the `Invoiced <N>%` badge in `artifacts/goods-shipment/custom/GoodsShipmentBillingBadge.jsx` is a thin wrapper over the shared `ProgressFieldBadge` (`tools/app-shell/src/windows/custom/shared/ProgressFieldBadge.jsx`, rendered with `DocumentStatusPill` and a 16px `ProgressRing` passed through its `icon` prop, tone from `getProgressTone`: 0% neutral, 1-99% neutral, 100% success) as a single label `<Label> <N>%`. It is shown when the document is completed (`documentStatus === 'CO'`), including at 0% (neutral), or in any other status (e.g. a draft) when `invoiceStatus > 0` (`showWhenPositive`); it is hidden otherwise or when `invoiceStatus` is missing (`data-testid="billing-badge"` preserved). The percentage is computed server-side (`GoodsShipmentHeaderHandler`): what each line has invoiced, capped at what that line moved (ETP-6002), over what the shipment moved. Before the cap, two lines of 1 linked to one invoice line of 2 plus a loose line of 5 read 43% instead of 29%. The list shows the same figure, but sorting and filtering that column use the AD column `InvoiceStatus` (core `C_GETINVOICESTATUSFROMSHIPMENT`, which counts `M_MatchSI` only), so the order or a filter can disagree with the percentage shown.
 - Send Email recipient resolution: the Send Email modal (`SendDocumentModal`) pre-fills the `Para` field by fetching `GET /sws/neo/contacts/businessPartner/{businessPartner}` when the modal opens, reading `etgoEmail` (`C_BPartner.EM_Etgo_Email`) from the contacts spec. The field is left empty if no email is registered for the business partner. The modal title uses `useMenuLabel()` so it renders in the active UI language (e.g. "Factura de Venta" in Spanish instead of "Invoice").
 - Send Email editable subject/message (ETP-4717): the `Asunto` (subject, auto-derived as `${documentType} #${documentNo} — ${bpName}`) and `Mensaje` fields in the Send Email modal are editable text inputs, not read-only display fields. If the user leaves both untouched, the outgoing command is byte-identical to the legacy payload (no `messageEdits` key is sent). If either is changed, `SendDocumentModal` sends `messageEdits: { subject, message }` alongside the existing `recipientEdits`.
 - Email history card (ETP-5069): the `EmailsCard` in the preview panel's General tab is no longer a static placeholder. It reads the document's real send history from `GET /sws/neo/documentemailhistory?recordId=<documentId>` (payload `{ result: "<JSON string>" }` — `result` is a STRING the client parses — or `{ error: "<message>" }`), through `useApiFetch` like every other request. Rows are listed newest first with the send timestamp (locale-aware `toLocaleString`), the To recipients, the subject and a `StatusTag`; clicking a row expands CC, sender, message body, the error message and a Download attachment link. Only `SENT` and `DUPLICATE` count as successful (there is no `DELIVERY_FAILED`); every other status renders in the destructive tone and is never presented as sent. `previewCardNoEmailHistory` is kept for the genuinely-empty case and a separate `previewCardEmailHistoryError` copy covers a transport/backend failure, so "nothing was ever sent" and "we could not find out" no longer look alike. A successful send in the panel's own `SendDocumentModal` fires the new optional `onSent` callback (success only, unlike `onClose`, which a plain cancel also triggers) and the panel bumps `refreshSignal`, so the card refetches instead of showing its pre-send state. The `onSend` link keeps its fail-closed contract: with no `onSend` the card exposes no clickable send trigger at all.
@@ -66,7 +73,7 @@ The MCP publishes `documentAction` and `cloneRecord` for this window (declared b
 
 ## Gap assessment
 
-- **Resolved by ETP-5429** — the return workflow is fully backed by stable observed behavior: `createReturn` (called from the now-shared `tools/app-shell/src/components/contract-ui/CreateReturnWizard.jsx`, wrapped by `ReturnWizard.jsx`) creates a real `return-material-receipt` document end-to-end, verified live including amount-column pricing (sourced from the linked sales order via a `fetchPrices` call) and a genuine backend 409 conflict ("A return already exists for shipment: ...") when a second return is attempted on an already-returned shipment. The related-documents tab also correctly surfaces the created return receipt back on the source shipment (`RelatedDocuments.jsx`'s `returnReceipts` chip, confirmed populated by the backend). No longer a gap.
+- **Resolved by ETP-5429** — the return workflow is fully backed by stable observed behavior: `createReturn` (called from the now-shared `tools/app-shell/src/components/contract-ui/CreateReturnWizard.jsx`, wrapped by `ReturnWizard.jsx`) creates a real `return-material-receipt` document end-to-end, and, since ETP-5729, a second return of the same shipment allowed for the quantity that remains, with a translated 409 only when the request exceeds it (see the ETP-5729 section below). The amount-column pricing of the old step 2 was removed in ETP-5729. The related-documents tab also correctly surfaces the created return receipt back on the source shipment (`RelatedDocuments.jsx`'s `returnReceipts` chip, confirmed populated by the backend). No longer a gap.
 - Batch invoice creation posts to the same `createDraftInvoice` endpoint as the single-shipment flow and, since ETP-5381, produces a confirmed invoice rather than a draft. Current evidence only proves source shape and endpoint usage, not a browser-tested logistics scenario. It should be treated as supported-by-code with limited automated proof.
 - The documented shipment-to-invoice relationship is order-centric: the related-documents tab resolves invoices through the linked sales order, not by directly querying invoices from the shipment id. If the business expects shipment-specific invoice traceability independent of the order link, that remains an open ambiguity.
 - **Resolved (2026-09):** the top-bar single-shipment gate (`GoodsShipmentActions.jsx`) already used `invoiceStatus >= 100`. The bulk selection-bar gate (`BulkInvoiceFromShipment.jsx`) used to check `r.completelyInvoiced !== true` instead — a no-op, since `completelyInvoiced` (`Iscompletelyinvoiced`) is renamed to `invoiced` with `grid: false, form: false` in `decisions.json` and never reaches a grid row at all. Fixed to `parseFloat(r.invoiceStatus ?? 0) < 100`, the same field and same threshold the single-record gate already used — the two are now consistent.
@@ -105,7 +112,7 @@ The MCP publishes `documentAction` and `cloneRecord` for this window (declared b
 - `artifacts/goods-shipment/custom/GoodsShipmentActions.jsx` implements single-shipment invoice creation (confirmed on creation since ETP-5381), shipment return launch, shipment sending, existing-draft warning, and quantity-based invoice preview.
 - `artifacts/goods-shipment/custom/BulkInvoiceFromShipment.jsx` implements the toolbar button, the invoiceable/same-BP/same-currency guards, and the pending-units total (summed via one `pendingInvoiceLines` call per selected shipment); it opens the shared `CreateInvoiceConfirmModal` (imported from `@/components/contract-ui/CreateInvoiceConfirmModal`, not a bespoke modal) and shows the result through the shared `ConfirmResultModal` (`docs.type: 'facturaVenta'`, route `/sales-invoice/{id}`), which already badges confirmed-vs-draft off `documentStatus` (ETP-5381) — the component itself no longer hand-rolls a result toast.
 - `artifacts/goods-shipment/custom/RelatedDocuments.jsx` (a thin wrapper over the shared `SALES_RELATED_DOCS['goods-shipment']` definition since ETP-5527) resolves the linked sales order, sales invoices, AND return receipts (`data.returnReceipts`, rendered via `docChipProps({ type: 'return-material-receipt', ... })`) — confirmed live (ETP-5429): creating a return from a shipment makes it appear back on that shipment's Documentos section immediately.
-- `artifacts/goods-shipment/custom/ReturnWizard.jsx` is now a thin wrapper around the shared `tools/app-shell/src/components/contract-ui/CreateReturnWizard.jsx` (ETP-5429, unifying it with `PurchaseReturnWizard.jsx` on goods-receipt) — `createReturn` is a confirmed-working live action, not a pending dependency.
+- `artifacts/goods-shipment/custom/ReturnWizard.jsx` is now a thin wrapper around the shared `tools/app-shell/src/components/contract-ui/CreateReturnWizard.jsx` (ETP-5429, unifying it with `PurchaseReturnWizard.jsx` on goods-receipt) — `createReturn` is a confirmed-working live action, not a pending dependency. Since ETP-5729 the wrapper passes only the title/reference keys and the action URL: no `fetchPrices`, no `showAmountColumn`.
 - `artifacts/goods-shipment/custom/__tests__/BulkInvoiceFromShipment.test.js` provides source-shape coverage for the bulk invoice component: invoiceable-row filtering (`invoiceStatus`, not the dead `completelyInvoiced` field), same-BP/same-currency guards, that it opens `CreateInvoiceConfirmModal` (not a bespoke modal) with a computed `cardAmountLabel`/`pendingQtyTotal`/`onPriceListChange`, the `createDraftInvoice` POST body shape (`shipmentIds` + `priceListId`, no per-line `lines`), that it uses `useApiFetch` (never a bare `fetch`), and that it ends with `clearSelection()` → `refresh()` from the result modal's `onClose`. A dedicated `quote — real price per line, not an estimate` block asserts: it fetches shipment lines and `pendingInvoiceLines` (both needed for the quote, not just the subtitle), the order-line price fetch (`sales-order/lines/{id}`) is **not** keyed on `selectedPriceListId`, the Tarifa-price fetch filters to lines with no linked order line, the `price = detail.salesOrderLine ? orderLinePrices[…] : tariffPrices[…]` precedence, and that the total is formatted with `formatCurrency`. `CreateInvoiceConfirmModal.vitest.jsx` covers the new `onPriceListChange` prop itself (fires on initial resolve, fires again on user change, safe no-op when omitted).
 - `tools/app-shell/src/components/contract-ui/BulkDocumentAction.jsx` provides the bulk-complete component (CO only, via `buildInOutActions`) mounted in the list selection bar for goods shipments with `labelKey="process"` so the button renders as "Procesar" / "Process"; the single `CO` entry in its dropdown renders as "Confirmar" / "Confirm" (`labelKey: 'confirm'`).
 - **ETP-5302 — selection-bar button renamed to "Procesar", dropdown option renamed to "Confirmar"**: the floating selection-bar button is now mounted with `labelKey="process"` ("Procesar" / "Process") — the `confirmBulk` key it used before was deleted from `en_US.json`, `es_ES.json` and `es_AR.json`. In the same move, `BulkDocumentAction`'s `CO` entry (in both `buildInOutActions` and the default `buildActions`) switched from `labelKey: 'book'` to `labelKey: 'confirm'`, so the dropdown option that completes the document now reads "Confirmar" / "Confirm". The `RE` entry keeps `labelKey: 'reactivate'`. Labels only — the dialog, the per-row `Promise.allSettled` loop, the `documentAction=CO` call and the result toast are untouched. The second selection-bar button added by ETP-5209 (`labelKey="post"`, "Contabilizar") is unaffected.
@@ -123,8 +130,10 @@ The MCP publishes `documentAction` and `cloneRecord` for this window (declared b
 - **ETP-4032 — Shared ConfirmResultModal**: `GoodsShipmentActions.jsx` now imports `ConfirmResultModal` from `@/components/contract-ui` instead of the former `@generated/sales-order/custom/OrderCreateInvoice` re-export. The modal's props API uses `cards` (array of document links) instead of the previous `docs` object — behavior is unchanged for the user. *Superseded by ETP-5674* — the current API is `docs[]`, see the last section.
 - **ETP-4721 — Copy link**: `tools/app-shell/src/hooks/useCopyLinkAction.js` implements `useCopyLinkAction` (grid selection-bar copy) and `useCopyRecordLinkAction` (detail-topbar copy); `tools/app-shell/src/components/contract-ui/CopyLinkButton.jsx` and `CopyRecordLinkButton.jsx` render the tooltip-wrapped buttons for each context. `tools/app-shell/src/windows/custom/goods-shipment/index.jsx` wires the grid action into `bulkActions` and passes `hideLink` to `<ListView>`. **Since ETP-5260**, the detail-topbar Copy link button no longer lives in `GoodsShipmentActions.jsx` (`topbarRight`) — it moved to `GoodsShipmentSecondaryActions.jsx` (`topbarSecondary`), left of Save/Confirm, alongside Clone and Send.
 - **ETP-4028 — Currency field**: `modules/com.etendoerp.go/src-db/database/model/modifiedTables/M_INOUT.xml` adds `EM_ETGO_CURRENCY_ID` (mandatory, Search reference to `C_Currency`). `NeoCommercialDocumentFactory.java` sets `.setEtgoCurrency(...)` on every `ShipmentInOut` creation path (from a sales order, from another shipment, from an invoice). `artifacts/goods-shipment/decisions.json` declares `etgoCurrency` (editable, `defaultExpr: "@C_Currency_ID@"`, locked on `Processed='Y'`) plus `window.labelOverrides` for the field label.
-- **ETP-4028 — Currency-filtered imports**: `artifacts/goods-shipment/custom/ImportFromSalesOrderModal.jsx` and `ImportFromSalesInvoiceModal.jsx` fetch the shipment header for `etgoCurrency` and filter candidate documents by matching currency, passing `noCurrencyMatchMessageKey` to the shared `ImportLinesModal`.
+- **ETP-4028 — Currency-filtered imports**: `artifacts/goods-shipment/custom/ImportFromSalesOrderModal.jsx` and `ImportFromSalesInvoiceModal.jsx` fetch the shipment header for `etgoCurrency` and filter candidate documents by matching currency (superseded by ETP-6099: the actions filter by currency server-side, and the header is read only when nothing is listed), passing `noCurrencyMatchMessageKey` to the shared `ImportLinesModal`.
 - **ETP-5178 — Free-typing quantity field in import modals**: the shared `tools/app-shell/src/components/contract-ui/ImportLinesModal.jsx` per-line quantity input (used here by `ImportFromSalesOrderModal.jsx` / `ImportFromSalesInvoiceModal.jsx`) no longer clamps the value on every keystroke — typing, select-all, delete, and decimal entry all work freely. Range/validity (numeric, non-zero, magnitude ≤ the line's available quantity) is checked only on `onBlur`: an invalid value reverts to the last committed value and shows a `toast.error`, either `qtyMaxAllowed` ("The maximum allowed is {max}" / "El máximo permitido es {max}") when it exceeds the available quantity, or `qtyMustBePositive` ("The quantity must be greater than 0" / "La cantidad debe ser mayor a 0") for zero/negative/empty/non-numeric input. Fixed once in the shared component; applies identically across sales-invoice, purchase-invoice, and goods-receipt.
+- **ETP-5828 QA (UI-3) — ticking a document not opened yet**: in the import popups of this window built on `ImportLinesModal` with lazy lines, ticking a document whose lines are not loaded yet loads AND selects them in the same click (before, the first tick only unfolded it). Reference: `docs/ui-customization.md` §23.
+- **ETP-5828 — Figma look of the shared import popup**: the import modals of this window use the redesigned `ImportLinesModal` (fixed 800 × 648 dialog, «Seleccionar todo / Deseleccionar todo», expand button + checkbox per document, bordered lines table with a master checkbox and a −/+ quantity stepper, pill buttons). Behaviour is unchanged except that a line already imported is never selected by its document or by select-all. Reference: `docs/ui-customization.md` §23.
 - **ETP-4028 — Price-list picker at invoice time**: `tools/app-shell/src/components/contract-ui/CreateInvoiceConfirmModal.jsx` (shared with goods-receipt, purchase-order, sales-order) gained `showPriceListPicker`/`isSOTrx` props, fetching `/price-list/priceList` and letting the user pick a price list before confirming; `GoodsShipmentActions.jsx` wires this in and forwards `priceListId` to `createDraftInvoice`. Backend: `CreateDraftInvoiceHandler.java`'s `createFromOrder`/`createFromShipments` gained a 3rd `priceListId` parameter and an `applyPriceListOverride` helper that sets `invoice.setPriceList(...)` before the native `CreateInvoiceLinesFromProcess` prices the lines.
 - **ETP-4028 — Bulk-invoice currency guard**: `BulkInvoiceFromShipment.jsx` adds a `currencyCheck` that disables `Create Invoice` when the selected shipments don't share the same currency.
 - **ETP-4702 — De-duplicated kebab menu**: `artifacts/goods-shipment/custom/GoodsShipmentMoreMenu.jsx` (new) is the `moreMenuContent` component wired via `decisions.json → window.customComponents.moreMenuContent`; it renders `null` unless `documentStatus === 'CO'`, otherwise a single "Download PDF" button that fetches the shipment PDF as a blob and triggers a browser download, then closes the shared kebab — no modal, no confirmation step. `GoodsShipmentActions.jsx` had its private "⋮" popover removed (the `menuOpen`/`menuRef` state, the outside-click handler, and the `handleDownload` function all moved into the new component); its `handlePrint`/"Imprimir" button is unrelated and was left untouched. The generated `GoodsShipmentPage.jsx` now passes `customMenuContent={GoodsShipmentMoreMenu}` to `<DetailView>`, alongside the existing `menuActions` prop (Post/Unpost) — both render inside the same dropdown.
@@ -229,11 +238,34 @@ Generating a Sales Invoice from `GoodsShipmentActions.jsx` (the `topbarRight` co
 close the result modal with a full `window.location.reload()`. `GoodsShipmentActions` now
 accepts the `onRefresh` prop `DetailView.jsx`'s topbar slot already passes it (`() =>
 hook.fetchById(recordId)`) and calls that instead — in the invoice-result `ConfirmResultModal`'s
-`onClose` (skipped when the user navigated to the new invoice instead) and as the `ReturnWizard`
-`onSuccess` fallback when the created return has no id to navigate to. The **Related Documents**
+`onClose` (skipped when the user navigated to the new invoice instead). For returns, since
+ETP-5729 the refresh runs in the `ReturnWizard` `onSuccess` itself, as soon as the return exists,
+and the return-result `ConfirmResultModal` (see the ETP-5729 section) no longer refreshes on
+close. The **Related Documents**
 tab (`artifacts/goods-shipment/custom/RelatedDocuments.jsx`) needs no separate refetch: it
 derives its chips straight from `data.linkedOrders` / `linkedInvoices` / `returnReceipts`, so
 refreshing the header via `onRefresh` is sufficient to update it — no manual reload required.
+
+## "Crear Factura" amount is the shipment's, not the order's — ETP-6323
+
+On a completed shipment with a linked sales order, the card of the «Generar factura» modal
+(`CreateInvoiceConfirmModal`, opened by `GoodsShipmentActions.jsx`) used to show the linked
+order's `grandTotalAmount`: the whole order, whatever lines this shipment carried. Shipment 1000100
+of PV1000118 (the service line removed) showed 2.562,32 € and generated FV1000292 for 2.431,37 €.
+
+Now the shipment's single-record GET carries `pendingInvoiceAmount` (`GoodsShipmentHeaderHandler`,
+only on a completed shipment with `invoiceStatus` < 100 and an order): this shipment's own lines at
+the action's draft-aware pending quantity (the rule behind `pendingInvoiceLines`), priced like the
+invoice with the sales order's same arithmetic (`OrderInvoicePendingAmount`: order line unit price,
+the order's global discount % per tax, summary taxes through their children). `GoodsShipmentActions`
+reads it with `readPendingInvoiceAmount` and passes it formatted (`formatCurrency`) as
+`cardAmountLabel`; a partly invoiced shipment shows only what is still pending. MCP reads the same key
+on `etendo_get` of the shipment. A shipment without an order keeps the existing client-side quote.
+When the shipment has a linked order but the key is absent (the computation failed, a legacy
+backend, or a shipment whose lines come from several orders and whose header has no order), the card
+shows the shipment's document number — the modal's own non-amount fallback — instead of an amount:
+never the linked order's total, which is the wrong figure this fix removed. The shared
+modal is unchanged, so goods receipt, the return windows and the bulk «Crear Factura» behave as before.
 
 ## "Crear Factura" modal closed with no loading feedback — ETP-5333
 
@@ -354,7 +386,7 @@ simply contributes no lines to the batch selection (or is filtered out client-si
 `invoiceStatus < 100` before the request is even sent).
 
 **To modify a generated invoice**, the user reactivates it: `sales-invoice`
-exposes a `reactivate` menu action (`documentAction: 'RE'`, `preUnpost: true`,
+exposes a `reactivate` menu action (`documentAction: 'RE'`,
 visible at `DocStatus='CO'`), now the only route back to `DR`.
 
 ### Manual verification
@@ -438,9 +470,229 @@ A role whose `capabilities.showAccountingFields` is not `true` (`AD_Role.EM_ETGO
 
 - Contabilizar / Descontabilizar are hidden from the form kebab, the row kebab and the bulk toolbar by the shared renderer gate (no declaration needed).
 - The `posted` field carries `"visibleWhenCapability": "showAccountingFields"` in `decisions.json`, so the list column and the form status pill are hidden, and `ListView` drops "Contabilizado" from the advanced filter, the sort menu and the export (a restored filter/sort on it is stripped). The custom list columns in `windows/custom/goods-shipment/index.jsx` (`COLUMNS`) carry the same gate.
+- **QA pass 1 (CP-8):** the bulk-posting module's `etblkpAccountingstatus` ("Estado contable", `EM_Etblkp_Accountingstatus`) was still shown in the form's "Otros" tab, because `decisions.json` never mentioned it and the generator did not write `visibleWhenCapability` on form fields. Now `entities.header.fields.etblkpAccountingstatus` carries the gate, the core generator emits it on the form line, and `EntityForm` hides the field at render time (it stays registered, so saving is unaffected). The field is the only "other" one here, so for a role without the capability the "Otros" tab disappears; `DetailView` re-probes it when the capability map loads. Its label comes from the global `fields` dictionary ("Estado contable"; the AD label was the untranslated "Accounting Status").
+- Reactivating a posted albarán's invoice, and the REST/MCP side of all this (403 on post/unpost, accounting fields stripped from MCP output): `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md`, access control 4b.
 
 Full convention: `docs/ui-customization.md` §5, *Posting actions follow "Show Accounting Fields"*.
+
+## Unit column in the lines grid (ETP-5696)
+
+The lines grid shows the **unit of measure** of every line in a new read-only column, `Unidad` / `Unit`, placed right after **Cant. movida** and before **Cant. pedido**. It is drawn as the same grey pill the "Estado doc." column uses (`StatusTag`, neutral tone fixed — never coloured by the value) with the unit's name (e.g. `Unidad`, `Centimeter`); a line with no product shows nothing (and the add row keeps its usual dash).
+
+- **Declaration (`decisions.json`, entity `lines`, field `uOM`):** `visibility: "readOnly"`, `grid: true`, `gridOrder: 3 (all four grid columns now carry an explicit `gridOrder`: product 1, movementQuantity 2, uOM 3, orderQuantity 4)`, `gridReadOnly: true`, `display: "tag"` — it was `system` (hidden). The unit is also available in the line form (`GoodsShipmentLineForm.jsx`). The column is the real AD column `C_UOM_ID`, not a synthetic one. `window.labelOverrides` carries `C_UOM_ID` → `Unidad` (es_ES) / `Unit` (en_US), because the AD label is the untranslated "UOM".
+- **Where the value comes from:** the unit of the line's product. In the add row the pill appears as soon as the product is chosen: this window's line callout answers `uOM` with an empty object, so the unit is taken from the selected item's `_aux` (`_UOM`, serialised as `UOM(<id>) (name: <name>)`) by `lib/auxReference.js`; the backend then stores the same unit on save.
+- **Width:** a `display: "tag"` column is fixed at 144px and never grows (`lib/linesColumnWidth.js`), so the space goes to Product/Description; `columnWidth` in `decisions.json` overrides the pixel value.
+- **Read-only:** the unit cannot be edited in the line (inline edit or add row); it only changes when the line's product changes.
+- **Not part of this change:** no sorting or filtering was added — the inline lines grid offers neither for any column.
+- **Generic mechanism:** `display: "tag"` (`DataTable.cellRenderers.jsx` `renderNeutralTagCell`, `InlineLinesPanel` `ReadCell`, `DataTable` `renderDerivedAddCell`), the add-row fill from the selector's `_aux` (`lib/auxReference.js`) and the fixed width are documented in `docs/decisions-reference.md` (`display`).
+- **MCP:** unchanged for this window — `etendo_create` of a line without a unit returns the product's unit; changing the product of an existing line through `etendo_update` is rejected by the server (`Unit of Measure mismatch`), a pre-existing behaviour (see `docs/plans/2026-10-15-etp-5696-unified-product-sheet-and-uom-column.md` §8.9).
+
+**Manual verification:** open a draft shipment; confirm `Unidad` sits between Cant. movida and Cant. pedido; add a line choosing a product whose unit is not the default (e.g. Teclado 01 → `Centimeter`): the pill appears as soon as the product is chosen and the saved line keeps it; edit a line's product and confirm the unit follows (the unit refreshes right after the change); a line with no product shows no pill.
+
+## Return from the shipment (`createReturn`) — ETP-5711
+
+`createReturn` is now declared to MCP by `GoodsShipmentHeaderHandler.actionContracts()` (after `createDraftInvoice`).
+Same contract as `createPurchaseReturn` on the goods receipt: optional `lines: [{lineId, returnQuantity}]` and
+`reason`; omit `lines` to return everything still returnable; the return (`return-material-receipt`) is always left in
+draft and the 201 lists its lines with their `sourceLineId`. The old 409 "A return already exists for shipment" is gone
+(it blocked a second partial return); the cap is *returnable = shipped − what non-voided returns, drafts included,
+already hold*, refused with 422 `returnQuantityExceedsAvailable` / `nothingLeftToReturn`. See
+`return-material-receipt.md` and neo-headless.md §4.12.32.
 
 ## Period not open (ETP-5577)
 
 A refusal because the document's date has no open accounting period (`PeriodNotAvailable`) reads "El período contable de la fecha del documento no está abierto." The Confirm modal (form and grid row) shows the refusal under its error with an **Ir al calendario** link, dated by the movement date. See `calendar.md` ("New productive tenants start with every period never-opened") for the recovery rules: the action opens `/calendar/<yearId>` of the fiscal year containing the date, or sends the owner to the calendar review while it is pending.
+
+## Import order lines into a draft goods shipment over MCP — ETP-5713
+
+An agent fills a DRAFT goods shipment from sales orders, the way the window's "Add from order" («Añadir desde pedido», key `addFromSalesOrder`) modal does, with three declared
+actions on `goodsShipment` (`GoodsShipmentHeaderHandler` through `ImportOrderLinesIntoInOutHandler`): `availableOrders` lists the
+completed sales orders of the goods shipment's business partner and currency that still have quantity to ship; `availableOrderLines`
+(`{orderId}`) lists an order's pending lines with their `pendingQuantity`; `importOrderLines`
+(`{orderId, lines?:[{sourceLineId, quantity}]}`) adds them. The `id` of every call is the draft goods shipment.
+`lines` omitted imports everything still pending; given, exactly those lines (a line listed twice counts both).
+
+- **Cap = pending including drafts.** pending = ordered - delivered - what any DRAFT goods shipment (this one included) already
+  holds. More than that on any line is a 422 `importQuantityExceedsPending` (naming the product, the requested and the
+  pending quantity) and **nothing is created**; the same order line can be imported again while it stays under the cap.
+  The order's delivered quantity only moves when the goods shipment is completed, so an import lowers the pending, not the delivered.
+- **Preconditions (422, before anything is written):** the goods shipment must be a draft (`importTargetNotDraft`), the order
+  completed (`importSourceNotCompleted`), of the same business partner (`importBusinessPartnerMismatch`), currency
+  (`importCurrencyMismatch`) and direction (`importDirectionMismatch`). A stockable line needs an active storage bin in
+  the goods shipment's warehouse (`importNoStorageBin`).
+- **Header link.** The goods shipment's `salesOrder` is set when every line it holds comes from that one order (the order's
+  Documents panel finds the goods shipment through it) and left empty when several orders are mixed; a link set by an earlier
+  import is cleared when a second order joins. The answer reports `headerLinked` and `salesOrder`.
+- **Answer:** `{data:{importedCount, lines:[{id, sourceLineId, product, productName, quantity}], headerLinked, salesOrder?}}`.
+- The classic `Create Lines From` button is redirected to `importOrderLines` through `MCP_CONFIG`. `createShipment` on the sales order remains the
+  one-step alternative. The spec prompt (`agent-prompts/goods-shipment/spec.md`) describes the flow.
+
+The window itself is unchanged: its modal still posts one line at a time through the lines CRUD (uncapped by the server).
+Reference: `modules/com.etendoerp.go/docs/neo-headless.md` §4.12.34.
+
+**Follow-up:** the SPA's sales shipment modal (`ImportFromSalesOrderModal`) does not link the header `salesOrder`, unlike the receipt one; the import action does. Not changed here.
+
+Discovery and edge cases of the goods shipment import (ETP-5713 review):
+- `availableOrders` is a bounded scan: the 200 most recent completed sales orders of the partner, client and currency, at most 50 returned. Every `available*` answer carries `hasMore`, `limit` and `scanLimit`; `hasMore:true` means the list may be incomplete (a sales order not listed can still be imported when its id is known).
+- An over-delivered order line (ordered 5, delivered 7) is neither listed nor imported (its "pending" would be -2); a negative order line keeps its negative pending. The one-step `createShipment` shares the underlying factory and still has that flip (follow-up).
+- `headerLinked` / `salesOrder` report the truth: if the header already links sales order X and the lines come only from sales order Y, the answer is `headerLinked:false, salesOrder:X` and the link is not changed.
+- A goods shipment or sales order of another client answers 404 exactly like a missing one.
+- The source lines are locked with `FOR NO KEY UPDATE` (ascending ids), then the order lines are refreshed before the pending is read.
+
+## Which actions apply now, and what the values mean over MCP — ETP-5714
+
+Agents (MCP) no longer have to learn what a goods shipment allows from refusals:
+
+- `etendo_schema(spec, entity, view:"actions", id:<goods shipment id>)` lists every action and, for that record, says `availableNow`
+  (true or false) and, when false, `unavailableReason`; `documentAction` also carries `availableValuesNow`. Unavailable
+  actions stay listed (never hidden). **Advice only**: it never blocks a call; the handlers still validate everything.
+  Without `id` each action shows when it applies (`availableWhen`, `valuesByStatus`).
+- `documentAction` on the record is the document's next default action (what its Process button would run); `--` means none,
+  the document is in a final state.
+- A draft takes `CO` only. A completed goods shipment cannot be reactivated or voided through MCP: `documentAction` offers CO alone, a
+  `docAction` of RE or RC answers 422 saying so, and the document is corrected with a return (`createReturn`).
+- Applies to a draft: the import actions. Applies to a completed document: `createDraftInvoice`, `createReturn`.
+- Response keys the window adds to a record (`invoiceStatus` percentage, `linkedOrders`, `linkedInvoices`, `returnReceipts`, `canCreateReturn`) are declared, so `fields:[…]` projections do not list them under
+  `unknownFields`.
+- Posting a just-completed document (`post`) can answer **409 `costNotCalculated`** with `retryAfterSeconds: 30`: cost is
+  calculated in the background about every 30 seconds, nothing was posted (`posted` stays as Etendo set it, `NC`), and the same
+  post succeeds a moment later. The SPA reads the same flat `message` / `messageKeys`; REST also sends `Retry-After`.
+- The tool accepts entity names with other capitals (`Header` is routed as `header`), and a refusal keyed 20501 ("Documento ya
+  procesado") carries a hint about reactivation and the actions view.
+
+Reference: `modules/com.etendoerp.go/docs/neo-headless.md` §4.12.35. The spec prompt (`agent-prompts/<window>/spec.md`) says the same to the agent.
+
+### Booking the goods shipment over MCP: `post` / `unpost`, never `Posted` — ETP-5714
+
+The goods shipment's accounting is booked with the `post` and `unpost` actions, exactly what the window's Post / Unpost buttons call. They are
+listed in `etendo_schema(view:"actions")`: `post` applies to a completed document that is not posted, `unpost` to a completed one that
+is (`availableNow` says so for a given record). A `post` right after completing can answer **409 `costNotCalculated`** (wait
+`retryAfterSeconds`, repeat) or **422 `costCalculationStalled`** (costing is stuck: do not retry, ask an administrator). The AD
+`Posted` button is hidden from agents through `MCP_CONFIG` (a blind toggle the window never uses): calling it answers 405 with the reason.
+
+An `unpost` on a shipment that is not posted answers **422** (`ETGO_GoodsUnpostNotPosted`), not a 200 with nothing removed. The shipment's `createDraftInvoice`
+reports `availableNow:false` when everything is already invoiced or a draft invoice already covers what is left.
+
+## Create return — single step and repeat returns by quantity — ETP-5729
+
+**One step (QA CP-15).** The shared `CreateReturnWizard.jsx` used to have a read-only step 2
+(the "Return receipt" document card plus an amount per line). That amount was priced by
+`ReturnWizard.jsx`'s `fetchPrices` from the linked sales order **per product**
+(`priceMap[ol.product]`), so an order with the same product on two lines at different prices
+(4 × 300 € and 2 × 150 €) showed 150 + 150 instead of 300 + 150. The step was removed: the
+"Crear Devolución" button now sits on the lines screen and creates the return directly. Nothing
+the action needs was lost — the request body was always built only from step 1 (selected
+`lineId`s, `returnQuantity`, `reason`). Prices matter only on the credit note, which is priced by
+the backend per line. `fetchPrices`, `showAmountColumn`, `docTypeLabelKey` and
+`docTypeDescriptionKey` are gone from the wizard API. **The wizard is shared with goods-receipt
+(`PurchaseReturnWizard.jsx`), so the purchase return dialog lost its step 2 too.**
+
+**Second return from the same shipment (QA CP-12) — allowed, capped by quantity.** The server
+side is ETP-5711 (see *Return from the shipment (`createReturn`) — ETP-5711* above and
+`return-material-receipt.md`): the "a return already exists" 409 is gone and every return path is
+capped at *returnable = shipped − what non-voided returns, drafts included, already hold*, refused
+with 422 `returnQuantityExceedsAvailable` / `nothingLeftToReturn` and translated by the SPA
+(`backendError.returnQuantityExceeds`, `backendError.returnNothingLeftOnLine`,
+`backendError.returnNothingLeft`). What ETP-5729 adds is the wizard's reaction: on one of those two
+refusals the dialog **closes** and the toast shows the translated message — its quantities were
+stale (another return, a draft one included, took them since it loaded), and reopening it reloads
+what is still returnable (`STALE_RETURN_ERROR_CODES` in `CreateReturnWizard.jsx`, read from
+`error.code`). Any other error keeps the dialog open so the user can adjust the lines or cancel.
+
+Manual checks: (1) return 2 of 5 from a completed shipment and leave the return in draft → Crear
+Devolución again offers 3; return 3 → created. (2) With returns covering all 5 (a draft one
+included) the Crear Devolución button is hidden (`canCreateReturn = false`). (3) Open the wizard,
+then in another tab create a return for the remaining quantity, then confirm the first wizard →
+dialog closes with the Spanish over-return toast and no new return is created. (4) On the draft
+return, edit a line's quantity above what remains → the save is refused with the same message.
+(5) Void a return → its quantity becomes returnable again.
+
+**Locale keys retired with step 2.** `followingDocumentsWillBeCreated`, `stockMovementToWarehouse`,
+`purchaseReturnReceipt` and `returnStockToVendor` had no reader left anywhere in the repo
+(`artifacts/`, `e2e/`, `tools/`) and were removed from `en_US.json`, `es_ES.json` and
+`es_AR.json`, and so was `stepOf` once the mocked spec
+`e2e/tests/flows/sales/goods-shipment-return-wizard.mocked.spec.js` was rewritten for the
+one-step dialog (it was its last reader; the core keeps its own copy in its generated locale).
+`back`, `next`, `amount`, `total`, `delivered` and `returnReceipt` stay: other components still
+read them.
+
+**After the return is created — result modal, no auto-navigation.** Sales now behaves like
+Purchases (`GoodsReceiptActions.jsx`). `GoodsShipmentActions.jsx` used to navigate straight to
+`/return-material-receipt/<id>` from the `ReturnWizard` `onSuccess` (ETP-4031). It now stores the
+created return (`returnedDoc`) and renders the shared `ConfirmResultModal` with the doc type
+`devolucionVenta` ("Devolución de venta creada" / "Sales return created", card label
+"Devolución de venta", button "Ver devolución"), routed to `/return-material-receipt/<id>`. The
+user chooses: **Ver devolución** navigates to the return; **Cerrar** stays on the shipment.
+`onRefresh` runs in the wizard `onSuccess`, before the modal is shown, whichever of the two the
+user picks (see *Stale shipment after a return* below). When the action returns no id, no modal
+is shown; the refresh is the same. The modal's `documentStatus` is the literal `'DR'`: `createReturn` answers only
+`{ id, documentNo }` and always creates the return in draft. `devolucionVenta` is a new `TYPE_CONFIG` entry in
+`tools/app-shell/src/components/contract-ui/ConfirmResultModal.jsx`, with
+`confirmResultModal.title.devolucionVenta` / `confirmResultModal.docType.devolucionVenta` in
+`en_US`, `es_ES` and `es_AR`.
+
+Manual check: on a completed shipment, Crear Devolución → pick a line → Crear Devolución: the
+result modal appears; Cerrar keeps you on the shipment with the return in Documentos; Ver
+devolución opens the return receipt.
+
+### Stale shipment after a return — ETP-5729 follow-up
+
+Two reports, one cause: the shipment record is served from the shared client-side record cache
+(`useEntity` → app-shell-core `queryCache`, `recordStaleTime` 30 s; a non-forced `fetchById` on
+arrival reuses a fresh entry), and nothing marked it stale.
+
+- **After creating a return** the shipment was refreshed only when the result modal was closed
+  with **Cerrar**, and never when the user chose **Ver devolución** (`resultNavigatedRef` skipped
+  it). Coming back within 30 s showed the pre-return shipment: «Crear devolución» visible
+  (`canCreateReturn` still `true`) over a wizard with nothing left to return. Now
+  `GoodsShipmentActions.jsx` calls `onRefresh` (entity-cache invalidation + forced refetch) in the
+  wizard `onSuccess`, so the cache holds the post-return shipment whatever the user does next.
+  The record stays on screen while it reloads (DetailView only blanks out when it has no record).
+- **After deleting (or editing, completing) a return** in `return-material-receipt`, going back
+  to the shipment still listed the deleted return in Documentos and kept «Crear devolución»
+  hidden. `tools/app-shell/src/lib/crossSpecCacheInvalidation.js` now maps
+  `return-material-receipt → goods-shipment` in `WRITE_INVALIDATES_SPECS`, so every successful
+  write to a return marks the cached shipment stale and the next arrival refetches it.
+- **Wizard lines.** Opening the wizard now clears the previous opening's lines and passes
+  `linesLoading` to `CreateReturnWizard.jsx` until `availableShipmentLines` answers: the dialog
+  shows *Cargando...* meanwhile, and *No queda nada por devolver de este documento...*
+  (`backendError.returnNothingLeft`, reused) when the answer is empty, instead of an empty table.
+  A caller that does not pass `linesLoading` (Purchases today) keeps the previous rendering.
+- **Column label.** The wizard's quantity column read «Entregado» (`delivered`), but its value is
+  `movementQuantity` from `availableShipmentLines` / `availableReceiptLines`: shipped minus what
+  non-voided returns (drafts included) already hold. It now reads «Disponible para devolver» /
+  "Available to return" (`availableToReturn`, new in `en_US`, `es_ES`, `es_AR`). Shared with
+  goods-receipt. `delivered` stays in the locales.
+
+Manual check: shipment with 1 line of 4 → return 2 → **Ver devolución** → back: the button is
+still there and the wizard offers 2. Return the other 2 → the button disappears without a
+reload. Delete one of the draft returns → back to the shipment: the return is gone from
+Documentos and the button is back.
+
+## Agent prompts on lines — ETP-5852
+
+`entities.lines.agentPrompt` says lots, serial numbers and expiry dates are not handled in Etendo GO (the line's `attributeSetValue` is discarded in the UI too), so agents tell the user instead of looking for a field (M-23). `salesOrderLine.agentPrompt` says the shipment line has no price of its own and points to the order line (M-33).
+
+## Agent prompts on value and dates — ETP-5852
+
+`header.agentPrompt` says a shipment carries quantities only (its value is the order lines' prices times the quantities, or the invoice made from it; M-71), and `movementDate.agentPrompt` that a completed shipment keeps its date: it is corrected with a return and a new shipment (M-163).
+
+## Fiscal data step before the invoice is created — ETP-6179
+
+- **Confirmar** with the invoice toggle on (`GoodsShipmentConfirmModal` → `ConfirmInOutModal`) and
+  **Crear factura de venta** on a confirmed shipment (`GoodsShipmentActions` →
+  `CreateInvoiceConfirmModal`), including the list's bulk "Crear factura" of several shipments into
+  ONE invoice (`BulkInvoiceFromShipment`, preview with the same `shipmentIds`).
+- The bulk "Crear factura" builds ONE invoice, so it shows the single-record editable step (not
+  the one-set-for-all bulk step of the order lists): the preview is asked with the same `shipmentIds` the
+  creation will send. Several shipments are invoiced with **no order on the invoice header**, so
+  their preview carries no order either: SII description = the organization's default one,
+  operation date = today. A single shipment with an order takes those values from the order, as
+  its invoice does (`CreateDraftInvoiceHandler.shipmentSifTarget`, review W2).
+- Normal invoice: VERI*FACTU type from the document type (`F1` fallback); SII key the customer's own
+  default key when it declares one, else `F1`.
+- The invoice's document type is never a return/rectificative one (`findARInvoiceDocType` skips
+  them since ETP-6179).
+
+How the step itself works — the backend `sifDefaults` preview, when it appears, the
+`sifFields` it sends and the fail-open rule — is described once in [sales-order.md → Fiscal data step before the invoice is created](sales-order.md#fiscal-data-step-before-the-invoice-is-created--etp-6179).

@@ -1,6 +1,9 @@
+// @covers tools/app-shell/src/components/contract-ui/DetailView.jsx
 import { test, expect } from '@playwright/test';
 import { login } from '../../helpers/auth.js';
-import { openSelectorField, selectorFieldDisplay } from '../../helpers/selectors.js';
+import {
+  openSelectorField, selectorFieldDisplay, waitForLoadingIndicatorsGone,
+} from '../../helpers/selectors.js';
 
 /**
  * Assets window — Test Plan "Activos y Amortizaciones" (REAL BACKEND).
@@ -79,8 +82,7 @@ async function openNewAsset(page) {
   await expect(page.getByTestId('action-new')).toBeVisible({ timeout: 15_000 });
   await page.getByTestId('action-new').click();
   await expect(page.getByTestId('detail-view')).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText(/cargando|loading/i)).toBeHidden({ timeout: 15_000 })
-    .catch(() => {}); // OK if spinner never appeared
+  await waitForLoadingIndicatorsGone(page, { timeout: 15_000 }).catch(() => {});
 }
 
 /** Pick the real "Genérico" category in the Categoría de activo selector.
@@ -580,6 +582,10 @@ test.describe('Assets (real backend)', () => {
   // Case 5 — copy of Case 2 (by TIME, monthly) + Descripción/Valor residual edits
   // + cascade delete (deleting the asset also removes its amortization lines).
   test('Case 5: by time (monthly) — edit description/residual, then cascade delete', async ({ page }) => {
+    // Long real-backend flow: ~6 save→process cycles, each waiting for Sonner's
+    // ~4 s toast auto-dismiss, plus plan creation, delete and cleanup. It exceeds
+    // the default 60 s budget under Jenkins load with no assertion failing.
+    test.slow();
     const stamp = Date.now();
     const name = `Activo E2E residual ${stamp}`;
     await createDepreciableAsset(page, { stamp, name });

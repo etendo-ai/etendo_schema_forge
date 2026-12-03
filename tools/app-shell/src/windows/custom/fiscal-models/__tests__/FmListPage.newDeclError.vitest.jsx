@@ -6,12 +6,13 @@
 // Mirrors the exact toast pattern already covered for delete failures in
 // FmListPage.rowActions.vitest.jsx.
 
+import { allIconsAs } from '@/test/iconMock.js';
 import { vi, describe, it, expect, beforeEach, afterEach } from 'vitest';
 import React from 'react';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { registerApiSession, resetApiSessionForTests } from '@/auth/api.js';
 
-vi.mock('@etendosoftware/app-shell-core', () => ({
+vi.mock('@etendo-ai/app-shell-core', () => ({
   useUI: () => (key) => key,
 }));
 // ETP-5338 — FmListPage.jsx imports useUI/useLocaleSwitch from '@/i18n' (which
@@ -22,7 +23,7 @@ vi.mock('@/i18n', () => ({
   useLocaleSwitch: () => ({ locale: 'es_ES' }),
 }));
 vi.mock('sonner', () => ({
-  toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn() },
+  toast: { error: vi.fn(), success: vi.fn(), warning: vi.fn(), dismiss: vi.fn() },
 }));
 vi.mock('../fiscal-models.css', () => ({}));
 vi.mock('../useFiscalAutoCompute.js', () => ({
@@ -59,14 +60,7 @@ vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
   CheckboxField: ({ checked, onToggle }) =>
     React.createElement('input', { type: 'checkbox', checked: !!checked, onChange: e => onToggle?.(e.target.checked) }),
 }));
-vi.mock('lucide-react', () => ({
-  LayoutGrid: () => null, Settings: () => null, ListFilter: () => null,
-  ArrowUpDown: () => null, ChevronDown: () => null, MoreHorizontal: () => null,
-  MoreVertical: () => null, Calendar: () => null, Clock: () => null,
-  TriangleAlert: () => null, OctagonAlert: () => null, ArrowUpRight: () => null,
-  Search: () => null, Play: () => null, Check: () => null,
-  Pencil: () => null, Trash2: () => null, Loader2: () => null, X: () => null,
-}));
+vi.mock('@phosphor-icons/react', async importOriginal => allIconsAs(() => null, importOriginal));
 vi.mock('../FmCommon.jsx', () => ({
   StatusPillMenu: () => null,
   ResultPill: () => null,
@@ -122,7 +116,12 @@ afterEach(() => {
 });
 
 describe('FmListPage — handleNewDecl surfaces backend errors (ETP-5272)', () => {
-  it('shows an error toast and does not add a row when the backend rejects with 409 (duplicate draft)', async () => {
+  // ETP-5725 (reopened QA fix) — the generic fallback below used to fire for EVERY failure,
+  // including this one well-known cause. `handler.get(status)` from the POST's rejected promise
+  // is the ONLY source of a 409 on this endpoint (FiscalDeclCrudHandler#hasDraftDeclaration), so
+  // this assertion was updated from `fm.list.new_decl_failed` to the new, specific
+  // `fm.list.new_decl_draft_exists` toast — see FmListPage.jsx's `handleNewDecl` `.catch`.
+  it('shows the specific "draft already exists" toast and does not add a row on a 409', async () => {
     globalThis.fetch = mockFetch({ postStatus: 409 });
     const { container } = render(<FmListPage declarations={[]} {...withCatalogProps} />);
     await waitForCatalogLoad();
@@ -131,8 +130,24 @@ describe('FmListPage — handleNewDecl surfaces backend errors (ETP-5272)', () =
     fireEvent.click(screen.getByTestId('new-decl-confirm'));
 
     const { toast } = await import('sonner');
-    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('fm.list.new_decl_failed'));
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith('fm.list.new_decl_draft_exists'));
+    expect(toast.error).not.toHaveBeenCalledWith('fm.list.new_decl_failed');
     expect(container.querySelectorAll('tbody tr').length).toBe(0);
+  });
+
+  it.each([
+    ['duplicate_key', 'fm.list.new_decl_draft_exists'],
+    ['record_in_use', 'fm.list.new_decl_failed'],
+  ])('maps a 409 with code %s to the %s toast', async (code, expected) => {
+    globalThis.fetch = mockFetch({ postStatus: 409, postBody: { error: { message: 'x', status: 409, code } } });
+    render(<FmListPage declarations={[]} {...withCatalogProps} />);
+    await waitForCatalogLoad();
+
+    openNewDeclModal();
+    fireEvent.click(screen.getByTestId('new-decl-confirm'));
+
+    const { toast } = await import('sonner');
+    await waitFor(() => expect(toast.error).toHaveBeenCalledWith(expected));
   });
 
   it('shows an error toast for a generic 500 failure too, not just 409', async () => {
@@ -145,6 +160,9 @@ describe('FmListPage — handleNewDecl surfaces backend errors (ETP-5272)', () =
 
     const { toast } = await import('sonner');
     await waitFor(() => expect(toast.error).toHaveBeenCalledWith('fm.list.new_decl_failed'));
+    // ETP-5725 (reopened QA fix) — the specific 409 toast must stay specific to 409: a 500
+    // keeps the generic fallback.
+    expect(toast.error).not.toHaveBeenCalledWith('fm.list.new_decl_draft_exists');
   });
 
   it('does not toast and adds the created row when the backend succeeds', async () => {
@@ -158,5 +176,48 @@ describe('FmListPage — handleNewDecl surfaces backend errors (ETP-5272)', () =
     await waitFor(() => expect(container.querySelectorAll('tbody tr').length).toBe(1));
     const { toast } = await import('sonner');
     expect(toast.error).not.toHaveBeenCalled();
+  });
+});
+
+// ETP-5716 — a single-ordinary model (Modelo 390) answers a 2nd ordinary of the exercise with
+// 409 DUPLICATE_ORDINARY + `existingId`: the toast says so and opens the existing declaration.
+describe('FmListPage — handleNewDecl, 409 DUPLICATE_ORDINARY (ETP-5716)', () => {
+  const existing = { id: 'd-390', model: '390', year: 2026, period: '0A', status: 'draft' };
+  const duplicateBody = {
+    error: { status: 409, code: 'DUPLICATE_ORDINARY', message: 'exists', existingId: 'd-390' },
+  };
+  // Same as mockFetch, with the 390 active in the catalog (its rows are listed).
+  function mockFetch390(opts) {
+    const base = mockFetch(opts);
+    return vi.fn((url, init = {}) => (String(url).includes('fiscal-models-catalog')
+      ? Promise.resolve({ ok: true, json: async () => ({ '303': true, '349': true, '390': true }) })
+      : base(url, init)));
+  }
+
+  it('toasts the duplicate (not the generic failure) and opens the existing declaration', async () => {
+    globalThis.fetch = mockFetch390({ postStatus: 409, postBody: duplicateBody });
+    const onSelect = vi.fn();
+    const { container } = render(<FmListPage declarations={[existing]} {...withCatalogProps} onSelect={onSelect} />);
+    await waitForCatalogLoad();
+
+    openNewDeclModal();
+    fireEvent.click(screen.getByTestId('new-decl-confirm'));
+
+    const { toast } = await import('sonner');
+    await waitFor(() => expect(toast.error).toHaveBeenCalled());
+    expect(toast.error).not.toHaveBeenCalledWith('fm.list.new_decl_failed');
+    const message = toast.error.mock.calls[0][0];
+    const { getByTestId } = render(message);
+    expect(document.body.textContent).toContain('fm.new_decl.duplicate_ordinary');
+    fireEvent.click(getByTestId('FmListPage__openExistingDecl'));
+    await waitFor(() => expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: 'd-390' })));
+    expect(container.querySelectorAll('tbody tr').length).toBe(1);
+  });
+
+  it('shows the annual period as "Anual" in the Periodo column', async () => {
+    globalThis.fetch = mockFetch390();
+    const { container } = render(<FmListPage declarations={[existing]} {...withCatalogProps} />);
+    await waitForCatalogLoad();
+    expect(container.querySelector('tbody .fm-period').textContent).toBe('fm.period.annual');
   });
 });

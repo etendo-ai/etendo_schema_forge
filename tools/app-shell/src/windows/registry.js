@@ -1,4 +1,5 @@
 import menuConfig from '../menu.json' with { type: 'json' };
+import { isHiddenByCapability } from '../lib/capabilityVisibility.js';
 import { APP_CATALOG } from '../apps-registry.js';
 
 /**
@@ -26,7 +27,12 @@ const windowLoaders = {
   'product-category': () => import('@/windows/custom/product-category/index.jsx'),
   'tax': () => import('@generated/tax/generated/web/tax/index.jsx'),
   'tax-category': () => import('@generated/tax-category/generated/web/tax-category/index.jsx'),
-  'business-partner-category': () => import('@generated/business-partner-category/generated/web/business-partner-category/index.jsx'),
+  // ETP-5791 — wraps the generated page: toggle point of the `contact-category-type` flag.
+  'business-partner-category': () => import('@/windows/custom/business-partner-category/index.jsx'),
+  // ETP-5806: AD Window 121 "Location" is inactive in the menu (no nav entry), but its NEO
+  // Headless API stays live via MCP — registered so F3 (pipeline validator) passes and so a
+  // direct navigation does not hit an unresolved lazy import.
+  'bp-location': () => import('@generated/bp-location/generated/web/bp-location/index.jsx'),
   'user': () => import('@/windows/custom/user/index.jsx'),
   'purchase-order': () => import('@generated/purchase-order/generated/web/purchase-order/index.jsx'),
   'goods-receipt': () => import('@generated/goods-receipt/generated/web/goods-receipt/index.jsx'),
@@ -59,9 +65,7 @@ const windowLoaders = {
   'asset-group': () => import('@generated/asset-group/generated/web/asset-group/index.jsx'),
   'conversion-rates': () => import('@generated/conversion-rates/generated/web/conversion-rates/index.jsx'),
   'amortization': () => import('@generated/amortization/generated/web/amortization/index.jsx'),
-  'simple-g-l-journal': () => import('@generated/simple-g-l-journal/generated/web/simple-g-l-journal/index.jsx'),
-  'open-close-period-control': () => import('@/windows/custom/open-close-period-control-redirect/index.jsx'),
-  'fiscal-calendar': () => import('@/windows/custom/fiscal-calendar-redirect/index.jsx'),
+  'manual-journals': () => import('@generated/manual-journals/generated/web/manual-journals/index.jsx'),
   'end-year-close': () => import('@generated/end-year-close/generated/web/end-year-close/index.jsx'),
 };
 
@@ -79,6 +83,21 @@ const REPORT_IDS_BY_GROUP = new Map(
 );
 
 /**
+ * Whether `reportAccess` (id -> tier, from `fetchMyReportAccess()`) holds a grant on at least one
+ * `reportId` entry of the menu.json group `groupName`. Reads `REPORT_IDS_BY_GROUP` (the raw,
+ * unfiltered menu), so it works on groups whose hidden report rows were already stripped.
+ * `null`/omitted `reportAccess` answers `false` (fail closed).
+ *
+ * @param {string} groupName — menu.json `group` key (e.g. `"Treasury"`).
+ * @param {Record<string, string>|null} [reportAccess]
+ * @returns {boolean}
+ */
+export function hasAccessibleReportInGroup(groupName, reportAccess) {
+  if (!reportAccess) return false;
+  return (REPORT_IDS_BY_GROUP.get(groupName) ?? []).some(id => reportAccess[id] !== undefined);
+}
+
+/**
  * Filters an already-built menuGroups array (see buildMenuGroups) down to what
  * the current role can reach, per SFListMenu (com.etendoerp.go docs/neo-headless.md
  * §8). Items carrying no windowId/processId/obuiappProcessId (dashboard, custom
@@ -94,7 +113,10 @@ const REPORT_IDS_BY_GROUP = new Map(
  * from the `SFWindowAccessMap` webhook. This check fails CLOSED: an item with a
  * `capability` key is hidden unless `capabilities[item.capability] === true`
  * (a missing/not-yet-loaded `capabilities` map hides it, same convention as
- * `isCapabilityVisible` in `@/lib/capabilityVisibility.js`).
+ * `isCapabilityVisible` in `@/lib/capabilityVisibility.js`). Its negation,
+ * `"hideWhenCapability": "<key>"` (ETP-6365), hides an item when the capability IS on — see
+ * `isHiddenByCapability`. Note the all-null call (`buildMenuGroups`' own) returns the groups
+ * unfiltered, so both members of such a pair are present until the access maps are applied.
  *
  * A third, independent axis (ETP-5240) lets a menu.json item declare
  * `"accessWindowId": "<AD_Window_ID>"` for entries whose target window has no
@@ -153,6 +175,16 @@ const REPORT_IDS_BY_GROUP = new Map(
  * that still needs to read it" mistake the ETP-5402 matrix fix already made once, recurring here
  * in a different call site.
  *
+ * A sixth axis (ETP-6389) lets an item declare `"requiresGroupReport": true` for a report-category
+ * link that must only show when there is at least one report behind it — e.g. Tesorería ›
+ * Informes, whose category holds nothing but the two aging reports. Such an item is hidden unless
+ * the caller holds a grant (`reportAccess`) on at least one `reportId` entry of the item's OWN
+ * menu.json group (`REPORT_IDS_BY_GROUP`, same raw source as the fallback above). It is stricter
+ * than `accessWindowId` alone: the shared Financial Reports anchor window is NOT enough, because
+ * a role holding that window but no grant on any of the group's reports would otherwise open an
+ * empty catalog. Admin/client-admin is exempt, like the `accessWindowId` axis. Fails CLOSED: a
+ * missing/not-yet-loaded `reportAccess` hides the item.
+ *
  * @param {Array} groups — output of buildMenuGroups.
  * @param {Set<string>|null} allowedIds — from useRoleMenu(). `null` disables
  *   the windowId/processId/obuiappProcessId filtering axis.
@@ -169,7 +201,8 @@ const REPORT_IDS_BY_GROUP = new Map(
  *   `hideWhenFirstStepsDismissed`; `true` and `undefined` both hide it.
  * @param {Record<string, string>|null} [reportAccess] — id -> tier, from
  *   `fetchMyReportAccess()` (ETP-5402 QA follow-up). `null`/omitted disables
- *   only the report-access fallback above; the other axes are unaffected.
+ *   the report-access fallback above and hides every non-admin `requiresGroupReport`
+ *   item (fail closed); the other axes are unaffected.
  */
 export function filterMenuGroupsByAccess(groups, allowedIds, capabilities = null, windowAccess = null,
   firstStepsDismissed = undefined, reportAccess = null) {
@@ -177,14 +210,15 @@ export function filterMenuGroupsByAccess(groups, allowedIds, capabilities = null
   const itemIds = item => [item.windowId, item.processId, item.obuiappProcessId].filter(Boolean);
   return groups
     .map(group => {
-      const reportIdsInGroup = REPORT_IDS_BY_GROUP.get(group.group) ?? [];
-      const groupHasAccessibleReport = Boolean(reportAccess)
-        && reportIdsInGroup.some(id => reportAccess[id] !== undefined);
+      const groupHasAccessibleReport = hasAccessibleReportInGroup(group.group, reportAccess);
       return {
         ...group,
         items: group.items.filter(item => {
-          if (item.capability && capabilities?.[item.capability] !== true) return false;
+          if (isHiddenByCapability(item, capabilities)) return false;
           if (item.hideWhenFirstStepsDismissed && firstStepsDismissed !== false) return false;
+          if (item.requiresGroupReport && !capabilities?.isAdminOrClientAdmin && !groupHasAccessibleReport) {
+            return false;
+          }
           if (item.accessWindowId && !capabilities?.isAdminOrClientAdmin) {
             const hasWindowAccess = windowAccess && windowAccess[item.accessWindowId] !== undefined;
             if (!hasWindowAccess && !groupHasAccessibleReport) return false;
@@ -286,6 +320,8 @@ export const apiOnlyWindows = new Set([
   'monitor-verifactu',
   'tbai-facturas-enviadas',
   'conversion-rate-downloader-log',
+  // Reason 1: calendar's PeriodsExpandablePanel calls its periodControl.openClose action.
+  'open-close-period-control',
 ]);
 
 /**
@@ -322,6 +358,12 @@ const customLoaders = {
   'general-ledger-configuration': () => import('./custom/general-ledger-configuration/index.jsx'),
   'return-to-vendor-shipment': () => import('./custom/return-to-vendor-shipment/index.jsx'),
   'not-posted-documents': () => import('./custom/not-posted-documents/index.jsx'),
+  // ETP-6049 — Invoice Inbox: hand-written page (upload + status list) over the read-only
+  // `invoice-inbox` spec; guarded by the window access and capabilities.invoiceInbox.
+  'invoice-inbox': () => import('./custom/invoice-inbox/index.jsx'),
+  // ETP-6148 — SEPA remittances: the generated window behind a route guard that checks the
+  // window access and capabilities.sepaRemittances (the per-account sepa-remittances flag).
+  'remittance': () => import('./custom/remittance/index.jsx'),
   'assets': () => import('./custom/assets/index.jsx'),
   'user': () => import('./custom/user/index.jsx'),
   // ETP-5414 — bypasses the generated ListView branch only, to add the per-row
@@ -329,6 +371,37 @@ const customLoaders = {
   // pattern as purchase-invoice/sales-invoice above. Detail branch is untouched
   // (still the generated HeaderPage, rendered directly).
   'amortization': () => import('./custom/amortization/index.jsx'),
+  // ETP-6365 — Currency Conversion: "Vigentes hoy" cards + grouped history + manual-rate dialogs
+  // over the `conversion-rates` spec, behind capabilities.currencyConversionV2 (the per-account
+  // currency-conversion-v2 flag); off, the route renders the generated read-only window.
+  'conversion-rates': () => import('./custom/conversion-rates/index.jsx'),
+};
+
+// Audited custom entry points forward ListView grid props to the standard DataTable.
+// Custom column renderers are supported; unknown entry points fail closed.
+const standardListViewCustomEntryPoints = new Set([
+  'amortization', 'assets', 'goods-movements', 'goods-receipt',
+  'internal-consumption', 'physical-inventory', 'price-list', 'purchase-order',
+  'return-to-vendor-shipment', 'sales-order', 'sales-quotation',
+  'sales-invoice', 'purchase-invoice', 'payment-in', 'payment-out', 'user', 'warehouse',
+  'contacts', 'product', 'product-category', 'goods-shipment', 'return-material-receipt',
+  'financial-account',
+]);
+
+// The original loader map also contains custom paths; distinguish them explicitly.
+const customWindowLoaderEntryPoints = new Set([
+  'contacts', 'product', 'product-category', 'goods-shipment', 'return-material-receipt', 'user',
+]);
+
+// Exact audited contract slots: a replacement name must be inspected before admission.
+const standardListViewHeaderTables = {
+  contacts: 'ContactsTable',
+  'financial-account': 'AccountsHeaderTable',
+  'sales-invoice': 'InvoiceHeaderTable',
+  'purchase-invoice': 'InvoiceHeaderTable',
+  'payment-in': 'PaymentHeaderTable',
+  'payment-out': 'PaymentHeaderTable',
+  user: 'UserHeaderTable',
 };
 
 /**
@@ -345,14 +418,39 @@ export function buildWindowMap() {
       name: item.name,
       label: item.label,
       contract: null,
+      // Generated pages and audited custom wrappers are candidates. WindowLoader
+      // additionally requires the exact expected layout and header-table contract.
+      standardListViewSource: customLoaders[item.name] || customWindowLoaderEntryPoints.has(item.name)
+        ? standardListViewCustomEntryPoints.has(item.name)
+        : Boolean(windowLoaders[item.name]),
+      standardListViewLayout: item.name === 'product' ? 'gallery' : 'default',
+      standardListViewHeaderTable: standardListViewHeaderTables[item.name] ?? null,
       loader: customLoaders[item.name]
         || windowLoaders[item.name]
         || (() => import('./PlaceholderWindow.jsx')),
     };
   };
+  // ETP-5795 — a `hidden: true` item is not reachable by URL: the sidebar strips it, and so
+  // does the router unless the item says otherwise. `redirect` keeps a retired window's old
+  // links working; `routeOnly` keeps a window that is only reached through an in-app link
+  // (overview page buttons, row actions) registered while it stays out of the sidebar.
+  const registerRedirect = (item) => {
+    map[item.name] = {
+      name: item.name,
+      label: item.label,
+      contract: null,
+      loader: () => import('./RedirectWindow.jsx').then(
+        (mod) => ({ default: mod.makeRedirectWindow(item.redirect, item.redirectKeepPath) }),
+      ),
+    };
+  };
 
   for (const group of menuConfig.menu) {
-    for (const item of group.items) register(item);
+    for (const item of group.items) {
+      if (!(group.hidden || item.hidden)) register(item);
+      else if (item.redirect) registerRedirect(item);
+      else if (item.routeOnly) register(item);
+    }
   }
   for (const app of APP_CATALOG) {
     for (const entry of app.menuEntries) {

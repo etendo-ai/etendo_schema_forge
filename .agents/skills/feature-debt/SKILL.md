@@ -10,7 +10,8 @@ description: >
   Triggers on: "technical debt", "tech debt", "deuda técnica", "feature flag", "new flag",
   "register a flag", "flags-registry", "flag-debt", "scorecard", "defer this", "leave it
   for later", "lo dejamos para después", "accepted debt", "known gap", "TODO for now",
-  "we won't test this", "retire the flag", "remove the flag", "sacar el flag", "TTL".
+  "we won't test this", "retire the flag", "remove the flag", "sacar el flag", "TTL",
+  "forAccount", "FeatureFlagContext", "GoFeatureFlags", "por usuario", "por email".
 ---
 
 <!-- GENERATED MIRROR - DO NOT EDIT. Source: .claude/skills/feature-debt/SKILL.md - Regenerate: make sync-agents -->
@@ -19,7 +20,10 @@ description: >
 
 Depth, rationale and worked examples: **[`docs/technical-debt-playbook.md`](../../../docs/technical-debt-playbook.md)**.
 Scorer reference: `docs/flag-debt.md`. Flag system: `docs/feature-flags.md`.
-Canonical facts: **`flags-registry.json`** at the repo root.
+Canonical facts: **`flags-registry.json`** at the repo root — the **header** of every feature.
+A flag the backend also reads gets a **contribution** (same `id`, `flagKey`, its own `paths` /
+`testSpecs`) in `com.etendoerp.go`'s `flags-registry.json`; `ttl`, `ttlNote` and `defaultValue`
+are forbidden there. `paths` are flat and relative to the registry's own repo; a spec has no `root:`.
 
 **The model in one line:** debt belongs to the feature; the flag is how it is counted,
 because the flag already carries the boundary (`paths`), the clock (`ttl`) and the removal
@@ -43,6 +47,32 @@ by hindsight always reads clean.
 Then keep the layout rule (`docs/feature-flags.md` → *Architecture: flag code layout*):
 the flag's logic lives in its own files; shared files hold greppable toggle points only.
 Break it and the score keeps looking plausible while meaning nothing.
+
+**Decide the evaluation scope on day one — and ask if the request does not say.** A flag
+with backend logic is evaluated by the backend with an explicit `FeatureFlagContext`. The
+default an agent reaches for, `FeatureFlagContext.forAccount(null)`, carries no email, so
+every Datadog/ConfigCat rule targeted at a user silently never matches: the browser (which
+sends the email) shows the feature, the backend never runs it, and "flag off" looks the same
+as "flag deliberately off" (ETP-4966 family; reported by Irina and Rubén).
+
+| Scope | Backend context | Use when |
+|-------|-----------------|----------|
+| **Per account/user** | `forAccount(<ETGO_ACCOUNT email>)` — resolve it as `PortalLinkPolicy#currentAccountEmail` does (`GoAccountResolver.findAccountByUsername`, admin mode, null on failure ⇒ off) | the flag can be rolled out to specific users or percentages. **Default for any feature flag.** |
+| **Per tenant** | `forAccount(email).with(FeatureFlagContext.ATTRIBUTE_CLIENT_ID, clientId)` | rules by AD_Client |
+| **Environment-wide** | `FeatureFlagContext.environment()` (never bare `forAccount(null)`) | only operational kill switches / startup / scheduled jobs with no user (`*-disabled`, `*-off`, `billing-reconciliation-schedule`) |
+
+- Writing `environment()` / `forAccount(null)` for a new flag? Say in a comment why no user
+  exists there. No reason ⇒ reviewers treat it as the bug.
+- Do not cache a per-account result in a `static final` (the `ENVIRONMENT` constant
+  pattern): it has no user to cache for. Evaluate per request.
+- The request does not say who the flag targets? **Ask the human** — do not pick env-wide
+  because it is simpler.
+- A flag read by **both** the SPA and the backend must receive the same identity on both
+  ends; see `com.etendoerp.go/docs/feature-flags-and-tenant-upgrade.md` → *Per-account
+  targeting* and *Targeting key* (`targeting-key-divergence`).
+- Test it: assert the email reaches the context (see `PortalLinkPolicy`/
+  `EnvironmentAccessEnforcementFlagTest` for the pattern), and verify with a **per-email rule
+  in Datadog on both front and back**, not with the env-level boolean.
 
 ## Step 2 — Classify every gap. Do not invent a fifth place
 
@@ -100,7 +130,12 @@ An agent that can accept its own debt can zero the scorecard without touching th
 make flag-debt                      # all flags
 make flag-debt FLAG=<key>           # one flag
 make flag-debt HTML=1               # per-flag panel (git-ignored)
+make flag-debt-rollup               # headers + contributions from all three repos, merged then scored
 ```
+
+A flag you added must also be in `FLAG_DEFAULTS` (or carry `"scope": "backend"`) and, on the
+backend, have a `GoFeatureFlags.FLAG_*` constant plus a contribution with its `flagKey` — the
+key-sync tests fail otherwise.
 
 Report only — it never fails a build. Read the output and ask the governing question:
 **would each entry survive thirty seconds of a reviewer checking it?** If not, fix the
@@ -115,8 +150,8 @@ committing to one of two branches — decide which first, with the human:
 1. Grep the flag's `symbols`; unwrap every toggle point — the code inside the
    conditional becomes plain code, the conditional goes.
 2. Delete the flag constant, its config entries, and its control-plane setting.
-3. Delete the **`flag` object** from the feature's registry entry — **never the
-   entry itself**. The feature keeps its paths, specs and open items, and keeps
+3. Delete the **`flag` object** from the feature's registry entry — and the `flagKey` from
+   its contribution — **never the entry itself**. The feature keeps its paths, specs and open items, and keeps
    scoring as `shipped`; deleting the entry would delete the *evidence*, not the
    debt.
 4. Re-grep `symbols` to confirm zero remaining matches.

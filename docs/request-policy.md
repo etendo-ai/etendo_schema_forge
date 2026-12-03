@@ -48,7 +48,7 @@ it is memoized on the base URL and the token.
 ### In a plain module (no React body to call a hook from)
 
 ```js
-import { apiFetch } from '@etendosoftware/app-shell-core/auth/api';
+import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
 
 const res = await apiFetch(`${base}/spec/entity?${params}`, { baseUrl: '', token });
 ```
@@ -70,17 +70,39 @@ Everything not listed here is forwarded to `fetch` untouched (`method`, `body`, 
 |---|---|
 | `on401: 'ignore'` | the endpoint's 401 is a domain answer, not an expired session — `lib/upgrade/api.js` maps it to its own `sessionExpired` code; a probe reads it as "feature unavailable". **"This file did not log out before the migration" is NOT a reason**: that was the defect, and applying it as a rule would opt every call site out of the fix. Today only five places use it: `InviteAcceptancePage` (pre-login, the 401 body carries the domain code), `ImportLinesModal` (a per-line loop that must not abort on one failure), `App.jsx`'s window-access map (fail-closed during hydration, where a logout would loop), `useDashboardData` (a failed widget degrades to `null`), and `lib/portal/portalApi.js` (the caller is a Business Partner with no session at all — a 401 means "this link is not valid", and routing it to the tenant logout would clear state for a session that never existed) |
 | `baseUrl: ''` | the URL is already complete, or points outside the base (`buildCreateUrl` returns a sibling path from the app root) |
-| `token` | a plain module was handed a specific token by its caller |
+| `token` | a plain module was handed a specific token by its caller. **It only ever becomes `Authorization` under the session's credential scheme**: in a browser holding an Etendo GO session the scheme is `cookie` and an explicit `token` is dropped silently (`credentialHeadersForToken`, app-shell-core). A credential that is not a GO session therefore rides its own header — the customer portal sends its link token as `X-Portal-Token` (`lib/portal/portalApi.js`, ETP-6209), which the scheme never touches |
 | `credentials` | overrides the default `'include'` |
 | `refreshVersion: false` | the call is a POST to an action endpoint (`/{spec}/{entity}/{id}/action/<name>`) that is a query in disguise — verified to NOT mutate the record it addresses. Skips the post-action re-read described below. Default `true`. See [Action endpoints re-read the record afterward](#action-endpoints-re-read-the-record-afterward-refreshversion-etp-5434) before setting this — the warning there is the important part |
 
 | `timeout` | ms to wait for a response before rejecting with a `NetworkError` (`reason: 'timeout'`). **Default: 60 s for a safe method (`GET`, `HEAD`, `OPTIONS`, or no method) and none for any other method.** An explicit value applies to any method; `0` disables it. Pass `timeout: 0` for a **long read** — see [Network failures and the timeout](#network-failures-and-the-timeout-etp-5424) |
 
+### A caller that belongs to no session (the customer portal, the support handoff)
+
+A client from `useApiFetch` or the ambient `apiFetch` is bound to the app's session identity: it
+captures the identity when the request leaves and, if the identity changed by the time the answer
+arrives, throws *"The request belongs to a superseded session."* and discards the answer — the
+right call for a tenant user whose session ended mid-request. It is the wrong call for a page
+that has no session at all: on a cold open the app's auth bootstrap resolves the identity
+(unknown, then anonymous) while that page's first requests are in flight, and a 200 the backend
+already committed is thrown away.
+
+Such a page builds its client OUTSIDE the session scope, still through the shared helper:
+`createApiFetch(baseUrl, () => null, null, null)` — the explicit `null` scope opts out of the
+ambient session, and the `null` logout handler means no 401 can log anybody out.
+
+| Caller | Client | Precedent |
+|---|---|---|
+| Customer portal (`/portal/*`, `/portal/decision/*`) | `usePortalApiFetch` (`lib/portal/usePortalApiFetch.js`) | ETP-6209: the decision landing showed "No pudimos aplicar tu decisión" for a decision the backend had applied |
+| Support handoff (`/support-access`) | `handoffFetch` (`lib/supportSession.js`) | the ticket was spent and the page read "no se pudo abrir el acceso" |
+
+Use it only for a page whose credential is not an app session. Anything a tenant user does keeps
+`useApiFetch`.
+
 ## Network failures and the timeout (ETP-5424)
 
 A request that never got an HTTP answer does not reach the call site as the browser's
 `TypeError('Failed to fetch')` anymore. `apiFetch` rejects with a `NetworkError`
-(`@etendosoftware/app-shell-core/auth`) whose `message` is **already translated**
+(`@etendo-ai/app-shell-core/auth`) whose `message` is **already translated**
 (`genericLabels.networkErrorRetry`), so any call site that shows `err.message` is correct
 without a special case.
 
@@ -266,15 +288,29 @@ that touches it — NEO, Copilot, MCP and the account endpoints acting on the te
 treats that answer like the 401: as a statement about the whole session, not about the request.
 Its single response exit (`finish()` in the core's `auth/api.js`) reads a **clone** of every 402
 and, when the decision is `DEMO_TRIAL_EXPIRED` or `SUBSCRIPTION_REQUIRED`, records it in the
-environment-access gate (`@etendosoftware/app-shell-core/lib/environmentAccessGate.js`, re-exported
+environment-access gate (`@etendo-ai/app-shell-core/lib/environmentAccessGate.js`, re-exported
 as `@/lib/environmentAccessGate.js`). `AppLayout` reads the gate and replaces the UI with the
 blocked-access screen.
 
 - The caller still gets its response, unread and unchanged — handle the 402 as before, or not at all.
 - The transport only ever **sets** a block. A 200 from another endpoint proves nothing (the account
   API stays reachable while ERP access is blocked); only a successful `/sws/neo/windowaccessmap`
-  clears it.
+  clears it. A 401, a 500, a 402 without a blocking decision or a network failure on that call
+  leaves the block in place (ETP-5047), and logging out through `useLogout` forgets it. The
+  automatic logouts inside the core `AuthContext` (an ambient 401 from a plain-module `apiFetch`, a
+  failed session restore, a logout broadcast from another tab) do not go through `useLogout`; a
+  block is also tied to the client it was recorded for, and `fetchWindowAccess` forgets it as soon
+  as the access map is requested for another client (or for a session that names none), so the
+  next login never inherits the previous company's blocked screen.
 - A 402 that arrives after the session changed identity (an environment switch) is not recorded.
+- Since ETP-5047 every refusing surface (NEO, MCP, the `/sws/go` tenant-session endpoints) answers
+  the one body of `EnvironmentAccessGuard.Denial.errorBody` (com.etendoerp.go):
+  `{ "error": { "message": "Environment access is not available: <DECISION>", "status": 402,
+  "code": "ENVIRONMENT_ACCESS_DENIED", "decision": "<DECISION>" } }`. The `message` text is
+  unchanged, so the transport keeps parsing it (from `error.message`, or from a plain-string
+  `error` an older backend may still send); `fetchWindowAccess()` reads `error.decision` first
+  through `readEnvironmentAccessDecision` (`@/lib/environmentAccessGate.js`) and falls back to the
+  message.
 - Before this, the block was detected only from `windowaccessmap`. A tab already open when the
   trial expired showed empty lists and an empty dashboard indefinitely — the silent refresh stops
   at `/sws/neo/refreshtoken`'s 402 and never reaches `windowaccessmap`.
@@ -313,7 +349,7 @@ sesión" now revokes the session server-side.
 
 ## Writes to child documents invalidate the parent order's cache (ETP-5525)
 
-The shared record cache (`@etendosoftware/app-shell-core/data`, 30 s `recordStaleTime`) is
+The shared record cache (`@etendo-ai/app-shell-core/data`, 30 s `recordStaleTime`) is
 invalidated by `useEntity` for **its own spec only**. Some specs show values the backend derives
 from other specs' documents — the order header's `needsPrimaryDoc` / `needsInvoiceDoc` are computed
 from its shipments/receipts and invoices — so a write to a shipment left the order record "fresh"
@@ -328,15 +364,23 @@ refetches. The response itself is returned untouched, and without a `DataProvide
 returns the plain core client.
 
 A POST is not always a write: a URL whose **last** path segment is in `READ_ONLY_SUB_ENDPOINTS`
-— `evaluate-display` (fired on every record open) and `callout` (fired on field edits) — never
-invalidates anything (`isReadOnlySubEndpoint`). Without that rule a callout on a shipment field
-marked the sales order stale.
+— `evaluate-display` (fired on every record open), `callout` (fired on field edits) and
+`sifDefaults` (the `InvoiceSifStep` preview, fired when an invoice-creating modal opens) — never
+invalidates anything nor announces a record write (`isReadOnlySubEndpoint`). Without that rule a
+callout on a shipment field marked the sales order stale, and opening "Crear Factura" re-read the
+environment list.
 
 | A write to | Marks stale |
 |---|---|
 | `goods-shipment`, `sales-invoice` | `sales-order` |
 | `goods-shipment` | `sales-invoice` (ETP-5576) |
 | `goods-receipt` | `purchase-invoice` (ETP-5576) |
+| `return-material-receipt` | `goods-shipment` (ETP-5729) |
+
+The return row (ETP-5729) exists because a shipment shows values derived from its customer
+returns — `canCreateReturn` (the «Crear devolución» button) and the `returnReceipts` Related
+Documents chips. Without it, deleting a draft return and going back to the shipment still listed
+the deleted return and kept the button hidden until a manual reload.
 
 The invoice rows (ETP-5576) exist because an invoice shows values derived from its shipments /
 receipts — the `followUp` annotation behind «Gestionar envío / recepción», the delivery status and
@@ -349,7 +393,7 @@ intentionally not included yet: it is owned by the Purchase cell, and adding it 
 map entries.
 
 Add a row there when a new spec starts displaying values derived from another spec's documents.
-Not covered: writes made through the plain-module `apiFetch` (`@etendosoftware/app-shell-core/auth/api`,
+Not covered: writes made through the plain-module `apiFetch` (`@etendo-ai/app-shell-core/auth/api`,
 e.g. `lib/batchDelete.js`), which has no access to the cache, and
 writes made in another tab or by another user — those still wait out `recordStaleTime`.
 Also not covered: hook-based writes made inside app-shell-core itself, which go through core's own
@@ -401,6 +445,62 @@ a whole document, e.g. the GL journal line dimensions) applies it each time its 
 Not covered: the Contacts CSV/XLSX import (`contactsImportDescriptor.js`) writes through the
 plain-module `apiFetch`, so selector pages still wait out `catalogStaleTime` after an import.
 
+## One read per resource per page load (ETP-4952)
+
+Opening a document used to issue the same three reads several times over: `GET .../sws/neo/session`
+2–5 times, the record's `GET .../<spec>/header/<id>` twice and its marked attachment
+`GET .../attachments/<table>/<id>/main` twice. Every caller wanted the same bytes for the same
+request and nobody shared them, so the burst queued against itself at the backend.
+
+`tools/app-shell/src/lib/neoRequestDedupe.js` (installed by `main.jsx` before the first render)
+decorates `globalThis.fetch` with a three-entry allowlist; every other request is forwarded
+untouched, as the same call with the same `init`:
+
+- `GET .../sws/neo/session` — **memoized for the page load** (currency, standard precision,
+  account identity, org tax id). Only an `ok` response is memoized. The memo is dropped by:
+  - any non-GET under `.../sws/go/session` or `.../sws/neo/session` (login, logout, entering an
+    environment, switching role/org);
+  - any non-GET to an endpoint that writes the company branding. `brandingUpdated` in this payload
+    is **not** constant: ETP-5541 (`attachmentFreshness.js`, `listAttachments.js`) compares a cached
+    PDF against it, so a logo / organization name / tax id / address change must be seen at once.
+    The branding writers are the Organization screen's `PATCH .../organization/<id>` and
+    `.../information/<id>`, the logo upload `POST .../image`, and the plain `C_Location` CRUD behind
+    the address modal (`.../<spec>/location` and `.../<spec>/locationAddress`). The matcher is
+    `BRANDING_WRITE` in `neoRequestDedupe.js` (deliberately a bit wider: the whole `organization`
+    spec); over-invalidating costs one request, under-invalidating shows a stale logo on a document.
+  A generation counter is bumped on dispatch **and** on settle of each of those requests. A session
+  read already in flight cannot repopulate the memo with pre-change data, and a caller arriving
+  after the change never joins it. **Limit:** a change made from another tab, another user or
+  another channel (MCP, backoffice) cannot be seen by this page, so `brandingUpdated` can lag it
+  until the page reloads.
+- `GET .../<spec>/header/<id>` and `GET .../attachments/<table>/<id>[/main|/count]` — **in-flight
+  coalescing only**. Once the read settles the next one goes to the network: these records change
+  (a save, an upload marking a new main attachment), and serving a stored copy is exactly what
+  `useEntity`'s forced refetches exist to avoid. A **write ends the sharing**: any non-GET/HEAD/
+  OPTIONS under `/sws/neo/` (on dispatch and on settle) means reads that started before it are never
+  joined by reads issued after it, so the post-save refetch cannot be handed the pre-save bytes.
+  Writes themselves are forwarded untouched.
+
+It lives at the transport layer, not in the shared record cache, for two reasons. Three of the
+readers are plain modules (`pdfUtils.js`, `listAttachments.js`, `related-documents/helpers.js`) with
+no access to a `DataProvider`; and two readers of the same URL disagree on the shape they expect —
+`useEntity` caches a normalized row while `useTaxSifLineRowActions` reads the raw
+`response.data[0]` envelope — so a shared cache entry would have to pick one and break the other.
+Sharing the response bytes lets every caller parse exactly as before. Requests are keyed by method +
+full URL + `Authorization` + `Accept-Language` (the backend resolves translated reference data from
+it), so two sessions, users or UI locales never share a response.
+
+A caller's `AbortSignal` is never handed to the shared request: one component unmounting (the
+aborted attachment read the issue reported) must not cancel the read the others are waiting for.
+Each caller's signal rejects only that caller, and the shared request carries its own 30 s timeout so a
+hung socket cannot pin an in-flight entry. That cap applies to every coalesced read regardless of the
+`timeout` the caller passed to `apiFetch` (including `timeout: 0`); none of the three listed reads is a
+long one, so a new entry that can be slow must not be added without revisiting it.
+
+Adding an entry is a policy decision, not a refactor: list a URL pattern in that module (and its
+test) only for a read measured to be duplicated, and only when concurrent callers really want the
+same answer. A write, a list query and an `<id>/action/...` sub-resource must never be listed.
+
 ## Working without an AuthProvider
 
 `useApiFetch` and `useLogout` read the session with `useAuthOptional`, so they do NOT throw in
@@ -416,7 +516,7 @@ Consequence for tests: a test that needs a token must supply a **session**, not 
 prop:
 
 ```js
-vi.mock('@etendosoftware/app-shell-core/auth', async (importOriginal) => ({
+vi.mock('@etendo-ai/app-shell-core/auth', async (importOriginal) => ({
   ...(await importOriginal()),
   useAuthOptional: () => ({ token: 'test-token' }),
 }));

@@ -1,3 +1,4 @@
+// @covers artifacts/goods-shipment/custom/GoodsShipmentActions.jsx
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -148,10 +149,11 @@ describe('GoodsShipmentActions', () => {
     });
 
     it('handleCreateInvoice accepts priceListId and threads it into the POST body', () => {
-      assert.match(src, /const handleCreateInvoice = async \(priceListId\) => \{/);
+      assert.match(src, /const handleCreateInvoice = async \(priceListId, _originInvoices, sifFields\) => \{/);
       assert.match(
         src,
-        /body: JSON\.stringify\(\{ priceListId \}\)/,
+        // ETP-6179: plus the "Datos fiscales" step's values, when the modal produced them
+        /body: JSON\.stringify\(sifFields \? \{ priceListId, sifFields \} : \{ priceListId \}\)/,
       );
     });
 
@@ -161,11 +163,10 @@ describe('GoodsShipmentActions', () => {
   });
 
   // The single-record modal now shows a real quote too, mirroring BulkInvoiceFromShipment.jsx
-  // exactly — but ONLY when this shipment has no linked sales order. createFromShipments'
-  // single-shipment-with-order short-circuit into createFromOrder bills the WHOLE order's
-  // pending lines (this button sends no line overrides), so a quote computed from just this
-  // shipment's own lines would under-report the real invoice total in that case; the modal's
-  // existing linkedOrder.grandTotalAmount fallback stays in charge instead.
+  // exactly — but ONLY when this shipment has no linked sales order. With one, createFromShipments
+  // invoices this shipment's own lines through the order (ETP-5709), priced with the order's taxes
+  // and global discount, which this net-only quote does not reproduce; the backend's
+  // pendingInvoiceAmount is shown instead (ETP-6323).
   describe('single-record quote — gated on hasLinkedOrder', () => {
     it('derives hasLinkedOrder from data.linkedOrders, the same single-record enrichment already received', () => {
       assert.match(src, /const hasLinkedOrder = Array\.isArray\(data\?\.linkedOrders\) && data\.linkedOrders\.length > 0;/);
@@ -194,11 +195,22 @@ describe('GoodsShipmentActions', () => {
       );
     });
 
-    it('only overrides the modal default (grandTotal/documentNo) once the quote has actually resolved', () => {
+    // ETP-6323 — the card label's precedence: the client quote (no linked order), else the backend
+    // pendingInvoiceAmount (linked order only), else the documentNo (linked order) — never the
+    // order's grandTotalAmount. Each outcome is asserted behaviourally in
+    // tools/app-shell/src/windows/custom/goods-shipment/__tests__/GoodsShipmentActions.vitest.jsx
+    // ("Create Invoice card amount"); this source guard keeps only what that block cannot observe:
+    // the hasLinkedOrder gate on the backend read, the order of the branches, and that no branch
+    // reads a linked order's total.
+    it('builds cardAmountLabel as quote, then the gated backend amount, then documentNo — never the order total', () => {
+      assert.match(src, /const backendPendingAmount = hasLinkedOrder \? readPendingInvoiceAmount\(data\) : undefined;/);
       assert.match(
         src,
-        /const cardAmountLabel = quoteAmount != null\s*\n\s*\?\s*formatCurrency\([\s\S]*?, quoteAmount\)\s*\n\s*:\s*undefined;/,
+        /if \(quoteAmount != null\) \{[\s\S]*?\} else if \(backendPendingAmount !== undefined\) \{[\s\S]*?\} else if \(hasLinkedOrder\) \{\s*\n\s*cardAmountLabel = data\?\.documentNo \|\| '';/,
       );
+      // Code only: the comments explaining the fix name the old figure on purpose.
+      const code = src.replace(/\/\*[\s\S]*?\*\//g, '').replace(/^\s*\/\/.*$/gm, '');
+      assert.doesNotMatch(code, /linkedOrders?[^\n;]*grandTotalAmount/);
     });
 
     it('passes cardAmountLabel and onPriceListChange to the modal', () => {
@@ -424,11 +436,20 @@ describe('GoodsShipmentActions', () => {
       );
     });
 
-    it('calls onRefresh (not a reload) as the ReturnWizard onSuccess fallback when the created return has no id to navigate to', () => {
+    // ETP-5729 — the shipment refreshes the moment the return exists, whatever the user does with
+    // the result modal afterwards (close it, or open the return). Behaviour covered by the real
+    // render in tools/app-shell/src/windows/custom/goods-shipment/__tests__/GoodsShipmentActions.vitest.jsx.
+    it('refreshes in the wizard onSuccess, before announcing the created return (no auto-navigation)', () => {
       assert.match(
         src,
-        /if\s*\(returnData\?\.id\)\s*\{\s*navigate\(`\/return-material-receipt\/\$\{returnData\.id\}`\);\s*\}\s*else\s*\{\s*[\s\S]*?onRefresh\?\.\(\);\s*\}/,
+        /onSuccess=\{\(returnData\) => \{\s*setWizardOpen\(false\);[\s\S]*?onRefresh\?\.\(\);[\s\S]*?if\s*\(returnData\?\.id\)\s*setReturnedDoc\(returnData\);/,
       );
+      assert.doesNotMatch(src, /navigate\(`\/return-material-receipt\/\$\{returnData\.id\}`\)/);
+    });
+
+    it('does not refresh again when the return-result modal closes', () => {
+      assert.match(src, /onClose=\{\(\) => setReturnedDoc\(null\)\}/);
+      assert.doesNotMatch(src, /setReturnedDoc\(null\);\s*setTimeout/);
     });
   });
 
@@ -469,7 +490,7 @@ describe('GoodsShipmentActions', () => {
     it('guards re-entrant calls with the creatingInvoice flag before doing anything else', () => {
       assert.match(
         src,
-        /const handleCreateInvoice = async \(priceListId\) => \{\s*if \(creatingInvoice\) return;\s*setCreatingInvoice\(true\);/,
+        /const handleCreateInvoice = async \(priceListId, _originInvoices, sifFields\) => \{\s*if \(creatingInvoice\) return;\s*setCreatingInvoice\(true\);/,
       );
     });
 

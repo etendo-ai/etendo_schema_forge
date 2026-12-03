@@ -41,6 +41,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-15",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 99.44,
     "processed": "Sample processed",
@@ -56,7 +59,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "DR",
-    "eTGODueDate": "2026-01-15"
+    "eTGODueDate": "2026-01-15",
+    "etgoRemittedAmt": 38907,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-002",
@@ -98,6 +103,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-16",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 96.94,
     "processed": "Sample processed",
@@ -113,7 +121,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "CO",
-    "eTGODueDate": "2026-01-16"
+    "eTGODueDate": "2026-01-16",
+    "etgoRemittedAmt": 9306,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-003",
@@ -155,6 +165,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-17",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 12.48,
     "processed": "Sample processed",
@@ -170,7 +183,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "VO",
-    "eTGODueDate": "2026-01-17"
+    "eTGODueDate": "2026-01-17",
+    "etgoRemittedAmt": 11544,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-004",
@@ -212,6 +227,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-18",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 96.31,
     "processed": "Sample processed",
@@ -227,7 +245,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "IP",
-    "eTGODueDate": "2026-01-18"
+    "eTGODueDate": "2026-01-18",
+    "etgoRemittedAmt": 11872,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-005",
@@ -269,6 +289,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-19",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 31.27,
     "processed": "Sample processed",
@@ -284,7 +307,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "DR",
-    "eTGODueDate": "2026-01-19"
+    "eTGODueDate": "2026-01-19",
+    "etgoRemittedAmt": 48460,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-006",
@@ -326,6 +351,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-20",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 76.52,
     "processed": "Sample processed",
@@ -341,7 +369,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "CO",
-    "eTGODueDate": "2026-01-20"
+    "eTGODueDate": "2026-01-20",
+    "etgoRemittedAmt": 45418,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-007",
@@ -383,6 +413,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-21",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 2.66,
     "processed": "Sample processed",
@@ -398,7 +431,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "VO",
-    "eTGODueDate": "2026-01-21"
+    "eTGODueDate": "2026-01-21",
+    "etgoRemittedAmt": 33840,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-008",
@@ -440,6 +475,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-22",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 10.03,
     "processed": "Sample processed",
@@ -455,7 +493,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "IP",
-    "eTGODueDate": "2026-01-22"
+    "eTGODueDate": "2026-01-22",
+    "etgoRemittedAmt": 25716,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-009",
@@ -497,6 +537,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-23",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 93.97,
     "processed": "Sample processed",
@@ -512,7 +555,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "DR",
-    "eTGODueDate": "2026-01-23"
+    "eTGODueDate": "2026-01-23",
+    "etgoRemittedAmt": 44780,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-010",
@@ -554,6 +599,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-24",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 1.1,
     "processed": "Sample processed",
@@ -569,7 +617,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "CO",
-    "eTGODueDate": "2026-01-24"
+    "eTGODueDate": "2026-01-24",
+    "etgoRemittedAmt": 12483,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-011",
@@ -611,6 +661,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-25",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 79.99,
     "processed": "Sample processed",
@@ -626,7 +679,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "VO",
-    "eTGODueDate": "2026-01-25"
+    "eTGODueDate": "2026-01-25",
+    "etgoRemittedAmt": 46022,
+    "etgoImportDua": "Sample etgoImportDua"
   },
   {
     "id": "mock-header-012",
@@ -668,6 +723,9 @@ export const header = [
     "aeatsiiErrorRegistral": "Sample aeatsiiErrorRegistral",
     "aeatsiiIsauthorization": "Sample aeatsiiIsauthorization",
     "aeatsiiAuthorizationno": "Sample aeatsiiAuthorizationno",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-26",
+    "aeatsiiMultiDua": "Sample aeatsiiMultiDua",
     "tbaiIssent": "Sample tbaiIssent",
     "etgoTotalDiscount": 53.61,
     "processed": "Sample processed",
@@ -683,7 +741,9 @@ export const header = [
     "etvfacQRURL": "Sample etvfacQRURL",
     "etvfacSentToVerifac": "Sample etvfacSentToVerifac",
     "eTGODeliveryStatus": "IP",
-    "eTGODueDate": "2026-01-26"
+    "eTGODueDate": "2026-01-26",
+    "etgoRemittedAmt": 38634,
+    "etgoImportDua": "Sample etgoImportDua"
   }
 ];
 
@@ -698,6 +758,7 @@ export const lines = [
     "tax": "VAT 21%",
     "account": "Sample account",
     "operativeQuantity": 402,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 38907,
@@ -722,6 +783,7 @@ export const lines = [
     "tax": "VAT 10%",
     "account": "Sample account",
     "operativeQuantity": 54,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 9306,
@@ -746,6 +808,7 @@ export const lines = [
     "tax": "VAT 0%",
     "account": "Sample account",
     "operativeQuantity": 150,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 11544,
@@ -770,6 +833,7 @@ export const lines = [
     "tax": "Sales Tax 8.5%",
     "account": "Sample account",
     "operativeQuantity": 97,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 11872,
@@ -794,6 +858,7 @@ export const lines = [
     "tax": "Exempt",
     "account": "Sample account",
     "operativeQuantity": 311,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 48460,
@@ -818,6 +883,7 @@ export const lines = [
     "tax": "Reduced Rate 5%",
     "account": "Sample account",
     "operativeQuantity": 451,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 45418,
@@ -842,6 +908,7 @@ export const lines = [
     "tax": "Standard Rate 20%",
     "account": "Sample account",
     "operativeQuantity": 496,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 33840,
@@ -866,6 +933,7 @@ export const lines = [
     "tax": "VAT 21%",
     "account": "Sample account",
     "operativeQuantity": 284,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 25716,
@@ -890,6 +958,7 @@ export const lines = [
     "tax": "VAT 10%",
     "account": "Sample account",
     "operativeQuantity": 225,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 44780,
@@ -914,6 +983,7 @@ export const lines = [
     "tax": "VAT 0%",
     "account": "Sample account",
     "operativeQuantity": 479,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 12483,
@@ -938,6 +1008,7 @@ export const lines = [
     "tax": "Sales Tax 8.5%",
     "account": "Sample account",
     "operativeQuantity": 123,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 46022,
@@ -962,6 +1033,7 @@ export const lines = [
     "tax": "Exempt",
     "account": "Sample account",
     "operativeQuantity": 337,
+    "uOM": "Sample uOM",
     "unitPrice": "Sample unitPrice",
     "grossUnitPrice": "Sample grossUnitPrice",
     "grossAmount": 38634,
@@ -1204,6 +1276,9 @@ export const tax = [
     "tax": "VAT 21%",
     "taxAmount": "VAT 21%",
     "taxableAmount": "VAT 21%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-15",
     "headerId": "mock-header-001"
   },
   {
@@ -1212,6 +1287,9 @@ export const tax = [
     "tax": "VAT 10%",
     "taxAmount": "VAT 10%",
     "taxableAmount": "VAT 10%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-16",
     "headerId": "mock-header-002"
   },
   {
@@ -1220,6 +1298,9 @@ export const tax = [
     "tax": "VAT 0%",
     "taxAmount": "VAT 0%",
     "taxableAmount": "VAT 0%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-17",
     "headerId": "mock-header-003"
   },
   {
@@ -1228,6 +1309,9 @@ export const tax = [
     "tax": "Sales Tax 8.5%",
     "taxAmount": "Sales Tax 8.5%",
     "taxableAmount": "Sales Tax 8.5%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-18",
     "headerId": "mock-header-004"
   },
   {
@@ -1236,6 +1320,9 @@ export const tax = [
     "tax": "Exempt",
     "taxAmount": "Exempt",
     "taxableAmount": "Exempt",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-19",
     "headerId": "mock-header-005"
   },
   {
@@ -1244,6 +1331,9 @@ export const tax = [
     "tax": "Reduced Rate 5%",
     "taxAmount": "Reduced Rate 5%",
     "taxableAmount": "Reduced Rate 5%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-20",
     "headerId": "mock-header-006"
   },
   {
@@ -1252,6 +1342,9 @@ export const tax = [
     "tax": "Standard Rate 20%",
     "taxAmount": "Standard Rate 20%",
     "taxableAmount": "Standard Rate 20%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-21",
     "headerId": "mock-header-007"
   },
   {
@@ -1260,6 +1353,9 @@ export const tax = [
     "tax": "VAT 21%",
     "taxAmount": "VAT 21%",
     "taxableAmount": "VAT 21%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-22",
     "headerId": "mock-header-008"
   },
   {
@@ -1268,6 +1364,9 @@ export const tax = [
     "tax": "VAT 10%",
     "taxAmount": "VAT 10%",
     "taxableAmount": "VAT 10%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-23",
     "headerId": "mock-header-009"
   },
   {
@@ -1276,6 +1375,9 @@ export const tax = [
     "tax": "VAT 0%",
     "taxAmount": "VAT 0%",
     "taxableAmount": "VAT 0%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-24",
     "headerId": "mock-header-010"
   },
   {
@@ -1284,6 +1386,9 @@ export const tax = [
     "tax": "Sales Tax 8.5%",
     "taxAmount": "Sales Tax 8.5%",
     "taxableAmount": "Sales Tax 8.5%",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-25",
     "headerId": "mock-header-011"
   },
   {
@@ -1292,6 +1397,9 @@ export const tax = [
     "tax": "Exempt",
     "taxAmount": "Exempt",
     "taxableAmount": "Exempt",
+    "recalculate": "Sample recalculate",
+    "aeatsiiDua": "Sample aeatsiiDua",
+    "aeatsiiFechaDua": "2026-01-26",
     "headerId": "mock-header-012"
   }
 ];

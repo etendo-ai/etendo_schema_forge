@@ -6,7 +6,7 @@ Use this window to register and complete outgoing payments to vendors or other p
 
 ## What this window should allow
 
-- Create, open, edit, and review outgoing payment headers from the Finance area.
+- Create, open, edit, and review outgoing payment headers from the Treasury area.
 - Capture the payment header around **Paying To**, **Paying From**, **Payment Method**, **Currency**, **Payment Date**, optional **Reference No.**, and descriptive notes.
 - Review payment status and the derived header amounts that summarize the payment, including total amount, used credit, and write-off amount.
 - Add allocation lines against payable schedules, especially purchase-invoice schedules, while reviewing **Due Date**, **Expected Amount**, **Paid Amount**, **Invoice No.**, **Order No.**, and related partner context.
@@ -16,7 +16,7 @@ Use this window to register and complete outgoing payments to vendors or other p
 ## Interaction model
 
 - **Route:** `/payment-out` for the list and `/payment-out/:recordId` for record detail, following the shared generated/custom window route behavior documented in `app-shell-functional-flows.md`.
-- **Visibility:** visible in the Finance menu through `tools/app-shell/src/menu.json`.
+- **Visibility:** visible in the Treasury menu section ("Tesorería") through `tools/app-shell/src/menu.json` (moved out of Finance in ETP-6389). Breadcrumb: `Treasury / Payment Out`, declared in `decisions.json → window.breadcrumb`.
 - **Implementation type:** custom app-shell route. `tools/app-shell/src/windows/registry.js` resolves `payment-out` to `tools/app-shell/src/windows/custom/payment-out/index.jsx`, which wraps the generated payment-out app from `artifacts/payment-out/generated/web/payment-out/index.jsx`. That generated `index.jsx` renders `HeaderPage.jsx` (the current page component for this window — the sibling `FinPaymentPage.jsx` file in the same directory is a stale leftover from an earlier entity-naming convention and is not imported by anything).
 - **Window shape:** master-child. The primary record is the payment header (`header` / generated `finPayment` page), and the main child working surface is **Lines**.
 - Lines tab layout: this window uses `window.linesLayout = "inlineEditable"`. Rows render at 40 px with pencil and trash hover-action icons on the right; clicking pencil flips the row into inline edit; trash removes the row after confirmation. When the add-row form is open, existing rows stay in `InlineLinesPanel` so column widths remain stable; the form renders in a header-hidden `DataTable` below that handles callouts, selectors, and focus. Clicking "Añadir línea" while a form is already open saves the current line and opens a fresh form scrolled into view. See `docs/ui-customization.md` section 13 for the full reference.
@@ -29,8 +29,10 @@ Use this window to register and complete outgoing payments to vendors or other p
 - Header selectors are not independent. The contract wires `SE_Payment_BPartner`, `SE_PaymentMethod_FinAccount`, `SE_Payment_FinAccount`, and `SE_Payment_MultiCurrency`, so changing the recipient, payment method, financial account, payment date, or currency should influence available values and derived payment amounts.
 - Multi-currency behavior is explicitly modeled. The header exposes **Paid (Financial Account)** and **Exchange Rate** only when the financial-account currency differs from the payment currency, and both fields are tied to the multi-currency callout.
 - Status drives actions. **Add Details** is available only while the payment is not processed, **Payment Process** appears only after processing and while the payment is not void, and **Execute Payment** appears only when status is `RPAE` (Awaiting Execution).
-- The detail-view delete (trash icon) button is wired to the **Remove Payment** NEO action rather than a plain header DELETE. It is visible for both draft (`RPAP`) and confirmed/deposited statuses alike and only hides once the payment is `RPVOID` — a plain DELETE would fail once the record has ever been referenced (FK constraints), so this button now calls `eTPRRemovePayment` (`RemovePayment`, `OBUIAPP_PROCESS_ID = FB79E902A5384754990AD145F6CAC9FB`) via `neoAction.execute`, which reactivates and then removes the payment server-side before navigating back to the list. **This is NOT decisions.json-driven** — it's a hardcoded `windowName` → action lookup (`WINDOW_DELETE_ACTIONS['payment-out'] = 'eTPRRemovePayment'`) in the shared `DetailView.jsx` component, a deliberate exception to the usual "customize via decisions.json" rule, because the `decisions.json → generator` wiring for a generic `deleteAction` field is not published in `schema_forge_core` (see ETP-4479). `decisions.json` still has `hideDeleteWhenComplete: true`, but it is dead for this window since `isDeleteButtonVisible` checks the resolved delete action first and short-circuits before ever consulting it.
-- The same **Remove Payment** action is also available from the row-level "Delete" action in the list view (`PaymentHeaderTableBase.jsx`), gated by the identical `status != 'RPVOID'` rule. Both entry points (form-view delete button, list-row delete) converge on the same `eTPRRemovePayment` process. The detail-view kebab (⋮) menu that used to duplicate this as a `window.menuActions` entry (key `removePayment`) was removed in ETP-4479 — it was redundant with the trash-icon delete button, so `decisions.json` no longer declares `menuActions` and the kebab button does not render for this window (the "more" button only renders when there is at least one visible menu action or custom menu content, per `docs/ui-customization.md`).
+- The detail-view delete (trash icon) button is wired to the **Remove Payment** NEO action rather than a plain header DELETE. It is visible for both draft (`RPAP`) and confirmed/deposited statuses alike and only hides once the payment is `RPVOID`, or on the remittance statuses `REM_SENT` / `REM_CANCEL` (ETP-6247, see below) — a plain DELETE would fail once the record has ever been referenced (FK constraints), so this button now calls `eTPRRemovePayment` (`RemovePayment`, `OBUIAPP_PROCESS_ID = FB79E902A5384754990AD145F6CAC9FB`) via `neoAction.execute`, which reactivates and then removes the payment server-side before navigating back to the list. **This is NOT decisions.json-driven** — it's a hardcoded `windowName` → action lookup (`WINDOW_DELETE_ACTIONS['payment-out'] = 'eTPRRemovePayment'`) in the shared `DetailView.jsx` component, a deliberate exception to the usual "customize via decisions.json" rule, because the `decisions.json → generator` wiring for a generic `deleteAction` field is not published in `schema_forge_core` (see ETP-4479). `decisions.json` still has `hideDeleteWhenComplete: true`, but it is dead for this window since `isDeleteButtonVisible` checks the resolved delete action first and short-circuits before ever consulting it.
+- **Remitted payments (ETP-6247):** on `REM_SENT` (*Remesado*) and `REM_CANCEL` (*Liquidado en remesa*) the detail-toolbar **Reactivar** is hidden (`processOverrides.etprReactivatePayment.displayLogicRaw` adds `& @status@ != 'REM_SENT' & @status@ != 'REM_CANCEL'`), since those payments are managed from the remittance and the backend already refuses the reactivation with 422 `ETGO_PaymentInRemittance`. The delete is hidden on those statuses too, through two places that are NOT decisions-driven. The detail **trash** (`eTPRRemovePayment`, hardcoded `WINDOW_DELETE_ACTIONS`) is hidden for every status in `DELETE_ACTION_HIDDEN_STATUSES` (`RPVOID`, `REM_SENT`, `REM_CANCEL`), a set kept next to `WINDOW_DELETE_ACTIONS` in `components/contract-ui/detailViewHelpers.jsx` and read by `DetailView.jsx` `isDeleteButtonVisible`. The grid-row Delete (`PaymentHeaderTableBase`) uses `visibleWhen: "@status@!='RPVOID' & @status@!='REM_SENT' & @status@!='REM_CANCEL'"`. The backend 422 stays as the server-side guard.
+- **Voided payments (ETP-6247):** a `RPVOID` (*Anulado*) payment, e.g. one a remittance return undid, offers no action at all, as in Classic. The detail-toolbar **Reactivar** is hidden (`processOverrides.etprReactivatePayment.displayLogicRaw` adds `& @status@ != 'RPVOID'`); the grid kebab never offered it (`PaymentHeaderTableBase.menuActions` only offers Reactivar on `DEPOSITED_STATUSES`); Eliminar (detail trash and grid row), Guardar (`hideSaveStatuses`) and the row Edit are already hidden on `RPVOID`. The backend refuses it too: `ReactivatePaymentHandler` answers **422 `ETGO_PaymentVoidNotReactivable`** on every channel (REST and MCP).
+- The same **Remove Payment** action is also available from the row-level "Delete" action in the list view (`PaymentHeaderTableBase.jsx`), gated by the same statuses (`RPVOID`, `REM_SENT`, `REM_CANCEL`). Both entry points (form-view delete button, list-row delete) converge on the same `eTPRRemovePayment` process. The detail-view kebab (⋮) menu that used to duplicate this as a `window.menuActions` entry (key `removePayment`) was removed in ETP-4479 — it was redundant with the trash-icon delete button, so `decisions.json` no longer declares `menuActions` and the kebab button does not render for this window (the "more" button only renders when there is at least one visible menu action or custom menu content, per `docs/ui-customization.md`).
 - Header totals are derived, not free-entry fields. **Amount**, **Used Credit**, and **Write-off Amount** are read-only on the header, so child allocations and credit usage should be what moves those totals.
 - The **Lines** child surface is the main dependency point between the payment and payable documents. Each line can reference an invoice payment schedule or an order payment schedule, and the custom **Related Documents** tab follows those schedule references to fetch linked purchase invoices and purchase orders.
 - Exchange-rate rows have their own reactions. The contract wires `SE_CalculateExchangeRate` on **Rate** and **Foreign Amount**, and the exchange-rate row becomes read-only when reversed-invoice flags are present or the payment is posted.
@@ -47,7 +49,7 @@ Use this window to register and complete outgoing payments to vendors or other p
 
 ## Manual verification
 
-1. Open `/payment-out` from the Finance menu and confirm the route loads the custom payment-out window rather than a placeholder or generated fallback.
+1. Open `/payment-out` from the Treasury menu and confirm the route loads the custom payment-out window rather than a placeholder or generated fallback.
 2. Create a payment and confirm the header supports **Paying To**, **Paying From**, **Payment Method**, **Currency**, **Payment Date**, **Reference No.**, and notes.
 3. Change partner, account, payment method, date, and currency values and confirm dependent selector options or multi-currency fields react instead of remaining static.
 4. Add payment lines and confirm the user can allocate **Paid Amount** against payable schedules while reviewing due date, expected amount, invoice/order references, and related partner context.
@@ -344,7 +346,7 @@ enforced in only one of them is a rule the user can walk around.
 
 | Surface | Action | Gate |
 | --- | --- | --- |
-| Detail toolbar | Reactivar | `processOverrides.etprReactivatePayment.displayLogicRaw` → `@status@ != 'RPAP' & @pisLocked@ = 'N'` |
+| Detail toolbar | Reactivar | `processOverrides.etprReactivatePayment.displayLogicRaw` → `@status@ != 'RPAP' & @pisLocked@ = 'N'` (plus the `REM_SENT` / `REM_CANCEL` / `RPVOID` exclusions of ETP-6247) |
 | Detail toolbar | Eliminar | `isDeleteButtonVisible` — checked **ahead of** the `deleteAction` bypass |
 | Grid kebab | Reactivar | `PaymentHeaderTableBase.menuActions` returns `[]` |
 | Grid row actions | Eliminar | `isDeleteVisibleForRecord`, shared with the detail form |
@@ -470,11 +472,40 @@ acceptance line about the "New" button staying visible does not apply to this wi
 Manual verification: open `/payment-out` at 1280×720 and at 1920×1080 and confirm a gray horizontal line
 runs under the toolbar, above both the sidebar and the grid, across the full width of the card.
 
+## List summary panel (ETP-5778)
+
+The left panel of the Payment Out (Payments) list ("Pagado") is fed by `meta.summary`, which the backend computes over the
+**whole filtered set** (every page, every active filter), not over the rows loaded so far. It is identical on
+every page of the same query. While the summary is missing the panel shows a skeleton; the rows are never
+added up in the browser, because they may be in different currencies.
+
+- **Title:** fixed "Pagado" plus an info tooltip (same blue tooltip as the Cuentas "Saldo"). The old "este mes" wording is gone.
+- **Subtitle:** `<period> · <N> pagos` — `1 pago` for exactly one (English: `payment` / `payments`; ETP-5978, it used to read `1 pagos`). The period is the active `paymentDate` filter: a preset shows its own label
+  ("Hoy", "Últimos 30 días", ...), no filter or "Cualquier fecha" shows "Todo el tiempo", and a custom range shows
+  `dd/mm/yyyy – dd/mm/yyyy`. N counts every non-voided payment in the period, drafts included.
+- **Total (Pagado):** deposited payments (`DEPOSITED_STATUSES`, which includes PPM), converted to the organization
+  currency at **today's rate**, as Cuentas does. A currency with no rate is left out of the total and flagged with
+  the "No incluye: ... (sin tasa de cambio)" warning.
+- **Pendiente / Por confirmar:** every non-deposited, non-voided payment (drafts and ETGOERR). Pendiente is converted;
+  Por confirmar is the count.
+- **Por método de pago:** deposited payments converted per method.
+- **Detalle por moneda:** the deposited payments of each currency in their original currency (never converted),
+  organization currency first, then by amount descending. Informational only: no hover, no click, no filtering. It is
+  always shown, even with a single currency.
+- **Voided payments (RPVOID) are excluded** from every bucket.
+- **`≈`:** shown (muted, in front of the amount) on the total, on Pendiente and on each method when a non-zero subtotal
+  in a currency other than the organization's was converted. "Detalle por moneda" and the grid rows never show it.
+- Each subtotal is converted and rounded separately, so the methods can add up to a cent away from the total.
+
+Implementation: `PaymentSidebar` in `PaymentHeaderTableBase.jsx` (shared by both windows), period text in
+`paymentSummaryPeriod.js`, shared pieces (`CurrencyBreakdown`, `InfoTooltipButton`, `buildBalanceDisplay`) in
+`components/currency-summary/`, which the Cuentas sidebar also uses.
+
 ## Amount sign and colour — ETP-5728
 
 Payment Out amounts carry no sign and use the default (black) text colour (`hsl(var(--foreground))`),
 exactly like Payment In: the list Amount column (`PaymentHeaderTableBase.buildColumns`, including
-deposited/reconciled rows), the list sidebar hero ("Pagado este mes") and the detail sidebar hero
+deposited/reconciled rows), the list sidebar hero ("Pagado", see the summary panel section) and the detail sidebar hero
 (`PaymentDetailSidebarBase`). Neither direction is green or red; the direction is conveyed by the
 window itself (Receipts vs Payments), not by a sign or a colour. `formatCurrency` still prints its own
 `-` for genuinely negative values; nothing is prefixed on top of it. See also `payment-in.md`.
@@ -485,4 +516,18 @@ A role whose `capabilities.showAccountingFields` is not `true` (`AD_Role.EM_ETGO
 
 - The activity history of the payment sidebar (`windows/custom/shared/PaymentDetailSidebarBase.jsx`) omits the "Asiento contabilizado" entry.
 
+- `etblkpAccountingstatus` ("Estado contable") is `form: false` here, but it also carries the gate (QA pass 1): the accounting guard (`tools/app-shell/test/accounting-capability-guard.test.js`) reads every status column of the resolved contract, so a later `form: true` cannot expose it ungated.
+
 Full convention: `docs/ui-customization.md` §5, *Posting actions follow "Show Accounting Fields"*.
+
+## Default date filter: Last 30 days — ETP-5778
+
+The list opens with the date filter on "Últimos 30 días" (`window.listViewOptions.defaultDatePreset: "last30"` in `decisions.json`, applied to `dateFilterKey: paymentDate`). Choosing "Cualquier fecha"/"Todo el tiempo" is honoured and kept while the user stays in the window; a saved session view wins over the default. See `docs/decisions-reference.md` (Default date preset).
+
+## Agent prompts on account and status — ETP-5852
+
+`decisions.json` carries an `agentPrompt` on `account` (the financial account the money is paid from), `status` (the payment lifecycle codes, RPAP to RPPC, and that accounting is a separate field) and `etblkpAccountingstatus` (Y posted, N not posted, any other value the reason posting failed). Feedback M-29.
+
+## Rate and cost fields are numeric — ETP-6342
+
+Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The header **Exchange Rate** (`financialTransactionConvertRate`, `Finacc_Txn_Convert_Rate`) is now `decimal` in the contract (`tsType: number`).

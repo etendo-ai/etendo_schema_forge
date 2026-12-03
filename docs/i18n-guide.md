@@ -188,7 +188,7 @@ the app registers once. That is why the ~150 call sites that show `err.message` 
 - **A fallback that was a hardcoded `'Network error'`** is `ui('networkErrorRetry')` now
   (`useEntity` save/delete/add-line/process).
 - **A raw `fetch`** (the `/jsreport` proxy) gets none of this. Map a `TypeError` yourself with
-  `new NetworkError({ reason: 'offline', cause: err })` from `@etendosoftware/app-shell-core/auth`
+  `new NetworkError({ reason: 'offline', cause: err })` from `@etendo-ai/app-shell-core/auth`
   — see `renderViaJsreport` in `ReportDrawer.jsx`.
 
 ## Rules for Adding New Translations
@@ -437,8 +437,8 @@ Three matching mechanisms coexist — know all three before adding a new backend
    `DetailView`'s `extractErrorMessage` does; `useEntity`'s `extractErrorMessage` forwards the body's
    identity the same way. `parseBackendErrorMessage(res)` + `translateBackendError(msg, ui)` drops
    the identity, so do not use that pair on a path that can receive a keyed refusal (ETP-5692).
-   A failed `runPreUnpost` carries `messageKeys`/`messageParams` too; pass
-   `preUnpostErrorIdentity(pre)` as the options.
+   A post/unpost refused for a role without *Show Accounting Fields* (ETP-5684) carries
+   `ETGO_AccountingAccessDenied`, mapped to `backendError.accountingAccessDenied`.
 
    **A key need not be an AD_MESSAGE.** Since ETP-5692 the invoice post/unpost refusals of
    `com.etendoerp.go` (`CompletedInvoiceWriteFence`, `InvoicePostingGate`,
@@ -452,6 +452,26 @@ Three matching mechanisms coexist — know all three before adding a new backend
    generic: the fence's `messageParams.fields` are API property names and `docStatus` a raw code,
    neither fit to show. They surface only on a stale screen (the SPA's own gates prevent them
    otherwise), so the copy tells the user to refresh.
+
+   **Keyed refusals whose prose is already localized (ETP-5840, ETP-5473).** A few `com.etendoerp.go`
+   refusals are answered in the *request language* by the backend itself (`NeoMessageText`: the
+   Spanish lives in its versioned `neo_hints_es.properties` catalog), because REST and MCP callers
+   have no SPA to translate them — e.g. the financial-account country refusals
+   `ETGO_FinAccCountryRequired`, `ETGO_FinAccInvalidCountry`, `ETGO_FinAccIbanRequiresCountry`. Their
+   text is therefore **not** a stable English literal any more: map them by key here. An English
+   exact-match entry in `BACKEND_ERROR_MAP` may stay as the fallback for an older, keyless backend,
+   but never add a Spanish-text entry — the key already covers it.
+
+   **Classic fiscal messages reworded on the backend (ETP-6158).** Some `AD_MESSAGE`s of the shared
+   Spanish fiscal modules (VERI\*FACTU, TicketBAI, SII, AEAT 303/349/390) name Classic-only UI.
+   Their rows are shared with Classic and must not be edited, so `com.etendoerp.go`'s
+   `ClassicMessageRemap` replaces the Classic text at NEO's REST and MCP exits with a GO-authored
+   one in the request language (its `neo_hints_{es,en}.properties` catalog) and adds the key to
+   `messageKeys` (e.g. `TBAI_EmptyNifCode`). The `message` the SPA receives is therefore already
+   final copy: show it as is. Do not add a `BACKEND_ERROR_MAP` entry or matcher for the Classic
+   Spanish text (it never reaches the browser), nor for the GO text (it follows the locale). To
+   reword another Classic message for GO, add it to that catalog, not to `backendErrors.js` and
+   not to the Classic module: `com.etendoerp.go` `docs/neo-headless.md` §4.17.
 
    **Degradation is the point, not a shim.** `com.etendoerp.go` and this repo deploy separately, so
    a frontend running against a backend that predates the field is the normal steady state for a
@@ -483,6 +503,23 @@ Three matching mechanisms coexist — know all three before adding a new backend
    `AD_MESSAGE_TRL` rows are never exported and drift per environment (production said
    "Grupo de Terceros").
 
+   A second composer covers the exchange-rate refusals (ETP-5840, `translateExchangeRateMissing`).
+   A foreign-currency quotation, order or invoice with an empty rate is refused with HTTP 422 on
+   every channel:
+
+   | Refusal | `messageKeys` | `messageParams` | Locale keys |
+   |---|---|---|---|
+   | Save | `ETGO_ExchangeRateMissingOnSave` + `ETGO_RateRefDateAccounting` \| `ETGO_RateRefDateOrder` \| `ETGO_RateRefDateQuotation` | `orgCurrency`, `documentCurrency`, `date` (`yyyy-MM-dd`, shown via `formatCalendarDate`), `dateField`, `referenceDate` | `backendError.exchangeRateMissingOnSave`, `backendError.rateReferenceDate.accounting` / `.order` / `.quotation` (the `{field}` label) |
+   | Complete | `ETGO_ExchangeRateMissingOnComplete` | `orgCurrency`, `documentCurrency` | `backendError.exchangeRateMissingOnComplete` |
+
+   Paths that carry the identity for these: header save and Save & Complete (`useEntity`'s
+   `extractErrorMessage`), `DetailView`'s `extractErrorMessage`, `useDocumentAction` /
+   `useNeoAction` consumers (row kebab, more-actions menu, bulk bar), and the order / quotation
+   confirm modals, which read the parsed body through `translateBackendErrorBody(body, ui, fallback)`
+   — the helper for a call site that has to parse the JSON itself. The quotation confirm modal's
+   own pre-check reuses `backendError.exchangeRateMissingOnComplete`, so it reads exactly like the
+   backend refusal.
+
    Rules for a params composer:
    - It runs **before** `BACKEND_ERROR_KEY_MAP` and only when params are present. Do not also add
      its keys to the map: that route is param-less and the first recognised key wins, so the rich
@@ -501,6 +538,16 @@ sonner options: the action is "Ir al calendario" (`periodNotAvailableOpenCalenda
 calendario contable" (`periodNotAvailableReviewCalendar`) for an owner whose review is pending.
 Non-owners always get "Ir al calendario". The 4xx-only keying rule (5xx, 401,
 403 and 404 are never keyed) lives in the backend; see `docs/generated-custom-windows/calendar.md`.
+
+**Payment-term refusals (ETP-5826).** `PaymentTermHandler` (`com.etendoerp.go`) answers with
+key-only `ETGO_*` identities, no AD_MESSAGE behind them (the ETP-5692 pattern). The range refusals
+`ETGO_PaymentTermDaysInvalid` / `ETGO_PaymentTermDaysOutOfRange` are plain `BACKEND_ERROR_KEY_MAP`
+entries interpolating `{min}` / `{max}` / `{value}`. The duplicate refusals
+`ETGO_PaymentTermDaysDuplicate` / `ETGO_PaymentTermNameDuplicate` are a params composer
+(`translatePaymentTermConflict`, so they are not in the map): it needs `messageParams.paymentTermName`
+and picks the `…Inactive` sentence (with the "Reactívala en Condiciones de pago" hint) when
+`paymentTermActive` is false. Both the Payment Term window's save and the "+ Crear condición de
+pago" inline-create modal go through this one translator — see `docs/ui-customization.md` §19c.
 
 `translateBackendError` tries the message keys first (they are a stable identity; the text is not),
 then the exact-match map, then the parameterized matchers, and returns the original (untranslated)
@@ -560,7 +607,7 @@ import { DocChip, RelatedDocumentsShell, STATUS_KEYS, CHIP_COLORS, formatAmount,
 ## Testing
 
 The i18n hooks (`useUI`, `useLabel`, `useMenuLabel`, …) are re-exported from
-`@etendosoftware/app-shell-core/i18n`; their behavior tests live in `schema_forge_core`, not here.
+`@etendo-ai/app-shell-core/i18n`; their behavior tests live in `schema_forge_core`, not here.
 This repo tests its own dictionaries and wiring:
 
 - `tools/app-shell/src/locales/__tests__/` — locale tests:

@@ -15,43 +15,48 @@ name = "openai"
 # Verbatim gateway model id — route prefix and slash included, never translated
 # to a vendor-native id. A Gemini model behind an OpenAI-compatible API is what
 # satisfies D8 (the default is deliberately not Anthropic).
-# The route that runs end to end today. Not Anthropic, so D8 holds.
-model = "openai/gpt-5.2"
-
-# GEMINI IS A DEAD END ON THIS GATEWAY as of 2026-09-14 — verified against the
-# live endpoint under TWO different API keys, on different projects:
-#   * `vertex_ai/*` (incl. gemini-3.6-flash, gemini-5.8-flash): 403
-#     BILLING_DISABLED on project #etendo (aiplatform.googleapis.com). The
-#     second key did NOT unblock it, so it is a project-level billing gap, not
-#     a credential one.
-#   * `gemini/*` and the unprefixed `gemini-3.6-flash` (the only live spelling
-#     of 3.6 flash; `gemini/gemini-3.6-flash` has no healthy deployment):
-#     answer plain chat fine and handle structured output fine, but ALWAYS fail
-#     the multi-turn TOOL LOOP against this MCP with
-#       "The referenced name `BusinessPartner/<id>` in
-#        function_response.response does not match to a display_name in
-#        function_response.parts"
-#     — a LiteLLM -> Gemini translation defect on tool RESULTS, triggered by the
-#     `$ref` that etendo_selectors returns. Auth is not the blocker.
-# To try it anyway, without editing this file:
-#     make mcp-test MODEL=gemini-3.6-flash
+#
+# THE OKR MEASUREMENT MODEL. Every KR2.1 / KR2.2 run since ETP-5848 (2026-11)
+# uses gemini/gemini-3.8-flash, so keep it for anything that may end up in a
+# KPI: a run with another model is not comparable with the rest, and
+# etendo-kpis' `kr21:load` refuses it (ETP-5850). Pilots too: a test piloted
+# with another model can pass or fail differently in the measurement.
+#
+# Other routes, for experiments only (`make mcp-test MODEL=<id>`):
+#   * openai/gpt-5.2 runs the Etendo GO MCP, but the gateway refuses more than
+#     128 tools per request, and Holded's MCP exposes ~388: it cannot run Holded.
+#   * The 2026-09-14 Gemini tool-loop defect
+#     (findings/2026-09-14-ref-key-breaks-every-gemini-model.md) no longer
+#     reproduces with gemini-3.8-flash on this gateway.
+model = "gemini/gemini-3.8-flash"
 
 # A hostname, not a secret, so it lives here by value.
 base_url = "https://llm.etendo.software/v1"
 
 # NEVER the key itself — only the name of the variable holding it.
-api_key_env = "OPENAI_API_KEY"
+api_key_env = "ETENDO_PROXY_API_KEY"
 
 temperature = 0
 
 [run]
-max_steps = 25
+# Tool-loop turns per attempt, the same for every platform. 50 since 2026-11-02 (was 25): at 25 four
+# Etendo probes ended at the cap mid-task; the cost of the extra steps is read from the tokens, which
+# decide before calls (rule 2).
+max_steps = 50
+
+# Whether the agent may send feedback through a platform's own tool. Off for comparisons: the
+# system prompt makes the agent's final report the only report, so a feedback call does not add a
+# turn to one platform only. Turn it on (or `make mcp-test FEEDBACK=1`) for a battery whose purpose
+# is to collect that product feedback.
+feedback_tools = false
 
 # Per tool call, how much of the RESULT body is stored in the run file. Results
-# are recorded so a failure is diagnosable from runs/ alone; the cap exists
-# because one `etendo_discover` answer is ~79 KB. The true size is always kept as
-# `resultBytes`, truncated or not.
-max_result_chars = 20000
+# are recorded so a failure is diagnosable from runs/ alone. Recording only: the
+# agent always sees the whole answer. 200000 keeps every answer seen so far whole
+# (the largest in the 2 Nov okr sweep was ~98 KB; at 20000, 11 % were cut — the
+# biggest, the ones worth reading when looking for savings). The true size is
+# always kept as `resultBytes`, truncated or not.
+max_result_chars = 200000
 
 # Attempts in flight per target (D44) — read by `make mcp-compare` ONLY
 # (default 4). `make mcp-test` ignores it and stays sequential unless
@@ -80,6 +85,9 @@ max_result_chars = 20000
 url  = "http://localhost:3100/mcp"
 auth = "oauth"
 platform = "etendo-go"
+# Optional. A failed attempt (no success, no harness error) is reported through this tool,
+# after the measurement and in its own session: it costs the comparison nothing.
+feedback_on_failure = "etendo_feedback"
 
 [targets.experimental]
 url  = "https://go.experimental.etendo.cloud/mcp"
@@ -96,14 +104,15 @@ url  = "https://go.staging.etendo.cloud/mcp"
 auth = "oauth"
 platform = "etendo-go"
 
-# The reference for `make mcp-compare TARGETS=local,holded` (plan §5.2). Decided
-# (plan §9): the Holded API key as a bearer first. UNVERIFIED against the live
-# server as of 2026-10-14 — if Holded rejects it, switch to `auth = "oauth"`
-# (drop token_env) and record which one worked here.
+# The reference for `make mcp-compare TARGETS=local,holded` (plan §5.2). OAuth,
+# like Etendo Go (decided 2026-10-23, supersedes plan §9 decision 7). Verified
+# against the live server on 2026-10-23: the 401 points at
+# https://app.holded.com, which advertises PKCE S256, public clients and
+# dynamic registration. Holded ignores `scope` and grants no refresh_token, so
+# an expired token means `make mcp-login TARGET=holded` again.
 [targets.holded]
 url  = "https://mcp.holded.com/mcp"
-auth = "bearer"
-token_env = "MCP_TEST_TARGET_HOLDED_TOKEN"
+auth = "oauth"
 platform = "holded"
 
 # A target you already hold a token for. No credentials in config: the token

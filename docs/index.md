@@ -12,11 +12,14 @@
 | [document-email-contract-implementation.md](document-email-contract-implementation.md) | Agent/developer tutorial for defining document-send email contracts and wiring frontend/backend behavior |
 | [NEO Headless API Reference](../modules/com.etendoerp.go/docs/neo-headless.md) | Full API reference for the runtime module (NeoServlet, selectors, processes, webhooks) |
 | [NEO Headless Extensibility Guide](neo-headless-extensibility.md) | How to extend/customize NEO Headless: NeoHandler hooks, configuration, patterns |
-| [Usage Measurement (ETP-5050)](usage-measurement.md) | Per-tenant daily usage measurement in shadow mode: the resource catalog, declarative vs strategy counting, the settling window and sealing pass, and the open **stock resource** problem |
+| [Usage Measurement (ETP-5050)](usage-measurement.md) | Per-tenant daily usage measurement in shadow mode: the resource catalog, declarative vs strategy counting, the settling window and sealing pass, the open **stock resource** problem, and scheduling the job (ETP-5051: the `usage-aggregation-schedule` flag, the Process Request, the cadence and the lag WARN). Plan quotas built on it — where they are enforced, the extensibility ladder, how to cap a resource — live in `com.etendoerp.go` `docs/plan-quotas.md` |
 | [NEO Entity Naming Investigation](neo-entity-naming-investigation.md) | Investigation report on `push-to-neo` naming, duplicate entities/fields, runtime endpoint resolution, and unification rule |
+| [Dynamic reports (engine)](dynamic-reports.md) | Shared notes of the interactive report views (`DynamicReportView`, the Journal's `DynamicJournalView`): selections in the URL, scope, validation, restore |
 | [NEO Constraints](neo-pending-constraints.md) | UNIQUE constraints applied to ETGO_SF_* tables (2026-04-13) — regression guard against duplicate inserts |
 | [NEO Duplicates Report 2026-04-13](neo-duplicates-report-2026-04-13.md) | Snapshot of spec/entity/field duplicates found on 2026-04-13 (pre-dedupe), plus the 54 AD-label naming cases |
 | [Widget Endpoints Guide](widget-endpoints.md) | How to create widget endpoints: handler pattern, XML registration, frontend `useWidget` hook, response contracts |
+| [Public API (unified reference)](public-api.md) | **Etendo Go Public API**: the three layers (UI flag, `/oauth2/api-keys` credential API, `/api/v1/*` resource API), field selection (`publicApi` curation or window-form default) and generation chain, gateway contract with ETag/If-Match concurrency, response language (`Accept-Language`/`Content-Language`), capabilities, OpenAPI endpoint matrix, and a validation checklist. |
+| [Public API configuration](public-api-configuration.md) | Step-by-step guide for product cells: publish or hide a field, read-only fields and entities, input-only fields, actions, the platform guarantees, and how to regenerate and verify the manifest. |
 | [Architecture Radar (sf-radar)](architecture-radar.md) | Guide for the sf-radar CLI tool — query and update architecture decisions (optional repo) |
 
 ## Testing
@@ -27,7 +30,7 @@
 | [testing/etendo-test-skill-review.md](testing/etendo-test-skill-review.md) | Where the `dev-assistant:etendo-test` skill conflicts with the test reuse policy, plus the upstream change request |
 | [e2e-testing-guide.md](e2e-testing-guide.md) | E2E testing guide: discover with agent-browser, automate with Playwright |
 | [etp-5045-durable-payment-state.md](etp-5045-durable-payment-state.md) | **ETP-5045 as one summary** (both repos): why payment state moved out of process memory into `ETGO_CHECKOUT_REQUEST` and `ETGO_BILLING_EVENT`, the forward-only checkout lifecycle, the webhook claim and its at-most-once crash window, why check ordering is a security control, the two Stripe credentials, and the `smartbuild` sampledata gap |
-| [stripe-local-testing.md](stripe-local-testing.md) | Stripe hosted Checkout local testing: offline webhook simulator and session stub, Test Mode forwarding, durable checkout/billing-event state (`ETGO_CHECKOUT_REQUEST`, `ETGO_BILLING_EVENT`), restart replay matrix, plus the ETP-5443 subscription lifecycle (grace anchor, correlation, offline/Test Mode recipes, the two account endpoints) |
+| [stripe-local-testing.md](stripe-local-testing.md) | Stripe hosted Checkout local testing: offline webhook simulator and session stub, Test Mode forwarding, durable checkout/billing-event state (`ETGO_CHECKOUT_REQUEST`, `ETGO_BILLING_EVENT`), restart replay matrix, plus the ETP-5443 subscription lifecycle (grace anchor, correlation, offline/Test Mode recipes, the two account endpoints) and ETP-5047 (open-row correlation, close on cancel and re-subscription, the lifecycle access matrix, the structured 402 and the `environment-access-enforcement-off` kill switch, disputes as alerts, a canceled customer buying again into a clean environment, matrix SF-STRIPE-LOCAL-21…27), and a §10 happy-flow walkthrough (demo expiry → purchase → billing period → failed renewal → grace → pay → cancel) |
 
 ## Tooling
 
@@ -37,6 +40,8 @@
 | [xml-regeneration-check.md](xml-regeneration-check.md) | **XML regeneration check**: compare original module XML vs export.database output without DB access |
 | [local-env-plugin.md](local-env-plugin.md) | **local-env plugin** (`local-env.d/plugins/etendo-go`): seeds the GO sample client into local-env's cached DB and starts one Etendo GO SPA per environment on its own `SPA_PORT`/`BFF_PORT`; how `make dev` / `make dev-local-core` honour those ports |
 | [ci-parity-install.md](ci-parity-install.md) | **CI parity install** (`make ci-parity`): bring the local Etendo checkout to the module/branch set CI installs, then clean DB + install — dry-run by default |
+| [task-pack.md](task-pack.md) | **Task pack** (`taskpack/ETP-XXXX`): several ready tasks (typically bot-worked) reviewed together, tested in one local-env environment and merged into `develop` through one PR per repo — review checklist, branch build, fixes, taking a task out |
+| [../.claude/skills/jenkins/SKILL.md](../.claude/skills/jenkins/SKILL.md) | **Jenkins, read-only** (`make jenkins`): jobs, pipeline source (repo/branch/Jenkinsfile), webhook filters, builds and console logs of `jenkins-go` and `jenkins2`; credentials in `~/.config/etendo-jenkins/config.json`; secrets masked in every output |
 
 ## Field & Pipeline Reference
 
@@ -58,12 +63,16 @@
 
 | File | Description |
 |------|-------------|
+| [Checkout plan consistency and introductory offer](plans/2026-11-11-checkout-plan-consistency.md) | ETP-6216 — explicit replacement of an unpaid checkout, immutable offer snapshots, monthly second-month offer, annual catalog prerequisites and validation boundaries |
 | [PRD.md](PRD.md) | Product requirements, decision map, pipeline, scope |
 | [PRD-anex.md](PRD-anex.md) | API versioning model (conceptual) |
 | [TDD.md](TDD.md) | Technical design, data models, validation rules, generator specs |
 | [TDD-anex.md](TDD-anex.md) | API versioning implementation details |
 | [plans/etp-5396-demo-to-pro-prd.md](plans/etp-5396-demo-to-pro-prd.md) | ETP-5396 — Demo-to-PRO product requirements, account billing, trial/grace policy and acceptance criteria; proposed, not implemented |
 | [plans/etp-5396-demo-to-pro-technical-design.md](plans/etp-5396-demo-to-pro-technical-design.md) | ETP-5396 — Final ETP-5045-2 baseline; modular boundaries for new billing/access logic and a thin legacy bridge, without refactoring existing Stripe coupling |
+| [plans/2026-10-28-ETP-5889-ETP-5908-product-movements-and-stock-panel-plan.md](plans/2026-10-28-ETP-5889-ETP-5908-product-movements-and-stock-panel-plan.md) | ETP-5889 (Movements tab) delivered and merged; ETP-5908 (stock side panel) paused. Decisions, deployment steps, KPI reading via Mixpanel, what was learned (section 11: ID merge, role testing, Datadog flag) and what to decide before the panel |
+| [plans/2026-11-11-customer-portal-sales-documents.md](plans/2026-11-11-customer-portal-sales-documents.md) | ETP-6209 — Customer portal for every sales document (quotations, orders, shipments, invoices and credit notes): one link per email send valid 48 h, renewal by email to the original To and CC, blocked/inactive/plan-expired checks, revoke action removed, read-only home/list/detail with the emailed PDF, KPI events, `bp-portal-link` gate. Parts A and B delivered; Part C (accept / reject), KPI semantics and link retention still open. Supersedes in part the ETP-5267 MVP plan `plans/2026-09-10-bp-self-service-portal.md` |
+| [plans/grid-customization-evaluation.md](plans/grid-customization-evaluation.md) | ETP-5834 — Grid customization (resize/reorder/visibility) and saved views: current-state evidence, option matrix (extend vs TanStack vs AG Grid vs MUI X), recommendation, saved-views contract proposal, rollout/rollback; decision PENDING human approval |
 | [conventions.md](conventions.md) | Edge case conventions (13 rules for extraction, validation, DB access) |
 | [decisions-versioning.md](decisions-versioning.md) | Decisions.json versioning system: writing migrations, batch upgrades, FAQ |
 
@@ -100,6 +109,7 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | Path | Description |
 |------|-------------|
 | [i18n-guide.md](i18n-guide.md) | **i18n reference**: hooks (`useUI`, `useLabel`, `useMenuLabel`), locale JSON structure, rules for adding translations, decision tree |
+| [customer-portal-link-token.md](customer-portal-link-token.md) | ETP-6209 CP-43 — how the customer portal removes its link token from the address bar (link formats, sessionStorage, referrer policy), why portal pages have no tracking (no GTM, Google Analytics, HubSpot, Datadog RUM or Mixpanel), and the access-log caveat of the first request |
 | [request-policy.md](request-policy.md) | **Request reference**: the single authenticated-`fetch` helper (`useApiFetch` / `apiFetch`), its options (`on401`, `baseUrl`, `token`), 401-to-logout wiring, how to give a test a session, and the two guardrails that keep raw `fetch` out |
 | [unsaved-changes-guard.md](unsaved-changes-guard.md) | **Unsaved-changes reference**: the single dirty-state registry, how to register a form (and give it a saver), the five consumers (unload, locale, navigation, clone, confirm), `GuardedNavLink` / `useGuardedNavigate`, and why react-router's `useBlocker` is not usable here |
 
@@ -108,9 +118,10 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | Path | Description |
 |------|-------------|
 | [feature-flags.md](feature-flags.md) | **Feature flag reference**: OpenFeature as the app API, provider order `VITE_FEATURE_FLAGS` → Datadog Feature Flags (ETP-5751) → ConfigCat fallback → safe defaults, `VITE_FLAGS_PROVIDER` and its rollback to ConfigCat, `useFeatureFlag`, safe defaults, the "visual gating only, never authorization" rule, `VITE_FEATURE_FLAGS`, the single swap point for changing control plane, exposure events, the flag code layout rule, and the tenant upgrade flow |
+| [flags-cli.md](flags-cli.md) | **Flags panel and bot monitor CLIs** (`make flags`, `make bots`): prerequisites (Google account), the PKCE browser login with paste fallback for remote machines, session lifetime and file, read-only roles, the full command reference (list/show, stage/ring/env, plan/apply/check, comms/notify, raw; `dev`/`run`/`log`/`tasks`/`pretickets` for the monitor), environment variables, exit codes, and a troubleshooting table |
 | [flag-debt.md](flag-debt.md) | **Flag debt scorecard** (`make flag-debt`): scores per-flag technical debt — touch points, missing tests, coverage, TTL overrun, and open items (deferred decisions the flag still carries) — derived from `flags-registry.json`, which is canonical for per-flag paths. Report-only in v0 |
 | [technical-debt-playbook.md](technical-debt-playbook.md) | **How to handle technical debt here** (agent-facing): debt belongs to the feature and the flag is the unit of accounting, so every feature is born behind a flag registered on day one. The taxonomy (4 spec states, `deferredItems`, `$knownGapComment`), the protocols (accepted debt is always a human decision; verify claims by grep pattern; never document a property the code lacks), and the flag lifecycle through retirement. Companion to the `feature-debt` skill |
-| [paid-tenant-infrastructure.md](paid-tenant-infrastructure.md) | **The `tenant-upgrade` feature as one linear narrative** (ETP-4686), self-contained and readable without the code: the product story from free tenant to second productive tenant, the flag architecture on both sides, the paywall contract and plan marker, the debt system through the current scorecard, and the two futures (hosted control plane, real payments) with their preconditions. Snapshot — the canonical sources are named in its header |
+| [paid-tenant-infrastructure.md](paid-tenant-infrastructure.md) | **The `tenant-upgrade` feature as one linear narrative** (ETP-4686), self-contained and readable without the code: the product story from free tenant to second productive tenant, the flag architecture on both sides, the paywall contract and plan marker, what happens after the purchase (grace, blocking, the pay path — ETP-5443/5047), the debt system through the current scorecard, and the two futures (hosted control plane, real payments) with their preconditions. Snapshot — the canonical sources are named in its header |
 
 ## Generated/custom windows
 
@@ -136,6 +147,7 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | File | Description |
 |------|-------------|
 | [ops/cloudfront-alb-routing.md](ops/cloudfront-alb-routing.md) | CloudFront + ALB routing for the SPA, same-origin `/etendo/*` forwarding, and deployment runbook |
+| [ops/public-api-gateway-deploy.md](ops/public-api-gateway-deploy.md) | Public API gateway manual build and deploy runbook: pinned SHAs, image tag convention, ECR/ECS steps, smoke check, rollback and deployment record |
 | [ops/transactional-email-security.md](ops/transactional-email-security.md) | Transactional email security runbook: secrets, throttle, suppression, kill switches, incident response, and metrics |
 | [ops/copilot-pr-review.md](ops/copilot-pr-review.md) | Copilot-aligned PR review gate: review instructions, deterministic findings, PR comments, and request-changes behavior |
 | [ops/window-doc-freshness.md](ops/window-doc-freshness.md) | Window-specific doc freshness warning: diff-based CI review for `docs/generated-custom-windows/<window>.md` |
@@ -143,6 +155,7 @@ General findings about how the Etendo Application Dictionary works. Not window-s
 | [ops/server-logs.md](ops/server-logs.md) | **Server logs**: tailing CloudWatch for experimental/production/demo1 (`make logs`), the per-env/per-service log group matrix, AWS CLI setup and troubleshooting |
 | [ops/mcp-copilot-metrics.md](ops/mcp-copilot-metrics.md) | **MCP / Copilot usage metrics**: `make mcp-metrics` (MCP calls, feedback, Copilot conversations/messages, total or per day) and `make mcp-usage` export; remote profile with `SSH_HOST` + `GRADLE_PROPERTIES` |
 | [ops/app-shell-observability.md](ops/app-shell-observability.md) | App Shell observability: providers, env vars, v1 events, privacy rules, and extension guide |
+| [ops/feature-usage-and-correlation.md](ops/feature-usage-and-correlation.md) | Feature keys, feature_opened, request attribution, Datadog forwarding, Java APM prerequisites, dashboards, adoption and cardinality (ETP-5646) |
 | [ops/mixpanel-kpi-emission-spec.md](ops/mixpanel-kpi-emission-spec.md) | Mixpanel KPI emission spec: frontend/backend runtime config, emitted events, advanced KPI gaps, and validation evidence |
 | [ops/saas-kpis/README.md](ops/saas-kpis/README.md) | Etendo SaaS KPI instrumentation catalog grouped by dimension, with Mixpanel-ready contracts and backend/definition gaps |
 
@@ -172,7 +185,7 @@ Plans follow a lifecycle: active in `plans/`, completed in `plans/completed/YYYY
 | File | Description |
 |------|-------------|
 | [plans/2026-08-27-recurring-billing-and-resource-limits-prd.md](plans/2026-08-27-recurring-billing-and-resource-limits-prd.md) | Recurring monthly billing, configurable resource limits and plan change (ETP-5045/5046/5047/5048/5049/5050/5051/5053) — supersedes the one-off checkout PRD for forward scope. **Draft for team validation** |
-| [plans/2026-09-22-etp-5443-subscription-lifecycle-design.md](plans/2026-09-22-etp-5443-subscription-lifecycle-design.md) | ETP-5443 — Wires Stripe subscription/invoice webhooks into the `EnvironmentAccessPolicy` access decision and gives the account owner a Subscription section on `/account` reaching the Stripe Customer Portal; implements part of the recurring-billing PRD above. **Approved for implementation** |
+| [plans/2026-09-22-etp-5443-subscription-lifecycle-design.md](plans/2026-09-22-etp-5443-subscription-lifecycle-design.md) | ETP-5443 — Wires Stripe subscription/invoice webhooks into the `EnvironmentAccessPolicy` access decision and gives the account owner a Subscription section on `/account` reaching the Stripe Customer Portal; implements part of the recurring-billing PRD above. **Approved for implementation**; storage, correlation and enforcement since extended by ETP-5046/5047 (note at its top) |
 | [plans/2026-09-22-etp-5443-subscription-lifecycle-plan.md](plans/2026-09-22-etp-5443-subscription-lifecycle-plan.md) | ETP-5443 — Task-by-task implementation plan for the design above (pure lifecycle interpretation, webhook correlation, the two account endpoints, API clients, the Subscription section, E2E) |
 | [plans/2026-08-03-etp-4315-attachment-preview-sync.md](plans/2026-08-03-etp-4315-attachment-preview-sync.md) | ETP-4315 — Purchase invoice/goods receipt attachment vs. preview sync: root cause, window inventory, reverse-plan rejection, forward-plan cost, open questions — **investigation in progress** |
 | [plans/completed/2026-03-12/process-and-report-pipeline.md](plans/completed/2026-03-12/process-and-report-pipeline.md) | Process & Report Pipeline — **All 4 phases complete** (processes, reports, form detection, unified entry point) |

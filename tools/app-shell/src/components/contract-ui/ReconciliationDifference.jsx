@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from 'react';
-import { AlertCircle, BookText, Check } from 'lucide-react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { WarningCircleIcon, BookOpenTextIcon, CheckIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import {
   Dialog,
@@ -54,7 +54,7 @@ export function DifferenceBanner({ info, currency, onDismiss, onPost, windowRead
       data-testid="recon-difference-banner"
     >
       <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--status-warning-border)]">
-        <AlertCircle className="h-4 w-4 text-[var(--status-warning-fg)]" data-testid="AlertCircle__recon-diff" />
+        <WarningCircleIcon className="h-4 w-4 text-[var(--status-warning-fg)]" data-testid="AlertCircle__recon-diff" />
       </span>
       {/* Title only. The design's subtitle ("El extracto es de X y ya has conciliado Y con Mov. Z")
           was dropped: its three figures are all on screen already — the line total in the left
@@ -89,7 +89,7 @@ export function DifferenceBanner({ info, currency, onDismiss, onPost, windowRead
             className="h-9 gap-1.5 px-3.5 text-[13px] font-semibold bg-[hsl(var(--text-primary))] text-primary-foreground hover:bg-accent-highlight hover:text-accent-highlight-foreground"
             data-testid="recon-difference-open"
           >
-            <BookText className="h-[15px] w-[15px]" data-testid="BookText__recon-diff" />
+            <BookOpenTextIcon className="h-[15px] w-[15px]" data-testid="BookText__recon-diff" />
             {ui('financeReconcileDiffAction')}
           </Button>
         )}
@@ -145,14 +145,20 @@ export function DifferenceModal({
   const [glItem, setGlItem] = useState(defaultGlItem ?? null);
   const [description, setDescription] = useState('');
 
-  // Re-seed on every open: the account default may have changed, and a previous run's description
-  // must not leak into the next line's adjustment.
+  // Re-seed only on the closed -> open transition: the account default may have changed, and a
+  // previous run's description must not leak into the next line's adjustment. `defaultGlItem` is
+  // deliberately NOT a dependency: hosts build it as an inline object literal, so its identity
+  // changes on every host re-render (e.g. a polling hook) and would wipe what the user typed or
+  // picked while the modal is open (ETP-5770). The latest value is read at the open transition.
+  const wasOpenRef = useRef(false);
   useEffect(() => {
-    if (open) {
+    if (open && !wasOpenRef.current) {
       setGlItem(defaultGlItem ?? null);
       setDescription('');
     }
-  }, [open, defaultGlItem]);
+    wasOpenRef.current = open;
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- see comment above: re-seed on open only
+  }, [open]);
 
   const confirm = useCallback(() => {
     onConfirm({ glItemId: glItem?.id ?? '', description: description.trim() });
@@ -165,7 +171,12 @@ export function DifferenceModal({
       open={open}
       onOpenChange={(v) => { if (!v) onClose(); }}
       data-testid="Dialog__recon-difference">
-      <DialogContent className="max-w-lg bg-card" data-testid="recon-difference-dialog">
+      <DialogContent
+        className="max-w-lg bg-card"
+        // Radix would focus the first focusable element (the concept picker), and the picker opens
+        // its dropdown on focus. Keep focus out so the user opens it deliberately (ETP-5770).
+        onOpenAutoFocus={(e) => e.preventDefault()}
+        data-testid="recon-difference-dialog">
         <DialogHeader data-testid="DialogHeader__recon-difference">
           <DialogTitle data-testid="DialogTitle__recon-difference">
             {ui('financeReconcileDiffModalTitle')}
@@ -254,7 +265,7 @@ export function DifferenceModal({
             disabled={busy || !glItem?.id}
             className="gap-1.5 bg-[hsl(var(--text-primary))] text-primary-foreground hover:bg-accent-highlight hover:text-accent-highlight-foreground"
             data-testid="recon-difference-confirm">
-            <Check className="h-4 w-4" data-testid="Check__recon-difference" />
+            <CheckIcon className="h-4 w-4" data-testid="Check__recon-difference" />
             {ui('financeReconcileDiffConfirm')}
           </Button>
         </DialogFooter>

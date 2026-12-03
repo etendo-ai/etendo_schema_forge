@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Info, X } from 'lucide-react';
+import { InfoIcon, XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 
 /**
@@ -28,11 +28,14 @@ import { useUI } from '@/i18n';
  * Props:
  *  - children:      banner content (already-resolved text or nodes)
  *  - tone:          'info' (default) | 'warning' | 'success' | 'danger'
- *  - icon:          lucide icon component (defaults to Info; pass null to hide)
+ *  - icon:          Phosphor icon component (defaults to Info; pass null to hide)
  *  - dismissible:   renders the close button (default true; pass false for a banner that must
  *                   never be closed, e.g. one that IS the whole body of its container)
  *  - onDismiss:     click handler; supplying it switches the banner to controlled mode
  *  - reopenSignal:  changing value that un-dismisses an uncontrolled banner
+ *  - action:        optional node rendered at the right, before the close button (e.g. a
+ *                   "Ver detalle" button). Omitted by every caller that predates it, so their
+ *                   layout is unchanged.
  *  - dismissTestId: data-testid for the close button (default 'info-banner-dismiss')
  *  - className:     extra classes merged onto the container (e.g. margins)
  */
@@ -52,10 +55,11 @@ const TONES = {
 export function InfoBanner({
   children,
   tone = 'info',
-  icon: Icon = Info,
+  icon: Icon = InfoIcon,
   dismissible = true,
   onDismiss,
   reopenSignal,
+  action,
   dismissTestId = 'info-banner-dismiss',
   className = '',
   ...rest
@@ -74,6 +78,7 @@ export function InfoBanner({
     >
       {Icon && <Icon className={`h-5 w-5 shrink-0 ${t.icon}`} data-testid="Icon__f7c55d" />}
       <p className={`flex-1 text-sm font-medium leading-6 ${t.text}`}>{children}</p>
+      {action && <div className="shrink-0">{action}</div>}
       {dismissible && (
         <button
           type="button"
@@ -82,7 +87,7 @@ export function InfoBanner({
           data-testid={dismissTestId}
           className={`rounded-full p-1 transition-colors ${t.dismiss}`}
         >
-          <X className="h-4 w-4" data-testid="X__f7c55d" />
+          <XIcon className="h-4 w-4" data-testid="X__f7c55d" />
         </button>
       )}
     </div>

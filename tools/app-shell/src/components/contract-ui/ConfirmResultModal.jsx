@@ -1,23 +1,32 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { Check, ChevronRight, FileText, ReceiptText, Truck, X } from 'lucide-react';
+import {
+  CheckIcon,
+  CaretRightIcon,
+  FileTextIcon,
+  ReceiptIcon,
+  TruckIcon,
+  XIcon,
+} from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { StatusTag } from '@/components/ui/status-tag';
 import { isOwnEscape, useDialogFocusTrap } from './ActionChoiceModal.jsx';
+import { isCompletedStatus } from '../../lib/docStatus.js';
 
 // ── Type config ───────────────────────────────────────────────────────────────
 // One row per document type: card label, single-document title, «Ver ...» button label, card
 // glyph and grammatical gender (drives the «Completado/Completada» badge).
 
 const TYPE_CONFIG = {
-  salida:               { labelKey: 'confirmResultModal.docType.salida',               titleKey: 'confirmResultModal.title.albaran',              viewKey: 'soViewShipment', Icon: Truck,       gender: 'masculine' },
-  entrada:              { labelKey: 'confirmResultModal.docType.entrada',              titleKey: 'confirmResultModal.title.albaranCompra',         viewKey: 'poViewReceipt',  Icon: Truck,       gender: 'masculine' },
-  facturaVenta:         { labelKey: 'confirmResultModal.docType.facturaVenta',         titleKey: 'confirmResultModal.title.factura',              viewKey: 'soViewInvoice',  Icon: ReceiptText, gender: 'feminine' },
-  facturaCompra:        { labelKey: 'confirmResultModal.docType.facturaCompra',        titleKey: 'confirmResultModal.title.factura',              viewKey: 'poViewInvoice',  Icon: ReceiptText, gender: 'feminine' },
-  facturaRectificativa: { labelKey: 'confirmResultModal.docType.facturaRectificativa', titleKey: 'confirmResultModal.title.facturaRectificativa', viewKey: 'soViewInvoice',  Icon: ReceiptText, gender: 'feminine' },
-  pedidoVenta:          { labelKey: 'confirmResultModal.docType.pedidoVenta',          titleKey: 'confirmResultModal.title.pedido',               viewKey: 'sqViewOrder',    Icon: FileText,    gender: 'masculine' },
+  salida:               { labelKey: 'confirmResultModal.docType.salida',               titleKey: 'confirmResultModal.title.albaran',              viewKey: 'soViewShipment', Icon: TruckIcon,       gender: 'masculine' },
+  entrada:              { labelKey: 'confirmResultModal.docType.entrada',              titleKey: 'confirmResultModal.title.albaranCompra',         viewKey: 'poViewReceipt',  Icon: TruckIcon,       gender: 'masculine' },
+  facturaVenta:         { labelKey: 'confirmResultModal.docType.facturaVenta',         titleKey: 'confirmResultModal.title.factura',              viewKey: 'soViewInvoice',  Icon: ReceiptIcon, gender: 'feminine' },
+  facturaCompra:        { labelKey: 'confirmResultModal.docType.facturaCompra',        titleKey: 'confirmResultModal.title.factura',              viewKey: 'poViewInvoice',  Icon: ReceiptIcon, gender: 'feminine' },
+  facturaRectificativa: { labelKey: 'confirmResultModal.docType.facturaRectificativa', titleKey: 'confirmResultModal.title.facturaRectificativa', viewKey: 'soViewInvoice',  Icon: ReceiptIcon, gender: 'feminine' },
+  pedidoVenta:          { labelKey: 'confirmResultModal.docType.pedidoVenta',          titleKey: 'confirmResultModal.title.pedido',               viewKey: 'sqViewOrder',    Icon: FileTextIcon,    gender: 'masculine' },
   // Purchases-side returns (return-to-vendor shipment and its rectificative invoice).
-  devolucionCompra:           { labelKey: 'confirmResultModal.docType.devolucionCompra',           titleKey: 'confirmResultModal.title.devolucionCompra',           viewKey: 'confirmResultModal.view.devolucion', Icon: Truck,       gender: 'feminine' },
-  facturaRectificativaCompra: { labelKey: 'confirmResultModal.docType.facturaRectificativaCompra', titleKey: 'confirmResultModal.title.facturaRectificativaCompra', viewKey: 'poViewInvoice',                     Icon: ReceiptText, gender: 'feminine' },
+  devolucionCompra:           { labelKey: 'confirmResultModal.docType.devolucionCompra',           titleKey: 'confirmResultModal.title.devolucionCompra',           viewKey: 'confirmResultModal.view.devolucion', Icon: TruckIcon,       gender: 'feminine' },
+  devolucionVenta:            { labelKey: 'confirmResultModal.docType.devolucionVenta',            titleKey: 'confirmResultModal.title.devolucionVenta',            viewKey: 'confirmResultModal.view.devolucion', Icon: TruckIcon,       gender: 'feminine' },
+  facturaRectificativaCompra: { labelKey: 'confirmResultModal.docType.facturaRectificativaCompra', titleKey: 'confirmResultModal.title.facturaRectificativaCompra', viewKey: 'poViewInvoice',                     Icon: ReceiptIcon, gender: 'feminine' },
 };
 
 // Unknown types keep the historical fallback of this component.
@@ -61,7 +70,7 @@ function DocCard({ doc, index, ui, onOpen }) {
   const navigable = Boolean(doc.route);
   // ETP-5381: the badge follows the real status — invoices are confirmed on creation while a
   // shipment in the same popup is still a draft, so this is per document, never blanket.
-  const completed = doc.documentStatus === 'CO';
+  const completed = isCompletedStatus(doc.documentStatus);
   const statusLabel = ui(completed ? COMPLETED_KEY_BY_GENDER[cfg.gender] : 'confirmResultModal.status.draft');
 
   const content = (
@@ -80,7 +89,7 @@ function DocCard({ doc, index, ui, onOpen }) {
       </span>
       {navigable && (
         <span style={chevronBoxStyle} aria-hidden="true">
-          <ChevronRight size={20} data-testid="ChevronRight__a46cc0" />
+          <CaretRightIcon size={20} data-testid="ChevronRight__a46cc0" />
         </span>
       )}
     </>
@@ -230,7 +239,7 @@ export function ConfirmResultModal({ docs = [], navigate, onClose, onNavigate })
           className={FOCUS_RING_CLS}
           style={closeIconBtnStyle}
         >
-          <X size={20} data-testid="X__a46cc0" />
+          <XIcon size={20} data-testid="X__a46cc0" />
         </button>
 
         <div style={headerStyle}>
@@ -241,8 +250,8 @@ export function ConfirmResultModal({ docs = [], navigate, onClose, onNavigate })
           {banner && (
             <div style={bannerWrapperStyle}>
               <div role="status" data-testid="confirm-result-banner" style={bannerStyle}>
-                {/* Figma: bare check mark (no circle) in a 24×24 box; lucide's glyph is ~16×11 at size 24. */}
-                <Check size={24} strokeWidth={1.5} color={SUCCESS_ACCENT} style={{ flexShrink: 0 }} aria-hidden="true" data-testid="Check__a46cc0" />
+                {/* Figma: bare check mark (no circle) in a 24×24 box. */}
+                <CheckIcon size={24} color={SUCCESS_ACCENT} style={{ flexShrink: 0 }} aria-hidden="true" data-testid="Check__a46cc0" />
                 <div style={bannerTextStyle}>
                   <div style={bannerLineStyle}>{banner}</div>
                   <div style={bannerHintStyle}>{bannerHint}</div>
@@ -276,14 +285,14 @@ export function ConfirmResultModal({ docs = [], navigate, onClose, onNavigate })
                   type="button"
                   onClick={() => openDoc(singleDoc)}
                   data-testid="action-confirm-result-view"
-                  className={FOCUS_RING_CLS}
+                  className={PRIMARY_BTN_CLS}
                   style={primaryBtnStyle}
                 >
                   {ui(getConfirmResultTypeConfig(singleDoc.type).viewKey)}
                 </button>
               </>
             ) : (
-              <button {...closeButtonProps} ref={primaryRef} style={primaryBtnStyle}>
+              <button {...closeButtonProps} className={PRIMARY_BTN_CLS} ref={primaryRef} style={primaryBtnStyle}>
                 {ui('soClose')}
               </button>
             )}
@@ -402,10 +411,13 @@ const pillBaseStyle = {
   fontSize: 14, lineHeight: '24px', fontWeight: 500, cursor: 'pointer', whiteSpace: 'nowrap',
 };
 
-const primaryBtnStyle = {
-  ...pillBaseStyle,
-  border: 'none', background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
-};
+// Colour, hover, shadow, transition and focus ring come from the same classes as the shared
+// default Button (core button.jsx: `bg-primary ... shadow hover:bg-primary/90`), so this button
+// reads exactly like the «Confirmar» of the order windows. Only the shape is inline. The ring
+// gets an offset so it stays visible against the blue (the original ring is the same blue).
+const PRIMARY_BTN_CLS = 'bg-primary text-primary-foreground shadow transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring focus-visible:ring-offset-2';
+
+const primaryBtnStyle = { ...pillBaseStyle, border: 'none' };
 
 const secondaryBtnStyle = {
   ...pillBaseStyle,

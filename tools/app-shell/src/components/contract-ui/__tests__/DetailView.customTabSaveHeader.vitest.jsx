@@ -134,7 +134,6 @@ vi.mock('../DocumentTotalsPanel.jsx', () => ({ default: () => null }));
 vi.mock('../BalanceFooterPanel.jsx', () => ({ default: () => null }));
 vi.mock('../LinesSelectionBar.jsx', () => ({ default: () => null }));
 vi.mock('../DocumentStatusPill.jsx', () => ({ default: () => null }));
-vi.mock('@/components/attachments/AttachmentIcon', () => ({ AttachmentIcon: () => <span>A</span> }));
 
 const MockForm = ({ data }) => <div data-testid="mock-form">{data?.documentNo}</div>;
 const MockDetailTable = () => <div data-testid="mock-detail-table" />;
@@ -435,6 +434,27 @@ describe('renderCustomTabPanels — passes isDocumentReadOnly through (ETP-5205)
     });
 
     expect(stubProps.isDocumentReadOnly).toBeFalsy();
+  });
+});
+
+// [ETP-5830] — the role tier (the `window` prop) is what locks writes in a custom tab;
+// the static `api.window.readOnly` flag must not, or a completed document's Attachments
+// tab would stop accepting files (ETP-5526).
+describe('renderCustomTabPanels — passes accessReadOnly from the role tier only (ETP-5830)', () => {
+  it('passes accessReadOnly=true when the role tier is read-only', async () => {
+    await act(async () => {
+      renderView({ window: { readOnly: true } });
+    });
+
+    expect(stubProps.accessReadOnly).toBe(true);
+  });
+
+  it('passes accessReadOnly=false for a statically read-only window with a full role tier', async () => {
+    await act(async () => {
+      renderView({ api: { window: { readOnly: true } } });
+    });
+
+    expect(stubProps.accessReadOnly).toBe(false);
   });
 });
 

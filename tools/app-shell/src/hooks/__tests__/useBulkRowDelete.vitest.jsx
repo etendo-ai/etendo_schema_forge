@@ -1,5 +1,6 @@
+// @covers tools/app-shell/src/hooks/useBulkRowDelete.jsx
 import { renderHook, act } from '@testing-library/react';
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useBulkRowDelete } from '../useBulkRowDelete';
 
@@ -32,6 +33,9 @@ vi.mock('@/i18n', () => ({
       bulkDeleteAllSucceeded: '{count} record(s) deleted successfully.',
       bulkDeletePartialFailure: '{succeeded} of {total} record(s) deleted. {failed} could not be deleted.',
       bulkDeleteAllFailed: 'None of the {count} selected record(s) could be deleted.',
+      bulkDeleteInProgress: 'Deleting…',
+      bulkDeleteInProgressMessage: 'Deleting {count} record(s). This may take a few seconds.',
+      bulkDeleteProgressMessage: 'Deleting {processed} of {total} records…',
       // ETP-5111 — the two account-delete blocker sentences the tests below exercise. Present so
       // the reason assertion goes through the REAL translation path (`translateAccountDeleteBlocked`
       // recognises the "Cannot delete this account. " prefix and answers with ONE generic
@@ -63,6 +67,19 @@ vi.mock('@/auth/api', () => ({
 // message was never shown to anyone; now that a single-record failure surfaces the message
 // verbatim, an unfaithful mock here would hide what the user actually reads. Every pre-existing
 // test below supplies `body.message`, so this only affects the message-less case.
+// ETP-6143 — the server-side bulk path goes through `useBatch`; a spec-shaped base URL selects it.
+// Every other test here uses a non-spec base URL, so they never reach this mock.
+const { runBatchMock } = vi.hoisted(() => ({ runBatchMock: vi.fn() }));
+vi.mock('@/components/copilot/ocr/ingest/useBatch.js', () => ({
+  useBatch: () => ({ runBatch: runBatchMock }),
+}));
+// ETP-6143 — a stand-in record cache, so the bulk path's cross-spec invalidation can be observed.
+const { cacheMock } = vi.hoisted(() => ({ cacheMock: { invalidate: vi.fn() } }));
+vi.mock('@etendo-ai/app-shell-core/data', async (importOriginal) => ({
+  ...(await importOriginal()),
+  useOptionalDataCache: () => ({ cache: cacheMock }),
+}));
+
 vi.mock('@/hooks/useEntity', () => ({
   extractErrorMessage: async (res) => {
     try {
@@ -660,5 +677,201 @@ describe('useBulkRowDelete', () => {
 
     // Let the pending fetch resolve so the test doesn't leak into the next one.
     await act(async () => { resolveFetch({ ok: true }); });
+  });
+});
+
+// ETP-5758 — useBulkRowDelete is now a thin wrapper over useBatchDeleteDialog: the dialog, its
+// in-progress lock and the outcome toast come from the generic hook, under the `bulk-delete` scope
+// ListView / ListModalWindow (and their e2e specs) have always published.
+describe('useBulkRowDelete — generic dialog wrapper (ETP-5758)', () => {
+  const opts = {
+    apiBaseUrl: 'http://localhost/api',
+    entity: 'header',
+    token: 'test-token',
+  };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    globalThis.fetch = vi.fn();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  function Host({ hookOpts }) {
+    const { requestBulkDelete, bulkDeleteDialog, deleting } = useBulkRowDelete(hookOpts);
+    return (
+      <>
+        <span data-testid="deleting-flag">{String(deleting)}</span>
+        <button onClick={() => requestBulkDelete([{ id: 'a' }, { id: 'b' }])}>Bulk</button>
+        {bulkDeleteDialog}
+      </>
+    );
+  }
+
+  it('publishes the bulk-delete testid family (not batch-delete) on the shared dialog', async () => {
+    const user = userEvent.setup();
+    render(<Host hookOpts={{ ...opts, onSuccess: vi.fn() }} />);
+
+    await user.click(screen.getByText('Bulk'));
+
+    for (const id of [
+      'DialogContent__bulk-delete', 'DialogHeader__bulk-delete', 'DialogTitle__bulk-delete',
+      'DialogDescription__bulk-delete', 'DialogFooter__bulk-delete',
+      'Button__bulk-delete-cancel', 'bulk-delete-confirm',
+    ]) {
+      expect(screen.getByTestId(id)).toBeInTheDocument();
+    }
+    expect(screen.queryByTestId('batch-delete-confirm')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('Button__batch-delete-cancel')).not.toBeInTheDocument();
+  });
+
+  it('shows the generic in-progress state under the bulk-delete scope while the DELETEs run, then closes', async () => {
+    const resolvers = [];
+    globalThis.fetch.mockImplementation(() => new Promise((resolve) => { resolvers.push(resolve); }));
+    const onSuccess = vi.fn();
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    render(<Host hookOpts={{ ...opts, onSuccess }} />);
+
+    await user.click(screen.getByText('Bulk'));
+    await user.click(screen.getByTestId('bulk-delete-confirm'));
+
+    expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId('bulk-delete-spinner')).toBeInTheDocument();
+    expect(screen.getByTestId('bulk-delete-confirm')).toHaveTextContent('Deleting…');
+    expect(screen.getByTestId('DialogDescription__bulk-delete'))
+      .toHaveTextContent('Deleting 2 record(s). This may take a few seconds.');
+    expect(screen.getByTestId('DialogContent__bulk-delete')).toHaveAttribute('aria-busy', 'true');
+    expect(screen.getByTestId('deleting-flag')).toHaveTextContent('true');
+
+    // Not dismissible mid-batch.
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByTestId('DialogOverlay__6a5928'));
+    expect(screen.getByTestId('DialogContent__bulk-delete')).toBeInTheDocument();
+    expect(onSuccess).not.toHaveBeenCalled();
+
+    await act(async () => { resolvers.forEach((r) => r({ ok: true })); });
+
+    await waitFor(() => expect(screen.queryByTestId('DialogContent__bulk-delete')).not.toBeInTheDocument());
+    expect(onSuccess).toHaveBeenCalledWith([{ id: 'a' }, { id: 'b' }], []);
+    expect(screen.getByTestId('deleting-flag')).toHaveTextContent('false');
+  });
+
+  it.each([
+    ['undefined', undefined],
+    ['empty string', ''],
+    ['null', null],
+  ])('does not open the dialog at all when apiBaseUrl is %s', async (_label, apiBaseUrl) => {
+    const user = userEvent.setup();
+    render(<Host hookOpts={{ ...opts, apiBaseUrl, onSuccess: vi.fn() }} />);
+
+    await user.click(screen.getByText('Bulk'));
+
+    expect(screen.queryByText('Delete records')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('bulk-delete-confirm')).not.toBeInTheDocument();
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+});
+
+
+describe('useBulkRowDelete — one async batch job for a spec URL (ETP-6143)', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    globalThis.fetch = vi.fn();
+  });
+
+  it('sends ONE async batch of DELETE operations instead of a DELETE per row', async () => {
+    runBatchMock.mockImplementation(async (ops, { onProgress }) => {
+      onProgress({ processedRows: 1, totalRows: 2 });
+      return {
+        committed: false,
+        partial: true,
+        rows: [
+          { ids: ['del-0'], committed: true },
+          { ids: ['del-1'], committed: false, error: { status: 409, message: 'In use' } },
+        ],
+      };
+    });
+    const onSuccess = vi.fn();
+    function TestComponent() {
+      const { requestBulkDelete, bulkDeleteDialog } = useBulkRowDelete({
+        apiBaseUrl: '/sws/neo/product', entity: 'header', token: 't', onSuccess,
+      });
+      return (
+        <>
+          <button onClick={() => requestBulkDelete([{ id: 'r1' }, { id: 'r2' }])}>Bulk</button>
+          {bulkDeleteDialog}
+        </>
+      );
+    }
+    render(<TestComponent />);
+    act(() => { screen.getByText('Bulk').click(); });
+    fireEvent.click(screen.getByTestId('bulk-delete-confirm'));
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith([{ id: 'r1' }], [{ id: 'r2' }]));
+    expect(runBatchMock).toHaveBeenCalledTimes(1);
+    const [ops, options] = runBatchMock.mock.calls[0];
+    expect(ops).toEqual([
+      { id: 'del-0', spec: 'product', entity: 'header', method: 'DELETE', recordId: 'r1' },
+      { id: 'del-1', spec: 'product', entity: 'header', method: 'DELETE', recordId: 'r2' },
+    ]);
+    expect(options.async).toBe(true);
+    expect(globalThis.fetch).not.toHaveBeenCalled();
+  });
+
+  function renderBulk(apiBaseUrl, onSuccess) {
+    function TestComponent() {
+      const { requestBulkDelete, bulkDeleteDialog } = useBulkRowDelete({
+        apiBaseUrl, entity: 'header', token: 't', onSuccess,
+      });
+      return (
+        <>
+          <button onClick={() => requestBulkDelete([{ id: 'r1' }, { id: 'r2' }])}>Bulk</button>
+          {bulkDeleteDialog}
+        </>
+      );
+    }
+    render(<TestComponent />);
+    act(() => { screen.getByText('Bulk').click(); });
+    fireEvent.click(screen.getByTestId('bulk-delete-confirm'));
+  }
+
+  it('marks the caches that depend on the spec stale once rows were deleted', async () => {
+    runBatchMock.mockResolvedValue({ committed: true, operations: [] });
+    const onSuccess = vi.fn();
+    renderBulk('/sws/neo/contacts', onSuccess);
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith([{ id: 'r1' }, { id: 'r2' }], []));
+    expect(cacheMock.invalidate).toHaveBeenCalledWith({ entity: 'selector' });
+  });
+
+  it('leaves the caches alone when the job deleted nothing', async () => {
+    runBatchMock.mockResolvedValue({
+      committed: false,
+      partial: true,
+      rows: [
+        { ids: ['del-0'], committed: false, error: { status: 409, message: 'In use' } },
+        { ids: ['del-1'], committed: false, error: { status: 409, message: 'In use' } },
+      ],
+    });
+    const onSuccess = vi.fn();
+    renderBulk('/sws/neo/contacts', onSuccess);
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith([], [{ id: 'r1' }, { id: 'r2' }]));
+    expect(cacheMock.invalidate).not.toHaveBeenCalled();
+  });
+
+  it('reports an unreadable job as an unknown outcome, not as every row failing', async () => {
+    runBatchMock.mockRejectedValue(new Error('Batch job status failed (502)'));
+    const onSuccess = vi.fn();
+    renderBulk('/sws/neo/contacts', onSuccess);
+
+    await waitFor(() => expect(onSuccess).toHaveBeenCalledWith([], [], { outcomeUnknown: true }));
+    const { toast } = await import('sonner');
+    expect(toast.warning).toHaveBeenCalledWith('bulkDeleteOutcomeUnknown');
+    expect(toast.error).not.toHaveBeenCalled();
+    // The job may have deleted rows before its status stopped answering.
+    expect(cacheMock.invalidate).toHaveBeenCalledWith({ entity: 'selector' });
   });
 });

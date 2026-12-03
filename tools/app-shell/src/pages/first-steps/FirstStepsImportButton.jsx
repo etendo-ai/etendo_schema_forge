@@ -1,10 +1,11 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Upload } from 'lucide-react';
-import { ImportDialog } from '@etendosoftware/app-shell-core/components/import/ImportDialog.jsx';
-import { useAuthOptional } from '@etendosoftware/app-shell-core/auth';
+import { UploadSimpleIcon } from '@phosphor-icons/react';
+import { ImportDialog } from '@etendo-ai/app-shell-core/components/import/ImportDialog.jsx';
+import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
 import { getSpecBaseUrl } from '@/lib/neoBaseUrl.js';
 import { useWindowImportDialog } from '@/components/contract-ui/useWindowImportDialog.js';
 import { loadImportConfig } from '@/pages/first-steps/firstStepsImport.js';
+import { useFlagGatedImportConfig } from '@/lib/importFlagGates.js';
 
 /**
  * ETP-5190 — runs a window's REAL import from inside the checklist.
@@ -29,7 +30,9 @@ export default function FirstStepsImportButton({ step, ui, disabled = false }) {
   // `undefined` = still loading, `null` = this window declares no import. The contract and the
   // descriptor are pulled in on demand so they stay out of the entry chunk; this component only
   // renders once its row is expanded, so the fetch starts when the user opens the step.
-  const [importConfig, setImportConfig] = useState(undefined);
+  const [loadedImportConfig, setImportConfig] = useState(undefined);
+  // Same flag-gated field list as the list view's dialog (`window.import.fields[].hiddenWhenFlag`).
+  const importConfig = useFlagGatedImportConfig(loadedImportConfig);
   useEffect(() => {
     let cancelled = false;
     loadImportConfig(step.importSpec).then((config) => {
@@ -59,7 +62,7 @@ export default function FirstStepsImportButton({ step, ui, disabled = false }) {
         className="flex items-center gap-1.5 rounded-md border px-3 py-1 text-xs font-medium text-foreground cursor-pointer hover:bg-muted/50"
         data-testid={`first-steps-import-${step.id}`}
       >
-        <Upload className="h-3.5 w-3.5" data-testid={`first-steps-import-icon-${step.id}`} />
+        <UploadSimpleIcon className="h-3.5 w-3.5" data-testid={`first-steps-import-icon-${step.id}`} />
         {ui('import')}
       </button>
       {open && importConfig && (

@@ -208,10 +208,16 @@ export const api = {
   },
   "labelOverrides": {
     "en_US": {
-      "Processed": "Status"
+      "Processed": "Status",
+      "C_UOM_ID": "Unit"
     },
     "es_ES": {
-      "Processed": "Estado"
+      "Processed": "Estado",
+      "C_UOM_ID": "Unidad"
+    },
+    "es_AR": {
+      "Processed": "Estado",
+      "C_UOM_ID": "Unidad"
     }
   }
 };
@@ -261,7 +267,7 @@ export default function InventoryPage({ windowName, recordId, ...props }) {
         draftMode={draftMode}
         requiredHeaderFields={requiredHeaderFields}
         statusEnumLabels={{"true":"statusProcessed","false":"statusDraft"}}
-        lockedAlert={{"title":"goodsMovementsLockedTitle","message":"goodsMovementsLockedMessage","actionLabel":"goodsMovementsLockedAction","navigateTo":"/physical-inventory/new"}}
+        lockedAlert={{"title":"physicalInventoryLockedTitle","message":"physicalInventoryLockedMessage","actionLabel":"physicalInventoryLockedAction","navigateTo":"/physical-inventory/new"}}
         labelOverrides={labelOverrides}
         {...props} window={effectiveWindow}
       />

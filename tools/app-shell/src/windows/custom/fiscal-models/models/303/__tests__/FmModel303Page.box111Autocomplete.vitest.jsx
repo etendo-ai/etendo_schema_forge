@@ -95,16 +95,8 @@ vi.mock('../AeatSubmitFlow.jsx', () => ({
   default: () => null,
   isMissingDefaultIaeActivity: () => false,
 }));
-vi.mock('lucide-react', () => ({
-  // ETP-5584 — the detail status chip renders lucide's Check for success tones.
-  Check: () => null,
-  Settings: () => null, Download: () => null, ArrowLeft: () => null, Save: () => null, OctagonAlert: () => null,
-  TriangleAlert: () => null, CircleCheck: () => null, ArrowLeftRight: () => null,
-  Calculator: () => null, Loader2: () => null, MoreVertical: () => null,
-  TrendingUp: () => null, TrendingDown: () => null, Clock: () => null,
-  ClipboardCheck: () => null, ReceiptText: () => null, Folder: () => null,
-  FileCheck: () => null, Landmark: () => null,
-}));
+import { allIconsAs } from '@/test/iconMock.js';
+vi.mock('@phosphor-icons/react', async importOriginal => allIconsAs(() => null, importOriginal));
 
 import FmModel303Page from '../FmModel303Page.jsx';
 import { jsonResponse } from '@/test/realApiFetch.js';
@@ -119,6 +111,11 @@ const BASE_DECL = {
   status: 'draft', result: null, incidents: { blocking: 0, warning: 0 },
   _precomputed: null, boxes: null, sources: [], history: [],
   manualData: { identification: { tipo_declaracion: 'N', rectificativa: true } },
+  // ETP-5725 (reopened QA fix) — a persisted `rectificativa: true` now also needs a presented
+  // ordinaria sibling to pass the corrective-consistency guard ("Guardar" is gated by it too,
+  // not just "Registrar/Presentar") — this file's own scenarios are about box111's
+  // MIN/ABS formula, not about that guard, so a sibling is simply assumed to exist.
+  _duplicatePeriodPresented: true,
 };
 
 // `boxes: []`/`summary: {}` — not `_precomputed: null` — so the mount effect's own

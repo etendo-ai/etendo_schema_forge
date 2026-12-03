@@ -57,7 +57,6 @@ vi.mock('../mockCatalogs.js', () => ({
   ],
 }));
 
-vi.mock('../TabBar.jsx', () => ({ default: () => <div data-testid="tab-bar" /> }));
 vi.mock('../GeneralTab.jsx', () => ({ default: () => <div data-testid="general-tab" /> }));
 vi.mock('../DefaultsTab.jsx', () => ({ default: () => <div data-testid="defaults-tab" /> }));
 vi.mock('../DimensionsTab.jsx', () => ({ default: () => <div data-testid="dimensions-tab" /> }));
@@ -67,8 +66,8 @@ vi.mock('@/components/ui/button', () => ({
   Button: ({ children, ...rest }) => <button {...rest}>{children}</button>,
 }));
 
-vi.mock('lucide-react', () => ({
-  Check: (props) => <svg data-testid="icon-check" {...props} />,
+vi.mock('@phosphor-icons/react', () => ({
+  CheckIcon: (props) => <svg data-testid="icon-check" {...props} />,
 }));
 
 import GeneralLedgerConfigPage from '../GeneralLedgerConfigPage.jsx';

@@ -1,9 +1,11 @@
+// @covers tools/app-shell/src/lib/importExportColumns.js
+// @covers tools/app-shell/src/windows/custom/contacts/contactsImportDescriptor.js
 import { describe, it, expect, beforeEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { buildTemplateCsv } from '@etendosoftware/app-shell-core/lib/import/buildTemplateCsv.js';
-import { mapColumns } from '@etendosoftware/app-shell-core/lib/import/mapColumns.js';
+import { buildTemplateCsv } from '@etendo-ai/app-shell-core/lib/import/buildTemplateCsv.js';
+import { mapColumns } from '@etendo-ai/app-shell-core/lib/import/mapColumns.js';
 import { resolveCodedValue } from '../codedValue.js';
 // Imported for their side effect: each descriptor registers its own export hints. A module's
 // side effect runs ONCE, so the registration cannot be recovered by re-importing after
@@ -194,6 +196,8 @@ const ACCEPTED_BY_TARGET = {
     7: ['No Censado'],
   },
   // ETP-5544 — Cliente / Proveedor (C_BPartner.IsCustomer / IsVendor), both on the same table.
+  // Exported only while `contact-category-type` is OFF (decisions.json `hiddenWhenFlag`), but the
+  // descriptor registers their labels unconditionally, so they must keep re-importing.
   customer: {
     Y: ['Sí', 'Si', 'S', 'Yes', 'True', '1', 'X'],
     N: ['No', 'False', '0'],
@@ -202,6 +206,9 @@ const ACCEPTED_BY_TARGET = {
     Y: ['Sí', 'Si', 'S', 'Yes', 'True', '1', 'X'],
     N: ['No', 'False', '0'],
   },
+  // ETP-5730 — the Yes/No flags of the product import (coded 'true'/'false').
+  stocked: { true: ['Sí', 'Yes', 'Y', '1', 'Verdadero'], false: ['No', 'N', '0', 'Falso'] },
+  returnable: { true: ['Sí', 'Yes', 'Y', '1', 'Verdadero'], false: ['No', 'N', '0', 'Falso'] },
   productType: {
     I: ['Articulo', 'Item', 'Producto', 'Bien'],
     S: ['Servicio', 'Service'],
@@ -272,9 +279,13 @@ describe('the shipped windows resolve their sources', () => {
     // ETP-4997 — the child-scoped columns are no longer empty: BusinessPartnerHandler attaches
     // the primary contact person and address under `etgoChildData`, and the export addresses
     // them by dotted path (which NeoCsvExportService resolves into nested values).
-    for (const target of ['email', 'firstName', 'lastName', 'phone', 'position', 'address', 'city', 'postal', 'country', 'region']) {
+    for (const target of ['email', 'firstName', 'lastName', 'phone', 'position', 'city', 'postal', 'country', 'region']) {
       expect(byTarget[target], target).toBe(`etgoChildData.${target}`);
     }
+    // ETP-6206 — Calle / Número read the street and number BusinessPartnerHandler derives (the
+    // structured street, or the whole address line for an address never broken down).
+    expect(byTarget.streetName).toBe('etgoChildData.street');
+    expect(byTarget.buildingNumber).toBe('etgoChildData.buildingNumber');
   });
 
   // The dotted path has to survive serialization intact — only ':' and '|' are the spec's
@@ -300,6 +311,9 @@ describe('the shipped windows resolve their sources', () => {
       salesPrice: 'eTGOSalePrice',
       purchasePrice: 'eTGOPurchasePrice',
       category: 'productCategory$_identifier',
+      taxCategory: 'taxCategory$_identifier',
+      stocked: 'stocked',
+      returnable: 'returnable',
       // ETP-5350 — cost lives on the `costing` entity, not on the product header row, so the
       // descriptor declares both targets sourceless and the export emits an empty cell.
       cost: '',

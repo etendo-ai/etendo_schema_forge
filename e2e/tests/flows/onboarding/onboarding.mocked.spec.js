@@ -1,29 +1,26 @@
-import { test, expect } from '@playwright/test';
+// @covers tools/app-shell/src/pages/OnboardingPage.jsx
+import { test, expect } from '../../helpers/test.js';
 import { declareNoSession } from '../../helpers/auth.js';
 
 const LOCALE_LABELS = {
   es_ES: {
     languageLabel: 'Idioma',
-    name: 'Nombre*',
+    name: 'Nombre completo*',
     email: 'Correo electrónico*',
-    password: 'Contraseña*',
-    createAccount: 'Crear cuenta',
+    createAccount: 'Empieza tu prueba de 14 días',
     continue: 'Continuar',
     companyName: 'Nombre de la empresa*',
-    address: 'Dirección',
     start: 'Empezar',
     intro: /Vamos a dejar todo listo/i,
     heading: /Crea tu cuenta gratis/i,
   },
   en_US: {
     languageLabel: 'Language',
-    name: 'Name*',
+    name: 'Full name*',
     email: 'Email*',
-    password: 'Password*',
-    createAccount: 'Create account',
+    createAccount: 'Start your 14-day trial',
     continue: 'Continue',
     companyName: 'Company name*',
-    address: 'Address',
     start: 'Start',
     intro: /We will get everything ready/i,
     heading: /Create your free account/i,
@@ -155,14 +152,9 @@ async function installOnboardingMocks(page, { invalidDocumentType = false, expec
   });
 }
 
-function buildDisposablePassword(suffix) {
-  return `Qa-${suffix}-Pass!42`;
-}
-
 async function completeOnboardingForm(page, emailPrefix, locale = 'es_ES') {
   const labels = labelsFor(locale);
   const suffix = Date.now();
-  const password = buildDisposablePassword(suffix);
   await page.goto('/onboarding');
 
   // Onboarding now defaults to the login view; switch to the register view
@@ -172,7 +164,8 @@ async function completeOnboardingForm(page, emailPrefix, locale = 'es_ES') {
   await expect(page.getByRole('heading', { name: labels.heading })).toBeVisible();
   await page.getByRole('textbox', { name: labels.name }).fill('QA Onboarding User');
   await page.getByRole('textbox', { name: labels.email }).fill(`${emailPrefix}-${suffix}@example.com`);
-  await page.getByRole('textbox', { name: labels.password }).fill(password);
+  await page.getByTestId('sector-select').selectOption('servicios');
+  await page.getByTestId('country-select').selectOption('ES');
   await page.getByRole('button', { name: labels.createAccount }).click();
 
   await expect(page.getByText(labels.intro)).toBeVisible();
@@ -182,7 +175,11 @@ async function completeOnboardingForm(page, emailPrefix, locale = 'es_ES') {
   // Check-digit-valid CIF: ETP-5190 guards "Empezar" with the NIF validator, so an invalid
   // value stops the wizard here and no onboarding request is ever sent.
   await page.locator('#fiscalIdValue').fill('B12345674');
-  await page.getByRole('textbox', { name: labels.address }).fill('QA Street 123');
+  // ETP-5806 — the free-text address field was replaced by a structured Street/Number/
+  // Building Name/City block that is optional as a whole (typing into any one of its cells
+  // makes Street+Number+City mandatory together — isAddressBlockStarted/isCompanyStepValid
+  // in etendo-go-core). This helper only needs company name + fiscal id to reach a
+  // submittable state, so the address block is deliberately left untouched.
   await page.getByRole('button', { name: labels.start }).click();
 }
 
@@ -208,7 +205,8 @@ test.describe('Onboarding with mocked Schema Forge backend boundary', () => {
 
     await page.getByRole('textbox', { name: labels.name }).fill('QA Onboarding User');
     await page.getByRole('textbox', { name: labels.email }).fill(`qa-onboarding-en-${suffix}@example.com`);
-    await page.getByRole('textbox', { name: labels.password }).fill(buildDisposablePassword(suffix));
+    await page.getByTestId('sector-select').selectOption('servicios');
+    await page.getByTestId('country-select').selectOption('ES');
     await page.getByRole('button', { name: labels.createAccount }).click();
 
     await expect(page.getByText(labels.intro)).toBeVisible();

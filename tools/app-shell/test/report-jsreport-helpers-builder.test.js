@@ -1,3 +1,4 @@
+// @covers templates/reports/helpers/report-html-helpers.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -195,6 +196,30 @@ describe('buildJsreportHelpersString', () => {
     const formatCurrency = new Function(`${groupSrc}\n${fnSource}; return formatCurrency;`)();
     assert.equal(formatCurrency(1232), '1.232,00');
     assert.equal(formatCurrency(1000), '1.000,00');
+  });
+
+  // ETP-4910: the emitted string round-trips the browser formatter's HALF_UP rule
+  // (`tools/app-shell/src/lib/formatCurrency.js`'s `toFixedHalfUp`, ETP-5107) instead of
+  // going through the binary `abs.toFixed(maxFrac)`. `(2.675).toFixed(2)` is "2.67"
+  // because 2.675 is stored as 2.67499999…, one cent below what the backend's
+  // BigDecimal HALF_UP arithmetic computes and what the screen shows. The rule was
+  // unpinned on BOTH sides of the repo split — which is exactly how the mirrored
+  // schema_forge_core copy lost it silently — so it is asserted here on the emitted
+  // jsreport/PDF payload, next to the browser-side case in
+  // src/lib/__tests__/formatCurrency.test.js.
+  it('rounds HALF-UP on the decimal value, never through the binary toFixed approximation (ETP-5107)', () => {
+    const built = buildJsreportHelpersString(DOCUMENT_HELPERS_SRC);
+    const groupSrc = extractFunctionSource(built, '__groupEsEs');
+    const fnSource = extractFunctionSource(built, 'formatCurrency');
+    const formatCurrency = new Function(`${groupSrc}\n${fnSource}; return formatCurrency;`)();
+
+    // Native toFixed(2) answers "2.67"/"8.57" for the first two.
+    assert.equal(formatCurrency(2.675), '2,68');
+    assert.equal(formatCurrency(8.575), '8,58');
+    // Rounding and grouping together, on a monetary amount.
+    assert.equal(formatCurrency(1234.565), '1.234,57');
+    // The ordinary path is untouched: 2.674 is already below the half cent.
+    assert.equal(formatCurrency(2.674), '2,67');
   });
 
   it('accepts an explicit numberFormat override as a 2nd param — for callers with a known JS value (not a helpers.js string to regex-extract from)', () => {
@@ -440,6 +465,42 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
       ['Total = 1+1'], ['texto, con coma'], ['con "comillas"'], ['line\nbreak'],
       ['=1+1,extra'], [''], [null], [undefined], [0], [42],
     ],
+    // ETP-6239: period columns — label per grain and locale, the "*" of a partial bucket, the
+    // range total (idx 0), a missing period; the total-last orderings; the comparison mode.
+    periodLabel: [
+      [{ idx: 2, dateFrom: '2026-09-01' }, 'month', 'es_ES', 'Total'],
+      [{ idx: 2, dateFrom: '2026-09-01', partial: true }, 'month', 'en_US', 'Total'],
+      [{ idx: 3, dateFrom: '2026-07-01' }, 'quarter', 'es_ES', 'Total'],
+      [{ idx: 3, dateFrom: '2026-07-01', partial: true }, 'quarter', 'en_US', 'Total'],
+      [{ idx: 0, dateFrom: '2026-01-01' }, 'month', 'es_ES', 'Total'],
+      [null, 'month', 'es_ES', 'Total'], [undefined, 'month', undefined, 'Total'],
+    ],
+    periodOrder: [
+      [[{ idx: 0 }, { idx: 1 }, { idx: 2 }]], [[{ idx: 0 }]], [[{ idx: 1 }, { idx: 2 }]], [[]], [null], [undefined],
+    ],
+    periodPages: [
+      [[[0, 1], [2, 3], [4]]], [[[0, 1, 2, 3, 4, 5, 6]]], [[[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]], 13], [[[0, 1, 2, 3, 4, 5, 6, 7, 8]], 9], [[[0, 1, 2, 3, 4, 5, 6, 7, 8]], 2], [[[0]]], [[]], [null], [undefined],
+    ],
+    // ETP-6084: the export-cell helpers (null / NaN / Infinity -> empty, half away from zero, never -0).
+    round2: [[null], [undefined], [''], ['abc'], [NaN], [Infinity], [-Infinity], [0], [-0], [1.005], [-1.005], [2.5], [-2.5], [1.81898940354586e-12], [-1e-12], [-21.0469783271705], ['12.345'], [1e21]],
+    numCellType: [[null], [undefined], [''], ['abc'], [NaN], [Infinity], [0], [9.56], ['3']],
+    fixed2: [[null], [undefined], [''], ['abc'], [NaN], [0], [-0], [1.5], [-1e-12], [10], [-21.0469783271705], [1.005]],
+    periodMode: [['sly'], ['prev'], ['none'], [''], [null], [undefined], ['bogus']],
+    periodSpan: [[2, 'sly'], [2, 'prev'], [7, 'none'], [1, undefined], [0, 'sly']],
+    // ETP-6239: what Comparado is compared against (month / quarter label, or the dates for the
+    // total), its Excel / CSV header form, and the JSON param parser.
+    periodCompared: [
+      ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 1, 'sly', 'month', 'es_ES'], ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 1, 'prev', 'month', 'en_US'],
+      ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 1, 'sly', 'quarter', 'es_ES'], ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 1, 'prev', 'quarter', 'en_US'],
+      ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 0, 'sly', 'month', 'es_ES'], ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 0, 'prev', 'quarter', 'en_US'], ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 0, 'sly', 'total', undefined],
+      ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 1, 'none', 'month', 'es_ES'], ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 1, '', 'month', 'es_ES'], ['2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 5, 'sly', 'month', 'es_ES'],
+      [undefined, 1, 'sly', 'month', 'es_ES'], ['garbage', 0, 'prev', 'total', 'es_ES'],
+    ],
+    periodComparedHeader: [
+      ['Comparado', '2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 1, 'sly', 'month', 'es_ES'], ['Compared', '2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 0, 'prev', 'total', 'en_US'],
+      ['Comparado', '2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-03-01..2026-03-31|2025-03-01..2025-03-31|2026-02-01..2026-02-28', 1, 'none', 'month', 'es_ES'], ['Comparado', undefined, 1, 'sly', 'month', 'es_ES'],
+    ],
+    parseJson: [['[1,2]'], ['{"a":1}'], ['nope'], [''], [null], [undefined], [{ a: 1 }], [5]],
   };
 
   it('covers every parity-checked helper with at least one case (no silently untested helper)', () => {
@@ -458,6 +519,29 @@ describe('buildJsreportHelpersString — behavioural parity between the emitted 
           + `emitted string returned ${JSON.stringify(actual)}, live helper returned ${JSON.stringify(expected)}`,
         );
       }
+    });
+  }
+});
+
+describe('periodCompared / periodComparedHeader — pinned output, live and emitted (ETP-6239)', () => {
+  const live = createReportHelpers();
+  const emitted = evalBuiltHelpers(buildJsreportHelpersString(), ['periodCompared', 'periodComparedHeader']);
+  const QUARTER = '2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31,2026-01-01..2026-03-31|2025-01-01..2025-03-31|2025-10-01..2025-12-31';
+  const MONTH = '2026-01-01..2026-12-31|2025-01-01..2025-12-31|2025-01-01..2025-12-31,2026-01-01..2026-01-31|2025-01-01..2025-01-31|2025-12-01..2025-12-31';
+  const CASES = [
+    ['range total, es: dd/mm/yyyy', [QUARTER, 0, 'sly', 'total', 'es_ES'], '01/01/2025 \u2013 31/03/2025'],
+    ['range total, en: mm/dd/yyyy', [QUARTER, 0, 'sly', 'total', 'en_US'], '01/01/2025 \u2013 03/31/2025'],
+    ['quarter sly, es: T1 25', [QUARTER, 1, 'sly', 'quarter', 'es_ES'], 'T1 25'],
+    ['quarter sly, en: Q1 25', [QUARTER, 1, 'sly', 'quarter', 'en_US'], 'Q1 25'],
+    ['month prev across a year boundary, es: dic 25', [MONTH, 1, 'prev', 'month', 'es_ES'], 'dic 25'],
+    ['month prev across a year boundary, en: Dec 25', [MONTH, 1, 'prev', 'month', 'en_US'], 'Dec 25'],
+  ];
+  for (const [label, args, expected] of CASES) {
+    it(`${label}`, () => {
+      assert.equal(live.periodCompared(...args), expected);
+      assert.equal(emitted.periodCompared(...args), expected);
+      assert.equal(live.periodComparedHeader('C', ...args), `C (${expected})`);
+      assert.equal(emitted.periodComparedHeader('C', ...args), `C (${expected})`);
     });
   }
 });

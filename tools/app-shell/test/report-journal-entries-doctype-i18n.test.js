@@ -1,3 +1,8 @@
+// @covers artifacts/report-journal-entries/report-contract.json
+// @covers artifacts/report-journal-entries/template.hbs
+// @covers artifacts/report-journal-entries/template-excel.hbs
+// @covers artifacts/report-journal-entries/template-csv.hbs
+// @covers artifacts/report-general-ledger/report-contract.json
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -7,7 +12,7 @@ import {
   registerReportHelpers,
   buildJsreportHelpersString,
 } from '../../../templates/reports/helpers/report-html-helpers.js';
-import { RETURN_LABELS, DOC_TYPE_LABEL_OVERRIDES } from '@etendosoftware/schema-forge-cli/src/report-i18n.js';
+import { RETURN_LABELS, DOC_TYPE_LABEL_OVERRIDES } from '@etendo-ai/schema-forge-cli/src/report-i18n.js';
 
 // ETP-5013 — Journal Entries "Detail"/"Detalle" column (document_type) i18n.
 //
@@ -61,6 +66,30 @@ const HELPERS_CODE = readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8');
 const MOCK_RAW = readFileSync(resolve(ARTIFACT_DIR, 'mock-data.json'), 'utf8');
 
 // ── Part 1: SQL projects docbasetype + isreturn + the real ad_ref_list(_trl) JOIN ─
+
+describe('report-journal-entries — document_type fallback chain (entry type, then window name, then Journal)', () => {
+  const GL_SQL = JSON.parse(readFileSync(resolve(ARTIFACT_DIR, '../report-general-ledger/report-contract.json'), 'utf8')).sql.query;
+  const JOIN_FATL = /LEFT JOIN ad_ref_list fatl ON fatl\.ad_reference_id = 'DBCF65339D0F4403822A8A7928533D6B' AND fatl\.value = fa\.factaccttype AND fa\.factaccttype <> 'N'/;
+  const JOIN_FATLT = /LEFT JOIN ad_ref_list_trl fatlt ON fatlt\.ad_ref_list_id = fatl\.ad_ref_list_id AND fatlt\.ad_language = '__REPORT_LOCALE__'/;
+  const JOIN_ADWT = /LEFT JOIN ad_window_trl adwt ON adwt\.ad_window_id = adw\.ad_window_id AND adwt\.ad_language = '__REPORT_LOCALE__'/;
+
+  it('the Journal wraps each step of the chain in MAX() and ends on the literal Journal', () => {
+    assert.ok(SQL.includes("COALESCE(MAX(rlt.name), MAX(rl.name), MAX(dt.name), MAX(fatlt.name), MAX(fatl.name), MAX(adwt.name), MAX(adw.name), 'Journal') AS document_type"));
+  });
+
+  it('the General Ledger keeps the same chain, unaggregated, so both reports label an entry alike', () => {
+    assert.ok(GL_SQL.includes("COALESCE(rlt.name, rl.name, dt.name, fatlt.name, fatl.name, adwt.name, adw.name, 'Journal') AS document_type"));
+  });
+
+  it('both queries join the FactAcctType list (non-regular entries only) and the translated window name', () => {
+    for (const q of [SQL, GL_SQL]) {
+      assert.match(q, JOIN_FATL);
+      assert.match(q, JOIN_FATLT);
+      assert.match(q, /LEFT JOIN ad_window adw ON adw\.ad_window_id = adt\.ad_window_id/);
+      assert.match(q, JOIN_ADWT);
+    }
+  });
+});
 
 describe('report-journal-entries — docbasetype/isreturn SQL projection (ETP-5013)', () => {
   it('aggregates docbasetype inside the CTE, alongside its MAX(...) neighbours', () => {
@@ -116,19 +145,19 @@ describe('report-journal-entries — docbasetype/isreturn SQL projection (ETP-50
   });
 
   it('projects docbasetype in the outer SELECT so the template can read it', () => {
-    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM je'));
+    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM jf'));
     const lastSelect = outerSelect.slice(outerSelect.lastIndexOf('SELECT'));
     assert.match(lastSelect, /\bdocbasetype\b/);
   });
 
   it('projects isreturn in the outer SELECT so the template can read it', () => {
-    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM je'));
+    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM jf'));
     const lastSelect = outerSelect.slice(outerSelect.lastIndexOf('SELECT'));
     assert.match(lastSelect, /\bisreturn\b/);
   });
 
   it('still projects document_type as the fallback text for docbasetypes not in the dictionary', () => {
-    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM je'));
+    const outerSelect = SQL.slice(0, SQL.lastIndexOf('FROM jf'));
     const lastSelect = outerSelect.slice(outerSelect.lastIndexOf('SELECT'));
     assert.match(lastSelect, /\bdocument_type\b/);
   });
@@ -147,10 +176,10 @@ describe('report-journal-entries — docbasetype/isreturn SQL projection (ETP-50
     );
   });
 
-  it('resolves document_type by preferring the translated name, then the base ad_ref_list name, then the raw c_doctype name, then the literal "Journal"', () => {
+  it('resolves document_type by preferring the translated name, then the base ad_ref_list name, then the raw c_doctype name, then the entry type and window name, then the literal "Journal"', () => {
     assert.match(
       SQL,
-      /COALESCE\(MAX\(rlt\.name\),\s*MAX\(rl\.name\),\s*MAX\(dt\.name\),\s*'Journal'\)\s+AS\s+document_type/i,
+      /COALESCE\(MAX\(rlt\.name\),\s*MAX\(rl\.name\),\s*MAX\(dt\.name\),\s*MAX\(fatlt\.name\),\s*MAX\(fatl\.name\),\s*MAX\(adwt\.name\),\s*MAX\(adw\.name\),\s*'Journal'\)\s+AS\s+document_type/i,
     );
   });
 
@@ -206,7 +235,7 @@ const CASES = [
   // ETP-5273: Goods Movements (M_Movement, MMM) and Internal Consumption
   // (M_Internal_Consumption, MIC) used to render the generic "Journal" label.
   // Expected values are LITERAL on purpose: DOC_TYPE_LABEL_OVERRIDES is
-  // imported from the INSTALLED @etendosoftware/schema-forge-cli package, which
+  // imported from the INSTALLED @etendo-ai/schema-forge-cli package, which
   // does not carry MMM/MIC until the core is published and bumped here. Reading
   // `DOC_TYPE_LABEL_OVERRIDES.en_US.MMM` would be `undefined` and mask the
   // check. These cases are EXPECTED to fail until that core bump lands; they
