@@ -22,6 +22,63 @@ import { computePresetRange, toIsoDate } from './datePresetFilter.js';
 
 // The toolbar button look (ETP-5601) lives in listToolbarStyles.js, shared with the portal.
 
+const ADVANCED_FILTER_BUTTON_BASE_CLASS = 'relative inline-flex h-10 items-center rounded-lg border border-border bg-card text-sm leading-6 font-medium text-[#121217] transition-colors hover:bg-[hsl(var(--muted))]';
+
+// The advanced-filter button either shows the funnel plus its label, or only the funnel as a
+// 40x40 square (icon-only), in which case aria-label/title keep the accessible name.
+function getAdvancedFilterButtonView(iconOnly, label) {
+  if (iconOnly) {
+    return {
+      a11yProps: { 'aria-label': label, title: label },
+      className: `${ADVANCED_FILTER_BUTTON_BASE_CLASS} w-10 justify-center`,
+      labelNode: null,
+    };
+  }
+  return {
+    a11yProps: {},
+    className: `${ADVANCED_FILTER_BUTTON_BASE_CLASS} gap-1.5 px-3`,
+    labelNode: <span>{label}</span>,
+  };
+}
+
+// Count bubble on the advanced-filter button; nothing when no condition is active.
+function ActiveFilterCountBadge({ count }) {
+  if (!count) return null;
+  return (
+    <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-[hsl(var(--foreground))] text-primary-foreground text-[10px] font-semibold leading-none">
+      {count}
+    </span>
+  );
+}
+
+// `originalValue` of a date filter is tagged `preset:<id>` or `custom:<range>`; the part after the
+// tag, or null when the value is not a string carrying it.
+function stripValuePrefix(original, prefix) {
+  if (typeof original !== 'string' || !original.startsWith(prefix)) return null;
+  return original.slice(prefix.length);
+}
+
+// The committed [from, to] ISO pair of a date filter as local-midnight Dates, or null when absent/invalid.
+function parseActiveDateRange(dateFilter) {
+  if (!dateFilter) return null;
+  const v = dateFilter.value;
+  if (Array.isArray(v) && v.length === 2) {
+    const from = v[0] ? new Date(`${v[0]}T00:00:00`) : null;
+    const to = v[1] ? new Date(`${v[1]}T00:00:00`) : null;
+    if (from && to && !Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime())) {
+      return { from, to };
+    }
+  }
+  return null;
+}
+
+// Text of the date selector: the active preset's label, "Custom" for a custom range, else "Any time".
+function resolveActiveDateLabel(presetId, isCustomRange, presets, ui) {
+  if (presetId) return presets.find(p => p.id === presetId)?.label || ui('dateRangeAnyTime');
+  if (isCustomRange) return ui('dateRangeCustom');
+  return ui('dateRangeAnyTime');
+}
+
 /**
  * Quick-filter toolbar rendered above the list table.
  *
@@ -63,7 +120,7 @@ export function ListFilterBar({
   buildDistinctQuery = null,
 }) {
   const ui = useUI();
-  const iconOnlyFilter = filterButtonVariant === 'icon';
+  const filterButtonView = getAdvancedFilterButtonView(filterButtonVariant === 'icon', ui('filters'));
   const dictionary = useLocale();
 
   const statusCol = useMemo(
@@ -278,22 +335,9 @@ export function ListFilterBar({
 
   const activeDateFilter = columnFilters?.[dateCol?.key] || null;
   const activeDateOriginal = activeDateFilter?.originalValue;
-  const activeDatePresetId = typeof activeDateOriginal === 'string' && activeDateOriginal.startsWith('preset:')
-    ? activeDateOriginal.slice('preset:'.length)
-    : null;
-  const isCustomRange = typeof activeDateOriginal === 'string' && activeDateOriginal.startsWith('custom:');
-  const activeDateRange = (() => {
-    if (!activeDateFilter) return null;
-    const v = activeDateFilter.value;
-    if (Array.isArray(v) && v.length === 2) {
-      const from = v[0] ? new Date(`${v[0]}T00:00:00`) : null;
-      const to = v[1] ? new Date(`${v[1]}T00:00:00`) : null;
-      if (from && to && !Number.isNaN(from.getTime()) && !Number.isNaN(to.getTime())) {
-        return { from, to };
-      }
-    }
-    return null;
-  })();
+  const activeDatePresetId = stripValuePrefix(activeDateOriginal, 'preset:');
+  const isCustomRange = stripValuePrefix(activeDateOriginal, 'custom:') !== null;
+  const activeDateRange = parseActiveDateRange(activeDateFilter);
 
   const datePresets = useMemo(() => ([
     { id: 'today', label: ui('dateRangeToday') },
@@ -304,11 +348,7 @@ export function ListFilterBar({
     { id: 'allTime', label: ui('dateRangeAllTime') },
   ]), [ui]);
 
-  const activeDateLabel = activeDatePresetId
-    ? (datePresets.find(p => p.id === activeDatePresetId)?.label || ui('dateRangeAnyTime'))
-    : isCustomRange
-      ? ui('dateRangeCustom')
-      : ui('dateRangeAnyTime');
+  const activeDateLabel = resolveActiveDateLabel(activeDatePresetId, isCustomRange, datePresets, ui);
 
   const emitDateFilter = (range, originalValue) => {
     if (!dateCol) return;
@@ -485,20 +525,14 @@ export function ListFilterBar({
           <button
             type="button"
             data-testid="filter-advanced"
-            aria-label={iconOnlyFilter ? ui('filters') : undefined}
-            title={iconOnlyFilter ? ui('filters') : undefined}
-            className={[
-              'relative inline-flex h-10 items-center rounded-lg border border-border bg-card text-sm leading-6 font-medium text-[#121217] transition-colors hover:bg-[hsl(var(--muted))]',
-              iconOnlyFilter ? 'w-10 justify-center' : 'gap-1.5 px-3',
-            ].join(' ')}
+            {...filterButtonView.a11yProps}
+            className={filterButtonView.className}
           >
             <FunnelSimpleIcon className="h-5 w-5 text-[#828FA3]" data-testid="Filter__6d5e90" />
-            {!iconOnlyFilter && <span>{ui('filters')}</span>}
-            {hasActiveAdvancedFilter && (
-              <span className="absolute -top-1.5 -right-1.5 min-w-[18px] h-[18px] px-1 flex items-center justify-center rounded-full bg-[hsl(var(--foreground))] text-primary-foreground text-[10px] font-semibold leading-none">
-                {advancedFilter.conditions.length}
-              </span>
-            )}
+            {filterButtonView.labelNode}
+            <ActiveFilterCountBadge
+              count={advancedFilter?.conditions?.length}
+              data-testid="ActiveFilterCountBadge__6d5e90" />
           </button>
         </PopoverTrigger>
         <PopoverContent align="start" className="w-auto p-4" data-testid="PopoverContent__6d5e90">

@@ -501,11 +501,7 @@ function PrimaryIcon({ loading, showArrow, icon }) {
 // Single-option mode: label-only pill (no arrow), so the padding is symmetric — except
 // while loading, when the spinner takes the arrow's place on the left.
 function getPrimaryBtnStyle(loading, labelOnly, disabled = false, tone = 'default', hasIcon = false) {
-  const tonal = tone === 'danger'
-    ? { ...primaryBtnStyle, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' }
-    : tone === 'primary'
-      ? { ...primaryBtnStyle, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' }
-      : primaryBtnStyle;
+  const tonal = PRIMARY_BTN_TONE_STYLES[tone] ?? primaryBtnStyle;
   // A label-only pill is symmetric, unless an explicit `primaryIcon` sits on its left (ETP-6516).
   const base = labelOnly && !loading && !hasIcon ? { ...tonal, padding: '8px 20px' } : tonal;
   if (loading || disabled) {
@@ -695,6 +691,12 @@ const primaryBtnStyle = {
   background: 'hsl(var(--foreground))', color: 'hsl(var(--card))',
   fontFamily: FONT_FAMILY, fontSize: 14, fontWeight: 500, lineHeight: '24px',
   cursor: 'pointer',
+};
+
+// Tone -> primary button colours; a missing/unknown tone keeps the default (foreground) pill.
+const PRIMARY_BTN_TONE_STYLES = {
+  danger: { ...primaryBtnStyle, background: 'hsl(var(--destructive))', color: 'hsl(var(--destructive-foreground))' },
+  primary: { ...primaryBtnStyle, background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))' },
 };
 
 /**

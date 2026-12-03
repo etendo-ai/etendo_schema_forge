@@ -843,6 +843,31 @@ export function getMethod(isNew) {
 }
 
 /**
+ * True for a key the PATCH diff never ships, whatever its value: the id, an FK's display
+ * companions, a sequence placeholder, and a field the form marks read-only (rule 2 only).
+ */
+function shouldSkipPatchKey(key, value, isFieldExcluded, userChangedKeysRef, calloutAppliedKeysRef) {
+    if (key === 'id') return true;
+    // ETP-5537 — an FK's `$_identifier` companion is the DISPLAY LABEL the backend sends
+    // alongside the id ("Tarifa de compra principal" next to the price-list id). It is not a
+    // writable column, and the create path has always known that: `shouldSkipPayloadField`
+    // drops it there, with a comment that says "on create/update". The PATCH diff never got
+    // the same skip, so every PATCH touching an FK shipped its label too — harmless while the
+    // backend discarded unknown fields, and a hard failure since ETP-5347 began rejecting
+    // them: `PATCH /contacts/businessPartner` answered 422 read_only_field for
+    // `purchasePricelist$_identifier`. Generic — any window with an FK field hits it.
+    if (key.includes('$_identifier')) return true;
+    // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
+    if (isPlaceholderCompanionKey(key)) return true;
+    // A sequence placeholder is a display hint, never a user-authored value: the backend
+    // strips it as read-only anyway, and sending it makes the server read the field as
+    // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).
+    if (isSequencePlaceholder(value)) return true;
+    if (isFieldExcluded && isFieldExcluded(key, userChangedKeysRef, calloutAppliedKeysRef)) return true;
+    return false;
+}
+
+/**
  * ETP-5537 — read-only filter for the PATCH (existing-record) payload.
  *
  * Same trigger as the create-side exclusion below: com.etendoerp.go PR 1220 (ETP-5347) made
@@ -888,23 +913,7 @@ export function buildPatchPayload(editing, selected, formFieldsRef, userChangedK
         : null;
     const payload = {};
     for (const [key, value] of Object.entries(editing)) {
-        if (key === 'id') continue;
-        // ETP-5537 — an FK's `$_identifier` companion is the DISPLAY LABEL the backend sends
-        // alongside the id ("Tarifa de compra principal" next to the price-list id). It is not a
-        // writable column, and the create path has always known that: `shouldSkipPayloadField`
-        // drops it there, with a comment that says "on create/update". The PATCH diff never got
-        // the same skip, so every PATCH touching an FK shipped its label too — harmless while the
-        // backend discarded unknown fields, and a hard failure since ETP-5347 began rejecting
-        // them: `PATCH /contacts/businessPartner` answered 422 read_only_field for
-        // `purchasePricelist$_identifier`. Generic — any window with an FK field hits it.
-        if (key.includes('$_identifier')) continue;
-        // ETP-6516: a `<field>$_placeholder` companion is display-only server data, never saved.
-        if (isPlaceholderCompanionKey(key)) continue;
-        // A sequence placeholder is a display hint, never a user-authored value: the backend
-        // strips it as read-only anyway, and sending it makes the server read the field as
-        // "the caller chose this number", which suppresses its own re-numbering (ETP-5274).
-        if (isSequencePlaceholder(value)) continue;
-        if (isFieldExcluded && isFieldExcluded(key, userChangedKeysRef, calloutAppliedKeysRef)) continue;
+        if (shouldSkipPatchKey(key, value, isFieldExcluded, userChangedKeysRef, calloutAppliedKeysRef)) continue;
         if (value !== selected[key] || isRetypedAfterCallout(key, userChangedKeysRef, calloutAppliedKeysRef, calloutTouchedKeysRef)) {
             payload[key] = value;
         }
