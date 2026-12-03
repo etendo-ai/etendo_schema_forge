@@ -1526,6 +1526,38 @@ The locale defaults to `es_ES` in mock mode (no real `LocaleProvider` data). Use
 page.getByRole('button', { name: /cerrar|close/i })
 ```
 
+### Mock builders
+
+A mocked spec should state only what its test is about. The plumbing every spec used to copy
+(the `{ response: { data, totalRows } }` envelope, the two routes per entity, the
+callout/defaults/selectors fallback, a complete draft record) lives in two helpers under
+`e2e/tests/helpers/mocks/`:
+
+- `records.js` — pure data builders, no Playwright: `orderHeader({ kind })`, `orderLine`,
+  `invoiceHeader({ kind })`, `invoiceLine`, `businessPartner`, `product`. `kind` is `'sales'`
+  or `'purchase'`. Each returns a complete DRAFT record (required fields and their
+  `$_identifier` filled, so `buildSaveGate` does not silently disable Confirm); overrides are a
+  shallow spread.
+- `neoRoutes.js` — `mockNeoEntity(page, { spec, entity, rows, handle, echoWrites })` plus
+  `neoList`, `neoOne`, `fulfillJson`. It registers both routes, falls back
+  `callout|defaults|selectors` to `login()`'s stub, serves the list and `/<entity>/<id>`
+  details from `rows` (an array, or a function for stateful specs) and falls back for the
+  rest. `handle(route, ctx)` runs first; return `true` when it answered the route
+  (per-test logic such as optimistic locking or a call journal stays in the spec).
+
+```js
+await login(page);
+await mockNeoEntity(page, { spec: 'sales-order', entity: 'header', rows: [orderHeader({ id: 'so-1' })] });
+await mockNeoEntity(page, { spec: 'sales-order', entity: 'lines', rows: [orderLine()] });
+```
+
+Add a builder when a second spec needs the same record shape; derive its defaults from the
+existing mocked specs rather than inventing fields, and add a case to
+`e2e/tests/helpers/__tests__/records.test.js`. Install the mocks AFTER `login()`. Example:
+`flows/sales/sales-order-confirm-stale-token.mocked.spec.js`. These builders are for mocked
+specs only; `sales-helpers.js`, `purchase-helpers.js` and `product-helpers.js` create real data
+against a live backend.
+
 ### Gotcha: `VITE_MOCK=true` silently bypasses `page.route()` mocks
 
 `make dev-mock` starts the dev server with `VITE_MOCK=true`, which makes the app shell replace `window.fetch` with a wrapper that serves data straight out of the generated `mockData.js` files, before the request ever reaches the network layer. Playwright's `page.route()` intercepts real network requests — with `VITE_MOCK=true` there is no network request to intercept, so a carefully installed `.mocked.spec.js` route mock is silently ignored and the page renders whatever `mockData.js` happens to contain instead. This broke even the canonical `document-posting.mocked.spec.js` for reasons that had nothing to do with the test's own correctness, until the dev server was restarted as a plain `vite --port <port>` (no `VITE_MOCK`) instead.

@@ -1,0 +1,78 @@
+/**
+ * Shared NEO route mocks for `.mocked.spec.js` specs. Install them AFTER `login()`:
+ * Playwright matches routes in reverse registration order, so they win over `login()`'s
+ * generic `/sws/**` stub (docs/e2e-testing-guide.md, "Mock builders").
+ */
+
+/** `{ response: { data, totalRows } }` — the NEO list envelope. */
+export const neoList = (rows) => ({ response: { data: rows, totalRows: rows.length } });
+
+/** `{ response: { data: [row] } }` — the NEO single-record envelope (data is still an array). */
+export const neoOne = (row) => ({ response: { data: [row] } });
+
+/** Fulfill a route with a JSON body. */
+export function fulfillJson(route, body, status = 200) {
+  return route.fulfill({ status, contentType: 'application/json', body: JSON.stringify(body) });
+}
+
+/**
+ * Mock one NEO entity (`/sws/neo/<spec>/<entity>`).
+ *
+ * Registers BOTH routes — `<entity>/**` and `<entity>**` — because a glob ending in a bare
+ * `word**` does not cross a `/` (guide: "a route pattern ending in a bare `word**`").
+ * Defaults, in order: callout/defaults/selectors sub-routes fall back to `login()`'s stub;
+ * `handle` runs; GET of the list returns `neoList(rows)`; GET of `/<entity>/<id>` returns the
+ * matching row (else the first); anything else falls back.
+ *
+ * @param {import('@playwright/test').Page} page
+ * @param {object} opts
+ * @param {string} opts.spec   e.g. 'sales-order'
+ * @param {string} opts.entity e.g. 'header' | 'lines'
+ * @param {object[]|((ctx) => object[])} [opts.rows] Rows served; a function is re-evaluated on
+ *   every request, for specs whose server state changes.
+ * @param {(route, ctx) => boolean|Promise<boolean>} [opts.handle] Per-test logic, called first.
+ *   Return `true` if it fulfilled/fell back/aborted the route; falsy lets the defaults run.
+ *   `ctx` is `{ request, url, method, id, action, isDetail }` (`action` = `/action/<name>`).
+ * @param {boolean} [opts.echoWrites] Answer PATCH/PUT of a record with the record itself, as a
+ *   backend does — keeps a save-before-confirm refetch consistent.
+ */
+export async function mockNeoEntity(page, { spec, entity, rows = [], handle, echoWrites = false }) {
+  const base = `/sws/neo/${spec}/${entity}`;
+  const subRoute = new RegExp(`${base}/(callout|defaults|selectors)\\b`);
+  const exactUrl = new RegExp(`${base}(?:/([^/]+))?/?$`); // the list, or one record
+  const idUrl = new RegExp(`${base}/([^/]+)`);
+  const actionUrl = new RegExp(`${base}/[^/]+/action/([^/]+)`);
+
+  const handler = async (route) => {
+    const request = route.request();
+    const url = request.url();
+    if (subRoute.test(url)) return route.fallback();
+
+    const { pathname } = new URL(url);
+    const exact = exactUrl.exec(pathname);
+    const id = idUrl.exec(pathname)?.[1] ?? null;
+    const ctx = {
+      request,
+      url,
+      method: request.method(),
+      id,
+      action: actionUrl.exec(pathname)?.[1] ?? null,
+      isDetail: Boolean(exact?.[1]),
+    };
+
+    if (handle && (await handle(route, ctx))) return undefined;
+
+    const current = typeof rows === 'function' ? rows(ctx) : rows;
+    const row = () => current.find((r) => r.id === id) ?? current[0];
+    if (ctx.method === 'GET' && exact) {
+      return fulfillJson(route, ctx.isDetail ? neoOne(row()) : neoList(current));
+    }
+    if (echoWrites && ctx.isDetail && (ctx.method === 'PATCH' || ctx.method === 'PUT')) {
+      return fulfillJson(route, neoOne({ ...row() }));
+    }
+    return route.fallback();
+  };
+
+  await page.route(`**${base}/**`, handler);
+  await page.route(`**${base}**`, handler);
+}
