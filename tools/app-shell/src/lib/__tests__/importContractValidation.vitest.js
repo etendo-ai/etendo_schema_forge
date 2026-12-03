@@ -1,4 +1,4 @@
-// @covers artifacts/contacts/contract.json
+// @covers tools/app-shell/src/lib/coreValidation.js
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';

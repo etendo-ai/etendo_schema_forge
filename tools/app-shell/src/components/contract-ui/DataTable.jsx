@@ -1563,8 +1563,9 @@ const InlineAddRow = forwardRef(function InlineAddRow({ columns, fields, onAdd, 
           return false;
         }
         // Read from ref (always current) instead of the stale `values` closure.
+        const fieldByKey = new Map(fields.map(f => [f.key, f]));
         const coercedValues = Object.fromEntries(Object.entries(coerceFieldValues(valuesRef, fields))
-          .map(([k, v]) => [k, normalizeFieldValue(fields.find(f => f.key === k), v)]));
+          .map(([k, v]) => [k, fieldByKey.has(k) ? normalizeFieldValue(fieldByKey.get(k), v) : v]));
 
         const result = await onAdd(coercedValues);
         if (result === false || result == null) {

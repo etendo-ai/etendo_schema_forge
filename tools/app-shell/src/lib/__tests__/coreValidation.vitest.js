@@ -38,6 +38,14 @@ describe('coreValidation — one contract, one code', () => {
   it('does not promote the flat max (silently clamped elsewhere)', () => {
     expect(getFieldError({ key: 'pct', max: 100 }, 150)).toBeNull();
   });
+  it('measures a prefixed url field by its stored suffix: 55-char host passes, 61 fails, format still checked', () => {
+    const web = { key: 'etgoWeb', column: 'EM_Etgo_Web', type: 'text', inputPrefix: 'https://', maxLength: 60 };
+    const host = (n) => `${'a'.repeat(n - 4)}.com`;
+    expect(getFieldErrors(web, host(55))).toEqual([]);
+    expect(getFieldErrors(web, host(61)).map((e) => e.code)).toEqual([ERROR_CODES.MAX_LENGTH]);
+    expect(getFieldErrors(web, 'not a host').length).toBeGreaterThan(0);
+  });
+
   it('rejects a website that is not a secure, domain-shaped URL, honouring inputPrefix', () => {
     const web = { key: 'etgoWeb', column: 'EM_Etgo_Web', type: 'text', inputPrefix: 'https://' };
     expect(getFieldError(web, 'asda')).not.toBeNull();

@@ -59,7 +59,7 @@ export function toDescriptor(field) {
 /**
  * Validate ONE field value. Returns every engine error for it (empty array when valid).
  * @param {object} field runtime field config.
- * @param {*} value current value (the `inputPrefix`, if any, is prepended before validating).
+ * @param {*} value current value (the `inputPrefix`, if any, is prepended for the format check only; the length is measured on the stored value).
  * @param {{hasPrevious?:boolean, previous?:*}} [opts] legacy policy: with `hasPrevious`, a value equal to `previous` is skipped.
  * @returns {Array<{code:string}>} engine errors, possibly empty.
  * `previous`, when supplied with `hasPrevious`, applies the legacy policy: an unchanged value is
@@ -71,14 +71,22 @@ export function getFieldErrors(field, value, { hasPrevious = false, previous } =
   // A phone is measured like import does: separators stripped, so a spaced value that is valid
   // once normalised is not rejected here (and the native maxLength never truncates it).
   const isPhone = descriptor.validation.format === 'phone';
-  const prepare = (v) => { const withPrefix = withInputPrefix(field, v); return isPhone && typeof withPrefix === 'string' ? normalizePhone(withPrefix) : withPrefix; };
-  const effective = prepare(value);
-  const { errors } = validateRecord({
-    fields: [descriptor],
-    values: { [descriptor.name]: effective },
+  const normalise = (v) => (isPhone && typeof v === 'string' ? normalizePhone(v) : v);
+  const run = (validation, prep) => validateRecord({
+    fields: [{ ...descriptor, validation }],
+    values: { [descriptor.name]: prep(value) },
     operation: 'update',
-    options: hasPrevious ? { previousValues: { [descriptor.name]: prepare(previous) } } : {},
-  });
+    options: hasPrevious ? { previousValues: { [descriptor.name]: prep(previous) } } : {},
+  }).errors[descriptor.name] || [];
+  // The format is checked on the prefixed value; the length on the STORED value (the suffix a
+  // prefixed field keeps), so a host that fits the column is never rejected for the prefix.
+  const { maxLength, ...rest } = descriptor.validation;
+  const errors = {
+    [descriptor.name]: [
+      ...run(rest, (v) => normalise(withInputPrefix(field, v))),
+      ...(maxLength != null ? run({ maxLength }, normalise) : []),
+    ],
+  };
   return [...(errors[descriptor.name] || [])];
 }
 
