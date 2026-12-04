@@ -298,7 +298,8 @@ function companyLogoUrl(env) {
 /**
  * A company logo that falls back to `fallbackSrc` (the Etendo icon) when there is none or the
  * image fails to load, so the switcher never shows a broken image. `failed` resets when `src`
- * changes (a different current company).
+ * changes (a different current company). A shown company logo has an empty `alt`: the company
+ * name is written right next to it, so a name alt would be read twice.
  */
 function CompanyLogo({ src, fallbackSrc, alt, className, ...rest }) {
   const [failed, setFailed] = useState(false);

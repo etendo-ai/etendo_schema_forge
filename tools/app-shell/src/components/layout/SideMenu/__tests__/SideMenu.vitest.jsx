@@ -62,7 +62,10 @@ vi.mock('@/lib/flags', () => ({
   DOC_TEMPLATE_SELECTION: 'doc-template-selection',
 }));
 
-vi.mock('@/hooks/useNeoResource.js', () => ({ getApiBase: () => '/etendo' }));
+vi.mock('@/hooks/useNeoResource.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getApiBase: () => '/etendo',
+}));
 
 vi.mock('@/hooks/useEnvironmentSwitch.js', () => ({
   useEnvironmentSwitch: (...args) => mockUseEnvironmentSwitch(...args),
