@@ -22,7 +22,7 @@
     "@datadog/browser-rum": "^7.15.0",
     "@datadog/browser-rum-react": "^7.15.0",
     "@datadog/openfeature-browser": "^2.1.0",
-    "@etendo-ai/app-shell-core": "0.3.141",
+    "@etendo-ai/app-shell-core": "0.3.142-preview.feature-ETP-6594.20261204175236.27e820a",
     "@etendo-ai/etendo-go-core": "0.3.141",
     "@fontsource/plus-jakarta-sans": "^5.3.0",
     "@fontsource/space-mono": "^5.3.0",

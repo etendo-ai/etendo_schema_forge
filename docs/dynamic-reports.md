@@ -228,3 +228,22 @@ A drill contract is not a report the Informes access catalog lists, so checked b
 ### Debt and open points
 
 Recorded under the `dynamic-reports` flag in `flags-registry.json` (proposed, not accepted): D4 KPI definition pending with QA; the MCP / Java handler has no date; the dev SPA's selector twin must be kept in sync by hand; `make sync-report-helpers-check` is broken; the production-document drill is untested (no data); BUG-13 silent pruning of products; the environment picker lists orgs the role cannot enter (out of scope). Telemetry: `docs/ops/app-shell-observability.md`.
+
+## Controls and visual components (ETP-6594)
+
+The panels, views, drills and KPIs are built only from the SPA's shared components; there is no report-local control styling. Nothing here changes data, queries, URL state or exports.
+
+| Piece | Where | What to know |
+|---|---|---|
+| `ReportSelect` | `reports/dynamic/ReportSelect.jsx` | Every select of a report (panel, Journal/Ledger sort, stock drill type). The shared Radix `ui/select`: `options=[{value,label}]`, `onChange(value)`. An empty value travels as `__empty__` (Radix refuses `''`) and comes back as `''`. Test ids: the trigger is `testId` and carries `data-value` (the current value, locale-free); each option is `<testId>-option-<value>` (`__empty__` for the empty one). The list is `z-[60]`, so it opens above the drill `Sheet`. E2E picks with `chooseReportOption`; vitest mocks `@/components/ui/select` with `src/test/nativeSelectMock.jsx` |
+| Labels | `forms/fields.jsx` `Field` | Every control sits in a `Field` whose `htmlFor` points at the control's `id` (`DynamicReportPanel__field-<name>`, `DynamicStockPanel__field-<name>`), so the label names it. Section titles are `text-sm font-semibold` |
+| Pressed-button groups | `contract-ui/SegmentedTabs.jsx` | Period shortcuts (`toggle fill`), end-date shortcuts (`toggle columns={2}`, a shortcut with no date is `disabled`) and the stock level (`toggle fill`, item `ariaLabel` "Nivel N"). `toggle` puts `aria-pressed` on each button; `active=-1` = none pressed |
+| Checkboxes | core `ui/checkbox` | The text is the Checkbox's children (clickable, it names the input); the test id sits on its `<label>`. Applies to list filters, option toggles, "compare movements", "include zero stock", the popup rows and the legacy boolean parameter card |
+| `PopupMultiSelector` | `reports/PopupMultiSelector.jsx` | `ui/dialog` with the core close X; `Input`; `Cancelar` / `Aceptar`; each row is one Checkbox label (one toggle per click); chips are core `Tag`s whose X is labelled `dynamicReportRemoveFilter`. Its contract (`onChange(ids, names, list)`, `maxItems`, `extraQuery`) and its four test ids are unchanged |
+| KPIs | `ReportKpiCard.jsx` | One card on `ui/card` for the P&L and the Stock KPIs: label, optional info tooltip (`<testId>Info`), value (`<testId>Value`), a footer and an optional tone bar. Trend / delta pills are core `Tag` (`green` good news, `red` bad, `neutral` otherwise) |
+| Badges | core `Tag` / `StatusTag` | Movement kind (in `green`, out `red`, transfer `blue`, inventory `yellow`), "Agotado" (`yellow`), "Sin stock" (`neutral`), related documents (`neutral`). The source document's status is a `StatusTag` toned from `status_code` (a voided document reads red; it used to be always green) |
+| Tables | `reportChrome.jsx` `REPORT_TABLE` | The tree tables (P&L/Balance, Stock, Journal, Ledger) keep their own `<table>` (sticky first column, `StickyHScroll`) and share the header, row, cell, caret and link classes; the drill tables use the `ui/table` primitives |
+| Errors | `reportChrome.jsx` `ReportError` | A query error is the shared `InfoBanner` (`danger`, `role="alert"`, not dismissible); the Journal's unbalanced warning is `warning` / `role="status"`. A partial-result note stays a muted line. The error inside a tree-table row stays inline text |
+| Icon buttons | `reportChrome.jsx` `ReportIconButton` | Ghost icon `Button` with a tooltip (panel collapse / expand); its `label` is the accessible name |
+| Drill path | `DynamicDrillPanel.jsx` `DrillCrumbs` | One breadcrumb for both drill panels; `prefix` names the test ids (`DynamicDrillPanel__crumb-*`, `DynamicStockDrill__crumb-*`) |
+

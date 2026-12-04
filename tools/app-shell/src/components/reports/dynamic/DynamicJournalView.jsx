@@ -22,7 +22,8 @@ import { useReportLayout } from './useReportLayout.js';
 import { useReportState } from './useReportState.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
 import { urlStateSpec } from './reportUrlState.js';
-import { ERROR_KEYS, ExportButtons, ListTableHead, ReportChips, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ListTableHead, REPORT_TABLE, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
+import ReportSelect from './ReportSelect.jsx';
 
 /** Entries rendered at first and per "Mostrar más": a year of the biggest client is ~500 entries (ETP-6513 §3). */
 const PAGE = 100;
@@ -32,7 +33,7 @@ const SORTS = [
 ];
 const GROUPINGS = [['day', 'journalGroupDay'], ['month', 'journalGroupMonth'], ['family', 'journalGroupFamily']];
 const amount = (v) => formatCurrency(null, v);
-const cell = 'px-2 py-1.5';
+const cell = REPORT_TABLE.cell;
 const JOURNAL_COLUMNS = [['journalEntryNo'], ['dynamicReportDate'], ['journalDocument'], ['journalContact'], ['dynamicReportDescription'], ['dynamicReportDebit', true], ['dynamicReportCredit', true]];
 const num = `${cell} text-right tabular-nums`;
 
@@ -73,30 +74,33 @@ function EntryRows({ entry, open, onToggle, onOpenEntry, dateText, ui }) {
   const Caret = open ? CaretDownIcon : CaretRightIcon;
   return (
     <>
-      <tr className="border-b border-border/30 hover:bg-muted/40" data-entry-key={entry.key} data-testid="DynamicJournalView__entry">
+      <tr className={REPORT_TABLE.row} data-entry-key={entry.key} data-testid="DynamicJournalView__entry">
         <td className={cn(cell, 'w-8')}>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
+            className={REPORT_TABLE.toggle}
             aria-expanded={open}
             aria-label={ui(open ? 'journalCollapseEntry' : 'journalExpandEntry', { entry: no })}
-            className="w-6 h-6 rounded flex items-center justify-center hover:bg-muted"
             onClick={() => onToggle(entry.key)}
             data-testid="DynamicJournalView__toggle"
           >
             <Caret className="w-3.5 h-3.5" data-testid="Caret__journal" />
-          </button>
+          </Button>
         </td>
         <td className={cn(cell, 'font-semibold tabular-nums')}>
           {onOpenEntry ? (
-            <button
+            <Button
               type="button"
-              className="text-primary hover:underline"
+              variant="link"
+              className={REPORT_TABLE.link}
               aria-label={ui('journalOpenEntry', { entry: no })}
               onClick={() => onOpenEntry(entry)}
               data-testid="DynamicJournalView__openEntry"
             >
               {no}
-            </button>
+            </Button>
           ) : no}
         </td>
         <td className={cell}>{dateText(entry.date)}</td>
@@ -341,12 +345,11 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
       </div>
       <ReportChips chips={chips} ui={ui} onClear={userChange} enabled={layout.chips} data-testid="ReportChips__journal" />
-      {shownError && <p role="alert" className="text-sm text-destructive mb-3" data-testid="DynamicReportView__error">{shownError}</p>}
+      {shownError && <ReportError className="mb-3" testId="DynamicReportView__error">{shownError}</ReportError>}
       {unbalanced > 0 && (
-        <p role="status" className="flex items-center gap-1.5 text-sm text-destructive mb-3" data-testid="DynamicJournalView__unbalancedWarning">
-          <WarningIcon className="w-4 h-4" data-testid="Warning__journal" />
+        <ReportError tone="warning" className="mb-3" testId="DynamicJournalView__unbalancedWarning">
           {unbalanced === 1 ? ui('journalUnbalancedWarningOne') : ui('journalUnbalancedWarning', { count: unbalanced })}
-        </p>
+        </ReportError>
       )}
       {partial && (
         <p className="flex items-start gap-1.5 text-xs text-muted-foreground mb-3" data-testid="DynamicJournalView__partialNote">
@@ -363,15 +366,14 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
           className="max-w-md"
           data-testid="DynamicJournalView__search"
         />
-        <select
-          className="h-9 rounded-lg border border-[hsl(var(--border-control))] bg-card px-2 text-sm"
+        <ReportSelect
+          className="w-auto min-w-40"
           value={sort}
-          onChange={(e) => setSort(e.target.value)}
-          aria-label={ui('journalSort')}
-          data-testid="DynamicJournalView__sort"
-        >
-          {SORTS.map(([value, key]) => <option key={value} value={value}>{ui(key)}</option>)}
-        </select>
+          onChange={setSort}
+          options={SORTS.map(([value, key]) => ({ value, label: ui(key) }))}
+          ariaLabel={ui('journalSort')}
+          testId="DynamicJournalView__sort"
+        />
       </div>
       {(noSchema || (data && !listed.length)) && <p className="text-sm text-muted-foreground" data-testid="DynamicReportView__empty">{ui('noResults')}</p>}
       {listed.length > 0 && (

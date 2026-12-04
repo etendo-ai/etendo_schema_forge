@@ -151,8 +151,7 @@ function TrendBadge({ trend, period, ui }) {
               <span className="min-w-0 truncate" title={text} data-testid="contacts-trend-text">{text}</span>
             )}
           </>
-        )}
-        data-testid="StatusTag__22ed51" />
+        )} />
     </span>
   );
 }

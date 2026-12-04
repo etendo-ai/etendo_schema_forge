@@ -39,7 +39,13 @@ vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
   ),
 }));
 
+// Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
+
 import DynamicReportView from '../DynamicReportView.jsx';
+// Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
+
 import DynamicReportBalance from '../DynamicReportBalance.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { LEDGER_LINE_CAP } from '../drillDown.js';
@@ -216,7 +222,7 @@ describe('DynamicReportView — opening (§19)', () => {
     // The selector keeps the year; a shortcut that leaves the year clears it.
     expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('Y25');
     fireEvent.click(screen.getByTestId('DynamicReportPanel__shortcut-month'));
-    await waitFor(() => expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue(''));
+    await waitFor(() => expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('__empty__'));
   });
 
   it('opens with the current fiscal year shown in the selector', async () => {
@@ -278,7 +284,7 @@ describe('DynamicReportView — comparison and chips', () => {
     expect(screen.getAllByTestId('DynamicReportTable__variation')[0].className).toContain('status-success');
     // Headline figures over the top-level line only (1000 now, 800 compared): income up is good news.
     expect(screen.getByTestId('DynamicReportKpis__incomeValue')).toHaveTextContent('1.000,00');
-    expect(screen.getByTestId('DynamicReportKpis__incomeTrend').className).toContain('status-success');
+    expect(screen.getByTestId('DynamicReportKpis__incomeTrend').className).toContain('tag--green');
     expect(screen.getByTestId('DynamicReportKpis__marginValue')).toHaveTextContent('100,00 %');
     // Each card names how it is computed, for the hover tooltip and screen readers.
     expect(screen.getByTestId('DynamicReportKpis__marginInfo')).toHaveAttribute('aria-label', expect.stringMatching(/\S/));
@@ -1584,7 +1590,7 @@ describe('DynamicReportView — Organización split and chip (ETP-6080)', () => 
     queryAnswer = periodAnswer;
     renderView({ roleOrgs: [{ id: 'O1', name: 'Spain' }] });
     await waitFor(() => expect(rowIds()).toEqual(['E1', 'C1']));
-    expect(screen.getByTestId('DynamicReportPanel__splitBy')).toHaveValue('');
+    expect(screen.getByTestId('DynamicReportPanel__splitBy')).toHaveValue('__empty__');
     expect(screen.queryByTestId('DynamicReportView__chip-split')).toBeNull();
   });
 });
@@ -1885,7 +1891,7 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       await waitFor(() => expect(bsQueries()).toHaveLength(1));
       const options = [...screen.getByTestId('DynamicReportPanel__compare').querySelectorAll('option')].map((o) => [o.value, o.textContent]);
       expect(options).toEqual([
-        ['', 'dynamicReportNoComparison'],
+        ['__empty__', 'dynamicReportNoComparison'],
         ['same-last-year', 'dynamicReportSameDateLastYear:03/11/2025'],
         ['previous', 'dynamicReportPreviousFiscalYearClose:30/06/2026'],
       ]);

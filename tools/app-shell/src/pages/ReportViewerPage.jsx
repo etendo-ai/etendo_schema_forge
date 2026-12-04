@@ -12,7 +12,10 @@ import {
   ArrowSquareOutIcon,
 } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DateField } from '@/components/ui/date-field';
+import { Input } from '@/components/ui/input';
+import { Tag } from '@/components/ui/tag';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useAuth, useWindowAccess, WindowAccessGuard } from '@/auth/AuthContext.jsx';
 import { TruncatedText } from '@/components/ui/truncated-text';
@@ -506,21 +509,24 @@ function SearchInput({ selector, value, displayValue, onChange, multi, minLength
       {multi && selected.length > 0 && (
         <div className="flex flex-wrap gap-1 mb-1">
           {selected.map(s => (
-            <span key={s.id} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-medium">
+            <Tag key={s.id} variant="blue" className="gap-1">
               {s.name}
-              <button onClick={() => removeItem(s.id)} className="ml-0.5 hover:text-destructive">&times;</button>
-            </span>
+              <button type="button" onClick={() => removeItem(s.id)} aria-label={ui('dynamicReportRemoveFilter', { label: s.name })} className="rounded-full hover:text-destructive focus-visible:outline focus-visible:outline-2">
+                <XIcon className="w-3 h-3" aria-hidden="true" />
+              </button>
+            </Tag>
           ))}
         </div>
       )}
       <div className={`relative ${inputWidthClass}`}>
-        <input
+        <Input
           type="text"
           value={multi ? query : (query || displayValue || '')}
           onChange={handleChange}
           onFocus={handleFocus}
-          placeholder={label ? `Search ${label}…` : ui('searchPlaceholder')}
-          className={`h-8 px-2 text-sm rounded-md bg-card focus:outline-none focus:ring-1 w-full border ${hasError ? 'border-destructive ring-destructive/30' : 'border-border focus:ring-primary/30'} ${showDropdownArrow ? 'pr-7' : ''}`}
+          placeholder={label ? `${ui('search')} ${label}…` : ui('searchPlaceholder')}
+          aria-invalid={hasError || undefined}
+          className={cn('h-8', hasError && 'border-destructive', showDropdownArrow && 'pr-7')}
         />
         {showDropdownArrow && (
           <button
@@ -691,7 +697,7 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
             ><XIcon className="h-3.5 w-3.5" data-testid="X__3c998a" /></button>
           )}
         </div>
-        {hasError && <p className="text-[10px] text-destructive mt-1">{ui('required')}</p>}
+        {hasError && <p className="text-xs text-destructive mt-1">{ui('required')}</p>}
       </div>
     );
   };
@@ -719,7 +725,7 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
         roleOrgIds={roleOrgIds}
         selectedWarehouseId={params.M_Warehouse_ID || ''}
         data-testid="SearchInput__3c998a" />
-      {hasError && <p className="text-[10px] text-destructive mt-1">{ui('required')}</p>}
+      {hasError && <p className="text-xs text-destructive mt-1">{ui('required')}</p>}
     </div>
   );
 
@@ -784,21 +790,18 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
   };
 
   const renderBooleanParam = (p, { label }) => (
-    <div key={p.name} className="flex items-start gap-2.5 p-3 rounded-lg border border-border/40 bg-muted/20 cursor-pointer"
-      onClick={() => handleChange(p.name, params[p.name] === 'true' ? 'false' : 'true')}
+    // The whole card is the Checkbox's label: one native toggle per click.
+    <Checkbox
+      key={p.name}
+      className="w-full items-start gap-2.5 p-3 rounded-lg border border-border/40 bg-muted/20 [&>div]:mt-0.5"
+      checked={params[p.name] === 'true'}
+      onChange={e => handleChange(p.name, e.target.checked ? 'true' : 'false')}
     >
-      <input
-        type="checkbox"
-        checked={params[p.name] === 'true'}
-        onChange={e => handleChange(p.name, e.target.checked ? 'true' : 'false')}
-        onClick={e => e.stopPropagation()}
-        className="mt-0.5 w-4 h-4 accent-primary shrink-0"
-      />
-      <div>
-        <div className="text-xs font-medium text-foreground">{label}</div>
-        {p.description && <div className="text-[10px] text-muted-foreground mt-0.5">{p.description}</div>}
-      </div>
-    </div>
+      <span className="text-left">
+        <span className="block text-sm font-medium text-foreground">{label}</span>
+        {p.description && <span className="block text-xs text-muted-foreground mt-0.5">{p.description}</span>}
+      </span>
+    </Checkbox>
   );
 
   const renderDateParam = (p, { labelEl, hasError, errorBorder }) => (
@@ -809,7 +812,7 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
         onChange={(iso) => handleChange(p.name, iso)}
         className={errorBorder}
         data-testid="DateField__3c998a" />
-      {hasError && <p className="text-[10px] text-destructive mt-1">{ui('required')}</p>}
+      {hasError && <p className="text-xs text-destructive mt-1">{ui('required')}</p>}
     </div>
   );
 
@@ -817,13 +820,14 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
   const renderTextParam = (p, { labelEl, hasError, errorBorder }) => (
     <div key={p.name}>
       {labelEl}
-      <input
+      <Input
         type={p.type === 'number' ? 'number' : 'text'}
         value={params[p.name] || ''}
         onChange={e => handleChange(p.name, e.target.value)}
-        className={`w-full h-9 px-2 text-sm rounded-md bg-card focus:outline-none focus:ring-1 focus:ring-primary/30 border ${errorBorder}`}
+        aria-invalid={hasError || undefined}
+        className={errorBorder}
       />
-      {hasError && <p className="text-[10px] text-destructive mt-1">{ui('required')}</p>}
+      {hasError && <p className="text-xs text-destructive mt-1">{ui('required')}</p>}
     </div>
   );
 
