@@ -443,6 +443,24 @@ describe('useBatch — async job mode (ETP-5677)', () => {
     expect(out.committed).toBe(true);
   });
 
+  it('survives a 5 s poll outage with the default interval (ETP-6540)', async () => {
+    vi.useFakeTimers();
+    const finished = reply(200, { jobId: 'J1', state: 'SUCCEEDED', done: true, processedRows: 1, totalRows: 1, rows: [
+      row(0, true, { operations: [{ id: 'r0.product', ok: true, recordId: 'P-1' }] }),
+    ] });
+    script(accepted, new Error('502'), new Error('502'), new Error('502'), finished);
+    const { result } = renderHook(() => useBatch({ token: 'tok' }));
+
+    let out;
+    await act(async () => {
+      const pending = result.current.runBatch(ops, { async: true });
+      await vi.advanceTimersByTimeAsync(6000);
+      out = await pending;
+    });
+
+    expect(out.committed).toBe(true);
+  });
+
   it('an explicit pollIntervalMs still wins over the default', async () => {
     vi.useFakeTimers();
     const running = () => reply(200, { jobId: 'J1', state: 'RUNNING', done: false, processedRows: 0, totalRows: 1, rows: [] });
