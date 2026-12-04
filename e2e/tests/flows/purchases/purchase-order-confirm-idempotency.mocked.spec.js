@@ -2,7 +2,8 @@
 // @covers tools/app-shell/src/components/contract-ui/ConfirmResultModal.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
-import { installHeaderConfirmMock } from '../../helpers/confirmMocks.js';
+import { orderHeader, orderLine } from '../../helpers/mocks/records.js';
+import { mockNeoEntity, fulfillJson } from '../../helpers/mocks/neoRoutes.js';
 
 /**
  * Purchase Order — Confirm Modal Idempotency (mocked).
@@ -24,26 +25,9 @@ const ORDER_ID = 'idem-mock-po-001';
 const RECEIPT_ID = 'idem-mock-receipt-001';
 const INVOICE_ID = 'idem-mock-pinvoice-001';
 
-const DRAFT_HEADER = {
-  id: ORDER_ID,
-  documentNo: '2000999',
-  documentStatus: 'DR',
-  'documentStatus$_identifier': 'Borrador',
-  grandTotalAmount: 200,
-  summedLineAmount: 200,
-  totalLines: 200,
-  'businessPartner$_identifier': 'Test Vendor',
-  'currency$_identifier': 'EUR',
-};
+const DRAFT_HEADER = orderHeader({ kind: 'purchase', id: ORDER_ID, documentNo: '2000999' });
 
-const ONE_LINE = {
-  id: 'po-line-001',
-  product: 'prod-1',
-  'product$_identifier': 'Test Product',
-  orderedQuantity: 2,
-  listPrice: 100,
-  lineGrossAmount: 200,
-};
+const ONE_LINE = orderLine({ id: 'po-line-001' });
 
 // Non-matching methods use route.fallback(), NOT route.continue(): continue() sends the
 // request to the real network, so a request these handlers do not model reached the live
@@ -52,36 +36,18 @@ const ONE_LINE = {
 // out and blanked the page. fallback() defers to login()'s /sws/** catch-all instead, which
 // is what the rest of this suite already does.
 async function installConfirmMocks(page, state) {
-  // Header GET/PATCH — shared helper (see confirmMocks.js for the ETP-4468
-  // rationale on why the PATCH/PUT echo is required).
-  await installHeaderConfirmMock(page, {
-    spec: 'purchase-order',
-    recordId: ORDER_ID,
-    record: DRAFT_HEADER,
-  });
+  // Header GET + PATCH/PUT echo (ETP-4468: Confirm saves before running the steps).
+  await mockNeoEntity(page, { spec: 'purchase-order', entity: 'header', rows: [DRAFT_HEADER], echoWrites: true });
 
   // Lines GET
-  await page.route('**/sws/neo/purchase-order/lines{/**,}**', async (route) => {
-    if (route.request().method() !== 'GET') return route.fallback();
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ response: { data: [ONE_LINE] } }),
-    });
-  });
+  await mockNeoEntity(page, { spec: 'purchase-order', entity: 'lines', rows: [ONE_LINE] });
 
   // Step 1 — documentAction=CO
   await page.route(
     `**/sws/neo/purchase-order/header/${ORDER_ID}/action/documentAction`,
     async (route) => {
       state.calls.documentAction += 1;
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          response: { data: { id: ORDER_ID, documentNo: DRAFT_HEADER.documentNo, documentStatus: 'CO' } },
-        }),
-      });
+      await fulfillJson(route, { response: { data: { id: ORDER_ID, documentNo: DRAFT_HEADER.documentNo, documentStatus: 'CO' } } });
     },
   );
 
@@ -92,26 +58,10 @@ async function installConfirmMocks(page, state) {
       state.calls.createGoodsReceipt += 1;
       if (state.failNext.receipt) {
         state.failNext.receipt = false;
-        await route.fulfill({
-          status: 500,
-          contentType: 'application/json',
-          body: JSON.stringify({ response: { message: 'simulated receipt failure' } }),
-        });
+        await fulfillJson(route, { response: { message: 'simulated receipt failure' } }, 500);
         return;
       }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          response: {
-            data: {
-              id: RECEIPT_ID,
-              documentNo: 'REC-001',
-              grandTotalAmount: 200,
-            },
-          },
-        }),
-      });
+      await fulfillJson(route, { response: { data: { id: RECEIPT_ID, documentNo: 'REC-001', grandTotalAmount: 200 } } });
     },
   );
 
@@ -122,26 +72,10 @@ async function installConfirmMocks(page, state) {
       state.calls.createPurchaseInvoice += 1;
       if (state.failNext.invoice) {
         state.failNext.invoice = false;
-        await route.fulfill({
-          status: 500,
-          contentType: 'application/json',
-          body: JSON.stringify({ response: { message: 'simulated invoice failure' } }),
-        });
+        await fulfillJson(route, { response: { message: 'simulated invoice failure' } }, 500);
         return;
       }
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({
-          response: {
-            data: {
-              id: INVOICE_ID,
-              documentNo: 'PINV-001',
-              grandTotalAmount: 200,
-            },
-          },
-        }),
-      });
+      await fulfillJson(route, { response: { data: { id: INVOICE_ID, documentNo: 'PINV-001', grandTotalAmount: 200 } } });
     },
   );
 }
@@ -264,17 +198,7 @@ test.describe('Purchase Order — Confirm Modal idempotency (mocked)', () => {
 
 const NO_DOC_ORDER_ID = 'idem-mock-po-nodoc-001';
 
-const NO_DOC_HEADER = {
-  id: NO_DOC_ORDER_ID,
-  documentNo: '2001999',
-  documentStatus: 'DR',
-  'documentStatus$_identifier': 'Borrador',
-  grandTotalAmount: 150,
-  summedLineAmount: 150,
-  totalLines: 150,
-  'businessPartner$_identifier': 'Test Vendor No Doc',
-  'currency$_identifier': 'EUR',
-};
+const NO_DOC_HEADER = orderHeader({ kind: 'purchase', id: NO_DOC_ORDER_ID, documentNo: '2001999' });
 
 test.describe('Purchase Order — Confirm without related documents (ETP-5063)', () => {
   test.beforeEach(async ({ page }) => {
@@ -289,29 +213,16 @@ test.describe('Purchase Order — Confirm without related documents (ETP-5063)',
       }
     });
 
-    await installHeaderConfirmMock(page, { spec: 'purchase-order', recordId: NO_DOC_ORDER_ID, record: NO_DOC_HEADER });
+    await mockNeoEntity(page, { spec: 'purchase-order', entity: 'header', rows: [NO_DOC_HEADER], echoWrites: true });
 
-    await page.route('**/sws/neo/purchase-order/lines{/**,}**', async (route) => {
-      if (route.request().method() !== 'GET') return route.fallback();
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ response: { data: [ONE_LINE] } }),
-      });
-    });
+    await mockNeoEntity(page, { spec: 'purchase-order', entity: 'lines', rows: [ONE_LINE] });
 
     let documentActionCalls = 0;
     await page.route(
       `**/sws/neo/purchase-order/header/${NO_DOC_ORDER_ID}/action/documentAction`,
       async (route) => {
         documentActionCalls += 1;
-        await route.fulfill({
-          status: 200,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            response: { data: { id: NO_DOC_ORDER_ID, documentNo: NO_DOC_HEADER.documentNo, documentStatus: 'CO' } },
-          }),
-        });
+        await fulfillJson(route, { response: { data: { id: NO_DOC_ORDER_ID, documentNo: NO_DOC_HEADER.documentNo, documentStatus: 'CO' } } });
       },
     );
 
