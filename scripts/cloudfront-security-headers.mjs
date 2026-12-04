@@ -14,7 +14,10 @@
 //   rollback restores only ResponseHeadersPolicyId per behavior from a snapshot.
 //
 // Usage:
-//   node scripts/cloudfront-security-headers.mjs plan-report-only
+//   node scripts/cloudfront-security-headers.mjs plan-report-only --distribution <id>
+//   node scripts/cloudfront-security-headers.mjs verify-report-only --distribution <id> [--rollback-receipt <file>]
+//   node scripts/cloudfront-security-headers.mjs apply-report-only --distribution <id> --expected-plan <sha256> --receipt <new-file> --approve-shared-scope
+//   node scripts/cloudfront-security-headers.mjs rollback-report-only --distribution <id> --receipt <file> --approve-shared-scope
 //   node scripts/cloudfront-security-headers.mjs policy   [--policy name] [--dry-run]
 //   node scripts/cloudfront-security-headers.mjs apply    --distribution <id> [--policy name] [--paths default,/assets/*] [--snapshot-dir dir] [--dry-run] [--replace-existing]
 //   node scripts/cloudfront-security-headers.mjs verify   --distribution <id> [--policy name] [--paths a,b]
@@ -25,10 +28,12 @@
 // refuses 'default'. The v3 policies are enforcement candidates. An ETag conflict fails the
 // run (re-run to re-read); it is never retried blindly.
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { parseArgs } from 'node:util';
 
 export const POLICY_NAME = 'etendo-go-security-headers-v1';
 export const DEPLOYED_REPORT_ONLY_POLICY_NAME = 'etendo-go-security-headers-v2';
@@ -56,6 +61,13 @@ const updateDistribution = (aws, id, etag, config) =>
 const POLICY_DIR = dirname(POLICY_FILE);
 const BASELINE_FILE = join(POLICY_DIR, 'csp-report-only.json');
 const loadCspBaseline = () => JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
+const loadReportOnlyAdditions = () => JSON.parse(readFileSync(join(POLICY_DIR, 'etendo-go-report-only-additions.json'), 'utf8'));
+const loadReportOnlyTemplate = () => JSON.parse(readFileSync(join(POLICY_DIR, 'etendo-go-report-only-template.json'), 'utf8'));
+const REPORT_URI_TEMPLATE = '{{REPORT_URI}}';
+const REPORT_ONLY_HOST = 'app.etendo.ai';
+const REPORT_ONLY_HEADER = 'content-security-policy-report-only';
+const SOURCE_DIRECTIVES = ['script-src', 'img-src', 'connect-src'];
+const FINGERPRINT = /^[a-f0-9]{64}$/;
 const CUSTOM_HEADER_MAX_LENGTH = 1783;
 const POLICY_NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
 const CSP_TEMPLATE = '{{CSP}}';
@@ -105,52 +117,362 @@ export function writableReportOnlyConfig(policy) {
 export function planReportOnlyUpdate(policy) {
   if (policy.Name !== DEPLOYED_REPORT_ONLY_POLICY_NAME) throw new Error('unexpected Report-Only policy name');
   const reportOnly = writableReportOnlyConfig(policy);
-  const headers = reportOnly.CustomHeadersConfig?.Items ?? [];
-  if (reportOnly.SecurityHeadersConfig?.ContentSecurityPolicy?.ContentSecurityPolicy?.trim() ||
+  const first = getReportOnlyHeader(reportOnly);
+  const directives = first.Value.split(';');
+  const additions = {};
+  for (const name of SOURCE_DIRECTIVES) {
+    const { directive, index } = findSourceDirective(directives, name);
+    const [, ...current] = directive.trim().split(/\s+/);
+    additions[name] = approvedSources(name).filter((origin) => !current.includes(origin) && !coveredByWildcard(origin, current));
+    const trailing = directive.match(/\s*$/)[0];
+    if (additions[name].length > 0) directives[index] = `${directive.trimEnd()} ${additions[name].join(' ')}${trailing}`;
+  }
+  const previousLength = Buffer.byteLength(first.Value);
+  first.Value = directives.join(';');
+  const proposedLength = Buffer.byteLength(first.Value);
+  if (proposedLength > CUSTOM_HEADER_MAX_LENGTH) {
+    throw new Error(`proposed Report-Only value exceeds the CloudFront custom header limit of ${CUSTOM_HEADER_MAX_LENGTH} bytes`);
+  }
+  return { reportOnly, additions, previousLength, proposedLength };
+}
+
+function reviewReportOnlyTemplate(policy) {
+  const current = getReportOnlyHeader(policy).Value;
+  const template = loadReportOnlyTemplate();
+  const uri = current.split(';').map((value) => value.trim()).find((value) => value.startsWith('report-uri '))?.slice('report-uri '.length);
+  const collector = parseApprovedCollector(uri, template);
+  const existingReporting = requireReportOnlyHeader(policy.CustomHeadersConfig.Items, 'reporting-endpoints').Value;
+  if (existingReporting !== template.reportingEndpoints.replace(REPORT_URI_TEMPLATE, () => collector)) {
+    throw new Error('the deployed Reporting-Endpoints header does not match the Report-Only collector');
+  }
+  const before = template.directives.join('; ').replace(REPORT_URI_TEMPLATE, () => collector);
+  const baseline = writableReportOnlyConfig(policy);
+  getReportOnlyHeader(baseline).Value = before;
+  const candidate = planReportOnlyUpdate(baseline);
+  const after = getReportOnlyHeader(candidate.reportOnly).Value;
+  if (current === before) return candidate;
+  if (current === after) return planReportOnlyUpdate(policy);
+  throw new Error('the deployed Report-Only policy differs from both reviewed templates');
+}
+
+function parseApprovedCollector(uri, template) {
+  let collector;
+  try {
+    collector = new URL(uri);
+  } catch {
+    throw new Error('the deployed Report-Only report-uri is invalid');
+  }
+  if (collector.origin !== template.collectorOrigin || collector.pathname !== template.collectorPath ||
+      collector.username || collector.password || collector.hash || !collector.search || /[\s"<>]/.test(uri)) {
+    throw new Error('the deployed Report-Only report-uri does not use the approved collector');
+  }
+  return uri;
+}
+
+function getReportOnlyHeader(policy) {
+  const headers = policy.CustomHeadersConfig?.Items ?? [];
+  const native = policy.SecurityHeadersConfig?.ContentSecurityPolicy;
+  if ((native !== undefined && (!native || typeof native !== 'object' || Array.isArray(native) || Object.keys(native).length > 0)) ||
       headers.some(({ Header }) => Header.toLowerCase() === 'content-security-policy')) {
     throw new Error('the deployed policy contains enforced CSP');
   }
-  const [first, ...duplicates] = headers.filter(({ Header }) => Header.toLowerCase() === 'content-security-policy-report-only');
-  if (duplicates.length > 0 || typeof first?.Value !== 'string' || !first.Value.trim()) {
-    throw new Error('the deployed policy must have exactly one non-empty Report-Only header');
-  }
-  const directives = first.Value.split(';');
-  if (!directives.some((directive) => /^\s*report-(?:to|uri)\s+\S/i.test(directive))) {
+  const first = requireReportOnlyHeader(headers, REPORT_ONLY_HEADER);
+  requireReportOnlyHeader(headers, 'reporting-endpoints');
+  if (!first.Value.split(';').some((directive) => /^\s*report-(?:to|uri)\s+\S/i.test(directive))) {
     throw new Error('the deployed Report-Only policy must have an existing report collector');
   }
-  const { directives: approved } = loadCspBaseline();
-  const additions = {};
-  for (const name of ['img-src', 'connect-src']) {
-    const matches = directives
-      .map((directive, index) => ({ directive, index }))
-      .filter(({ directive }) => directive.trim().split(/\s+/, 1)[0].toLowerCase() === name);
-    if (matches.length !== 1) throw new Error(`expected exactly one deployed ${name} directive`);
-    const [{ directive, index }] = matches;
-    const [, ...current] = directive.trim().split(/\s+/);
-    if (current.length === 0 || current.includes("'none'")) {
-      throw new Error(`unexpected empty or disabled deployed ${name} directive`);
-    }
-    const origins = approved.find((value) => value.startsWith(`${name} `)).split(' ').filter((value) => HTTPS_ORIGIN.test(value));
-    additions[name] = origins.filter((origin) => !current.includes(origin));
-    if (additions[name].length > 0) {
-      const trailing = directive.match(/\s*$/)[0];
-      directives[index] = `${directive.trimEnd()} ${additions[name].join(' ')}${trailing}`;
-    }
-  }
-  const previousLength = first.Value.length;
-  first.Value = directives.join(';');
-  if (first.Value.length > CUSTOM_HEADER_MAX_LENGTH) {
-    throw new Error(`proposed Report-Only value exceeds the CloudFront custom header limit of ${CUSTOM_HEADER_MAX_LENGTH} characters`);
-  }
-  return { reportOnly, additions, previousLength, proposedLength: first.Value.length };
+  return first;
 }
 
-export function planDeployedReportOnlyUpdate(aws) {
-  const policies = listPolicies(aws)
-    .filter(({ ResponseHeadersPolicyConfig }) => ResponseHeadersPolicyConfig?.Name === DEPLOYED_REPORT_ONLY_POLICY_NAME);
-  if (policies.length !== 1) throw new Error(`expected exactly one policy named ${DEPLOYED_REPORT_ONLY_POLICY_NAME}`);
-  const { additions, previousLength, proposedLength } = planReportOnlyUpdate(policies[0].ResponseHeadersPolicyConfig);
-  return { policy: DEPLOYED_REPORT_ONLY_POLICY_NAME, additions, previousLength, proposedLength };
+function requireReportOnlyHeader(headers, name) {
+  const [entry, ...duplicates] = headers.filter(({ Header }) => Header.toLowerCase() === name);
+  if (duplicates.length > 0 || typeof entry?.Value !== 'string' || !entry.Value.trim() || entry.Override !== true) {
+    throw new Error(`the deployed policy must have exactly one non-empty overriding ${name} header`);
+  }
+  return entry;
+}
+
+function findSourceDirective(directives, name) {
+  const matches = directives
+    .map((directive, index) => ({ directive, index }))
+    .filter(({ directive }) => directive.trim().split(/\s+/, 1)[0].toLowerCase() === name);
+  if (matches.length !== 1) throw new Error(`expected exactly one deployed ${name} directive`);
+  const [match] = matches;
+  const [, ...current] = match.directive.trim().split(/\s+/);
+  if (current.length === 0 || current.includes("'none'")) {
+    throw new Error(`unexpected empty or disabled deployed ${name} directive`);
+  }
+  return match;
+}
+
+// A deployed `https://*.example.com` source already allows `https://a.example.com`, so appending it
+// only spends header budget (CUSTOM_HEADER_MAX_LENGTH). CSP3 host matching: same scheme, a
+// subdomain at any depth, never the apex, and a port the wildcard accepts (none = the default port).
+export function coveredByWildcard(origin, currentSources) {
+  const target = parseHttpsSource(origin);
+  if (!target || target.host.startsWith('*.')) return false;
+  return currentSources.some((source) => {
+    const wildcard = parseHttpsSource(source);
+    return wildcard?.host.startsWith('*.') && wildcard.port === target.port &&
+      target.host.endsWith(wildcard.host.slice(1));
+  });
+}
+
+function parseHttpsSource(source) {
+  const match = /^https:\/\/((?:\*\.)?[A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(source);
+  if (!match) return null;
+  return { host: match[1].toLowerCase(), port: match[2] && match[2] !== '443' ? match[2] : '443' };
+}
+
+// Pure validator: an approved source is a plain https origin, so `'unsafe-inline'`, `*`, `https:`,
+// wildcard hosts and non-https schemes can never reach the header.
+export function validateApprovedOrigins(name, additional) {
+  if (!Array.isArray(additional) || !additional.every((origin) => typeof origin === 'string' && HTTPS_ORIGIN.test(origin))) {
+    throw new Error(`invalid approved origins for ${name}`);
+  }
+  return additional;
+}
+
+function approvedSources(name) {
+  const { directives } = loadCspBaseline();
+  const edge = loadReportOnlyAdditions();
+  const baseline = directives.find((value) => value.startsWith(`${name} `));
+  const common = baseline ? baseline.split(' ').filter((value) => HTTPS_ORIGIN.test(value)) : [];
+  const additional = validateApprovedOrigins(name, edge[name] ?? []);
+  return [...new Set([...common, ...additional])];
+}
+
+const fingerprint = (value) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+
+function sortedConfig(value) {
+  if (Array.isArray(value)) return value.map(sortedConfig);
+  if (value && typeof value === 'object') {
+    return Object.fromEntries(Object.keys(value).sort().map((key) => [key, sortedConfig(value[key])]));
+  }
+  return value;
+}
+
+const policyFingerprint = (config) => fingerprint(sortedConfig(writableReportOnlyConfig(config)));
+const hasAdditions = (additions) => SOURCE_DIRECTIVES.some((name) => additions[name].length > 0);
+
+// AWS error output can include the unredacted configuration in validation failures.
+function reportOnlyAws(aws, operation, args, body) {
+  try {
+    return cf(aws, operation, args, body);
+  } catch {
+    throw new Error(`CloudFront ${operation} failed. Check role, attachment and current revision before retrying.`);
+  }
+}
+
+function reportOnlyAttachments(aws, policyId, productionId) {
+  const { DistributionList: list } = reportOnlyAws(aws, 'list-distributions', []);
+  if (!Array.isArray(list?.Items) || list.IsTruncated || list.NextMarker) {
+    throw new Error('could not read the complete CloudFront attachment inventory');
+  }
+  const attached = list.Items.flatMap((distribution) => {
+    const aliases = [...(distribution.Aliases?.Items ?? [])].sort();
+    return behaviors(distribution)
+      .filter(({ behavior }) => behavior?.ResponseHeadersPolicyId === policyId)
+      .map(({ label }) => ({ id: distribution.Id, aliases, behavior: label }));
+  }).sort((a, b) => a.aliases.join(',').localeCompare(b.aliases.join(',')) || a.behavior.localeCompare(b.behavior));
+  const attachments = attached.map(({ aliases, behavior }) => ({ aliases, behavior }));
+  const approved = loadReportOnlyAdditions().attachments;
+  const production = attached.find(({ aliases }) => aliases.includes(REPORT_ONLY_HOST));
+  if (JSON.stringify(attachments) !== JSON.stringify(approved) || production?.id !== productionId ||
+      attached.some(({ id }) => typeof id !== 'string' || !id) || new Set(attached.map(({ id }) => id)).size !== approved.length) {
+    throw new Error('the deployed Report-Only policy attachments differ from the approved production and experimental scope');
+  }
+  return { attachments, attachmentFingerprint: fingerprint(attached) };
+}
+
+function readReportOnlyPolicy(aws, distributionId) {
+  if (!/^[A-Z0-9]+$/.test(distributionId ?? '')) throw new Error('a production distribution ID is required');
+  const { Distribution: distribution } = reportOnlyAws(aws, 'get-distribution', ['--id', distributionId]);
+  const distributionConfig = distribution?.DistributionConfig;
+  const id = distributionConfig?.DefaultCacheBehavior?.ResponseHeadersPolicyId;
+  if (distribution?.Id !== distributionId || !distributionConfig?.Aliases?.Items?.includes(REPORT_ONLY_HOST) || !id) {
+    throw new Error('the specified distribution must serve app.etendo.ai with a default response headers policy');
+  }
+  const { ResponseHeadersPolicy: policy, ETag: revision } = reportOnlyAws(aws, 'get-response-headers-policy', ['--id', id]);
+  const config = policy?.ResponseHeadersPolicyConfig;
+  if (policy?.Id !== id || config?.Name !== DEPLOYED_REPORT_ONLY_POLICY_NAME || typeof revision !== 'string' || !revision) {
+    throw new Error('the app.etendo.ai default behavior must use the deployed ETP-6444 policy');
+  }
+  const plan = reviewReportOnlyTemplate(config);
+  return {
+    id, revision, config, plan, identityFingerprint: fingerprint([distributionId, id, config.Name]),
+    ...reportOnlyAttachments(aws, id, distributionId),
+  };
+}
+
+function planFromState(state) {
+  const { reportOnly, additions, previousLength, proposedLength } = state.plan;
+  const beforeFingerprint = policyFingerprint(state.config);
+  const afterFingerprint = policyFingerprint(reportOnly);
+  const planFingerprint = fingerprint([state.identityFingerprint, state.attachmentFingerprint, state.revision, beforeFingerprint, afterFingerprint, additions]);
+  return {
+    reportOnly, beforeFingerprint, afterFingerprint,
+    summary: { policy: DEPLOYED_REPORT_ONLY_POLICY_NAME, planFingerprint, attachments: state.attachments, additions, previousLength, proposedLength },
+  };
+}
+
+export function planDeployedReportOnlyUpdate({ aws, distributionId }) {
+  return planFromState(readReportOnlyPolicy(aws, distributionId)).summary;
+}
+
+function requireReportOnlyWriteEnvironment(env, approveSharedScope) {
+  if (env.GITHUB_ENVIRONMENT !== PROTECTED_ENVIRONMENT) {
+    throw new Error(`Report-Only writes require the ${PROTECTED_ENVIRONMENT} environment`);
+  }
+  if (approveSharedScope !== true) throw new Error('explicit approval of the shared production and experimental scope is required');
+}
+
+function writeAndConfirmReportOnly({ aws, distributionId, state, config, expectedFingerprint, onAcknowledged }) {
+  const result = reportOnlyAws(aws, 'update-response-headers-policy', ['--id', state.id, IF_MATCH, state.revision], config);
+  const updated = result.ResponseHeadersPolicy;
+  const revision = result.ETag;
+  const matchingResponse = updated?.Id === state.id && updated.ResponseHeadersPolicyConfig &&
+    typeof revision === 'string' && revision && revision !== state.revision &&
+    policyFingerprint(updated.ResponseHeadersPolicyConfig) === expectedFingerprint;
+  if (matchingResponse) onAcknowledged?.(revision);
+  try {
+    const confirmed = readReportOnlyPolicy(aws, distributionId);
+    if (confirmed.identityFingerprint !== state.identityFingerprint || confirmed.revision !== revision ||
+        confirmed.attachmentFingerprint !== state.attachmentFingerprint || confirmed.revision === state.revision ||
+        policyFingerprint(confirmed.config) !== expectedFingerprint) {
+      throw new Error('CloudFront Report-Only write could not be confirmed against its exact revision and policy');
+    }
+    if (!matchingResponse) onAcknowledged?.(confirmed.revision);
+    return { awsReadBackConfirmed: true };
+  } catch (error) {
+    if (!matchingResponse) throw error;
+    return {
+      awsReadBackConfirmed: false,
+      warning: 'CloudFront acknowledged the exact write. Verify the current policy, attachment scope and public headers before continuing.',
+    };
+  }
+}
+
+export function applyDeployedReportOnlyUpdate({
+  aws, distributionId, expectedPlan, receiptPath, approveSharedScope, env = process.env,
+}) {
+  requireReportOnlyWriteEnvironment(env, approveSharedScope);
+  if (!FINGERPRINT.test(expectedPlan ?? '') || !receiptPath) throw new Error('an expected plan fingerprint and a new receipt path are required');
+  const state = readReportOnlyPolicy(aws, distributionId);
+  const { reportOnly, beforeFingerprint, afterFingerprint, summary } = planFromState(state);
+  if (expectedPlan !== summary.planFingerprint) throw new Error('the Report-Only plan has changed; review a fresh plan before applying');
+  if (!hasAdditions(summary.additions)) return { updated: false, ...summary };
+
+  const receipt = {
+    version: 1, status: 'pending', identityFingerprint: state.identityFingerprint, attachmentFingerprint: state.attachmentFingerprint,
+    beforeFingerprint, afterFingerprint, planFingerprint: summary.planFingerprint, additions: summary.additions,
+  };
+  // Reserve the published path before the write and preflight atomic receipt replacement.
+  const receiptDir = mkdtempSync(join(dirname(resolve(receiptPath)), '.report-only-receipt-'));
+  const completePath = join(receiptDir, 'completed.json');
+  try {
+    writeFileSync(receiptPath, JSON.stringify(receipt), { flag: 'wx', mode: 0o600 });
+    writeFileSync(completePath, '', { flag: 'wx', mode: 0o600 });
+    const outcome = writeAndConfirmReportOnly({
+      aws, distributionId, state, config: reportOnly, expectedFingerprint: afterFingerprint,
+      onAcknowledged: (revision) => {
+        receipt.status = 'applied';
+        receipt.afterRevisionFingerprint = fingerprint(revision);
+        writeFileSync(completePath, JSON.stringify(receipt), { mode: 0o600 });
+        renameSync(completePath, receiptPath);
+      },
+    });
+    return { updated: true, ...summary, ...outcome };
+  } finally {
+    rmSync(receiptDir, { recursive: true, force: true });
+  }
+}
+
+function readAppliedReceipt(receiptPath) {
+  let receipt;
+  try {
+    receipt = JSON.parse(readFileSync(receiptPath, 'utf8'));
+  } catch {
+    throw new Error('a readable applied Report-Only receipt is required');
+  }
+  if (receipt?.version !== 1 || receipt.status !== 'applied' ||
+      !['identityFingerprint', 'attachmentFingerprint', 'beforeFingerprint', 'afterFingerprint', 'planFingerprint', 'afterRevisionFingerprint']
+        .every((field) => typeof receipt[field] === 'string' && FINGERPRINT.test(receipt[field])) ||
+      !SOURCE_DIRECTIVES.every((name) => {
+        const added = receipt.additions?.[name];
+        const approved = approvedSources(name);
+        return Array.isArray(added) && added.every((origin) => approved.includes(origin)) && new Set(added).size === added.length;
+      }) || !hasAdditions(receipt.additions)) {
+    throw new Error('the Report-Only receipt is invalid or its apply was not confirmed');
+  }
+  return receipt;
+}
+
+export function rollbackDeployedReportOnlyUpdate({ aws, distributionId, receiptPath, approveSharedScope, env = process.env }) {
+  requireReportOnlyWriteEnvironment(env, approveSharedScope);
+  const receipt = readAppliedReceipt(receiptPath);
+  const state = readReportOnlyPolicy(aws, distributionId);
+  if (receipt.identityFingerprint !== state.identityFingerprint || receipt.attachmentFingerprint !== state.attachmentFingerprint ||
+      receipt.afterRevisionFingerprint !== fingerprint(state.revision) ||
+      receipt.afterFingerprint !== policyFingerprint(state.config)) {
+    throw new Error('the Report-Only receipt does not match the current policy identity and revision');
+  }
+  const restored = writableReportOnlyConfig(state.config);
+  const header = getReportOnlyHeader(restored);
+  const directives = header.Value.split(';');
+  for (const name of SOURCE_DIRECTIVES) {
+    const sources = receipt.additions[name];
+    if (sources.length === 0) continue;
+    const { directive, index } = findSourceDirective(directives, name);
+    const suffix = ` ${sources.join(' ')}`;
+    const trimmed = directive.trimEnd();
+    if (!trimmed.endsWith(suffix)) throw new Error('the Report-Only receipt does not match an appended source suffix');
+    directives[index] = trimmed.slice(0, -suffix.length) + directive.slice(trimmed.length);
+  }
+  header.Value = directives.join(';');
+  reviewReportOnlyTemplate(restored);
+  if (policyFingerprint(restored) !== receipt.beforeFingerprint) {
+    throw new Error('the Report-Only receipt does not reconstruct the verified prior policy');
+  }
+  const outcome = writeAndConfirmReportOnly({ aws, distributionId, state, config: restored, expectedFingerprint: receipt.beforeFingerprint });
+  return { rolledBack: true, policy: DEPLOYED_REPORT_ONLY_POLICY_NAME, removed: receipt.additions, ...outcome };
+}
+
+export async function verifyDeployedReportOnly({ aws, distributionId, fetchFn = fetch, rollbackReceiptPath }) {
+  const state = readReportOnlyPolicy(aws, distributionId);
+  const { summary, beforeFingerprint } = planFromState(state);
+  if (rollbackReceiptPath) {
+    const receipt = readAppliedReceipt(rollbackReceiptPath);
+    if (receipt.identityFingerprint !== state.identityFingerprint || receipt.attachmentFingerprint !== state.attachmentFingerprint ||
+        receipt.beforeFingerprint !== beforeFingerprint) {
+      throw new Error('the Report-Only receipt does not match the restored AWS policy');
+    }
+  }
+  const expected = getReportOnlyHeader(state.config).Value;
+  const expectedCollector = requireReportOnlyHeader(state.config.CustomHeadersConfig.Items, 'reporting-endpoints').Value;
+  const results = await Promise.all(state.attachments.flatMap(({ aliases }) => aliases).map(async (host) => {
+    const failures = [];
+    try {
+      const response = await fetchFn(`https://${host}/`, {
+        method: 'HEAD', redirect: 'error', signal: AbortSignal.timeout(15_000),
+      });
+      if (response.status !== 200) failures.push('the document did not return HTTP 200');
+      if (response.headers.get(REPORT_ONLY_HEADER) !== expected) failures.push('the served Report-Only header differs from CloudFront');
+      if (response.headers.has('content-security-policy')) failures.push('the document serves enforced CSP');
+      if (response.headers.get('reporting-endpoints') !== expectedCollector) {
+        failures.push('the served reporting configuration differs from CloudFront');
+      }
+    } catch {
+      failures.push('could not read the document headers');
+    }
+    return { host, ok: failures.length === 0, failures };
+  }));
+  const parity = results.every(({ ok }) => ok);
+  const converged = !hasAdditions(summary.additions);
+  return {
+    policy: DEPLOYED_REPORT_ONLY_POLICY_NAME, ok: parity && (Boolean(rollbackReceiptPath) || converged), parity, converged, results,
+    pendingAdditions: summary.additions, headerLength: Buffer.byteLength(expected),
+  };
 }
 
 // Sorted keys; drops undefined/null and empty or defaulted sections (e.g. `{ Quantity: 0 }`,
@@ -359,27 +681,54 @@ export function cliAws(args, body) {
     const full = [...args];
     if (body !== undefined) {
       const f = join(dir, 'body.json');
-      writeFileSync(f, JSON.stringify(body));
+      writeFileSync(f, JSON.stringify(body), { mode: 0o600 });
       full.push(BODY_FLAG[args[1]], `file://${f}`);
     }
-    const out = execFileSync('aws', [...full, '--output', 'json'], { encoding: 'utf8' });
+    const out = execFileSync('aws', [...full, '--output', 'json'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
     return out.trim() ? JSON.parse(out) : {};
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-const USAGE = 'usage: cloudfront-security-headers.mjs policy|apply|verify|rollback|plan-report-only [--distribution <id>] [--policy name] [--paths a,b] [--snapshot-dir d] [--snapshot f] [--dry-run] [--replace-existing]';
+const USAGE = 'usage: cloudfront-security-headers.mjs policy|apply|verify|rollback|plan-report-only|apply-report-only|verify-report-only|rollback-report-only [--distribution <id>] [--policy name] [--paths a,b] [--snapshot-dir d] [--snapshot f] [--dry-run] [--replace-existing]';
 
 const loadSelected = (name) => (name ? loadPolicyByName(name) : loadDesiredPolicy());
 
-function main(argv) {
+const REPORT_ONLY_OPTIONS = {
+  'plan-report-only': {},
+  'verify-report-only': { 'rollback-receipt': { type: 'string' } },
+  'apply-report-only': { 'expected-plan': { type: 'string' }, receipt: { type: 'string' }, 'approve-shared-scope': { type: 'boolean' } },
+  'rollback-report-only': { receipt: { type: 'string' }, 'approve-shared-scope': { type: 'boolean' } },
+};
+
+async function runReportOnly(cmd, args) {
+  const { values, tokens } = parseArgs({
+    args, tokens: true, options: { distribution: { type: 'string' }, ...REPORT_ONLY_OPTIONS[cmd] },
+  });
+  if (new Set(tokens.map(({ name }) => name)).size !== tokens.length) throw new Error('report-only options must not be repeated');
+  const options = { aws: cliAws, distributionId: values.distribution };
+  if (cmd === 'plan-report-only') return planDeployedReportOnlyUpdate(options);
+  if (cmd === 'verify-report-only') {
+    const result = await verifyDeployedReportOnly({ ...options, rollbackReceiptPath: values['rollback-receipt'] });
+    if (!result.ok) process.exitCode = 1;
+    return result;
+  }
+  const receiptPath = values.receipt;
+  if (!receiptPath) throw new Error('--receipt requires a file path');
+  const writes = { ...options, receiptPath, approveSharedScope: values['approve-shared-scope'] };
+  return cmd === 'apply-report-only'
+    ? applyDeployedReportOnlyUpdate({ ...writes, expectedPlan: values['expected-plan'] })
+    : rollbackDeployedReportOnlyUpdate(writes);
+}
+
+async function main(argv) {
   const [cmd, ...rest] = argv;
-  const opt = (n) => { const i = rest.indexOf(`--${n}`); return i < 0 ? undefined : rest[i + 1]; };
-  if (cmd === 'plan-report-only') {
-    console.log(JSON.stringify(planDeployedReportOnlyUpdate(cliAws)));
+  if (Object.hasOwn(REPORT_ONLY_OPTIONS, cmd)) {
+    console.log(JSON.stringify(await runReportOnly(cmd, rest)));
     return;
   }
+  const opt = (n) => { const i = rest.indexOf(`--${n}`); return i < 0 ? undefined : rest[i + 1]; };
   const distributionId = opt('distribution');
   const dryRun = rest.includes('--dry-run');
   const paths = opt('paths')?.split(',').filter(Boolean);
@@ -414,5 +763,5 @@ function main(argv) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
-  try { main(process.argv.slice(2)); } catch (e) { console.error(e.message); process.exit(1); }
+  main(process.argv.slice(2)).catch((error) => { console.error(error.message); process.exitCode = 1; });
 }

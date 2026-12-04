@@ -37,6 +37,14 @@ With the flag on, the report opens `DynamicJournalView` (contract `body: "entrie
 - Optional refinement filters live in two sidebar sections: `filters` (account range) and `dimensions` (business partner, product, project, all multi-select via `popup` selector). The product picker uses the `product-all` selector (any active product of the role's organizations, services included), not `product`, which only lists products with stock (ETP-6080).
 - Rows are sorted by `dateacct`, `fact_acct_group_id`, a debit/credit priority (`dc_priority` — debit lines before credit lines, matching standard accounting presentation), and the minimum `seqno` within the group as the final tiebreak (ETP-5376 follow-up: the `dc_priority` CASE expression existed in the `je` CTE's `GROUP BY` since the report's creation but was never projected or referenced in the outer `ORDER BY`, so it had no effect until this fix).
 
+## Performance (ETP-6147)
+- The `entry_numbers` CTE (the `entry-number` fragment, byte-identical in the General Ledger and Journal Entries contracts) is bounded by the report's accounting schema and by the date range of the fiscal years involved (`fa.c_acctschema_id = '__ACCTSCHEMAID__' AND fa.dateacct BETWEEN min(startdate) AND max(enddate)` of those years). The rows are the same:
+  - numbers are partitioned and joined back by schema;
+  - the date bound only drops lines dated outside their own period's year (0 on production and locally).
+  Before, it read the whole `fact_acct` of every tenant (a Seq Scan).
+- It only pays with the `fact_acct (c_acctschema_id, dateacct)` index (`EM_ETGO_FACT_SCHEMA_DATE_IDX`, `com.etendoerp.go`): without it the bound falls back to the date index and can be slower. Ship both together.
+- Known follow-up (tenant **volume**, not count; ETP-6601): the interactive view fetches every line of the period with no cap on each parameter change and folds it in the browser. That is linear in the tenant's own lines (≈100 ms at 1.3k lines/year). Server-side folding is the fix, to revisit past ~10k lines/year.
+
 ## Gap assessment
 - The report keeps `Journal Entries` as the English title — the IFRS/accounting standard equivalent is also "General Journal" but the contract uses the shorter form already used in the codebase.
 - The literal `Journal` fallback remains only for a posting with no document type, no table-based mapping, a regular entry type and a source table with no window; none exists in the local databases (ETP-6512). The MCP tool keeps its own fallback (`JournalEntriesReportHandler` is not changed).

@@ -51,6 +51,9 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 - `showOpenBalances` is declared but hidden.
 - `openingEntryAmount` (ETP-6084) is a hidden toggle, default **false**: when false the report behaves exactly as before (R/C entries stay in the opening balance, correct after a year-end close). The Trial Balance drill sends its own value so the ledger opening matches the row clicked. The MCP `GeneralLedgerReportHandler.java` does not mirror it, by design.
 
+## Performance (ETP-6147)
+The `entry_numbers` CTE is shared with the Journal Entries report (the `entry-number` fragment, byte-identical in both contracts). Its schema and fiscal-year date bound, the index it depends on (`EM_ETGO_FACT_SCHEMA_DATE_IDX`) and the uncapped-fetch follow-up (ETP-6601) are described once, in [Journal Entries → Performance](report-journal-entries.md#performance-etp-6147).
+
 ## Gap assessment
 - The report assumes a single accounting schema per run.
 - The legacy `migration-notes.md` records the JRXML field mapping only; the grouping and opening-balance behavior above comes from the contract SQL.
