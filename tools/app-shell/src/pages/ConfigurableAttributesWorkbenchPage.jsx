@@ -11,7 +11,6 @@ import {
 } from './configurableAttributeTargetLabel.js';
 
 const DEFINITION_URL = '/sws/neo/attribute-definition/attributeDefinition';
-const SCOPE_URL = '/sws/neo/attribute-definition/categoryScope';
 const ENUM_OPTION_URL = '/sws/neo/attribute-definition/enumOption';
 const VALUE_URL = '/sws/neo/attribute-definition/attributeValue';
 const TARGETS_URL = `${DEFINITION_URL}?attributeTargets=true`;
@@ -25,42 +24,6 @@ function dataOf(payload) {
 
 function rowKey(recordId, definitionId) {
   return `${recordId}:${definitionId}`;
-}
-
-function normalizeAttributeGrid(grid) {
-  return {
-    categorizer: grid.categorizer ?? null,
-    definitions: grid.definitions ?? [],
-  };
-}
-
-function definitionIsGlobal(definition) {
-  if (typeof definition.global === 'boolean') return definition.global;
-  const valueScopes = Array.isArray(definition.scopeValueIds) ? definition.scopeValueIds : [];
-  return valueScopes.length === 0
-    && Array.isArray(definition.scopeCategoryIds)
-    && definition.scopeCategoryIds.length === 0;
-}
-
-function definitionScopeIds(definition) {
-  if (Array.isArray(definition.scopeValueIds) && definition.scopeValueIds.length) return definition.scopeValueIds;
-  if (Array.isArray(definition.scopeCategoryIds)) return definition.scopeCategoryIds;
-  return Array.isArray(definition.scopeValueIds) ? definition.scopeValueIds : [];
-}
-
-function categorizerValueId(record) {
-  const value = record._categorizer?.valueId;
-  return typeof value === 'object' ? value?.id : value;
-}
-
-function categorizerValueName(record) {
-  return record._categorizer?.valueName || '—';
-}
-
-function definitionAppliesToRecord(definition, record) {
-  if (definitionIsGlobal(definition)) return true;
-  const valueId = categorizerValueId(record);
-  return valueId != null && definitionScopeIds(definition).some(id => String(id) === String(valueId));
 }
 
 function errorMessage(payload, fallback) {
@@ -101,9 +64,6 @@ export default function ConfigurableAttributesWorkbenchPage() {
   const [targets, setTargets] = useState([]);
   const [selectedTarget, setSelectedTarget] = useState(null);
   const [records, setRecords] = useState([]);
-  const [categorizer, setCategorizer] = useState(null);
-  const [globalScope, setGlobalScope] = useState(true);
-  const [selectedScopeIds, setSelectedScopeIds] = useState([]);
   const [definitions, setDefinitions] = useState([]);
   const [totalRows, setTotalRows] = useState(0);
   const [startRow, setStartRow] = useState(0);
@@ -145,9 +105,6 @@ export default function ConfigurableAttributesWorkbenchPage() {
     setTargets([]);
     setSelectedTarget(null);
     setRecords([]);
-    setCategorizer(null);
-    setGlobalScope(true);
-    setSelectedScopeIds([]);
     setDefinitions([]);
     setTotalRows(0);
     setStartRow(0);
@@ -228,7 +185,6 @@ export default function ConfigurableAttributesWorkbenchPage() {
       setTargets([]);
       setSelectedTarget(null);
       setRecords([]);
-      setCategorizer(null);
       setDefinitions([]);
       setTotalRows(0);
       setError(loadError.message || ui('configurableAttributesLoadFailed'));
@@ -283,9 +239,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
       const rows = dataOf(gridPayload);
       setRecords(rows);
       setTotalRows(Number(page.totalRows ?? 0));
-      const normalizedGrid = normalizeAttributeGrid(grid);
-      setCategorizer(normalizedGrid.categorizer);
-      setDefinitions(normalizedGrid.definitions);
+      setDefinitions(grid.definitions ?? []);
     } catch (loadError) {
       setError(loadError.message || ui('configurableAttributesLoadFailed'));
     } finally {
@@ -344,9 +298,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
       setRecords(rows);
       setTotalRows(Number(response.totalRows ?? 0));
       const grid = response.attributeGrid ?? payload.attributeGrid ?? {};
-      const normalizedGrid = normalizeAttributeGrid(grid);
-      setCategorizer(normalizedGrid.categorizer);
-      setDefinitions(normalizedGrid.definitions);
+      setDefinitions(grid.definitions ?? []);
     } catch (resetError) {
       setError(resetError.message || ui('configurableAttributesLoadFailed'));
     } finally {
@@ -425,7 +377,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
   const addField = async event => {
     event.preventDefault();
     const name = fieldName.trim();
-    if (!name || (categorizer && !globalScope && selectedScopeIds.length === 0)) return;
+    if (!name) return;
     const enumOptions = fieldType === 'L'
       ? [...new Set(enumOptionText.split('\n').map(value => value.trim()).filter(Boolean))]
       : [];
@@ -447,7 +399,6 @@ export default function ConfigurableAttributesWorkbenchPage() {
           table: selectedTarget.tableId,
           dataType: fieldType,
           mandatory: false,
-          global: !categorizer || globalScope,
           sequenceNumber: Math.max(0, ...definitions.map(item => Number(item.sequenceNumber || 0))) + 10,
         }),
       });
@@ -458,17 +409,10 @@ export default function ConfigurableAttributesWorkbenchPage() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ attributeDefinition: definition.id, value, name: value, sequenceNumber: (index + 1) * 10 }),
       });
-      for (const valueId of categorizer && !globalScope ? selectedScopeIds : []) await call(SCOPE_URL, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ attributeDefinition: definition.id, valueId }),
-      });
       setShowNewField(false);
       setFieldName('');
       setEnumOptionText('');
       await load(0);
-      setSelectedScopeIds([]);
-      setGlobalScope(true);
       setMessage(ui('configurableAttributesFieldCreated'));
     } catch (createError) {
       setError(createError.message || ui('configurableAttributesFieldCreateFailed'));
@@ -530,14 +474,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
             <div className="space-y-1.5"><Label htmlFor="attribute-name">{ui('configurableAttributesFieldName')}</Label><Input id="attribute-name" maxLength={60} value={fieldName} onChange={event => setFieldName(event.target.value)} placeholder={ui('configurableAttributesFieldNamePlaceholder')} required /></div>
             <div className="space-y-1.5"><Label htmlFor="attribute-type">{ui('configurableAttributesFieldType')}</Label><select id="attribute-type" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={fieldType} onChange={event => setFieldType(event.target.value)}><option value="T">{ui('configurableAttributesText')}</option><option value="N">{ui('configurableAttributesNumber')}</option><option value="D">{ui('configurableAttributesDate')}</option><option value="L">{ui('configurableAttributesEnum')}</option></select></div>
             {fieldType === 'L' && <div className="space-y-1.5 md:col-span-full"><Label htmlFor="attribute-enum-options">{ui('configurableAttributesEnumOptions')}</Label><textarea id="attribute-enum-options" className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm" value={enumOptionText} onChange={event => setEnumOptionText(event.target.value)} placeholder={ui('configurableAttributesEnumOptionsPlaceholder')} required /><p className="text-xs text-muted-foreground">{ui('configurableAttributesEnumOptionsHelp')}</p></div>}
-            {categorizer && <div className="space-y-2 md:col-span-full">
-              <p className="text-sm font-medium">{ui('configurableAttributesScopeFor', { label: categorizer.label || categorizer.columnName || categorizer.propertyName })}</p>
-              <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={globalScope} onChange={event => { setGlobalScope(event.target.checked); if (event.target.checked) setSelectedScopeIds([]); }} />{ui('configurableAttributesGlobalScope')}</label>
-              {categorizer.optionsTruncated && <p className="text-sm text-amber-700" role="status">{ui('configurableAttributesCategorizerOptionsTruncated')}</p>}
-              {!globalScope && <div className="flex flex-wrap gap-x-4 gap-y-2">{(categorizer.options ?? []).map(option => <label key={option.id} className="flex items-center gap-2 text-sm"><input type="checkbox" checked={selectedScopeIds.includes(option.id)} onChange={event => setSelectedScopeIds(ids => event.target.checked ? [...new Set([...ids, option.id])] : ids.filter(id => id !== option.id))} />{option.name}</label>)}</div>}
-              {!globalScope && !(categorizer.options ?? []).length && <p className="text-sm text-muted-foreground">{ui('configurableAttributesNoCategorizerValues')}</p>}
-            </div>}
-            <Button type="submit" disabled={saving || !fieldName.trim() || Boolean(categorizer && !globalScope && !selectedScopeIds.length) || (fieldType === 'L' && !enumOptionText.trim())}>{ui('configurableAttributesCreateField')}</Button>
+            <Button type="submit" disabled={saving || !fieldName.trim() || (fieldType === 'L' && !enumOptionText.trim())}>{ui('configurableAttributesCreateField')}</Button>
           </form>
         )}
 
@@ -546,7 +483,6 @@ export default function ConfigurableAttributesWorkbenchPage() {
               <span key={definition.id} className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1.5 text-xs">
               <span className="font-medium">{definition.name}</span>
               <span className="text-muted-foreground">{({ T: ui('configurableAttributesText'), N: ui('configurableAttributesNumber'), D: ui('configurableAttributesDate'), L: ui('configurableAttributesEnum') })[definition.dataType] || definition.dataType}</span>
-              <span className="text-muted-foreground">· {definitionIsGlobal(definition) ? ui('configurableAttributesGlobalScope') : definition.scopeNames?.length ? definition.scopeNames.join(', ') : ui('configurableAttributesNoScopeValues')}</span>
                 <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDeleteDefinition', { name: definition.name })} title={ui('configurableAttributesDeleteDefinition', { name: definition.name })} onClick={() => deleteDefinition(definition)}><Trash2 className="h-3.5 w-3.5" /></Button>
             </span>
           ))}
@@ -604,7 +540,6 @@ export default function ConfigurableAttributesWorkbenchPage() {
               <tr>
                 <th className="sticky left-0 z-10 min-w-32 bg-muted/90 px-4 py-3">{selectedTarget?.label || ui('configurableAttributesTargetEntity')}</th>
                 <th className="min-w-56 px-4 py-3">{ui('configurableAttributesRecordId')}</th>
-                {categorizer && <th className="min-w-36 px-4 py-3">{categorizer.label || categorizer.columnName || categorizer.propertyName}</th>}
                 {definitions.map(definition => <th key={definition.id} className="min-w-52 border-l px-3 py-3"><span>{definition.name}</span><span className="ml-2 rounded bg-background px-1.5 py-0.5 font-normal normal-case">{definition.dataType}</span></th>)}
               </tr>
             </thead>
@@ -615,10 +550,8 @@ export default function ConfigurableAttributesWorkbenchPage() {
                 return <tr key={record.id} className="border-t transition-colors hover:bg-muted/30">
                   <td className="sticky left-0 z-[1] bg-card px-4 py-3 font-mono text-xs">{label ?? record.id}</td>
                   <td className="px-4 py-3 font-medium">{record.id}</td>
-                  {categorizer && <td className="px-4 py-3 text-muted-foreground">{categorizerValueName(record)}</td>}
                   {definitions.map(definition => {
                     const key = rowKey(record.id, definition.id);
-                    const inScope = definitionAppliesToRecord(definition, record);
                     const current = record._attributes?.[definition.id];
                     const saved = current?.value ?? '';
                     const draft = Object.hasOwn(drafts, key) ? drafts[key] : (saved ?? '');
@@ -630,31 +563,27 @@ export default function ConfigurableAttributesWorkbenchPage() {
                             aria-label={`${definition.name} · ${label ?? record.id}`}
                             className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
                             value={draft}
-                            disabled={!inScope}
-                            title={!inScope ? ui('configurableAttributesOutOfScope', { label: categorizer?.label || categorizer?.columnName || categorizer?.propertyName }) : undefined}
                             onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
                           ><option value="">{ui('configurableAttributesEmptyValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <Input
                             aria-label={`${definition.name} · ${label ?? record.id}`}
                             type={definition.dataType === 'N' ? 'number' : definition.dataType === 'D' ? 'date' : 'text'}
                             step={definition.dataType === 'N' ? 'any' : undefined}
                             value={draft}
-                            disabled={!inScope}
-                            title={!inScope ? ui('configurableAttributesOutOfScope', { label: categorizer?.label || categorizer?.columnName || categorizer?.propertyName }) : undefined}
                             onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
                             onKeyDown={event => { if (event.key === 'Enter' && dirty) saveValue(record, definition); }}
                             placeholder={ui('configurableAttributesEmptyValue')}
                             className="h-9 min-w-0"
                           />}
-                          {dirty && inScope && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" disabled={saving} aria-label={ui('configurableAttributesSave')} onClick={() => saveValue(record, definition)}><Check className="h-4 w-4" /></Button>}
-                          {current && inScope && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDelete')} onClick={() => deleteValue(record, definition)}><Trash2 className="h-4 w-4" /></Button>}
+                          {dirty && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" disabled={saving} aria-label={ui('configurableAttributesSave')} onClick={() => saveValue(record, definition)}><Check className="h-4 w-4" /></Button>}
+                          {current && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDelete')} onClick={() => deleteValue(record, definition)}><Trash2 className="h-4 w-4" /></Button>}
                         </div>
                       </td>
                     );
                   })}
                 </tr>
               })}
-              {!loading && records.length === 0 && <tr><td colSpan={2 + (categorizer ? 1 : 0) + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesEmptyGrid')}</td></tr>}
-              {loading && <tr><td colSpan={2 + (categorizer ? 1 : 0) + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesLoading')}</td></tr>}
+              {!loading && records.length === 0 && <tr><td colSpan={2 + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesEmptyGrid')}</td></tr>}
+              {loading && <tr><td colSpan={2 + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesLoading')}</td></tr>}
             </tbody>
           </table>
         </div>

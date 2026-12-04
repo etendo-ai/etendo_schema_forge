@@ -33,15 +33,7 @@ curl -sS -X POST "$BASE/sws/neo/attribute-definition/attributeDefinition" \
 
 Resultado: HTTP `200`, definición `Demo Curl Rating`, id `8C28F4F724C7407D8CC59E69711969EC`, tipo numérico (`N`), tabla Product (`M_Product`).
 
-Se acotó la definición a la categoría `Alcoholic`:
-
-```bash
-curl -sS -X POST "$BASE/sws/neo/attribute-definition/categoryScope" \
-  -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"attributeDefinition":"8C28F4F724C7407D8CC59E69711969EC","productCategory":"DC7F246D248B4C54BFC5744D5C27704F"}'
-```
-
-Resultado: HTTP `200`, scope creado para `Alcoholic`.
+La definición aplica a todos los productos: custom fields V1 eliminó el acotado por categoría (decisión 2026-12-03).
 
 ## 2. CRUD de un valor
 
@@ -109,4 +101,4 @@ Observed: HTTP `200`, `totalRows=40`; los cinco primeros fueron Cerveza Lager (9
 
 ## Estado de datos
 
-Quedan en la base local la definición, su scope de categoría y los cinco valores de consulta descritos arriba. La fila temporal usada para CRUD fue borrada. Para repetir esta demo, crear otra definición con un `searchKey` único y reemplazar su id en los requests.
+Quedan en la base local la definición y los cinco valores de consulta descritos arriba. La fila temporal usada para CRUD fue borrada. Para repetir esta demo, crear otra definición con un `searchKey` único y reemplazar su id en los requests.
