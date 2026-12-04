@@ -2664,7 +2664,7 @@
         "scope": "backend",
         "defaultValue": false,
         "ttl": "2027-03-31",
-        "ttlNote": "PLACEHOLDER, set on 2026-12-04 when the flag was registered; to be confirmed with product once ETP-6592 plans the alpha rollout. Retirement means custom fields ship to everyone: unwrap the toggle points that read the flag (the attribute-definition spec gate and the customFields capability in SFWindowAccessMap), delete FLAG_CUSTOM_FIELDS from GoFeatureFlags, drop the capability key from the menu.json item and any SPA check, delete the hosted Datadog setting, delete the flag object and keep this entry.",
+        "ttlNote": "PLACEHOLDER, set on 2026-12-04 when the flag was registered; to be confirmed with product once ETP-6592 plans the alpha rollout. Retirement means custom fields ship to everyone: unwrap the toggle points that read the flag (the refusalIfDisabled call in the three attribute-definition handlers, the refusalForListParameters call in NeoServletSupport.handleWithDefaultStep and the customFields capability in SFWindowAccessMap), delete CustomFieldsFlag and its test and the ETGO_CustomFieldsDisabled catalog key, delete FLAG_CUSTOM_FIELDS from GoFeatureFlags, drop the capability key from the menu.json item and any SPA check, delete the hosted Datadog setting, delete the flag object and keep this entry.",
         "symbols": [
           "custom-fields",
           "customFields",
@@ -2672,7 +2672,7 @@
           "ConfigurableAttributes",
           "configurable-attributes"
         ],
-        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The frontend trail will be the capability name customFields read off SFWindowAccessMap (ETP-6587 adds it, ETP-6589 reads it in the menu item). ConfigurableAttributes / configurable-attributes find the PoC workbench page and its dev route, which never name the flag. ETGO_FLAG_CUSTOM_FIELDS is the local env arm, only spelled in docs and javadoc. The hosted Datadog setting does not exist yet.",
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The frontend trail will be the capability name customFields read off SFWindowAccessMap (ETP-6587 adds it, ETP-6589 reads it in the menu item). The backend trail is CustomFieldsFlag. ConfigurableAttributes / configurable-attributes find the PoC workbench page and its dev route, which never name the flag. ETGO_FLAG_CUSTOM_FIELDS is the local env arm, only spelled in docs and javadoc. The hosted Datadog setting does not exist yet.",
         "capability": {
           "field": "customFields",
           "sources": [
@@ -2680,7 +2680,7 @@
           ]
         }
       },
-      "$gatingComment": "ONE evaluator, the backend, evaluated at request entry. Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the request user>).with(clientId), same pattern as invoice-inbox. Off answers 403 feature_disabled on the attribute-definition spec and hides the capability; the gate itself lands in ETP-6587 after this registration.",
+      "$gatingComment": "ONE evaluator, the backend, evaluated at request entry. Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the request user>).with(clientId), same pattern as invoice-inbox. Off answers 403 feature_disabled (messageKeys [ETGO_CustomFieldsDisabled]) on every entity of the attribute-definition spec (attributeDefinition incl. attributeTargets=true, attributeValue, enumOption: @NeoExtension pre-hooks calling CustomFieldsFlag.refusalIfDisabled) and on any NEO CRUD request of any spec carrying attrGrid, attrFilters, attrFilterDef/Min/Max/Prefix/Eq, attrSortDef or attrSortDir (one shared toggle point, CustomFieldsFlag.refusalForListParameters in NeoServletSupport.handleWithDefaultStep; requests without those parameters are untouched and do not evaluate the flag), and publishes capabilities.customFields false. CustomFieldsFlag (com.etendoerp.go.attributes) is the only reader of the key.",
       "paths": [
         "tools/app-shell/src/pages/ConfigurableAttributesWorkbenchPage.jsx",
         "tools/app-shell/src/pages/configurableAttributeTargetLabel.js"
