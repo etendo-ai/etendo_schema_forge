@@ -113,7 +113,7 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; text-transform: upp
         </tr></thead>
         <tbody>
           {{#each docs}}<tr class="doc-row">
-            <td><span class="doc-link" onclick="window.parent.postMessage({type:'navigate-invoice',invoiceId:'{{invoiceId}}',docWindow:'sales-invoice'},'*')">{{docNo}}</span></td>
+            <td><span class="doc-link" data-report-action="navigate-invoice" data-invoice-id="{{invoiceId}}" data-doc-window="sales-invoice">{{docNo}}</span></td>
             <td>{{formatDateDisplay dateInvoiced}}</td>
             <td class="cell-amount">{{formatCurrency current}}</td>
             <td class="cell-amount">{{formatCurrency days30}}</td>
@@ -189,7 +189,7 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; text-transform: upp
     </tr></thead>
     <tbody>
       {{#each rows}}<tr>
-        <td><span class="bp-drilldown-link" onclick="window.parent.postMessage({type:'aging-drilldown',bpId:'{{lookup this 'bPartnerId'}}',bpName:'{{lookup this 'bPartner'}}'},'*')">{{lookup this 'bPartner'}}</span></td>
+        <td><span class="bp-drilldown-link" data-report-action="aging-drilldown" data-bp-id="{{lookup this 'bPartnerId'}}" data-bp-name="{{lookup this 'bPartner'}}">{{lookup this 'bPartner'}}</span></td>
         <td class="cell-amount">{{formatCurrency (lookup this 'current')}}</td>
         <td class="cell-amount">{{formatCurrency (lookup this 'days30')}}</td>
         {{#if @root.meta.showBucket2}}<td class="cell-amount">{{formatCurrency (lookup this 'days60')}}</td>{{/if}}

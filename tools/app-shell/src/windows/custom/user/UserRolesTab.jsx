@@ -9,7 +9,7 @@ import {
 } from '@phosphor-icons/react';
 import { useUI, useMenuLabel } from '@/i18n';
 import { fetchRolesOverview, fetchTemplateRoles } from '@/lib/rolesApi.js';
-import { adaptMatrix, adaptReportsMatrix } from '@/pages/roles/useRolesOverviewData.js';
+import { adaptMatrix, adaptReportsMatrix, useMenuWindowIndex } from '@/pages/roles/useRolesOverviewData.js';
 import { resolveRoleDisplayName, ADMIN_NAME_I18N_KEY } from '@/lib/roleNameI18n.js';
 import { resolveDefaultRoleId } from './RoleChipsCell.jsx';
 import { useRoleSelection } from './roleSelectionContext.js';
@@ -234,13 +234,14 @@ export default function UserRolesTab({ isNew, onVisibilityChange, data }) {
   const matrixSource = isAdminRoleHolder ? rolesOverview : templateRoles;
   const hasMatrix = !!matrixSource?.matrix;
 
+  const menuIndex = useMenuWindowIndex();
   // Each category: `{ category, rows, reportRows }`, in `adaptMatrix`'s menu.json order,
   // then any category only `reportsMatrix` introduces — same merge `RolesAccessMatrix.jsx`
   // does, so the Informes sub-block nests under its category identically.
   const categoryGroups = useMemo(() => {
     if (!hasMatrix) return [];
-    const windowGroups = adaptMatrix(matrixSource.matrix);
-    const reportGroups = adaptReportsMatrix(matrixSource.reportsMatrix);
+    const windowGroups = adaptMatrix(matrixSource.matrix, menuIndex);
+    const reportGroups = adaptReportsMatrix(matrixSource.reportsMatrix, menuIndex);
     const reportRowsByCategory = new Map(reportGroups.map((g) => [g.category, g.rows]));
     const windowCategories = new Set(windowGroups.map((g) => g.category));
     return [
@@ -253,7 +254,7 @@ export default function UserRolesTab({ isNew, onVisibilityChange, data }) {
         .filter((g) => !windowCategories.has(g.category))
         .map((g) => ({ category: g.category, rows: [], reportRows: g.rows })),
     ].filter((group) => group.rows.length > 0 || group.reportRows.length > 0);
-  }, [hasMatrix, matrixSource]);
+  }, [hasMatrix, matrixSource, menuIndex]);
 
   // ETP-5196 — for a confirmed admin holder the sole column is the admin role itself, not
   // the pre-promotion template selection.

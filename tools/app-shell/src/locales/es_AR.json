@@ -14357,7 +14357,7 @@
       "label": "Copiar desde Pedidos P&E"
     },
     "Accounting Process": {
-      "label": "Proceso Contable"
+      "label": "Proceso contable"
     },
     "Reject Reason": {
       "label": "Motivo del rechazo"
@@ -14387,7 +14387,7 @@
       "label": "Movimiento entre almacenes reservado"
     },
     "Simple G/L Journal": {
-      "label": "Asientos Manuales"
+      "label": "Asientos manuales"
     },
     "Color Palette": {
       "label": "Paleta de Color"
@@ -19389,7 +19389,11 @@
     "financeAccountsEditDataSection": "Datos de la cuenta",
     "financeAccountsEditConnectionSection": "Conexión bancaria",
     "financeAccountsEditConnectionSoon": "Disponible en la próxima iteración",
-    "financeAccountsEditSave": "Guardar cambios",
+    "financeAccountsMoreActions": "Más acciones",
+    "financeAccountsEditLastSyncAgo": "Última sincronización: {time}",
+    "financeAccountsToleranceDecrease": "Disminuir",
+    "financeAccountsToleranceIncrease": "Aumentar",
+    "financeAccountsEditSave": "Guardar",
     "financeAccountsEditSuccess": "Cambios guardados",
     "financeAccountsEditError": "No se pudieron guardar los cambios",
     "financeAccountsArchiveConfirmTitle": "Archivar cuenta",
@@ -21150,13 +21154,14 @@
     "paymentMethodPOField": "Método de pago PO",
     "paymentTermPOField": "Condiciones de pago",
     "financialAccountPOField": "Cuenta financiera PO",
-    "vendorBlockField": "Bloquear",
+    "vendorBlockField": "Bloquear modificaciones",
     "saveContact": "Guardar contacto",
     "createContactError": "Error al crear el contacto",
     "createContactWindowHint": "Guardá el contacto en la ventana de arriba y después finalizá.",
     "contactPersonNameRequired": "Nombre o apellido es obligatorio para persona",
     "noFinancialData": "Sin datos financieros",
-    "customerBlockField": "Bloquear",
+    "billingBlockHelper": "Impide cambiar estas preferencias al generar una factura.",
+    "customerBlockField": "Bloquear modificaciones",
     "generalTab": "General",
     "direccionTab": "Dirección",
     "masTab": "Más",
@@ -22121,7 +22126,7 @@
     "currentSession": "Sesión actual",
     "user": "Usuario",
     "activeContext": "Contexto activo",
-    "balanceSheet": "Balance de Situación",
+    "balanceSheet": "Balance de situación",
     "profitLoss": "P&G",
     "profitLossTitle": "Pérdidas y ganancias",
     "agingReceivable": "Aging de cobros",
@@ -23955,7 +23960,7 @@
       "label": "Informe Control Almacén"
     },
     "Trial Balance": {
-      "label": "Balance sumas y saldos"
+      "label": "Balance de sumas y saldos"
     },
     "Aging Report (Receivables)": {
       "label": "Informe Antigüedad de Cobros"
@@ -23964,16 +23969,16 @@
       "label": "Informe Antigüedad de Pagos"
     },
     "Balance Sheet": {
-      "label": "Balance de Situación"
+      "label": "Balance de situación"
     },
     "Profit & Loss": {
-      "label": "Pérdidas y Ganancias"
+      "label": "Pérdidas y ganancias"
     },
     "General Ledger": {
-      "label": "Libro Mayor"
+      "label": "Libro mayor"
     },
     "Journal Entries": {
-      "label": "Diario de Asientos"
+      "label": "Diario de asientos"
     },
     "Create All Price Lists": {
       "label": "Actualizar tarifas"
@@ -24531,7 +24536,7 @@
       "label": "Liquidación manual"
     },
     "Manual Journals": {
-      "label": "Asientos Manuales"
+      "label": "Asientos manuales"
     },
     "G/L Item": {
       "label": "Concepto contable"
@@ -24681,7 +24686,7 @@
       "label": "Tipo de Landed Cost"
     },
     "Accounting Process": {
-      "label": "Proceso Contable"
+      "label": "Proceso contable"
     },
     "Reject Reason": {
       "label": "Motivo del rechazo"
@@ -24702,7 +24707,7 @@
       "label": "Cierre de año"
     },
     "Simple G/L Journal": {
-      "label": "Asientos Manuales"
+      "label": "Asientos manuales"
     },
     "Cluster Services": {
       "label": "Servicios Cluster"

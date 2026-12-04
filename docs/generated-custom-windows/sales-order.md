@@ -953,3 +953,36 @@ At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + sec
 ⋮, above the existing menu items. Overflowable secondaries: print/send icon, delete, copy link, clone, send, save. Primaries: confirm, "Gestionar documentos" (`sales-order-manage-docs`).
 Left badges (status pill, delivered %, invoiced % (`OrderDraftChips`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
 panel is "Otros estados". Above 1280 px the actions are unchanged.
+
+## Accounting dimensions: project and cost center — ETP-6413
+
+Until ETP-6413 the order's `project` and `costcenter` (header and lines) were `discarded` in
+`decisions.json` (since ETP-3570), so neither the UI nor NEO (REST / MCP) could store them — an agent
+could not keep a sales order's cost center as data. They are now exposed exactly like in
+`sales-invoice`:
+
+| entity | where it shows | config |
+|---|---|---|
+| header | main form section (`section: "principal"`) | `visibility: editable` |
+| lines | the "Dimensiones contables" expand-row of each line (not a grid column), plus the add-line form | `visibility: editable`, `grid: false`, `dimensionsPanel: true` |
+
+- **Visible only when the client has the dimension configured**: both keep the AD display logic
+  `@ACCT_DIMENSION_DISPLAY@`, a server macro, so a tenant without project / cost center accounting
+  dimensions sees nothing new.
+- **Locked once the order is processed**: `readOnlyLogic` `@Posted@='Y' | @Processed@='Y'` (the AD
+  logic is only `@Posted@='Y'`). Unlike the invoice (ETP-5692) there is no "correct while
+  completed" exception and no `editableLineFieldsWhenCompleted`: to change them, reactivate the
+  order. On the lines the processed-order lock of the grid already makes the whole row read-only.
+- **Same lock on REST and MCP**: the core triggers do not lock them (`C_ORDER_CHK_RESTRINCTIONS_TRG`
+  guards `C_Project_ID` only while posted, never `C_Costcenter_ID`; the line trigger guards neither),
+  so `com.etendoerp.go` `ProcessedOrderDimensionFence` refuses an update that changes either one on a
+  processed order with 422 `processed_order_dimensions_locked` (`ETGO_ProcessedOrderDimensionsLocked`,
+  mapped in `backendErrors.js` for the stale-screen case).
+- **Inherited by the invoice**: "Generar factura" (`createDraftInvoice`) copies the order header's
+  project and cost center onto the invoice header (`NeoCommercialDocumentFactory.createInvoiceFromOrderHeader`);
+  each invoice line gets the order line's, falling back to the order header's (core
+  `UpdateInvoiceLineInformation`). The header copy also applies to a goods shipment invoiced alone
+  with a linked order (same factory), but not to several shipments invoiced together:
+  `CreateDraftInvoiceHandler.createInvoiceHeaderFromShipment` builds that header without them.
+
+Backend reference: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29 ("Processed sales orders").

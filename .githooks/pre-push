@@ -845,7 +845,7 @@ run_step_1() {
 # scripts/check-test-hygiene.js the PR's `test-hygiene (reuse-first protocol)` job runs, over
 # the same change set (BASE_REF...HEAD). It takes well under a second and only looks at the
 # changed test files itself, so it is not relevance-gated and never cached. The mode comes from
-# TEST_HYGIENE_MODE in .github/workflows/ratchet-guards.yml, so the hook and CI share ONE switch:
+# TEST_HYGIENE_MODE in .github/workflows/pr-guards.yml (test-hygiene job), so the hook and CI share ONE switch:
 # `annotate` prints the findings and never blocks; `block` blocks the push exactly when CI would.
 run_test_hygiene() {
   local name="Running test-hygiene check (reuse-first protocol)"
@@ -856,7 +856,7 @@ run_test_hygiene() {
   fi
   local mode out findings status=0 start=$SECONDS duration
   mode="$(sed -n -E 's/^[[:space:]]*TEST_HYGIENE_MODE:[[:space:]]*([a-z]+).*/\1/p' \
-    "$REPO_DIR/.github/workflows/ratchet-guards.yml" 2>/dev/null | head -n 1)"
+    "$REPO_DIR/.github/workflows/pr-guards.yml" 2>/dev/null | head -n 1)"
   [ -n "$mode" ] || mode=annotate
   out="$(cd "$REPO_DIR" && node scripts/check-test-hygiene.js --base "$BASE_REF" --head HEAD --mode "$mode" 2>&1)" || status=$?
   duration=$(( SECONDS - start ))

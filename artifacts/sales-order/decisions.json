@@ -193,10 +193,18 @@
           "agentPrompt": "Invoice (bill-to) address of the order, AD column BillTo_ID. It is mandatory on a sales order, and the server derives it from the chosen businessPartner on both MCP write verbs (ETP-5335): the ship-to when that location is itself flagged as a bill-to address, otherwise the partner's own bill-to location. Send it only to override that choice — for a partner with several locations whose invoicing address is not the delivery one. Do not assume it equals partnerAddress, which is the ship-to location; the two coincide only when the partner has a single location. To pick a value explicitly, query this field's selector filtered by C_BPartner_ID with the chosen business partner and send the resulting location id."
         },
         "project": {
-          "visibility": "discarded"
+          "visibility": "editable",
+          "section": "principal",
+          "readOnlyLogic": "@Posted@='Y' | @Processed@='Y'",
+          "_note": "ETP-6413 — overrides the AD logic @Posted@='Y': the dimension is editable while the order is a draft (or in progress) and locked once the order is processed (booked) or posted. Unlike the invoice (ETP-5692) there is no Unpost-then-correct exception: to change it, reactivate the order. Lines: locked by the processed-order lock of the lines grid; c_orderline has no Posted/Processed of its own. REST and MCP updates get the same lock server-side (ProcessedOrderDimensionFence, com.etendoerp.go).",
+          "reason": "ETP-6413 — accounting dimension, config-gated (@ACCT_DIMENSION_DISPLAY@), exposed like sales-invoice (ETP-4529): it was discarded since ETP-3570, so neither the UI nor NEO (REST/MCP) could store it on an order."
         },
         "costcenter": {
-          "visibility": "discarded"
+          "visibility": "editable",
+          "section": "principal",
+          "readOnlyLogic": "@Posted@='Y' | @Processed@='Y'",
+          "_note": "ETP-6413 — overrides the AD logic @Posted@='Y': the dimension is editable while the order is a draft (or in progress) and locked once the order is processed (booked) or posted. Unlike the invoice (ETP-5692) there is no Unpost-then-correct exception: to change it, reactivate the order. Lines: locked by the processed-order lock of the lines grid; c_orderline has no Posted/Processed of its own. REST and MCP updates get the same lock server-side (ProcessedOrderDimensionFence, com.etendoerp.go).",
+          "reason": "ETP-6413 — accounting dimension, config-gated (@ACCT_DIMENSION_DISPLAY@), exposed like sales-invoice (ETP-4529): it was discarded since ETP-3570, so neither the UI nor NEO (REST/MCP) could store it on an order."
         },
         "asset": {
           "visibility": "discarded"
@@ -469,10 +477,20 @@
           "visibility": "discarded"
         },
         "project": {
-          "visibility": "discarded"
+          "visibility": "editable",
+          "grid": false,
+          "dimensionsPanel": true,
+          "readOnlyLogic": "@Posted@='Y' | @Processed@='Y'",
+          "_note": "ETP-6413 — overrides the AD logic @Posted@='Y': the dimension is editable while the order is a draft (or in progress) and locked once the order is processed (booked) or posted. Unlike the invoice (ETP-5692) there is no Unpost-then-correct exception: to change it, reactivate the order. Lines: locked by the processed-order lock of the lines grid; c_orderline has no Posted/Processed of its own. REST and MCP updates get the same lock server-side (ProcessedOrderDimensionFence, com.etendoerp.go).",
+          "reason": "ETP-6413 — accounting dimension, collected into the generator's synthetic dimensionsPanel column (expand-row \"Dimensiones contables\"), same as sales-invoice lines; grid stays false. Was discarded since ETP-3570."
         },
         "costcenter": {
-          "visibility": "discarded"
+          "visibility": "editable",
+          "grid": false,
+          "dimensionsPanel": true,
+          "readOnlyLogic": "@Posted@='Y' | @Processed@='Y'",
+          "_note": "ETP-6413 — overrides the AD logic @Posted@='Y': the dimension is editable while the order is a draft (or in progress) and locked once the order is processed (booked) or posted. Unlike the invoice (ETP-5692) there is no Unpost-then-correct exception: to change it, reactivate the order. Lines: locked by the processed-order lock of the lines grid; c_orderline has no Posted/Processed of its own. REST and MCP updates get the same lock server-side (ProcessedOrderDimensionFence, com.etendoerp.go).",
+          "reason": "ETP-6413 — accounting dimension, collected into the generator's synthetic dimensionsPanel column (expand-row \"Dimensiones contables\"), same as sales-invoice lines; grid stays false. Was discarded since ETP-3570."
         },
         "asset": {
           "visibility": "discarded"

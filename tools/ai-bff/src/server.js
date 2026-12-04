@@ -12,10 +12,10 @@ import { buildSystemPrompt } from './systemPrompt.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
 import { manualTools } from './manualTools.js';
 import { fetchDiagnostics } from './diagnostics.js';
-import { sanitizeTextStream } from './answerSanitizer.js';
+import { sanitizePiece, sanitizeTextStream } from './answerSanitizer.js';
 import { attachmentNotes, isTabularAttachment, tabularAttachmentsToText } from './attachments.js';
 import { MAX_TURN_BYTES, createAttachmentStore, turnFiles, withAttachmentNotes } from './supportAttachments.js';
-import { attachmentContentParts, withAttachmentContent } from './attachmentContent.js';
+import { attachmentContentParts, createAttachmentTextMemory, earlierFilesParts, withAttachmentContent } from './attachmentContent.js';
 import {
   createHistoryStore, elideOldToolResults, fingerprintResponse, fingerprintUiMessages,
   historyConfigFromEnv, resolveHistory,
@@ -344,6 +344,9 @@ export const historyStore = createHistoryStore(historyConfig);
 /** The chat's attached files until they are escalated (native support, plan 11-30 F4); see supportAttachments.js. */
 export const attachmentStore = createAttachmentStore();
 
+/** The extracted text of the files of earlier turns, per chat (native support): see attachmentContent.js. */
+export const attachmentTextMemory = createAttachmentTextMemory();
+
 /**
  * Attachments become text first (so the model never gets a file part), on both
  * the cached and uncached history paths. History is matched on the notes form
@@ -355,12 +358,14 @@ export const attachmentStore = createAttachmentStore();
  * text files, see attachmentContent.js) is appended to the last message in what the model receives only.
  *
  * @param {Array} clientMessages UI messages as the client sent them.
- * @param {{entry?: object, tools: object, native?: boolean, contentParts?: Array}} context Cached history
- *   entry (if any), the tool set, native support on/off and the content parts of this turn's files.
+ * @param {{entry?: object, tools: object, native?: boolean, contentParts?: Array, earlierContentParts?: Array}} context
+ *   Cached history entry (if any), the tool set, native support on/off, the content parts of this turn's files and
+ *   the remembered text of the files of earlier turns. Those are added only when the cached history does not
+ *   stand in for the earlier turns (a cache hit already carries them inside its messages).
  * @returns {Promise<{plan: object, keyMessages: Array, modelMessages: Array}>} The history plan,
  *   the notes-form messages used as history key, and the messages for the model.
  */
-export async function buildModelMessages(clientMessages, { entry, tools, native = false, contentParts = [] }) {
+export async function buildModelMessages(clientMessages, { entry, tools, native = false, contentParts = [], earlierContentParts = [] }) {
   const lastIndex = clientMessages.length - 1;
   const source = native
     ? withAttachmentNotes(clientMessages, (part, index) => index === lastIndex && isTabularAttachment(part))
@@ -379,7 +384,8 @@ export async function buildModelMessages(clientMessages, { entry, tools, native 
       ),
     };
   }
-  return { plan, keyMessages, modelMessages: await convertToModelMessages(withAttachmentContent(converted, contentParts), { tools }) };
+  const withEarlier = [...earlierFilesParts(earlierContentParts), ...contentParts];
+  return { plan, keyMessages, modelMessages: await convertToModelMessages(withAttachmentContent(converted, withEarlier), { tools }) };
 }
 
 export async function handleChat(req, res) {
@@ -500,11 +506,18 @@ export async function handleChat(req, res) {
       ? await attachmentContentParts(attached.files.filter(f => !isTabularAttachment({ filename: f.name, mediaType: f.mimeType })))
       : [];
     if (contentParts.length) trace('attachment-content', { parts: contentParts.map(p => (p.type === 'file' ? p.mediaType : 'text')) });
+    // What this chat's earlier files said, for the turns the history cache cannot cover (read BEFORE this turn's own
+    // files are remembered, so they are not shown twice).
+    // A regenerated or retried turn finds its own files already remembered from the first attempt: not "earlier".
+    const earlierContentParts = nativeSupport && storeKey
+      ? attachmentTextMemory.list(storeKey).filter(part => !contentParts.some(current => current.text === part.text))
+      : [];
     const { modelMessages, keyMessages, plan } = await buildModelMessages(body.messages || [], {
       entry: storeKey ? historyStore.get(storeKey) : undefined,
       tools,
       native: nativeSupport,
       contentParts,
+      earlierContentParts,
     });
     if (storeKey) {
       trace('history', { session: cacheKey, cache: plan.hit ? 'hit' : plan.reason === 'miss' ? 'miss' : 'ignored', reason: plan.reason });
@@ -524,6 +537,7 @@ export async function handleChat(req, res) {
         onAbort: () => { mcpClient?.close().catch(() => {}); },
       })
       : null;
+    const stepClock = { last: Date.now() };
     const result = streamText({
       model: provider.chatModel(modelId),
       // Server-side only. A client-supplied system field is never read: the client must not be able to override it.
@@ -543,7 +557,7 @@ export async function handleChat(req, res) {
         providerOptions: { openaiCompatible: { reasoningEffort: 'none' } },
         maxOutputTokens: 220,
         temperature: 0.1,
-      } : {}),
+      } : chatProviderOptions()),
       // 8 was too few for a create-with-address task: contract exploration
       // alone can eat ~6 steps, leaving no room for the 3 creations such a task
       // needs (the business partner, the `C_Location` via
@@ -565,6 +579,7 @@ export async function handleChat(req, res) {
         usage.track(step);
         watchdog?.touch();
         const { text, toolCalls, toolResults, finishReason } = step;
+        trace('step-timing', stepTiming(step, stepClock));
         trace('step', {
           finishReason,
           text: text?.slice(0, 400),
@@ -598,7 +613,9 @@ export async function handleChat(req, res) {
       onFinish: async event => {
         watchdog?.clear();
         usage.finish(event);
-        rememberTurn(storeKey, keyMessages, modelMessages, event);
+        rememberTurn(storeKey, keyMessages, modelMessages, event, nativeSupport ? { query: lastUserText(keyMessages) } : undefined);
+        // This turn's files are remembered only once the turn went well (a failed or aborted one is retried with them).
+        if (nativeSupport && storeKey && event?.finishReason !== 'error') attachmentTextMemory.remember(storeKey, contentParts);
         await mcpClient?.close();
       },
     });
@@ -654,11 +671,17 @@ export function silentStream() {
   return createUIMessageStream({ execute: () => {} });
 }
 
-/** Store the completed turn's full history. Aborted and failed turns never reach here with a usable result. */
-function rememberTurn(key, uiMessages, modelMessages, event) {
+/**
+ * Store the completed turn's full history. Aborted and failed turns never reach here with a usable result.
+ * With `clean` (native support) the answer the user sees is the sanitized one, and that is what the client sends
+ * back next turn: both the sanitized and the raw text are accepted as the assistant part of the fingerprint.
+ */
+export function rememberTurn(key, uiMessages, modelMessages, event, clean) {
   if (!key) return;
   const responseMessages = event?.response?.messages;
-  const assistant = fingerprintResponse(responseMessages);
+  const raw = fingerprintResponse(responseMessages);
+  const shown = clean ? fingerprintResponse(responseMessages, text => sanitizePiece(text, clean.query)) : raw;
+  const assistant = raw && shown && shown !== raw ? [shown, raw] : raw;
   if (event?.finishReason === 'error' || !assistant) {
     historyStore.delete(key);
     return;
@@ -667,6 +690,36 @@ function rememberTurn(key, uiMessages, modelMessages, event) {
     fingerprints: [...fingerprintUiMessages(uiMessages), assistant],
     messages: elideOldToolResults([...modelMessages, ...responseMessages], historyConfig.toolResultBudget),
   });
+}
+
+/**
+ * Optional provider options for chat turns, from the environment, so reasoning can be tried in production
+ * without a deploy. Unset (the default): nothing is sent and the model keeps its own default.
+ * AI_BFF_REASONING_EFFORT: none | minimal | low | medium | high.
+ */
+export function chatProviderOptions(env = process.env) {
+  const effort = (env.AI_BFF_REASONING_EFFORT || '').trim().toLowerCase();
+  return ['none', 'minimal', 'low', 'medium', 'high'].includes(effort)
+    ? { providerOptions: { openaiCompatible: { reasoningEffort: effort } } }
+    : {};
+}
+
+/** Per-step timing and size, to tell a slow last step (big input, reasoning tokens, long output) from a slow tool. */
+export function stepTiming(step, clock = { last: Date.now() }, now = Date.now) {
+  const t = now();
+  const ms = t - clock.last;
+  clock.last = t;
+  const u = step?.usage || {};
+  return {
+    msSincePreviousStep: ms,
+    finishReason: step?.finishReason,
+    inputTokens: u.inputTokens,
+    outputTokens: u.outputTokens,
+    reasoningTokens: u.outputTokenDetails?.reasoningTokens,
+    cachedInputTokens: u.inputTokenDetails?.cacheReadTokens,
+    toolResultChars: (step?.toolResults || []).reduce((n, r) => n + JSON.stringify(r?.output ?? r?.result ?? null).length, 0),
+    textChars: step?.text?.length ?? 0,
+  };
 }
 
 export function createServer() {
