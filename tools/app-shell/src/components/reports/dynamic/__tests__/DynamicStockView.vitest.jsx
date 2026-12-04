@@ -26,6 +26,9 @@ vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
   ),
 }));
 
+// Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
+
 import DynamicStockView from '../DynamicStockView.jsx';
 
 const REPORT = {
@@ -69,11 +72,12 @@ const TWO_LEVELS = {
 let stockAnswer;
 let movementsAnswer;
 let productsOffered;
+let documentAnswer;
 function route(url) {
   if (url.includes('/report-selectors/year')) return Promise.resolve(json({ items: [] }));
   if (url.includes('/report-selectors/acctschema')) return Promise.resolve(json({ items: [] }));
   if (url.endsWith('/inventory-stock-movements/query')) return Promise.resolve(json(movementsAnswer));
-  if (url.endsWith('/inventory-stock-document/query')) return Promise.resolve(json(DOCUMENT));
+  if (url.endsWith('/inventory-stock-document/query')) return Promise.resolve(json(documentAnswer));
   if (url.includes('/report-selectors/product?')) return Promise.resolve(json({ items: productsOffered }));
   if (url.endsWith('/query')) return Promise.resolve(json(stockAnswer));
   return Promise.reject(new Error(`unexpected ${url}`));
@@ -88,6 +92,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 10, 15, 12));
   stockAnswer = STOCK;
   movementsAnswer = MOVEMENTS;
+  documentAnswer = DOCUMENT;
   productsOffered = [];
   apiFetchMock.mockReset();
   trackMock.mockReset();
@@ -226,6 +231,21 @@ describe('DynamicStockView', () => {
     expect(screen.getByTestId('DynamicStockDrill__docTotal')).toBeInTheDocument();
     const call = apiFetchMock.mock.calls.find(([url]) => url.endsWith('/inventory-stock-document/query'));
     expect(bodyOf(call).params).toMatchObject({ orgId: 'O1', sourceTable: 'M_InOut', docId: 'DOC1' });
+  });
+
+  it.each([
+    ['CO', 'status-tag--success'],
+    ['VO', 'status-tag--destructive'],
+  ])('the source document status %s is toned by its code, not always green', async (code, toneClass) => {
+    documentAnswer = { ...DOCUMENT, rows: DOCUMENT.rows.map((r) => ({ ...r, status_code: code, status_name: `name-${code}` })) };
+    renderView();
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__movements');
+    await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('DynamicStockDrill__row'));
+    const tag = await screen.findByTestId('DynamicStockDrill__docStatus');
+    expect(tag).toHaveTextContent(`name-${code}`);
+    expect(tag).toHaveClass(toneClass);
   });
 
   it('the value header names the currency symbol of the report, and a zero change reads "0,0 %" with no arrow', async () => {

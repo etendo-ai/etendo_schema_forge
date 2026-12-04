@@ -18,7 +18,7 @@ import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
 import { useReportState } from './useReportState.js';
-import { ERROR_KEYS, ExportButtons, ReportChips, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
 import { useAccountSplit } from './useAccountSplit.js';
 import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
@@ -439,7 +439,10 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
 
       {exportTooLong && <p className="text-xs text-muted-foreground mb-3" data-testid="DynamicReportView__exportTooLong">{ui('dynamicReportExportTooLong')}</p>}
       {shownError && (
-        <p role="alert" className="text-sm text-destructive mb-3" data-testid="DynamicReportView__error">{shownError}</p>
+        <ReportError
+          className="mb-3"
+          testId="DynamicReportView__error"
+          data-testid="ReportError__c51cea">{shownError}</ReportError>
       )}
 
       <ReportResults

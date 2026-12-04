@@ -1303,11 +1303,44 @@ export function mergeSavedRecord(prev, saved) {
     const merged = { ...prev, ...saved };
     for (const [key, value] of Object.entries(saved || {})) {
         const companion = `${key}$_identifier`;
-        if ((value == null || value === '') && !(companion in saved) && merged[companion] != null) {
+        if (isEmptyFieldValue(value) && !(companion in saved) && merged[companion] != null) {
             merged[companion] = null;
         }
     }
     return merged;
+}
+
+/** A header value that holds nothing: `null`, `undefined` (key absent) or `''`. `0`/`false` are values. */
+function isEmptyFieldValue(value) {
+    return value == null || value === '';
+}
+
+/**
+ * The header keys whose edited value diverges from the last saved state; `isDirtyHeader` is
+ * "this list is not empty". New record (`selected` null): every non-id key that holds a value.
+ * Saved record: every non-id key whose value differs from `selected`.
+ *
+ * ETP-5673 (third cause) — two EMPTY values never differ, whatever their encoding. Core serialises
+ * an empty FK as `account: null` with NO `account$_identifier` key, while the form writes the
+ * cleared label as `null` (or `''`, EntityForm's selector clear). On a contact whose account was
+ * already empty, changing the payment method cleared it again: `editing['account$_identifier']`
+ * became `null`, `selected` never had the key, and no save response carries it, so `null !==
+ * undefined` kept Save enabled and the unsaved-changes prompt up after every save. Saving such a
+ * difference changes nothing (an empty value stays empty; a `$_identifier` is never even sent),
+ * so it is not an unsaved change.
+ *
+ * @param {object|null} editing   the form state
+ * @param {object|null} selected  the last saved state, null for a new record
+ * @returns {string[]} the dirty keys, in `editing` key order
+ */
+export function computeDirtyHeaderFieldKeys(editing, selected) {
+    if (!selected) {
+        return Object.keys(editing || {}).filter(k => k !== 'id' && !isEmptyFieldValue(editing[k]));
+    }
+    return Object.entries(editing || {})
+        .filter(([key, val]) => key !== 'id' && val !== selected[key]
+            && !(isEmptyFieldValue(val) && isEmptyFieldValue(selected[key])))
+        .map(([key]) => key);
 }
 
 // ETP-4830 — stable id for the generic post-save toast. Any caller that needs to
@@ -1578,19 +1611,11 @@ export function useEntity(entity, childEntity, {
 
     // ETP-4839 follow-up: the field-level keys behind isDirtyHeader below, generalized
     // from a boolean to a list so a caller (DetailView's completed-document save gate)
-    // can tell WHICH fields are dirty, not just whether any are. Same divergence rule
-    // as before, unchanged: for new records (selected === null), dirty as soon as any
-    // non-id field has a value; otherwise, dirty when editing[key] !== selected[key].
-    const dirtyHeaderFieldKeys = useMemo(() => {
-        if (!selected) {
-            return Object.keys(editing || {}).filter(
-                k => k !== 'id' && editing[k] != null && editing[k] !== ''
-            );
-        }
-        return Object.entries(editing || {})
-            .filter(([key, val]) => key !== 'id' && val !== selected[key])
-            .map(([key]) => key);
-    }, [editing, selected]);
+    // can tell WHICH fields are dirty, not just whether any are. Rule: computeDirtyHeaderFieldKeys.
+    const dirtyHeaderFieldKeys = useMemo(
+        () => computeDirtyHeaderFieldKeys(editing, selected),
+        [editing, selected],
+    );
 
     // True when editing has diverged from the last-saved selected state.
     const isDirtyHeader = useMemo(() => dirtyHeaderFieldKeys.length > 0, [dirtyHeaderFieldKeys]);

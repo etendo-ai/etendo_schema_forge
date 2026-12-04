@@ -113,6 +113,7 @@ vi.mock('@/components/ui/dialog', () => ({
   ),
   DialogHeader: ({ children }) => <div>{children}</div>,
   DialogTitle: ({ children }) => <h2>{children}</h2>,
+  DialogFooter: ({ children }) => <div>{children}</div>,
 }));
 
 import ReportViewerPage, { PopupMultiSelector } from '../ReportViewerPage.jsx';
@@ -466,7 +467,7 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
     await user.click(checkboxes[0]);
     await user.click(checkboxes[1]);
 
-    await user.click(screen.getByText('OK'));
+    await user.click(screen.getByText('accept'));
 
     // Confirmed tags should now show the partner names
     await waitFor(() => {
@@ -507,13 +508,8 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
 
     await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
 
-    // The sidebar now also has a top "cancel" action (data-testid="action-cancel")
-    // that reads the same 'cancel' i18n key — disambiguate by picking the
-    // modal's own cancel button (a plain <button> with no data-testid).
-    const cancelButtons = screen.getAllByText('cancel');
-    const modalCancelButton = cancelButtons
-      .map((el) => el.closest('button'))
-      .find((btn) => btn && !btn.hasAttribute('data-testid'));
+    // The sidebar also has a top "cancel" action reading the same 'cancel' key: take the dialog's own.
+    const modalCancelButton = within(screen.getByTestId('dialog')).getByText('cancel').closest('button');
     expect(modalCancelButton).toBeTruthy();
     await user.click(modalCancelButton);
 
@@ -537,7 +533,7 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
 
     const checkbox = screen.getByRole('checkbox');
     await user.click(checkbox);
-    await user.click(screen.getByText('OK'));
+    await user.click(screen.getByText('accept'));
 
     await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
 
@@ -567,7 +563,7 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
     for (const cb of checkboxes) {
       await user.click(cb);
     }
-    await user.click(screen.getByText('OK'));
+    await user.click(screen.getByText('accept'));
 
     await waitFor(() => {
       expect(screen.getByText('andNMore')).toBeInTheDocument();
@@ -608,7 +604,7 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('Business Partner')).toBeInTheDocument());
 
-    const input = screen.getByPlaceholderText('Search Business Partner…');
+    const input = screen.getByPlaceholderText('search Business Partner…');
     await user.type(input, 'Ac');
 
     await waitFor(() => {
@@ -632,7 +628,7 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('Business Partner')).toBeInTheDocument());
 
-    const input = screen.getByPlaceholderText('Search Business Partner…');
+    const input = screen.getByPlaceholderText('search Business Partner…');
     await user.type(input, 'Ac');
     await waitFor(() => expect(screen.getByText('Acme Corp')).toBeInTheDocument());
     await user.click(screen.getByText('Acme Corp'));
@@ -664,7 +660,7 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('Partners')).toBeInTheDocument());
 
-    const input = screen.getByPlaceholderText('Search Partners…');
+    const input = screen.getByPlaceholderText('search Partners…');
     await user.type(input, 'Ac');
     await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
     await user.click(screen.getByText('Acme'));
@@ -674,8 +670,8 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
       expect(screen.getAllByText('Acme').length).toBeGreaterThanOrEqual(1);
     });
 
-    // Clicking the &times; on the tag removes it
-    const removeButtons = screen.getAllByText('×');
+    // Clicking the X on the tag (its accessible name is the remove-filter label) removes it
+    const removeButtons = screen.getAllByRole('button', { name: 'dynamicReportRemoveFilter' });
     await user.click(removeButtons[0]);
 
     await waitFor(() => {
@@ -706,7 +702,7 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
     await waitFor(() => expect(screen.getByText('Warehouse')).toBeInTheDocument());
 
     // minLength=0 (dropdown inputStyle) triggers a fetch on focus without typing
-    const input = screen.getByPlaceholderText('Search Warehouse…');
+    const input = screen.getByPlaceholderText('search Warehouse…');
     await user.click(input);
 
     await waitFor(() => {
@@ -753,7 +749,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     await waitFor(() => expect(screen.getByText('Warehouse')).toBeInTheDocument());
 
     await waitFor(() => {
-      const input = screen.getByPlaceholderText('Search Warehouse…');
+      const input = screen.getByPlaceholderText('search Warehouse…');
       expect(input).toHaveValue('Main Warehouse');
     });
   });
@@ -770,7 +766,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('Warehouse')).toBeInTheDocument());
     // Should not crash; input remains empty since the auto-default fetch failed
-    const input = screen.getByPlaceholderText('Search Warehouse…');
+    const input = screen.getByPlaceholderText('search Warehouse…');
     expect(input).toHaveValue('');
   });
 
@@ -1842,7 +1838,7 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     expect(screen.getByTestId('PopupMultiSelector__maxItems')).toBeEmptyDOMElement(); // unchecking frees a slot
     expect(c).not.toBeDisabled();
     await user.click(c);
-    await user.click(screen.getByText('OK'));
+    await user.click(screen.getByText('accept'));
     expect(onChange).toHaveBeenCalledWith('b,c', 'Beta, Gamma', ['Beta', 'Gamma']);
   });
 
@@ -1851,5 +1847,40 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     render(<PopupMultiSelector selector="bpartner" label="Contacts" value="i1,i2" displayValue="A, B, Acme, S.L." displayNames={['A, B', 'Acme, S.L.']} onChange={vi.fn()} />);
     expect(screen.getByText('A, B')).toBeInTheDocument();
     expect(screen.getByText('Acme, S.L.')).toBeInTheDocument();
+  });
+
+  it('toggles exactly once per click on a row, whether the text or the box is clicked', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'a', name: 'Acme' }, { id: 'b', name: 'Beta' }]));
+    const onChange = vi.fn();
+    render(<PopupMultiSelector selector="bpartner" label="Contacts" onChange={onChange} />);
+    await user.click(screen.getByText('Contacts'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    const [rowA, rowB] = screen.getAllByTestId('PopupMultiSelector__option');
+    await user.click(within(rowA).getByText('Acme'));
+    expect(within(rowA).getByRole('checkbox')).toBeChecked();
+    await user.click(within(rowB).getByRole('checkbox'));
+    expect(within(rowB).getByRole('checkbox')).toBeChecked();
+    await user.click(screen.getByText('accept'));
+    expect(onChange).toHaveBeenCalledWith('a,b', 'Acme, Beta', ['Acme', 'Beta']);
+  });
+
+  it('names the checkbox by the row text', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'a', name: 'Acme' }]));
+    render(<PopupMultiSelector selector="bpartner" label="Contacts" onChange={vi.fn()} />);
+    await user.click(screen.getByText('Contacts'));
+    expect(await screen.findByRole('checkbox', { name: 'Acme' })).not.toBeChecked();
+  });
+
+  it('gives each confirmed chip a remove button named for the filter, and removes only that chip', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([]));
+    const onChange = vi.fn();
+    render(<PopupMultiSelector selector="bpartner" label="Contacts" value="i1,i2" displayValue="Acme, Beta" displayNames={['Acme', 'Beta']} onChange={onChange} />);
+    const remove = screen.getAllByRole('button', { name: 'dynamicReportRemoveFilter' });
+    expect(remove).toHaveLength(2);
+    await user.click(remove[0]);
+    expect(onChange).toHaveBeenCalledWith('i2', 'Beta', ['Beta']);
   });
 });

@@ -1,5 +1,8 @@
-import { CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXlsIcon, XIcon } from '@phosphor-icons/react';
+import { CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXlsIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
+import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { Button } from '@/components/ui/button';
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
+import { cn } from '@/lib/utils';
 import { buildReportFilename } from '@/components/reports/reportFilename.js';
 import { writeReportUrlState } from './reportUrlState.js';
 import { matchingShortcut, matchingYear, openingPeriod, pickedYearPeriod, shortcutPeriod } from './dynamicDates.js';
@@ -75,6 +78,47 @@ export function baseChips({ state, ui, label, fmt, orgName, multiOrg, pickers, a
   ];
 }
 
+/**
+ * ETP-6594: the report tables' shared tokens (DataTable's): one header style, one row border and hover, one cell padding.
+ * The tree tables keep their own <table> (sticky first column, StickyHScroll), only these classes are shared.
+ */
+export const REPORT_TABLE = {
+  headRow: 'text-xs font-semibold text-text-primary border-b border-border-subtle',
+  row: 'border-b border-border-subtle hover:bg-muted/50',
+  cell: 'px-3 py-2',
+  // Button variant="link" sized for a table cell.
+  link: 'h-auto p-0 font-normal whitespace-normal text-left',
+  // Button variant="ghost" size="icon" sized for a tree row's caret.
+  toggle: 'h-6 w-6 shrink-0',
+};
+
+/** A report error (or warning) line as the shared banner: not dismissible, announced (`alert` for an error, `status` for a warning). Pass text, not a <p>. */
+export function ReportError({ children, testId, tone = 'danger', className }) {
+  return (
+    <InfoBanner tone={tone} icon={WarningIcon} dismissible={false} role={tone === 'danger' ? 'alert' : 'status'} className={className} data-testid={testId}>
+      {children}
+    </InfoBanner>
+  );
+}
+
+/** An icon-only button with its tooltip: `label` is both the accessible name and the tooltip text. */
+export function ReportIconButton({ label, onClick, testId, className, buttonRef, children, ...rest }) {
+  return (
+    <TooltipProvider>
+      <Tooltip delayDuration={150} data-testid="Tooltip__7c9f76">
+        <TooltipTrigger asChild data-testid="TooltipTrigger__7c9f76">
+          {/* The panel moves focus here after collapse/expand: only a keyboard (focus-visible) focus opens the tooltip, else it sticks. */}
+          <Button ref={buttonRef} type="button" variant="ghost" size="icon" className={cn('h-8 w-8 shrink-0', className)} aria-label={label} onClick={onClick}
+            onFocus={(e) => { if (!e.currentTarget.matches(':focus-visible')) e.preventDefault(); }} {...rest} data-testid={testId}>
+            {children}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent data-testid="TooltipContent__7c9f76">{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 /** Writes the view state back to the URL (minus the defaults); a no-op when the address already says it. */
 export function syncReportUrl({ state, report, selectedOrgId, opening, current, onSearchChange }) {
   const next = writeReportUrlState(current, state, report, { orgId: selectedOrgId, dateFrom: opening?.dateFrom, dateTo: opening?.dateTo });
@@ -129,7 +173,7 @@ export function listPanelProps({ tpl, chips, state, onChange, onExpandAll, onCol
 export function ListTableHead({ columns, ui, cell }) {
   return (
     <thead>
-      <tr className="text-xs text-muted-foreground border-b border-border/40">
+      <tr className={REPORT_TABLE.headRow}>
         <th className={cell} aria-hidden="true" />
         {columns.map(([key, numeric]) => <th key={key} className={`${cell} ${numeric ? 'text-right' : 'text-left'}`}>{ui(key)}</th>)}
       </tr>
@@ -158,15 +202,17 @@ export function ReportChips({ chips, ui, onClear, enabled = true }) {
         <span key={c.key} className="inline-flex items-center gap-1" data-testid={`DynamicReportView__chip-${c.key}`}>
           {c.label}: <b className="text-foreground font-semibold">{c.value}</b>
           {c.clear && (
-            <button
+            <Button
               type="button"
-              className="w-4 h-4 rounded-full flex items-center justify-center hover:bg-muted"
+              variant="ghost"
+              size="icon"
+              className="h-5 w-5 rounded-full [&_svg]:size-3"
               aria-label={ui('dynamicReportRemoveFilter', { label: c.label })}
               onClick={() => onClear(c.clear)}
               data-testid={`DynamicReportView__chipRemove-${c.key}`}
             >
-              <XIcon className="w-3 h-3" data-testid="X__c51cea" />
-            </button>
+              <XIcon data-testid="X__c51cea" />
+            </Button>
           )}
         </span>
       ))}
