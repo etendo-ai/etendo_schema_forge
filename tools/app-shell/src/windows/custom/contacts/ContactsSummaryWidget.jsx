@@ -123,7 +123,9 @@ function TrendBadge({ trend, period, ui }) {
   const number = `${sign}${formatGroupedNumber(rounded)}%`;
   const text = `${number} ${vsLabel}`;
   const capped = rounded > MAX_FULL_PERCENT;
-  // StatusTag (core) does not spread extra props, so the testid lives on a wrapper.
+  // The chip testid lives on the wrapper. Since core 0.3.142 (ETP-6594) StatusTag forwards
+  // rest props, so the tag itself carries its own distinct testid — reusing the wrapper's
+  // would duplicate it in the DOM.
   // ETP-5600 — the chip may shrink to its column (`min-w-0 max-w-full`, no
   // `shrink-0`): when even its own line is too narrow, the " vs últimos N meses"
   // suffix truncates with an ellipsis (the capped number box keeps its width) and
@@ -152,7 +154,7 @@ function TrendBadge({ trend, period, ui }) {
             )}
           </>
         )}
-        data-testid="StatusTag__22ed51" />
+        data-testid="contacts-trend-tag" />
     </span>
   );
 }
