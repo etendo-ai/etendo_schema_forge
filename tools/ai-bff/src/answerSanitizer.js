@@ -99,9 +99,29 @@ export function redactSecrets(text) {
   return text.replace(SECRET_RE, '[dato oculto]').replace(LABELLED_SECRET_RE, '$1[dato oculto]');
 }
 
+// The help manual escapes the asterisk of the fiscal system's name ("VERI\*FACTU"); copied as it is, the
+// escape shows up as a stray backslash or breaks the emphasis of the whole sentence. Written as one word.
+export const VERIFACTU_SPELLING = 'VERIFACTU'; // the one place to change how the term is written (pending decision)
+const VERIFACTU_RE = /VERI[\\*]+FACTU/gi;
+const CODE_RE = /(```[\s\S]*?```|`[^`\n]*`)/;
+// Only ONE escaped "*" or "_" between two alphanumeric runs ("nombre\_campo"): "\*\*texto\*\*", "5\*3\*2" and
+// paths like "C:\_backup" are left as they are.
+const ESCAPED_IN_WORD_RE = /(?<![\p{L}\p{N}\\*_])([\p{L}\p{N}]+)\\([*_])([\p{L}\p{N}]+)(?![\p{L}\p{N}\\*_])/gu;
+
+/**
+ * Removes the markdown escapes the user would see as a stray backslash: "VERI\*FACTU" becomes VERIFACTU_SPELLING and a
+ * lone escaped "*" or "_" inside a word ("nombre\_campo") loses its backslash. Code (fenced or inline) is left alone.
+ */
+export function fixMarkdownEscapes(text) {
+  if (typeof text !== 'string' || !(text.includes('\\') || /VERI\*FACTU/i.test(text))) return text;
+  return text.split(CODE_RE).map((part, i) => (i % 2 === 1
+    ? part
+    : part.replace(VERIFACTU_RE, VERIFACTU_SPELLING).replace(ESCAPED_IN_WORD_RE, '$1$2$3'))).join('');
+}
+
 export function sanitizeAnswer(text, query) {
   if (typeof text !== 'string' || !text) return text;
-  let out = text.replace(MD_LINK_RE, (m, label, url) => (linkAllowed(url) ? m : label));
+  let out = fixMarkdownEscapes(text).replace(MD_LINK_RE, (m, label, url) => (linkAllowed(url) ? m : label));
   out = out.replace(URL_RE, m => (linkAllowed(m.replace(/[.,;:!?]+$/, '')) ? m : ''));
   out = out.replace(HELP_MD_RE, (m, head) => `${head}/`);
   out = stripNoPlanClaims(out);
@@ -110,7 +130,7 @@ export function sanitizeAnswer(text, query) {
 }
 
 /** Sanitize a piece of streamed text, keeping the whitespace around it (a removed sentence leaves nothing). */
-function sanitizePiece(piece, query) {
+export function sanitizePiece(piece, query) {
   const [, lead, core, trail] = piece.match(/^(\s*)([\s\S]*?)(\s*)$/);
   if (!core) return piece;
   const clean = sanitizeAnswer(core, query);
@@ -124,6 +144,8 @@ function safeCut(buf) {
   for (let m = re.exec(buf); m; m = re.exec(buf)) {
     const end = m.index + m[0].length;
     const head = buf.slice(0, end);
+    // never cut inside a fenced code block that is still open (its lines must be sanitized with their fence)
+    if ((head.match(/```/g) || []).length % 2 === 1) continue;
     // never cut inside a markdown link ("[text](url)") that is still open
     if (head.lastIndexOf('[') > head.lastIndexOf(']')) continue;
     const paren = head.lastIndexOf('](');

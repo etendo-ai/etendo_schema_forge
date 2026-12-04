@@ -1,3 +1,5 @@
+import { parseServerTime } from './agentHistory';
+
 /**
  * Unified Copilot + ValerIA (11-26): the user sees ONE list of conversations.
  *
@@ -11,11 +13,8 @@ export function caseIdForChat(chatId) {
   return /^[0-9A-F]{32}$/.test(id) ? id : null;
 }
 
-function parseTime(value) {
-  if (typeof value !== 'string' || !value.trim()) return null;
-  const t = Date.parse(value.trim().replace(' ', 'T'));
-  return Number.isFinite(t) ? t : null;
-}
+// Same clock rules as the chat's own history (naive server timestamps are UTC).
+const parseTime = parseServerTime;
 
 /**
  * The chat's messages and the person's replies in time order. Messages without a time keep their
