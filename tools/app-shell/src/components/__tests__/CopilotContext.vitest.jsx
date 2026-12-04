@@ -14,7 +14,7 @@ const aiActions = {
   deleteConversation: vi.fn(), restoreConversation: vi.fn(), permanentDelete: vi.fn(), renameConversation: vi.fn(),
   uploadFile: vi.fn(), removeFile: vi.fn(),
   sendMessage: vi.fn(), setInput: vi.fn(), resetConversation: vi.fn(), startNewConversation: vi.fn(),
-  requestPageHelp: vi.fn(), showPageHelp: vi.fn(), retry: vi.fn(), dismissError: vi.fn(),
+  requestPageHelp: vi.fn(), showPageHelp: vi.fn(), retry: vi.fn(), dismissError: vi.fn(), rateMessage: vi.fn(),
   attachFiles: vi.fn(),
 };
 const ai = {
@@ -32,8 +32,13 @@ vi.mock('../copilot/useCopilotChat.js', () => ({ useCopilotChat: () => legacy })
 vi.mock('../copilot/useAiCopilotChat.js', () => ({ useAiCopilotChat: () => ai }));
 vi.mock('@/auth/AuthContext.jsx', () => ({ useAuth: () => ({ token: 'tk' }) }));
 vi.mock('@/hooks/useCapabilitiesSafe.js', () => ({ useCapabilitiesSafe: () => caps.value }));
+vi.mock('../copilot/copilotTelemetry.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  trackCopilotEvent: vi.fn(),
+}));
 
 import { CopilotProvider, useCopilot } from '../CopilotContext.jsx';
+import { trackCopilotEvent } from '../copilot/copilotTelemetry.js';
 
 const wrapper = ({ children }) => <CopilotProvider>{children}</CopilotProvider>;
 
@@ -45,7 +50,8 @@ describe('CopilotProvider history wiring', () => {
     expect(result.current.state.conversationId).toBe('AGENT-1');
     expect(result.current.state.selectedAssistant.name).toBe('Etendo AI');
     for (const name of ['loadConversations', 'loadArchivedConversations', 'selectConversation', 'deleteConversation',
-      'restoreConversation', 'permanentDelete', 'renameConversation', 'startNewConversation', 'retry', 'dismissError']) {
+      'restoreConversation', 'permanentDelete', 'renameConversation', 'startNewConversation', 'retry', 'dismissError',
+      'rateMessage']) {
       expect(result.current.actions[name]).toBe(aiActions[name]);
     }
   });
@@ -123,5 +129,45 @@ describe('unified help and support (Epic ETP-3504)', () => {
     expect(screen.queryByRole('button')).toBeNull();
     view.rerender(<Tree show />);
     expect(screen.getByRole('button').textContent).toBe('max');
+  });
+});
+
+// ETP-6557 — copilot_panel_opened, the top of the open → send funnel.
+describe('CopilotProvider panel-open telemetry', () => {
+  beforeEach(() => {
+    caps.value = {};
+    vi.mocked(trackCopilotEvent).mockClear();
+  });
+  const panelOpens = () => vi.mocked(trackCopilotEvent).mock.calls.filter(([event]) => event.name === 'copilot_panel_opened');
+
+  it('fires once per opening, from the chat by default, with the conversation id', () => {
+    const { result } = renderHook(() => useCopilot(), { wrapper });
+    expect(panelOpens()).toHaveLength(0);
+    act(() => { result.current.toggle(); });
+    expect(panelOpens()).toEqual([[expect.objectContaining({ name: 'copilot_panel_opened' }), { target: 'agent-chat', conversationId: 'AGENT-1' }]]);
+    // Already open: opening again is not a new panel open.
+    act(() => { result.current.open(); });
+    expect(panelOpens()).toHaveLength(1);
+    act(() => { result.current.close(); });
+    act(() => { result.current.open(); });
+    expect(panelOpens()).toHaveLength(2);
+  });
+
+  it('tags an opening from the page-help suggestion as page-help', () => {
+    const { result } = renderHook(() => useCopilot(), { wrapper });
+    act(() => { result.current.open({ target: 'page-help' }); });
+    expect(panelOpens()[0][1]).toEqual({ target: 'page-help', conversationId: 'AGENT-1' });
+    act(() => { result.current.close(); });
+    // A click handler passes its event, not a target: that is the chat.
+    act(() => { result.current.open({ type: 'click' }); });
+    expect(panelOpens()[1][1]).toEqual({ target: 'agent-chat', conversationId: 'AGENT-1' });
+  });
+
+  it('an opening from the help menu at the unread activity is the chat', () => {
+    const { result } = renderHook(() => useCopilot(), { wrapper });
+    act(() => { result.current.open({ target: 'page-help' }); });
+    act(() => { result.current.close(); });
+    act(() => { result.current.openAtUnread(); });
+    expect(panelOpens()[1][1]).toEqual({ target: 'agent-chat', conversationId: 'AGENT-1' });
   });
 });

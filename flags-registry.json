@@ -1,6 +1,6 @@
 {
   "version": 3,
-  "$comment": "The FEATURE is the unit of accounting; the flag is a temporary attribute of it. Registry format v3 (ETP-4697): this repo's registry holds the HEADERS (id, description, flag object with ttl/defaultValue, bundled deferredItems) and this repo's own paths/testSpecs; com.etendoerp.go and schema_forge_core hold CONTRIBUTIONS (id + flagKey + their own symbols/paths/testSpecs). Durable facts live on the feature and survive flag retirement. Retiring a flag = delete its `flag` object (after removing the code per the playbook), never the feature entry; a contribution drops its `flagKey` the same way. A flag with `scope: backend` is read only by com.etendoerp.go and is absent from FLAG_DEFAULTS. Debt is always DERIVED from these files by sf-flag-debt (schema_forge_core cli/src/flag-debt.js) — never stored here. See docs/flag-debt.md.",
+  "$comment": "The FEATURE is the unit of accounting; the flag is a temporary attribute of it. Registry format v3 (ETP-4697): this repo's registry holds the HEADERS (id, description, flag object with ttl/defaultValue, bundled deferredItems) and this repo's own paths/testSpecs; com.etendoerp.go and schema_forge_core hold CONTRIBUTIONS (id + flagKey + their own symbols/paths/testSpecs). Durable facts live on the feature and survive flag retirement. Retiring a flag = pass `make flag-retire-check FLAG=<key>` first (open items resolved with evidence or accepted by a named human, recorded in the feature's `retirement` object, which the gate reads and the scorer ignores; docs/flag-retirement.md), then delete its `flag` object (after removing the code per the playbook), never the feature entry; a contribution drops its `flagKey` the same way. A flag with `scope: backend` is read only by com.etendoerp.go and is absent from FLAG_DEFAULTS. Debt is always DERIVED from these files by sf-flag-debt (schema_forge_core cli/src/flag-debt.js) — never stored here. See docs/flag-debt.md.",
   "sonarProject": "schema-forge",
   "conventions": {
     "frameworkPaths": [
@@ -213,12 +213,14 @@
         {
           "id": "manual-trigger-runtime-verification",
           "kind": "open",
-          "note": "The trigger mechanism is verified from core source and from existing DB evidence (OBScheduler.schedule(ProcessBundle) inserts a fresh request with null timing, TriggerProvider maps that to IMMEDIATE, ProcessMonitor writes the AD_PROCESS_RUN row for any Quartz job regardless of channel, and AcctServerProcess.doExecute processes a single client when the bundle context's client is not '0'), but no manual run has been executed against a deployed build yet — the Java was compile-checked only. QA must press the button on a real instance and confirm: a new AD_PROCESS_RUN row appears tagged with the CALLER's ad_client_id; only that client's documents were posted; AD_PROCESS_REQUEST 9B2B32C0BAF146F783A50C6F69251BC4 is unchanged apart from its scheduler-owned next_fire_time; and the run did NOT take the pinstance-dependent isDirect path (strOrg must stay '0').",
+          "note": "Partly observed, still open. OBSERVED on a live instance during ETP-5269 QA (two manual runs from the deployed build, on an instance with zero unposted documents): each manual run was scoped to the caller's client (AcctServerProcess logged one 'Starting background process' marker per manual run versus three for the System cadence), the recurring AD_PROCESS_REQUEST stayed byte-identical across all 47 columns, another tenant's run inside the returned window was absent from the response, the log column never crossed the wire, and the page converged without a manual refresh. NOT OBSERVED at runtime, so these still rest on SFAcctProcessMonitorTest and the mocked E2E spec only: (1) a run with pending documents in two companies, confirming that a manual run from company A posts A's documents while B's stay pending; (2) denial for a restricted role through every entry point — menu, Favorites, command palette, the direct URL /acct-process-monitor, and the webhook GET /sws/neo/acctprocessmonitor with and without Action=trigger (the instance held a single Etendo GO account, so no restricted session existed); (3) the systemClientNotScopable rejection from a System-context session, with nothing scheduled; (4) the alreadyRunning rejection for a concurrent run or an already-queued one-shot (runs finish in about 85 ms, so the race was not won by hand). Therefore the two claims that matter most — a manual run posts ONLY the caller's documents, and a non-admin is refused at runtime — are not yet proven against a deployed build; close this item only after all four are recorded in Production (ETP-6425: a QA, staging or local run is not evidence).",
           "refs": [
             "org.openbravo.scheduling.OBScheduler#schedule(ProcessBundle)",
             "org.openbravo.scheduling.trigger.TriggerProvider#getTimingOption",
             "org.openbravo.scheduling.ProcessMonitor#jobToBeExecuted",
-            "org.openbravo.erpCommon.ad_process.AcctServerProcess#doExecute — the client-scope branch"
+            "org.openbravo.erpCommon.ad_process.AcctServerProcess#doExecute — the client-scope branch",
+            "docs/generated-custom-windows/acct-process-monitor.md — sections 'Automated evidence' and 'What QA could NOT verify on the reference instance'",
+            "com.etendoerp.go src-test/src/com/etendoerp/go/schemaforge/webhooks/SFAcctProcessMonitorTest.java — SFAcctProcessMonitorTest"
           ]
         }
       ],
@@ -246,7 +248,83 @@
       },
       "$scopeChangeComment": "2026-09-10, human decision: a manual run must post ONLY the triggering client's accounting, not the instance-wide System scope the automatic cadence uses. Implemented by building the one-shot bundle from the CALLING session's client instead of the recurring row's stored ob_context; AcctServerProcess.doExecute already branches to a single-client path when the context client is not '0', so no change to core was needed. This closed the system-scope-of-a-tenant-triggered-run item, which is why it no longer appears above.",
       "$defectFoundComment": "Reading AcctServerProcess for the scope change surfaced a defect in the first implementation: it used Channel.DIRECT, and AcctServerProcess sets isDirect from the channel and then loads its table/org/date parameters from AD_PINSTANCE_PARA. A scheduled one-shot has no pinstance, and those generated finders return \"\" rather than null, so strOrg would have been silently overwritten from \"0\" to \"\" and the run would have reported success while posting nothing. Now Channel.BACKGROUND, which keeps isDirect false and takes the same path as the automatic run. Trade-off accepted: a BACKGROUND one-shot interrupted between INSERT and firing is re-fired once after a restart (DIRECT rows are marked SYR and skipped) — harmless, since AcctServer only posts still-unposted documents.",
-      "$coverageComment": "The unit-and-e2e-coverage deferred item was CLOSED on 2026-09-10: it was written while DEV had shipped implementation only, and the branch now carries the frontend vitest specs and the two JUnit suites listed in testSpecs below. It was charging 3 pts of debt that no longer existed."
+      "$coverageComment": "The unit-and-e2e-coverage deferred item was CLOSED on 2026-09-10: it was written while DEV had shipped implementation only, and the branch now carries the frontend vitest specs and the two JUnit suites listed in testSpecs below. It was charging 3 pts of debt that no longer existed.",
+      "$flagRetiredComment": "SHIPPED — the `flag` object (acct-process-monitor) was removed in ETP-6425, not the entry: the feature keeps scoring its paths, specs and open items. The monitor menu item, favorites and command palette no longer evaluate the flag; visibility rests on the catalog capability isAdminOrClientAdmin and the webhook still authorizes on the server. The route, page, API client, SFAcctProcessMonitor webhook, the acctprocessmonitor dispatcher case and the acctProcess* translations stay. Re-grepped after removal: the remaining matches are the feature's own names (route, menu item name, files, tests, docs). The `retirement` record keeps the gate's open items; it is not complete until Datadog, Production and sign-off evidence is linked.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6425",
+        "key": "acct-process-monitor",
+        "symbols": [
+          "acct-process-monitor",
+          "ACCT_PROCESS_MONITOR",
+          "AcctProcessMonitorPage",
+          "acctProcessMonitorApi",
+          "useAcctProcessMonitor",
+          "SFAcctProcessMonitor",
+          "acctprocessmonitor",
+          "acctProcess"
+        ],
+        "evidence": {
+          "userDocs": "https://help.etendo.ai/sistema/configuracion/como-revisar-el-proceso-contable/como-revisar-el-proceso-contable/"
+        },
+        "production": {
+          "removalCommits": [
+            {
+              "repo": "schema_forge",
+              "sha": "696b8cbb528a27281e38bad4a4f23152e5bc5cb2"
+            },
+            {
+              "repo": "com.etendoerp.go",
+              "sha": "17c5027228da2947778a115240209def94772c41"
+            }
+          ],
+          "deployRun": "https://github.com/etendo-ai/etendo_schema_forge/actions/runs/45870296027",
+          "liveCheck": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=150838"
+        },
+        "ticketItems": [
+          {
+            "id": "datadog-activation",
+            "note": "Datadog evidence of the effective activation for the whole production audience, reviewed with Platform"
+          },
+          {
+            "id": "prod-manual-run-two-companies",
+            "note": "Manual run in Production with pending documents in two companies: A posted, B still pending, one AD_PROCESS_RUN for the caller's client, recurring request unchanged"
+          },
+          {
+            "id": "prod-denials",
+            "note": "Denials observed in Production: restricted role via menu, favorites, palette, direct URL and webhook (with and without trigger); System context; running or queued job"
+          },
+          {
+            "id": "docs-in-production",
+            "note": "etendo-docs#106 (features: [acct-process-monitor]) merged to main and published on help.etendo.ai"
+          },
+          {
+            "id": "registry-docs-in-production",
+            "note": "etendo_schema_forge#64 merged to main and deployed"
+          },
+          {
+            "id": "datadog-archive",
+            "note": "Flag archived in Datadog in every environment, after the removal is in Production"
+          },
+          {
+            "id": "acceptance-5-visibility-and-denial",
+            "note": "An admin finds and opens the monitor from menu and palette with no overrides; a restricted role is denied by URL and webhook; unit and E2E tests pass"
+          },
+          {
+            "id": "acceptance-7-flag-debt-audit",
+            "note": "make flag-debt FLAG=acct-process-monitor is clean and the git grep audit of the three repos is classified"
+          },
+          {
+            "id": "acceptance-8-production-smoke",
+            "note": "Production smoke test after deploy (discovery and read with an authorized session) and the rollback condition if it fails, keeping the Datadog configuration available to the previous version"
+          },
+          {
+            "id": "manual-trigger-runtime-verification-closed",
+            "note": "manual-trigger-runtime-verification closed with linked evidence (test users, scope, channel, document processing, rejection results)"
+          }
+        ],
+        "ttlNote": "Removal target once the manual trigger has been exercised against a real accounting backlog and the page is accepted as permanent."
+      }
     },
     {
       "id": "bp-self-service-portal",

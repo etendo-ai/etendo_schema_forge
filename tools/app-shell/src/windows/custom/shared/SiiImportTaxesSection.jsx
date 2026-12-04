@@ -25,9 +25,13 @@ import { isDuaDateAfterAccountingDate, useSiiImportDuaEnabled } from '@/windows/
  * import-with-DUA block of the Lines tab, rendered inside it right after the DUA data
  * (`SiiImportDuaSection` children, mounted by `ImportDuaLinesSection` while the header check
  * "Importación con DUA" is on), behind the same `siiImportDua` capability
- * (`useSiiImportDuaEnabled`). Independent of SII. No summary of its own: the invoice totals panel
- * below the Lines tab already includes the manual rows (C_INVOICETAX_TRG2 adds their tax amount to
- * the grand total), so only the per-row amounts are shown here.
+ * (`useSiiImportDuaEnabled`). Independent of SII. Its only summary is the "Total DUA" line under
+ * the table (`importDuaTotal`: base + cuota of the import rows, compensatory "=0%" rows excluded —
+ * the same figure the SII module sends as the DUA total, `SIISOAPUtils.createDeferredVATInvoicesRegistry`).
+ * The invoice totals panel below the Lines tab already includes the manual rows
+ * (C_INVOICETAX_TRG2 adds their tax amount to the grand total) and shows their tax amount on a row
+ * of its own, plus the same "Total DUA" as an informative row (`useImportTaxSummary`,
+ * PurchaseInvoiceBottomPanel).
  *
  * Classic parity (module SII, purchase invoice "Tax" tab): an import is declared by adding manual
  * tax lines (`C_InvoiceTax` with `Recalculate = 'N'`) next to the ones the invoice lines generate.
@@ -183,52 +187,113 @@ function groupImportTaxRows(rows, rateOf, duaOf, multiDua) {
     if (!row?.id || !row.tax || !isImportTaxName(row.taxLabel) || !hasPositiveRate(rate)) continue;
     const key = `${row.tax}|${duaOf(row)}`;
     const group = groups.get(key) ?? {
-      tax: row.tax, name: row.taxLabel, rate, base: 0,
+      tax: row.tax, name: row.taxLabel, rate, base: 0, amount: 0,
       aeatsiiDua: duaOf(row), aeatsiiFechaDua: multiDua ? (row.aeatsiiFechaDua ?? '') : '',
     };
     group.base += Number(row.taxableAmount) || 0;
+    group.amount += Number(row.taxAmount) || 0;
     groups.set(key, group);
   }
   return groups;
 }
 
 /**
- * ETP-6284 (alcance 5) — the compensatory lines a deferred-VAT import invoice still needs: one per
- * import tax (saved manual rows whose tax isImportTaxName with rate > 0), base = minus the sum of
- * that tax's bases, tax amount 0, with the matching compensatory tax. A group that already has a
- * compensatory row with exactly that base is skipped.
+ * ETP-6284 (alcance 5, QA CP-18) — the compensatory lines a deferred-VAT import invoice needs: one
+ * per import tax (saved manual rows whose tax isImportTaxName with rate > 0), with the matching
+ * compensatory tax, base = minus the sum of that tax's bases AND tax amount = minus the sum of its
+ * tax amounts. That is Classic's "Caso 4 – IVA de importación diferido": the "=0%" line carries "una
+ * base imponible y cuota negativa del mismo importe que la anterior", so the manual tax amounts net
+ * to zero and nothing is owed to the supplier for the import VAT (C_INVOICETAX_TRG2 adds each manual
+ * tax amount to the grand total). The SII send and the Total DUA ignore the "=0%" rows.
+ *
+ * Compensatory rows are not recomputed on their own. After an import line changes (or a
+ * compensatory row is edited by hand), the existing compensatory row of that group no longer
+ * matches: it goes to `toUpdate` (PATCHed by the same button) instead of a duplicate in
+ * `toCreate`. A compensatory row with no import line left (its import line was deleted) or several
+ * candidates for one group cannot be fixed by the button; `outOfSync` reports it, and every
+ * `toUpdate`, so the card can warn.
  *
  * With Multiple DUA the groups are per import tax AND DUA, and each compensatory line carries
  * that DUA and its date: the backend refuses a tax line without them on a multi-DUA invoice.
  *
- * @param {object[]} rows the card's rows ({ id, tax, taxLabel, taxableAmount, serverRate, aeatsiiDua, aeatsiiFechaDua })
+ * @param {object[]} rows the card's rows ({ id, tax, taxLabel, taxableAmount, taxAmount, serverRate, aeatsiiDua, aeatsiiFechaDua })
  * @param {(row: object) => number|null} rateOf the rate of a row
  * @param {Array<{id: string, name: string}>} catalog the purchase taxes on offer
  * @param {boolean} [multiDua=false] whether the invoice is multi-DUA
- * @returns {{ groups: number, toCreate: object[], missing: string[] }}
+ * @returns {{ groups: number, toCreate: object[], toUpdate: object[], missing: string[], outOfSync: boolean }}
  */
 export function planCompensatoryLines(rows, rateOf, catalog, multiDua = false) {
   const duaOf = row => (multiDua ? String(row?.aeatsiiDua ?? '').trim() : '');
   const groups = groupImportTaxRows(rows, rateOf, duaOf, multiDua);
+  const compensatoryRows = (rows ?? []).filter(r => r?.id && r.tax && isCompensatoryTaxName(r.taxLabel));
+  const claimed = new Set();
   const toCreate = [];
+  const toUpdate = [];
   const missing = [];
+  let ambiguous = false;
   for (const group of groups.values()) {
     const compensatory = findCompensatoryTax(group.name, group.rate, catalog);
     if (!compensatory) {
       if (!missing.includes(group.name)) missing.push(group.name);
       continue;
     }
-    const base = round2(-group.base);
-    const done = (rows ?? []).some(r => r?.id && r.tax === compensatory.id
-      && round2(r.taxableAmount) === base && duaOf(r) === group.aeatsiiDua);
-    if (!done) {
-      toCreate.push({
-        tax: compensatory.id, taxLabel: compensatory.name, taxableAmount: base, taxAmount: 0,
-        ...(multiDua ? { aeatsiiDua: group.aeatsiiDua, aeatsiiFechaDua: group.aeatsiiFechaDua } : {}),
-      });
+    const line = {
+      tax: compensatory.id, taxLabel: compensatory.name,
+      taxableAmount: round2(-group.base), taxAmount: round2(-group.amount),
+      ...(multiDua ? { aeatsiiDua: group.aeatsiiDua, aeatsiiFechaDua: group.aeatsiiFechaDua } : {}),
+    };
+    const candidates = compensatoryRows.filter(r => !claimed.has(r.id)
+      && r.tax === compensatory.id && duaOf(r) === group.aeatsiiDua);
+    const match = candidates.find(r => round2(r.taxableAmount) === line.taxableAmount
+      && round2(r.taxAmount) === line.taxAmount);
+    if (match) {
+      claimed.add(match.id);
+    } else if (candidates.length === 0) {
+      toCreate.push(line);
+    } else if (candidates.length === 1) {
+      claimed.add(candidates[0].id);
+      toUpdate.push({ id: candidates[0].id, ...line });
+    } else {
+      candidates.forEach(r => claimed.add(r.id));
+      ambiguous = true;
     }
   }
-  return { groups: groups.size, toCreate, missing };
+  const orphan = compensatoryRows.some(r => !claimed.has(r.id));
+  return {
+    groups: groups.size, toCreate, toUpdate, missing,
+    outOfSync: toUpdate.length > 0 || orphan || ambiguous,
+  };
+}
+
+/**
+ * "Total DUA": base + tax amount of the import rows (`isImportTaxName`), the compensatory "=0%"
+ * rows and rows without a tax excluded. Null when there is no such row with an amount.
+ */
+export function importDuaTotal(rows) {
+  let total = null;
+  for (const row of rows ?? []) {
+    if (!row?.tax || !isImportTaxName(row.taxLabel)) continue;
+    const base = toNumberOrNull(row.taxableAmount);
+    const amount = toNumberOrNull(row.taxAmount);
+    if (base == null && amount == null) continue;
+    total = round2((total ?? 0) + (base ?? 0) + (amount ?? 0));
+  }
+  return total;
+}
+
+/**
+ * "Total DUA" of the invoice's saved tax lines (as `GET <neo>/purchase-invoice/tax` serves them):
+ * `importDuaTotal` over the manual rows, mapped exactly as the block maps them — so the block's
+ * line and the totals panel's row (PurchaseInvoiceBottomPanel) read one figure. Null when none.
+ */
+export function importDuaTotalOfServerRows(serverRows) {
+  return importDuaTotal(selectImportTaxRows(serverRows).map(serverRowToRow));
+}
+
+/** Sum of the tax amount of the manual (Recalculate = N) tax lines of an invoice, 2 decimals. */
+export function manualTaxAmount(serverRows) {
+  return round2(selectImportTaxRows(serverRows)
+    .reduce((acc, r) => acc + (toNumberOrNull(r?.taxAmount) ?? 0), 0));
 }
 
 /** Manual (import) tax lines only — the automatic ones belong to the invoice lines. */
@@ -353,13 +418,17 @@ const COLUMN_ALIGN = { left: 'text-left', right: 'text-right' };
 /**
  * Fixed column widths (table-layout: fixed) so header and body cells share their geometry:
  * Impuesto takes the remaining width, Tipo / Base / Cuota are right-aligned fixed columns.
+ * Base is wider than Cuota: it holds an input whose currency symbol reserves 32 px (`pr-8`) on
+ * top of the cell and input padding, so at w-32 only ~60 px of text were left and a negative
+ * compensatory base "-1.000,00" scrolled to "-1.000,0" (QA, ETP-6284). The value itself is
+ * formatted by MaskedAmountInput (formatCurrency); only the room changed.
  */
 function ImportTaxColGroup({ editable }) {
   return (
     <colgroup data-testid="SiiImportTaxesSection__colgroup">
       <col data-testid="SiiImportTaxesSection__colTax" />
       <col className="w-16" data-testid="SiiImportTaxesSection__colRate" />
-      <col className="w-32" data-testid="SiiImportTaxesSection__colBase" />
+      <col className="w-40" data-testid="SiiImportTaxesSection__colBase" />
       <col className="w-32" data-testid="SiiImportTaxesSection__colAmount" />
       {editable && <col className="w-12" data-testid="SiiImportTaxesSection__colActions" />}
     </colgroup>
@@ -611,9 +680,51 @@ export function useSiiDeferredVat({ apiBaseUrl, recordId, enabled, refreshKey })
   return deferredVat;
 }
 
+const EMPTY_IMPORT_TAX_SUMMARY = Object.freeze({ taxAmount: 0, duaTotal: null });
+
+/**
+ * ETP-6284 — what the invoice totals panel shows of the invoice's manual tax lines (the import
+ * taxes of an import with DUA), read from `GET <neo>/purchase-invoice/tax?parentId=<id>`:
+ * `taxAmount` (their tax amount, shown apart from the line taxes) and `duaTotal` (the block's
+ * "Total DUA", `importDuaTotalOfServerRows`, shown as an informative breakdown row). Fetched while
+ * `enabled`, refetched whenever `refreshKey` changes (the header totals move on every tax-line
+ * write); `{ taxAmount: 0, duaTotal: null }` while loading or on any failure, so the totals panel
+ * falls back to its single tax row and no DUA row.
+ */
+export function useImportTaxSummary({ apiBaseUrl, recordId, enabled, refreshKey }) {
+  const apiFetch = useApiFetch(apiBaseUrl);
+  const [summary, setSummary] = useState(EMPTY_IMPORT_TAX_SUMMARY);
+  useEffect(() => {
+    if (!enabled || !recordId || !apiBaseUrl) {
+      setSummary(EMPTY_IMPORT_TAX_SUMMARY);
+      return undefined;
+    }
+    let cancelled = false;
+    apiFetch(`/tax?parentId=${encodeURIComponent(recordId)}`)
+      .then(async res => {
+        if (!res.ok) throw new Error(String(res.status));
+        const body = await res.json();
+        const list = body?.response?.data ?? (Array.isArray(body) ? body : []);
+        const rows = Array.isArray(list) ? list : [];
+        if (!cancelled) {
+          setSummary({ taxAmount: manualTaxAmount(rows), duaTotal: importDuaTotalOfServerRows(rows) });
+        }
+      })
+      .catch(() => { if (!cancelled) setSummary(EMPTY_IMPORT_TAX_SUMMARY); });
+    return () => { cancelled = true; };
+  }, [apiFetch, apiBaseUrl, recordId, enabled, refreshKey]);
+  return summary;
+}
+
+/** The tax amount alone of {@link useImportTaxSummary} (0 while loading or on any failure). */
+export function useManualTaxTotal(props) {
+  return useImportTaxSummary(props).taxAmount;
+}
+
 function ImportTaxesBlock({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
-  deferredVat = false, accountingRegisterDate = null,
+  deferredVat = false, accountingRegisterDate = null, dateHintKey = 'sifDataTabs.dua.dateAfterAccountingDate',
+  saveHeaderFirst = false,
 }) {
   const apiFetch = useApiFetch(apiBaseUrl);
   const { locale } = useLocaleSwitch();
@@ -626,7 +737,9 @@ function ImportTaxesBlock({
   const persistedRef = useRef({});
 
   const currency = data?.['currency$_identifier'] || '';
-  const editable = !readOnly && Boolean(recordId);
+  // saveHeaderFirst: the import check is on in the form but not saved yet. The server refuses a
+  // tax row on an invoice that is not an import (422), so the block stays read-only until then.
+  const editable = !readOnly && !saveHeaderFirst && Boolean(recordId);
   const selectorUrl = apiBaseUrl ? `${apiBaseUrl}/lines/selectors/tax` : null;
   const selectorContext = buildLineSelectorContext({ windowCategory: WINDOW_CATEGORY, parentId: recordId, headerRecord: data });
   const { rateMap, catalog } = useTaxRateCatalog(apiFetch, editable ? selectorUrl : null, selectorContext);
@@ -775,6 +888,7 @@ function ImportTaxesBlock({
     }
   }, [deleteTarget, apiFetch, load, onHeaderRefresh, ui]);
 
+  const duaTotal = importDuaTotal(rows);
   const compensation = planCompensatoryLines(rows,
     row => parseRate(row.tax ? rateMap[row.tax] : null) ?? parseRate(row.serverRate), catalog, multiDua);
   let compensationHint = null;
@@ -782,34 +896,44 @@ function ImportTaxesBlock({
     compensationHint = ui('sifDataTabs.importTaxes.noCompensatoryTax', { taxes: compensation.missing.join(', ') });
   } else if (compensation.groups === 0) {
     compensationHint = ui('sifDataTabs.importTaxes.noImportTaxToCompensate');
-  } else if (compensation.toCreate.length === 0) {
+  } else if (compensation.toCreate.length === 0 && compensation.toUpdate.length === 0) {
     compensationHint = ui('sifDataTabs.importTaxes.alreadyCompensated');
   }
+  const onlyUpdates = compensation.toCreate.length === 0 && compensation.toUpdate.length > 0;
+
+  const compensatoryWrite = (line, lineNo) => {
+    const body = {
+      tax: line.tax, taxableAmount: line.taxableAmount, taxAmount: line.taxAmount,
+      ...(multiDua ? { aeatsiiDua: line.aeatsiiDua, aeatsiiFechaDua: line.aeatsiiFechaDua } : {}),
+    };
+    if (line.id) {
+      return apiFetch(`/tax/${encodeURIComponent(line.id)}`, { method: 'PATCH', body: JSON.stringify(body) });
+    }
+    return apiFetch('/tax', {
+      method: 'POST',
+      body: JSON.stringify({ ...body, parentId: recordId, lineNo, recalculate: false }),
+    });
+  };
 
   const addCompensatoryLines = async () => {
     if (compensationHint || compensating) return;
     setCompensating(true);
     let lineNo = nextTaxLineNo(allServerRows);
-    let allCreated = true;
+    let allWritten = true;
     try {
-      for (const line of compensation.toCreate) {
-        const res = await apiFetch('/tax', {
-          method: 'POST',
-          body: JSON.stringify({
-            tax: line.tax, taxableAmount: line.taxableAmount, taxAmount: 0,
-            ...(multiDua ? { aeatsiiDua: line.aeatsiiDua, aeatsiiFechaDua: line.aeatsiiFechaDua } : {}),
-            parentId: recordId, lineNo, recalculate: false,
-          }),
-        });
+      for (const line of [...compensation.toUpdate, ...compensation.toCreate]) {
+        const res = await compensatoryWrite(line, lineNo);
         if (!res.ok) {
           toast.error(await translateBackendErrorResponse(res, ui));
-          allCreated = false;
+          allWritten = false;
           break;
         }
-        lineNo += 10;
+        if (!line.id) lineNo += 10;
       }
-      // Success only when every compensatory line was created.
-      if (allCreated) toast.success(ui('sifDataTabs.importTaxes.compensatoryAdded'));
+      // Success only when every compensatory line was written.
+      if (allWritten) {
+        toast.success(ui(onlyUpdates ? 'sifDataTabs.importTaxes.compensatoryUpdated' : 'sifDataTabs.importTaxes.compensatoryAdded'));
+      }
     } catch (err) {
       toast.error(err?.message || ui('networkError'));
     } finally {
@@ -873,16 +997,36 @@ function ImportTaxesBlock({
               </table>
             </div>
           )}
+          {duaTotal != null && (
+            <div className="flex justify-end gap-6 px-3 text-sm font-semibold text-foreground" data-testid="SiiImportTaxesSection__duaTotal">
+              <span data-testid="SiiImportTaxesSection__duaTotalLabel">{ui('sifDataTabs.importTaxes.duaTotal')}</span>
+              <span className="tabular-nums" data-testid="SiiImportTaxesSection__duaTotalValue">{formatCurrency(currency, duaTotal)}</span>
+            </div>
+          )}
           {multiDua && rows.some(r => isDuaDateAfterAccountingDate(r.aeatsiiFechaDua, accountingRegisterDate)) && (
             <InfoBanner
               tone="warning"
               icon={WarningIcon}
               dismissible={false}
               data-testid="SiiImportTaxesSection__dateHint">
-              {ui('sifDataTabs.dua.dateAfterAccountingDate')}
+              {ui(dateHintKey)}
             </InfoBanner>
           )}
-          {rows.length === 0 && !editable && (
+          {editable && deferredVat && compensation.outOfSync && (
+            <InfoBanner
+              tone="warning"
+              icon={WarningIcon}
+              dismissible={false}
+              data-testid="SiiImportTaxesSection__compensatoryOutOfSync">
+              {ui('sifDataTabs.importTaxes.compensatoryOutOfSync')}
+            </InfoBanner>
+          )}
+          {saveHeaderFirst && (
+            <p className="text-xs text-muted-foreground" data-testid="SiiImportTaxesSection__saveHeaderFirst">
+              {ui('sifDataTabs.importTaxes.saveHeaderFirst')}
+            </p>
+          )}
+          {rows.length === 0 && !editable && !saveHeaderFirst && (
             <p className="text-xs text-muted-foreground" data-testid="SiiImportTaxesSection__empty">
               {ui('sifDataTabs.importTaxes.empty')}
             </p>
@@ -906,7 +1050,7 @@ function ImportTaxesBlock({
                     onClick={addCompensatoryLines}
                     disabled={Boolean(compensationHint) || compensating}
                     data-testid="Button__siiImportTaxCompensate">
-                    {ui('sifDataTabs.importTaxes.addCompensatory')}
+                    {ui(onlyUpdates ? 'sifDataTabs.importTaxes.updateCompensatory' : 'sifDataTabs.importTaxes.addCompensatory')}
                   </Button>
                 </span>
               )}
@@ -928,7 +1072,7 @@ function ImportTaxesBlock({
 
 export default function SiiImportTaxesSection({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
-  deferredVat = false, accountingRegisterDate = null,
+  deferredVat = false, accountingRegisterDate = null, dateHintKey, saveHeaderFirst = false,
 }) {
   const enabled = useSiiImportDuaEnabled();
   if (!enabled) return null;
@@ -945,6 +1089,8 @@ export default function SiiImportTaxesSection({
       onHeaderRefresh={onHeaderRefresh}
       deferredVat={deferredVat}
       accountingRegisterDate={accountingRegisterDate}
+      dateHintKey={dateHintKey}
+      saveHeaderFirst={saveHeaderFirst}
       data-testid="ImportTaxesBlock__siiImportTax" />
   );
 }

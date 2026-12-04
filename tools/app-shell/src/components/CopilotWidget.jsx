@@ -531,6 +531,7 @@ export function CopilotWidget({ hideTrigger = false }) {
     error: state.error,
     onRetry: state.errorRetryable === false ? undefined : actions.retry,
     onDismissError: actions.dismissError,
+    onRateMessage: actions.rateMessage,
     welcomeMessage,
     inputPlaceholder,
   };

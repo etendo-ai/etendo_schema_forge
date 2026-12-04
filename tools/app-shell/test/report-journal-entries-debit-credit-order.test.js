@@ -1,3 +1,4 @@
+// @covers artifacts/report-journal-entries/report-contract.json
 /**
  * ETP-5376 — regression guard for Debe/Haber row ordering in Libro Diario
  * (report-journal-entries).
@@ -124,5 +125,34 @@ describe('report-journal-entries — dc_priority CASE expression (ETP-5376)', ()
 
     assert.deepEqual(columns, ['dateacct', 'fact_acct_group_id', 'dc_priority', 'min_seqno'],
       'expected the final ORDER BY to be dateacct, fact_acct_group_id, dc_priority, min_seqno — in that order');
+  });
+});
+
+// Whole-entry balance: the balance flag must come from every line of the entry, never from the filtered lines.
+describe('report-journal-entries — whole-entry balance CTE', () => {
+  const cte = (() => {
+    const start = SQL.indexOf('entry_balance AS MATERIALIZED (');
+    assert.ok(start >= 0, 'entry_balance CTE exists');
+    return SQL.slice(start, SQL.indexOf('),', start));
+  })();
+
+  it('sums fact_acct filtered only by client and group id', () => {
+    assert.match(cte, /SUM\(fa\.amtacctdr\) AS full_dr/);
+    assert.match(cte, /SUM\(fa\.amtacctcr\) AS full_cr/);
+    assert.match(cte, /FROM fact_acct fa WHERE fa\.ad_client_id IN \('__CLIENT_ID__'\) AND fa\.fact_acct_group_id IN \(SELECT je\.fact_acct_group_id FROM je\)/);
+  });
+
+  it('carries none of the line, org or schema filter placeholders', () => {
+    for (const p of ['__ORGID__', '__FROMACCOUNTID__', '__TOACCOUNTID__', '__BPARTNERID__', '__PRODUCTID__', '__PROJECTID__', '__COSTCENTERID__', '__ACCTSCHEMAID__']) {
+      assert.ok(!cte.includes(p), `entry_balance must not contain ${p}`);
+    }
+  });
+
+  it('is LEFT JOINed by jf on group id, dateacct and schema', () => {
+    assert.match(SQL, /LEFT JOIN entry_balance eb ON eb\.fact_acct_group_id = je\.fact_acct_group_id AND eb\.dateacct = je\.dateacct AND eb\.c_acctschema_id = je\.c_acctschema_id/);
+  });
+
+  it('exposes entry_balanced and entry_partial in the outer SELECT', () => {
+    assert.match(SQL, /SELECT dateacct, entry_no, entry_balanced, entry_partial,/);
   });
 });

@@ -104,7 +104,7 @@ async function installMocks(page, { onPatch = null, patchStatus = 200 } = {}) {
 async function openLineEdit(page) {
   const row = page.locator(`[data-testid="line-row-${LINE_ID}"]`);
   await row.dispatchEvent('mouseover');
-  await row.locator('[data-testid="line-actions"] button').first().dispatchEvent('click');
+  await row.locator('[data-testid="line-actions"] button:has([data-testid="Pencil__3b7ec2"])').dispatchEvent('click');
   return row;
 }
 

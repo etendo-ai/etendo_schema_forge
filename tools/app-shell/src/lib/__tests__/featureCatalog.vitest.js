@@ -18,7 +18,7 @@ describe('feature catalog (ETP-5646)', () => {
     expect(resolveFeature('/not-posted-documents').key).toBe('process.not-posted-documents');
     expect(resolveFeature('/report-viewer', '?category=finance&report=tax-report').key).toBe('report.tax-report');
     expect(resolveFeature('/report-viewer', '?category=purchases').key).toBe('custom.report-viewer-purchases');
-    expect(resolveFeature('/invoice-inbox').key).toBe('custom.invoice-inbox');
+    expect(resolveFeature('/invoice-inbox').key).toBe('window.invoice-inbox');
     expect(resolveFeature('/dashboard').key).toBe('custom.dashboard');
     expect(resolveFeature('/deal').key).toBe('window.deal');
   });

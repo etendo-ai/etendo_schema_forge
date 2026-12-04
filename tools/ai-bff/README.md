@@ -89,8 +89,61 @@ MCP endpoint uses the legacy `initialize` handshake and does not implement the
 optional `server/discover` probe introduced by newer MCP clients.
 
 Each browser conversation sends a stable `x-opencode-session` value to the BFF,
-which forwards it to OpenCode Go for request routing and prompt caching. The
-BFF generates a fallback session ID for older clients that omit the header.
+which forwards it to OpenCode Go for request routing and prompt caching, and to
+Etendo Go's MCP endpoint as `X-Etendo-Conversation` (see below). The BFF
+generates a fallback session ID for older clients that omit the header.
+
+## MCP client identity and conversation (ETP-6557)
+
+The copilot names itself to Etendo Go's MCP endpoint, so its calls can be told
+apart from external agents (Claude, ChatGPT…) that use the same `/sws/mcp`:
+
+| What | Value | Where Etendo Go keeps it |
+|---|---|---|
+| `initialize` → `clientInfo` | `{name: "etendo-copilot", version: <package.json version>}` (`MCP_CLIENT_NAME`, `BFF_VERSION` in `src/server.js`) | `ETGO_MCP_USAGE.CLIENT_NAME` |
+| `X-Etendo-Conversation` header on **every** MCP request of a chat turn (initialize, `tools/list`, each `tools/call`) | the `x-opencode-session` value the browser sent, which is the conversation's `ETCOP_CONVERSATION.EXTERNAL_ID` | `ETGO_MCP_USAGE.CONVERSATION_KEY` |
+
+The header is omitted when the browser sent no usable `x-opencode-session`: the
+fallback id the BFF generates then names no stored conversation. Page-help
+requests open no MCP connection at all, so they never send it. Etendo Go accepts
+only `[A-Za-z0-9_-]{1,60}` and stores anything else as null; the browser's ids
+(a UUID, or `etendo-<time>-<n>` without `crypto`) fit.
+
+With both, a turn's `ai.agent.message` row (`session_key` = the conversation)
+joins the MCP calls it made (`conversation_key`), and copilot usage is
+`client_name = 'etendo-copilot'` (etendo-kpis `docs/agentic-usage-plan.md`).
+`test/mcpIdentity.test.js` runs a chat turn against a fake MCP server and checks
+both on the wire.
+
+## Rating replies and the copilot funnel (app-shell, ETP-6557)
+
+Every **stored** assistant reply of the agent chat shows thumbs up/down
+(`app-shell/src/components/copilot/MessageRating.jsx`, rendered by `ChatView`
+under the reply bubble). Stored means saved through
+`POST /sws/agent-chat/conversations/{id}/messages` with `external_id` = the
+UIMessage id, which the chat already did for every finished turn; a reply
+becomes rateable once that save succeeds, and a reply of a reopened conversation
+is rateable when the history endpoint returns its `external_id`. A reply saved
+without one (older rows) shows no thumbs: the endpoint addresses it by external
+id only.
+
+- A thumb is saved as soon as it is clicked:
+  `POST /sws/agent-chat/conversations/{conversationId}/messages/{messageId}/rating`
+  with `{"rating": "up"|"down", "comment": string|null, "target": "agent-chat"}`
+  (`rateAgentMessage` in `agentChatApi.js`). Both ids are external ids.
+- After a thumbs down an optional comment box opens (max 1000 characters,
+  `RATING_COMMENT_MAX`); sending it saves the thumbs down again with the
+  comment, which replaces the previous rating. A comment is never sent with a
+  thumbs up; a blank one is sent as null.
+- Etendo Go stores the rating (and the comment) in `ETCOP_MESSAGE.METADATA` and
+  writes an `ai.agent.feedback` usage event with only up/down — never the comment.
+
+The chat sends the copilot Mixpanel funnel (`components/copilot/copilotTelemetry.js`;
+catalog in `docs/ops/app-shell-observability.md`), all with `target` and
+`conversationId` and never any message text: `copilot_panel_opened`,
+`copilot_session_started`, `copilot_task_resolved` (thumbs up) and
+`copilot_correction_needed` (thumbs down). Thumbs appear only under the agent's
+stored replies, never under a message from a person of the support team.
 
 ## Token usage recording
 

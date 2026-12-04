@@ -254,6 +254,8 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
     credit: listed.reduce((s, e) => s + e.credit, 0),
   }), [listed]);
   const unbalanced = useMemo(() => all.filter((e) => !e.balanced).length, [all]);
+  // A line filter (account, contact, org...) shows only part of an entry: the footer need not balance.
+  const partial = useMemo(() => all.some((e) => e.partial), [all]);
   useEffect(() => { setLimit(PAGE); }, [data, text, sort, state.groupBy]);
   const groupLabelOf = (key) => journalGroupLabel(state.groupBy, key, report, locale);
 
@@ -344,6 +346,12 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
         <p role="status" className="flex items-center gap-1.5 text-sm text-destructive mb-3" data-testid="DynamicJournalView__unbalancedWarning">
           <WarningIcon className="w-4 h-4" data-testid="Warning__journal" />
           {unbalanced === 1 ? ui('journalUnbalancedWarningOne') : ui('journalUnbalancedWarning', { count: unbalanced })}
+        </p>
+      )}
+      {partial && (
+        <p className="flex items-start gap-1.5 text-xs text-muted-foreground mb-3" data-testid="DynamicJournalView__partialNote">
+          <WarningIcon className="w-4 h-4 shrink-0" data-testid="Warning__journalPartial" />
+          <span>{ui('journalPartialNote')}</span>
         </p>
       )}
       <div className="flex flex-wrap items-center gap-2 mb-3">

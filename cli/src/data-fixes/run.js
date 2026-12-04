@@ -485,9 +485,10 @@ export function computeWatermark(catalog, ledger) {
  * Why: fixes are chronological and may depend on — or be undone by — earlier
  * ones. Everything at or before the watermark never runs again in a full run,
  * so once the gate holds no earlier chain fix can still execute AFTER the
- * opt-in one for that tenant. R37-tenant-subscription-backfill depends on
- * exactly that: R31 (forces test mode when the plan marker is absent) and R42
- * (re-inserts the marker) must never run after R37 has retired the marker.
+ * opt-in one for that tenant. The (now retired) R37-tenant-subscription-backfill
+ * depended on exactly that: R31 (forces test mode when the plan marker is absent)
+ * and R42 (re-inserts the marker) must never run after R37 has retired the marker.
+ * Its chain successor R60 gets the same guarantee from its own, newer timestamp.
  *
  * Pure (no DB) so it is unit-testable.
  *
@@ -765,21 +766,26 @@ export function toExitCode(count) {
  *   env vars (standard behaviour). Passed by the interactive TUI after the user
  *   configures and tests the connection.
  * @param {string[]} [argv] - Parsed argument tokens. Defaults to process.argv.
+ * @param {object[]} [catalog] - Test seam only: the catalog to run against, already passed
+ *   through retirement. When omitted (every real caller) the on-disk catalog is loaded with
+ *   loadCatalogWithRetirement(). Lets the CLI tests keep an opt-in fix to exercise after the
+ *   real catalog stopped carrying an active one (R37 retired by ETP-6515).
  * @returns {Promise<number>} Exit code (0 = success, 1 = failures, 2 = error).
  */
-export async function runMain({ dbConfig, argv } = {}) {
+export async function runMain({ dbConfig, argv, catalog: catalogOverride } = {}) {
   const args = parseArgs(argv ?? process.argv.slice(2));
   const pool = createDbPool(dbConfig);
+  const loadRunCatalog = async () => catalogOverride ?? loadCatalogWithRetirement();
   let exitCode = 0;
 
   try {
     if (args.markFixed) {
-      await cmdMarkFixed(pool, await loadCatalogWithRetirement(), args);
+      await cmdMarkFixed(pool, await loadRunCatalog(), args);
     } else if (args.listClients) {
-      const catalog = await loadCatalogWithRetirement();
+      const catalog = await loadRunCatalog();
       await cmdListClients(pool, catalog);
     } else {
-      const catalog = await loadCatalogWithRetirement();
+      const catalog = await loadRunCatalog();
       const connection = dbConfig
         ? `${dbConfig.user}@${dbConfig.host}:${dbConfig.port}/${dbConfig.database}`
         : '(gradle.properties / env)';

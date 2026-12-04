@@ -511,6 +511,9 @@ const BACKEND_ERROR_KEY_MAP = {
   ETGO_InvoiceFieldsLockedStatus: 'backendError.invoiceStatusDimensionsLocked',
   ETGO_InvoiceFieldsLockedSiiSent: 'backendError.invoiceSiiSentReferenceLocked',
   ETGO_InvoiceReactivateFiscalRectified: 'backendError.invoiceReactivateFiscalRectified',
+  // ETP-6413 — com.etendoerp.go ProcessedOrderDimensionFence: project / cost center of a processed
+  // sales order (header or line). Same stale-screen-only, generic-sentence rationale as above.
+  ETGO_ProcessedOrderDimensionsLocked: 'backendError.processedOrderDimensionsLocked',
   // ETP-5745 CP-9 — com.etendoerp.go RectificationTotalGuard: completing a rectificativa whose
   // total, added to every other COMPLETED rectificativa of the same origin, would exceed the
   // origin invoice's own total. `messageParams.originTotal`/`rectifiedTotal` are dropped here —
@@ -2209,6 +2212,10 @@ function pickBackendErrorText(data) {
   if (err?.message) return err.message;
   if (typeof err === 'string') return err;
   if (data?.message) return data.message;
+  // Flat IMP-5 refusal `{error:"validation_error", detail}` (a customization's 422, e.g. the
+  // purchase-invoice import tax row on an invoice that is not an import, ETP-6284): `detail` is the
+  // backend's already-localized sentence. Without this the user saw a bare "Error 422".
+  if (typeof data?.error === 'string' && typeof data?.detail === 'string' && data.detail) return data.detail;
   return extractFirstResponseErrorsMessage(data);
 }
 

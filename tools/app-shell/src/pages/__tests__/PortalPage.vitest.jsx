@@ -665,11 +665,14 @@ describe('PortalPage — shell', () => {
     expect(screen.queryByTestId('portal-customer-avatar')).not.toBeInTheDocument();
     const bottomNav = screen.getByTestId('portal-bottom-nav');
     await user.click(within(bottomNav).getByTestId('portal-bottom-nav-more'));
-    const more = within(within(bottomNav).getByTestId('portal-more-user'));
+    // The bottom sheet (2026-12-03): a modal dialog with the account card and the language row.
+    const sheet = await screen.findByRole('dialog');
+    expect(sheet).toHaveAttribute('data-testid', 'portal-more-menu');
+    const more = within(within(sheet).getByTestId('portal-more-user'));
     expect(more.getByTestId('portal-user-menu-header')).toHaveTextContent('Cliente Uno');
     expect(more.getByTestId('portal-user-menu-email').textContent).toBe('cliente@uno.es');
-    expect(more.getByTestId('portal-language-es')).toBeInTheDocument();
-    expect(more.getByTestId('portal-language-en')).toBeInTheDocument();
+    expect(within(sheet).getByTestId('portal-more-language')).toBeInTheDocument();
+    expect(within(sheet).getByTestId('portal-more-created-with')).toHaveTextContent('portalCreatedWithEtendoAi');
   });
 
   it('shows no customer row and no avatar when /me names no customer', async () => {
@@ -689,10 +692,16 @@ describe('PortalPage — shell', () => {
     await shellReady();
 
     await user.click(screen.getByTestId('portal-bottom-nav-more'));
-    const more = within(screen.getByTestId('portal-more-user'));
-    expect(more.queryByTestId('portal-user-menu-header')).not.toBeInTheDocument();
-    await user.click(more.getByTestId('portal-language-en'));
+    expect(screen.queryByTestId('portal-more-user')).not.toBeInTheDocument();
+    await user.click(await screen.findByTestId('portal-more-language'));
+    // "Aplicar idioma" stays disabled until another language is picked.
+    expect(screen.getByTestId('portal-language-apply')).toBeDisabled();
+    await user.click(screen.getByTestId('portal-language-en'));
+    expect(localeState.setLocale).not.toHaveBeenCalled();
+    await user.click(screen.getByTestId('portal-language-apply'));
     expect(localeState.setLocale).toHaveBeenCalledWith('en_US');
+    // Back on the "Más" step once applied.
+    expect(screen.getByTestId('portal-more-language')).toBeInTheDocument();
   });
 
   it('draws the header "Creado con etendo.ai" pill from lg and the compact tile below it, never both', () => {
@@ -718,15 +727,16 @@ describe('PortalPage — shell', () => {
     for (const link of [pill, compact]) expectEtendoLink(link, ETENDO_MARKETING_URL);
   });
 
-  // Each view draws its own headers: the link must be in every one of them, and the rail (where
-  // the old etendo.ai brand lived) must not carry it.
-  for (const { view, path, width, ready, desktopHeader, mobileHeader, mobileLogo = false } of [
+  // Each view draws its own desktop header, which must carry the link; on mobile the link is the
+  // shell's Etendo band (light redesign 2026-12-03), drawn once above the view and no longer in its
+  // header. The rail (where the old etendo.ai brand lived) carries neither.
+  for (const { view, path, width, ready, desktopHeader, mobileHeader, noMobileLogo = false } of [
     {
       view: 'home',
       path: `/portal/${CLIENT}/${TOKEN}`,
       ready: shellReady,
       desktopHeader: () => screen.getByTestId('portal-view-header'),
-      // The mobile redesign's dark summary carries Inicio's header (logo, name, Etendo, search).
+      // The mobile summary card carries Inicio's header (logo, name, search).
       mobileHeader: () => screen.getByTestId('portal-pending-hero'),
     },
     {
@@ -734,9 +744,10 @@ describe('PortalPage — shell', () => {
       path: `/portal/${CLIENT}/${TOKEN}?view=list&kind=INVOICE`,
       ready: listReady,
       desktopHeader: () => screen.getByTestId('portal-view-header'),
-      // The list's mobile header has no test id of its own; the only tile on this view is in it.
-      mobileHeader: () => screen.getByTestId('portal-created-with-mobile').closest('header'),
-      mobileLogo: true,
+      // The list's mobile header has no test id of its own; the count chip is only in it.
+      mobileHeader: () => screen.getByTestId('portal-count-chip').closest('header'),
+      // User decision 2026-12-03 (over CP-46): the mobile list header carries no company logo.
+      noMobileLogo: true,
     },
     {
       // Below md a document is a full page with both headers (desktop opens it as a drawer).
@@ -746,10 +757,11 @@ describe('PortalPage — shell', () => {
       ready: detailReady,
       desktopHeader: () => screen.getByTestId('portal-back').closest('header'),
       mobileHeader: () => screen.getByTestId('portal-back-mobile').closest('header'),
-      mobileLogo: true,
+      // User decision 2026-12-03 (over CP-46): the mobile detail header carries no company logo.
+      noMobileLogo: true,
     },
   ]) {
-    it(`puts the Etendo link in the ${view} desktop and mobile headers, and never in the rail`, async () => {
+    it(`puts the Etendo link in the ${view} desktop header and the mobile band, never in the rail`, async () => {
       await withViewportWidth(width ?? window.innerWidth, async () => {
         renderPortal(path);
         await ready();
@@ -758,20 +770,23 @@ describe('PortalPage — shell', () => {
       const desktop = within(desktopHeader());
       const mobile = mobileHeader();
       expect(mobile).toHaveClass('md:hidden');
+      // One band per page, mobile only, outside the view's header: the whole band is the link.
+      const band = screen.getByTestId('portal-created-with-mobile');
+      expect(band).toHaveClass('md:hidden', 'h-[52px]', 'bg-[#1B1A1F]');
+      expect(band.textContent).toBe('portalCreatedWithShortetendo.ai');
+      expect(mobile.contains(band)).toBe(false);
       for (const link of [
         desktop.getByTestId('portal-created-with'),
         desktop.getByTestId('portal-created-with-compact'),
-        within(mobile).getByTestId('portal-created-with-mobile'),
+        band,
       ]) expectEtendoLink(link);
       const rail = within(screen.getByTestId('portal-sidebar'));
       for (const testId of ETENDO_LINK_TEST_IDS) expect(rail.queryByTestId(testId)).not.toBeInTheDocument();
-      // QA CP-46: on list and document the issuing company's logo leads the mobile header, before
-      // its title; Etendo's tile stays as the secondary link.
-      if (mobileLogo) {
-        const logo = within(mobile).getByTestId('portal-logo-tile');
-        const heading = within(mobile).getByRole('heading', { level: 1 });
-        expect(logo.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-        expect(logo).toHaveTextContent('AS');
+      // Since 2026-12-03 neither the list nor the document mobile header carries the company logo
+      // (user decision, over QA CP-46); the Etendo link is the band above both.
+      // (Inicio is not checked here: its summary card has its own avatar.)
+      if (noMobileLogo) {
+        expect(within(mobile).queryByTestId('portal-logo-tile')).not.toBeInTheDocument();
       }
     });
   }
@@ -894,14 +909,15 @@ describe('PortalPage — language', () => {
       renderPortal();
       await shellReady();
 
-      // Mobile: the language is in the bottom bar's "Más" sheet.
+      // Mobile: the language is the "Idioma" step of the bottom bar's "Más" sheet.
       await user.click(screen.getByTestId('portal-bottom-nav-more'));
+      await user.click(await screen.findByTestId('portal-more-language'));
 
       for (const short of ['es', 'en']) {
-        const { className } = screen.getByTestId(`portal-language-${short}`);
-        if (short === active) expect(className).toMatch(/font-semibold/);
-        else expect(className).not.toMatch(/font-semibold/);
+        expect(screen.getByTestId(`portal-language-${short}`))
+          .toHaveAttribute('aria-checked', String(short === active));
       }
+      expect(screen.queryByTestId('portal-language-pt')).not.toBeInTheDocument();
     });
   }
 });
@@ -1473,9 +1489,11 @@ describe('PortalPage — mobile layout', () => {
     expect(within(bottomNav).queryByTestId('portal-bottom-nav-order')).not.toBeInTheDocument();
 
     await user.click(within(bottomNav).getByTestId('portal-bottom-nav-more'));
-    await user.click(within(bottomNav).getByTestId('portal-bottom-nav-order'));
+    // The sheet is portalled out of the bar.
+    await user.click(await screen.findByTestId('portal-bottom-nav-order'));
 
     await waitFor(() => expect(listKind()).toBe('ORDER'));
+    expect(screen.queryByTestId('portal-more-menu')).not.toBeInTheDocument();
     expect(within(bottomNav).getByTestId('portal-bottom-nav-more')).toHaveAttribute('aria-expanded', 'false');
   });
 });
@@ -1984,43 +2002,18 @@ describe('PortalPage — mobile redesign', () => {
     expect(panel.queryByText('Tornillo')).not.toBeInTheDocument();
   });
 
-  it.each([
-    ['a pending quotation the backend lets this customer answer', {}, true],
-    ['a quotation not sent to this address (canDecide false, CP-49)', { canDecide: false }, false],
-    ['a quotation without canDecide (as /home and /search rows)', { canDecide: undefined }, false],
-    ['a rejected quotation', { documentStatus: 'CJ' }, false],
-    ['an expired quotation', { validUntil: '2020-01-10' }, false],
-  ])('offers Aceptar / Rechazar in a card\'s options on %s: %s', async (_label, overrides, offered) => {
-    const user = userEvent.setup();
-    responses.documents = () => jsonResponse({ documents: [quotationRow(overrides)], totalCount: 1 });
-    renderPortal(`/portal/${TOKEN}?view=list&kind=QUOTATION`);
-    await listReady();
-
-    await user.click(within(screen.getByTestId('portal-document-card')).getByTestId('portal-card-menu'));
-    const menu = within(await screen.findByRole('menu'));
-    expect(menu.getByTestId('portal-card-menu-open')).toBeInTheDocument();
-    expect(menu.getByTestId('portal-card-menu-pdf')).toBeInTheDocument();
-    expect(Boolean(menu.queryByTestId('portal-card-menu-accept'))).toBe(offered);
-    expect(Boolean(menu.queryByTestId('portal-card-menu-reject'))).toBe(offered);
-  });
-
-  it('opens the detail\'s accept popup from a card\'s options, with its recipients', async () => {
+  // User decision 2026-12-03: the card's options are only "Descargar PDF", as the Figma draws it,
+  // even on a quotation the customer can answer (Aceptar / Rechazar live in the detail's bar).
+  it('offers only "Descargar PDF" in a card\'s options, even on an answerable quotation', async () => {
     const user = userEvent.setup();
     responses.documents = () => jsonResponse({ documents: [quotationRow({})], totalCount: 1 });
-    responses.document = () => jsonResponse({
-      ...quotationRow({}), lines: [], related: [], hasPdf: false,
-      decision: { canDecide: true, acceptAvailable: true, email: 'a@acme.es', confirmationRecipients: ['a@acme.es', 'b@acme.es'] },
-    });
     renderPortal(`/portal/${TOKEN}?view=list&kind=QUOTATION`);
     await listReady();
 
     await user.click(within(screen.getByTestId('portal-document-card')).getByTestId('portal-card-menu'));
-    await user.click(screen.getByTestId('portal-card-menu-accept'));
-
-    const modal = await screen.findByTestId('portal-accept-modal');
-    expect(callsTo('/documents/quotation/q-1')).toHaveLength(1);
-    expect(within(modal).getAllByTestId('portal-decision-email-address').map((el) => el.textContent))
-      .toEqual(['a@acme.es', 'b@acme.es']);
+    const menu = await screen.findByRole('menu');
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.getAttribute('data-testid')))
+      .toEqual(['portal-card-menu-pdf']);
   });
 
   it('opens the same quick filters as desktop from the mobile funnel (CP-37)', async () => {
@@ -2048,7 +2041,8 @@ describe('PortalPage — mobile redesign', () => {
 
     const home = screen.getByTestId('portal-bottom-nav-home');
     expect(home).toHaveAttribute('aria-current', 'page');
-    expect(home).toHaveClass('text-[#325CFF]');
+    // Light redesign spec: the active label is #2F55E8, its icon and dot #325CFF.
+    expect(home).toHaveClass('text-[#2F55E8]');
     expect(within(home).getByTestId('portal-bottom-nav-active-dot')).toBeInTheDocument();
   });
 });
@@ -2211,60 +2205,6 @@ describe('PortalPage — mobile list card options and filters', () => {
     await waitFor(() => expect(screen.getByTestId('portal-invalid-link')).toBeInTheDocument());
     expect(callsTo('/me')).toHaveLength(2);
     expect(toast.error).not.toHaveBeenCalled();
-  });
-
-  describe('Aceptar from a card', () => {
-    const row = {
-      kind: 'QUOTATION', id: 'q-1', documentNo: 'PR/0001', date: '2026-08-01', validUntil: '2999-01-10',
-      documentStatus: 'UE', currency: 'EUR', taxBase: 100, grandTotal: 121, canDecide: true,
-    };
-
-    beforeEach(() => {
-      responses.documents = () => jsonResponse({ documents: [row], totalCount: 1 });
-    });
-
-    it.each([
-      ['a failed read with a toast', 500, () => expect(toast.error).toHaveBeenCalledWith('portalDecisionError')],
-      ['a dead link with the dead-link screen', 401, () => expect(screen.getByTestId('portal-invalid-link')).toBeInTheDocument()],
-    ])('opens no popup when the detail cannot be re-read, and ends on %s', async (_label, status, expectOutcome) => {
-      const user = userEvent.setup();
-      responses.document = () => jsonResponse({}, { status });
-      // A refused read re-runs /me once; /me refuses too, so the page ends on the dead link.
-      responses.me = sequence(jsonResponse(IDENTITY), jsonResponse({}, { status: 401 }));
-      renderPortal(`/portal/${TOKEN}?view=list&kind=QUOTATION`);
-      await listReady();
-
-      await openCardMenu(user, 'PR/0001');
-      await user.click(screen.getByTestId('portal-card-menu-accept'));
-
-      await waitFor(expectOutcome);
-      expect(callsTo('/documents/quotation/q-1')).toHaveLength(1);
-      expect(screen.queryByTestId('portal-accept-modal')).not.toBeInTheDocument();
-    });
-
-    it('closes the popup and says why on a toast when the request is refused', async () => {
-      const user = userEvent.setup();
-      responses.document = () => jsonResponse({
-        ...row, lines: [], related: [], hasPdf: false,
-        decision: { canDecide: true, acceptAvailable: true, email: 'a@acme.es' },
-      });
-      const answer = apiFetchMock.getMockImplementation();
-      apiFetchMock.mockImplementation(async (path, options) => (path.split('?')[0].endsWith('/decision')
-        ? jsonResponse({ error: 'cooldown' }, { status: 409 })
-        : answer(path, options)));
-      renderPortal(`/portal/${TOKEN}?view=list&kind=QUOTATION`);
-      await listReady();
-
-      await openCardMenu(user, 'PR/0001');
-      await user.click(screen.getByTestId('portal-card-menu-accept'));
-      await user.click(await screen.findByTestId('portal-accept-continue'));
-
-      await waitFor(() => expect(toast.error)
-        .toHaveBeenCalledWith(t('portalDecisionCooldown', { tenantName: 'Acme SA' })));
-      expect(screen.queryByTestId('portal-accept-modal')).not.toBeInTheDocument();
-      // The list stays: the card can open the flow again.
-      expect(screen.getByTestId('portal-document-card')).toBeInTheDocument();
-    });
   });
 
   it('filters the status on mobile through the status tabs, not the funnel', async () => {
@@ -2486,9 +2426,6 @@ describe('PortalPage — KPI origins, PDF purpose and Etendo clicks', () => {
     await waitFor(() => expect(callsTo('/documents/quotation/q-1/pdf').map(([path]) => path))
       .toEqual(['/sws/portal/documents/quotation/q-1/pdf?purpose=download&origin=list']));
 
-    await user.click(within(screen.getByTestId('portal-document-card')).getByTestId('portal-card-menu'));
-    await user.click(await screen.findByTestId('portal-card-menu-reject'));
-    await waitFor(() => expect(documentCalls('quotation', 'q-1').map(originOf)).toEqual(['action']));
   });
 
   it('counts a click on the etendo.ai links, without holding the link back', async () => {

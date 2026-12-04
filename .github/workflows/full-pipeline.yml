@@ -217,7 +217,7 @@ jobs:
   mocked:
     name: Mocked E2E (full pipeline)
     needs: route
-    # branch-merge-policy.yml already rejects any other branch into main; this keeps such a PR from
+    # PR Guards (pr-guards.yml) already rejects any other branch into main; this keeps such a PR from
     # also spending runners before it is closed. Skipped on a validated push to main.
     if: ${{ !cancelled() && needs.route.outputs.validated_run == '' && (github.event_name != 'pull_request' || startsWith(github.head_ref, 'mergeblock/') || startsWith(github.head_ref, 'hotfix/')) }}
     runs-on: ubuntu-24.04
