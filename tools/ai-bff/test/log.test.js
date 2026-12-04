@@ -29,6 +29,21 @@ test('serializeError keeps name, message, stack, statusCode and url but never re
   assert.deepEqual(serializeError('boom'), { message: 'boom' });
 });
 
+test('serializeError reads statusCode and url from the lastError of a retry error, never its responseBody', () => {
+  const lastError = Object.assign(new Error('Provider returned error'), {
+    statusCode: 503, url: 'https://model.example/v1/chat', responseBody: 'the user said: secret',
+  });
+  const retry = Object.assign(new Error('Failed after 3 attempts.'), {
+    name: 'AI_RetryError', lastError, errors: [lastError, lastError, lastError],
+  });
+  const out = serializeError(retry);
+  assert.equal(out.name, 'AI_RetryError');
+  assert.equal(out.statusCode, 503);
+  assert.equal(out.url, 'https://model.example/v1/chat');
+  assert.equal(JSON.stringify(out).includes('secret'), false);
+  assert.equal('statusCode' in serializeError(Object.assign(new Error('x'), { lastError: null })), false);
+});
+
 test('requestId reuses a safe x-request-id, then x-amzn-trace-id, rejects unsafe ones and falls back to a UUID', () => {
   assert.equal(requestId({ headers: { 'x-request-id': 'abc-123' } }), 'abc-123');
   assert.equal(requestId({ headers: { 'x-amzn-trace-id': 'Root=1-5e-abc' } }), 'Root=1-5e-abc');

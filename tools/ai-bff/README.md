@@ -316,7 +316,8 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
   (`^[\w.:=;-]{1,128}$`) is reused, otherwise a UUID is generated. The error lines and the request
   line of the same call share it.
 - Never logged: bodies, `Authorization`, `Cookie`, API keys or the model provider's `responseBody`
-  (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`).
+  (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`; after the SDK's retries those two come from the
+  `AI_RetryError`'s `lastError`).
 - `LOG_LEVEL` (`debug`, `info` default, `warn`, `error`) sets the minimum level.
 - This replaces the old text lines, such as `[ai-bff] model stream error:`. Any CloudWatch filter or
   Datadog rule that matched that text must match `"msg":"model stream error"` instead.

@@ -22,12 +22,17 @@ export function log(level, msg, fields = {}) {
 /**
  * Only name, message, stack and, for a provider call error, statusCode and url.
  * `responseBody` is deliberately never copied: it can repeat the conversation.
+ * The SDK retries a failed provider call and throws an AI_RetryError whose own
+ * fields carry no status: statusCode and url are then read from its lastError.
  */
 export function serializeError(error) {
   if (!error || typeof error !== 'object') return { message: String(error) };
   const out = { name: error.name, message: error.message, stack: error.stack };
-  if (error.statusCode !== undefined) out.statusCode = error.statusCode;
-  if (error.url !== undefined) out.url = error.url;
+  const cause = error.lastError && typeof error.lastError === 'object' ? error.lastError : {};
+  const statusCode = error.statusCode ?? cause.statusCode;
+  const url = error.url ?? cause.url;
+  if (statusCode !== undefined) out.statusCode = statusCode;
+  if (url !== undefined) out.url = url;
   return out;
 }
 
