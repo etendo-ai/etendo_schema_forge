@@ -1,8 +1,8 @@
 {
-  "version": "0.10.0",
+  "version": "0.11.0",
   "generatedAt": "2026-03-09T10:00:00.000Z",
-  "updatedAt": "2026-12-04T15:47:17.008Z",
-  "checksum": "8a32c8e3a20f78bb",
+  "updatedAt": "2026-12-04T15:52:53.860Z",
+  "checksum": "c528413d7c814b11",
   "frontendContract": {
     "window": {
       "id": "118",
@@ -160,8 +160,7 @@
             ],
             "defaultValue": "E",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_ElementValue_AccountSign"
@@ -191,8 +190,7 @@
             "defaultValue": "Y",
             "inlineToggle": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -270,8 +268,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -293,8 +290,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -305,8 +301,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -317,8 +312,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -329,8 +323,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -339,10 +332,7 @@
             "column": "ShowElement",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "titleNode",
@@ -350,10 +340,7 @@
             "column": "Isalwaysshown",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "active",
@@ -363,8 +350,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -373,10 +359,7 @@
             "column": "C_BankAccount_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "foreignCurrencyAccount",
@@ -384,10 +367,7 @@
             "column": "IsForeignCurrency",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "currency",
@@ -395,10 +375,7 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "isBankAccount",
@@ -406,10 +383,7 @@
             "column": "IsBankAccount",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "postActual",
@@ -417,10 +391,7 @@
             "column": "PostActual",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "postBudget",
@@ -428,10 +399,7 @@
             "column": "PostBudget",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "postStatistical",
@@ -439,10 +407,7 @@
             "column": "PostStatistical",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "documentControlled",
@@ -450,10 +415,7 @@
             "column": "IsDocControlled",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "organization",
@@ -463,8 +425,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -475,8 +436,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -487,8 +447,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -499,8 +458,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -509,10 +467,7 @@
             "column": "ValidFrom",
             "type": "date",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "validToDate",
@@ -520,10 +475,7 @@
             "column": "ValidTo",
             "type": "date",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "postEncumbrance",
@@ -531,10 +483,7 @@
             "column": "PostEncumbrance",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "creationDate",
@@ -544,8 +493,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -556,8 +504,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -568,8 +515,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -580,8 +526,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           }
         ],

@@ -1,8 +1,8 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "generatedAt": "2026-08-13T18:05:12.953Z",
-  "updatedAt": "2026-12-04T15:47:17.170Z",
-  "checksum": "a94e89a8aca6429a",
+  "updatedAt": "2026-12-04T15:52:54.180Z",
+  "checksum": "3fe6f40656990ed1",
   "frontendContract": {
     "window": {
       "id": "79FC23AB84F04384B4B7CCCADCDD2942",
@@ -114,8 +114,7 @@
               }
             },
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -167,8 +166,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -212,10 +210,7 @@
             "column": "Issummary",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "active",
@@ -225,8 +220,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -237,8 +231,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -249,8 +242,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -261,8 +253,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -273,8 +264,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -285,8 +275,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -297,8 +286,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           }
         ]

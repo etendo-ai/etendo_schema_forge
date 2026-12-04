@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "generatedAt": "2026-09-08T16:52:49.566Z",
-  "updatedAt": "2026-12-04T15:47:15.979Z",
-  "checksum": "fc4e58690e7b1ec6",
+  "updatedAt": "2026-12-04T15:52:51.956Z",
+  "checksum": "88e4eea410ca79d0",
   "frontendContract": {
     "window": {
       "id": "112",
@@ -122,8 +122,7 @@
             "gridOrder": 5,
             "integer": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "displayLogic": {
               "raw": "@IsAutoSequence@='Y'",
@@ -151,8 +150,7 @@
             "gridOrder": 4,
             "integer": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "displayLogic": {
               "raw": "@IsAutoSequence@='Y' & @IsTableID@='N' & @StartNewYear@='Y'",
@@ -240,8 +238,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -252,8 +249,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -285,10 +281,7 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "autoNumbering",
@@ -298,8 +291,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -310,8 +302,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -322,8 +313,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -334,8 +324,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -368,8 +357,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -378,10 +366,7 @@
             "column": "StartNewYear",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "valueFormat",
@@ -400,10 +385,7 @@
             "column": "C_Doctype_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "mask",
@@ -422,10 +404,7 @@
             "column": "AD_Table_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "aDColumnID",
@@ -433,10 +412,7 @@
             "column": "AD_Column_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "etsgIsRectificative",
@@ -446,8 +422,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -456,10 +431,7 @@
             "column": "EM_Etask_Task_Type_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "client",
@@ -469,8 +441,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -479,10 +450,7 @@
             "column": "IsTableID",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "creationDate",
@@ -492,8 +460,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -504,8 +471,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -516,8 +482,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -528,8 +493,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           }
         ]

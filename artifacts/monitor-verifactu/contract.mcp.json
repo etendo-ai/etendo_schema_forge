@@ -2,7 +2,7 @@
   "version": "0.13.0",
   "generatedAt": "2026-05-04T17:02:25.021Z",
   "updatedAt": "2026-08-04T14:03:24.110Z",
-  "contractChecksum": "48384fef45150d15",
+  "contractChecksum": "ef8110cf89cf7439",
   "apiPrediction": {
     "specName": "monitor-verifactu",
     "baseUrl": "/sws/neo/monitor-verifactu",

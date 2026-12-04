@@ -5,7 +5,7 @@ import { DataTable, InlineLinesPanel } from '@/components/contract-ui';
 const columns = [
   { key: 'fileName', column: 'File_Name', type: 'string', label: 'File Name', required: true, maxLength: 255 },
   { key: 'source', column: 'Source', type: 'enum', label: 'Source', enumLabels: { 'UPLOAD': 'sourceUpload', 'EMAIL': 'sourceEmail' }, required: true },
-  { key: 'creationDate', column: 'Created', type: 'string', label: 'Created', required: true, maxLength: 19 },
+  { key: 'creationDate', column: 'Created', type: 'string', label: 'Created', required: true },
   { key: 'businessPartner', column: 'C_BPartner_ID', type: 'selector', label: 'Business Partner' },
   { key: 'extractedName', column: 'Extracted_Name', type: 'string', label: 'Extracted Name', maxLength: 255 },
   { key: 'extractedTaxID', column: 'Extracted_TaxID', type: 'string', label: 'Extracted Tax ID', maxLength: 30 },

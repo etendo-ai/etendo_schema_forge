@@ -1,8 +1,8 @@
 {
-  "version": "0.5.0",
+  "version": "0.6.0",
   "generatedAt": "2026-05-26T14:01:54.525Z",
-  "updatedAt": "2026-12-04T15:47:16.311Z",
-  "checksum": "c8e27175b7a5af1c",
+  "updatedAt": "2026-12-04T15:52:52.616Z",
+  "checksum": "05b5fd74d6634656",
   "frontendContract": {
     "window": {
       "id": "6FEBA130CDE24CC09041FFA6117ADFA9",
@@ -41,8 +41,7 @@
             "defaultValue": "Y",
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -56,10 +55,7 @@
             "required": false,
             "grid": true,
             "form": true,
-            "section": "principal",
-            "validation": {
-              "maxLength": 19
-            }
+            "section": "principal"
           },
           {
             "name": "pairsUpdated",
@@ -77,10 +73,7 @@
               "source": "0"
             },
             "defaultValue": "0",
-            "section": "principal",
-            "validation": {
-              "maxLength": 2
-            }
+            "section": "principal"
           },
           {
             "name": "pairsFailed",
@@ -98,10 +91,7 @@
               "source": "0"
             },
             "defaultValue": "0",
-            "section": "principal",
-            "validation": {
-              "maxLength": 2
-            }
+            "section": "principal"
           },
           {
             "name": "errorDetail",
@@ -130,10 +120,7 @@
             "required": false,
             "grid": true,
             "form": true,
-            "section": "principal",
-            "validation": {
-              "maxLength": 22
-            }
+            "section": "principal"
           },
           {
             "name": "status",
@@ -174,10 +161,7 @@
               }
             ],
             "defaultValue": "SUCCESS",
-            "section": "principal",
-            "validation": {
-              "maxLength": 60
-            }
+            "section": "principal"
           }
         ],
         "searchableFields": [
@@ -242,8 +226,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -254,8 +237,7 @@
             "visibility": "readOnly",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -264,10 +246,7 @@
             "column": "sync_date",
             "type": "dateTime",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 19
-            }
+            "required": false
           },
           {
             "name": "pairsUpdated",
@@ -275,10 +254,7 @@
             "column": "pairs_updated",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 2
-            }
+            "required": false
           },
           {
             "name": "pairsFailed",
@@ -286,10 +262,7 @@
             "column": "pairs_failed",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 2
-            }
+            "required": false
           },
           {
             "name": "errorDetail",
@@ -308,10 +281,7 @@
             "column": "duration_ms",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "status",
@@ -319,10 +289,7 @@
             "column": "status",
             "type": "enum",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 60
-            }
+            "required": false
           },
           {
             "name": "client",
@@ -332,8 +299,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -344,8 +310,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -356,8 +321,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -368,8 +332,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -380,8 +343,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -392,8 +354,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           }
         ]

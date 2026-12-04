@@ -3,6 +3,8 @@ import { describe, it, expect } from 'vitest';
 import {
   getFieldError, getFieldErrors, getFirstViolation, normalizeFieldValue, normalizePhonePayload, getNativeInputProps, mapBackendFieldErrors, structuredBackendError, safeBackendMessage, ERROR_CODES,
 } from '../coreValidation.js';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { validateRow } from '@etendo-ai/app-shell-core/lib/import/validateRows.js';
 
 const name = { key: 'name', type: 'text', maxLength: 5 };
@@ -203,4 +205,29 @@ describe('safeBackendMessage', () => {
   it('keeps an ordinary business message', () => {
     expect(safeBackendMessage('Country is required', ui)).toBe('Country is required');
   });
+});
+
+// ETP-4557 review r48: the regenerated contracts must not carry the AD column length on
+// non-text fields, so a create with a 32-char FK id, a boolean and a date is not blocked.
+describe('coreValidation — regenerated contract, non-text fields', () => {
+  const sample = { foreignKey: 'A'.repeat(32), boolean: true, date: '2026-12-04', dateTime: '2026-12-04T10:30:00', amount: 123456789.12, integer: 1234567890 };
+  for (const win of ['contacts', 'assets', 'purchase-order']) {
+    it(`${win}: valid values on FK / boolean / date / numeric fields give no error and no native maxLength`, () => {
+      const contract = JSON.parse(readFileSync(resolve(process.cwd(), `../../artifacts/${win}/contract.json`), 'utf8'));
+      const fields = [];
+      const walk = (o) => {
+        if (Array.isArray(o)) o.forEach(walk);
+        else if (o && typeof o === 'object') {
+          if (typeof o.name === 'string' && o.type in sample && o.validation?.minimum == null && o.validation?.maximum == null) fields.push({ key: o.name, type: o.type, validation: o.validation });
+          Object.values(o).forEach(walk);
+        }
+      };
+      walk(contract);
+      expect(new Set(fields.map((f) => f.type)).size).toBeGreaterThan(2);
+      for (const f of fields) {
+        expect(getFieldError(f, sample[f.type]), `${f.key} (${f.type})`).toBeNull();
+        expect(getNativeInputProps(f).maxLength, `${f.key} (${f.type})`).toBeUndefined();
+      }
+    });
+  }
 });

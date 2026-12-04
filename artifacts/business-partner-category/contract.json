@@ -1,8 +1,8 @@
 {
-  "version": "0.12.0",
+  "version": "0.13.0",
   "generatedAt": "2026-07-01T17:11:14.893Z",
-  "updatedAt": "2026-12-04T15:47:16.836Z",
-  "checksum": "b2e8da4d32cf6b00",
+  "updatedAt": "2026-12-04T15:52:53.540Z",
+  "checksum": "b2515fdbe8c70e26",
   "frontendContract": {
     "window": {
       "id": "192",
@@ -134,8 +134,7 @@
             },
             "gridOrder": 5,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -174,8 +173,7 @@
             },
             "gridOrder": 3,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -212,8 +210,7 @@
             },
             "gridOrder": 4,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -263,8 +260,7 @@
             "seq": 1,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -283,10 +279,7 @@
             "lookup": true,
             "lookupDrawer": "account",
             "seq": 2,
-            "grow": true,
-            "validation": {
-              "maxLength": 32
-            }
+            "grow": true
           },
           {
             "name": "writeoff",
@@ -307,8 +300,7 @@
             "seq": 5,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -326,10 +318,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 6,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 6
           },
           {
             "name": "vendorLiability",
@@ -350,8 +339,7 @@
             "seq": 3,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -370,10 +358,7 @@
             "lookup": true,
             "lookupDrawer": "account",
             "seq": 4,
-            "grow": true,
-            "validation": {
-              "maxLength": 32
-            }
+            "grow": true
           },
           {
             "name": "nonInvoicedReceipts",
@@ -390,10 +375,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 7,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 7
           },
           {
             "name": "nonInvoicedReceivables",
@@ -410,10 +392,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 8,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 8
           },
           {
             "name": "nonInvoicedRevenues",
@@ -430,10 +409,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 9,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 9
           },
           {
             "name": "paymentDiscountExpense",
@@ -450,10 +426,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 10,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 10
           },
           {
             "name": "paymentDiscountRevenue",
@@ -470,10 +443,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 11,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 11
           },
           {
             "name": "realizedGainAcct",
@@ -490,10 +460,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 19,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 19
           },
           {
             "name": "realizedLossAcct",
@@ -510,10 +477,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 20,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 20
           },
           {
             "name": "unearnedRevenue",
@@ -530,10 +494,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 16,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 16
           },
           {
             "name": "unrealizedGainsAcct",
@@ -550,10 +511,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 17,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 17
           },
           {
             "name": "unrealizedLossesAcct",
@@ -570,10 +528,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 18,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 18
           },
           {
             "name": "vendorServiceLiability",
@@ -590,10 +545,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 21,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 21
           },
           {
             "name": "doubtfulDebtAccount",
@@ -610,10 +562,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 12,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 12
           },
           {
             "name": "badDebtExpenseAccount",
@@ -630,10 +579,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 13,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 13
           },
           {
             "name": "badDebtRevenueAccount",
@@ -650,10 +596,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 14,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 14
           },
           {
             "name": "allowanceForDoubtfulDebtAccount",
@@ -670,10 +613,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 15,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 15
           }
         ],
         "searchableFields": [],
@@ -726,8 +666,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -738,8 +677,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -785,8 +723,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -797,8 +734,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -809,8 +745,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -821,8 +756,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -833,8 +767,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -845,8 +778,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -857,8 +789,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -869,8 +800,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -881,8 +811,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           }
         ]
@@ -900,8 +829,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -912,8 +840,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -922,10 +849,7 @@
             "column": "C_Prepayment_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "writeoff",
@@ -935,8 +859,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -945,10 +868,7 @@
             "column": "Writeoff_Rev_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "active",
@@ -958,8 +878,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -970,8 +889,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -980,10 +898,7 @@
             "column": "V_Prepayment_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "nonInvoicedReceipts",
@@ -991,10 +906,7 @@
             "column": "NotInvoicedReceipts_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "processNow",
@@ -1002,10 +914,7 @@
             "column": "Processing",
             "type": "button",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "status",
@@ -1013,10 +922,7 @@
             "column": "Status",
             "type": "enum",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 60
-            }
+            "required": false
           },
           {
             "name": "nonInvoicedReceivables",
@@ -1024,10 +930,7 @@
             "column": "NotInvoicedReceivables_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "nonInvoicedRevenues",
@@ -1035,10 +938,7 @@
             "column": "NotInvoicedRevenue_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "paymentDiscountExpense",
@@ -1046,10 +946,7 @@
             "column": "PayDiscount_Exp_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "paymentDiscountRevenue",
@@ -1057,10 +954,7 @@
             "column": "PayDiscount_Rev_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "realizedGainAcct",
@@ -1068,10 +962,7 @@
             "column": "RealizedGain_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "realizedLossAcct",
@@ -1079,10 +970,7 @@
             "column": "RealizedLoss_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "unearnedRevenue",
@@ -1090,10 +978,7 @@
             "column": "UnEarnedRevenue_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "unrealizedGainsAcct",
@@ -1101,10 +986,7 @@
             "column": "UnrealizedGain_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "unrealizedLossesAcct",
@@ -1112,10 +994,7 @@
             "column": "UnrealizedLoss_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "vendorServiceLiability",
@@ -1123,10 +1002,7 @@
             "column": "V_Liability_Services_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "doubtfulDebtAccount",
@@ -1134,10 +1010,7 @@
             "column": "Doubtfuldebt_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "badDebtExpenseAccount",
@@ -1145,10 +1018,7 @@
             "column": "BadDebtExpense_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "badDebtRevenueAccount",
@@ -1156,10 +1026,7 @@
             "column": "Baddebtrevenue_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "allowanceForDoubtfulDebtAccount",
@@ -1167,10 +1034,7 @@
             "column": "AllowanceForDoubtful_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "client",
@@ -1180,8 +1044,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1192,8 +1055,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1204,8 +1066,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1216,8 +1077,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -1228,8 +1088,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -1240,8 +1099,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1252,8 +1110,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -1264,8 +1121,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           }
         ],

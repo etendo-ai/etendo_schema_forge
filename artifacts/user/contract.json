@@ -1,8 +1,8 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "generatedAt": "2026-09-09T12:56:47.915Z",
-  "updatedAt": "2026-12-04T15:47:24.249Z",
-  "checksum": "fa37b78e4a541643",
+  "updatedAt": "2026-12-04T15:53:06.132Z",
+  "checksum": "029ae45a341e7bd8",
   "frontendContract": {
     "window": {
       "id": "108",
@@ -93,10 +93,7 @@
               "source": "N"
             },
             "defaultValue": "N",
-            "section": "security",
-            "validation": {
-              "maxLength": 1
-            }
+            "section": "security"
           },
           {
             "name": "description",
@@ -130,8 +127,7 @@
             "gridOrder": 5,
             "inlineToggle": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -147,10 +143,7 @@
             "form": true,
             "reference": "BusinessPartner",
             "inputMode": "search",
-            "section": "details",
-            "validation": {
-              "maxLength": 60
-            }
+            "section": "details"
           },
           {
             "name": "email",
@@ -192,8 +185,7 @@
             "defaultValue": "N",
             "section": "security",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -241,10 +233,7 @@
             "form": true,
             "reference": "User",
             "inputMode": "search",
-            "section": "details",
-            "validation": {
-              "maxLength": 22
-            }
+            "section": "details"
           },
           {
             "name": "defaultRole",
@@ -260,9 +249,6 @@
             "reference": "Role",
             "inputMode": "search",
             "section": "defaults",
-            "validation": {
-              "maxLength": 12
-            },
             "validationRule": {
               "code": "EXISTS ( SELECT 1\n        FROM  AD_USER_ROLES A_U_R\n        WHERE A_U_R.AD_ROLE_ID = AD_Role.AD_Role_ID\n        AND A_U_R.ISACTIVE = 'Y'\n        AND A_U_R.AD_USER_ID = @AD_User_ID@)",
               "contextParams": [],
@@ -284,10 +270,7 @@
             "form": true,
             "reference": "Language",
             "inputMode": "selector",
-            "section": "defaults",
-            "validation": {
-              "maxLength": 6
-            }
+            "section": "defaults"
           },
           {
             "name": "defaultClient",
@@ -307,9 +290,6 @@
               "filterKey": "Default_AD_Role_ID"
             },
             "section": "defaults",
-            "validation": {
-              "maxLength": 12
-            },
             "validationRule": {
               "code": "AD_CLIENT.ISACTIVE = 'Y' AND EXISTS (SELECT 1 FROM AD_ROLE_ORGACCESS WHERE AD_ROLE_ORGACCESS.AD_CLIENT_ID = AD_CLIENT.AD_CLIENT_ID AND AD_ROLE_ORGACCESS.AD_ROLE_ID = @Default_AD_Role_ID@ AND AD_ROLE_ORGACCESS.ISACTIVE = 'Y')",
               "contextParams": [],
@@ -336,9 +316,6 @@
               "filterKey": "Default_AD_Role_ID"
             },
             "section": "defaults",
-            "validation": {
-              "maxLength": 12
-            },
             "validationRule": {
               "code": "EXISTS (SELECT 1 FROM AD_ROLE_ORGACCESS A_R_O, ad_role r\n        WHERE A_R_O.AD_ORG_ID = AD_ORG.AD_Org_ID\n        AND A_R_O.ISACTIVE = 'Y'\n        AND A_R_O.AD_ROLE_ID = R.AD_ROLE_ID\n        and r.ad_role_id = @Default_AD_Role_ID@\n        AND R.ISACTIVE = 'Y'\n        AND (LPAD(TO_CHAR(R.USERLEVEL), 1, '1')='S' OR AD_ORG.AD_ORG_ID <> '0')\n        AND A_R_O.AD_ROLE_ID = @Default_AD_Role_ID@)",
               "contextParams": [],
@@ -365,9 +342,6 @@
               "filterKey": "Default_AD_Client_ID"
             },
             "section": "defaults",
-            "validation": {
-              "maxLength": 12
-            },
             "validationRule": {
               "code": "M_Warehouse.AD_Client_ID = @Default_AD_Client_ID@",
               "contextParams": [],
@@ -395,8 +369,7 @@
             "defaultValue": "@#Date@",
             "section": "security",
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           }
         ],
@@ -469,8 +442,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -481,8 +453,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -559,10 +530,7 @@
             "column": "Isexpiredpassword",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "description",
@@ -583,8 +551,7 @@
             "visibility": "editable",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -593,10 +560,7 @@
             "column": "C_BPartner_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 60
-            }
+            "required": false
           },
           {
             "name": "partnerAddress",
@@ -604,10 +568,7 @@
             "column": "C_BPartner_Location_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "email",
@@ -629,8 +590,7 @@
             "visibility": "readOnly",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -650,10 +610,7 @@
             "column": "Birthday",
             "type": "date",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "phone",
@@ -716,10 +673,7 @@
             "column": "Supervisor_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "defaultRole",
@@ -727,10 +681,7 @@
             "column": "Default_Ad_Role_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 12
-            }
+            "required": false
           },
           {
             "name": "smfswsDefaultWsRole",
@@ -738,10 +689,7 @@
             "column": "EM_Smfsws_Default_Ws_Role_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 32
-            }
+            "required": false
           },
           {
             "name": "defaultLanguage",
@@ -749,10 +697,7 @@
             "column": "Default_Ad_Language",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 6
-            }
+            "required": false
           },
           {
             "name": "greeting",
@@ -760,10 +705,7 @@
             "column": "C_Greeting_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "defaultClient",
@@ -771,10 +713,7 @@
             "column": "Default_Ad_Client_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 12
-            }
+            "required": false
           },
           {
             "name": "lastContactDate",
@@ -782,10 +721,7 @@
             "column": "LastContact",
             "type": "date",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "defaultOrganization",
@@ -793,10 +729,7 @@
             "column": "Default_Ad_Org_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 12
-            }
+            "required": false
           },
           {
             "name": "lastContactResult",
@@ -815,10 +748,7 @@
             "column": "Default_M_Warehouse_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 12
-            }
+            "required": false
           },
           {
             "name": "trxOrganization",
@@ -826,10 +756,7 @@
             "column": "AD_OrgTrx_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 22
-            }
+            "required": false
           },
           {
             "name": "image",
@@ -850,8 +777,7 @@
             "visibility": "readOnly",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -862,8 +788,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -872,10 +797,7 @@
             "column": "Processing",
             "type": "button",
             "visibility": "system",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "commercialauth",
@@ -885,8 +807,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -897,8 +818,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -909,8 +829,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -921,8 +840,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -933,8 +851,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -945,8 +862,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -957,8 +873,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -969,8 +884,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -981,8 +895,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -993,8 +906,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ]

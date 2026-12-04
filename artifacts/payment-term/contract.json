@@ -1,8 +1,8 @@
 {
-  "version": "0.13.0",
+  "version": "0.14.0",
   "generatedAt": "2026-04-29T19:06:55.269Z",
-  "updatedAt": "2026-12-04T15:47:19.870Z",
-  "checksum": "cf83d6f6fb4a24a5",
+  "updatedAt": "2026-12-04T15:52:58.844Z",
+  "checksum": "da0e33c4ebabe233",
   "frontendContract": {
     "window": {
       "id": "141",
@@ -97,7 +97,6 @@
             "integer": true,
             "validation": {
               "required": true,
-              "maxLength": 10,
               "minimum": 0,
               "maximum": 365
             }
@@ -135,10 +134,7 @@
               "en_US": "Default"
             },
             "gridOrder": 4,
-            "columnWidth": 158,
-            "validation": {
-              "maxLength": 1
-            }
+            "columnWidth": 158
           },
           {
             "name": "nextBusinessDay",
@@ -174,10 +170,7 @@
               "en_US": "Next Business Day"
             },
             "gridOrder": 3,
-            "columnWidth": 158,
-            "validation": {
-              "maxLength": 1
-            }
+            "columnWidth": 158
           }
         ],
         "searchableFields": [
@@ -241,8 +234,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -288,8 +280,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -301,7 +292,6 @@
             "required": true,
             "validation": {
               "required": true,
-              "maxLength": 10,
               "minimum": 0,
               "maximum": 365
             }
@@ -314,8 +304,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -324,10 +313,7 @@
             "column": "IsDefault",
             "type": "boolean",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "fixedDueDate",
@@ -337,8 +323,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -347,10 +332,7 @@
             "column": "FixMonthDay",
             "type": "integer",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "maturityDate2",
@@ -358,10 +340,7 @@
             "column": "FixMonthDay2",
             "type": "integer",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "maturityDate3",
@@ -369,10 +348,7 @@
             "column": "Fixmonthday3",
             "type": "integer",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 10
-            }
+            "required": false
           },
           {
             "name": "nextBusinessDay",
@@ -380,10 +356,7 @@
             "column": "IsNextBusinessDay",
             "type": "boolean",
             "visibility": "editable",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "overduePaymentDayRule",
@@ -391,10 +364,7 @@
             "column": "NetDay",
             "type": "enum",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 60
-            }
+            "required": false
           },
           {
             "name": "comments",
@@ -415,8 +385,7 @@
             "visibility": "discarded",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -427,8 +396,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -439,8 +407,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -451,8 +418,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -463,8 +429,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -475,8 +440,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -487,8 +451,7 @@
             "visibility": "system",
             "required": true,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           }
         ]

@@ -2,7 +2,7 @@
   "version": "0.6.0",
   "generatedAt": "2026-06-11T18:36:13.442Z",
   "updatedAt": "2026-08-29T21:27:17.467Z",
-  "contractChecksum": "0073d1f93b0a2871",
+  "contractChecksum": "a7a0f6e8edaf95e2",
   "apiPrediction": {
     "specName": "match-rule",
     "baseUrl": "/sws/neo/match-rule",

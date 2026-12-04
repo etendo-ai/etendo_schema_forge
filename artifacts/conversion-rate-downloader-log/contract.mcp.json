@@ -2,7 +2,7 @@
   "version": "0.5.0",
   "generatedAt": "2026-05-26T14:01:54.525Z",
   "updatedAt": "2026-07-15T18:13:15.971Z",
-  "contractChecksum": "c8e27175b7a5af1c",
+  "contractChecksum": "05b5fd74d6634656",
   "apiPrediction": {
     "specName": "conversion-rate-downloader-log",
     "baseUrl": "/sws/neo/conversion-rate-downloader-log",

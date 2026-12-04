@@ -2,7 +2,7 @@
   "version": "0.15.0",
   "generatedAt": "2026-09-29T12:00:08.872Z",
   "updatedAt": "2026-11-11T18:52:51.495Z",
-  "contractChecksum": "37c571dcabf7682e",
+  "contractChecksum": "327ccd5908d7f595",
   "apiPrediction": {
     "specName": "financial-account",
     "baseUrl": "/sws/neo/financial-account",

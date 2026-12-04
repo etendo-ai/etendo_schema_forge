@@ -1,8 +1,8 @@
 {
-  "version": "0.3.0",
+  "version": "0.4.0",
   "generatedAt": "2026-07-13T13:35:37.405Z",
-  "updatedAt": "2026-12-04T15:47:25.197Z",
-  "checksum": "b4979d921c708164",
+  "updatedAt": "2026-12-04T15:53:07.253Z",
+  "checksum": "fc0084c2aa3c1272",
   "frontendContract": {
     "window": {
       "id": "B5673F73F613496C8BEA22FB55E4E1E4",
@@ -68,10 +68,7 @@
                 }
               }
             ],
-            "gridOrder": 4,
-            "validation": {
-              "maxLength": 60
-            }
+            "gridOrder": 4
           },
           {
             "name": "account",
@@ -100,10 +97,7 @@
             "required": false,
             "grid": true,
             "form": true,
-            "gridOrder": 2,
-            "validation": {
-              "maxLength": 2
-            }
+            "gridOrder": 2
           },
           {
             "name": "credit",
@@ -116,10 +110,7 @@
             "required": false,
             "grid": true,
             "form": true,
-            "gridOrder": 3,
-            "validation": {
-              "maxLength": 2
-            }
+            "gridOrder": 3
           },
           {
             "name": "description",
@@ -176,10 +167,7 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 0
-            }
+            "required": false
           },
           {
             "name": "type",
@@ -187,10 +175,7 @@
             "column": "Factaccttype",
             "type": "enum",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 60
-            }
+            "required": false
           },
           {
             "name": "active",
@@ -198,10 +183,7 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "required": false
           },
           {
             "name": "account",
@@ -220,10 +202,7 @@
             "column": "Debit",
             "type": "amount",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 2
-            }
+            "required": false
           },
           {
             "name": "credit",
@@ -231,10 +210,7 @@
             "column": "Credit",
             "type": "amount",
             "visibility": "readOnly",
-            "required": false,
-            "validation": {
-              "maxLength": 2
-            }
+            "required": false
           },
           {
             "name": "description",
@@ -253,10 +229,7 @@
             "column": "Fact_Acct_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 0
-            }
+            "required": false
           },
           {
             "name": "id",
@@ -264,10 +237,7 @@
             "column": "Fact_Acct_End_Year_V_ID",
             "type": "id",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 0
-            }
+            "required": false
           },
           {
             "name": "cYearCloseVID",
@@ -275,10 +245,7 @@
             "column": "C_Year_Close_V_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 0
-            }
+            "required": false
           },
           {
             "name": "client",
@@ -286,10 +253,7 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 0
-            }
+            "required": false
           },
           {
             "name": "creationDate",
@@ -297,10 +261,7 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 19
-            }
+            "required": false
           },
           {
             "name": "createdBy",
@@ -308,10 +269,7 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 0
-            }
+            "required": false
           },
           {
             "name": "updated",
@@ -319,10 +277,7 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 19
-            }
+            "required": false
           },
           {
             "name": "updatedBy",
@@ -330,10 +285,7 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false,
-            "validation": {
-              "maxLength": 0
-            }
+            "required": false
           }
         ],
         "javaQualifier": "year-accounting"

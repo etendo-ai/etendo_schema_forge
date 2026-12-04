@@ -1,7 +1,7 @@
 {
   "version": "0.3.0",
   "generatedAt": "2026-09-09T12:56:47.915Z",
-  "contractChecksum": "fa37b78e4a541643",
+  "contractChecksum": "029ae45a341e7bd8",
   "apiPrediction": {
     "specName": "user",
     "baseUrl": "/sws/neo/user",

@@ -2,7 +2,7 @@
   "version": "0.17.0",
   "generatedAt": "2026-04-29T19:05:52.312Z",
   "updatedAt": "2026-08-10T13:34:40.080Z",
-  "contractChecksum": "9bd7d53e871d893b",
+  "contractChecksum": "4e4d0516479a00da",
   "apiPrediction": {
     "specName": "payment-in",
     "baseUrl": "/sws/neo/payment-in",

@@ -2,7 +2,7 @@
   "version": "0.12.0",
   "generatedAt": "2026-09-22T13:50:52.147Z",
   "updatedAt": "2026-10-22T17:04:30.310Z",
-  "contractChecksum": "8276e66c86eb8e6f",
+  "contractChecksum": "276990808489f2c2",
   "apiPrediction": {
     "specName": "general-ledger-configuration",
     "baseUrl": "/sws/neo/general-ledger-configuration",
