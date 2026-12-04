@@ -31,8 +31,8 @@ Create these GitHub Environments (Settings → Environments); this is not done b
 
 | Environment | Reviewers | Used by |
 |---|---|---|
-| `production-cloudfront` | required | `policy`; production `apply` (non dry-run) and `rollback` |
-| `production-cloudfront-readonly` | none | production `verify`, `verify-live`, `plan-report-only`, and `apply` dry-run |
+| `production-cloudfront` | required | `policy`; production `apply` (non dry-run) and `rollback`; `apply-report-only` and `rollback-report-only` from `main` |
+| `production-cloudfront-readonly` | none | Production `verify`, `verify-live` and `apply` dry-run; `plan-report-only` and `verify-report-only` |
 | `staging-cloudfront`, `experimental-cloudfront` | none | their `apply`, `verify`, `rollback` |
 
 Variables read: `CF_DISTRIBUTION_PRODUCTION|STAGING|EXPERIMENTAL`, `AWS_REGION`, and
@@ -79,70 +79,85 @@ for each environment. The fake-AWS unit tests alone do not meet the acceptance c
 
 ## Production Report-Only (ETP-6444)
 
-The CloudFront default behavior for `app.etendo.ai` uses `etendo-go-security-headers-v2`.
+The account-global policy `etendo-go-security-headers-v2` is attached to the default behavior of
+both the production distribution (`app.etendo.ai` and `app.etendo.software`) and the experimental
+distribution (`go.experimental.etendo.cloud`). A policy update affects all three aliases.
 The policy serves Report-Only with an explicit `script-src` for GTM, additional live origins and
 the existing Datadog collector. The GO JSON records the common source baseline. Production owns
 its deployment-specific directives, telemetry sources, headers and reporting configuration.
 
-The manual workflow action `plan-report-only` uses the production read-only environment and finds
-that exact AWS policy by name. It prints only the missing exact HTTPS origins for `img-src` and
-`connect-src` and the current and proposed lengths. It retains existing sources, including
-wildcards, and keeps the relative order of all directives and the exact collector value. Duplicate
-or missing target directives, unexpected enforcement and an oversized candidate stop the plan.
-The reviewed production plan adds two image origins and nine connection origins, increasing the
-header from 1,346 to 1,694 characters (CloudFront custom header limit 1,783).
-The CLI equivalent is `node scripts/cloudfront-security-headers.mjs plan-report-only`.
+The [public edge template](../../infra/cloudfront-response-headers/etendo-go-report-only-template.json)
+records the complete Report-Only directive order and source lists. The verifier resolves the
+`{{REPORT_URI}}` placeholder from the existing collector in the fresh AWS policy, in memory. The
+workflow compares the complete rendered header for the appropriate state against the AWS
+configuration and, during a verification run, the public responses. Unexpected differences fail
+closed. When an authorized change introduces legitimate drift, have the production owner review
+the exact public directive changes in a PR that refreshes the template. Store only public
+directive values and keep the collector placeholder. Raw headers carrying the collector and its
+credential stay out of the repository, workflow logs and artifacts.
 
-### Apply the reviewed Report-Only additions
+### Approved source additions
 
-For a separately authorized production change, use the production CloudFront write role in a
-reviewed terminal. Read the policy again immediately before applying. The commands below keep the
-collector and ETag in a protected local temporary directory. Keep this terminal open and the snapshot
-available until the authorized verification and rollback decision are complete. The EXIT trap removes
-the directory when the terminal closes. Exclude its contents from Git, logs and artifacts.
+The plan uses the common [GO CSP baseline](../../infra/cloudfront-response-headers/csp-report-only.json)
+and the versioned, edge-only `https://pagead2.googlesyndication.com` connection source.
+ETP-6544 tracks the Google and HubSpot connections, ETP-6545 the exact image pixel and ETP-6551
+the Analytics apex. The first read-only inspection of the reviewed policy found two pending image
+origins and ten pending connection origins. The workflow computes the actual missing origins from
+the current policy. It retains the existing directive order, sources, wildcard entries, and exact
+reporting collector. Enforcement, new wildcards, and changes to script sources or path scopes
+require separate review. The 48-hour production CSP observation remains pending.
 
-```bash
-set -euo pipefail
-umask 077
-work_dir=$(mktemp -d)
-trap 'rm -rf -- "$work_dir"' EXIT
-policy_id=$(aws cloudfront list-response-headers-policies --type custom \
-  --query "ResponseHeadersPolicyList.Items[?ResponseHeadersPolicy.ResponseHeadersPolicyConfig.Name=='etendo-go-security-headers-v2'].ResponseHeadersPolicy.Id" \
-  --output json | jq -er 'if length == 1 then .[0] else error("Expected one production Report-Only policy") end')
-aws cloudfront get-response-headers-policy --id "$policy_id" --output json > "$work_dir/current.json"
+### Plan, apply and verify
 
-node --input-type=module - "$work_dir" <<'NODE'
-import { readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
-import { planReportOnlyUpdate, writableReportOnlyConfig } from './scripts/cloudfront-security-headers.mjs';
+Use the manual **CloudFront security headers** workflow with `environment: production`. These
+actions pin the production anchor through `CF_DISTRIBUTION_PRODUCTION` and verify the exact
+default-behavior attachment inventory on both distributions. They serialize with the account-global
+policy writer and workflow-driven production and experimental attachment changes. Keep the
+attachment scope stable during the change. The operation checks attachments before and after
+the write because the policy ETag protects the policy revision itself. The existing read-only
+role needs CloudFront `GetDistribution`, `ListDistributions` and `GetResponseHeadersPolicy`
+permissions. The reviewed write role needs these permissions plus `UpdateResponseHeadersPolicy`.
 
-const dir = process.argv[2];
-const snapshot = JSON.parse(readFileSync(join(dir, 'current.json'), 'utf8'));
-const current = snapshot.ResponseHeadersPolicy.ResponseHeadersPolicyConfig;
-const { reportOnly, additions, previousLength, proposedLength } = planReportOnlyUpdate(current);
-console.log(JSON.stringify({ additions, previousLength, proposedLength }));
-if (Object.values(additions).every((origins) => origins.length === 0)) process.exit(0);
-writeFileSync(join(dir, 'candidate.json'), JSON.stringify(reportOnly), { mode: 0o600, flag: 'wx' });
-writeFileSync(join(dir, 'rollback.json'), JSON.stringify(writableReportOnlyConfig(current)), { mode: 0o600, flag: 'wx' });
-NODE
-```
+1. Select `action: plan-report-only`. The read-only run shows the proposed exact additions, the
+   current and proposed header lengths, and a `planFingerprint` for the live policy revision.
+   Confirm that the additions and the two default-behavior attachments match the reviewed scope.
+   Missing or ambiguous directives, unexpected attachments or enforcement, and an oversized
+   candidate stop the plan.
+2. From `main`, select `action: apply-report-only`, paste the reviewed fingerprint into
+   `expected_report_only_plan`, and explicitly clear `dry_run`. Check `approve_shared_scope`
+   only after the change is authorized for both distributions and all three aliases. The reviewed
+   `production-cloudfront` environment gates the write. The operation checks the plan fingerprint
+   against the current revision and attachment inventory and uses CloudFront's ETag. If a check
+   fails, run and review a fresh plan before retrying.
+3. Run `action: verify-report-only` from the production read-only environment after propagation.
+   Require the live documents on all three aliases to match the complete rendered Report-Only
+   expectation with no enforced CSP, and `pendingAdditions` to be empty after apply. Record the
+   run URL and check production CSP reports during the 48-hour observation window.
 
-Confirm the additions match the reviewed plan. Apply from the same terminal when authorized.
+An apply confirmed by the exact CloudFront acknowledgement or read-back uploads a sanitized
+`cf-report-only-receipt-<run_id>` artifact (retained for 90 days). It contains the allowlisted
+additions and hashes for the policy identity, revisions and attachment inventory. The collector,
+raw header and raw ETag stay out of the receipt. If the write is acknowledged and the follow-up
+read check raises a warning, keep the receipt and run `verify-report-only` before proceeding.
+An unchanged apply produces no receipt. Keep the original apply run URL. If the write outcome is
+uncertain and receipt upload did not complete, inspect production through the read-only actions and
+reconcile the state with the production reviewer before another write.
 
-```bash
-if [[ -f "$work_dir/candidate.json" ]]; then
-  aws cloudfront update-response-headers-policy --id "$policy_id" \
-    --if-match "$(jq -er '.ETag' "$work_dir/current.json")" \
-    --response-headers-policy-config "file://$work_dir/candidate.json" >/dev/null
-fi
-```
+### Roll back an applied Report-Only change
 
-Re-read the policy with `plan-report-only` and require empty additions. Verify the production
-document still serves Report-Only, preserves the existing reporting destination and has no
-enforced CSP. An ETag conflict means the policy changed after capture. Review a fresh plan before
-retrying. To revert within the authorized window, confirm the current policy still matches
-`candidate.json` and use the same update command with `rollback.json` and a fresh ETag. Both
-writable payloads omit the optional empty native CSP object returned by the AWS read API.
+From `main`, set `environment: production`, `action: rollback-report-only`, and
+`snapshot_run_id` to the run ID from the original successful `apply-report-only` URL.
+Explicitly clear `dry_run` and check `approve_shared_scope` once rollback is authorized for both
+distributions. Obtain the same production environment review. The workflow verifies
+the source repository, workflow and branch, then checks that a successful apply attempt uploaded
+the receipt before downloading the named artifact. A later unsuccessful or unchanged attempt
+does not invalidate an earlier eligible receipt in that run. Rollback removes only the exact
+additions recorded in the receipt.
+It requires the applied policy revision and attachment inventory to match. If either has changed,
+obtain a fresh read-only inspection and review the recovery instead of retrying blindly.
+After propagation, run `verify-report-only` with the original `snapshot_run_id` to compare the
+restored policy configuration with the receipt and confirm public response parity. Reverted origins
+can appear as pending additions again.
 
 ## Enforcement candidates (ETP-4574, Delivery 3/3)
 

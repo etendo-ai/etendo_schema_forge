@@ -2,7 +2,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -22,6 +22,9 @@ import {
   DEPLOYED_REPORT_ONLY_POLICY_NAME,
   planReportOnlyUpdate,
   planDeployedReportOnlyUpdate,
+  applyDeployedReportOnlyUpdate,
+  rollbackDeployedReportOnlyUpdate,
+  verifyDeployedReportOnly,
   writableReportOnlyConfig,
 } from '../cloudfront-security-headers.mjs';
 
@@ -323,7 +326,7 @@ describe('deployed Report-Only plan', () => {
         {
           Header: 'Content-Security-Policy-Report-Only',
           Value: "default-src 'self'; script-src 'self' https://www.googletagmanager.com; img-src 'self' https://track.hubspot.com *.example.test  ; connect-src 'self' https://www.google-analytics.com *.telemetry.example.test; report-to existing; report-uri /collector; ",
-          Override: false,
+          Override: true,
         },
         { Header: 'Reporting-Endpoints', Value: 'existing="https://collector.example.test/embedded"', Override: true },
         { Header: 'X-Existing', Value: 'unchanged', Override: false },
@@ -339,6 +342,8 @@ describe('deployed Report-Only plan', () => {
     assert.deepEqual(live, baseline);
     assert.deepEqual(result.additions['img-src'], ['https://d1uuj3mi6rzwpm.cloudfront.net']);
     assert.ok(result.additions['connect-src'].includes('https://www.googletagmanager.com'));
+    assert.ok(result.additions['connect-src'].includes('https://pagead2.googlesyndication.com'));
+    assert.doesNotMatch(loadPolicyByName(HTML, ENV).SecurityHeadersConfig.ContentSecurityPolicy.ContentSecurityPolicy, /pagead2/);
     assert.ok(!result.additions['connect-src'].includes('https://www.google-analytics.com'));
     assert.equal(
       revised,
@@ -366,6 +371,10 @@ describe('deployed Report-Only plan', () => {
       (p) => { p.SecurityHeadersConfig.ContentSecurityPolicy = { ContentSecurityPolicy: "default-src 'self'" }; },
       (p) => { p.CustomHeadersConfig.Items.push({ Header: 'content-security-policy', Value: "default-src 'none'" }); },
       (p) => { p.CustomHeadersConfig.Items.push(p.CustomHeadersConfig.Items[0]); },
+      (p) => { p.SecurityHeadersConfig.ContentSecurityPolicy = { Override: false }; },
+      (p) => { p.CustomHeadersConfig.Items[0].Override = false; },
+      (p) => { p.CustomHeadersConfig.Items[1].Value = ''; },
+      (p) => { p.CustomHeadersConfig.Items[1].Override = false; },
       (p) => { p.CustomHeadersConfig.Items[0].Value = "default-src 'self'"; },
       (p) => { p.CustomHeadersConfig.Items[0].Value += "connect-src 'none';"; },
       (p) => { p.CustomHeadersConfig.Items[0].Value = p.CustomHeadersConfig.Items[0].Value.replace("img-src 'self' https://track.hubspot.com *.example.test", "img-src 'none'"); },
@@ -382,14 +391,251 @@ describe('deployed Report-Only plan', () => {
     assert.throws(() => planReportOnlyUpdate(policy), /CloudFront custom header limit/);
   });
 
-  it('calls only the AWS read operation and omits existing policy details from its report', () => {
-    const live = fixture();
-    const fake = fakeAws({ policies: [storedPolicy(live, 'TEST_ID')] });
-    const result = planDeployedReportOnlyUpdate(fake.aws);
-    assert.deepEqual(fake.state.calls, ['cloudfront list-response-headers-policies --type custom']);
+  it('enforces the UTF-8 byte quota even when the header has fewer characters', () => {
+    const policy = fixture();
+    policy.CustomHeadersConfig.Items[0].Value += `font-src https://${'é'.repeat(950)}.example.test;`;
+    assert.ok(policy.CustomHeadersConfig.Items[0].Value.length < 1783);
+    assert.throws(() => planReportOnlyUpdate(policy), /1783 bytes/);
+  });
+
+  const template = JSON.parse(readFileSync(new URL(
+    '../../infra/cloudfront-response-headers/etendo-go-report-only-template.json', import.meta.url,
+  ), 'utf8'));
+  const fakeCollector = `${template.collectorOrigin}${template.collectorPath}?token=fixture-policy-secret`;
+  function deployedFixture() {
+    const config = fixture();
+    config.CustomHeadersConfig.Items[0].Value = template.directives.join('; ').replace('{{REPORT_URI}}', fakeCollector);
+    config.CustomHeadersConfig.Items[1].Value = template.reportingEndpoints.replace('{{REPORT_URI}}', fakeCollector);
+    return config;
+  }
+
+  function setup(t, config = deployedFixture()) {
+    const policyId = 'TESTPOLICY';
+    const distributionId = 'PROD1';
+    const distribution = {
+      Id: distributionId, Aliases: { Items: ['app.etendo.software', 'app.etendo.ai'] },
+      DefaultCacheBehavior: { ResponseHeadersPolicyId: policyId },
+    };
+    const state = {
+      config: structuredClone(config), revision: 'revision-1', calls: [], writes: 0,
+      attachments: [distribution, {
+        Id: 'EXPERIMENTAL1', Aliases: { Items: ['go.experimental.etendo.cloud'] },
+        DefaultCacheBehavior: { ResponseHeadersPolicyId: policyId },
+      }],
+    };
+    const aws = ([, op, ...args], body) => {
+      state.calls.push(op);
+      const id = args[args.indexOf('--id') + 1];
+      if (op === 'get-distribution') {
+        assert.equal(id, distributionId);
+        return { Distribution: { Id: distributionId, DistributionConfig: structuredClone(distribution) } };
+      }
+      if (op === 'get-response-headers-policy') {
+        assert.equal(id, policyId);
+        if (state.failReadAfterWrite && state.writes) throw new Error('fixture-policy-secret');
+        return { ETag: state.revision, ResponseHeadersPolicy: storedPolicy(state.config, policyId) };
+      }
+      if (op === 'list-distributions') return {
+        DistributionList: { Items: structuredClone(state.attachments), IsTruncated: state.truncated },
+      };
+      if (op === 'update-response-headers-policy') {
+        assert.equal(id, policyId);
+        assert.equal(args[args.indexOf('--if-match') + 1], state.revision);
+        if (state.failWrite) throw new Error('fixture-policy-secret');
+        state.writes += 1;
+        state.config = structuredClone(body);
+        state.revision = `revision-${state.writes + 1}`;
+        return {
+          ETag: state.revision,
+          ...(state.fullAcknowledgment ? { ResponseHeadersPolicy: storedPolicy(state.config, policyId) } : {}),
+        };
+      }
+      throw new Error(`unexpected ${op}`);
+    };
+    const dir = snapDir();
+    t.after(() => rmSync(dir, { recursive: true, force: true }));
+    const receiptPath = join(dir, 'receipt.json');
+    const options = { aws, distributionId, approveSharedScope: true, env: PROTECTED, receiptPath };
+    return {
+      state, options, plan: () => planDeployedReportOnlyUpdate(options),
+      apply: (expectedPlan) => applyDeployedReportOnlyUpdate({ ...options, expectedPlan }),
+      rollback: () => rollbackDeployedReportOnlyUpdate(options),
+      receipt: () => JSON.parse(readFileSync(receiptPath, 'utf8')),
+    };
+  }
+
+  it('binds the read-only plan to the exact AWS policy revision and shared attachment scope', (t) => {
+    const { state, plan } = setup(t);
+    const result = plan();
+    assert.deepEqual(state.calls, ['get-distribution', 'get-response-headers-policy', 'list-distributions']);
     assert.equal(result.policy, DEPLOYED_REPORT_ONLY_POLICY_NAME);
     assert.ok(result.proposedLength > result.previousLength);
-    assert.doesNotMatch(JSON.stringify(result), /TEST_ID|collector\.example\.test/);
+    assert.deepEqual(result.attachments, [
+      { aliases: ['app.etendo.ai', 'app.etendo.software'], behavior: 'default' },
+      { aliases: ['go.experimental.etendo.cloud'], behavior: 'default' },
+    ]);
+    assert.doesNotMatch(JSON.stringify(result), /TESTPOLICY|PROD1|EXPERIMENTAL1|revision-1|collector\.example\.test/);
+    state.revision = 'changed';
+    assert.notEqual(plan().planFingerprint, result.planFingerprint);
+  });
+
+  it('pins the full deployed header, accepted collector and report-to linkage', (t) => {
+    for (const mutate of [
+      (items) => { items[0].Value = items[0].Value.replace("script-src 'self'", "script-src 'none'"); },
+      (items) => { items[0].Value = items[0].Value.replace("frame-ancestors 'self'", "frame-ancestors 'none'"); },
+      (items) => { items[0].Value = items[0].Value.replace('report-to csp-datadog', 'report-to alternative'); },
+      (items) => { items[0].Value = items[0].Value.replace('img-src ', 'img-src https://unapproved.example.test '); },
+      (items) => { items[0].Value = items[0].Value.replace(template.collectorPath, '/different'); },
+      (items) => { items[0].Value = items[0].Value.replace(template.collectorOrigin, 'https://unapproved.example.test'); },
+      (items) => { items[1].Value = items[1].Value.replace('fixture-policy-secret', 'unlinked-placeholder'); },
+    ]) {
+      const { state, plan } = setup(t);
+      mutate(state.config.CustomHeadersConfig.Items);
+      assert.throws(plan, (error) => !/fixture-policy-secret|unlinked-placeholder/.test(error.message));
+      assert.equal(state.writes, 0);
+    }
+  });
+
+  it('fails closed on extra aliases, cache behaviors, distributions or incomplete inventory', (t) => {
+    for (const mutate of [
+      ({ attachments }) => attachments[1].Aliases.Items.push('unexpected.example.test'),
+      ({ attachments }) => Object.assign(attachments[1], {
+        CacheBehaviors: { Items: [{ PathPattern: '/extra/*', ResponseHeadersPolicyId: 'TESTPOLICY' }] },
+      }),
+      ({ attachments }) => attachments.push({ ...attachments[1], Id: 'ANOTHER' }),
+      (state) => { state.truncated = true; },
+    ]) {
+      const { state, plan } = setup(t);
+      mutate(state);
+      assert.throws(plan, /attachments differ|complete.*inventory/);
+      assert.equal(state.writes, 0);
+    }
+  });
+
+  it('requires reviewed production scope, the exact plan and an unused receipt path before writing', (t) => {
+    const { state, plan, apply, options } = setup(t);
+    const { planFingerprint } = plan();
+    assert.throws(() => applyDeployedReportOnlyUpdate({ ...options, expectedPlan: planFingerprint, env: {} }), /production-cloudfront/);
+    assert.throws(() => applyDeployedReportOnlyUpdate({ ...options, expectedPlan: planFingerprint, approveSharedScope: false }), /shared.*scope/);
+    assert.throws(() => apply('f'.repeat(64)), /plan has changed/);
+    writeFileSync(options.receiptPath, 'preexisting');
+    assert.throws(() => apply(planFingerprint), /EEXIST/);
+    assert.equal(readFileSync(options.receiptPath, 'utf8'), 'preexisting');
+    assert.equal(state.writes, 0);
+  });
+
+  it('applies once, confirms AWS, then rolls back only the recorded suffix additions', (t) => {
+    const { state, plan, apply, rollback, receipt } = setup(t);
+    const prior = writableReportOnlyConfig(state.config);
+    const outcome = apply(plan().planFingerprint);
+    assert.equal(outcome.updated, true);
+    assert.equal(outcome.awsReadBackConfirmed, true);
+    const confirmed = receipt();
+    assert.equal(confirmed.status, 'applied');
+    assert.match(confirmed.afterRevisionFingerprint, /^[a-f0-9]{64}$/);
+    assert.deepEqual(plan().additions, { 'img-src': [], 'connect-src': [] });
+    assert.doesNotMatch(JSON.stringify(confirmed), /TESTPOLICY|PROD1|EXPERIMENTAL1|revision-[12]|collector\.example\.test/);
+    assert.equal(rollback().rolledBack, true);
+    assert.deepEqual(state.config, prior);
+    assert.throws(rollback, /current policy identity and revision/);
+    assert.equal(state.writes, 2);
+  });
+
+  it('treats an approved converged plan as a no-op without creating a receipt', (t) => {
+    const { state, plan, apply, receipt } = setup(t, planReportOnlyUpdate(deployedFixture()).reportOnly);
+    assert.equal(apply(plan().planFingerprint).updated, false);
+    assert.equal(state.writes, 0);
+    assert.throws(receipt, /ENOENT/);
+  });
+
+  it('rejects missing, tampered and stale rollback receipts without AWS mutations', (t) => {
+    const { state, options, plan, apply, rollback, receipt } = setup(t);
+    assert.throws(rollback, /applied Report-Only receipt/);
+    apply(plan().planFingerprint);
+    const confirmed = receipt();
+    confirmed.additions['img-src'] = ['https://not-approved.example.test'];
+    writeFileSync(options.receiptPath, JSON.stringify(confirmed));
+    assert.throws(rollback, /invalid/);
+    confirmed.additions['img-src'] = [];
+    writeFileSync(options.receiptPath, JSON.stringify(confirmed));
+    assert.throws(rollback, /reconstruct|differs from both reviewed templates/);
+    assert.equal(state.writes, 1);
+  });
+
+  it('rejects ambiguous or unsupported CLI options before any AWS call', () => {
+    const script = fileURLToPath(new URL('../cloudfront-security-headers.mjs', import.meta.url));
+    for (const [args, message] of [
+      [['--dry-run=true'], /Unknown option.*dry-run/],
+      [['--distribution', 'PROD2'], /options must not be repeated/],
+      [['--approve-shared-scope=false'], /does not take an argument/],
+    ]) {
+      const result = spawnSync(process.execPath, [
+        script, 'apply-report-only', '--distribution', 'PROD1', ...args,
+      ], { encoding: 'utf8' });
+      assert.equal(result.status, 1);
+      assert.match(result.stderr, message);
+    }
+  });
+
+  it('redacts AWS errors, does not retry and rejects rollback of an uncertain mutation', (t) => {
+    const { state, plan, apply, rollback, receipt } = setup(t);
+    state.failWrite = true;
+    assert.throws(() => apply(plan().planFingerprint), (error) =>
+      /CloudFront update-response-headers-policy failed/.test(error.message) && !/fixture-policy-secret/.test(error.message));
+    assert.equal(receipt().status, 'pending');
+    assert.throws(rollback, /invalid or its apply was not confirmed/);
+    assert.equal(state.calls.filter((op) => op === 'update-response-headers-policy').length, 1);
+  });
+
+  it('keeps a verified AWS update receipt when the immediate follow-up read fails', (t) => {
+    const { state, plan, apply, rollback, receipt } = setup(t);
+    state.fullAcknowledgment = true;
+    state.failReadAfterWrite = true;
+    const outcome = apply(plan().planFingerprint);
+    assert.equal(outcome.updated, true);
+    assert.equal(outcome.awsReadBackConfirmed, false);
+    assert.match(outcome.warning, /acknowledged the exact write/);
+    assert.doesNotMatch(outcome.warning, /fixture-policy-secret/);
+    assert.equal(receipt().status, 'applied');
+    state.failReadAfterWrite = false;
+    assert.equal(rollback().rolledBack, true);
+  });
+
+  it('does not create a rollback-eligible receipt when readback is unavailable and the response lacks a confirmed config', (t) => {
+    const { state, plan, apply, receipt } = setup(t);
+    state.failReadAfterWrite = true;
+    assert.throws(() => apply(plan().planFingerprint), /get-response-headers-policy failed/);
+    assert.equal(receipt().status, 'pending');
+  });
+
+  it('checks all public aliases against the exact AWS policy and validates CDN rollback parity', async (t) => {
+    const { state, options, plan, apply, rollback } = setup(t);
+    const seen = [];
+    const fetchFn = async (url, init) => {
+      seen.push(new URL(url).hostname);
+      assert.equal(init.method, 'HEAD');
+      assert.equal(init.redirect, 'error');
+      return { status: 200, headers: new Headers(state.config.CustomHeadersConfig.Items.map((entry) => [entry.Header, entry.Value])) };
+    };
+    const prior = await verifyDeployedReportOnly({ ...options, fetchFn });
+    assert.equal(prior.parity, true);
+    assert.equal(prior.ok, false);
+    assert.deepEqual(seen, ['app.etendo.ai', 'app.etendo.software', 'go.experimental.etendo.cloud']);
+    apply(plan().planFingerprint);
+    assert.equal((await verifyDeployedReportOnly({ ...options, fetchFn })).ok, true);
+    await assert.rejects(verifyDeployedReportOnly({ ...options, fetchFn, rollbackReceiptPath: options.receiptPath }), /restored AWS policy/);
+    rollback();
+    assert.equal((await verifyDeployedReportOnly({ ...options, fetchFn, rollbackReceiptPath: options.receiptPath })).ok, true);
+    const bad = async () => ({
+      status: 200, headers: new Headers({
+        'content-security-policy': 'report-uri /fixture-policy-secret',
+        'content-security-policy-report-only': 'report-uri /another-private-collector',
+      }),
+    });
+    const mismatch = await verifyDeployedReportOnly({ ...options, fetchFn: bad });
+    assert.equal(mismatch.parity, false);
+    assert.ok(mismatch.results.every(({ failures }) => failures.length === 3));
+    assert.doesNotMatch(JSON.stringify(mismatch), /fixture-policy-secret|private-collector|collector\.example\.test/);
   });
 });
 

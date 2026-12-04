@@ -1,0 +1,8 @@
+{
+  "ticket": "ETP-6544",
+  "connect-src": ["https://pagead2.googlesyndication.com"],
+  "attachments": [
+    { "aliases": ["app.etendo.ai", "app.etendo.software"], "behavior": "default" },
+    { "aliases": ["go.experimental.etendo.cloud"], "behavior": "default" }
+  ]
+}
