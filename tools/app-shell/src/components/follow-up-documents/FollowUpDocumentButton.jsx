@@ -1,4 +1,5 @@
 import { Button } from '@/components/ui/button.jsx';
+import { getSaveBtnCls } from '@/components/contract-ui/toolbarClasses.js';
 import { useUI } from '@/i18n';
 import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 import FollowUpDocumentModal from './FollowUpDocumentModal.jsx';
@@ -55,6 +56,7 @@ export default function FollowUpDocumentButton({
         <Button
           type="button"
           size="default"
+          className={getSaveBtnCls()}
           data-testid="follow-up-document-button"
           data-follow-up-keys={entries.map(e => e.key).join(',')}
           onClick={() => open()}
