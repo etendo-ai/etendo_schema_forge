@@ -3342,6 +3342,11 @@ every current flow:
 | Quotation «Facturar directamente» | `QuotationConfirmModal` → `InvoiceSifStepModal` (its own dialog, because `ActionChoiceModal` cannot host it) |
 | Bulk "one invoice per selected order" | `BulkOrderMoreMenu` / `BulkPurchaseOrderMoreMenu` → `resolveBulkSifPreview` + `BulkInvoiceSifStepModal` (editable, one set of values for every invoice) |
 
+`InvoiceSifStepModal` keyboard (ETP-6575): focus moves to the step's first field on open (the dialog
+itself when there is none), Tab is trapped inside (`useDialogFocusTrap`), Esc closes through
+`onClose` unless loading, and on unmount focus returns to the element focused when it opened — on
+«Atrás» the remounted choice popup then applies its own initial-focus rule.
+
 **The backend is the source of truth.** The step is built from the source record's
 `POST …/action/sifDefaults` (`InvoiceSifPreset` in `com.etendoerp.go`, `neo-headless.md` §4.12.36b):
 which fiscal systems are active (SII on both sides, TicketBAI and VERI\*FACTU on sales only), which

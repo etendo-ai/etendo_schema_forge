@@ -232,9 +232,10 @@ export default function OrderCreateInvoice({ data, recordId, token, apiBaseUrl, 
         // deliveredQuantity and invoicedQuantity are system fields on order lines —
         // Etendo updates them when shipments/invoices are confirmed, so they are
         // the authoritative source. No need to fetch shipment lines separately.
-        if (!cancelled) setFetched({ shipments, invoices, orderLines });
+        // ETP-6575 — `linesLoaded` tells the popup's «Líneas» column a real 0 from a failed fetch.
+        if (!cancelled) setFetched({ shipments, invoices, orderLines, linesLoaded: linesRes.ok });
       } catch {
-        if (!cancelled) setFetched({ shipments: [], invoices: [], orderLines: [] });
+        if (!cancelled) setFetched({ shipments: [], invoices: [], orderLines: [], linesLoaded: false });
       }
     })();
 
@@ -321,7 +322,7 @@ export default function OrderCreateInvoice({ data, recordId, token, apiBaseUrl, 
   let currency = '';
   // `fetched` can be null here now that the loading return above yields to an open modal.
   if (isCompleted && fetched) {
-    const { shipments, invoices, orderLines } = fetched;
+    const { shipments, invoices, orderLines, linesLoaded } = fetched;
 
     const shipmentsDraft    = shipments.filter(s => s.documentStatus === 'DR');
     const shipmentsComplete = shipments.filter(s => s.documentStatus === 'CO');
@@ -372,8 +373,9 @@ export default function OrderCreateInvoice({ data, recordId, token, apiBaseUrl, 
       qtyOrdered, qtyDelivered, qtyPending,
       totalOrder, totalInvoiced, totalPending,
       needsShip, needsInvoice,
-      // ETP-6575 — the popup's «Líneas» column; same `/lines` source ConfirmModal counts.
-      lineCount: orderLines.length,
+      // ETP-6575 — the popup's «Líneas» column: goods lines only (the ETGO_DTO total-discount line
+      // is not a product line); null (pending placeholder) when the lines fetch failed.
+      lineCount: linesLoaded ? goodsLines.length : null,
     };
   }
 
@@ -961,9 +963,10 @@ export function ManageDocsLauncher({ orderId, data, apiBaseUrl, token, onClose, 
         const shipments  = shipRes.ok  ? ((await shipRes.json())?.response?.data  ?? []) : [];
         const orderLines = linesRes.ok ? ((await linesRes.json())?.response?.data ?? []) : [];
         const invoices   = invRes.ok   ? ((await invRes.json())?.response?.data   ?? []) : [];
-        if (!cancelled) setFetched({ shipments, invoices, orderLines, pendingInvoiceAmount });
+        // ETP-6575 — `linesLoaded` tells the popup's «Líneas» column a real 0 from a failed fetch.
+        if (!cancelled) setFetched({ shipments, invoices, orderLines, pendingInvoiceAmount, linesLoaded: linesRes.ok });
       } catch {
-        if (!cancelled) setFetched({ shipments: [], invoices: [], orderLines: [] });
+        if (!cancelled) setFetched({ shipments: [], invoices: [], orderLines: [], linesLoaded: false });
       }
     })();
     return () => { cancelled = true; };
@@ -976,7 +979,7 @@ export function ManageDocsLauncher({ orderId, data, apiBaseUrl, token, onClose, 
   // was skipped on the first (loading) render and only registered once `fetched` arrived — React
   // then saw a different number of hooks between renders ("Rendered more hooks than during the
   // previous render") and unmounted the entire app (no ErrorBoundary anywhere catches it).
-  const { shipments, invoices, orderLines } = fetched ?? { shipments: [], invoices: [], orderLines: [] };
+  const { shipments, invoices, orderLines, linesLoaded } = fetched ?? { shipments: [], invoices: [], orderLines: [] };
   const shipmentsDraft   = shipments.filter(s => s.documentStatus === 'DR');
   const shipmentsComplete = shipments.filter(s => s.documentStatus === 'CO');
   const invoiceDraft     = invoices.find(i => i.documentStatus === 'DR') ?? null;
@@ -1037,8 +1040,9 @@ export function ManageDocsLauncher({ orderId, data, apiBaseUrl, token, onClose, 
     qtyOrdered, qtyDelivered, qtyPending,
     totalOrder, totalInvoiced, totalPending,
     needsShip, needsInvoice,
-    // ETP-6575 — the popup's «Líneas» column; same `/lines` source ConfirmModal counts.
-    lineCount: orderLines.length,
+    // ETP-6575 — the popup's «Líneas» column: goods lines only (the ETGO_DTO total-discount line
+    // is not a product line); null (pending placeholder) when the lines fetch failed.
+    lineCount: linesLoaded ? goodsLines.length : null,
   };
 
   return createPortal(
