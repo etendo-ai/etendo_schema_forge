@@ -2,7 +2,7 @@
   "version": "0.54.0",
   "generatedAt": "2026-11-05T18:53:39.346Z",
   "updatedAt": "2026-12-03T01:52:43.437Z",
-  "contractChecksum": "8342bf944047d8b9",
+  "contractChecksum": "7d8349bcb343d4ea",
   "apiPrediction": {
     "specName": "remittance",
     "baseUrl": "/sws/neo/remittance",

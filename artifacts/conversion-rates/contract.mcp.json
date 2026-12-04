@@ -2,7 +2,7 @@
   "version": "0.12.0",
   "generatedAt": "2026-05-21T20:22:50.312Z",
   "updatedAt": "2026-11-19T18:26:13.547Z",
-  "contractChecksum": "04f0083e97b4d9e5",
+  "contractChecksum": "690667edef757207",
   "apiPrediction": {
     "specName": "conversion-rates",
     "baseUrl": "/sws/neo/conversion-rates",

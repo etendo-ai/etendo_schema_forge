@@ -2,7 +2,7 @@
   "version": "0.2.0",
   "generatedAt": "2026-07-13T13:35:37.405Z",
   "updatedAt": "2026-08-13T16:50:52.525Z",
-  "contractChecksum": "5fd57421bef877f7",
+  "contractChecksum": "b4979d921c708164",
   "apiPrediction": {
     "specName": "end-year-close",
     "baseUrl": "/sws/neo/end-year-close",
