@@ -617,3 +617,9 @@ This repo tests its own dictionaries and wiring:
 - `tools/app-shell/src/i18n/__tests__/` — `errorTranslator.vitest.js`, `useLocaleDictionaries.vitest.jsx`
 
 Run with `make test` (includes `vitest run` in `tools/app-shell`).
+
+## Browser Machine Translation Is Disabled
+
+The shell declares `translate="no"` on `<html>` and a `notranslate` meta in `tools/app-shell/index.html`, and `App.jsx` keeps `document.documentElement.lang` equal to the rendered locale (BCP-47, e.g. `es-ES`).
+
+Why: the app has its own i18n. Browser machine translation rewraps React-managed text nodes in `<font>` elements, so React's later `insertBefore`/`removeChild` fails with `NotFoundError` and the screen breaks. A `lang` that differs from the rendered locale makes the browser offer that translation. Do not re-enable translation or remove the `lang` effect.
