@@ -3,8 +3,13 @@ import { useCallback, useMemo, useState } from 'react';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { getNeoBaseUrl } from '@/lib/neoBaseUrl.js';
 
-/** Milliseconds between polls of a running job. */
-const JOB_POLL_INTERVAL_MS = 2000;
+/**
+ * Milliseconds between polls of a running job (ETP-6540: 2000 -> 500). A finished job's slot stays
+ * empty until the next poll, so a long interval leaves import slots idle; 4 jobs x 2 GET/s per
+ * importing user is the accepted cost.
+ * follow-up: Push async batch job completion instead of polling
+ */
+export const JOB_POLL_INTERVAL_MS = 500;
 /** Consecutive failed polls tolerated before the answer is reported unknown. */
 const MAX_CONSECUTIVE_POLL_FAILURES = 5;
 /** Longest wait between resubmits, whatever `Retry-After` says. */
