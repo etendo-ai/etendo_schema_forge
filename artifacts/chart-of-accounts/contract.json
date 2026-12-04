@@ -1,8 +1,8 @@
 {
-  "version": "0.9.0",
+  "version": "0.11.0",
   "generatedAt": "2026-03-09T10:00:00.000Z",
-  "updatedAt": "2026-10-05T15:30:44.430Z",
-  "checksum": "5938a4d5525b9158",
+  "updatedAt": "2026-12-04T15:52:53.860Z",
+  "checksum": "c528413d7c814b11",
   "frontendContract": {
     "window": {
       "id": "118",
@@ -160,8 +160,7 @@
             ],
             "defaultValue": "E",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_ElementValue_AccountSign"
@@ -191,8 +190,7 @@
             "defaultValue": "Y",
             "inlineToggle": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -244,7 +242,11 @@
             "column": "Value",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 40
+            }
           },
           {
             "name": "name",
@@ -252,7 +254,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 255
+            }
           },
           {
             "name": "accountSign",
@@ -260,7 +266,10 @@
             "column": "AccountSign",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "description",
@@ -268,7 +277,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "elementLevel",
@@ -276,7 +288,10 @@
             "column": "ElementLevel",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "accountType",
@@ -284,7 +299,10 @@
             "column": "AccountType",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "showValueCondition",
@@ -292,7 +310,10 @@
             "column": "ShowValueCond",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "summaryLevel",
@@ -300,7 +321,10 @@
             "column": "IsSummary",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "elementShown",
@@ -324,7 +348,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "bankAccount",
@@ -396,7 +423,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -404,7 +434,10 @@
             "column": "C_ElementValue_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -412,7 +445,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "accountingElement",
@@ -420,7 +456,10 @@
             "column": "C_Element_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "validFromDate",
@@ -452,7 +491,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -460,7 +502,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -468,7 +513,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -476,7 +524,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ],
         "javaQualifier": "chart-of-accounts"

@@ -1,8 +1,8 @@
 {
-  "version": "0.2.0",
+  "version": "0.4.0",
   "generatedAt": "2026-09-09T12:56:47.915Z",
-  "updatedAt": "2026-10-29T01:01:03.010Z",
-  "checksum": "5ec41cf819c51e65",
+  "updatedAt": "2026-12-04T15:53:06.132Z",
+  "checksum": "029ae45a341e7bd8",
   "frontendContract": {
     "window": {
       "id": "108",
@@ -93,10 +93,7 @@
               "source": "N"
             },
             "defaultValue": "N",
-            "section": "security",
-            "validation": {
-              "maxLength": 1
-            }
+            "section": "security"
           },
           {
             "name": "description",
@@ -130,8 +127,7 @@
             "gridOrder": 5,
             "inlineToggle": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -147,10 +143,7 @@
             "form": true,
             "reference": "BusinessPartner",
             "inputMode": "search",
-            "section": "details",
-            "validation": {
-              "maxLength": 60
-            }
+            "section": "details"
           },
           {
             "name": "email",
@@ -192,8 +185,7 @@
             "defaultValue": "N",
             "section": "security",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -241,10 +233,7 @@
             "form": true,
             "reference": "User",
             "inputMode": "search",
-            "section": "details",
-            "validation": {
-              "maxLength": 22
-            }
+            "section": "details"
           },
           {
             "name": "defaultRole",
@@ -260,9 +249,6 @@
             "reference": "Role",
             "inputMode": "search",
             "section": "defaults",
-            "validation": {
-              "maxLength": 12
-            },
             "validationRule": {
               "code": "EXISTS ( SELECT 1\n        FROM  AD_USER_ROLES A_U_R\n        WHERE A_U_R.AD_ROLE_ID = AD_Role.AD_Role_ID\n        AND A_U_R.ISACTIVE = 'Y'\n        AND A_U_R.AD_USER_ID = @AD_User_ID@)",
               "contextParams": [],
@@ -284,10 +270,7 @@
             "form": true,
             "reference": "Language",
             "inputMode": "selector",
-            "section": "defaults",
-            "validation": {
-              "maxLength": 6
-            }
+            "section": "defaults"
           },
           {
             "name": "defaultClient",
@@ -307,9 +290,6 @@
               "filterKey": "Default_AD_Role_ID"
             },
             "section": "defaults",
-            "validation": {
-              "maxLength": 12
-            },
             "validationRule": {
               "code": "AD_CLIENT.ISACTIVE = 'Y' AND EXISTS (SELECT 1 FROM AD_ROLE_ORGACCESS WHERE AD_ROLE_ORGACCESS.AD_CLIENT_ID = AD_CLIENT.AD_CLIENT_ID AND AD_ROLE_ORGACCESS.AD_ROLE_ID = @Default_AD_Role_ID@ AND AD_ROLE_ORGACCESS.ISACTIVE = 'Y')",
               "contextParams": [],
@@ -336,9 +316,6 @@
               "filterKey": "Default_AD_Role_ID"
             },
             "section": "defaults",
-            "validation": {
-              "maxLength": 12
-            },
             "validationRule": {
               "code": "EXISTS (SELECT 1 FROM AD_ROLE_ORGACCESS A_R_O, ad_role r\n        WHERE A_R_O.AD_ORG_ID = AD_ORG.AD_Org_ID\n        AND A_R_O.ISACTIVE = 'Y'\n        AND A_R_O.AD_ROLE_ID = R.AD_ROLE_ID\n        and r.ad_role_id = @Default_AD_Role_ID@\n        AND R.ISACTIVE = 'Y'\n        AND (LPAD(TO_CHAR(R.USERLEVEL), 1, '1')='S' OR AD_ORG.AD_ORG_ID <> '0')\n        AND A_R_O.AD_ROLE_ID = @Default_AD_Role_ID@)",
               "contextParams": [],
@@ -365,9 +342,6 @@
               "filterKey": "Default_AD_Client_ID"
             },
             "section": "defaults",
-            "validation": {
-              "maxLength": 12
-            },
             "validationRule": {
               "code": "M_Warehouse.AD_Client_ID = @Default_AD_Client_ID@",
               "contextParams": [],
@@ -395,8 +369,7 @@
             "defaultValue": "@#Date@",
             "section": "security",
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           }
         ],
@@ -467,7 +440,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -475,7 +451,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "name",
@@ -483,7 +462,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "username",
@@ -491,7 +474,11 @@
             "column": "UserName",
             "type": "string",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "firstName",
@@ -499,7 +486,10 @@
             "column": "Firstname",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "lastName",
@@ -507,7 +497,10 @@
             "column": "Lastname",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "password",
@@ -515,7 +508,10 @@
             "column": "Password",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "comments",
@@ -523,7 +519,10 @@
             "column": "Comments",
             "type": "text",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "isPasswordExpired",
@@ -539,7 +538,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "active",
@@ -547,7 +549,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "businessPartner",
@@ -571,7 +576,11 @@
             "column": "Email",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 255
+            }
           },
           {
             "name": "locked",
@@ -579,7 +588,10 @@
             "column": "IsLocked",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "position",
@@ -587,7 +599,10 @@
             "column": "Title",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "birthday",
@@ -603,7 +618,10 @@
             "column": "Phone",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "alternativePhone",
@@ -611,7 +629,10 @@
             "column": "Phone2",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "fax",
@@ -619,7 +640,10 @@
             "column": "Fax",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "emailServerUsername",
@@ -627,7 +651,10 @@
             "column": "EmailUser",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "emailServerPassword",
@@ -635,7 +662,10 @@
             "column": "EmailUserPW",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "supervisor",
@@ -707,7 +737,10 @@
             "column": "LastResult",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "defaultWarehouse",
@@ -731,7 +764,10 @@
             "column": "AD_Image_ID",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "lastPasswordUpdate",
@@ -739,7 +775,10 @@
             "column": "LastPasswordUpdate",
             "type": "date",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -747,7 +786,10 @@
             "column": "AD_User_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "processNow",
@@ -763,7 +805,10 @@
             "column": "Commercialauth",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -771,7 +816,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -779,7 +827,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "eTGOIsOwner",
@@ -787,7 +838,10 @@
             "column": "EM_ETGO_Is_Owner",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "grantPortalAccess",
@@ -795,7 +849,10 @@
             "column": "Grant_Portal_Access",
             "type": "button",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "isdefaultfordocs",
@@ -803,7 +860,10 @@
             "column": "Isdefaultfordocs",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -811,7 +871,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -819,7 +882,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "viaemail",
@@ -827,7 +893,10 @@
             "column": "Viaemail",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "viasms",
@@ -835,7 +904,10 @@
             "column": "Viasms",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       }

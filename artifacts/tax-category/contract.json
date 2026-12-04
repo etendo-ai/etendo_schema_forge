@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
+  "version": "0.8.0",
   "generatedAt": "2026-06-26T17:01:05.650Z",
-  "updatedAt": "2026-11-23T16:42:31.691Z",
-  "checksum": "69a302100c4ae752",
+  "updatedAt": "2026-12-04T15:53:04.670Z",
+  "checksum": "24f5ffdc27493c0d",
   "frontendContract": {
     "window": {
       "id": "138",
@@ -77,8 +77,7 @@
             "section": "principal",
             "seq": 6,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -123,10 +122,7 @@
               }
             ],
             "section": "principal",
-            "seq": 2,
-            "validation": {
-              "maxLength": 60
-            }
+            "seq": 2
           },
           {
             "name": "obsptiTransactiontype",
@@ -163,10 +159,7 @@
               }
             ],
             "section": "principal",
-            "seq": 3,
-            "validation": {
-              "maxLength": 60
-            }
+            "seq": 3
           },
           {
             "name": "obsptiRatetype",
@@ -245,10 +238,7 @@
               }
             ],
             "section": "principal",
-            "seq": 4,
-            "validation": {
-              "maxLength": 60
-            }
+            "seq": 4
           },
           {
             "name": "aeatsiiDeclarable",
@@ -270,8 +260,7 @@
             "section": "principal",
             "seq": 7,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -317,7 +306,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "name",
@@ -325,7 +317,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "description",
@@ -333,7 +329,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "default",
@@ -341,7 +340,10 @@
             "column": "IsDefault",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "asbom",
@@ -349,7 +351,10 @@
             "column": "Asbom",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -357,7 +362,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "obsptiTaxtype",
@@ -389,7 +397,10 @@
             "column": "EM_Aeatsii_Declarable",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -397,7 +408,10 @@
             "column": "C_TaxCategory_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -405,7 +419,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -413,7 +430,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -421,7 +441,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -429,7 +452,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -437,7 +463,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       }

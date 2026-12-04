@@ -1,8 +1,8 @@
 {
-  "version": "0.11.1",
+  "version": "0.13.0",
   "generatedAt": "2026-04-28T16:08:39.756Z",
   "updatedAt": "2026-07-06T18:12:04.725Z",
-  "contractChecksum": "0d0b8add2fd2ef61",
+  "contractChecksum": "4c6ff1de7caa6b7c",
   "apiPrediction": {
     "specName": "verifactu-config",
     "baseUrl": "/sws/neo/verifactu-config",

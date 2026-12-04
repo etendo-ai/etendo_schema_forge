@@ -40,7 +40,7 @@ import { GridViewControls } from './GridViewControls.jsx';
 import { gridHeaderProps, gridReorderHandle, gridResizeHandle } from './GridColumnHeaderControls.jsx';
 import { ACTION_SLOT_WIDTH_PX, resolveTrailingColumn } from '@/lib/linesActionSlot.js';
 import { registerLinesScrollHost, unregisterLinesScrollHost, useLinesAddRowDraft } from '@/lib/linesScrollHost.js';
-import { getEmailFieldError, getPhoneFieldError, getWebsiteFieldError } from './recipientEdits.js';
+import { getFieldError, getNativeInputProps, normalizeFieldValue } from '@/lib/coreValidation.js';
 import { getContactsTextFieldError } from './contactsFieldValidation.js';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { NUMERIC_FIELD_TYPES, TWO_DECIMAL_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
@@ -73,6 +73,13 @@ const TOKENS = {
   cellFontSize: 14,
   cellFontWeight: 400,
 };
+
+// A failed inline commit: toast it unless the save handler already told the user (its own toast,
+// or the concurrency-conflict dialog), and (ETP-4557) mark the cell a structured backend code names.
+function reportCommitFailure(err, row, setInvalidCell, ui) {
+  if (!err?.userNotified) toast.error(err?.message || ui('networkError'));
+  if (err?.invalidField) setInvalidCell({ rowId: row.id, colKey: err.invalidField });
+}
 
 // Personal widths apply to every flex track, including the aligned totals row.
 // Unconfigured columns retain the existing content/default sizing policy.
@@ -1192,13 +1199,16 @@ function EditCell({ col, row, value, displayLabel, onCommit, autoFocus, entity, 
   // friendly toast — see backendErrors.js's fieldTooLong matcher) for any value that reaches the
   // server some other way (paste beyond the limit is still trimmed by the browser's native
   // maxLength enforcement, so this covers that path too).
+  const nativeProps = getNativeInputProps(col);
   return (
     <Input
       ref={inputRef}
       data-testid={`field-${col.key}`}
       type="text"
       defaultValue={value ?? ''}
-      maxLength={editTextMaxLength(col.maxLength, value)}
+      maxLength={editTextMaxLength(nativeProps.maxLength, value)}
+      inputMode={nativeProps.inputMode}
+      aria-invalid={isInvalid ? true : undefined}
       onBlur={(e) => onCommit(e.target.value)}
       onKeyDown={(e) => {
         if (e.key === 'Enter') {
@@ -1642,13 +1652,13 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
     // toast the specific error, and block the PATCH. Empty is valid (not required);
     // a later valid re-commit clears the flag via setInvalidCell(null). ETP-5031
     // added the website check (previously missing here) and the Contacts gate.
-    const formatError = getEmailFieldError(col, value)
-      ?? getPhoneFieldError(col, value)
-      ?? getWebsiteFieldError(col, value);
-    if (formatError !== null) {
+    // ETP-4557: shared core validator; an unchanged legacy value is not re-validated, a changed
+    // one always is.
+    const coreError = getFieldError(col, value, { hasPrevious: true, previous: row[col.key] });
+    if (coreError !== null) {
       hasValidationErrorRef.current = true;
       setInvalidCell({ rowId: row.id, colKey: col.key });
-      toast.error(ui(formatError));
+      toast.error(ui(coreError.key, coreError.params));
       return;
     }
     const contactsError = getContactsTextFieldError(specName, col, value);
@@ -1658,7 +1668,7 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
       toast.error(ui(contactsError.key, contactsError.params));
       return;
     }
-    const effectiveValue = clampToMax(col, value);
+    const effectiveValue = normalizeFieldValue(col, clampToMax(col, value));
     pendingEditRef.current = { rowId: row.id, key: col.key };
     try {
       await onUpdateRow?.(row, col.key, effectiveValue, {
@@ -1676,10 +1686,7 @@ const InlineLinesPanel = forwardRef(function InlineLinesPanel({
       // when an id repeats, instead of stacking a fresh toast for every blur.
       toast.success(ui('recordSaved'), { id: `inline-save-${row.id}` });
     } catch (err) {
-      // `userNotified` means the save handler already told the user (its own toast, or the
-      // concurrency-conflict dialog). Toasting again would stack a duplicate on top of the toast,
-      // or a redundant one behind the dialog. Errors from anywhere else still land here.
-      if (!err?.userNotified) toast.error(err?.message || ui('networkError'));
+      reportCommitFailure(err, row, setInvalidCell, ui);
     } finally {
       pendingEditRef.current = null;
     }

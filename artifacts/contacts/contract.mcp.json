@@ -1,8 +1,8 @@
 {
-  "version": "0.16.0",
+  "version": "0.18.0",
   "generatedAt": "2026-09-20T18:16:41.258Z",
   "updatedAt": "2026-11-30T18:06:41.705Z",
-  "contractChecksum": "85df06a1e8237cf6",
+  "contractChecksum": "49d98ba353c451bc",
   "apiPrediction": {
     "specName": "contacts",
     "baseUrl": "/sws/neo/contacts",

@@ -1,8 +1,8 @@
 {
-  "version": "0.21.0",
+  "version": "0.23.0",
   "generatedAt": "2026-04-27T19:18:32.198Z",
-  "updatedAt": "2026-11-23T16:42:31.456Z",
-  "checksum": "5d7c8aa1ec227aad",
+  "updatedAt": "2026-12-04T15:53:04.267Z",
+  "checksum": "858c2140877c4157",
   "frontendContract": {
     "window": {
       "id": "137",
@@ -83,8 +83,7 @@
             "section": "principal",
             "seq": 5,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             }
           },
           {
@@ -104,8 +103,7 @@
             "section": "principal",
             "seq": 4,
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -124,8 +122,7 @@
             "seq": 2,
             "cellType": "taxRate",
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             },
             "validationRule": {
               "code": "AD_Client.AD_Client_ID in (@#User_Client@)",
@@ -185,8 +182,7 @@
             "seq": 3,
             "cellType": "taxScope",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -225,8 +221,7 @@
             "section": "principal",
             "seq": 6,
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "displayLogic": {
               "raw": "@IsSummary@='N'",
@@ -290,8 +285,7 @@
             "section": "principal",
             "seq": 7,
             "validation": {
-              "required": true,
-              "maxLength": 10
+              "required": true
             },
             "displayLogic": {
               "raw": "@IsSummary@='N'",
@@ -308,10 +302,7 @@
             "visibility": "readOnly",
             "required": false,
             "grid": false,
-            "form": false,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": false
           },
           {
             "name": "taxExempt",
@@ -326,8 +317,7 @@
             "form": false,
             "sourceRequired": true,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -427,9 +417,6 @@
                 "name": "Operaciones de no empresarios/profesionales en IVA."
               }
             ],
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@isTaxExempt@='N' & @IsNoTaxable@='N'",
               "evaluable": true
@@ -464,9 +451,6 @@
                 "name": "No sujeto, ventas realizadas por cuenta de terceros"
               }
             ],
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@IsNoTaxable@='Y' & @isTaxExempt@='N'",
               "evaluable": true
@@ -553,9 +537,6 @@
                 "name": "21 - Régimen simplificado"
               }
             ],
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@isTaxExempt@='N' & @IsNoTaxable@='N'",
               "evaluable": true
@@ -638,9 +619,6 @@
                 "name": "20 - Régimen simplificado"
               }
             ],
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@isTaxExempt@='N' & @IsNoTaxable@='N'",
               "evaluable": true
@@ -691,9 +669,6 @@
                 "name": "E8 - Exenta por otros"
               }
             ],
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@isTaxExempt@='Y'",
               "evaluable": true
@@ -720,9 +695,6 @@
                 "name": "N2 - Operación No Sujeta por Reglas de localización"
               }
             ],
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@IsNoTaxable@='Y' & @isTaxExempt@='N'",
               "evaluable": true
@@ -765,9 +737,6 @@
                 "name": "Exenta por otra causa."
               }
             ],
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@isTaxExempt@='Y'",
               "evaluable": true
@@ -810,9 +779,6 @@
                 "name": "20 - Régimen estimación objetiva."
               }
             ],
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@isTaxExempt@='N' & @IsNoTaxable@='N'",
               "evaluable": true
@@ -872,8 +838,7 @@
             "seq": 1,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -895,8 +860,7 @@
             "seq": 2,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           }
         ],
@@ -959,7 +923,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "name",
@@ -967,7 +934,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "validFrom",
@@ -975,7 +946,10 @@
             "column": "ValidFrom",
             "type": "date",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "taxCategory",
@@ -983,7 +957,10 @@
             "column": "C_TaxCategory_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "summaryLevel",
@@ -991,7 +968,10 @@
             "column": "IsSummary",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "rate",
@@ -999,7 +979,10 @@
             "column": "Rate",
             "type": "decimal",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "applicableTo",
@@ -1007,7 +990,10 @@
             "column": "SOPOType",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "docTaxAmount",
@@ -1015,7 +1001,10 @@
             "column": "DocTaxAmount",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "country",
@@ -1039,7 +1028,10 @@
             "column": "BaseAmount",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "taxBase",
@@ -1071,7 +1063,10 @@
             "column": "EM_Aeatsii_Isprorate",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "lineNo",
@@ -1095,7 +1090,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "parentTaxRate",
@@ -1111,7 +1109,10 @@
             "column": "EM_Obspti_Isreversecharge",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "oBSPTIEquivalentCharge",
@@ -1119,7 +1120,10 @@
             "column": "EM_OBSPTI_IsEquivalentCharge",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "businessPartnerTaxCategory",
@@ -1135,7 +1139,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "default",
@@ -1143,7 +1150,10 @@
             "column": "IsDefault",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "cascade",
@@ -1191,7 +1201,10 @@
             "column": "EM_Obspti_Reagyp",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "oBSPTIIsintracommunity",
@@ -1199,7 +1212,10 @@
             "column": "EM_Obspti_Isintracommunity",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "deductableRate",
@@ -1215,7 +1231,10 @@
             "column": "IsCashVAT",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "originalRate",
@@ -1231,7 +1250,10 @@
             "column": "EM_Obspti_Islease",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "obsptiIsrealestate",
@@ -1239,7 +1261,10 @@
             "column": "EM_Obspti_Isrealestate",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "taxExempt",
@@ -1247,7 +1272,10 @@
             "column": "IsTaxExempt",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "obsptiIsrebu",
@@ -1255,7 +1283,10 @@
             "column": "EM_Obspti_Isrebu",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "obsptiIsexport",
@@ -1263,7 +1294,10 @@
             "column": "EM_Obspti_Isexport",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "obsptiIsimplicitcharge",
@@ -1271,7 +1305,10 @@
             "column": "EM_Obspti_Isimplicitcharge",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "tbaiClaveregimeniva",
@@ -1311,7 +1348,10 @@
             "column": "EM_Aeatsii_Isproratexml",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etvfacVatRegime",
@@ -1367,7 +1407,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -1375,7 +1418,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "taxSearchKey",
@@ -1383,7 +1429,10 @@
             "column": "TaxIndicator",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 5
+            }
           },
           {
             "name": "id",
@@ -1391,7 +1440,10 @@
             "column": "C_Tax_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "noVAT",
@@ -1407,7 +1459,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -1415,7 +1470,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -1423,7 +1481,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -1438,7 +1499,10 @@
             "column": "C_AcctSchema_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -1446,7 +1510,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "taxDue",
@@ -1454,7 +1521,10 @@
             "column": "T_Due_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "taxCredit",
@@ -1462,7 +1532,10 @@
             "column": "T_Credit_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "taxExpense",
@@ -1510,7 +1583,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -1518,7 +1594,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "tax",
@@ -1526,7 +1605,10 @@
             "column": "C_Tax_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -1534,7 +1616,10 @@
             "column": "C_Tax_Acct_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -1542,7 +1627,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -1550,7 +1638,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -1558,7 +1649,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -1566,7 +1660,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ],
         "javaQualifier": "taxAccountingHandler"

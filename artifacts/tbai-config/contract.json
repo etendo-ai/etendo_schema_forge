@@ -1,8 +1,8 @@
 {
-  "version": "0.4.0",
+  "version": "0.6.0",
   "generatedAt": "2026-04-28T16:08:39.756Z",
-  "updatedAt": "2026-11-03T16:26:16.657Z",
-  "checksum": "af454dc194b1436e",
+  "updatedAt": "2026-12-04T15:53:05.079Z",
+  "checksum": "4c0687b68830567d",
   "frontendContract": {
     "window": {
       "id": "C327DE215AC945F69363905840118177",
@@ -56,9 +56,6 @@
                 "name": "Navarra (Hacienda Foral de Navarra)"
               }
             ],
-            "validation": {
-              "maxLength": 60
-            },
             "validationRule": {
               "code": "AD_Ref_List.Value IN ('ARABA', 'BIZKAIA', 'GIPUZKOA')",
               "contextParams": [],
@@ -83,8 +80,7 @@
             },
             "defaultValue": "@#Date@",
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -105,8 +101,7 @@
             },
             "defaultValue": "Y",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -149,8 +144,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -171,8 +165,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -208,8 +201,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -281,7 +273,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -289,7 +284,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etsgSifTerritory",
@@ -305,7 +303,10 @@
             "column": "Tbaisystemdate",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "productionEnv",
@@ -313,7 +314,10 @@
             "column": "Production_Env",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "invoiceDescription",
@@ -321,7 +325,11 @@
             "column": "Invoice_Description",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "uSEAsproductDesc",
@@ -329,7 +337,10 @@
             "column": "USE_Asproduct_Desc",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "autoSendInvoices",
@@ -337,7 +348,10 @@
             "column": "Auto_Send_Invoices",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "jasperreportPath",
@@ -345,7 +359,10 @@
             "column": "Jasperreport_Path",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 500
+            }
           },
           {
             "name": "validatePreviousInvoice",
@@ -353,7 +370,10 @@
             "column": "Validate_Previous_Invoice",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -361,7 +381,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -369,7 +392,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -377,7 +403,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -385,7 +414,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -393,7 +425,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -401,7 +436,10 @@
             "column": "Tbai_Config_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "emailPassword",
@@ -409,7 +447,10 @@
             "column": "Email_Password",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "emailUser",
@@ -417,7 +458,10 @@
             "column": "Email_User",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           }
         ]
       }

@@ -1,8 +1,8 @@
 {
-  "version": "0.4.0",
+  "version": "0.6.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
-  "updatedAt": "2026-11-30T13:26:36.215Z",
-  "checksum": "f20195daa5be21a7",
+  "updatedAt": "2026-12-04T15:53:07.010Z",
+  "checksum": "b224c1d17da1519c",
   "frontendContract": {
     "window": {
       "id": "117",
@@ -141,10 +141,7 @@
               "type": "computed",
               "source": "false"
             },
-            "defaultValue": "N",
-            "validation": {
-              "maxLength": 1
-            }
+            "defaultValue": "N"
           }
         ],
         "searchableFields": [],
@@ -250,7 +247,10 @@
             "column": "C_Year_ID",
             "type": "id",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "fiscalYear",
@@ -258,7 +258,11 @@
             "column": "Year",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "description",
@@ -266,7 +270,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "active",
@@ -274,7 +281,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "processNow",
@@ -306,7 +316,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -314,7 +327,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "calendar",
@@ -322,7 +338,10 @@
             "column": "C_Calendar_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -330,7 +349,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -338,7 +360,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -346,7 +371,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -354,7 +382,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       }

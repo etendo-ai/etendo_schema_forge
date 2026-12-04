@@ -1,8 +1,8 @@
 {
-  "version": "0.11.0",
+  "version": "0.13.0",
   "generatedAt": "2026-07-01T17:11:14.893Z",
-  "updatedAt": "2026-11-17T12:12:20.338Z",
-  "checksum": "1dcb57c6f1ed2868",
+  "updatedAt": "2026-12-04T15:52:53.540Z",
+  "checksum": "b2515fdbe8c70e26",
   "frontendContract": {
     "window": {
       "id": "192",
@@ -134,8 +134,7 @@
             },
             "gridOrder": 5,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -174,8 +173,7 @@
             },
             "gridOrder": 3,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -212,8 +210,7 @@
             },
             "gridOrder": 4,
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           }
         ],
@@ -263,8 +260,7 @@
             "seq": 1,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -283,10 +279,7 @@
             "lookup": true,
             "lookupDrawer": "account",
             "seq": 2,
-            "grow": true,
-            "validation": {
-              "maxLength": 32
-            }
+            "grow": true
           },
           {
             "name": "writeoff",
@@ -307,8 +300,7 @@
             "seq": 5,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -326,10 +318,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 6,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 6
           },
           {
             "name": "vendorLiability",
@@ -350,8 +339,7 @@
             "seq": 3,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -370,10 +358,7 @@
             "lookup": true,
             "lookupDrawer": "account",
             "seq": 4,
-            "grow": true,
-            "validation": {
-              "maxLength": 32
-            }
+            "grow": true
           },
           {
             "name": "nonInvoicedReceipts",
@@ -390,10 +375,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 7,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 7
           },
           {
             "name": "nonInvoicedReceivables",
@@ -410,10 +392,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 8,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 8
           },
           {
             "name": "nonInvoicedRevenues",
@@ -430,10 +409,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 9,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 9
           },
           {
             "name": "paymentDiscountExpense",
@@ -450,10 +426,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 10,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 10
           },
           {
             "name": "paymentDiscountRevenue",
@@ -470,10 +443,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 11,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 11
           },
           {
             "name": "realizedGainAcct",
@@ -490,10 +460,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 19,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 19
           },
           {
             "name": "realizedLossAcct",
@@ -510,10 +477,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 20,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 20
           },
           {
             "name": "unearnedRevenue",
@@ -530,10 +494,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 16,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 16
           },
           {
             "name": "unrealizedGainsAcct",
@@ -550,10 +511,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 17,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 17
           },
           {
             "name": "unrealizedLossesAcct",
@@ -570,10 +528,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 18,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 18
           },
           {
             "name": "vendorServiceLiability",
@@ -590,10 +545,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 21,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 21
           },
           {
             "name": "doubtfulDebtAccount",
@@ -610,10 +562,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 12,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 12
           },
           {
             "name": "badDebtExpenseAccount",
@@ -630,10 +579,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 13,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 13
           },
           {
             "name": "badDebtRevenueAccount",
@@ -650,10 +596,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 14,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 14
           },
           {
             "name": "allowanceForDoubtfulDebtAccount",
@@ -670,10 +613,7 @@
             "inputMode": "selector",
             "lookup": true,
             "lookupDrawer": "account",
-            "seq": 15,
-            "validation": {
-              "maxLength": 32
-            }
+            "seq": 15
           }
         ],
         "searchableFields": [],
@@ -724,7 +664,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -732,7 +675,10 @@
             "column": "C_BP_Group_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "searchKey",
@@ -740,7 +686,11 @@
             "column": "Value",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 40
+            }
           },
           {
             "name": "name",
@@ -748,7 +698,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "description",
@@ -756,7 +710,10 @@
             "column": "Description",
             "type": "textarea",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "active",
@@ -764,7 +721,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "default",
@@ -772,7 +732,10 @@
             "column": "IsDefault",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etgoIscustomer",
@@ -780,7 +743,10 @@
             "column": "EM_Etgo_Iscustomer",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etgoIsvendor",
@@ -788,7 +754,10 @@
             "column": "EM_Etgo_Isvendor",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -796,7 +765,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -804,7 +776,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -812,7 +787,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -820,7 +798,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -828,7 +809,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -843,7 +827,10 @@
             "column": "C_AcctSchema_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "customerReceivablesNo",
@@ -851,7 +838,10 @@
             "column": "C_Receivable_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "customerPrepayment",
@@ -867,7 +857,10 @@
             "column": "WriteOff_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "writeoffRevAcct",
@@ -883,7 +876,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "vendorLiability",
@@ -891,7 +887,10 @@
             "column": "V_Liability_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "vendorPrepayment",
@@ -1043,7 +1042,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -1051,7 +1053,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "businessPartnerCategory",
@@ -1059,7 +1064,10 @@
             "column": "C_BP_Group_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -1067,7 +1075,10 @@
             "column": "C_Bp_Group_Acct_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -1075,7 +1086,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -1083,7 +1097,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -1091,7 +1108,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -1099,7 +1119,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ],
         "javaQualifier": "businessPartnerCategoryAccountingHandler"

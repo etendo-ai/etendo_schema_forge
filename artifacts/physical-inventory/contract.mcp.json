@@ -1,8 +1,8 @@
 {
-  "version": "0.40.0",
+  "version": "0.42.0",
   "generatedAt": "2026-07-29T14:51:09.380Z",
   "updatedAt": "2026-12-03T13:58:01.264Z",
-  "contractChecksum": "b2502703a3d48e6b",
+  "contractChecksum": "d21c2fdc81591625",
   "apiPrediction": {
     "specName": "physical-inventory",
     "baseUrl": "/sws/neo/physical-inventory",

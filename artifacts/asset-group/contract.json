@@ -1,8 +1,8 @@
 {
-  "version": "0.16.0",
+  "version": "0.18.0",
   "generatedAt": "2026-06-29T17:22:42.125Z",
-  "updatedAt": "2026-10-09T15:04:44.412Z",
-  "checksum": "9c8e2c62c8ad4060",
+  "updatedAt": "2026-12-04T15:52:52.998Z",
+  "checksum": "01295a57d9909126",
   "frontendContract": {
     "window": {
       "id": "252",
@@ -81,8 +81,7 @@
             "sourceRequired": true,
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -108,8 +107,7 @@
             ],
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "displayLogic": {
               "raw": "@IsDepreciated@='Y'",
@@ -147,8 +145,7 @@
             ],
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "displayLogic": {
               "raw": "@IsDepreciated@='Y'",
@@ -170,7 +167,6 @@
             "section": "principal",
             "min": 1,
             "validation": {
-              "maxLength": 12,
               "minimum": 1
             },
             "displayLogic": {
@@ -209,8 +205,7 @@
             ],
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "displayLogic": {
               "raw": "@IsDepreciated@='Y' & @Amortizationcalctype@='TI'",
@@ -233,7 +228,6 @@
             "min": 1,
             "integer": true,
             "validation": {
-              "maxLength": 10,
               "minimum": 1
             },
             "displayLogic": {
@@ -257,7 +251,6 @@
             "min": 1,
             "integer": true,
             "validation": {
-              "maxLength": 12,
               "minimum": 1
             },
             "displayLogic": {
@@ -295,8 +288,7 @@
             "gridOrder": 1,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -318,8 +310,7 @@
             "gridOrder": 2,
             "grow": true,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           }
         ],
@@ -361,7 +352,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "name",
@@ -369,7 +363,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "description",
@@ -377,7 +375,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "active",
@@ -385,7 +386,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "helpComment",
@@ -393,7 +397,10 @@
             "column": "Help",
             "type": "text",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "depreciate",
@@ -401,7 +408,10 @@
             "column": "IsDepreciated",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "depreciationType",
@@ -409,7 +419,10 @@
             "column": "Amortizationtype",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "calculateType",
@@ -417,7 +430,10 @@
             "column": "Amortizationcalctype",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "annualDepreciation",
@@ -425,7 +441,10 @@
             "column": "Annualamortizationpercentage",
             "type": "decimal",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "minimum": 1
+            }
           },
           {
             "name": "amortize",
@@ -433,7 +452,10 @@
             "column": "Assetschedule",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "usableLifeYears",
@@ -441,7 +463,10 @@
             "column": "UseLifeYears",
             "type": "integer",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "minimum": 1
+            }
           },
           {
             "name": "usableLifeMonths",
@@ -449,7 +474,10 @@
             "column": "UseLifeMonths",
             "type": "integer",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "minimum": 1
+            }
           },
           {
             "name": "everyMonthIs30Days",
@@ -457,7 +485,10 @@
             "column": "Is30DayMonth",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -465,7 +496,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -473,7 +507,10 @@
             "column": "A_Asset_Group_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "owned",
@@ -481,7 +518,10 @@
             "column": "Isowned",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -489,7 +529,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -497,7 +540,10 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -505,7 +551,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -513,7 +562,10 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -528,7 +580,10 @@
             "column": "C_AcctSchema_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "accumulatedDepreciation",
@@ -536,7 +591,10 @@
             "column": "A_Accumdepreciation_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "depreciation",
@@ -544,7 +602,10 @@
             "column": "A_Depreciation_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "processNow",
@@ -560,7 +621,10 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "disposalGain",
@@ -584,7 +648,10 @@
             "column": "A_Asset_Group_Acct_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "assetCategory",
@@ -592,7 +659,10 @@
             "column": "A_Asset_Group_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -600,7 +670,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "organization",
@@ -608,7 +681,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -616,7 +692,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -624,7 +703,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -632,7 +714,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -640,7 +725,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       }

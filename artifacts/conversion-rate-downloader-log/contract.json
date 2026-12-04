@@ -1,8 +1,8 @@
 {
-  "version": "0.4.0",
+  "version": "0.6.0",
   "generatedAt": "2026-05-26T14:01:54.525Z",
-  "updatedAt": "2026-07-21T12:35:17.395Z",
-  "checksum": "855ec7fd6298ff5e",
+  "updatedAt": "2026-12-04T15:52:52.616Z",
+  "checksum": "05b5fd74d6634656",
   "frontendContract": {
     "window": {
       "id": "6FEBA130CDE24CC09041FFA6117ADFA9",
@@ -41,8 +41,7 @@
             "defaultValue": "Y",
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -56,10 +55,7 @@
             "required": false,
             "grid": true,
             "form": true,
-            "section": "principal",
-            "validation": {
-              "maxLength": 19
-            }
+            "section": "principal"
           },
           {
             "name": "pairsUpdated",
@@ -77,10 +73,7 @@
               "source": "0"
             },
             "defaultValue": "0",
-            "section": "principal",
-            "validation": {
-              "maxLength": 2
-            }
+            "section": "principal"
           },
           {
             "name": "pairsFailed",
@@ -98,10 +91,7 @@
               "source": "0"
             },
             "defaultValue": "0",
-            "section": "principal",
-            "validation": {
-              "maxLength": 2
-            }
+            "section": "principal"
           },
           {
             "name": "errorDetail",
@@ -130,10 +120,7 @@
             "required": false,
             "grid": true,
             "form": true,
-            "section": "principal",
-            "validation": {
-              "maxLength": 22
-            }
+            "section": "principal"
           },
           {
             "name": "status",
@@ -174,10 +161,7 @@
               }
             ],
             "defaultValue": "SUCCESS",
-            "section": "principal",
-            "validation": {
-              "maxLength": 60
-            }
+            "section": "principal"
           }
         ],
         "searchableFields": [
@@ -240,7 +224,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -248,7 +235,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "syncDate",
@@ -280,7 +270,10 @@
             "column": "error_detail",
             "type": "text",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "durationms",
@@ -304,7 +297,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -312,7 +308,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -320,7 +319,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -328,7 +330,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -336,7 +341,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -344,7 +352,10 @@
             "column": "Smfcr_Sync_Log_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       }

@@ -1,8 +1,8 @@
 {
-  "version": "0.18.0",
+  "version": "0.20.0",
   "generatedAt": "2026-04-29T18:11:46.137Z",
-  "updatedAt": "2026-11-25T17:33:23.110Z",
-  "checksum": "57c832d89a4642a1",
+  "updatedAt": "2026-12-04T15:52:58.486Z",
+  "checksum": "6f3b493bc5f6d57e",
   "frontendContract": {
     "window": {
       "id": "6F8F913FA60F4CBD93DC1D3AA696E76E",
@@ -109,8 +109,7 @@
             "defaultValue": "@SQL=SELECT C_DocType_ID from C_DocType WHERE AD_ISORGINCLUDED(@AD_Org_ID@,C_DocType.AD_Org_ID, @#AD_Client_ID@) <> -1 AND C_DocType.DocBaseType IN ('APP', 'ARR') AND C_DocType.IsSOTrx='@Isreceipt@'  ORDER BY C_DocType.isdefault DESC, AD_ISORGINCLUDED(@AD_Org_ID@,C_DocType.AD_Org_ID, @#AD_Client_ID@)",
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             },
             "validationRule": {
               "code": "C_DocType.DocBaseType IN ('APP', 'ARR') AND C_DocType.IsSOTrx='@Isreceipt@' AND AD_ISORGINCLUDED(@AD_Org_ID@,C_DocType.AD_Org_ID, @#AD_Client_ID@) <> '-1'",
@@ -189,9 +188,6 @@
             "defaultValue": "@#Date@",
             "section": "principal",
             "seq": 40,
-            "validation": {
-              "maxLength": 19
-            },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_Payment_MultiCurrency"
             },
@@ -216,9 +212,6 @@
             "inputMode": "search",
             "section": "principal",
             "seq": 20,
-            "validation": {
-              "maxLength": 32
-            },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_Payment_BPartner"
             },
@@ -268,8 +261,7 @@
             "section": "principal",
             "seq": 50,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             },
             "validationRule": {
               "code": "EXISTS (SELECT 1 FROM FIN_FinAcc_PaymentMethod fapm WHERE FIN_PaymentMethod.FIN_PaymentMethod_ID=fapm.FIN_PaymentMethod_ID\nAND fapm.isActive='Y'\nAND fapm.Payin_Allow = (SELECT CASE WHEN '@FIN_ISRECEIPT@'='Y' THEN 'Y' ELSE fapm.Payin_Allow END FROM DUAL)\nAND fapm.Payout_Allow = (SELECT CASE WHEN '@FIN_ISRECEIPT@'='N' THEN 'Y' ELSE fapm.Payout_Allow END FROM DUAL))",
@@ -304,8 +296,7 @@
             "section": "principal",
             "seq": 30,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             },
             "validationRule": {
               "code": "Fin_Financial_Account_ID IN (SELECT Fin_Financial_Account_ID FROM Fin_Finacc_Paymentmethod WHERE Fin_Paymentmethod_ID=@Fin_Paymentmethod_ID@ AND (CASE WHEN @IsReceipt@='Y' THEN Payin_Allow  ELSE Payout_Allow END)='Y' AND isActive='Y')",
@@ -341,8 +332,7 @@
             "section": "principal",
             "seq": 60,
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             },
             "validationRule": {
               "code": "c_currency.c_currency_id in (select c_currency_id from fin_financial_account where fin_financial_account_id = @FIN_Financial_Account_ID@) \nOR \nexists (select 1 from fin_finacc_paymentmethod where fin_financial_account_id = @FIN_Financial_Account_ID@ and fin_paymentmethod_id = @FIN_PaymentMethod_ID@ and isactive='Y' and  (\n(@IsReceipt@ = 'Y' and payin_allow ='Y' and payin_ismulticurrency='Y')\nOR\n(@IsReceipt@ = 'N' and payout_allow ='Y' and payout_ismulticurrency='Y')\n))",
@@ -377,8 +367,7 @@
             "sourceRequired": true,
             "section": "other",
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_Payment_MultiCurrency"
@@ -413,8 +402,7 @@
             "defaultValue": "1.0",
             "section": "other",
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_Payment_MultiCurrency"
@@ -447,9 +435,6 @@
             },
             "defaultValue": "0",
             "section": "other",
-            "validation": {
-              "maxLength": 12
-            },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_Payment_MultiCurrency"
             },
@@ -472,9 +457,6 @@
             "grid": false,
             "form": false,
             "section": "other",
-            "validation": {
-              "maxLength": 1
-            },
             "displayLogic": {
               "raw": "@Processed@='N'",
               "evaluable": true
@@ -497,9 +479,6 @@
             },
             "defaultValue": "P",
             "section": "other",
-            "validation": {
-              "maxLength": 60
-            },
             "displayLogic": {
               "raw": "@Processed@='Y' & @Status@!'RPVOID'",
               "evaluable": true
@@ -517,9 +496,6 @@
             "grid": false,
             "form": false,
             "section": "other",
-            "validation": {
-              "maxLength": 1
-            },
             "displayLogic": {
               "raw": "@Status@='RPAE'",
               "evaluable": true
@@ -544,8 +520,7 @@
             "defaultValue": "0",
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             },
             "callout": {
               "className": "org.openbravo.erpCommon.ad_callouts.SE_Payment_MultiCurrency"
@@ -641,8 +616,7 @@
             "defaultValue": "RPAP",
             "section": "principal",
             "validation": {
-              "required": true,
-              "maxLength": 40
+              "required": true
             },
             "validationRule": {
               "code": "(((@Isreceipt@='Y') AND Value not IN  ('PPM','PWNC')) OR ((@Isreceipt@='N') AND Value not IN ('RPR','RDNC')))",
@@ -668,10 +642,7 @@
               "source": "0"
             },
             "defaultValue": "0",
-            "section": "other",
-            "validation": {
-              "maxLength": 12
-            }
+            "section": "other"
           },
           {
             "name": "writeoffAmount",
@@ -692,8 +663,7 @@
             "defaultValue": "0",
             "section": "other",
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -710,9 +680,6 @@
             "reference": "Payment",
             "inputMode": "selector",
             "section": "other",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@FIN_Rev_Payment_ID@ ! ''",
               "evaluable": true
@@ -732,9 +699,6 @@
             "reference": "Project",
             "inputMode": "search",
             "section": "other",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -761,9 +725,6 @@
             "reference": "CostCenter",
             "inputMode": "selector",
             "section": "other",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -790,9 +751,6 @@
             "reference": "UserDimension1",
             "inputMode": "selector",
             "section": "other",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -819,9 +777,6 @@
             "reference": "UserDimension2",
             "inputMode": "selector",
             "section": "other",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -852,8 +807,7 @@
             },
             "defaultValue": "SYSDATE",
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -874,8 +828,7 @@
             },
             "defaultValue": "SYSDATE",
             "validation": {
-              "required": true,
-              "maxLength": 19
+              "required": true
             }
           },
           {
@@ -889,9 +842,6 @@
             "required": false,
             "grid": false,
             "form": false,
-            "validation": {
-              "maxLength": 1
-            },
             "displayLogic": {
               "raw": "@PSD2_HasPayments@=0 & @PSD2_ClientHasApiKey@=1 & @Status@='PPM'  & @PSD2_HasFinTransaction@=0 & @PSD2_FAIsBank@=1 & @PSD2_PMIsBankTransfer@=1",
               "evaluable": true
@@ -1044,8 +994,7 @@
             "defaultValue": "N",
             "visibleWhenCapability": "showAccountingFields",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -1066,8 +1015,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             },
             "displayLogic": {
               "raw": "@Status@!'RPAE' & @Status@!'RPVOID' & @Processed@='Y' & @#ShowAcct@='Y'",
@@ -1094,8 +1042,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             },
             "displayLogic": {
               "raw": "@Processed@='Y' & @Status@!'RPVOID'",
@@ -1113,9 +1060,6 @@
             "required": false,
             "grid": false,
             "form": false,
-            "validation": {
-              "maxLength": 1
-            },
             "displayLogic": {
               "raw": "@Processed@='Y' & @Status@!'RPVOID'",
               "evaluable": true
@@ -1255,10 +1199,7 @@
             "grid": true,
             "form": true,
             "section": "principal",
-            "seq": 10,
-            "validation": {
-              "maxLength": 0
-            }
+            "seq": 10
           },
           {
             "name": "invoiceAmount",
@@ -1270,10 +1211,7 @@
             "visibility": "readOnly",
             "required": false,
             "grid": false,
-            "form": false,
-            "validation": {
-              "maxLength": 0
-            }
+            "form": false
           },
           {
             "name": "expected",
@@ -1287,10 +1225,7 @@
             "grid": true,
             "form": true,
             "section": "principal",
-            "seq": 30,
-            "validation": {
-              "maxLength": 0
-            }
+            "seq": 30
           },
           {
             "name": "amount",
@@ -1312,8 +1247,7 @@
             "section": "principal",
             "seq": 20,
             "validation": {
-              "required": true,
-              "maxLength": 12
+              "required": true
             }
           },
           {
@@ -1355,9 +1289,6 @@
             "form": false,
             "reference": "Payment_Schedule",
             "inputMode": "search",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@FIN_Payment_Schedule_Order@!''",
               "evaluable": true
@@ -1404,9 +1335,6 @@
             "inputMode": "search",
             "section": "principal",
             "seq": 40,
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@FIN_Payment_Schedule_Invoice@!''",
               "evaluable": true
@@ -1424,10 +1352,7 @@
             "grid": false,
             "form": false,
             "reference": "Glitem",
-            "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            }
+            "inputMode": "selector"
           },
           {
             "name": "canceled",
@@ -1447,8 +1372,7 @@
             },
             "defaultValue": "N",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -1464,9 +1388,6 @@
             "form": false,
             "reference": "BusinessPartner",
             "inputMode": "search",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -1487,9 +1408,6 @@
             "form": false,
             "reference": "Activity",
             "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@$Element_AY@='Y'",
               "evaluable": false,
@@ -1510,9 +1428,6 @@
             "form": false,
             "reference": "Product",
             "inputMode": "search",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -1533,9 +1448,6 @@
             "form": false,
             "reference": "Campaign",
             "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@$Element_MC@='Y'",
               "evaluable": false,
@@ -1556,9 +1468,6 @@
             "form": false,
             "reference": "Project",
             "inputMode": "search",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -1579,9 +1488,6 @@
             "form": false,
             "reference": "SalesRegion",
             "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@$Element_SR@='Y'",
               "evaluable": false,
@@ -1602,9 +1508,6 @@
             "form": false,
             "reference": "CostCenter",
             "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -1625,9 +1528,6 @@
             "form": false,
             "reference": "UserDimension1",
             "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -1648,9 +1548,6 @@
             "form": false,
             "reference": "UserDimension2",
             "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            },
             "displayLogic": {
               "raw": "@ACCT_DIMENSION_DISPLAY@",
               "evaluable": false,
@@ -1788,8 +1685,7 @@
             ],
             "defaultValue": "requested",
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             }
           },
           {
@@ -1825,8 +1721,7 @@
             },
             "defaultValue": "0",
             "validation": {
-              "required": true,
-              "maxLength": 22
+              "required": true
             }
           },
           {
@@ -1844,8 +1739,7 @@
             "reference": "Currency",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -1938,8 +1832,7 @@
             "reference": "Financial_Account",
             "inputMode": "selector",
             "validation": {
-              "required": true,
-              "maxLength": 32
+              "required": true
             }
           },
           {
@@ -1952,10 +1845,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           }
         ],
         "searchableFields": [],
@@ -2067,7 +1957,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "documentType",
@@ -2075,7 +1968,10 @@
             "column": "C_DocType_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "documentNo",
@@ -2083,7 +1979,11 @@
             "column": "DocumentNo",
             "type": "string",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 30
+            }
           },
           {
             "name": "referenceNo",
@@ -2091,7 +1991,10 @@
             "column": "Referenceno",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 40
+            }
           },
           {
             "name": "paymentDate",
@@ -2115,7 +2018,10 @@
             "column": "Description",
             "type": "text",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "paymentMethod",
@@ -2123,7 +2029,10 @@
             "column": "Fin_Paymentmethod_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "account",
@@ -2131,7 +2040,10 @@
             "column": "Fin_Financial_Account_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "currency",
@@ -2139,7 +2051,10 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "financialTransactionAmount",
@@ -2147,7 +2062,10 @@
             "column": "Finacc_Txn_Amount",
             "type": "amount",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "financialTransactionConvertRate",
@@ -2155,7 +2073,10 @@
             "column": "Finacc_Txn_Convert_Rate",
             "type": "decimal",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "generatedCredit",
@@ -2179,7 +2100,10 @@
             "column": "Posted",
             "type": "button",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aPRMProcessPayment",
@@ -2203,7 +2127,10 @@
             "column": "Amount",
             "type": "amount",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "status",
@@ -2211,7 +2138,10 @@
             "column": "Status",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "usedCredit",
@@ -2227,7 +2157,10 @@
             "column": "Writeoffamt",
             "type": "amount",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aPRMReversePayment",
@@ -2235,7 +2168,10 @@
             "column": "EM_APRM_ReversePayment",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "reversedPayment",
@@ -2251,7 +2187,10 @@
             "column": "CreatedByAlgorithm",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "project",
@@ -2331,7 +2270,10 @@
             "column": "Processed",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "processNow",
@@ -2339,7 +2281,10 @@
             "column": "Processing",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -2347,7 +2292,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -2355,7 +2303,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -2363,7 +2314,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aeatsiiEstado",
@@ -2379,7 +2333,10 @@
             "column": "EM_Aeatsii_Issent",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aeatsiiSend",
@@ -2387,7 +2344,10 @@
             "column": "EM_Aeatsii_Send",
             "type": "button",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -2395,7 +2355,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -2403,7 +2366,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "psd2GenerateBankPayment",
@@ -2419,7 +2385,10 @@
             "column": "EM_Etblkp_Accountingstatus",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etblkpBulkposting",
@@ -2427,7 +2396,10 @@
             "column": "EM_Etblkp_Bulkposting",
             "type": "button",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "etprReactivatePayment",
@@ -2435,7 +2407,10 @@
             "column": "EM_Etpr_Reactivate_Payment",
             "type": "button",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "eTPRRemovePayment",
@@ -2451,7 +2426,10 @@
             "column": "Fin_Payment_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -2474,7 +2452,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "paymentDetails",
@@ -2482,7 +2463,10 @@
             "column": "FIN_Payment_Detail_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "invoiceAmount",
@@ -2506,7 +2490,10 @@
             "column": "Amount",
             "type": "amount",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "orderNo",
@@ -2514,7 +2501,11 @@
             "column": "DocumentNo",
             "type": "string",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 30
+            }
           },
           {
             "name": "active",
@@ -2538,7 +2529,11 @@
             "column": "DocumentNo",
             "type": "string",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 30
+            }
           },
           {
             "name": "writeoffAmount",
@@ -2570,7 +2565,10 @@
             "column": "Iscanceled",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "doubtfulDebtAmount",
@@ -2578,7 +2576,10 @@
             "column": "DoubtfulDebt_Amount",
             "type": "amount",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "invoicePaid",
@@ -2586,7 +2587,10 @@
             "column": "Isinvoicepaid",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "businessPartner",
@@ -2666,7 +2670,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -2674,7 +2681,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -2682,7 +2692,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "aPRMFinancialAccount",
@@ -2706,7 +2719,10 @@
             "column": "EM_Etvfac_Payment_Zero",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updated",
@@ -2714,7 +2730,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -2722,7 +2741,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -2730,7 +2752,10 @@
             "column": "FIN_Payment_Scheduledetail_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "invoiceDocumentNo",
@@ -2754,7 +2779,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -2762,7 +2790,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "direction",
@@ -2770,7 +2801,10 @@
             "column": "Direction",
             "type": "enum",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "status",
@@ -2778,7 +2812,10 @@
             "column": "Status",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "payment",
@@ -2802,7 +2839,10 @@
             "column": "Saltedge_Payment_ID",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "saltedgeProviderCode",
@@ -2810,7 +2850,10 @@
             "column": "Saltedge_Provider_Code",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "saltedgeTemplate",
@@ -2818,7 +2861,10 @@
             "column": "Saltedge_Template_ID",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "paymentUrl",
@@ -2826,7 +2872,10 @@
             "column": "Payment_Url",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "customerIdentifier",
@@ -2834,7 +2883,10 @@
             "column": "Customer_Identifier",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "amount",
@@ -2842,7 +2894,10 @@
             "column": "Amount",
             "type": "amount",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "currency",
@@ -2850,7 +2905,10 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "convertedAmount",
@@ -2858,7 +2916,10 @@
             "column": "Converted_Amount",
             "type": "amount",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "convertedCurrency",
@@ -2866,7 +2927,10 @@
             "column": "Converted_Currency_ID",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "exchangeRate",
@@ -2874,7 +2938,10 @@
             "column": "Exchange_Rate",
             "type": "integer",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "paymentAttributes",
@@ -2882,7 +2949,10 @@
             "column": "Payment_Attributes",
             "type": "text",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1000000
+            }
           },
           {
             "name": "creditorName",
@@ -2890,7 +2960,10 @@
             "column": "Creditor_Name",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "creditorIban",
@@ -2898,7 +2971,10 @@
             "column": "Creditor_Iban",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 34
+            }
           },
           {
             "name": "debtorName",
@@ -2906,7 +2982,10 @@
             "column": "Debtor_Name",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "debtorIban",
@@ -2914,7 +2993,10 @@
             "column": "Debtor_Iban",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 34
+            }
           },
           {
             "name": "endToEnd",
@@ -2922,7 +3004,10 @@
             "column": "END_To_End_ID",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "statusDetail",
@@ -2930,7 +3015,10 @@
             "column": "Status_Detail",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "lastStatusAt",
@@ -2962,7 +3050,10 @@
             "column": "Last_Callback_Type",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "returnToUrl",
@@ -2970,7 +3061,10 @@
             "column": "Return_To_Url",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "lastReturnAt",
@@ -2986,7 +3080,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "financialAccount",
@@ -2994,7 +3091,10 @@
             "column": "FIN_Financial_Account_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "refreshPayment",
@@ -3010,7 +3110,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -3018,7 +3121,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -3026,7 +3132,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "lastCallbackPayloadHash",
@@ -3034,7 +3143,10 @@
             "column": "Last_Callback_Payload_Hash",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "updated",
@@ -3042,7 +3154,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -3050,7 +3165,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -3058,7 +3176,10 @@
             "column": "Psd2_Pis_Payment_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "eTGOPaymentIntent",
@@ -3066,7 +3187,10 @@
             "column": "EM_ETGO_Payment_Intent",
             "type": "text",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1000000
+            }
           }
         ]
       }

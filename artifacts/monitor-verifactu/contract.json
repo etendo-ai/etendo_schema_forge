@@ -1,8 +1,8 @@
 {
-  "version": "0.12.0",
+  "version": "0.14.0",
   "generatedAt": "2026-05-04T17:02:25.021Z",
-  "updatedAt": "2026-09-11T11:25:38.550Z",
-  "checksum": "63f888005be67726",
+  "updatedAt": "2026-12-04T15:52:57.359Z",
+  "checksum": "ef8110cf89cf7439",
   "frontendContract": {
     "window": {
       "id": "F4675DAB02134762B66881DAE4672AD0",
@@ -40,8 +40,7 @@
             },
             "defaultValue": "Y",
             "validation": {
-              "required": true,
-              "maxLength": 1
+              "required": true
             }
           },
           {
@@ -71,8 +70,7 @@
               }
             ],
             "validation": {
-              "required": true,
-              "maxLength": 60
+              "required": true
             },
             "readOnlyLogic": {
               "raw": "@IS_Ready@='Y'",
@@ -113,8 +111,7 @@
             },
             "defaultValue": "60",
             "validation": {
-              "required": true,
-              "maxLength": 2
+              "required": true
             }
           }
         ],
@@ -167,10 +164,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "sentToVerifactu",
@@ -182,10 +176,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "errorReason",
@@ -237,10 +228,7 @@
                 "value": "BA",
                 "name": "BAJA"
               }
-            ],
-            "validation": {
-              "maxLength": 60
-            }
+            ]
           },
           {
             "name": "codeError",
@@ -267,10 +255,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "invoice",
@@ -284,10 +269,7 @@
             "grid": false,
             "form": true,
             "reference": "Invoice",
-            "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            }
+            "inputMode": "selector"
           },
           {
             "name": "verifactuSendingStatus",
@@ -321,10 +303,7 @@
                 "value": "ER",
                 "name": "Rechazada"
               }
-            ],
-            "validation": {
-              "maxLength": 60
-            }
+            ]
           }
         ],
         "searchableFields": [],
@@ -361,10 +340,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "sentToVerifactu",
@@ -376,10 +352,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "errorReason",
@@ -416,10 +389,7 @@
                 "value": "BA",
                 "name": "BAJA"
               }
-            ],
-            "validation": {
-              "maxLength": 60
-            }
+            ]
           },
           {
             "name": "codeError",
@@ -446,10 +416,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "invoice",
@@ -463,10 +430,7 @@
             "grid": false,
             "form": true,
             "reference": "Invoice",
-            "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            }
+            "inputMode": "selector"
           },
           {
             "name": "verifactuSendingStatus",
@@ -500,10 +464,7 @@
                 "value": "ER",
                 "name": "Rechazada"
               }
-            ],
-            "validation": {
-              "maxLength": 60
-            }
+            ]
           }
         ],
         "searchableFields": [],
@@ -541,10 +502,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "sentToVerifactu",
@@ -556,10 +514,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "errorReason",
@@ -611,10 +566,7 @@
                 "value": "BA",
                 "name": "BAJA"
               }
-            ],
-            "validation": {
-              "maxLength": 60
-            }
+            ]
           },
           {
             "name": "codeError",
@@ -641,10 +593,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "invoice",
@@ -658,10 +607,7 @@
             "grid": false,
             "form": true,
             "reference": "Invoice",
-            "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            }
+            "inputMode": "selector"
           },
           {
             "name": "verifactuSendingStatus",
@@ -695,10 +641,7 @@
                 "value": "ER",
                 "name": "Rechazada"
               }
-            ],
-            "validation": {
-              "maxLength": 60
-            }
+            ]
           }
         ],
         "searchableFields": [],
@@ -735,10 +678,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "errorReason",
@@ -775,10 +715,7 @@
                 "value": "BA",
                 "name": "BAJA"
               }
-            ],
-            "validation": {
-              "maxLength": 60
-            }
+            ]
           },
           {
             "name": "isSubsanation",
@@ -790,10 +727,7 @@
             "visibility": "editable",
             "required": false,
             "grid": false,
-            "form": true,
-            "validation": {
-              "maxLength": 1
-            }
+            "form": true
           },
           {
             "name": "invoice",
@@ -807,10 +741,7 @@
             "grid": false,
             "form": true,
             "reference": "Invoice",
-            "inputMode": "selector",
-            "validation": {
-              "maxLength": 32
-            }
+            "inputMode": "selector"
           },
           {
             "name": "verifactuSendingStatus",
@@ -844,10 +775,7 @@
                 "value": "ER",
                 "name": "Rechazada"
               }
-            ],
-            "validation": {
-              "maxLength": 60
-            }
+            ]
           },
           {
             "name": "correctInvoice",
@@ -860,9 +788,6 @@
             "required": false,
             "grid": false,
             "form": true,
-            "validation": {
-              "maxLength": 1
-            },
             "displayLogic": {
               "raw": "@etvfac_corrected_invoice@='Y'",
               "evaluable": true
@@ -898,7 +823,10 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "active",
@@ -906,7 +834,10 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "tAXType",
@@ -914,7 +845,10 @@
             "column": "TAX_Type",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "issuerNIF",
@@ -922,7 +856,10 @@
             "column": "Issuer_Nif",
             "type": "string",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "nextSendWaitTime",
@@ -930,7 +867,10 @@
             "column": "Next_Send_Wait_Time",
             "type": "integer",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "client",
@@ -938,7 +878,10 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "creationDate",
@@ -946,7 +889,10 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "createdBy",
@@ -954,7 +900,10 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "defaultQR",
@@ -962,7 +911,10 @@
             "column": "Default_Qr",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "inVfactuSystem",
@@ -978,7 +930,10 @@
             "column": "Incident_Report",
             "type": "text",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "isDevEnv",
@@ -986,7 +941,10 @@
             "column": "IS_Dev_Env",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "isReady",
@@ -994,7 +952,10 @@
             "column": "IS_Ready",
             "type": "button",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "systemStartat",
@@ -1002,7 +963,10 @@
             "column": "System_Startat",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "systemStopat",
@@ -1010,7 +974,10 @@
             "column": "System_Stopat",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "updated",
@@ -1018,7 +985,10 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "updatedBy",
@@ -1026,7 +996,10 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           },
           {
             "name": "id",
@@ -1034,7 +1007,10 @@
             "column": "Etvfac_Verifactu_Config_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true
+            }
           }
         ]
       },
@@ -1057,7 +1033,10 @@
             "column": "Legal_Entity_Nif",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "active",
@@ -1081,7 +1060,10 @@
             "column": "Error_Reason",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 500
+            }
           },
           {
             "name": "cSV",
@@ -1089,7 +1071,10 @@
             "column": "Csv",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 16
+            }
           },
           {
             "name": "typeOperation",
@@ -1105,7 +1090,10 @@
             "column": "Code_Error",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "isSubsanation",
@@ -1169,7 +1157,10 @@
             "column": "EM_Etvfac_Hash",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 64
+            }
           },
           {
             "name": "updated",
@@ -1232,7 +1223,10 @@
             "column": "Legal_Entity_Nif",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "active",
@@ -1256,7 +1250,10 @@
             "column": "Error_Reason",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 500
+            }
           },
           {
             "name": "typeOperation",
@@ -1272,7 +1269,10 @@
             "column": "Code_Error",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "isSubsanation",
@@ -1336,7 +1336,10 @@
             "column": "Csv",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 16
+            }
           },
           {
             "name": "hash",
@@ -1344,7 +1347,10 @@
             "column": "EM_Etvfac_Hash",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 64
+            }
           },
           {
             "name": "updated",
@@ -1408,7 +1414,10 @@
             "column": "Legal_Entity_Nif",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "active",
@@ -1432,7 +1441,10 @@
             "column": "Error_Reason",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 500
+            }
           },
           {
             "name": "cSV",
@@ -1440,7 +1452,10 @@
             "column": "Csv",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 16
+            }
           },
           {
             "name": "typeOperation",
@@ -1456,7 +1471,10 @@
             "column": "Code_Error",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "isSubsanation",
@@ -1520,7 +1538,10 @@
             "column": "EM_Etvfac_Hash",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 64
+            }
           },
           {
             "name": "updated",
@@ -1583,7 +1604,10 @@
             "column": "Legal_Entity_Nif",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "active",
@@ -1599,7 +1623,10 @@
             "column": "Error_Reason",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 500
+            }
           },
           {
             "name": "typeOperation",
@@ -1655,7 +1682,10 @@
             "column": "Code_Error",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "creationDate",
@@ -1679,7 +1709,10 @@
             "column": "Csv",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 16
+            }
           },
           {
             "name": "hash",
@@ -1687,7 +1720,10 @@
             "column": "EM_Etvfac_Hash",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 64
+            }
           },
           {
             "name": "sentToVerifactu",

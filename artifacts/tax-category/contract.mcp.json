@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
+  "version": "0.8.0",
   "generatedAt": "2026-06-26T17:01:05.650Z",
   "updatedAt": "2026-09-07T19:24:08.704Z",
-  "contractChecksum": "69a302100c4ae752",
+  "contractChecksum": "24f5ffdc27493c0d",
   "apiPrediction": {
     "specName": "tax-category",
     "baseUrl": "/sws/neo/tax-category",
