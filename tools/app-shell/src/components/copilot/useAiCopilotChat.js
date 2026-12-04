@@ -7,7 +7,7 @@ import { getStoredLocale, useMenuLabel, useUI } from '@/i18n';
 import { useCurrentWindowContext } from '@/components/CurrentWindowContext';
 import { buildSupportContext } from '@/lib/supportContext.js';
 import { createAgentConversation, appendAgentMessages, getAgentConversationMessages, rateAgentMessage } from './agentChatApi.js';
-import { ATTACHED_NOTE, attachedNote, conversationTitle, hasPendingTool, storedMessageId, storedRatings, toUiMessages, unsavedMessages } from './agentHistory.js';
+import { ATTACHED_NOTE, TEXT_PARTS_SEPARATOR, attachedNote, conversationTitle, hasPendingTool, storedMessageId, storedRatings, toUiMessages, unsavedMessages } from './agentHistory.js';
 import { COPILOT_EVENTS, COPILOT_TARGETS, trackCopilotEvent } from './copilotTelemetry.js';
 import { useAgentConversations } from './useAgentConversations.js';
 import { readAttachment, selectAttachable, toFilePart, withoutEarlierFileData } from './chatAttachments.js';
@@ -294,7 +294,8 @@ function messageText(message) {
   return (message.parts || [])
     .filter(part => part.type === 'text')
     .map(part => part.text)
-    .join('');
+    .filter(text => text && text.trim())
+    .join(TEXT_PARTS_SEPARATOR);
 }
 
 /** One sentence on the files that could not be attached (Spanish, like the rest of this hook's messages). */

@@ -36,8 +36,26 @@ vi.mock('@/i18n', () => ({
 
 // The default export delegates to LinesBottomSection — stub it so importing the
 // module doesn't pull the whole contract-ui tree.
+const linesBottomProps = { last: null };
 vi.mock('@/components/contract-ui', () => ({
-  LinesBottomSection: (props) => <div data-testid="lines-bottom-section" {...props} />,
+  LinesBottomSection: (props) => {
+    linesBottomProps.last = props;
+    return <div data-testid="lines-bottom-section" />;
+  },
+}));
+
+// ETP-6284 — the import-with-DUA block and the hooks feeding the totals split.
+vi.mock('@/windows/custom/purchase-invoice/ImportDuaLinesSection.jsx', () => ({
+  default: () => <div data-testid="import-dua-lines-section" />,
+}));
+const importDua = { enabled: true, manualTax: 0, duaTotal: null };
+vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', () => ({
+  useSiiImportDuaEnabled: () => importDua.enabled,
+}));
+vi.mock('@/windows/custom/shared/SiiImportTaxesSection.jsx', () => ({
+  useImportTaxSummary: ({ enabled }) => (enabled
+    ? { taxAmount: importDua.manualTax, duaTotal: importDua.duaTotal }
+    : { taxAmount: 0, duaTotal: null }),
 }));
 
 vi.mock('@/windows/custom/purchase-invoice/RelatedDocuments.jsx', () => ({
@@ -267,5 +285,68 @@ describe('PurchaseInvoiceBottomPanel.detailExtraActions — import modal selecti
     await user.click(screen.getByText('importFromGoodsReceipt'));
     expect(onSave).toHaveBeenCalledWith('receipt', { skipSaveWhenClean: true });
     for (const id of MODAL_IDS) expect(screen.queryByTestId(id)).toBeNull();
+  });
+});
+
+describe('PurchaseInvoiceBottomPanel — import with DUA (ETP-6284)', () => {
+  beforeEach(() => {
+    importDua.enabled = true;
+    importDua.manualTax = 0;
+    importDua.duaTotal = null;
+    linesBottomProps.last = null;
+  });
+
+  it('shows the Importación con DUA block on a regular invoice', () => {
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={FAC_DRAFT} />);
+    expect(screen.getByTestId('import-dua-lines-section')).toBeInTheDocument();
+  });
+
+  it('hides it on a Factura rectificativa (QA obs b), using the window subtype detection', () => {
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, apInvoiceSubtype: 'RECTIFICATIVA' }} />);
+    expect(screen.queryByTestId('import-dua-lines-section')).toBeNull();
+    expect(screen.getByTestId('lines-bottom-section')).toBeInTheDocument();
+  });
+
+  it('splits the import taxes off the tax row of the totals (QA CP-5b)', () => {
+    importDua.manualTax = 1050;
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={FAC_DRAFT} />);
+    expect(linesBottomProps.last.splitTaxRows).toEqual([
+      { key: 'importDua', label: 'importDuaTaxesTotalsRow', amount: 1050 },
+    ]);
+    expect(linesBottomProps.last.taxLabelWhenSplit).toBe('lineTaxesTotalsRow');
+  });
+
+  // The block's "Total DUA" also reaches the totals summary, as an informative breakdown row.
+  it('passes the Total DUA as a breakdown row while the check is on', () => {
+    importDua.duaTotal = 6050;
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, etgoImportDua: true }} />);
+    expect(linesBottomProps.last.breakdownRows).toEqual([
+      { key: 'duaTotal', label: 'sifDataTabs.importTaxes.duaTotal', amount: 6050 },
+    ]);
+  });
+
+  it('passes no Total DUA row with the check off, on a rectificativa, with the capability off or without import rows', () => {
+    importDua.duaTotal = 6050;
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, etgoImportDua: false }} />);
+    expect(linesBottomProps.last.breakdownRows).toBeNull();
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS}
+      data={{ ...FAC_DRAFT, etgoImportDua: true, apInvoiceSubtype: 'RECTIFICATIVA' }} />);
+    expect(linesBottomProps.last.breakdownRows).toBeNull();
+    importDua.enabled = false;
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, etgoImportDua: true }} />);
+    expect(linesBottomProps.last.breakdownRows).toBeNull();
+    importDua.enabled = true;
+    importDua.duaTotal = null;
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, etgoImportDua: true }} />);
+    expect(linesBottomProps.last.breakdownRows).toBeNull();
+  });
+
+  it('passes no split without manual tax lines or with the capability off', () => {
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={FAC_DRAFT} />);
+    expect(linesBottomProps.last.splitTaxRows).toBeNull();
+    importDua.enabled = false;
+    importDua.manualTax = 1050;
+    render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={FAC_DRAFT} />);
+    expect(linesBottomProps.last.splitTaxRows).toBeNull();
   });
 });

@@ -2212,6 +2212,10 @@ function pickBackendErrorText(data) {
   if (err?.message) return err.message;
   if (typeof err === 'string') return err;
   if (data?.message) return data.message;
+  // Flat IMP-5 refusal `{error:"validation_error", detail}` (a customization's 422, e.g. the
+  // purchase-invoice import tax row on an invoice that is not an import, ETP-6284): `detail` is the
+  // backend's already-localized sentence. Without this the user saw a bare "Error 422".
+  if (typeof data?.error === 'string' && typeof data?.detail === 'string' && data.detail) return data.detail;
   return extractFirstResponseErrorsMessage(data);
 }
 
