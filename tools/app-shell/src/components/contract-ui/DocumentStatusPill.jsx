@@ -13,7 +13,7 @@ const TONE_ICON = {
   neutral: null,
 };
 
-const TONE_ICON_COLOR = {
+export const TONE_ICON_COLOR = {
   success: 'var(--status-success-fg)',
   warning: 'var(--status-warning-fg)',
   destructive: 'hsl(var(--destructive))',
@@ -33,6 +33,9 @@ const PILL_STYLE = {
   whiteSpace: 'nowrap',
   letterSpacing: '-0.01em',
 };
+
+// Opt-in full pill (ETP-5612): 28px tall, fully rounded, 2px gap. Default shape unchanged.
+const ROUND_PILL_STYLE = { height: '28px', borderRadius: '9999px', gap: '2px' };
 
 const LABEL_STYLE = { padding: '0 4px' };
 
@@ -73,7 +76,7 @@ export default function DocumentStatusPill(props) {
   );
 }
 
-function DocumentStatusPillBody({ status, label, enumLabels, enumVariants, tone: toneProp, prefix, hint, showIcon = true, icon, testId = 'document-status-pill' }) {
+function DocumentStatusPillBody({ status, label, enumLabels, enumVariants, tone: toneProp, prefix, hint, showIcon = true, icon, round = false, testId = 'document-status-pill' }) {
   const dictionary = useLocale();
   if (status == null) return null;
 
@@ -91,7 +94,7 @@ function DocumentStatusPillBody({ status, label, enumLabels, enumVariants, tone:
       data-show-icon={showIcon ? 'true' : 'false'}
       data-has-icon={hasIcon ? 'true' : undefined}
       title={hint || undefined}
-      style={{ ...PILL_STYLE, background: palette.background, color: palette.color }}
+      style={{ ...PILL_STYLE, ...(round ? ROUND_PILL_STYLE : null), background: palette.background, color: palette.color }}
     >
       {hasIcon ? icon : null}
       {!hasIcon && showIcon && Icon ? <Icon

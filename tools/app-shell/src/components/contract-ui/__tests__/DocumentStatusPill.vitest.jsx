@@ -231,6 +231,16 @@ describe('DocumentStatusPill', () => {
     });
   });
 
+  it('round prop makes a 28px fully rounded pill; default shape stays 8px', () => {
+    const { rerender } = render(<DocumentStatusPill status="X" tone="neutral" label="L" />);
+    expect(screen.getByTestId('document-status-pill').style.borderRadius).toBe('8px');
+    rerender(<DocumentStatusPill status="X" tone="neutral" label="L" round />);
+    const el = screen.getByTestId('document-status-pill');
+    expect(el.style.borderRadius).toBe('9999px');
+    expect(el.style.height).toBe('28px');
+    expect(el.style.gap).toBe('2px');
+  });
+
   it('enumVariants colours the pill per code, like the grid chip', () => {
     const variants = { CT: 'success', PE: 'neutral', AN: 'destructive', CP: 'warning' };
     const { rerender } = render(<DocumentStatusPill status="CT" enumVariants={variants} />);

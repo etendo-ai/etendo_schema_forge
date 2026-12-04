@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { PlusIcon } from '@phosphor-icons/react';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
 import { useUI } from '@/i18n';
@@ -40,12 +40,17 @@ export function PlusPillProbe({ count }) {
 export default function OtherStatusesPanel({ badges }) {
   const ui = useUI();
   const count = badges.length;
+  // Controlled so a click keeps the panel open (Radix closes a tooltip on trigger pointer-down,
+  // which made the pill look dead when clicked). Hover/focus still open it, leave/blur/Esc close it.
+  const [open, setOpen] = useState(false);
   return (
     <TooltipProvider data-testid="TooltipProvider__otherStatuses">
-      <Tooltip delayDuration={0} disableHoverableContent data-testid="Tooltip__otherStatuses">
+      <Tooltip open={open} onOpenChange={setOpen} delayDuration={0} disableHoverableContent data-testid="Tooltip__otherStatuses">
         <TooltipTrigger asChild data-testid="TooltipTrigger__otherStatuses">
           <button
             type="button"
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => setOpen(true)}
             data-rt-plus=""
             className={`${PLUS_PILL_CLS} cursor-default focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring`}
             aria-label={ui('moreStatusesCount', { count })}

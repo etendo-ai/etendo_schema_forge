@@ -1,7 +1,8 @@
 import { useMemo } from 'react';
+import { ShieldCheckIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { useAuth } from '@/auth/AuthContext.jsx';
-import DocumentStatusPill from '@/components/contract-ui/DocumentStatusPill.jsx';
+import DocumentStatusPill, { TONE_ICON_COLOR } from '@/components/contract-ui/DocumentStatusPill.jsx';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
 import { getInvoiceFiscalTargets } from '@/windows/custom/shared/fiscalTargets.js';
 import { fiscalStatusConfig } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
@@ -26,13 +27,15 @@ export default function InvoiceFiscalBadges({ data, apiBaseUrl }) {
   const badges = resolveInvoiceFiscalBadges(targets, data, { earliestSiiCutoverDate, earliestVerifactuCutoverDate });
   return badges.map(({ system, status }) => {
     const cfg = fiscalStatusConfig(status);
+    const tone = cfg?.tone ?? 'neutral';
     return (
       <DocumentStatusPill
         key={system}
         status={status}
         label={`${SYSTEM_LABEL[system]} · ${cfg ? ui(cfg.key) : status}`}
-        tone={cfg?.tone ?? 'neutral'}
-        showIcon={false}
+        tone={tone}
+        round
+        icon={<ShieldCheckIcon size={14} color={TONE_ICON_COLOR[tone]} aria-hidden="true" data-testid={`fiscal-badge-icon-${system}`} />}
         testId={`fiscal-badge-${system}`}
       />
     );
