@@ -11,6 +11,34 @@ import { useRecordToolbar, useRecordToolbarOverflow } from './record-toolbar/Rec
 import OverflowMenuItems from './record-toolbar/OverflowMenuItems.jsx';
 
 /**
+ * Role of the kebab wrapper inside a responsive record toolbar (ETP-5612): `own` when the menu
+ * has entries of its own, `overflow` when it only lists actions that did not fit. Outside a
+ * responsive toolbar the attribute is not rendered.
+ */
+function kebabRole(responsiveToolbar, hasOwnItems) {
+  if (!responsiveToolbar) return undefined;
+  return hasOwnItems ? 'own' : 'overflow';
+}
+
+/**
+ * The menu's own action entries: `menuActions` resolved for the current record, minus what the
+ * window or the role may not run. Empty when the window hides its own items.
+ */
+function resolveOwnMenuActions({ menuActions, data, statusField, windowReadOnly, capabilities, ownItemsHidden }) {
+  // ETP-5116: a read-only window (window.readOnly) must not expose ANY write
+  // action through the kebab menu — filter the whole list out, mirroring the
+  // same "!windowReadOnly && ..." pattern DetailView.jsx already applies to
+  // renderSaveActions/processes/detailProcesses (see ETP-5116 sibling commit).
+  if (ownItemsHidden || windowReadOnly) return [];
+  const resolvedActions = typeof menuActions === 'function'
+    ? menuActions({ data, status: data?.[statusField] })
+    : menuActions;
+  const normalizedActions = Array.isArray(resolvedActions) ? resolvedActions : [];
+  // ETP-5684: a role without "Show Accounting Fields" sees no post/unpost action.
+  return filterPostingActions(normalizedActions, capabilities).filter(a => a.visible !== false);
+}
+
+/**
  * Kebab ("more actions") menu of the detail toolbar.
  *
  * Owns its own open state and the hidden probe that detects whether
@@ -81,26 +109,16 @@ export function DetailMoreActionsMenu({
   // More actions — only render the button when there is something to show. In a responsive record
   // toolbar an invisible anchor stays in its place so the layout knows where ⋮ goes.
   const kebabAnchor = responsiveToolbar ? <span data-rt-kebab="anchor" hidden /> : null;
-  if (resolveHideMoreMenu(hideMoreMenu, data) && overflowed.length === 0) return kebabAnchor;
   const ownItemsHidden = resolveHideMoreMenu(hideMoreMenu, data);
-  const resolvedActions = typeof menuActions === 'function'
-    ? menuActions({ data, status: data?.[statusField] })
-    : menuActions;
-  // ETP-5116: a read-only window (window.readOnly) must not expose ANY write
-  // action through the kebab menu — filter the whole list out, mirroring the
-  // same "!windowReadOnly && ..." pattern DetailView.jsx already applies to
-  // renderSaveActions/processes/detailProcesses (see ETP-5116 sibling commit).
-  const normalizedActions = Array.isArray(resolvedActions) ? resolvedActions : [];
-  // ETP-5684: a role without "Show Accounting Fields" sees no post/unpost action.
-  const visibleActions = windowReadOnly
-    ? []
-    : filterPostingActions(normalizedActions, capabilities).filter(a => a.visible !== false);
+  if (ownItemsHidden && overflowed.length === 0) return kebabAnchor;
+  const ownActions = resolveOwnMenuActions({
+    menuActions, data, statusField, windowReadOnly, capabilities, ownItemsHidden,
+  });
   // Every existing customMenuContent implementation (GoodsShipmentMoreMenu,
   // InventoryMenuContent, InternalConsumptionActions) fires a write action
   // (post/void/update quantities) on click, so it must be gated the same way
   // rather than assumed read-only.
   const hasCustomContent = !ownItemsHidden && !windowReadOnly && customMenuContent && customMenuHasContent !== false;
-  const ownActions = ownItemsHidden ? [] : visibleActions;
   const hasOwnItems = ownActions.length > 0 || hasCustomContent;
   if (!hasOwnItems && overflowed.length === 0) return kebabAnchor;
   const currentId = data?.id || recordId;
@@ -192,7 +210,7 @@ export function DetailMoreActionsMenu({
     }
   };
   return (
-    <div className="relative" ref={moreMenuRef} data-rt-kebab={responsiveToolbar ? (hasOwnItems ? 'own' : 'overflow') : undefined}>
+    <div className="relative" ref={moreMenuRef} data-rt-kebab={kebabRole(responsiveToolbar, hasOwnItems)}>
       <button
         data-testid="action-more"
         onClick={() => setShowMoreMenu(v => !v)}

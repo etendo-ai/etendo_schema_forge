@@ -1,5 +1,5 @@
-// @covers tools/app-shell/src/windows/custom/sales-quotation/QuotationSecondaryActions.jsx
-// @covers tools/app-shell/src/windows/custom/sales-quotation/SendToEvaluationModal.jsx
+// @covers artifacts/sales-quotation/custom/QuotationSecondaryActions.jsx
+// @covers artifacts/sales-quotation/custom/SendToEvaluationModal.jsx
 // @covers tools/app-shell/src/windows/custom/shared/DocumentSecondaryActions.jsx
 // @covers tools/app-shell/src/components/contract-ui/record-toolbar/OverflowMenuItems.jsx
 import { test, expect } from '../../helpers/test.js';
