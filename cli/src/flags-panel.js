@@ -100,6 +100,13 @@ const HELP = `flags-panel — read and edit the feature-flags panel
                                 and signals (ttl-overdue, no-docs, ...), plus the totals
   debt <key> [--json]           One flag: what its points come from, hours, signals, docs
 
+  prompts list [--json]        List functional prompts and their status
+  prompts show <action> [--json]
+                               Print the effective prompt for an action
+  prompts set <action> --file <path>
+                               Save a functional prompt from a text file
+  prompts reset <action> --yes  Restore the default prompt
+
   raw <METHOD> <path> [json]    Call any panel endpoint, e.g. raw GET /api/kpis
 
 Read-only accounts (FF_READ_ONLY_USERS in the panel) can use every reading command; commands that
@@ -636,6 +643,30 @@ async function comms(key, sub, opts) {
   }
 }
 
+async function prompts(sub, args, opts) {
+  const [action] = args;
+  if (sub === 'list') {
+    need(args.length === 0, 'prompts list [--json]');
+    const { prompts: catalog } = await api('GET', '/api/prompts');
+    return opts.json ? print(catalog) : table(catalog.map((item) => [item.id, item.customized ? 'customized' : 'default']), ['ACTION', 'STATUS']);
+  }
+  need(['show', 'set', 'reset'].includes(sub) && args.length === 1 && /^[a-z-]+$/.test(action || ''),
+    'prompts list | show <action> | set <action> --file <path> | reset <action> --yes');
+  const endpoint = `/api/prompts/${action}`;
+  if (sub === 'show') {
+    const result = await api('GET', endpoint);
+    return opts.json ? print(result) : console.log(result.prompt);
+  }
+  if (sub === 'set') {
+    need(opts.file, 'prompts set <action> --file <path>');
+    await api('PUT', endpoint, { prompt: fs.readFileSync(opts.file, 'utf8') });
+    return console.log(`${action}: saved`);
+  }
+  need(opts.yes, 'prompts reset <action> --yes');
+  await api('PUT', endpoint, { prompt: null });
+  return console.log(`${action}: default restored`);
+}
+
 async function notify(key, opts) {
   const { f } = await findFlag(key);
   const c = await api('GET', `/api/flags/${key}/comms`);
@@ -1007,6 +1038,7 @@ async function main() {
     case 'comms':
       need(args[0], 'comms <key> [save|draft|preview]');
       return comms(args[0], args[1], opts);
+    case 'prompts': return prompts(args[0] || 'list', args.slice(1), opts);
     case 'notify':
       need(args[0], 'notify <key> [--version N] [--emails a,b] [--test [<email>]] --yes [--force]');
       return notify(args[0], opts);
