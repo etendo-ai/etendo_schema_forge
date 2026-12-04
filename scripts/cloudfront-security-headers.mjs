@@ -3,22 +3,26 @@
 //
 // A Response Headers Policy is account-global: changing its contents changes every
 // distribution that uses it at once. So the lifecycle is split in two:
-//   policy   creates/updates etendo-go-security-headers-v1 from
+//   policy   creates/updates the policy named by --policy (default etendo-go-security-headers-v1) from
 //            infra/cloudfront-response-headers/<name>.json. Refuses to run unless
 //            GITHUB_ENVIRONMENT=production-cloudfront (reviewed environment).
 //   apply    attach-only, per distribution: sets the policy id on the default behavior
 //            and EVERY cache behavior (get-distribution-config -> ETag ->
 //            update-distribution --if-match). Never writes the policy; fails on drift.
 //   verify   read-only; exits non-zero listing behaviors without the policy.
+//   plan-report-only compares approved sources to the deployed ETP-6444 policy without writing.
 //   rollback restores only ResponseHeadersPolicyId per behavior from a snapshot.
 //
 // Usage:
-//   node scripts/cloudfront-security-headers.mjs policy   [--dry-run]
-//   node scripts/cloudfront-security-headers.mjs apply    --distribution <id> [--snapshot-dir dir] [--dry-run] [--replace-existing]
-//   node scripts/cloudfront-security-headers.mjs verify   --distribution <id>
+//   node scripts/cloudfront-security-headers.mjs plan-report-only
+//   node scripts/cloudfront-security-headers.mjs policy   [--policy name] [--dry-run]
+//   node scripts/cloudfront-security-headers.mjs apply    --distribution <id> [--policy name] [--paths default,/assets/*] [--snapshot-dir dir] [--dry-run] [--replace-existing]
+//   node scripts/cloudfront-security-headers.mjs verify   --distribution <id> [--policy name] [--paths a,b]
 //   node scripts/cloudfront-security-headers.mjs rollback --distribution <id> (--snapshot <file> | --snapshot-dir <dir>)
 //
-// No CORS and no CSP here: CSP belongs to ETP-4572/ETP-4574. An ETag conflict fails the
+// --policy picks another policy file (default v1); --paths limits apply/verify to those behaviors
+// ('default' or path patterns). It is mandatory for every policy except v1, and the assets policy
+// refuses 'default'. The v3 policies are enforcement candidates. An ETag conflict fails the
 // run (re-run to re-read); it is never retried blindly.
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
@@ -27,6 +31,9 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const POLICY_NAME = 'etendo-go-security-headers-v1';
+export const DEPLOYED_REPORT_ONLY_POLICY_NAME = 'etendo-go-security-headers-v2';
+export const HTML_POLICY_NAME = 'etendo-go-security-headers-enforced-v3';
+export const ASSETS_POLICY_NAME = 'etendo-go-assets-headers-enforced-v3';
 export const PROTECTED_ENVIRONMENT = 'production-cloudfront';
 const POLICY_FILE = join(
   dirname(fileURLToPath(import.meta.url)),
@@ -46,8 +53,104 @@ const getDistributionConfig = (aws, id) => cf(aws, 'get-distribution-config', ['
 const updateDistribution = (aws, id, etag, config) =>
   cf(aws, UPDATE_DISTRIBUTION, ['--id', id, IF_MATCH, etag], config);
 
-export function loadDesiredPolicy(file = POLICY_FILE) {
-  return JSON.parse(readFileSync(file, 'utf8'));
+const POLICY_DIR = dirname(POLICY_FILE);
+const BASELINE_FILE = join(POLICY_DIR, 'csp-report-only.json');
+const loadCspBaseline = () => JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));
+const CUSTOM_HEADER_MAX_LENGTH = 1783;
+const POLICY_NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
+const CSP_TEMPLATE = '{{CSP}}';
+const REPORTING_TEMPLATE = '{{CSP_REPORTING_ENDPOINTS}}';
+const HTTPS_ORIGIN = /^https:\/\/[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?(:\d{1,5})?$/;
+
+export function connectOrigins(env = process.env) {
+  const origins = (env.CSP_CONNECT_ORIGINS ?? '').split(/[\s,]+/).filter(Boolean);
+  const bad = origins.find((o) => !HTTPS_ORIGIN.test(o));
+  if (origins.length === 0 || bad) {
+    throw new Error(`CSP_CONNECT_ORIGINS must list https origins${bad ? ` (invalid origin: ${bad})` : ''}`);
+  }
+  return origins;
+}
+
+export function loadDesiredPolicy(file = POLICY_FILE, env = process.env) {
+  const policy = JSON.parse(readFileSync(file, 'utf8'));
+  const csp = policy.SecurityHeadersConfig?.ContentSecurityPolicy;
+  if (csp?.ContentSecurityPolicy === CSP_TEMPLATE) {
+    const baseline = loadCspBaseline();
+    const extraOrigins = connectOrigins(env);
+    const directives = baseline.directives.map((directive) => directive.startsWith('connect-src ')
+      ? [directive, ...extraOrigins].join(' ')
+      : directive);
+    directives.push('upgrade-insecure-requests', `report-uri ${baseline.reportPath}`, `report-to ${baseline.reportingGroup}`);
+    csp.ContentSecurityPolicy = directives.join('; ');
+    const reporting = policy.CustomHeadersConfig?.Items.find(({ Value }) => Value === REPORTING_TEMPLATE);
+    if (reporting) reporting.Value = `${baseline.reportingGroup}="${baseline.reportPath}"`;
+  }
+  return policy;
+}
+
+export function loadPolicyByName(name, env = process.env) {
+  if (!POLICY_NAME_RE.test(name)) throw new Error(`invalid policy name: ${name}`);
+  return loadDesiredPolicy(join(POLICY_DIR, `${name}.json`), env);
+}
+
+// The read API can return an empty optional CSP object; the write API requires both fields.
+export function writableReportOnlyConfig(policy) {
+  const result = structuredClone(policy);
+  const nativeCsp = result.SecurityHeadersConfig?.ContentSecurityPolicy;
+  if (nativeCsp && Object.keys(nativeCsp).length === 0) delete result.SecurityHeadersConfig.ContentSecurityPolicy;
+  return result;
+}
+
+// Propose additions to the existing ETP-6444 header while retaining its reporting pipeline.
+export function planReportOnlyUpdate(policy) {
+  if (policy.Name !== DEPLOYED_REPORT_ONLY_POLICY_NAME) throw new Error('unexpected Report-Only policy name');
+  const reportOnly = writableReportOnlyConfig(policy);
+  const headers = reportOnly.CustomHeadersConfig?.Items ?? [];
+  if (reportOnly.SecurityHeadersConfig?.ContentSecurityPolicy?.ContentSecurityPolicy?.trim() ||
+      headers.some(({ Header }) => Header.toLowerCase() === 'content-security-policy')) {
+    throw new Error('the deployed policy contains enforced CSP');
+  }
+  const [first, ...duplicates] = headers.filter(({ Header }) => Header.toLowerCase() === 'content-security-policy-report-only');
+  if (duplicates.length > 0 || typeof first?.Value !== 'string' || !first.Value.trim()) {
+    throw new Error('the deployed policy must have exactly one non-empty Report-Only header');
+  }
+  const directives = first.Value.split(';');
+  if (!directives.some((directive) => /^\s*report-(?:to|uri)\s+\S/i.test(directive))) {
+    throw new Error('the deployed Report-Only policy must have an existing report collector');
+  }
+  const { directives: approved } = loadCspBaseline();
+  const additions = {};
+  for (const name of ['img-src', 'connect-src']) {
+    const matches = directives
+      .map((directive, index) => ({ directive, index }))
+      .filter(({ directive }) => directive.trim().split(/\s+/, 1)[0].toLowerCase() === name);
+    if (matches.length !== 1) throw new Error(`expected exactly one deployed ${name} directive`);
+    const [{ directive, index }] = matches;
+    const [, ...current] = directive.trim().split(/\s+/);
+    if (current.length === 0 || current.includes("'none'")) {
+      throw new Error(`unexpected empty or disabled deployed ${name} directive`);
+    }
+    const origins = approved.find((value) => value.startsWith(`${name} `)).split(' ').filter((value) => HTTPS_ORIGIN.test(value));
+    additions[name] = origins.filter((origin) => !current.includes(origin));
+    if (additions[name].length > 0) {
+      const trailing = directive.match(/\s*$/)[0];
+      directives[index] = `${directive.trimEnd()} ${additions[name].join(' ')}${trailing}`;
+    }
+  }
+  const previousLength = first.Value.length;
+  first.Value = directives.join(';');
+  if (first.Value.length > CUSTOM_HEADER_MAX_LENGTH) {
+    throw new Error(`proposed Report-Only value exceeds the CloudFront custom header limit of ${CUSTOM_HEADER_MAX_LENGTH} characters`);
+  }
+  return { reportOnly, additions, previousLength, proposedLength: first.Value.length };
+}
+
+export function planDeployedReportOnlyUpdate(aws) {
+  const policies = listPolicies(aws)
+    .filter(({ ResponseHeadersPolicyConfig }) => ResponseHeadersPolicyConfig?.Name === DEPLOYED_REPORT_ONLY_POLICY_NAME);
+  if (policies.length !== 1) throw new Error(`expected exactly one policy named ${DEPLOYED_REPORT_ONLY_POLICY_NAME}`);
+  const { additions, previousLength, proposedLength } = planReportOnlyUpdate(policies[0].ResponseHeadersPolicyConfig);
+  return { policy: DEPLOYED_REPORT_ONLY_POLICY_NAME, additions, previousLength, proposedLength };
 }
 
 // Sorted keys; drops undefined/null and empty or defaulted sections (e.g. `{ Quantity: 0 }`,
@@ -82,10 +185,17 @@ export function planPolicy(existing, desired) {
     : { action: 'update', id: m.Id };
 }
 
+function assertCandidateWriteAllowed(name, dryRun) {
+  if (!dryRun && [HTML_POLICY_NAME, ASSETS_POLICY_NAME].includes(name)) {
+    throw new Error('v3 CSP writes are disabled pending reconciliation with the deployed Report-Only policy (docs/ops/cloudfront-security-headers.md)');
+  }
+}
+
 export function policyEnvironment({ aws, desired = loadDesiredPolicy(), dryRun = false, env = process.env }) {
   if (env.GITHUB_ENVIRONMENT !== PROTECTED_ENVIRONMENT) {
     throw new Error(`policy changes are account-global and only run in the ${PROTECTED_ENVIRONMENT} environment`);
   }
+  assertCandidateWriteAllowed(desired.Name, dryRun);
   const plan = planPolicy(listPolicies(aws), desired);
   if (plan.action === 'noop' || dryRun) return plan;
   if (plan.action === 'create') {
@@ -94,6 +204,17 @@ export function policyEnvironment({ aws, desired = loadDesiredPolicy(), dryRun =
   const { ETag } = cf(aws, 'get-response-headers-policy', ['--id', plan.id]);
   cf(aws, 'update-response-headers-policy', ['--id', plan.id, IF_MATCH, ETag], desired);
   return plan;
+}
+
+// Fails closed: any policy other than v1 is scoped, so an empty selection can never attach a
+// document policy to asset behaviors (or the reverse). The assets policy never goes on `default`
+// (the HTML document behavior).
+export function assertPathsAllowed(desired, paths) {
+  if (desired.Name === POLICY_NAME) return;
+  if (!paths?.length) throw new Error(`${desired.Name} requires an explicit --paths (v1 is the only policy that defaults to every behavior)`);
+  if (desired.Name === ASSETS_POLICY_NAME && paths.includes('default')) {
+    throw new Error(`${desired.Name} must not be attached to the default (HTML) behavior`);
+  }
 }
 
 const behaviors = (config) => [
@@ -105,12 +226,21 @@ const hasEdgeResponseHook = (b) =>
   [...(b.FunctionAssociations?.Items ?? []), ...(b.LambdaFunctionAssociations?.Items ?? [])]
     .some((a) => EDGE_RESPONSE_EVENTS.has(a.EventType));
 
-export function attachPolicy(config, policyId, { replaceExisting = false } = {}) {
+// `paths` limits the operation to those behaviors ('default' or a path pattern); unknown ones throw.
+const selectBehaviors = (config, paths) => {
+  const all = behaviors(config);
+  if (!paths?.length) return all;
+  const unknown = paths.filter((p) => !all.some(({ label }) => label === p));
+  if (unknown.length > 0) throw new Error(`not behaviors of this distribution: ${unknown.join(', ')}`);
+  return all.filter(({ label }) => paths.includes(label));
+};
+
+export function attachPolicy(config, policyId, { replaceExisting = false, paths } = {}) {
   const next = structuredClone(config);
   const attach = [];
   const conflicts = [];
   const edgeHooks = [];
-  for (const { label, behavior } of behaviors(next)) {
+  for (const { label, behavior } of selectBehaviors(next, paths)) {
     const current = behavior.ResponseHeadersPolicyId;
     if (hasEdgeResponseHook(behavior)) edgeHooks.push(label);
     if (current === policyId) continue;
@@ -124,8 +254,8 @@ export function attachPolicy(config, policyId, { replaceExisting = false } = {})
   return { config: next, changed: attach.length > 0, attach, conflicts, edgeHooks };
 }
 
-export function verifyDistribution(config, policyId) {
-  const missing = behaviors(config)
+export function verifyDistribution(config, policyId, { paths } = {}) {
+  const missing = selectBehaviors(config, paths)
     .filter(({ behavior }) => behavior.ResponseHeadersPolicyId !== policyId)
     .map(({ label }) => label);
   return { ok: missing.length === 0, missing };
@@ -137,10 +267,11 @@ function findPolicy(aws, desired) {
   return { plan, found: plan.action !== 'create' };
 }
 
-export function verifyEnvironment({ aws, distributionId, desired = loadDesiredPolicy() }) {
+export function verifyEnvironment({ aws, distributionId, desired = loadDesiredPolicy(), paths }) {
+  assertPathsAllowed(desired, paths);
   const { plan, found } = findPolicy(aws, desired);
   if (!found) throw new Error(`policy ${desired.Name} not found`);
-  const v = verifyDistribution(getDistributionConfig(aws, distributionId).DistributionConfig, plan.id);
+  const v = verifyDistribution(getDistributionConfig(aws, distributionId).DistributionConfig, plan.id, { paths });
   const drift = plan.action === 'update';
   return { ...v, ok: v.ok && !drift, drift, policyId: plan.id };
 }
@@ -148,8 +279,10 @@ export function verifyEnvironment({ aws, distributionId, desired = loadDesiredPo
 const stamp = () => new Date().toISOString().replace(/[:.]/g, '-');
 
 export function applyEnvironment({
-  aws, distributionId, snapshotDir, desired = loadDesiredPolicy(), dryRun = false, replaceExisting = false,
+  aws, distributionId, snapshotDir, desired = loadDesiredPolicy(), dryRun = false, replaceExisting = false, paths,
 }) {
+  assertCandidateWriteAllowed(desired.Name, dryRun);
+  assertPathsAllowed(desired, paths);
   const { plan: found, found: exists } = findPolicy(aws, desired);
   if (!exists && !dryRun) throw new Error(`policy ${desired.Name} not found: run the policy step first`);
   if (found.action === 'update') {
@@ -159,7 +292,7 @@ export function applyEnvironment({
 
   const got = getDistributionConfig(aws, distributionId);
   const { config, changed, attach, conflicts, edgeHooks } =
-    attachPolicy(got.DistributionConfig, policy.id ?? PLACEHOLDER_ID, { replaceExisting });
+    attachPolicy(got.DistributionConfig, policy.id ?? PLACEHOLDER_ID, { replaceExisting, paths });
   const report = { attach, conflicts, edgeHooks };
 
   mkdirSync(snapshotDir, { recursive: true });
@@ -175,7 +308,7 @@ export function applyEnvironment({
   }
 
   updateDistribution(aws, distributionId, got.ETag, config);
-  const check = verifyDistribution(getDistributionConfig(aws, distributionId).DistributionConfig, policy.id);
+  const check = verifyDistribution(getDistributionConfig(aws, distributionId).DistributionConfig, policy.id, { paths });
   if (!check.ok) throw new Error(`policy missing on behaviors: ${check.missing.join(', ')}`);
   return { ...result, updated: true };
 }
@@ -236,24 +369,38 @@ export function cliAws(args, body) {
   }
 }
 
-const USAGE = 'usage: cloudfront-security-headers.mjs policy|apply|verify|rollback [--distribution <id>] [--snapshot-dir d] [--snapshot f] [--dry-run] [--replace-existing]';
+const USAGE = 'usage: cloudfront-security-headers.mjs policy|apply|verify|rollback|plan-report-only [--distribution <id>] [--policy name] [--paths a,b] [--snapshot-dir d] [--snapshot f] [--dry-run] [--replace-existing]';
+
+const loadSelected = (name) => (name ? loadPolicyByName(name) : loadDesiredPolicy());
 
 function main(argv) {
   const [cmd, ...rest] = argv;
   const opt = (n) => { const i = rest.indexOf(`--${n}`); return i < 0 ? undefined : rest[i + 1]; };
+  if (cmd === 'plan-report-only') {
+    console.log(JSON.stringify(planDeployedReportOnlyUpdate(cliAws)));
+    return;
+  }
   const distributionId = opt('distribution');
   const dryRun = rest.includes('--dry-run');
+  const paths = opt('paths')?.split(',').filter(Boolean);
   if (!['policy', 'apply', 'verify', 'rollback'].includes(cmd) || (cmd !== 'policy' && !distributionId)) {
     console.error(USAGE);
     process.exit(2);
   }
+  // Loaded only for the commands that use it, after validation (a v3 policy needs CSP_CONNECT_ORIGINS).
+  const policyName = opt('policy');
+  if (rest.includes('--policy') && (!policyName || !POLICY_NAME_RE.test(policyName))) {
+    throw new Error('--policy requires a valid policy name');
+  }
+  if (['policy', 'apply'].includes(cmd)) assertCandidateWriteAllowed(policyName, dryRun);
+  const desired = cmd === 'rollback' ? undefined : loadSelected(policyName);
   if (cmd === 'policy') {
-    console.log(JSON.stringify(policyEnvironment({ aws: cliAws, dryRun })));
+    console.log(JSON.stringify(policyEnvironment({ aws: cliAws, desired, dryRun })));
   } else if (cmd === 'apply') {
     const snapshotDir = resolve(opt('snapshot-dir') ?? 'cf-snapshots');
-    console.log(JSON.stringify(applyEnvironment({ aws: cliAws, distributionId, snapshotDir, dryRun, replaceExisting: rest.includes('--replace-existing') })));
+    console.log(JSON.stringify(applyEnvironment({ aws: cliAws, distributionId, snapshotDir, desired, paths, dryRun, replaceExisting: rest.includes('--replace-existing') })));
   } else if (cmd === 'verify') {
-    const v = verifyEnvironment({ aws: cliAws, distributionId });
+    const v = verifyEnvironment({ aws: cliAws, distributionId, desired, paths });
     console.log(JSON.stringify(v));
     if (!v.ok) process.exit(1);
   } else {

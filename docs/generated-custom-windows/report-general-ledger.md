@@ -77,3 +77,7 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 - `tools/app-shell/src/pages/ReportViewerPage.jsx` renders the localized title and handles the `trial-balance-drilldown` postMessage that opens this report.
 - `tools/app-shell/vite-plugins/report-api.js` mirrors the `product-all` selector for the dev report API (ETP-6080).
 - Interactive view (ETP-6512): `tools/app-shell/src/components/reports/dynamic/DynamicLedgerView.jsx`; core `toLedgerAccounts` / `shapeLedger` / `buildRenderLedger` (`cli/src/report-grouping.js`) shared by the screen and `/render` (`meta.ledger`); the `meta.ledger` branch of the three templates. Engine notes: `docs/dynamic-reports.md` → *A non-tree body: the account blocks*.
+
+## Template links and the CSP (ETP-6558)
+
+The classic (template) preview of this report renders in an iframe that inherits the app CSP, so its drill/document links carry no inline `on*` handler: each link is a `data-report-action` attribute plus kebab-case `data-*` values, turned into the viewer's message by `tools/app-shell/src/components/reports/reportActionBridge.js`.

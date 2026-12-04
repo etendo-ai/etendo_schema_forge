@@ -71,3 +71,7 @@ Selections (org, period, pickers, `groupBy`, the toggles, `compareMovements`) pe
 - `artifacts/report-trial-balance/template.hbs`, `template-excel.hbs`, `template-csv.hbs`: both shapes (`{{#if meta.chartTotals}}`).
 - `tools/app-shell/test/report-trial-balance-account-blocks.test.js`, `report-trial-balance-account-level.test.js`, and the `dynamic/__tests__` vitest suites.
 - `tools/app-shell/vite-plugins/report-api.js`: dev engine mirror of the core `/query` and `/render` tree path.
+
+## Template links and the CSP (ETP-6558)
+
+The classic (template) preview of this report renders in an iframe that inherits the app CSP, so its drill/document links carry no inline `on*` handler: each link is a `data-report-action` attribute plus kebab-case `data-*` values, turned into the viewer's message by `tools/app-shell/src/components/reports/reportActionBridge.js`.
