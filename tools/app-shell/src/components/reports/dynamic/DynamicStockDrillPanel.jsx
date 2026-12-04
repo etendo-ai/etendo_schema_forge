@@ -85,23 +85,23 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
   const ui = useUI();
   const columns = showWarehouse ? 9 : 8;
   return (
-    <Table className="text-sm">
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead className={`${head} text-left`}>{ui('dynamicReportDate')}</TableHead>
-          <TableHead className={`${head} text-left`}>{ui('stockReportType')}</TableHead>
-          <TableHead className={`${head} text-left`}>{ui('stockReportDocument')}</TableHead>
-          {showWarehouse && <TableHead className={`${head} text-left`}>{ui('stockReportWarehouse')}</TableHead>}
-          <TableHead className={`${head} text-left`}>{ui('stockReportPartnerDetail')}</TableHead>
-          <TableHead className={`${head} text-right`}>{ui('stockReportIn')}</TableHead>
-          <TableHead className={`${head} text-right`}>{ui('stockReportOut')}</TableHead>
-          <TableHead className={`${head} text-right`}>{ui('stockReportBalance')}</TableHead>
-          <TableHead className={`${head} text-right`}>{ui('stockReportUnitCost')}</TableHead>
+    <Table className="text-sm" data-testid="Table__508f54">
+      <TableHeader data-testid="TableHeader__508f54">
+        <TableRow className="hover:bg-transparent" data-testid="TableRow__508f54">
+          <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('dynamicReportDate')}</TableHead>
+          <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportType')}</TableHead>
+          <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportDocument')}</TableHead>
+          {showWarehouse && <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportWarehouse')}</TableHead>}
+          <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportPartnerDetail')}</TableHead>
+          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportIn')}</TableHead>
+          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportOut')}</TableHead>
+          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportBalance')}</TableHead>
+          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportUnitCost')}</TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody data-testid="TableBody__508f54">
         {rows.length === 0 && (
-          <TableRow><TableCell colSpan={columns + 1} className={`${cell} text-muted-foreground`} data-testid="DynamicStockDrill__empty">{ui('stockReportNoMovements')}</TableCell></TableRow>
+          <TableRow data-testid="TableRow__508f54"><TableCell colSpan={columns + 1} className={`${cell} text-muted-foreground`} data-testid="DynamicStockDrill__empty">{ui('stockReportNoMovements')}</TableCell></TableRow>
         )}
         {rows.map((r) => (
           <TableRow
@@ -110,22 +110,24 @@ function MovementsTable({ rows, showWarehouse, dateText, onOpen, currency }) {
             onClick={() => onOpen(r)}
             data-testid="DynamicStockDrill__row"
           >
-            <TableCell className={`${cell} whitespace-nowrap`}>{dateText(r.movement_date)}</TableCell>
-            <TableCell className={cell}><KindBadge movement={r} data-testid="KindBadge__stock" /></TableCell>
-            <TableCell className={cell}>
+            <TableCell className={`${cell} whitespace-nowrap`} data-testid="TableCell__508f54">{dateText(r.movement_date)}</TableCell>
+            <TableCell className={cell} data-testid="TableCell__508f54"><KindBadge movement={r} data-testid="KindBadge__stock" /></TableCell>
+            <TableCell className={cell} data-testid="TableCell__508f54">
               <Button type="button" variant="link" className="h-auto p-0" onClick={(e) => { e.stopPropagation(); onOpen(r); }} data-testid="DynamicStockDrill__openMovement">
                 {r.document_no || ui('stockReportNoNumber')}
               </Button>
             </TableCell>
-            {showWarehouse && <TableCell className={cell}>{r.warehouse_name}</TableCell>}
-            <TableCell className={cell}>
+            {showWarehouse && <TableCell className={cell} data-testid="TableCell__508f54">{r.warehouse_name}</TableCell>}
+            <TableCell className={cell} data-testid="TableCell__508f54">
               {r.bpartner_name}
               {r.detail && <span className="block text-xs text-muted-foreground">{r.detail}</span>}
             </TableCell>
-            <TableCell className={cn(num, 'text-status-success-foreground')}>{units(r.qty_in)}</TableCell>
-            <TableCell className={cn(num, 'text-destructive')}>{units(r.qty_out)}</TableCell>
-            <TableCell className={num}>{unitsOrZero(r.running_qty)}</TableCell>
-            <TableCell className={num}>{r.unit_cost == null ? '—' : formatCurrency(currency ?? null, r.unit_cost)}</TableCell>
+            <TableCell
+              className={cn(num, 'text-status-success-foreground')}
+              data-testid="TableCell__508f54">{units(r.qty_in)}</TableCell>
+            <TableCell className={cn(num, 'text-destructive')} data-testid="TableCell__508f54">{units(r.qty_out)}</TableCell>
+            <TableCell className={num} data-testid="TableCell__508f54">{unitsOrZero(r.running_qty)}</TableCell>
+            <TableCell className={num} data-testid="TableCell__508f54">{r.unit_cost == null ? '—' : formatCurrency(currency ?? null, r.unit_cost)}</TableCell>
           </TableRow>
         ))}
       </TableBody>
@@ -186,7 +188,7 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
           options={[{ value: '', label: ui('stockReportAllTypes') }, ...types.map((t) => ({ value: t, label: ui(KIND_BADGE[t][0]) }))]}
           ariaLabel={ui('stockReportDocType')}
           testId="DynamicStockDrill__type"
-        />
+          data-testid="ReportSelect__508f54" />
       </div>
       <Status
         loading={loading}
@@ -235,36 +237,39 @@ function DocumentLines({ lines, source, target, currency }) {
   };
   return (
     <div className="overflow-x-auto rounded-lg border border-border/40">
-      <Table className="text-sm">
-        <TableHeader>
-          <TableRow className="hover:bg-transparent">
-            <TableHead className={`${head} text-left`}>{ui('stockReportReference')}</TableHead>
-            <TableHead className={`${head} text-left`}>{ui('stockReportProduct')}</TableHead>
-            {manyWarehouses && <TableHead className={`${head} text-left`}>{ui('stockReportWarehouse')}</TableHead>}
-            <TableHead className={`${head} text-right`}>{ui(isInventory ? 'stockReportAdjustment' : 'stockReportQuantity')}</TableHead>
-            <TableHead className={`${head} text-right`}>{ui('stockReportUnitCost')}</TableHead>
-            <TableHead className={`${head} text-right`}>{ui('stockReportAmount')}</TableHead>
+      <Table className="text-sm" data-testid="Table__508f54">
+        <TableHeader data-testid="TableHeader__508f54">
+          <TableRow className="hover:bg-transparent" data-testid="TableRow__508f54">
+            <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportReference')}</TableHead>
+            <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportProduct')}</TableHead>
+            {manyWarehouses && <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportWarehouse')}</TableHead>}
+            <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui(isInventory ? 'stockReportAdjustment' : 'stockReportQuantity')}</TableHead>
+            <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportUnitCost')}</TableHead>
+            <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportAmount')}</TableHead>
           </TableRow>
         </TableHeader>
-        <TableBody>
+        <TableBody data-testid="TableBody__508f54">
           {lines.map((l, i) => {
             const mine = l.product_id === target.productId;
             return (
               <TableRow key={`${l.line_no}-${i}`} className={cn(mine && 'bg-primary/10 font-semibold')} {...(mine ? { 'data-source': true } : {})} data-testid="DynamicStockDrill__docLine">
-                <TableCell className={cell}>{l.product_value}</TableCell>
-                <TableCell className={cell}>{l.product_name}</TableCell>
-                {manyWarehouses && <TableCell className={cell}>{l.warehouse_name}</TableCell>}
-                <TableCell className={num}>{qtyText(l)}</TableCell>
-                <TableCell className={num}>{l.unit_cost == null ? '—' : formatCurrency(currency ?? null, l.unit_cost)}</TableCell>
-                <TableCell className={num}>{l.unit_cost == null ? '—' : formatCurrency(currency ?? null, Math.abs(Number(l.qty) || 0) * Number(l.unit_cost))}</TableCell>
+                <TableCell className={cell} data-testid="TableCell__508f54">{l.product_value}</TableCell>
+                <TableCell className={cell} data-testid="TableCell__508f54">{l.product_name}</TableCell>
+                {manyWarehouses && <TableCell className={cell} data-testid="TableCell__508f54">{l.warehouse_name}</TableCell>}
+                <TableCell className={num} data-testid="TableCell__508f54">{qtyText(l)}</TableCell>
+                <TableCell className={num} data-testid="TableCell__508f54">{l.unit_cost == null ? '—' : formatCurrency(currency ?? null, l.unit_cost)}</TableCell>
+                <TableCell className={num} data-testid="TableCell__508f54">{l.unit_cost == null ? '—' : formatCurrency(currency ?? null, Math.abs(Number(l.qty) || 0) * Number(l.unit_cost))}</TableCell>
               </TableRow>
             );
           })}
         </TableBody>
-        <TableFooter>
+        <TableFooter data-testid="TableFooter__508f54">
           <TableRow className="font-semibold" data-testid="DynamicStockDrill__docTotal">
-            <TableCell className={cell} colSpan={manyWarehouses ? 5 : 4}>{ui('stockReportTotal')}</TableCell>
-            <TableCell className={num}>{formatCurrency(currency ?? null, total)}</TableCell>
+            <TableCell
+              className={cell}
+              colSpan={manyWarehouses ? 5 : 4}
+              data-testid="TableCell__508f54">{ui('stockReportTotal')}</TableCell>
+            <TableCell className={num} data-testid="TableCell__508f54">{formatCurrency(currency ?? null, total)}</TableCell>
           </TableRow>
         </TableFooter>
       </Table>
@@ -312,7 +317,7 @@ function SourceDocument({ lines, movement, target, dateText, currency }) {
       <div className="flex flex-wrap items-center gap-2" data-testid="DynamicStockDrill__related">
         <span className="text-xs font-semibold tracking-wide text-muted-foreground">{ui('stockReportRelated')}</span>
         {related.length
-          ? related.map((label) => <Tag key={label} variant="neutral" label={label} />)
+          ? related.map((label) => <Tag key={label} variant="neutral" label={label} data-testid="Tag__508f54" />)
           : <span className="text-xs text-muted-foreground">{ui('stockReportRelatedNone')}</span>}
       </div>
     </div>
@@ -323,21 +328,21 @@ function SourceDocument({ lines, movement, target, dateText, currency }) {
 function MovementLine({ movement, target, currency }) {
   const ui = useUI();
   return (
-    <Table className="text-sm">
-      <TableHeader>
-        <TableRow className="hover:bg-transparent">
-          <TableHead className={`${head} text-left`}>{ui('stockReportProduct')}</TableHead>
-          <TableHead className={`${head} text-right`}>{ui('stockReportIn')}</TableHead>
-          <TableHead className={`${head} text-right`}>{ui('stockReportOut')}</TableHead>
-          <TableHead className={`${head} text-right`}>{ui('stockReportUnitCost')}</TableHead>
+    <Table className="text-sm" data-testid="Table__508f54">
+      <TableHeader data-testid="TableHeader__508f54">
+        <TableRow className="hover:bg-transparent" data-testid="TableRow__508f54">
+          <TableHead className={`${head} text-left`} data-testid="TableHead__508f54">{ui('stockReportProduct')}</TableHead>
+          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportIn')}</TableHead>
+          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportOut')}</TableHead>
+          <TableHead className={`${head} text-right`} data-testid="TableHead__508f54">{ui('stockReportUnitCost')}</TableHead>
         </TableRow>
       </TableHeader>
-      <TableBody>
+      <TableBody data-testid="TableBody__508f54">
         <TableRow className="bg-primary/10 font-semibold" data-source data-testid="DynamicStockDrill__docLine">
-          <TableCell className={cell}>{target.productName}</TableCell>
-          <TableCell className={num}>{units(movement.qty_in)}</TableCell>
-          <TableCell className={num}>{units(movement.qty_out)}</TableCell>
-          <TableCell className={num}>{movement.unit_cost == null ? '—' : formatCurrency(currency ?? null, movement.unit_cost)}</TableCell>
+          <TableCell className={cell} data-testid="TableCell__508f54">{target.productName}</TableCell>
+          <TableCell className={num} data-testid="TableCell__508f54">{units(movement.qty_in)}</TableCell>
+          <TableCell className={num} data-testid="TableCell__508f54">{units(movement.qty_out)}</TableCell>
+          <TableCell className={num} data-testid="TableCell__508f54">{movement.unit_cost == null ? '—' : formatCurrency(currency ?? null, movement.unit_cost)}</TableCell>
         </TableRow>
       </TableBody>
     </Table>
@@ -425,7 +430,11 @@ export default function DynamicStockDrillPanel({ reportTitle, target, period, or
         {/* The crumbs below are the visible header (as in the prototype): the title only names the dialog for assistive tech. */}
         <SheetTitle className="sr-only" data-testid="SheetTitle__stockDrill">{crumbs[crumbs.length - 1].label}</SheetTitle>
         <SheetDescription asChild data-testid="SheetDescription__stockDrill">
-          <DrillCrumbs crumbs={crumbs} label={ui('dynamicReportDrillPath')} prefix="DynamicStockDrill" />
+          <DrillCrumbs
+            crumbs={crumbs}
+            label={ui('dynamicReportDrillPath')}
+            prefix="DynamicStockDrill"
+            data-testid="DrillCrumbs__508f54" />
         </SheetDescription>
         {/* Kept mounted behind the document step: going back keeps the search and the type, and asks nothing again. */}
         {target && (

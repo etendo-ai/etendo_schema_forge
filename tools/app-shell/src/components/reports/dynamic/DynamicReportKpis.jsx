@@ -30,7 +30,13 @@ function Kpi({ card: { id, value, refValue, percent, delta, trend, up, tone }, l
   const ui = useUI();
   const text = (v) => kpiText(v, percent);
   return (
-    <ReportKpiCard testId={`DynamicReportKpis__${id}`} label={label} hint={hint} value={text(value)} tone={tone}>
+    <ReportKpiCard
+      testId={`DynamicReportKpis__${id}`}
+      label={label}
+      hint={hint}
+      value={text(value)}
+      tone={tone}
+      data-testid="ReportKpiCard__5cc5db">
       {compare && (
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1 min-w-0 text-xs text-muted-foreground">
           {delta && <TrendPill

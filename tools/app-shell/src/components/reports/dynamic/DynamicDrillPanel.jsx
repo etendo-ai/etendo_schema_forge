@@ -46,7 +46,7 @@ export function useDrillTiming(session, type, settled, errorCode) {
 export function Status({ loading, error, errorCode, empty }) {
   const ui = useUI();
   const errorText = useErrorText(error, errorCode);
-  if (errorText) return <ReportError testId="DynamicDrillPanel__error">{errorText}</ReportError>;
+  if (errorText) return <ReportError testId="DynamicDrillPanel__error" data-testid="ReportError__7ed12e">{errorText}</ReportError>;
   if (loading && empty) return <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicDrillPanel__loading" />;
   if (empty) return <p className="text-sm text-muted-foreground" data-testid="DynamicDrillPanel__empty">{ui('noResults')}</p>;
   return null;
@@ -136,19 +136,19 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
         empty={!shown.length}
         data-testid="Status__7ed12e" />
       {shown.length > 0 && (
-        <Table className="text-sm">
-          <TableHeader>
-            <TableRow className="hover:bg-transparent">
-              <TableHead className={`${head} text-left`}>{ui('dynamicReportDate')}</TableHead>
-              <TableHead className={`${head} text-left`}>{ui('dynamicReportDescription')}</TableHead>
-              <TableHead className={`${head} text-right`}>{ui('dynamicReportDebit')}</TableHead>
-              <TableHead className={`${head} text-right`}>{ui('dynamicReportCredit')}</TableHead>
+        <Table className="text-sm" data-testid="Table__7ed12e">
+          <TableHeader data-testid="TableHeader__7ed12e">
+            <TableRow className="hover:bg-transparent" data-testid="TableRow__7ed12e">
+              <TableHead className={`${head} text-left`} data-testid="TableHead__7ed12e">{ui('dynamicReportDate')}</TableHead>
+              <TableHead className={`${head} text-left`} data-testid="TableHead__7ed12e">{ui('dynamicReportDescription')}</TableHead>
+              <TableHead className={`${head} text-right`} data-testid="TableHead__7ed12e">{ui('dynamicReportDebit')}</TableHead>
+              <TableHead className={`${head} text-right`} data-testid="TableHead__7ed12e">{ui('dynamicReportCredit')}</TableHead>
             </TableRow>
           </TableHeader>
-          <TableBody>
+          <TableBody data-testid="TableBody__7ed12e">
             {shown.map((r, i) => (
               <TableRow key={`${r.fact_acct_group_id}-${i}`} data-testid="DynamicDrillPanel__ledgerRow">
-                <TableCell className={cell}>
+                <TableCell className={cell} data-testid="TableCell__7ed12e">
                   {onOpenEntry ? (
                     <Button
                       type="button"
@@ -161,9 +161,9 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
                     </Button>
                   ) : dateText(r.dateacct)}
                 </TableCell>
-                <TableCell className={cell}>{r.groupbyname}</TableCell>
-                <TableCell className={num}>{amount(r.amtacctdr)}</TableCell>
-                <TableCell className={num}>{amount(r.amtacctcr)}</TableCell>
+                <TableCell className={cell} data-testid="TableCell__7ed12e">{r.groupbyname}</TableCell>
+                <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctdr)}</TableCell>
+                <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctcr)}</TableCell>
               </TableRow>
             ))}
           </TableBody>
@@ -202,15 +202,15 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
         <>
           {/* As the Journal list and the General Ledger print it (`docTypeLabel`), not the dictionary name. */}
           <p className="text-xs text-muted-foreground">{docTypeLabel(rows[0].docbasetype, rows[0].isreturn, rows[0].document_type, locale)}</p>
-          <Table className="text-sm">
-            <TableHeader>
-              <TableRow className="hover:bg-transparent">
-                <TableHead className={`${head} text-left`}>{ui('dynamicReportConcept')}</TableHead>
-                <TableHead className={`${head} text-right`}>{ui('dynamicReportDebit')}</TableHead>
-                <TableHead className={`${head} text-right`}>{ui('dynamicReportCredit')}</TableHead>
+          <Table className="text-sm" data-testid="Table__7ed12e">
+            <TableHeader data-testid="TableHeader__7ed12e">
+              <TableRow className="hover:bg-transparent" data-testid="TableRow__7ed12e">
+                <TableHead className={`${head} text-left`} data-testid="TableHead__7ed12e">{ui('dynamicReportConcept')}</TableHead>
+                <TableHead className={`${head} text-right`} data-testid="TableHead__7ed12e">{ui('dynamicReportDebit')}</TableHead>
+                <TableHead className={`${head} text-right`} data-testid="TableHead__7ed12e">{ui('dynamicReportCredit')}</TableHead>
               </TableRow>
             </TableHeader>
-            <TableBody>
+            <TableBody data-testid="TableBody__7ed12e">
               {rows.map((r, i) => (
                 <TableRow
                   key={`${r.account_no}-${i}`}
@@ -218,7 +218,7 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
                   data-source={r.account_no === accountValue || undefined}
                   data-testid="DynamicDrillPanel__entryRow"
                 >
-                  <TableCell className={cell}>
+                  <TableCell className={cell} data-testid="TableCell__7ed12e">
                     {onOpenAccount ? (
                       <Button
                         type="button"
@@ -231,8 +231,8 @@ function Entry({ params, locale, accountValue, session, onOpenAccount = null }) 
                       </Button>
                     ) : `${r.account_no} - ${r.account_name}`}
                   </TableCell>
-                  <TableCell className={num}>{amount(r.amtacctdr)}</TableCell>
-                  <TableCell className={num}>{amount(r.amtacctcr)}</TableCell>
+                  <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctdr)}</TableCell>
+                  <TableCell className={num} data-testid="TableCell__7ed12e">{amount(r.amtacctcr)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>

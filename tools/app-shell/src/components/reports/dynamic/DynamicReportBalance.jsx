@@ -25,7 +25,12 @@ export default function DynamicReportBalance({ balance, partial = false, product
   }
   const text = sheet ? sheetText(balance, partial, productFiltered, ui) : trialText(balance, partial, ui);
   // A real mismatch is an error banner; a partial result (filters) is only a note.
-  if (!partial) return <ReportError className="mb-3" testId="DynamicReportBalance__error">{text}</ReportError>;
+  if (!partial) return (
+    <ReportError
+      className="mb-3"
+      testId="DynamicReportBalance__error"
+      data-testid="ReportError__7b8cfa">{text}</ReportError>
+  );
   return (
     <p className="flex items-start gap-1.5 text-xs mb-3 text-muted-foreground" data-testid="DynamicReportBalance__partial">
       <WarningIcon className="w-4 h-4 shrink-0" data-testid="Warning__balance" />

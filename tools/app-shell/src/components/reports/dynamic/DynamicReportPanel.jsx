@@ -77,7 +77,7 @@ function ListFilter({ name, label, options, value, onChange }) {
 /** The org picker's options. */
 export const orgOptions = (orgs) => orgs.map((o) => ({ value: o.id, label: o.name }));
 
-/** "Expandir todo" / "Contraer todo", shared by every panel. */
+/** The expand-all / collapse-all buttons, shared by every panel. */
 export function FoldButtons({ ui, onExpandAll, onCollapseAll }) {
   return (
     <div className="flex gap-2">
@@ -98,7 +98,7 @@ export function EndShortcuts({ kinds, keys, shortcut, dates, onShortcut, ariaLab
       items={kinds.map((kind) => ({ key: kind, label: ui(keys[kind]), disabled: !dates[kind], testId: `DynamicReportPanel__shortcut-${kind}` }))}
       active={kinds.indexOf(shortcut)}
       onChange={(i) => onShortcut(kinds[i])}
-    />
+      data-testid="SegmentedTabs__f52339" />
   );
 }
 
@@ -142,7 +142,7 @@ export default function DynamicReportPanel({
           className="relative max-md:w-full max-md:justify-start max-md:px-2"
           onClick={() => onToggleCollapsed?.(false)}
           testId="DynamicReportPanel__expand"
-        >
+          data-testid="ReportIconButton__f52339">
           <ExpandIcon className="hidden md:block" data-testid="ChevronRight__panel" />
           <SlidersHorizontalIcon className="md:hidden" data-testid="SlidersHorizontal__panel" />
           {activeFilterCount > 0 && (
@@ -171,7 +171,7 @@ export default function DynamicReportPanel({
             label={toggleLabel}
             onClick={() => onToggleCollapsed(true)}
             testId="DynamicReportPanel__collapse"
-          >
+            data-testid="ReportIconButton__f52339">
             <CollapseIcon data-testid="ChevronLeft__panel" />
           </ReportIconButton>
         )}
@@ -180,16 +180,29 @@ export default function DynamicReportPanel({
       {customSections ?? (<>
       <Section title={sectionLabel('periodo')} data-testid="Section__f52339">
         <div className="grid grid-cols-2 gap-2">
-          <Field label={ledgerStart ? ui('dynamicReportLedgerStart') : label('dateFrom')} htmlFor={fieldId('dateFrom')}>
+          <Field
+            label={ledgerStart ? ui('dynamicReportLedgerStart') : label('dateFrom')}
+            htmlFor={fieldId('dateFrom')}
+            data-testid="Field__f52339">
             <DateField id={fieldId('dateFrom')} value={state.dateFrom} onChange={(v) => onChange({ dateFrom: v })} data-testid="DynamicReportPanel__dateFrom" />
           </Field>
-          <Field label={label('dateTo')} htmlFor={fieldId('dateTo')}>
+          <Field
+            label={label('dateTo')}
+            htmlFor={fieldId('dateTo')}
+            data-testid="Field__f52339">
             <DateField id={fieldId('dateTo')} value={state.dateTo} onChange={(v) => onChange({ dateTo: v })} data-testid="DynamicReportPanel__dateTo" />
           </Field>
         </div>
         {ledgerStart && <p className="text-xs text-muted-foreground" data-testid="DynamicReportPanel__ledgerStartHint">{ui('dynamicReportLedgerStartHint')}</p>}
         {endShortcuts ? (
-          <EndShortcuts kinds={endShortcuts.filter((kind) => END_SHORTCUTS[kind])} keys={END_SHORTCUTS} shortcut={shortcut} dates={endShortcutDates} onShortcut={onShortcut} ariaLabel={label('dateTo')} />
+          <EndShortcuts
+            kinds={endShortcuts.filter((kind) => END_SHORTCUTS[kind])}
+            keys={END_SHORTCUTS}
+            shortcut={shortcut}
+            dates={endShortcutDates}
+            onShortcut={onShortcut}
+            ariaLabel={label('dateTo')}
+            data-testid="EndShortcuts__f52339" />
         ) : (
           <SegmentedTabs
             toggle
@@ -198,17 +211,20 @@ export default function DynamicReportPanel({
             items={SHORTCUTS.map(([kind, key]) => ({ key: kind, label: ui(key), testId: `DynamicReportPanel__shortcut-${kind}` }))}
             active={SHORTCUTS.findIndex(([kind]) => kind === shortcut)}
             onChange={(i) => onShortcut(SHORTCUTS[i][0])}
-          />
+            data-testid="SegmentedTabs__f52339" />
         )}
         {years.length > 0 && (
-          <Field label={ui('dynamicReportFiscalYear')} htmlFor={fieldId('year')}>
+          <Field
+            label={ui('dynamicReportFiscalYear')}
+            htmlFor={fieldId('year')}
+            data-testid="Field__f52339">
             <ReportSelect
               id={fieldId('year')}
               value={yearId ?? ''}
               onChange={(v) => onPickYear(years.find((y) => y.id === v))}
               options={[{ value: '', label: ui('selectPlaceholder') }, ...years.map((y) => ({ value: y.id, label: y.name }))]}
               testId="DynamicReportPanel__year"
-            />
+              data-testid="ReportSelect__f52339" />
           </Field>
         )}
         {noFiscalYear && <p className="text-xs text-muted-foreground" data-testid="DynamicReportPanel__noFiscalYear">{ui('dynamicReportNoFiscalYear')}</p>}
@@ -216,8 +232,17 @@ export default function DynamicReportPanel({
 
       <Section title={ui('filters')} data-testid="Section__f52339">
         {orgs.length > 1 && (
-          <Field label={label('orgId')} htmlFor={fieldId('orgId')}>
-            <ReportSelect id={fieldId('orgId')} value={state.orgId} onChange={(v) => onChange({ orgId: v })} options={orgOptions(orgs)} testId="DynamicReportPanel__org" />
+          <Field
+            label={label('orgId')}
+            htmlFor={fieldId('orgId')}
+            data-testid="Field__f52339">
+            <ReportSelect
+              id={fieldId('orgId')}
+              value={state.orgId}
+              onChange={(v) => onChange({ orgId: v })}
+              options={orgOptions(orgs)}
+              testId="DynamicReportPanel__org"
+              data-testid="ReportSelect__f52339" />
           </Field>
         )}
         {pickers.map((picker) => {
@@ -244,7 +269,11 @@ export default function DynamicReportPanel({
         {numbers.length > 0 && (
           <div className="grid grid-cols-2 gap-2">
             {numbers.map((name) => (
-              <Field key={name} label={label(name)} htmlFor={fieldId(name)}>
+              <Field
+                key={name}
+                label={label(name)}
+                htmlFor={fieldId(name)}
+                data-testid="Field__f52339">
                 <Input
                   id={fieldId(name)}
                   type="text"
@@ -263,27 +292,46 @@ export default function DynamicReportPanel({
       </Section>
 
       <Section title={sectionLabel('agrupacion')} data-testid="Section__f52339">
-        {levelOptions.length > 0 && <Field label={label('accountLevel')} htmlFor={fieldId('level')}>
-          <ReportSelect id={fieldId('level')} value={state.level} onChange={onLevel} options={levelOptions} testId="DynamicReportPanel__level" />
+        {levelOptions.length > 0 && <Field
+          label={label('accountLevel')}
+          htmlFor={fieldId('level')}
+          data-testid="Field__f52339">
+          <ReportSelect
+            id={fieldId('level')}
+            value={state.level}
+            onChange={onLevel}
+            options={levelOptions}
+            testId="DynamicReportPanel__level"
+            data-testid="ReportSelect__f52339" />
         </Field>}
-        <FoldButtons ui={ui} onExpandAll={onExpandAll} onCollapseAll={onCollapseAll} />
-        {groupByOptions && <Field label={label('groupBy')} htmlFor={fieldId('groupBy')}>
+        <FoldButtons
+          ui={ui}
+          onExpandAll={onExpandAll}
+          onCollapseAll={onCollapseAll}
+          data-testid="FoldButtons__f52339" />
+        {groupByOptions && <Field
+          label={label('groupBy')}
+          htmlFor={fieldId('groupBy')}
+          data-testid="Field__f52339">
           <ReportSelect
             id={fieldId('groupBy')}
             value={state.groupBy ?? ''}
             onChange={(v) => onChange({ groupBy: v })}
             options={groupByOptions.some((o) => o.value === '') ? groupByOptions : [{ value: '', label: ui('dynamicReportNoGrouping') }, ...groupByOptions]}
             testId="DynamicReportPanel__groupBy"
-          />
+            data-testid="ReportSelect__f52339" />
         </Field>}
-        {offers.splitBy && <Field label={ui('dynamicReportSplitBy')} htmlFor={fieldId('splitBy')}>
+        {offers.splitBy && <Field
+          label={ui('dynamicReportSplitBy')}
+          htmlFor={fieldId('splitBy')}
+          data-testid="Field__f52339">
           <ReportSelect
             id={fieldId('splitBy')}
             value={state.splitBy}
             onChange={(v) => onChange({ splitBy: v })}
             options={[{ value: '', label: ui('dynamicReportNoSplit') }, ...splitDimensions]}
             testId="DynamicReportPanel__splitBy"
-          />
+            data-testid="ReportSelect__f52339" />
         </Field>}
       </Section>
 
@@ -296,23 +344,29 @@ export default function DynamicReportPanel({
       </Section>}
 
       {(offers.columns || offers.compare) && <Section title={sectionLabel('comparacion') || ui('dynamicReportComparison')} data-testid="Section__f52339">
-        {offers.columns && <Field label={ui('dynamicReportColumns')} htmlFor={fieldId('columns')}>
+        {offers.columns && <Field
+          label={ui('dynamicReportColumns')}
+          htmlFor={fieldId('columns')}
+          data-testid="Field__f52339">
           <ReportSelect
             id={fieldId('columns')}
             value={state.columns}
             onChange={(v) => onChange({ columns: v })}
             options={COLUMN_OPTIONS.map(([value, key]) => ({ value, label: ui(key) }))}
             testId="DynamicReportPanel__columns"
-          />
+            data-testid="ReportSelect__f52339" />
         </Field>}
-        {offers.compare && <Field label={label('compareTo')} htmlFor={fieldId('compare')}>
+        {offers.compare && <Field
+          label={label('compareTo')}
+          htmlFor={fieldId('compare')}
+          data-testid="Field__f52339">
           <ReportSelect
             id={fieldId('compare')}
             value={state.compare}
             onChange={(v) => onChange({ compare: v })}
             options={(compareOptions ?? COMPARISONS.map(([value, key]) => [value, ui(key)])).map(([value, text]) => ({ value, label: text }))}
             testId="DynamicReportPanel__compare"
-          />
+            data-testid="ReportSelect__f52339" />
         </Field>}
         {offers.compare && offers.movements && state.compare && (
           <Checkbox className="text-sm" checked={Boolean(state.compareMovements)} onChange={(e) => onChange({ compareMovements: e.target.checked })} data-testid="DynamicReportPanel__compareMovements">

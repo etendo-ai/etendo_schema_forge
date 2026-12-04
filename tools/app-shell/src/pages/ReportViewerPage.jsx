@@ -509,10 +509,10 @@ function SearchInput({ selector, value, displayValue, onChange, multi, minLength
       {multi && selected.length > 0 && (
         <div className="flex flex-wrap gap-1 mb-1">
           {selected.map(s => (
-            <Tag key={s.id} variant="blue" className="gap-1">
+            <Tag key={s.id} variant="blue" className="gap-1" data-testid="Tag__3c998a">
               {s.name}
               <button type="button" onClick={() => removeItem(s.id)} aria-label={ui('dynamicReportRemoveFilter', { label: s.name })} className="rounded-full hover:text-destructive focus-visible:outline focus-visible:outline-2">
-                <XIcon className="w-3 h-3" aria-hidden="true" />
+                <XIcon className="w-3 h-3" aria-hidden="true" data-testid="XIcon__3c998a" />
               </button>
             </Tag>
           ))}
@@ -527,7 +527,7 @@ function SearchInput({ selector, value, displayValue, onChange, multi, minLength
           placeholder={label ? `${ui('search')} ${label}…` : ui('searchPlaceholder')}
           aria-invalid={hasError || undefined}
           className={cn('h-8', hasError && 'border-destructive', showDropdownArrow && 'pr-7')}
-        />
+          data-testid="Input__3c998a" />
         {showDropdownArrow && (
           <button
             type="button"
@@ -796,7 +796,7 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
       className="w-full items-start gap-2.5 p-3 rounded-lg border border-border/40 bg-muted/20 [&>div]:mt-0.5"
       checked={params[p.name] === 'true'}
       onChange={e => handleChange(p.name, e.target.checked ? 'true' : 'false')}
-    >
+      data-testid="Checkbox__3c998a">
       <span className="text-left">
         <span className="block text-sm font-medium text-foreground">{label}</span>
         {p.description && <span className="block text-xs text-muted-foreground mt-0.5">{p.description}</span>}
@@ -826,7 +826,7 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
         onChange={e => handleChange(p.name, e.target.value)}
         aria-invalid={hasError || undefined}
         className={errorBorder}
-      />
+        data-testid="Input__3c998a" />
       {hasError && <p className="text-xs text-destructive mt-1">{ui('required')}</p>}
     </div>
   );

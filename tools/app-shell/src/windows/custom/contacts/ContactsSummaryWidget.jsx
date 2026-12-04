@@ -123,7 +123,7 @@ function TrendBadge({ trend, period, ui }) {
   const number = `${sign}${formatGroupedNumber(rounded)}%`;
   const text = `${number} ${vsLabel}`;
   const capped = rounded > MAX_FULL_PERCENT;
-  // StatusTag (core) does not spread extra props, so the testid lives on a wrapper.
+  // The wrapper (StatusTag__22ed51) holds the chip's layout box; the chip itself is contacts-trend-chip.
   // ETP-5600 — the chip may shrink to its column (`min-w-0 max-w-full`, no
   // `shrink-0`): when even its own line is too narrow, the " vs últimos N meses"
   // suffix truncates with an ellipsis (the capped number box keeps its width) and
@@ -151,7 +151,8 @@ function TrendBadge({ trend, period, ui }) {
               <span className="min-w-0 truncate" title={text} data-testid="contacts-trend-text">{text}</span>
             )}
           </>
-        )} />
+        )}
+        data-testid="contacts-trend-chip" />
     </span>
   );
 }

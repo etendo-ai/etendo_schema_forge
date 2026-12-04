@@ -63,7 +63,7 @@ export default function DynamicResultPanel({ info, years = [], state, pickers = 
         )}
         <p className="text-xs text-muted-foreground">{ui('dynamicReportResultNote')}</p>
         <div className="flex flex-col gap-2 items-start">
-          <Button asChild variant="outline">
+          <Button asChild variant="outline" data-testid="Button__3e9653">
             <a href={href} target="_blank" rel="noopener noreferrer" data-testid="DynamicResultPanel__openPnl">
               <ArrowSquareOutIcon data-testid="ExternalLink__result" />{ui('dynamicReportOpenPnl')}
             </a>

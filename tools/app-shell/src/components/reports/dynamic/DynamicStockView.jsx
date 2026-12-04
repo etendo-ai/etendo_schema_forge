@@ -342,7 +342,10 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
               onClear={userChange}
               data-testid="ReportChips__stock" />
 
-            {shownError && <ReportError className="mb-3" testId="DynamicReportView__error">{shownError}</ReportError>}
+            {shownError && <ReportError
+              className="mb-3"
+              testId="DynamicReportView__error"
+              data-testid="ReportError__be351d">{shownError}</ReportError>}
             {noRows && <p className="text-sm text-muted-foreground" data-testid="DynamicReportView__empty">{ui('noResults')}</p>}
 
             {rows.length > 0 && (

@@ -105,15 +105,15 @@ export function ReportError({ children, testId, tone = 'danger', className }) {
 export function ReportIconButton({ label, onClick, testId, className, buttonRef, children, ...rest }) {
   return (
     <TooltipProvider>
-      <Tooltip delayDuration={150}>
-        <TooltipTrigger asChild>
+      <Tooltip delayDuration={150} data-testid="Tooltip__7c9f76">
+        <TooltipTrigger asChild data-testid="TooltipTrigger__7c9f76">
           {/* The panel moves focus here after collapse/expand: only a keyboard (focus-visible) focus opens the tooltip, else it sticks. */}
           <Button ref={buttonRef} type="button" variant="ghost" size="icon" className={cn('h-8 w-8 shrink-0', className)} aria-label={label} onClick={onClick}
-            onFocus={(e) => { if (!e.currentTarget.matches(':focus-visible')) e.preventDefault(); }} data-testid={testId} {...rest}>
+            onFocus={(e) => { if (!e.currentTarget.matches(':focus-visible')) e.preventDefault(); }} {...rest} data-testid={testId}>
             {children}
           </Button>
         </TooltipTrigger>
-        <TooltipContent>{label}</TooltipContent>
+        <TooltipContent data-testid="TooltipContent__7c9f76">{label}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
   );

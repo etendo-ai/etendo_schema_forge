@@ -439,7 +439,10 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
 
       {exportTooLong && <p className="text-xs text-muted-foreground mb-3" data-testid="DynamicReportView__exportTooLong">{ui('dynamicReportExportTooLong')}</p>}
       {shownError && (
-        <ReportError className="mb-3" testId="DynamicReportView__error">{shownError}</ReportError>
+        <ReportError
+          className="mb-3"
+          testId="DynamicReportView__error"
+          data-testid="ReportError__c51cea">{shownError}</ReportError>
       )}
 
       <ReportResults

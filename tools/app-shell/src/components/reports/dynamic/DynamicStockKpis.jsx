@@ -20,7 +20,13 @@ function Delta({ amount, text, id }) {
 }
 
 function Card({ id, label, value, children }) {
-  return <ReportKpiCard testId={`DynamicStockKpis__${id}`} label={label} value={value}>{children}</ReportKpiCard>;
+  return (
+    <ReportKpiCard
+      testId={`DynamicStockKpis__${id}`}
+      label={label}
+      value={value}
+      data-testid="ReportKpiCard__cf5f57">{children}</ReportKpiCard>
+  );
 }
 
 /** "vs <compared>" and the difference, under a figure, when the report compares two dates. */

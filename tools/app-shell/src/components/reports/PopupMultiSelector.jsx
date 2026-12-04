@@ -143,7 +143,11 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
         {confirmed.length > 0 && (
           <div className="flex flex-wrap items-center gap-1 mb-0.5">
             {visibleTags.map(s => (
-              <Tag key={s.id} variant="blue" className="gap-1 max-w-full min-w-0">
+              <Tag
+                key={s.id}
+                variant="blue"
+                className="gap-1 max-w-full min-w-0"
+                data-testid="Tag__3060aa">
                 <span className="truncate min-w-0">{s.name}</span>
                 <button
                   type="button"
@@ -151,27 +155,39 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
                   aria-label={ui('dynamicReportRemoveFilter', { label: s.name })}
                   className="rounded-full hover:text-destructive focus-visible:outline focus-visible:outline-2"
                 >
-                  <XIcon className="w-3 h-3" aria-hidden="true" />
+                  <XIcon className="w-3 h-3" aria-hidden="true" data-testid="XIcon__3060aa" />
                 </button>
               </Tag>
             ))}
-            {hiddenCount > 0 && <Tag variant="neutral">{ui('andNMore', { n: hiddenCount })}</Tag>}
-            <Button type="button" variant="link" size="sm" className="h-auto px-1 text-xs text-muted-foreground" onClick={clearAll}>
+            {hiddenCount > 0 && <Tag variant="neutral" data-testid="Tag__3060aa">{ui('andNMore', { n: hiddenCount })}</Tag>}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto px-1 text-xs text-muted-foreground"
+              onClick={clearAll}
+              data-testid="Button__3060aa">
               {ui('clearAll')}
             </Button>
           </div>
         )}
         <Button type="button" variant="outline" className="justify-start text-muted-foreground" onClick={openModal} data-testid="PopupMultiSelector__open">
-          <PlusIcon aria-hidden="true" />
+          <PlusIcon aria-hidden="true" data-testid="PlusIcon__3060aa" />
           {confirmed.length === 0 ? label : ui('editSelection')}
         </Button>
       </div>
 
-      <Dialog open={open} onOpenChange={setOpen}>
+      <Dialog open={open} onOpenChange={setOpen} data-testid="Dialog__3060aa">
         {/* The core DialogContent brings its own (translated) close X; z-60 so it opens above a Sheet too. */}
-        <DialogContent className="z-[60] flex max-h-[560px] max-w-[480px] flex-col gap-0 p-0" aria-describedby={undefined} onOpenAutoFocus={(e) => { e.preventDefault(); inputRef.current?.focus(); }}>
-          <DialogHeader className="px-4 py-3 border-b border-border-subtle">
-            <DialogTitle className="text-sm">{ui('selectLabelPrefix')} {label}</DialogTitle>
+        <DialogContent
+          className="z-[60] flex max-h-[560px] max-w-[480px] flex-col gap-0 p-0"
+          aria-describedby={undefined}
+          onOpenAutoFocus={(e) => { e.preventDefault(); inputRef.current?.focus(); }}
+          data-testid="DialogContent__3060aa">
+          <DialogHeader
+            className="px-4 py-3 border-b border-border-subtle"
+            data-testid="DialogHeader__3060aa">
+            <DialogTitle className="text-sm" data-testid="DialogTitle__3060aa">{ui('selectLabelPrefix')} {label}</DialogTitle>
           </DialogHeader>
           <div className="px-4 py-2 border-b border-border-subtle">
             <Input
@@ -181,15 +197,22 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
               onChange={e => setQuery(e.target.value)}
               placeholder={`${ui('search')}...`}
               aria-label={ui('search')}
-            />
+              data-testid="Input__3060aa" />
           </div>
           <div className="flex-1 overflow-auto">
             {optionsListContent}
           </div>
-          <DialogFooter className="flex-row items-center justify-between sm:justify-between px-4 py-3 border-t border-border-subtle">
+          <DialogFooter
+            className="flex-row items-center justify-between sm:justify-between px-4 py-3 border-t border-border-subtle"
+            data-testid="DialogFooter__3060aa">
             <span className="text-xs text-muted-foreground">{ui('selected', { count: pending.length })}<span role="status" data-testid="PopupMultiSelector__maxItems">{pending.length >= maxItems && ` · ${ui('dynamicReportMaxItems', { max: maxItems })}`}</span></span>
             <div className="flex gap-2">
-              <Button type="button" variant="outline" size="sm" onClick={() => setOpen(false)}>{ui('cancel')}</Button>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setOpen(false)}
+                data-testid="Button__3060aa">{ui('cancel')}</Button>
               <Button type="button" size="sm" onClick={confirm} data-testid="PopupMultiSelector__confirm">{ui('accept')}</Button>
             </div>
           </DialogFooter>

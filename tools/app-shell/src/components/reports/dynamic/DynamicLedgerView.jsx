@@ -363,7 +363,10 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
       </div>
       <ReportChips chips={chips} ui={ui} onClear={userChange} enabled={layout.chips} data-testid="ReportChips__ledger" />
-      {shownError && <ReportError className="mb-3" testId="DynamicReportView__error">{shownError}</ReportError>}
+      {shownError && <ReportError
+        className="mb-3"
+        testId="DynamicReportView__error"
+        data-testid="ReportError__9d07f5">{shownError}</ReportError>}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <Input
           value={text}
@@ -380,7 +383,7 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
           options={SORTS.map(([value, key]) => ({ value, label: ui(key) }))}
           ariaLabel={ui('journalSort')}
           testId="DynamicLedgerView__sort"
-        />
+          data-testid="ReportSelect__9d07f5" />
         {sort === 'amount' && <span className="text-xs text-muted-foreground" data-testid="DynamicLedgerView__balanceHidden">{ui('ledgerBalanceHidden')}</span>}
       </div>
       {(noSchema || (data && !ledger.accounts.length)) && <p className="text-sm text-muted-foreground" data-testid="DynamicReportView__empty">{ui('noResults')}</p>}

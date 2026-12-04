@@ -13,11 +13,15 @@ const isEmpty = (v) => v === '' || v == null;
  */
 export default function ReportSelect({ value, onChange, options, testId, id, disabled, ariaLabel, className }) {
   return (
-    <Select value={isEmpty(value) ? EMPTY : String(value)} onValueChange={(v) => onChange(v === EMPTY ? '' : v)} disabled={disabled}>
+    <Select
+      value={isEmpty(value) ? EMPTY : String(value)}
+      onValueChange={(v) => onChange(v === EMPTY ? '' : v)}
+      disabled={disabled}
+      data-testid="Select__40969a">
       <SelectTrigger id={id} aria-label={ariaLabel} className={cn('h-9', className)} data-value={value ?? ''} data-testid={testId}>
-        <SelectValue />
+        <SelectValue data-testid="SelectValue__40969a" />
       </SelectTrigger>
-      <SelectContent className="z-[60]">
+      <SelectContent className="z-[60]" data-testid="SelectContent__40969a">
         {options.map((o) => {
           const v = isEmpty(o.value) ? EMPTY : String(o.value);
           return <SelectItem key={v} value={v} data-testid={`${testId}-option-${v}`}>{o.label}</SelectItem>;

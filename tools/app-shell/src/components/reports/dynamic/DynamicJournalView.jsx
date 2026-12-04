@@ -345,9 +345,16 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
       </div>
       <ReportChips chips={chips} ui={ui} onClear={userChange} enabled={layout.chips} data-testid="ReportChips__journal" />
-      {shownError && <ReportError className="mb-3" testId="DynamicReportView__error">{shownError}</ReportError>}
+      {shownError && <ReportError
+        className="mb-3"
+        testId="DynamicReportView__error"
+        data-testid="ReportError__360cdd">{shownError}</ReportError>}
       {unbalanced > 0 && (
-        <ReportError tone="warning" className="mb-3" testId="DynamicJournalView__unbalancedWarning">
+        <ReportError
+          tone="warning"
+          className="mb-3"
+          testId="DynamicJournalView__unbalancedWarning"
+          data-testid="ReportError__360cdd">
           {unbalanced === 1 ? ui('journalUnbalancedWarningOne') : ui('journalUnbalancedWarning', { count: unbalanced })}
         </ReportError>
       )}
@@ -373,7 +380,7 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
           options={SORTS.map(([value, key]) => ({ value, label: ui(key) }))}
           ariaLabel={ui('journalSort')}
           testId="DynamicJournalView__sort"
-        />
+          data-testid="ReportSelect__360cdd" />
       </div>
       {(noSchema || (data && !listed.length)) && <p className="text-sm text-muted-foreground" data-testid="DynamicReportView__empty">{ui('noResults')}</p>}
       {listed.length > 0 && (

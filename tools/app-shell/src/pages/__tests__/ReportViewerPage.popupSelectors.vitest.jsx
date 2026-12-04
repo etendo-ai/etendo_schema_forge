@@ -508,13 +508,8 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
 
     await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
 
-    // The sidebar now also has a top "cancel" action (data-testid="action-cancel")
-    // that reads the same 'cancel' i18n key — disambiguate by picking the
-    // modal's own cancel button (a plain <button> with no data-testid).
-    const cancelButtons = screen.getAllByText('cancel');
-    const modalCancelButton = cancelButtons
-      .map((el) => el.closest('button'))
-      .find((btn) => btn && !btn.hasAttribute('data-testid'));
+    // The sidebar also has a top "cancel" action reading the same 'cancel' key: take the dialog's own.
+    const modalCancelButton = within(screen.getByTestId('dialog')).getByText('cancel').closest('button');
     expect(modalCancelButton).toBeTruthy();
     await user.click(modalCancelButton);
 

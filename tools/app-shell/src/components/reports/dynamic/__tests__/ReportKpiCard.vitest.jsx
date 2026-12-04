@@ -18,12 +18,12 @@ describe('ReportKpiCard', () => {
     expect(screen.queryByTestId('kpiInfo')).toBeNull();
   });
 
-  it('paints the leading bar by tone: highlight for positive, destructive for negative, none otherwise', () => {
-    const { rerender } = render(<ReportKpiCard testId="kpi" label="L" value="1" tone="positive" />);
-    expect(screen.getByTestId('kpi').className).toContain('--accent-highlight');
-    rerender(<ReportKpiCard testId="kpi" label="L" value="1" tone="negative" />);
-    expect(screen.getByTestId('kpi').className).toContain('--destructive');
-    rerender(<ReportKpiCard testId="kpi" label="L" value="1" />);
+  it('reads a negative figure in red and keeps the card free of a tone bar', () => {
+    const { rerender } = render(<ReportKpiCard testId="kpi" label="L" value="-1" tone="negative" />);
+    expect(screen.getByTestId('kpiValue')).toHaveClass('text-destructive');
+    expect(screen.getByTestId('kpi').className).not.toContain('inset_3px');
+    rerender(<ReportKpiCard testId="kpi" label="L" value="1" tone="positive" />);
+    expect(screen.getByTestId('kpiValue')).not.toHaveClass('text-destructive');
     expect(screen.getByTestId('kpi').className).not.toContain('inset_3px');
   });
 });
