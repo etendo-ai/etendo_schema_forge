@@ -123,7 +123,6 @@ function createVersionedStore(seed) {
   return {
     initialToken: (id) => tokenOf(id, 1),
     all: () => rows,
-    get: (id) => rows.find((r) => r.id === id),
     /** Merges a write into the record and returns the stored row with its next token. */
     apply(id, body) {
       const previous = rows.find((r) => r.id === id) ?? { id, updated: tokenOf(id, 1) };
@@ -162,12 +161,18 @@ const describeWrites = (journal) => JSON.stringify(
   2,
 );
 
-/** Serves a `{ response: { data } }` JSON body. */
-const fulfillData = (route, data, extra = {}) => route.fulfill({
-  status: 200,
+/** Serves any JSON body with the given status. */
+const fulfillJson = (route, body, status = 200) => route.fulfill({
+  status,
   contentType: 'application/json',
-  body: JSON.stringify({ response: { data, ...extra } }),
+  body: JSON.stringify(body),
 });
+
+/** Serves a `{ response: { data } }` JSON body. */
+const fulfillData = (route, data, extra = {}) => fulfillJson(route, { response: { data, ...extra } });
+
+/** Waits for the page to go quiet after a navigation; a page that never idles is still usable. */
+const settle = (page) => page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
 // ── Shared assertions (each text exists once) ────────────────────────────────
 
@@ -317,7 +322,7 @@ async function openContacts(page, options) {
   await login(page);
   const mock = await installContactsMock(page, options);
   await page.goto(`/contacts/${BP_ID}`);
-  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+  await settle(page);
   // `financial` is a PRIMARY tab, and `renderPrimaryTabButtons` emits no `data-testid` at all
   // (reported, not patched — this spec must not touch production code), so the tab is reached by
   // its translated label. The contacts detail has exactly two primary tabs, General and Financial,
@@ -379,33 +384,21 @@ async function installFiscal303Mock(page, { holdMs = 0 } = {}) {
   // `activeModels[decl.model]`; the generic catch-all answers this URL with a shape that leaves
   // `activeModels['303']` undefined and silently hides every row. Mock it explicitly.
   await page.route('**/fiscal-models-catalog', (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ 303: true, 349: false }),
-    });
+    fulfillJson(route, { 303: true, 349: false });
   });
 
   // "Calcular" also triggers a recompute (`handleCompute` → `computeBoxes303`) independently of the
   // save this case is about — mocked so that click has a clean, fast, well-shaped answer instead of
   // relying on the generic `/sws/**` fallback.
   await page.route('**/fiscal303/boxes**', (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ boxes: [], summary: null, sources: [] }),
-    });
+    fulfillJson(route, { boxes: [], summary: null, sources: [] });
   });
 
   await page.route('**/fiscal303/declarations**', async (route) => {
     const method = route.request().method();
 
     if (method === 'GET') {
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify([DECL]),
-      });
+      await fulfillJson(route, [DECL]);
       return;
     }
 
@@ -413,13 +406,9 @@ async function installFiscal303Mock(page, { holdMs = 0 } = {}) {
       // `sentUpdated` is recorded for completeness only — this route is not on the generic
       // per-record path, so no optimistic-locking token is expected. Nothing asserts on it.
       await recordWrite(route, journal, { holdMs });
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        // `manualDataApplied` must not be `false`: `persistManualData` collapses that into a
-        // rejection, which would make the queue discard whatever was queued behind this write.
-        body: JSON.stringify({ ok: true, manualDataApplied: true }),
-      });
+      // `manualDataApplied` must not be `false`: `persistManualData` collapses that into a
+      // rejection, which would make the queue discard whatever was queued behind this write.
+      await fulfillJson(route, { ok: true, manualDataApplied: true });
       return;
     }
 
@@ -439,7 +428,7 @@ async function openFiscal303(page, options) {
   const mock = await installFiscal303Mock(page, options);
 
   await page.goto('/fiscal-models');
-  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+  await settle(page);
 
   const row = page.locator('tr').filter({ hasText: String(DECL.year) }).first();
   await expect(row).toBeVisible({ timeout: 15_000 });
@@ -585,11 +574,7 @@ async function installAmortizationMock(page, { lines: seed = [LINE_A], holdMs = 
       const entry = await recordWrite(route, journal, { recordId, holdMs });
 
       if (putStatus !== 200) {
-        await route.fulfill({
-          status: putStatus,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: { message: 'Amortization line rejected by the server' } }),
-        });
+        await fulfillJson(route, { error: { message: 'Amortization line rejected by the server' } }, putStatus);
         return;
       }
 
@@ -626,7 +611,7 @@ async function openAmortization(page, options) {
   await login(page);
   const mock = await installAmortizationMock(page, options);
   await page.goto(`/amortization/${HEADER.id}`);
-  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+  await settle(page);
   await expect(page.getByTestId('inline-lines-panel')).toBeVisible({ timeout: 15_000 });
   return mock;
 }
@@ -801,7 +786,7 @@ async function openProductPricing(page, options) {
   await login(page);
   const mock = await installProductPriceMock(page, options);
   await page.goto(`/product/${PRODUCT.id}`);
-  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+  await settle(page);
   // "Contabilidad" is the default detail tab; the price bar lives in the non-default "Precio"
   // custom tab.
   await page.getByTestId('tab-custom:pricing').click();
@@ -906,7 +891,8 @@ const CASES = [
   {
     title: 'Modelo 303 — manual data',
     target: '/fiscal303/declarations',
-    keyHint: 'Guardar disables itself while saving, so Calcular is the only click that can race it.',
+    keyHint: 'Guardar and Calcular both flush through persistEditableFields, which must go through '
+      + 'useRecordWriteQueue keyed by the declaration id.',
     open: openFiscal303,
     // 2500ms comfortably outlasts the round trip of a single explicit click, so the second
     // explicit save is guaranteed to be requested while the first PUT is still open.
