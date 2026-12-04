@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/ProgressFieldBadge.jsx
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
   useLocale: () => ({ genericLabels: {}, statuses: {} }),

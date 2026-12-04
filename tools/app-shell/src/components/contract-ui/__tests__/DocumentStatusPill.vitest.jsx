@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/DocumentStatusPill.jsx
 /**
  * Unit tests for DocumentStatusPill.
  *
