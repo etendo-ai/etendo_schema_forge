@@ -395,16 +395,7 @@ export const api = {
       "column": "EM_AEAT349_C_Year_ID",
       "reference": "Year",
       "inputMode": "search",
-      "url": "/sws/neo/sales-invoice/reversedInvoices/selectors/aEAT349CYear",
-      "context": {
-        "required": [
-          {
-            "param": "Reversed_C_Invoice_ID",
-            "source": "field",
-            "field": "reversedInvoice"
-          }
-        ]
-      }
+      "url": "/sws/neo/sales-invoice/reversedInvoices/selectors/aEAT349CYear"
     },
     {
       "entity": "exchangeRates",
@@ -714,22 +705,6 @@ export const api = {
       "column": "EM_Aprm_Modif_Paym_Out_Sched",
       "url": "/sws/neo/sales-invoice/paymentPlan/{id}/action/aprmModifPaymentOUTPlan",
       "processId": "6F87442DF7BC43AB8A666BDED2F7D64E",
-      "processType": "obuiapp"
-    },
-    {
-      "entity": "paymentPlan",
-      "field": "eTABAMModifPaymentINPlan",
-      "column": "EM_Etabam_Modif_Paym_In_Sched",
-      "url": "/sws/neo/sales-invoice/paymentPlan/{id}/action/eTABAMModifPaymentINPlan",
-      "processId": "F9C4EF13E5304F81BCF90F190EF31B13",
-      "processType": "obuiapp"
-    },
-    {
-      "entity": "paymentPlan",
-      "field": "eTABAMModifPaymentOUTPlan",
-      "column": "EM_Etabam_Modif_Paym_Out_Sched",
-      "url": "/sws/neo/sales-invoice/paymentPlan/{id}/action/eTABAMModifPaymentOUTPlan",
-      "processId": "287D50AF841D4AE990A6C7E3E6AAA738",
       "processType": "obuiapp"
     }
   ],

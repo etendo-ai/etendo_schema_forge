@@ -1,8 +1,8 @@
 {
-  "version": "0.44.0",
+  "version": "0.45.0",
   "generatedAt": "2026-05-12T16:47:39.614Z",
-  "updatedAt": "2026-12-04T10:56:46.784Z",
-  "checksum": "fdda7a962ddab580",
+  "updatedAt": "2026-12-04T17:52:53.133Z",
+  "checksum": "caf47a23bee1bde0",
   "frontendContract": {
     "window": {
       "id": "143",
@@ -162,7 +162,7 @@
               "maxLength": 60
             },
             "callout": {
-              "className": "org.openbravo.module.remittance.ad_callouts.REM_Order_Default_Bankaccount"
+              "className": "org.openbravo.erpCommon.ad_callouts.SE_Order_BPartner"
             },
             "readOnlyLogic": {
               "raw": "@Processed@='Y' | @DocStatus@='TMP'",
@@ -202,7 +202,7 @@
               ]
             },
             "callout": {
-              "className": "com.etendoerp.advanced.bank.account.management.ad_callouts.OrderBankAccountAssigner"
+              "className": "org.openbravo.erpCommon.ad_callouts.SE_Order_BPartnerLocation"
             },
             "readOnlyLogic": {
               "raw": "@Processed@='Y' | @DocStatus@='TMP'",
@@ -646,7 +646,7 @@
             "name": "eTGOCurrencyRate",
             "apiKey": "eTGOCurrencyRate",
             "column": "EM_ETGO_Currency_Rate",
-            "label": "Exchange rate",
+            "label": "EM_ETGO_Currency_Rate",
             "type": "decimal",
             "tsType": "number",
             "visibility": "editable",
@@ -2060,14 +2060,6 @@
             "column": "EM_ETGO_Invoice_Status",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false
-          },
-          {
-            "name": "eTABAMBankaccount",
-            "apiKey": "eTABAMBankaccount",
-            "column": "EM_Etabam_Bankaccount_ID",
-            "type": "foreignKey",
-            "visibility": "discarded",
             "required": false
           }
         ]
@@ -6409,14 +6401,6 @@
         "description": "System field 'dropShipPartner' should exist in backend but not frontend for header"
       },
       {
-        "id": "t-system-field-header-eTABAMBankaccount",
-        "category": "system-field",
-        "entity": "header",
-        "field": "eTABAMBankaccount",
-        "runner": "node",
-        "description": "System field 'eTABAMBankaccount' should exist in backend but not frontend for header"
-      },
-      {
         "id": "t-system-field-header-eTGODelivStatusPurchase",
         "category": "system-field",
         "entity": "header",
@@ -7352,7 +7336,7 @@
       }
     ],
     "summary": {
-      "total": 559,
+      "total": 558,
       "byCategory": {
         "action-endpoint": 23,
         "crud-flags": 2,
@@ -7366,11 +7350,11 @@
         "rule-declared": 254,
         "searchable-filters": 5,
         "selector-endpoint": 11,
-        "system-field": 151,
+        "system-field": 150,
         "visibility": 2
       },
       "byRunner": {
-        "node": 559,
+        "node": 558,
         "junit": 0
       }
     }
