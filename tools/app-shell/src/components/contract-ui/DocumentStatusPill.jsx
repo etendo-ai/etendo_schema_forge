@@ -4,6 +4,7 @@ import { statusLabel } from '@/lib/statusBadge.js';
 import { resolveStatusTone } from '@/lib/statusToneOverride.js';
 import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
 import { ToolbarBadge } from './record-toolbar/ToolbarItem.jsx';
+import { useRecordToolbar } from './record-toolbar/RecordToolbarContext.js';
 
 const TONE_ICON = {
   success: CheckIcon,
@@ -76,8 +77,12 @@ export default function DocumentStatusPill(props) {
   );
 }
 
-function DocumentStatusPillBody({ status, label, enumLabels, enumVariants, tone: toneProp, prefix, hint, showIcon = true, icon, round = false, testId = 'document-status-pill' }) {
+function DocumentStatusPillBody({ status, label, enumLabels, enumVariants, tone: toneProp, prefix, hint, showIcon = true, icon, round: roundProp, testId = 'document-status-pill' }) {
   const dictionary = useLocale();
+  // Inside the responsive record toolbar (ETP-5612) every pill is a full pill, left group and
+  // "Other statuses" panel alike; elsewhere the default 8px shape stays unless `round` is passed.
+  const inRecordToolbar = useRecordToolbar() != null;
+  const round = roundProp ?? inRecordToolbar;
   if (status == null) return null;
 
   const tone = toneProp ?? resolveStatusTone(status, enumVariants);
