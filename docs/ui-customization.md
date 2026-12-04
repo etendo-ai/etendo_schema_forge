@@ -3222,6 +3222,20 @@ Options take an optional `badgeTone` (`'success'` default, `'info'`), mapped to 
 `--status-success-*` / `--status-info-*` tokens. sales-quotation always passes two options, no
 `badgeTone`, and is unaffected (green «Recomendado», arrow on the primary).
 
+**Multiple selection (ETP-6575).** `selectionMode: 'multiple'` (default `'single'`) turns the choice
+cards into a checkbox group, used by the sales-order «Confirmar pedido» and «Gestionar envío y
+factura» popups (`ConfirmModal` / `CreateDocsModal` in `artifacts/sales-order/custom/OrderCreateInvoice.jsx`).
+Zero, one or every option may be checked; the selection is controlled (`selectedIds` +
+`onSelectionChange(ids)`, called on every toggle) or internal (`defaultSelectedIds`). `onContinue`,
+`primaryDisabled` and `children` receive the checked ids (option order). A per-option `locked: true`
+renders the card checked and disabled (e.g. «Ya creado» on a retry after a partial failure). The
+indicator is a square in the radio's slot: filled foreground + white check on the selected card
+variant, an empty bordered square on the idle one. Keyboard: `role="group"` labelled by `question`,
+each card is `role="checkbox"` with its own Tab stop, Space toggles, Enter does nothing on a card (it
+never submits), Esc closes. With ONE option the single-option mode above applies (and `onContinue`
+receives `[id]`). Also added: `primaryTestId` (default `action-confirm-modal`) and a `pre-line`
+error, so several errors joined with `\n` show one per line.
+
 ### 21. Generated-documents popup — `ConfirmResultModal` (ETP-5674)
 
 `tools/app-shell/src/components/contract-ui/ConfirmResultModal.jsx` is THE result popup every flow
@@ -3322,8 +3336,8 @@ every current flow:
 
 | Flow | Where the step is wired |
 |---|---|
-| Confirm with invoice (orders, shipments, receipts, returns) | `ConfirmInOutModal` (also behind `ConfirmWithCreditButtonBase`), the order `ConfirmModal`s in `OrderCreateInvoice.jsx` / `PurchaseOrderActions.jsx` |
-| Create the invoice of a confirmed document (single and bulk ONE-invoice) | `CreateInvoiceConfirmModal` via its `sifDefaultsUrl` / `sifDefaultsBody` props; the orders' `CreateDocsModal` |
+| Confirm with invoice (orders, shipments, receipts, returns) | `ConfirmInOutModal` (also behind `ConfirmWithCreditButtonBase`), the order `ConfirmModal`s in `OrderCreateInvoice.jsx` (→ `InvoiceSifStepModal`, ETP-6575) / `PurchaseOrderActions.jsx` |
+| Create the invoice of a confirmed document (single and bulk ONE-invoice) | `CreateInvoiceConfirmModal` via its `sifDefaultsUrl` / `sifDefaultsBody` props; the orders' `CreateDocsModal` (sales-order: → `InvoiceSifStepModal`, ETP-6575) |
 | Quotation «Facturar directamente» | `QuotationConfirmModal` → `InvoiceSifStepModal` (its own dialog, because `ActionChoiceModal` cannot host it) |
 | Bulk "one invoice per selected order" | `BulkOrderMoreMenu` / `BulkPurchaseOrderMoreMenu` → `resolveBulkSifPreview` + `BulkInvoiceSifStepModal` (editable, one set of values for every invoice) |
 

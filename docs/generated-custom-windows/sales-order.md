@@ -565,6 +565,26 @@ draft the flow no longer produces.
 - `AbstractInvoiceHeaderHandlerTest.java`'s 131 tests pass unmodified — `completeInvoiceIfNeeded` keeps its guard and delegates to the new service.
 - `artifacts/sales-order/custom/__tests__/OrderCreateInvoice.test.js` was adapted rather than extended: the Step-3 error-path test now stubs `translateBackendError` as identity, proving the raw backend message still survives end to end through the new wrapping (the mapping table itself is covered by `backendErrors.test.js`). Nothing asserts the resulting document status — the confirmed-not-draft outcome has no frontend coverage on this window.
 
+### Confirm and "Gestionar" popups on the shared `ActionChoiceModal` (ETP-6575)
+
+`ConfirmModal` («Confirmar pedido #…») and `CreateDocsModal` («Gestionar envío y factura» /
+«Gestionar envío» / «Gestionar factura») are built with the shared `ActionChoiceModal` in its
+multiple-selection mode — the same shell as the quotation confirm popup (Figma «Confirmar»): title,
+close ×, a 5-column summary (Pedido, Contacto, Líneas, Subtotal, Total — the amounts keep the
+ETP-4006/ETP-5132 rules, now in `orderSummaryAmounts`), the label «Generar documentos (opcional)»,
+two side-by-side cards (Phosphor package = albarán, receipt = factura) with a square checkbox at the
+top-right, Cancel and a black check-icon primary. Only `ConfirmModal` shows the yellow warning
+banner «Una vez confirmado no podrá editar el pedido» (`soConfirmLockWarning`, via `aboveOptions`);
+its primary reads «Confirmar pedido» / «Confirmar + albarán» / «Confirmar + factura» / «Confirmar +
+albarán + factura» (`soConfirmOrderAction*`, Sales-only keys — the `soConfirmAction*` ones stay with
+purchase-order). A document already created on a partially failed confirm is a `locked` card
+(checked, «Ya creado», cannot be unticked). `CreateDocsModal` shows a card per pending action only:
+one → the single-option mode (static card, «Crear» live on open), both → checkboxes with «Crear»
+disabled until one is ticked; its «Líneas» count comes from the same `/lines` fetch the caller already
+did (`derived.lineCount`). The «Datos fiscales» step (ETP-6179) is a separate `InvoiceSifStepModal`
+in both popups; «Atrás» returns to the choice popup with the ticks kept. Requests, their order, error
+accumulation, retry and close routing are unchanged.
+
 ### "Gestionar documentos" — the sole pending action is implied (ETP-5381)
 
 On a COMPLETED order, `CreateDocsModal` offers a card per still-pending action (create
@@ -921,8 +941,8 @@ The step is shared (`tools/app-shell/src/windows/custom/shared/InvoiceSifStep.js
 from the backend's `sifDefaults` action, which answers which fiscal systems are active for the
 invoice's organization (SII, TicketBAI, VERI*FACTU), which SIF-tab fields are editable and what each
 would get. It is fetched when the primary button is pressed: when no system is active the flow is
-exactly as before; otherwise the modal turns into the "Datos fiscales" step (Back / the same
-primary button) and only then confirms anything, so no source document is left confirmed without
+exactly as before; otherwise the "Datos fiscales" step opens as its own dialog
+(`InvoiceSifStepModal` since ETP-6575: Cancel / Atrás / the same primary label) and only then confirms anything, so no source document is left confirmed without
 its invoice because of a fiscal problem. The values travel as `sifFields` in the invoice action's
 body; the backend validates them with the same per-system rule as the invoice's own completion
 (`RectificationFiscalCodeGuard`, 422 `ETGO_InvoiceRectificationCodeRequired`). If the preview cannot
