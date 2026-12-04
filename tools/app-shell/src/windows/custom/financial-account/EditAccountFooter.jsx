@@ -27,6 +27,33 @@ function MenuItem({ icon: Icon, label, onClick, danger = false, testId, onDone }
   );
 }
 
+/** Connection group of the menu, followed by its divider; renders nothing when no connection applies. */
+function ConnectionMenuItems({ ui, connected, hasConnectionGroup, onDisconnect, onDeleteConnection, onDone }) {
+  if (!hasConnectionGroup) return null;
+  return (
+    <>
+      {connected ? (
+        <MenuItem
+          icon={PlugIcon}
+          label={ui('financeAccountsMenuDisconnect')}
+          onClick={onDisconnect}
+          onDone={onDone}
+          testId="bank-connection-disconnect"
+          data-testid="MenuItem__disconnect" />
+      ) : null}
+      <MenuItem
+        icon={TrashIcon}
+        label={ui('financeAccountsBankConnectionDeleteAction')}
+        onClick={onDeleteConnection}
+        onDone={onDone}
+        danger
+        testId="bank-connection-delete-only"
+        data-testid="MenuItem__delete-connection" />
+      <div role="separator" className="my-1 h-px bg-[hsl(var(--border-subtle))]" data-testid="edit-account-more-actions-divider" />
+    </>
+  );
+}
+
 /**
  * ETP-6516 (Figma «Menu Más acciones»): the footer's left side is ONE outline dropdown, «Más acciones»,
  * in every state. It holds every account / connection action there is, each only where it applies
@@ -69,28 +96,14 @@ function MoreActionsMenu({
           className="absolute bottom-full left-0 z-50 mb-1 w-56 overflow-hidden rounded-lg border border-[hsl(var(--border-subtle))] bg-card py-1 shadow-lg"
           data-testid="edit-account-more-actions-menu"
         >
-          {connected ? (
-            <MenuItem
-              icon={PlugIcon}
-              label={ui('financeAccountsMenuDisconnect')}
-              onClick={onDisconnect}
-              onDone={close}
-              testId="bank-connection-disconnect"
-              data-testid="MenuItem__disconnect" />
-          ) : null}
-          {hasConnectionGroup ? (
-            <MenuItem
-              icon={TrashIcon}
-              label={ui('financeAccountsBankConnectionDeleteAction')}
-              onClick={onDeleteConnection}
-              onDone={close}
-              danger
-              testId="bank-connection-delete-only"
-              data-testid="MenuItem__delete-connection" />
-          ) : null}
-          {hasConnectionGroup ? (
-            <div role="separator" className="my-1 h-px bg-[hsl(var(--border-subtle))]" data-testid="edit-account-more-actions-divider" />
-          ) : null}
+          <ConnectionMenuItems
+            ui={ui}
+            connected={connected}
+            hasConnectionGroup={hasConnectionGroup}
+            onDisconnect={onDisconnect}
+            onDeleteConnection={onDeleteConnection}
+            onDone={close}
+            data-testid="ConnectionMenuItems__73027d" />
           {archived ? (
             <MenuItem
               icon={ArrowCounterClockwiseIcon}

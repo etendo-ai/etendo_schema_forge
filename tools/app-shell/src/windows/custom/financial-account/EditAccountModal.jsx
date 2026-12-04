@@ -275,13 +275,10 @@ async function copyIbanToClipboard(account, ui) {
 }
 
 /**
- * Persists the changed account fields (name/iban/currency/tolerances), bank import settings and
- * the Accounting tab's accounting configuration (ETP-4530) in one go.
+ * The PUT body of the changed header fields and tolerances — only what is dirty, so an untouched form
+ * sends nothing.
  */
-async function persistAccountEdits({
-  account, fields, settings, reconciliation, glItemDifference, accounting, creditorId, updateAccount,
-  saveImportSettings, saveAccountingConfiguration,
-}) {
+function buildAccountUpdates(fields, reconciliation, glItemDifference) {
   const updates = {};
   if (fields.nameDirty) updates.name = fields.name.trim();
   if (fields.typeDirty) updates.type = fields.type;
@@ -301,6 +298,18 @@ async function persistAccountEdits({
   // '' clears the limit back to "unset"; the mutation maps it to null.
   if (reconciliation?.writeoffDirty) updates.writeoffLimit = reconciliation.writeoffLimit;
   if (glItemDifference?.dirty) updates.glItemDifferenceId = glItemDifference.value?.id || '';
+  return updates;
+}
+
+/**
+ * Persists the changed account fields (name/iban/currency/tolerances), bank import settings and
+ * the Accounting tab's accounting configuration (ETP-4530) in one go.
+ */
+async function persistAccountEdits({
+  account, fields, settings, reconciliation, glItemDifference, accounting, creditorId, updateAccount,
+  saveImportSettings, saveAccountingConfiguration,
+}) {
+  const updates = buildAccountUpdates(fields, reconciliation, glItemDifference);
   if (Object.keys(updates).length > 0) {
     // The version this form was opened on. Added alongside the changed fields, never instead of
     // the emptiness gate above, so an untouched form still issues no PUT at all.
@@ -454,6 +463,63 @@ async function runDisconnect({
  *   connection itself considers the account's IBAN, so it cannot desync the sync feed the way
  *   changing Currency could.
  */
+/**
+ * IBAN verdicts of the edit form: whether the IBAN changed, whether the (IBAN, country) pair is
+ * invalid and which error to show. Pure, so the three country-related rules below are unit-testable.
+ */
+function computeIbanState({
+  isBankType, ibanEditable, iban, countryId, snapshot, countryIbanRules, selectedCountryMeta,
+}) {
+  const ibanCheck = isBankType
+    ? validateIbanForCountry(iban, selectedCountryMeta)
+    : { ok: true, code: null };
+  // Distinct from `ibanCheck`: `validateIbanForCountry(iban, null)` deliberately treats "no
+  // country yet" as nothing-to-cross-check (the New Account form's in-progress-typing case). Here
+  // it must additionally require `countryId !== snapshot.countryId` (an ACTIVE clear during this
+  // edit, not merely "this legacy account never had one") — mirroring the backend's own
+  // `isExplicitClear` guard and its trigger-mirroring no-op rule: an account whose country was
+  // already blank when the modal opened, left untouched, sends no `country` key in the PUT body
+  // at all, so the backend never re-validates it either (same COALESCE-based no-op the trigger
+  // uses). Without the dirty check, every legacy account with a stored IBAN and no country (a
+  // common pre-ETP-4896 state) would show this error — and block Save — on open, for an edit that
+  // has nothing to do with either field.
+  // ETP-5473: editing the IBAN counts too (`ibanDirty`). The PUT then carries `iBAN`, so the
+  // backend re-validates the pair against the stored country — and it no longer derives a missing
+  // one from the IBAN prefix, so a legacy country-less bank account whose IBAN is edited while
+  // Country stays empty would otherwise pass here and come back as a 400. A rename-only edit of
+  // such an account (IBAN untouched) still saves.
+  const ibanDirty = ibanEditable && normalizeIban(iban) !== normalizeIban(snapshot.iban);
+  const countryRequiredForIban = isBankType && iban.trim() !== ''
+    && countryId === '' && (countryId !== snapshot.countryId || ibanDirty);
+  // The country IS set, but to one that cannot carry an IBAN (the ~198 without IBAN metadata) —
+  // which the DB trigger rejects. Carries the SAME `countryId !== snapshot.countryId` dirty guard
+  // as countryRequiredForIban above, and for the same reason: a legacy account already stored with
+  // an IBAN and such a country, left untouched, sends no `country` key at all, so the backend
+  // never re-validates the pair either. Without the guard, opening such an account to rename it
+  // would show this error and block Save (ETP-4896 QA follow-up).
+  const countryNoIbanConfig = isBankType && iban.trim() !== ''
+    && countryId !== snapshot.countryId
+    && countryLacksIbanConfig(countryId, countryIbanRules);
+  const ibanInvalid = isBankType && iban.trim() !== ''
+    && (!ibanCheck.ok || countryRequiredForIban || countryNoIbanConfig);
+  const ibanErrorCode = resolveIbanErrorCode(
+    countryRequiredForIban, countryNoIbanConfig, ibanCheck.code,
+  );
+  return { ibanDirty, ibanInvalid, ibanErrorCode };
+}
+
+/** The six editable header values of an account record, '' for any that is missing. */
+function accountFormValues(account) {
+  return {
+    name: account.name ?? '',
+    type: account.type ?? '',
+    iban: account.iban ?? '',
+    currencyId: account.currencyId ?? '',
+    countryId: account.countryId ?? '',
+    swiftCode: account.swiftCode ?? '',
+  };
+}
+
 function useAccountFields(open, account, hasBankLink, hasTransactions) {
   const { fetchDefaults } = useAccountMutations();
   const [name, setName] = useState('');
@@ -481,21 +547,15 @@ function useAccountFields(open, account, hasBankLink, hasTransactions) {
 
   useEffect(() => {
     if (!open || !account) return;
-    setName(account.name ?? '');
-    setType(account.type ?? '');
-    setIban(account.iban ?? '');
-    setCurrencyId(account.currencyId ?? '');
-    setCountryId(account.countryId ?? '');
+    const initial = accountFormValues(account);
+    setName(initial.name);
+    setType(initial.type);
+    setIban(initial.iban);
+    setCurrencyId(initial.currencyId);
+    setCountryId(initial.countryId);
     setCountryLabel(account.countryName ?? '');
-    setSwiftCode(account.swiftCode ?? '');
-    setSnapshot({
-      name: account.name ?? '',
-      type: account.type ?? '',
-      iban: account.iban ?? '',
-      currencyId: account.currencyId ?? '',
-      countryId: account.countryId ?? '',
-      swiftCode: account.swiftCode ?? '',
-    });
+    setSwiftCode(initial.swiftCode);
+    setSnapshot(initial);
     setIbanTouched(false);
   }, [open, account]);
 
@@ -541,41 +601,9 @@ function useAccountFields(open, account, hasBankLink, hasTransactions) {
   // came back as the backend's raw, untranslated `A bank account with an IBAN must have a
   // country.` 400 (ETP-4896 follow-up).
   const isBankType = currentType === ACCOUNT_TYPE.BANK;
-  const ibanCheck = isBankType
-    ? validateIbanForCountry(iban, selectedCountryMeta)
-    : { ok: true, code: null };
-  // Distinct from `ibanCheck`: `validateIbanForCountry(iban, null)` deliberately treats "no
-  // country yet" as nothing-to-cross-check (the New Account form's in-progress-typing case). Here
-  // it must additionally require `countryId !== snapshot.countryId` (an ACTIVE clear during this
-  // edit, not merely "this legacy account never had one") — mirroring the backend's own
-  // `isExplicitClear` guard and its trigger-mirroring no-op rule: an account whose country was
-  // already blank when the modal opened, left untouched, sends no `country` key in the PUT body
-  // at all, so the backend never re-validates it either (same COALESCE-based no-op the trigger
-  // uses). Without the dirty check, every legacy account with a stored IBAN and no country (a
-  // common pre-ETP-4896 state) would show this error — and block Save — on open, for an edit that
-  // has nothing to do with either field.
-  // ETP-5473: editing the IBAN counts too (`ibanDirty`). The PUT then carries `iBAN`, so the
-  // backend re-validates the pair against the stored country — and it no longer derives a missing
-  // one from the IBAN prefix, so a legacy country-less bank account whose IBAN is edited while
-  // Country stays empty would otherwise pass here and come back as a 400. A rename-only edit of
-  // such an account (IBAN untouched) still saves.
-  const ibanDirty = ibanEditable && normalizeIban(iban) !== normalizeIban(snapshot.iban);
-  const countryRequiredForIban = isBankType && iban.trim() !== ''
-    && countryId === '' && (countryId !== snapshot.countryId || ibanDirty);
-  // The country IS set, but to one that cannot carry an IBAN (the ~198 without IBAN metadata) —
-  // which the DB trigger rejects. Carries the SAME `countryId !== snapshot.countryId` dirty guard
-  // as countryRequiredForIban above, and for the same reason: a legacy account already stored with
-  // an IBAN and such a country, left untouched, sends no `country` key at all, so the backend
-  // never re-validates the pair either. Without the guard, opening such an account to rename it
-  // would show this error and block Save (ETP-4896 QA follow-up).
-  const countryNoIbanConfig = isBankType && iban.trim() !== ''
-    && countryId !== snapshot.countryId
-    && countryLacksIbanConfig(countryId, countryIbanRules);
-  const ibanInvalid = isBankType && iban.trim() !== ''
-    && (!ibanCheck.ok || countryRequiredForIban || countryNoIbanConfig);
-  const ibanErrorCode = resolveIbanErrorCode(
-    countryRequiredForIban, countryNoIbanConfig, ibanCheck.code,
-  );
+  const { ibanDirty, ibanInvalid, ibanErrorCode } = computeIbanState({
+    isBankType, ibanEditable, iban, countryId, snapshot, countryIbanRules, selectedCountryMeta,
+  });
   const nameDirty = name.trim() !== snapshot.name.trim();
   const typeDirty = typeEditable && type !== snapshot.type;
   const currencyDirty = currencyEditable && currencyId !== snapshot.currencyId;
@@ -1181,6 +1209,225 @@ function reportEditSaveError(err, ui, setError) {
   }
 }
 
+/** The three account-record flags the connection hook is seeded from. */
+function readAccountFlags(account) {
+  return {
+    bankConnected: account?.bankConnected === true,
+    // Soft-disconnected: not connected, but the bank link survives so it can be revived through the
+    // reconnect flow.
+    bankReconnectable: account?.bankReconnectable === true,
+    hasTransactions: account?.hasTransactions === true,
+  };
+}
+
+/** True when anything the modal holds differs from what was loaded. */
+function isFormDirty({ fields, creditorId, bankConnection, isCash, recon, glItemDifference, accounting }) {
+  return fields.nameDirty || fields.typeDirty || fields.ibanDirty || fields.currencyDirty
+    || fields.countryDirty || fields.swiftDirty || creditorId.dirty
+    || bankConnection.settingsDirty || (!isCash && recon.dirty) || glItemDifference.dirty
+    || accounting.dirty;
+}
+
+/**
+ * What makes the form unsavable, independently of whether anything changed. Split out of `canSave`
+ * because "Sincronizar ahora" needs the same verdict without the `dirty`/`saving` terms: it must
+ * refuse to sync a form it cannot persist rather than sync stale dates.
+ */
+function isFormBlocked({ fields, recon, bankConnection, creditorId }) {
+  return fields.name.trim() === '' || fields.ibanInvalid
+    || (fields.typeEditable && fields.type === '')
+    || (fields.currencyEditable && fields.currencyId === '')
+    || recon.amountToleranceInvalid || bankConnection.rangeInvalid
+    || bankConnection.requiredMissing || creditorId.blocked;
+}
+
+/**
+ * The General / Contabilidad tab state. Resets to the default tab whenever the modal (re)opens for an
+ * account (see initialEditTab) and — as its own effect, so it reacts purely to the Accounting tab
+ * becoming unreachable (ETP-4530) — falls back to General when the showAccountingFields capability
+ * has since resolved/changed to false (e.g. the role was switched mid-session). It must NOT re-run
+ * the open/account-id reset, which would force non-cash accounts back to General any time the flag
+ * changes while the user is legitimately on that tab.
+ */
+function useEditTab(open, accountId, canSeeAccounting) {
+  const [editTab, setEditTab] = useState(() => initialEditTab());
+  useEffect(() => {
+    if (open) setEditTab(initialEditTab());
+  }, [open, accountId]);
+  useEffect(() => {
+    if (editTab === EDIT_TAB_ACCOUNTING && !canSeeAccounting) {
+      setEditTab(EDIT_TAB_GENERAL);
+    }
+  }, [editTab, canSeeAccounting]);
+  return { editTab, setEditTab };
+}
+
+/**
+ * Open flags of the two bank-connection confirmations. The modal stays mounted while closed, so a
+ * confirmation left open when it was dismissed would still be showing the next time it opens: both
+ * are cleared on close.
+ */
+function useConfirmFlags(open) {
+  const [disconnectOpen, setDisconnectOpen] = useState(false);
+  const [deleteConnectionOpen, setDeleteConnectionOpen] = useState(false);
+  useEffect(() => {
+    if (!open) {
+      setDisconnectOpen(false);
+      setDeleteConnectionOpen(false);
+    }
+  }, [open]);
+  return { disconnectOpen, setDisconnectOpen, deleteConnectionOpen, setDeleteConnectionOpen };
+}
+
+/**
+ * Save handlers of the modal. `persistAll` persists everything the modal holds and nothing else — no
+ * toast, no close — and is shared by «Guardar» (`handleSave`) and by the save-before-sync step
+ * (`beforeSync`, ETP-5104), which must not close the modal. `beforeSync` reports anything it hits
+ * HERE, with the save-path wording, and re-throws carrying `handled` so runSync aborts the sync
+ * without toasting the same failure a second time in its own (raw `err.message`) wording.
+ */
+function useEditAccountSave({
+  ui, account, fields, isCash, recon, glItemDifference, accounting, creditorId, bankConnection,
+  dirty, saveBlocked, onSaved, onClose, updateAccount, saveImportSettings, saveAccountingConfiguration,
+}) {
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+
+  const persistAll = async () => {
+    setSaving(true);
+    setError(null);
+    try {
+      await persistAccountEdits({
+        account,
+        fields,
+        settings: { dirty: bankConnection.settingsDirty, form: bankConnection.form },
+        reconciliation: isCash ? null : recon,
+        glItemDifference,
+        accounting,
+        creditorId,
+        updateAccount,
+        saveImportSettings,
+        saveAccountingConfiguration,
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const reportSaveError = (err) => reportEditSaveError(err, ui, setError);
+
+  const handleSave = async () => {
+    try {
+      await persistAll();
+      toast.success(ui('financeAccountsEditSuccess'));
+      onSaved?.();
+      onClose?.();
+    } catch (err) {
+      reportSaveError(err);
+    }
+  };
+
+  const beforeSync = async () => {
+    if (!dirty) return;
+    if (saveBlocked) {
+      toast.error(ui('financeAccountsEditError'));
+      throw Object.assign(new Error('EDIT_ACCOUNT_FORM_INVALID'), { handled: true });
+    }
+    try {
+      await persistAll();
+    } catch (err) {
+      reportSaveError(err);
+      throw Object.assign(err, { handled: true });
+    }
+  };
+
+  return { saving, error, handleSave, beforeSync };
+}
+
+/**
+ * The General | Contabilidad switch and both panels (ETP-4530 / ETP-6516). Pure layout: every value
+ * and handler comes from the modal.
+ */
+function EditAccountTabs({
+  ui, account, editTab, onTabChange, canSeeAccounting, isCash, fields, bankConnection, busy,
+  reauthMessage, reauthTone, onConnect, recon, creditorId, glItemDifference, accounting,
+}) {
+  return (
+    <Tabs value={editTab} onValueChange={onTabChange} className="mt-1" data-testid="EditAccountTabs__73027d">
+      {/* ETP-6516 — Figma: a full-width segmented pill switch (gray track, active segment raised on
+          white), no icons. Still the shared Tabs primitives, so role/aria-selected and the
+          testids are unchanged; only the classes override the underline look. */}
+      <TabsList className="w-full items-center gap-1 rounded-xl bg-[hsl(var(--muted))] p-1" data-testid="EditAccountTabsList__73027d">
+        {/* ETP-4795: the General tab always renders now — a cash account has no bank
+            connection and no amount/date tolerances (see below), but it DOES have the GL
+            Item Difference concept used to close the difference of a cash-close. */}
+        <TabsTrigger value={EDIT_TAB_GENERAL} className={SEGMENT_TAB_CLASS} data-testid="edit-account-tab-general">
+          {ui('financeAccountsEditTabGeneral')}
+        </TabsTrigger>
+        {/* ETP-4530 — the Accounting tab trigger itself must not render at all for a role
+            without the showAccountingFields capability (not just disabled/hidden via CSS). */}
+        {canSeeAccounting ? (
+          <TabsTrigger value={EDIT_TAB_ACCOUNTING} className={SEGMENT_TAB_CLASS} data-testid="edit-account-tab-accounting">
+            {ui('financeAccountsEditTabAccounting')}
+          </TabsTrigger>
+        ) : null}
+      </TabsList>
+
+      <TabsContent value={EDIT_TAB_GENERAL} className="pt-5" data-testid="edit-account-tabpanel-general">
+        {!isCash ? (
+          <>
+            <BankConnectionSection
+              ui={ui}
+              bankConnection={bankConnection}
+              busy={busy}
+              reauthMessage={reauthMessage}
+              reauthTone={reauthTone}
+              onConnect={onConnect}
+              onReconnect={bankConnection.handleReconnect}
+              connectEligible={canConnectToSaltEdge(account)}
+              data-testid="BankConnectionSection__73027d" />
+
+          </>
+        ) : null}
+
+        {/* ETP-6516 — Figma: «Configuración de conciliación» on the left half, «Remesas» on the
+            right half of one row. When Remesas is hidden, conciliación takes the row alone. */}
+        {!isCash || creditorId.visible ? (
+          <div
+            className={`mt-6 grid grid-cols-1 gap-x-6 gap-y-4 border-b border-[hsl(var(--border-subtle))] pb-4 ${creditorId.visible ? 'sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}`}
+            data-testid="reconciliation-remittances-row">
+            {!isCash ? (
+              <ReconciliationSettingsSection
+                ui={ui}
+                recon={recon}
+                data-testid="ReconciliationSettingsSection__73027d" />
+            ) : null}
+            <SepaCreditorIdSection ui={ui} creditorId={creditorId} disabled={busy} data-testid="SepaCreditorIdSection__73027d" />
+          </div>
+        ) : null}
+
+        <GlItemDifferenceSection
+          ui={ui}
+          glItemDifference={glItemDifference}
+          first={isCash}
+          data-testid="GlItemDifferenceSection__73027d" />
+      </TabsContent>
+
+      {/* ETP-4530 — panel is gated the same as its trigger, so it's never mounted for a
+          role without the showAccountingFields capability. */}
+      {canSeeAccounting ? (
+        <TabsContent value={EDIT_TAB_ACCOUNTING} className="pt-5" data-testid="edit-account-tabpanel-accounting">
+          <AccountingConfigurationSection
+            ui={ui}
+            accounting={accounting}
+            accountType={fields.type || account?.type}
+            data-testid="AccountingConfigurationSection__73027d" />
+        </TabsContent>
+      ) : null}
+    </Tabs>
+  );
+}
+
 /**
  * Unified "Edit account" modal (ETP-4097 / T3, tabs added in ETP-4530). A single entry point that
  * replaced the former separate "Edit account" and "Edit bank connection" modals, since both
@@ -1234,11 +1481,7 @@ export function EditAccountModal({
   const { saveImportSettings } = useBankConnectionActions();
   const { saveAccountingConfiguration } = useFinancialAccountAccounting();
 
-  const bankConnected = account?.bankConnected === true;
-  // Soft-disconnected: not connected, but the bank link survives so it can be revived through the
-  // reconnect flow.
-  const bankReconnectable = account?.bankReconnectable === true;
-  const hasTransactions = account?.hasTransactions === true;
+  const { bankConnected, bankReconnectable, hasTransactions } = readAccountFlags(account);
   // Filled in below, once every form hook exists. "Sincronizar ahora" persists the whole form
   // before syncing (ETP-5104), and the connection hook is declared before the hooks holding the
   // rest of the form — a ref is the only way to hand it something it cannot see yet.
@@ -1267,111 +1510,23 @@ export function EditAccountModal({
   // Type selection). The creditor identifier is one more field of this form, saved with «Guardar cambios».
   const sepaCapable = useHasCapability(SEPA_REMITTANCES_CAPABILITY);
   const creditorId = useAccountCreditorId({ open, account, capable: sepaCapable, active: fields.isBankType, ui });
-  const [editTab, setEditTab] = useState(() => initialEditTab());
-  const [confirmDisconnectOpen, setConfirmDisconnectOpen] = useState(false);
-  const [confirmDeleteConnectionOpen, setConfirmDeleteConnectionOpen] = useState(false);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState(null);
-
-  // Reset to the default tab whenever the modal (re)opens for an account (see initialEditTab).
-  useEffect(() => {
-    if (open) setEditTab(initialEditTab());
-  }, [open, account?.id]);
-
-  // The modal stays mounted while closed, so a confirmation left open when it was dismissed
-  // would still be showing the next time it opens. Clear both on close.
-  useEffect(() => {
-    if (!open) {
-      setConfirmDisconnectOpen(false);
-      setConfirmDeleteConnectionOpen(false);
-    }
-  }, [open]);
-
-  // ETP-4530 — showAccountingFields capability gate. Kept as its own effect (rather than folded
-  // into the reset-on-open effect above) so it reacts purely to the Accounting tab becoming
-  // unreachable — it must NOT re-run the general open/account-id reset logic, which would
-  // incorrectly force non-cash accounts back to General any time the capability flag changes
-  // while the user is legitimately on that tab. Only corrects the one broken case: the modal is
-  // currently showing the Accounting tab (last-used tab, or just-completed reset above) and the
-  // capability has since resolved/changed to false, e.g. the role was switched mid-session.
-  useEffect(() => {
-    if (editTab === EDIT_TAB_ACCOUNTING && !canSeeAccounting) {
-      setEditTab(EDIT_TAB_GENERAL);
-    }
-  }, [editTab, canSeeAccounting]);
+  const { editTab, setEditTab } = useEditTab(open, account?.id, canSeeAccounting);
+  const confirms = useConfirmFlags(open);
+  const dirty = isFormDirty({ fields, creditorId, bankConnection, isCash, recon, glItemDifference, accounting });
+  const saveBlocked = isFormBlocked({ fields, recon, bankConnection, creditorId });
+  const { saving, error, handleSave, beforeSync } = useEditAccountSave({
+    ui, account, fields, isCash, recon, glItemDifference, accounting, creditorId, bankConnection,
+    dirty, saveBlocked, onSaved, onClose, updateAccount, saveImportSettings, saveAccountingConfiguration,
+  });
+  beforeSyncRef.current = beforeSync;
 
   if (!account) return null;
 
   const typeLabel = formatTypeLabel(account.type, ui);
   const reauthMessage = buildReauthMessage(bankConnection.status, locale, ui);
   const reauthTone = buildReauthTone(bankConnection.status);
-  const dirty = fields.nameDirty || fields.typeDirty || fields.ibanDirty || fields.currencyDirty
-    || fields.countryDirty || fields.swiftDirty || creditorId.dirty
-    || bankConnection.settingsDirty || (!isCash && recon.dirty) || glItemDifference.dirty
-    || accounting.dirty;
-  // What makes the form unsavable, independently of whether anything changed. Split out of
-  // `canSave` because "Sincronizar ahora" needs the same verdict without the `dirty`/`saving`
-  // terms: it must refuse to sync a form it cannot persist rather than sync stale dates.
-  const saveBlocked = fields.name.trim() === '' || fields.ibanInvalid
-    || (fields.typeEditable && fields.type === '')
-    || (fields.currencyEditable && fields.currencyId === '')
-    || recon.amountToleranceInvalid || bankConnection.rangeInvalid
-    || bankConnection.requiredMissing || creditorId.blocked;
   const canSave = dirty && !saving && !saveBlocked;
   const busy = saving || bankConnection.busy;
-
-  // Persists everything the modal holds and nothing else — no toast, no close. Shared by
-  // "Guardar cambios" and by the save-before-sync step (ETP-5104), which must not close the modal.
-  const persistAll = async () => {
-    setSaving(true);
-    setError(null);
-    try {
-      await persistAccountEdits({
-        account,
-        fields,
-        settings: { dirty: bankConnection.settingsDirty, form: bankConnection.form },
-        reconciliation: isCash ? null : recon,
-        glItemDifference,
-        accounting,
-        creditorId,
-        updateAccount,
-        saveImportSettings,
-        saveAccountingConfiguration,
-      });
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  const reportSaveError = (err) => reportEditSaveError(err, ui, setError);
-
-  const handleSave = async () => {
-    try {
-      await persistAll();
-      toast.success(ui('financeAccountsEditSuccess'));
-      onSaved?.();
-      onClose?.();
-    } catch (err) {
-      reportSaveError(err);
-    }
-  };
-
-  // ETP-5104: "Sincronizar ahora" saves first. Anything it reports is reported HERE, with the
-  // save-path wording, and re-thrown carrying `handled` so runSync aborts the sync without
-  // toasting the same failure a second time in its own (raw `err.message`) wording.
-  beforeSyncRef.current = async () => {
-    if (!dirty) return;
-    if (saveBlocked) {
-      toast.error(ui('financeAccountsEditError'));
-      throw Object.assign(new Error('EDIT_ACCOUNT_FORM_INVALID'), { handled: true });
-    }
-    try {
-      await persistAll();
-    } catch (err) {
-      reportSaveError(err);
-      throw Object.assign(err, { handled: true });
-    }
-  };
 
   const handleConnectClick = () => {
     onClose?.();
@@ -1406,12 +1561,12 @@ export function EditAccountModal({
         // keeps a safety margin for font-rendering/zoom variance without widening the modal more
         // than needed. Re-measure this if that label's translation changes.
         className="flex max-h-[90vh] flex-col max-w-[1080px] bg-card p-0"
-        onPointerDownOutside={(e) => { if (confirmDeleteConnectionOpen) e.preventDefault(); }}
-        onInteractOutside={(e) => { if (confirmDeleteConnectionOpen) e.preventDefault(); }}
+        onPointerDownOutside={(e) => { if (confirms.deleteConnectionOpen) e.preventDefault(); }}
+        onInteractOutside={(e) => { if (confirms.deleteConnectionOpen) e.preventDefault(); }}
         onEscapeKeyDown={(e) => {
-          if (confirmDeleteConnectionOpen) {
+          if (confirms.deleteConnectionOpen) {
             e.preventDefault();
-            setConfirmDeleteConnectionOpen(false);
+            confirms.setDeleteConnectionOpen(false);
           }
         }}
         data-testid="edit-account-modal">
@@ -1440,78 +1595,24 @@ export function EditAccountModal({
             token={token}
             data-testid="AccountFieldsGrid__73027d" />
 
-          <Tabs value={editTab} onValueChange={setEditTab} className="mt-1" data-testid="EditAccountTabs__73027d">
-            {/* ETP-6516 — Figma: a full-width segmented pill switch (gray track, active segment raised on
-                white), no icons. Still the shared Tabs primitives, so role/aria-selected and the
-                testids are unchanged; only the classes override the underline look. */}
-            <TabsList className="w-full items-center gap-1 rounded-xl bg-[hsl(var(--muted))] p-1" data-testid="EditAccountTabsList__73027d">
-              {/* ETP-4795: the General tab always renders now — a cash account has no bank
-                  connection and no amount/date tolerances (see below), but it DOES have the GL
-                  Item Difference concept used to close the difference of a cash-close. */}
-              <TabsTrigger value={EDIT_TAB_GENERAL} className={SEGMENT_TAB_CLASS} data-testid="edit-account-tab-general">
-                {ui('financeAccountsEditTabGeneral')}
-              </TabsTrigger>
-              {/* ETP-4530 — the Accounting tab trigger itself must not render at all for a role
-                  without the showAccountingFields capability (not just disabled/hidden via CSS). */}
-              {canSeeAccounting ? (
-                <TabsTrigger value={EDIT_TAB_ACCOUNTING} className={SEGMENT_TAB_CLASS} data-testid="edit-account-tab-accounting">
-                  {ui('financeAccountsEditTabAccounting')}
-                </TabsTrigger>
-              ) : null}
-            </TabsList>
-
-            <TabsContent value={EDIT_TAB_GENERAL} className="pt-5" data-testid="edit-account-tabpanel-general">
-              {!isCash ? (
-                <>
-                  <BankConnectionSection
-                    ui={ui}
-                    bankConnection={bankConnection}
-                    busy={busy}
-                    reauthMessage={reauthMessage}
-                    reauthTone={reauthTone}
-                    onConnect={handleConnectClick}
-                    onReconnect={bankConnection.handleReconnect}
-                    connectEligible={canConnectToSaltEdge(account)}
-                    data-testid="BankConnectionSection__73027d" />
-
-                </>
-              ) : null}
-
-              {/* ETP-6516 — Figma: «Configuración de conciliación» on the left half, «Remesas» on the
-                  right half of one row. When Remesas is hidden, conciliación takes the row alone. */}
-              {!isCash || creditorId.visible ? (
-                <div
-                  className={`mt-6 grid grid-cols-1 gap-x-6 gap-y-4 border-b border-[hsl(var(--border-subtle))] pb-4 ${creditorId.visible ? 'sm:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]' : ''}`}
-                  data-testid="reconciliation-remittances-row">
-                  {!isCash ? (
-                    <ReconciliationSettingsSection
-                      ui={ui}
-                      recon={recon}
-                      data-testid="ReconciliationSettingsSection__73027d" />
-                  ) : null}
-                  <SepaCreditorIdSection ui={ui} creditorId={creditorId} disabled={busy} data-testid="SepaCreditorIdSection__73027d" />
-                </div>
-              ) : null}
-
-              <GlItemDifferenceSection
-                ui={ui}
-                glItemDifference={glItemDifference}
-                first={isCash}
-                data-testid="GlItemDifferenceSection__73027d" />
-            </TabsContent>
-
-            {/* ETP-4530 — panel is gated the same as its trigger, so it's never mounted for a
-                role without the showAccountingFields capability. */}
-            {canSeeAccounting ? (
-              <TabsContent value={EDIT_TAB_ACCOUNTING} className="pt-5" data-testid="edit-account-tabpanel-accounting">
-                <AccountingConfigurationSection
-                  ui={ui}
-                  accounting={accounting}
-                  accountType={fields.type || account?.type}
-                  data-testid="AccountingConfigurationSection__73027d" />
-              </TabsContent>
-            ) : null}
-          </Tabs>
+          <EditAccountTabs
+            ui={ui}
+            account={account}
+            editTab={editTab}
+            onTabChange={setEditTab}
+            canSeeAccounting={canSeeAccounting}
+            isCash={isCash}
+            fields={fields}
+            bankConnection={bankConnection}
+            busy={busy}
+            reauthMessage={reauthMessage}
+            reauthTone={reauthTone}
+            onConnect={handleConnectClick}
+            recon={recon}
+            creditorId={creditorId}
+            glItemDifference={glItemDifference}
+            accounting={accounting}
+            data-testid="EditAccountTabs__panel" />
 
           {/* ETP-4872 — no accounting field is required anymore, so Save is never blocked by the
               Contabilidad tab; the cross-tab error summary this used to show (ETP-4530 / BUG-1) is
@@ -1532,8 +1633,8 @@ export function EditAccountModal({
           deleteMode={isDeleteMode(account)}
           onArchive={onArchive}
           onDelete={onDelete}
-          onDisconnect={() => setConfirmDisconnectOpen(true)}
-          onDeleteConnection={() => setConfirmDeleteConnectionOpen(true)}
+          onDisconnect={() => confirms.setDisconnectOpen(true)}
+          onDeleteConnection={() => confirms.setDeleteConnectionOpen(true)}
           onCancel={onClose}
           onSave={handleSave}
           data-testid="EditFooter__73027d" />
@@ -1543,22 +1644,22 @@ export function EditAccountModal({
         connection and is fully reversible. Reserving the red treatment — and the fuller warning
         cartel — for the permanent deletion is what keeps that warning meaningful. */}
     <ConfirmDialog
-      open={confirmDisconnectOpen}
-      onOpenChange={(o) => { if (!o) setConfirmDisconnectOpen(false); }}
+      open={confirms.disconnectOpen}
+      onOpenChange={(o) => { if (!o) confirms.setDisconnectOpen(false); }}
       title={ui('financeAccountsBankConnectionDisconnectConfirm')}
       description={ui('financeAccountsBankConnectionDisconnectBody')}
       confirmLabel={ui('financeAccountsBankConnectionDisconnectAction')}
       cancelLabel={ui('cancel')}
       loading={bankConnection.busy}
-      onConfirm={async () => { setConfirmDisconnectOpen(false); await bankConnection.handleDisconnect(); }}
+      onConfirm={async () => { confirms.setDisconnectOpen(false); await bankConnection.handleDisconnect(); }}
       data-testid="DisconnectBankConfirmDialog__73027d" />
-    {confirmDeleteConnectionOpen ? (
+    {confirms.deleteConnectionOpen ? (
       <BankConnectionDeleteConfirmModal
         onConfirm={async () => {
-          setConfirmDeleteConnectionOpen(false);
+          confirms.setDeleteConnectionOpen(false);
           await bankConnection.handleDeleteConnection();
         }}
-        onClose={() => setConfirmDeleteConnectionOpen(false)}
+        onClose={() => confirms.setDeleteConnectionOpen(false)}
         data-testid="DeleteConnectionConfirmModal__73027d" />
     ) : null}
     </>
@@ -1568,6 +1669,45 @@ export function EditAccountModal({
 // ---------------------------------------------------------------------------
 // Sub-components
 // ---------------------------------------------------------------------------
+
+// IBAN field (ETP-4896 follow-up; copy button inside the input, ETP-6516).
+function IbanField({ ui, account, hasBankLink, fields }) {
+  return (
+    <EditField
+      label={ui('financeAccountsBankConnectionFieldIban')}
+      data-testid="EditField__73027d">
+      {/* ETP-4896 follow-up: editable even while bank-linked (see useAccountFields' own doc
+          comment) — the copy button is kept alongside it for a connected/linked account so
+          that existing convenience isn't lost just because the field became editable. */}
+      <div className="relative">
+        <Input
+          value={fields.iban}
+          onChange={(e) => fields.setIban(e.target.value)}
+          onBlur={() => fields.setIbanTouched(true)}
+          placeholder={ui('financeAccountsNewFieldIbanPlaceholder')}
+          maxLength={42}
+          data-testid="edit-account-iban"
+          className={`${FIELD_INPUT} ${hasBankLink && account.iban ? 'pr-10' : ''}`}
+        />
+        {hasBankLink && account.iban ? (
+          <button
+            type="button"
+            onClick={() => copyIbanToClipboard(account, ui)}
+            aria-label={ui('financeAccountsCopyIban')}
+            data-testid="edit-account-iban-copy"
+            className="absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--text-disabled))] hover:text-[hsl(var(--foreground))]">
+            <CopyIcon className="h-4 w-4" data-testid="Copy__73027d" />
+          </button>
+        ) : null}
+      </div>
+      {fields.ibanInvalid && fields.ibanTouched ? (
+        <p className="text-xs text-[hsl(var(--destructive))]" data-testid="edit-account-iban-error">
+          {ui(IBAN_ERROR_KEYS[fields.ibanErrorCode] || IBAN_ERROR_KEYS.invalid)}
+        </p>
+      ) : null}
+    </EditField>
+  );
+}
 
 // `hasBankLink`, not `bankConnected`: a deactivated-but-reconnectable account still belongs to the
 // bank, so its IBAN stays a read-only value rather than turning back into an input (ETP-4764).
@@ -1621,39 +1761,7 @@ function AccountFieldsGrid({ ui, account, isCash, hasBankLink, fields, token }) 
           data-testid="edit-account-country" />
       </EditField>
       {!isCash ? (
-        <EditField
-          label={ui('financeAccountsBankConnectionFieldIban')}
-          data-testid="EditField__73027d">
-          {/* ETP-4896 follow-up: editable even while bank-linked (see useAccountFields' own doc
-              comment) — the copy button is kept alongside it for a connected/linked account so
-              that existing convenience isn't lost just because the field became editable. */}
-          <div className="relative">
-            <Input
-              value={fields.iban}
-              onChange={(e) => fields.setIban(e.target.value)}
-              onBlur={() => fields.setIbanTouched(true)}
-              placeholder={ui('financeAccountsNewFieldIbanPlaceholder')}
-              maxLength={42}
-              data-testid="edit-account-iban"
-              className={`${FIELD_INPUT} ${hasBankLink && account.iban ? 'pr-10' : ''}`}
-            />
-            {hasBankLink && account.iban ? (
-              <button
-                type="button"
-                onClick={() => copyIbanToClipboard(account, ui)}
-                aria-label={ui('financeAccountsCopyIban')}
-                data-testid="edit-account-iban-copy"
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-[hsl(var(--text-disabled))] hover:text-[hsl(var(--foreground))]">
-                <CopyIcon className="h-4 w-4" data-testid="Copy__73027d" />
-              </button>
-            ) : null}
-          </div>
-          {fields.ibanInvalid && fields.ibanTouched ? (
-            <p className="text-xs text-[hsl(var(--destructive))]" data-testid="edit-account-iban-error">
-              {ui(IBAN_ERROR_KEYS[fields.ibanErrorCode] || IBAN_ERROR_KEYS.invalid)}
-            </p>
-          ) : null}
-        </EditField>
+        <IbanField ui={ui} account={account} hasBankLink={hasBankLink} fields={fields} data-testid="IbanField__73027d" />
       ) : null}
       {/* BIC/SWIFT (ETP-4896 QA follow-up). Gated on `isBankType`, NOT on `!isCash`, to honour the
           contract's own `displayLogic: "@Type@='B'"` — `!isCash` would also surface it on card
