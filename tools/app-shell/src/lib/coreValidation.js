@@ -17,6 +17,8 @@ import {
 
 export { ERROR_CODES };
 
+const TEXT_FIELD_TYPES = new Set(['string', 'text', 'textarea']);
+
 // Fixed-prefix fields (ETP-4749, e.g. "https://" chip) store only the suffix; the engine must
 // see the full value, exactly as the old per-format helpers reconstructed it.
 function withInputPrefix(field, value) {
@@ -47,6 +49,12 @@ export function toDescriptor(field) {
   if (Number.isFinite(Number(field?.min)) && field?.min != null) validation.minimum = Number(field.min);
   const inferred = inferFormatConstraints(field);
   const merged = { ...validation, ...(inferred || {}), ...declared };
+  // A length only applies to text: on a foreign key, boolean, date, number or enum it is a storage
+  // detail (legacy contracts still carry it), same rule as the generator's buildFieldValidation.
+  if (field?.type != null && !TEXT_FIELD_TYPES.has(field.type)) {
+    delete merged.maxLength;
+    delete merged.minLength;
+  }
   return {
     name: field?.key,
     key: field?.key,
@@ -138,7 +146,8 @@ export function getFirstViolation(fields, values, { loaded } = {}) {
 export function getNativeInputProps(field, error) {
   const v = (field?.validation && typeof field.validation === 'object') ? field.validation : {};
   const props = {};
-  const maxLength = v.maxLength ?? field?.maxLength;
+  const isText = field?.type == null || TEXT_FIELD_TYPES.has(field.type);
+  const maxLength = isText ? (v.maxLength ?? field?.maxLength) : undefined;
   const format = toDescriptor(field).validation.format;
   // Not for a phone: the limit applies to the normalised value, a native cap would truncate a pasted spaced number.
   if (maxLength != null && Number.isFinite(Number(maxLength)) && format !== 'phone') props.maxLength = maxLength;

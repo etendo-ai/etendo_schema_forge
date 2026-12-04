@@ -211,6 +211,25 @@ describe('safeBackendMessage', () => {
 // non-text fields, so a create with a 32-char FK id, a boolean and a date is not blocked.
 describe('coreValidation — regenerated contract, non-text fields', () => {
   const sample = { foreignKey: 'A'.repeat(32), boolean: true, date: '2026-12-04', dateTime: '2026-12-04T10:30:00', amount: 123456789.12, integer: 1234567890 };
+  // Legacy contract that is not regenerated: bp-location still declares maxLength 22 on country/region.
+  it('bp-location: a 32-character region and country id is not blocked by a legacy foreignKey maxLength', () => {
+    const contract = JSON.parse(readFileSync(resolve(process.cwd(), '../../artifacts/bp-location/contract.json'), 'utf8'));
+    const fks = [];
+    const walk = (o) => {
+      if (Array.isArray(o)) o.forEach(walk);
+      else if (o && typeof o === 'object') {
+        if (o.type === 'foreignKey' && o.validation?.maxLength != null) fks.push(o);
+        Object.values(o).forEach(walk);
+      }
+    };
+    walk(contract);
+    expect(fks.length).toBeGreaterThan(0);
+    for (const f of fks) {
+      const field = { key: f.name || 'fk', type: f.type, validation: f.validation };
+      expect(getFieldError(field, 'A'.repeat(32))).toBeNull();
+      expect(getNativeInputProps(field).maxLength).toBeUndefined();
+    }
+  });
   for (const win of ['contacts', 'assets', 'purchase-order']) {
     it(`${win}: valid values on FK / boolean / date / numeric fields give no error and no native maxLength`, () => {
       const contract = JSON.parse(readFileSync(resolve(process.cwd(), `../../artifacts/${win}/contract.json`), 'utf8'));

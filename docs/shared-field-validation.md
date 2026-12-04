@@ -34,6 +34,8 @@ contract through `EntityForm.getInputType`.
 - Read-only / hidden fields are skipped. Optional empty values are valid. Contracts without a
   `validation` object use only the flat `maxLength` / `min` that generated forms carry.
 - Flat `max` stays a silent clamp; only a declared `validation.maximum` blocks.
+- Import phone normalisation and length come from the core's `phoneTargets` input, built by `resolvePhoneTargets` (`lib/import/fieldConstraints.js`), so import, form and grid agree on the stored phone.
+- The adapter ignores `maxLength` / `minLength` on non-text field types (foreignKey, boolean, date, dateTime, numeric, enum), including in legacy contracts that still declare them (e.g. `bp-location` country/region); the native `maxLength` follows the same rule.
 - Email/website/phone formats are inferred from the field name (engine compat adapter, TEMPORARY)
   identically in form, grid and import; an explicit `format` wins.
 - The website rule (domain-shaped host, https) now lives in the engine, not in an adapter copy.
