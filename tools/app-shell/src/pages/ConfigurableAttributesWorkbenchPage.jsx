@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, ChevronLeft, ChevronRight, Database, Plus, RefreshCw, SlidersHorizontal, Trash2 } from 'lucide-react';
+import {
+  ArrowClockwise, CaretLeft, CaretRight, Check, Database, Plus, SlidersHorizontal, Trash,
+} from '@phosphor-icons/react';
+import { createApiFetch } from '@etendo-ai/app-shell-core/auth';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,6 +20,12 @@ const TARGETS_URL = `${DEFINITION_URL}?attributeTargets=true`;
 const LOGIN_URL = '/sws/login';
 const TOKEN_STORAGE_KEY = 'etp5977-configurable-attributes-jwt';
 const PAGE_SIZE = 25;
+/**
+ * The workbench's own client: the shared helper OUTSIDE the app's session scope (the explicit `null`
+ * scope and logout handler, as in `lib/supportSession.js`). Its credential is the bearer it obtains from
+ * `/sws/login`, passed per call as `token`; a 401 clears that bearer here and never logs the app out.
+ */
+const workbenchFetch = createApiFetch('', () => null, null, null);
 
 function dataOf(payload) {
   return payload?.response?.data ?? payload?.data ?? [];
@@ -125,10 +134,10 @@ export default function ConfigurableAttributesWorkbenchPage() {
     // This workbench authenticates with the legacy bearer returned by /sws/login. Never send
     // browser cookies here: an unrelated/stale cookie session changes the backend's unsafe-method
     // contract to cookie + X-Go-CSRF and rejects an otherwise valid bearer write with 403.
-    const response = await fetch(path, {
-      ...options,
-      credentials: 'omit',
-      headers: { ...options.headers, Authorization: `Bearer ${token}` },
+    // shortcut: the core sends the `token` only under the bearer scheme, so open this DEV page in a
+    // browser without an app session; give it the app session instead if it ever leaves DEV.
+    const response = await workbenchFetch(path, {
+      ...options, credentials: 'omit', on401: 'ignore', token,
     });
     setLastRequest(`${method} ${path} · HTTP ${response.status}`);
     setRequestCount(count => count + 1);
@@ -146,9 +155,11 @@ export default function ConfigurableAttributesWorkbenchPage() {
     setConnectionStatus('connecting');
     setError('');
     try {
-      const response = await fetch(LOGIN_URL, {
+      const response = await workbenchFetch(LOGIN_URL, {
         method: 'POST',
         credentials: 'omit',
+        on401: 'ignore',
+        token: null,
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
       });
@@ -156,7 +167,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
       setLastRequest(`POST ${LOGIN_URL} · HTTP ${response.status}`);
       setRequestCount(count => count + 1);
       const jwt = payload?.token ?? payload?.response?.token ?? payload?.data?.token;
-      if (!response.ok || !jwt) throw new Error(errorMessage(payload, 'Login failed or JWT missing'));
+      if (!response.ok || !jwt) throw new Error(errorMessage(payload, ui('configurableAttributesLoginFailed')));
       setToken(jwt);
       setUsername('');
       setPassword('');
@@ -483,7 +494,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
               <span key={definition.id} className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1.5 text-xs">
               <span className="font-medium">{definition.name}</span>
               <span className="text-muted-foreground">{({ T: ui('configurableAttributesText'), N: ui('configurableAttributesNumber'), D: ui('configurableAttributesDate'), L: ui('configurableAttributesEnum') })[definition.dataType] || definition.dataType}</span>
-                <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDeleteDefinition', { name: definition.name })} title={ui('configurableAttributesDeleteDefinition', { name: definition.name })} onClick={() => deleteDefinition(definition)}><Trash2 className="h-3.5 w-3.5" /></Button>
+                <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDeleteDefinition', { name: definition.name })} title={ui('configurableAttributesDeleteDefinition', { name: definition.name })} onClick={() => deleteDefinition(definition)}><Trash className="h-3.5 w-3.5" /></Button>
             </span>
           ))}
           {!definitions.length && <span className="text-sm text-muted-foreground">{ui('configurableAttributesNoFields')}</span>}
@@ -511,7 +522,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
                     </> : definition?.dataType === 'L' ? <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-equals`}>{ui('configurableAttributesSelectValue')}</Label><select id={`${filterId}-equals`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.equals} onChange={event => updateFilter(filter.id, 'equals', event.target.value)}><option value="">{ui('configurableAttributesChooseValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
                       : <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-prefix`}>{ui('configurableAttributesStartsWith')}</Label><Input id={`${filterId}-prefix`} value={filter.prefix} onChange={event => updateFilter(filter.id, 'prefix', event.target.value)} placeholder={ui('configurableAttributesFilterTextPlaceholder')} /></div>}
                   </div>
-                  <Button type="button" size="icon" variant="ghost" className="text-muted-foreground hover:text-destructive" aria-label={ui('configurableAttributesRemoveFilter')} onClick={() => setFilters(current => current.filter(item => item.id !== filter.id))}><Trash2 className="h-4 w-4" /></Button>
+                  <Button type="button" size="icon" variant="ghost" className="text-muted-foreground hover:text-destructive" aria-label={ui('configurableAttributesRemoveFilter')} onClick={() => setFilters(current => current.filter(item => item.id !== filter.id))}><Trash className="h-4 w-4" /></Button>
                 </div>
               );
             })}
@@ -522,7 +533,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
             <div className="space-y-1.5"><Label htmlFor="sort-direction">{ui('configurableAttributesDirection')}</Label><select id="sort-direction" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={sortDir} onChange={event => setSortDir(event.target.value)}><option value="asc">{ui('configurableAttributesAscending')}</option><option value="desc">{ui('configurableAttributesDescending')}</option></select></div>
           </div>
           <Button type="submit" disabled={loading || !filtersReady}><SlidersHorizontal className="mr-2 h-4 w-4" />{ui('configurableAttributesApply')}</Button>
-          <Button type="button" variant="outline" disabled={loading} onClick={resetQuery}><RefreshCw className="mr-2 h-4 w-4" />{ui('configurableAttributesReset')}</Button>
+          <Button type="button" variant="outline" disabled={loading} onClick={resetQuery}><ArrowClockwise className="mr-2 h-4 w-4" />{ui('configurableAttributesReset')}</Button>
           </div>
         </form>
       </section>
@@ -575,7 +586,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
                             className="h-9 min-w-0"
                           />}
                           {dirty && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" disabled={saving} aria-label={ui('configurableAttributesSave')} onClick={() => saveValue(record, definition)}><Check className="h-4 w-4" /></Button>}
-                          {current && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDelete')} onClick={() => deleteValue(record, definition)}><Trash2 className="h-4 w-4" /></Button>}
+                          {current && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDelete')} onClick={() => deleteValue(record, definition)}><Trash className="h-4 w-4" /></Button>}
                         </div>
                       </td>
                     );
@@ -590,8 +601,8 @@ export default function ConfigurableAttributesWorkbenchPage() {
         <div className="flex items-center justify-between border-t px-5 py-3">
           <span className="text-xs text-muted-foreground">{ui('configurableAttributesPage', { current: Math.floor(startRow / PAGE_SIZE) + 1, total: Math.max(1, Math.ceil(totalRows / PAGE_SIZE)) })}</span>
           <div className="flex gap-2">
-            <Button type="button" size="sm" variant="outline" disabled={loading || startRow === 0} onClick={() => { const offset = Math.max(0, startRow - PAGE_SIZE); setStartRow(offset); load(offset); }}><ChevronLeft className="mr-1 h-4 w-4" />{ui('configurableAttributesPrevious')}</Button>
-            <Button type="button" size="sm" variant="outline" disabled={loading || !hasMore} onClick={() => { const offset = startRow + PAGE_SIZE; setStartRow(offset); load(offset); }}>{ui('configurableAttributesNext')}<ChevronRight className="ml-1 h-4 w-4" /></Button>
+            <Button type="button" size="sm" variant="outline" disabled={loading || startRow === 0} onClick={() => { const offset = Math.max(0, startRow - PAGE_SIZE); setStartRow(offset); load(offset); }}><CaretLeft className="mr-1 h-4 w-4" />{ui('configurableAttributesPrevious')}</Button>
+            <Button type="button" size="sm" variant="outline" disabled={loading || !hasMore} onClick={() => { const offset = startRow + PAGE_SIZE; setStartRow(offset); load(offset); }}>{ui('configurableAttributesNext')}<CaretRight className="ml-1 h-4 w-4" /></Button>
           </div>
         </div>
       </section>

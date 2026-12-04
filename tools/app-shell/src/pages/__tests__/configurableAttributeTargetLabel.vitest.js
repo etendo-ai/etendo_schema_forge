@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/pages/configurableAttributeTargetLabel.js
+ */
 import { describe, expect, it } from 'vitest';
 import {
   configurableAttributeTargetLabel,

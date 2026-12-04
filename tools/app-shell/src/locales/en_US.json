@@ -18607,6 +18607,7 @@
     "configurableAttributesPrevious": "Previous",
     "configurableAttributesNext": "Next",
     "configurableAttributesRequestFailed": "The NEO request failed",
+    "configurableAttributesLoginFailed": "Login failed or the token is missing",
     "configurableAttributesLoadFailed": "Could not load configurable attributes",
     "configurableAttributesSaveFailed": "Could not save this value",
     "configurableAttributesDeleteFailed": "Could not delete this value",

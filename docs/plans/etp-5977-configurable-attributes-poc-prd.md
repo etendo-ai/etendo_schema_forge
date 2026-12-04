@@ -36,8 +36,10 @@ without Etendo core, DBSM or Hibernate changes and with a clean `export.database
 `com.etendoerp.go` (tables, handlers, NEO customizations or a NEO list-path extension) are allowed
 and are what the POC is expected to produce.
 
-The baseline is generic attribute metadata per `AD_Table`. Custom fields V1 dropped per-category scoping (decision 2026-12-03): a definition applies to every record of its target table. Product values remain in a typed, Product-specific table so they retain a real FK to
-`M_Product`.
+The baseline is generic attribute metadata per window (NEO spec, decision 2026-12-04; the target table is derived
+from the window's header tab). Custom fields V1 dropped per-category scoping (decision 2026-12-03): a definition applies
+to every record of its window. Values live in one generic typed table, `ETGO_ATTR_RECORD_VALUE`, keyed by `RECORD_ID`
+with no foreign key to the business record (see `modules/com.etendoerp.go/docs/product-attributes.md`).
 
 The POC validates the recommended model (section 4). It also proves that two capabilities left out
 of v1 are reachable later without re-modelling: filtering and sorting lists by attribute, shown
