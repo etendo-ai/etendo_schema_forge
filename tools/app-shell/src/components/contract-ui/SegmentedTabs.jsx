@@ -9,25 +9,47 @@
  * `countLabel` is its accessible text (already translated, e.g. "12 documents"). An item without
  * `count` renders exactly as before, and so does `count: null` (e.g. while the number loads).
  *
- * @param {Array<{key:string, label:string, testId:string, count?:number|null, countLabel?:string, countTestId?:string}>} props.items
+ * ETP-6594 (all optional, existing callers unchanged): item `disabled` and `ariaLabel`; `toggle` marks each button
+ * with `aria-pressed` (a pressed-button group, e.g. date shortcuts; `active=-1` = none pressed); `fill` stretches
+ * the group to its container with equal buttons; `columns` (2 or 3) lays the buttons out on a grid and lets long
+ * labels wrap (the 18rem report panel).
+ *
+ * @param {Array<{key:string, label:string, testId:string, count?:number|null, countLabel?:string, countTestId?:string, disabled?:boolean, ariaLabel?:string}>} props.items
  * @param {number} props.active index of the active item
  * @param {(index:number)=>void} props.onChange
- * @param {string} props.ariaLabel accessible name of the group (already translated)
+ * @param {string} [props.ariaLabel] accessible name of the group (already translated)
+ * @param {string} [props.ariaLabelledby] id of an element naming the group, instead of `ariaLabel`
+ * @param {boolean} [props.toggle]
+ * @param {boolean} [props.fill]
+ * @param {2|3} [props.columns]
+ * @param {string} [props.testId]
  */
-export default function SegmentedTabs({ items, active, onChange, ariaLabel }) {
+// Static class map: a template `grid-cols-${n}` would be purged by Tailwind.
+const GRID_COLUMNS = { 2: 'grid grid-cols-2', 3: 'grid grid-cols-3' };
+
+export default function SegmentedTabs({ items, active, onChange, ariaLabel, ariaLabelledby, toggle = false, fill = false, columns, testId }) {
+  const grid = GRID_COLUMNS[columns];
+  let layout = 'inline-flex items-center h-10';
+  if (grid) layout = `${grid} w-full`;
+  else if (fill) layout = 'flex items-center w-full h-10';
   return (
-    <div role="group" aria-label={ariaLabel} className="inline-flex items-center gap-1 rounded-xl bg-[hsl(var(--muted))] p-1 h-10">
+    <div role="group" aria-label={ariaLabel} aria-labelledby={ariaLabelledby} data-testid={testId} className={`${layout} gap-1 rounded-xl bg-[hsl(var(--muted))] p-1`}>
       {items.map((item, i) => (
         <button
           key={item.key}
           type="button"
           onClick={() => onChange(i)}
+          disabled={item.disabled}
+          aria-pressed={toggle ? active === i : undefined}
+          aria-label={item.ariaLabel}
           data-testid={item.testId}
           className={[
-            'h-8 px-3 text-sm leading-6 font-medium text-[hsl(var(--foreground))] rounded-lg transition-all whitespace-nowrap',
+            'font-medium text-[hsl(var(--foreground))] rounded-lg transition-all disabled:cursor-not-allowed disabled:opacity-50',
+            grid ? 'min-h-8 px-2 py-1 text-xs leading-4 whitespace-normal' : 'h-8 px-3 text-sm leading-6 whitespace-nowrap',
+            fill && !grid ? 'flex-1' : '',
             active === i
               ? 'bg-card shadow-sm'
-              : 'bg-[hsl(var(--muted))] hover:brightness-95',
+              : 'bg-[hsl(var(--muted))] enabled:hover:brightness-95',
           ].join(' ')}
         >
           {item.label}
