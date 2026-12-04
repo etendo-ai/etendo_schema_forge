@@ -52,12 +52,7 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 - `openingEntryAmount` (ETP-6084) is a hidden toggle, default **false**: when false the report behaves exactly as before (R/C entries stay in the opening balance, correct after a year-end close). The Trial Balance drill sends its own value so the ledger opening matches the row clicked. The MCP `GeneralLedgerReportHandler.java` does not mirror it, by design.
 
 ## Performance (ETP-6147)
-- The `entry_numbers` CTE (the `entry-number` fragment, byte-identical in the General Ledger and Journal Entries contracts) is bounded by the report's accounting schema and by the date range of the fiscal years involved (`fa.c_acctschema_id = '__ACCTSCHEMAID__' AND fa.dateacct BETWEEN min(startdate) AND max(enddate)` of those years). The rows are the same:
-  - numbers are partitioned and joined back by schema;
-  - the date bound only drops lines dated outside their own period's year (0 on production and locally).
-  Before, it read the whole `fact_acct` of every tenant (a Seq Scan).
-- It only pays with the `fact_acct (c_acctschema_id, dateacct)` index (`EM_ETGO_FACT_SCHEMA_DATE_IDX`, `com.etendoerp.go`): without it the bound falls back to the date index and can be slower. Ship both together.
-- Known follow-up (tenant **volume**, not count; ETP-6601): the interactive view fetches every line of the period with no cap on each parameter change and folds it in the browser. That is linear in the tenant's own lines (≈100 ms at 1.3k lines/year). Server-side folding is the fix, to revisit past ~10k lines/year.
+The `entry_numbers` CTE is shared with the Journal Entries report (the `entry-number` fragment, byte-identical in both contracts). Its schema and fiscal-year date bound, the index it depends on (`EM_ETGO_FACT_SCHEMA_DATE_IDX`) and the uncapped-fetch follow-up (ETP-6601) are described once, in [Journal Entries → Performance](report-journal-entries.md#performance-etp-6147).
 
 ## Gap assessment
 - The report assumes a single accounting schema per run.
