@@ -30,6 +30,7 @@ import { renderSaveActions, reportUnnavigableSave, buildSaveGate, buildUnsavedCh
 import { DetailDeleteButton } from './DetailDeleteButton.jsx';
 import DetailProcessButtons from './DetailProcessButtons.jsx';
 import DetailDocumentButton from './DetailDocumentButton.jsx';
+import RecordToolbarRow, { RecordToolbarBadges, RecordToolbarActions } from './record-toolbar/RecordToolbarRow.jsx';
 import { translateBackendError, translateBackendErrorResponse } from '@/lib/backendErrors.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
@@ -284,6 +285,7 @@ export function DetailView({
   linesEmptyState = null,
   topbarExtra = null,
   topbarRight = null,
+  recordToolbarOverflow = false, // ETP-5612 — window.recordToolbarOverflow (record-toolbar/RecordToolbarRow.jsx)
   topbarSecondary = null, // ETP-5260: secondary actions slot — see render comment near topbarRight
   // ETP-4933: opt-in for windows that render their own primary action next to Save
   // (the return windows put a Confirm button in the topbarRight slot). Save then takes
@@ -1987,8 +1989,8 @@ export function DetailView({
       <div className={`flex-1 flex flex-col ${contentBg} rounded-tl-2xl overflow-hidden min-h-0`}>
         {/* Action bar: Cancel + status | actions + save */}
         {embedded ? renderEmbeddedStatusPill(statusField, data, statusEnumLabels, statusEnumVariants) : (
-        <div className={getLinesToolbarClassName()}>
-          <div className="flex items-center gap-2">
+        <RecordToolbarRow enabled={recordToolbarOverflow} className={getLinesToolbarClassName()} data-testid="RecordToolbarRow__fa3275">
+          <RecordToolbarBadges data-testid="RecordToolbarBadges__fa3275">
             <DetailCancelButton
               chromeless={chromeless}
               label={ui('cancel')}
@@ -2019,9 +2021,9 @@ export function DetailView({
                   data-testid="TopbarExtraComponent__fa3275" />
               );
             })()}
-          </div>
+          </RecordToolbarBadges>
 
-            <div className="flex items-center gap-2 min-w-0">
+            <RecordToolbarActions data-testid="RecordToolbarActions__fa3275">
               {/* min-w-0 (ETP-5729): lets a shrinkable slot chip absorb overflow instead of clipping. Send / Print document (DetailDocumentButton.jsx). */}
               <DetailDocumentButton
                 documentPreview={documentPreview} hidePrint={hidePrint} hidePrintWhen={hidePrintWhen} isNew={isNew} recordId={recordId} data={data}
@@ -2088,8 +2090,8 @@ export function DetailView({
                   ConfirmWithCredit) save first and honour the required-field gate — ETP-4940/
                   ETP-4933 — without inheriting Save's full disabled condition (notably !isDirty). */}
               {topbarRight && renderSlotAction(topbarRight, 'TopbarRightComponent__fa3275')}
-            </div>
-          </div>
+            </RecordToolbarActions>
+          </RecordToolbarRow>
         )}
 
         <ProcessParamDialog

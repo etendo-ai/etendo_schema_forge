@@ -14,6 +14,7 @@ import { ConfirmResultModal } from '@/components/contract-ui';
 import { useShipmentPdf } from '@/windows/custom/goods-shipment/useShipmentPdf';
 import CreateInvoiceConfirmModal from '@/components/contract-ui/CreateInvoiceConfirmModal';
 import { useDocumentAction } from '@/hooks/useDocumentAction';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 
 export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl, api, onRefresh }) {
   const ui = useUI();
@@ -382,6 +383,8 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
   return (
     <>
       {isCompleted && canCreateReturn && (
+        // ETP-5612 — overflowable secondary of the responsive record toolbar.
+        <ToolbarAction id="createReturn" label={ui('createReturn')} onSelect={() => setWizardOpen(true)} data-testid="ToolbarAction__createReturn">
         <button
           type="button"
           onClick={() => setWizardOpen(true)}
@@ -396,9 +399,12 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
           </svg>
           {ui('createReturn')}
         </button>
+        </ToolbarAction>
       )}
 
       {isCompleted && !isFullyInvoiced && (
+        // ETP-5612 — the primary action of a responsive record toolbar (never moves into ⋮).
+        <ToolbarAction id="createInvoice" kind="primary" label={ui('createInvoiceBtn')} onSelect={() => setShowInvoiceConfirm(true)} disabled={creatingInvoice} data-testid="ToolbarAction__createInvoice">
         <button
           type="button"
           onClick={() => setShowInvoiceConfirm(true)}
@@ -416,6 +422,7 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
           </svg>
           {ui('createInvoiceBtn')}
         </button>
+        </ToolbarAction>
       )}
 
       {/* ETP-5260 — Clone/Copy-link/Send moved to the topbarSecondary slot

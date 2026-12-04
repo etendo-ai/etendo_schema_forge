@@ -1,5 +1,6 @@
 import React from 'react';
 import { TrashIcon } from '@phosphor-icons/react';
+import { ToolbarAction } from './record-toolbar/ToolbarItem.jsx';
 
 /**
  * ETP-5600 — the detail topbar's record-delete button, every window (Figma "Opciones md
@@ -20,10 +21,13 @@ export const DETAIL_DELETE_BTN_CLS = [
   'focus-visible:outline-none focus-visible:bg-card focus-visible:shadow-[0_0_0_2px_#FFFFFF,0_0_0_4px_#F53D6B]',
 ].join(' ');
 
+// ETP-5612: an overflowable, destructive secondary of the responsive record toolbar.
 export function DetailDeleteButton({ onClick, title }) {
   return (
+    <ToolbarAction id="delete" label={title} icon={TrashIcon} onSelect={onClick} destructive data-testid="ToolbarAction__delete">
     <button type="button" onClick={onClick} className={DETAIL_DELETE_BTN_CLS} title={title} aria-label={title} data-testid="action-delete">
       <TrashIcon className="h-6 w-6 shrink-0" aria-hidden="true" data-testid="IconicTrashIcon__fa3275" />
     </button>
+    </ToolbarAction>
   );
 }

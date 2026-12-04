@@ -7,6 +7,8 @@ import { resolveHideMoreMenu } from './DetailView.jsx';
 import { maybeSaveBeforeConfirm } from './detailViewHelpers.jsx';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { filterPostingActions } from '@/lib/capabilityVisibility.js';
+import { useRecordToolbar, useRecordToolbarOverflow } from './record-toolbar/RecordToolbarContext.js';
+import OverflowMenuItems from './record-toolbar/OverflowMenuItems.jsx';
 
 /**
  * Kebab ("more actions") menu of the detail toolbar.
@@ -34,6 +36,10 @@ export function DetailMoreActionsMenu({
 }) {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const capabilities = useCapabilitiesSafe();
+  // ETP-5612 — responsive record toolbar: actions that did not fit are listed first. Both are
+  // inert outside an opted-in toolbar (no context → no anchor, no overflow).
+  const responsiveToolbar = useRecordToolbar() != null;
+  const overflowed = useRecordToolbarOverflow();
   const moreMenuRef = useRef(null);
   // Probe to detect whether customMenuContent actually renders anything for the
   // current record. A custom kebab component may return null based on status
@@ -72,8 +78,11 @@ export function DetailMoreActionsMenu({
     setProbeVerdict(prev => (prev.key === probeKey && prev.has === has ? prev : { key: probeKey, has }));
   });
 
-  // More actions — only render the button when there is something to show
-  if (resolveHideMoreMenu(hideMoreMenu, data)) return null;
+  // More actions — only render the button when there is something to show. In a responsive record
+  // toolbar an invisible anchor stays in its place so the layout knows where ⋮ goes.
+  const kebabAnchor = responsiveToolbar ? <span data-rt-kebab="anchor" hidden /> : null;
+  if (resolveHideMoreMenu(hideMoreMenu, data) && overflowed.length === 0) return kebabAnchor;
+  const ownItemsHidden = resolveHideMoreMenu(hideMoreMenu, data);
   const resolvedActions = typeof menuActions === 'function'
     ? menuActions({ data, status: data?.[statusField] })
     : menuActions;
@@ -90,8 +99,10 @@ export function DetailMoreActionsMenu({
   // InventoryMenuContent, InternalConsumptionActions) fires a write action
   // (post/void/update quantities) on click, so it must be gated the same way
   // rather than assumed read-only.
-  const hasCustomContent = !windowReadOnly && customMenuContent && customMenuHasContent !== false;
-  if (visibleActions.length === 0 && !hasCustomContent) return null;
+  const hasCustomContent = !ownItemsHidden && !windowReadOnly && customMenuContent && customMenuHasContent !== false;
+  const ownActions = ownItemsHidden ? [] : visibleActions;
+  const hasOwnItems = ownActions.length > 0 || hasCustomContent;
+  if (!hasOwnItems && overflowed.length === 0) return kebabAnchor;
   const currentId = data?.id || recordId;
   const runDocumentAction = async (action) => {
     // ETP-5745 follow-up (PM decision: "if it can't reactivate, it must not do anything"):
@@ -181,7 +192,7 @@ export function DetailMoreActionsMenu({
     }
   };
   return (
-    <div className="relative" ref={moreMenuRef}>
+    <div className="relative" ref={moreMenuRef} data-rt-kebab={responsiveToolbar ? (hasOwnItems ? 'own' : 'overflow') : undefined}>
       <button
         data-testid="action-more"
         onClick={() => setShowMoreMenu(v => !v)}
@@ -213,7 +224,10 @@ export function DetailMoreActionsMenu({
             '0px 0px 0px 1px hsl(var(--foreground) / 0.1), 0px 24px 48px hsl(var(--foreground) / 0.03), 0px 10px 18px hsl(var(--foreground) / 0.03), 0px 5px 8px hsl(var(--foreground) / 0.04), 0px 2px 4px hsl(var(--foreground) / 0.04)',
         }}
       >
-        {visibleActions.map((action, i) => {
+        {overflowed.length > 0 && (
+          <OverflowMenuItems actions={overflowed} withSeparator={hasOwnItems} onClose={() => setShowMoreMenu(false)} data-testid="OverflowMenuItems__fa3275" />
+        )}
+        {ownActions.map((action, i) => {
           const ActionIcon = action.icon;
           return (
             <button
@@ -255,7 +269,7 @@ export function DetailMoreActionsMenu({
             </button>
           );
         })}
-        {customMenuContent && (() => {
+        {customMenuContent && !ownItemsHidden && (() => {
           const CustomMenuContent = customMenuContent;
           return (
             <CustomMenuContent

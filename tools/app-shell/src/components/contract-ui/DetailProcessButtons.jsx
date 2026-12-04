@@ -6,6 +6,7 @@ import {
   evalDisplayLogicRaw, getButtonClass, getProcessButtonVariant, dispatchProcessAction, maybeSaveBeforeProcess,
   isDangerProcess, getDangerIconClass, resolveProcessLabel, resolveDetailRows, executeDetailProcessImpl,
 } from './detailViewHelpers.jsx';
+import { ToolbarAction } from './record-toolbar/ToolbarItem.jsx';
 
 /**
  * Process buttons of the detail toolbar (ETP-5612 extraction from DetailView.jsx, which is under
@@ -39,14 +40,7 @@ export default function DetailProcessButtons({
                   const isRunning = showProcessLoadingState
                     && hook.runningProcess != null
                     && hook.runningProcess === (p.columnName ?? p.name);
-                  return (
-                    <Button
-                      key={p.name}
-                      variant={getProcessButtonVariant(p)}
-                      size="default"
-                      className={`${btnClass} ${saveBtnCls}`.trim()}
-                      disabled={isRunning || hook.isSaving}
-                      onClick={async () => {
+                  const runProcess = async () => {
                         for (const g of (p.requiresFieldMax ?? [])) {
                           const condOk = !g.conditionalOnField || data?.[g.conditionalOnField] === g.conditionalValue;
                           if (condOk && Number(data?.[g.field] ?? 0) > Number(g.max)) {
@@ -62,7 +56,24 @@ export default function DetailProcessButtons({
                         });
                         if (!canProceed) return;
                         dispatchProcessAction(p, processCtx);
-                      }}
+                      };
+                  // ETP-5612: positive processes are the toolbar's primary action; the rest may overflow into ⋮.
+                  return (
+                    <ToolbarAction
+                      key={p.name}
+                      id={`process-${p.name}`}
+                      kind={isPrimary ? 'primary' : 'secondary'}
+                      label={tMenu(resolveProcessLabel(p, data))}
+                      icon={isDangerProcess(p) ? ArrowUUpLeftIcon : undefined}
+                      onSelect={runProcess}
+                      disabled={isRunning || hook.isSaving}
+                      data-testid="ToolbarAction__process">
+                    <Button
+                      variant={getProcessButtonVariant(p)}
+                      size="default"
+                      className={`${btnClass} ${saveBtnCls}`.trim()}
+                      disabled={isRunning || hook.isSaving}
+                      onClick={runProcess}
                       data-testid="Button__fa3275">
                       {isRunning
                         ? (
@@ -78,6 +89,7 @@ export default function DetailProcessButtons({
                           </>
                         )}
                     </Button>
+                    </ToolbarAction>
                   );
                 })}
 
@@ -85,22 +97,30 @@ export default function DetailProcessButtons({
                 .map(p => {
                   const isPrimary = p.style === 'positive';
                   const btnClass = getButtonClass(salesTheme, p, isPrimary);
-                  return (
-                    <Button
-                      key={`detail-${p.name}`}
-                      variant="outline"
-                      size="default"
-                      className={`${btnClass} ${saveBtnCls}`.trim()}
-                      disabled={executingDetailProcess}
-                      onClick={() => {
+                  const runDetailProcess = () => {
                         const rows = resolveDetailRows(selectedChildRows, selectedLine);
                         p.params?.some(param => !param.hidden)
                           ? setDetailParamDialogProcess({ ...p, _rows: rows })
                           : executeDetailProcessImpl(p, {}, rows, detailProcessDeps);
-                      }}
+                      };
+                  return (
+                    <ToolbarAction
+                      key={`detail-${p.name}`}
+                      id={`detail-process-${p.name}`}
+                      label={tMenu(p.label) || p.label}
+                      onSelect={runDetailProcess}
+                      disabled={executingDetailProcess}
+                      data-testid="ToolbarAction__detailProcess">
+                    <Button
+                      variant="outline"
+                      size="default"
+                      className={`${btnClass} ${saveBtnCls}`.trim()}
+                      disabled={executingDetailProcess}
+                      onClick={runDetailProcess}
                       data-testid="Button__detail-process">
                       {tMenu(p.label) || p.label}
                     </Button>
+                    </ToolbarAction>
                   );
                 })}
     </>

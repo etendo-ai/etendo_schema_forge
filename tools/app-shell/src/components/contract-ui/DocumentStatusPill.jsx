@@ -3,6 +3,7 @@ import { useLocale } from '@/i18n';
 import { statusLabel } from '@/lib/statusBadge.js';
 import { resolveStatusTone } from '@/lib/statusToneOverride.js';
 import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
+import { ToolbarBadge } from './record-toolbar/ToolbarItem.jsx';
 
 const TONE_ICON = {
   success: CheckIcon,
@@ -58,8 +59,21 @@ const LABEL_STYLE = { padding: '0 4px' };
  * data-has-icon="true". data-show-icon keeps reporting the `showIcon` prop alone (the TONE icon
  * switch), so existing consumers/tests that assert it are unaffected; data-has-icon flags the
  * custom icon separately.
+ *
+ * ETP-5612 — inside the badge group of an opted-in record toolbar (`window.recordToolbarOverflow`)
+ * the pill registers itself as a toolbar badge (ToolbarBadge) so it can collapse into "+N".
+ * Anywhere else ToolbarBadge is a pass-through and the markup is exactly the pill's.
  */
-export default function DocumentStatusPill({ status, label, enumLabels, enumVariants, tone: toneProp, prefix, hint, showIcon = true, icon, testId = 'document-status-pill' }) {
+export default function DocumentStatusPill(props) {
+  if (props.status == null) return null;
+  return (
+    <ToolbarBadge data-testid="ToolbarBadge__documentStatusPill">
+      <DocumentStatusPillBody {...props} data-testid="DocumentStatusPillBody__1e4f01" />
+    </ToolbarBadge>
+  );
+}
+
+function DocumentStatusPillBody({ status, label, enumLabels, enumVariants, tone: toneProp, prefix, hint, showIcon = true, icon, testId = 'document-status-pill' }) {
   const dictionary = useLocale();
   if (status == null) return null;
 
