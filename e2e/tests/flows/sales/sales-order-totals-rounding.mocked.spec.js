@@ -688,7 +688,7 @@ test.describe('Purchase Order — total discount rounding on confirmation', () =
     }).toPass({ timeout: 10_000 });
 
     // Open the Confirm modal — the listener attaches after mount, so retry
-    // the dispatch a few times (same pattern as the confirm-idempotency specs).
+    // the dispatch a few times (same pattern as sales-purchases/order-confirm.mocked.spec.js).
     const confirmButton = page.getByTestId('action-confirm-modal');
     for (let attempt = 0; attempt < 5; attempt++) {
       await page.evaluate(() => {
