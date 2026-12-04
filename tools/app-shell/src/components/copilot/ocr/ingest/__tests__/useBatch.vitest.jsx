@@ -5,7 +5,7 @@
  */
 
 import { renderHook, act } from '@testing-library/react';
-import { useBatch } from '../useBatch.js';
+import { useBatch, JOB_POLL_INTERVAL_MS } from '../useBatch.js';
 
 describe('useBatch — batchUrl', () => {
   const originalLocation = window.location;
@@ -416,6 +416,77 @@ describe('useBatch — async job mode (ETP-5677)', () => {
 
     expect(thrown.messageKey).toBe('importErrorServerFailure');
     expect(thrown.params).toEqual({ status: 404 });
+  });
+
+  it('polls a running import job every 500 ms by default', async () => {
+    vi.useFakeTimers();
+    const running = () => reply(200, { jobId: 'J1', state: 'RUNNING', done: false, processedRows: 0, totalRows: 1, rows: [] });
+    const finished = reply(200, { jobId: 'J1', state: 'SUCCEEDED', done: true, processedRows: 1, totalRows: 1, rows: [
+      row(0, true, { operations: [{ id: 'r0.product', ok: true, recordId: 'P-1' }] }),
+    ] });
+    script(accepted, running, finished);
+    const { result } = renderHook(() => useBatch({ token: 'tok' }));
+
+    let out;
+    await act(async () => {
+      const pending = result.current.runBatch(ops, { async: true });
+      await vi.advanceTimersByTimeAsync(0);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2); // the submit and the first poll
+      await vi.advanceTimersByTimeAsync(JOB_POLL_INTERVAL_MS - 1);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(2);
+      await vi.advanceTimersByTimeAsync(1);
+      out = await pending;
+    });
+
+    expect(JOB_POLL_INTERVAL_MS).toBe(500);
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+    expect(out.committed).toBe(true);
+  });
+
+  it('survives a 5 s poll outage with the default interval (ETP-6540)', async () => {
+    vi.useFakeTimers();
+    const finished = reply(200, { jobId: 'J1', state: 'SUCCEEDED', done: true, processedRows: 1, totalRows: 1, rows: [
+      row(0, true, { operations: [{ id: 'r0.product', ok: true, recordId: 'P-1' }] }),
+    ] });
+    const start = Date.now();
+    let outagePolls = 0;
+    let submitted = false;
+    // The outage is a span of time, not a count: without the failure back-off the five failures
+    // land at 0-2000 ms (500 ms apart) and the wait gives up before the proxy is back.
+    globalThis.fetch = vi.fn(async () => {
+      if (!submitted) { submitted = true; return accepted; }
+      if (Date.now() - start < 5000) { outagePolls += 1; throw new Error('502'); }
+      return finished;
+    });
+    const { result } = renderHook(() => useBatch({ token: 'tok' }));
+
+    let out;
+    await act(async () => {
+      const pending = result.current.runBatch(ops, { async: true });
+      await vi.advanceTimersByTimeAsync(10000);
+      out = await pending;
+    });
+
+    expect(out.committed).toBe(true);
+    expect(outagePolls).toBeLessThanOrEqual(4); // backed-off spacing, not one GET per 500 ms
+  });
+
+  it('an explicit pollIntervalMs still wins over the default', async () => {
+    vi.useFakeTimers();
+    const running = () => reply(200, { jobId: 'J1', state: 'RUNNING', done: false, processedRows: 0, totalRows: 1, rows: [] });
+    const finished = reply(200, { jobId: 'J1', state: 'SUCCEEDED', done: true, processedRows: 1, totalRows: 1, rows: [
+      row(0, true, { operations: [{ id: 'r0.product', ok: true, recordId: 'P-1' }] }),
+    ] });
+    script(accepted, running, finished);
+    const { result } = renderHook(() => useBatch({ token: 'tok' }));
+
+    await act(async () => {
+      const pending = result.current.runBatch(ops, { async: true, pollIntervalMs: 50 });
+      await vi.advanceTimersByTimeAsync(50);
+      await pending;
+    });
+
+    expect(globalThis.fetch).toHaveBeenCalledTimes(3);
   });
 
   it('waits out a 429 with the advertised Retry-After and resubmits instead of failing the rows', async () => {
