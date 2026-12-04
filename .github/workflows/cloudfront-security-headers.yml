@@ -1,16 +1,19 @@
 name: CloudFront security headers
 
 # ETP-4573 (ADR-0002 D1). Manual only; each environment is an explicit choice.
-#   policy   create/update the account-global policy. ALWAYS runs in the reviewed
+#   policy   create/update the account-global policy named by `policy`. ALWAYS runs in the reviewed
 #            `production-cloudfront` environment, whatever environment is selected.
-#   apply    attach the policy to every behavior of ONE distribution.
-#   verify   read-only check of every behavior.
+#   apply    attach the policy to the behaviors of ONE distribution (`paths`: required for any policy other than v1).
+#   verify   read-only check of those behaviors.
+#   verify-live  probe the host's response headers against the v3 enforcement candidate.
+#   plan-report-only / verify-report-only  inspect the deployed production Report-Only policy.
+#   apply-report-only / rollback-report-only  change that policy after production review.
 #   rollback restore the policy ids from the snapshot artifact of an earlier apply run.
 on:
   workflow_dispatch:
     inputs:
       environment:
-        description: 'Target environment (ignored by the policy action)'
+        description: 'Target environment (policy ignores this input; Report-Only requires production)'
         required: true
         type: choice
         options:
@@ -18,17 +21,22 @@ on:
           - staging
           - experimental
       action:
-        description: 'policy (gated), apply, verify or rollback'
+        description: 'Legacy policy/attachment operations or production Report-Only operations'
         required: true
         default: verify
         type: choice
         options:
           - verify
+          - verify-live
+          - plan-report-only
+          - verify-report-only
+          - apply-report-only
+          - rollback-report-only
           - apply
           - policy
           - rollback
       dry_run:
-        description: 'apply and policy: plan without writing'
+        description: 'Legacy apply/policy: plan only. Report-Only apply/rollback require explicit false.'
         required: false
         default: true
         type: boolean
@@ -37,11 +45,41 @@ on:
         required: false
         default: false
         type: boolean
-      snapshot_run_id:
-        description: 'rollback only: run id of the apply run that uploaded cf-snapshot-<env>-<run_id>'
+      policy:
+        description: 'policy file name (default: etendo-go-security-headers-v1)'
+        required: false
+        default: 'etendo-go-security-headers-v1'
+        type: string
+      paths:
+        description: 'apply/verify: comma-separated behaviors (default or path patterns); required for any policy other than v1, empty = every behavior (v1 only)'
         required: false
         default: ''
         type: string
+      asset:
+        description: 'verify-live only: path of a content-hashed asset, e.g. /assets/index-<hash>.js'
+        required: false
+        default: ''
+        type: string
+      host:
+        description: 'verify-live only: hostname to probe (default: the environment host in scripts/verify-security-headers.mjs)'
+        required: false
+        default: ''
+        type: string
+      snapshot_run_id:
+        description: 'Legacy rollback snapshot run ID, or Report-Only apply receipt run ID for rollback or post-rollback verify'
+        required: false
+        default: ''
+        type: string
+      expected_report_only_plan:
+        description: 'apply-report-only only: fingerprint returned by the reviewed plan-report-only run'
+        required: false
+        default: ''
+        type: string
+      approve_shared_scope:
+        description: 'Report-Only writes: approve all three aliases on the shared production and experimental policy'
+        required: false
+        default: false
+        type: boolean
 
 jobs:
   policy:
@@ -73,19 +111,22 @@ jobs:
       - name: Create or update the policy
         env:
           DRY_RUN: ${{ inputs.dry_run }}
+          POLICY: ${{ inputs.policy }}
+          CSP_CONNECT_ORIGINS: ${{ vars.CSP_CONNECT_ORIGINS }}
         run: |
-          ARGS=()
+          ARGS=(--policy "$POLICY")
           if [[ "$DRY_RUN" == "true" ]]; then ARGS+=(--dry-run); fi
           node scripts/cloudfront-security-headers.mjs policy "${ARGS[@]}"
 
   headers:
     name: ${{ inputs.action }} (${{ inputs.environment }})
-    if: inputs.action != 'policy'
+    if: inputs.action == 'apply' || inputs.action == 'verify' || inputs.action == 'verify-live' || inputs.action == 'rollback'
     runs-on: ubuntu-latest
     # Production writes need the reviewed environment; staging/experimental have their own.
-    environment: ${{ inputs.environment == 'production' && (inputs.action == 'verify' || (inputs.action == 'apply' && inputs.dry_run)) && 'production-cloudfront-readonly' || format('{0}-cloudfront', inputs.environment) }}
+    environment: ${{ (inputs.environment == 'production' && (inputs.action == 'verify' || inputs.action == 'verify-live' || (inputs.action == 'apply' && inputs.dry_run))) && 'production-cloudfront-readonly' || format('{0}-cloudfront', inputs.environment) }}
     concurrency:
-      group: cloudfront-security-headers-${{ inputs.environment }}
+      # Production and experimental attachment changes share the policy writer's lock.
+      group: ${{ (inputs.environment == 'production' || inputs.environment == 'experimental') && (inputs.action == 'rollback' || (inputs.action == 'apply' && !inputs.dry_run)) && 'cloudfront-security-headers-policy' || format('cloudfront-security-headers-{0}', inputs.environment) }}
       cancel-in-progress: false
     permissions:
       contents: read
@@ -99,6 +140,7 @@ jobs:
           node-version: 22
 
       - name: Resolve distribution
+        if: inputs.action != 'verify-live'
         id: target
         env:
           ENVIRONMENT: ${{ inputs.environment }}
@@ -116,6 +158,7 @@ jobs:
           echo "id=$ID" >> "$GITHUB_OUTPUT"
 
       - name: Configure AWS credentials
+        if: inputs.action != 'verify-live'
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume:        ${{ vars.FRONT_RELEASE_ROLE_ARN }}
@@ -139,30 +182,66 @@ jobs:
           github-token: ${{ github.token }}
           path: cf-snapshot-in
 
+      - name: Refuse v3 policies on experimental (HSTS gate)
+        if: inputs.environment == 'experimental' && inputs.action == 'apply' && inputs.dry_run == false && endsWith(inputs.policy, '-v3')
+        run: |
+          echo "v3 policies would introduce includeSubDomains; preload on experimental, which serves no HSTS today." >&2
+          echo "Attach the HTTPS inventory to ETP-4574 and lift this gate first (docs/ops/cloudfront-security-headers.md)." >&2
+          exit 1
+
       - name: Run
+        if: inputs.action != 'verify-live'
         env:
           DIST: ${{ steps.target.outputs.id }}
           ACTION: ${{ inputs.action }}
           DRY_RUN: ${{ inputs.dry_run }}
           REPLACE_EXISTING: ${{ inputs.replace_existing }}
+          POLICY: ${{ inputs.policy }}
+          PATHS: ${{ inputs.paths }}
+          CSP_CONNECT_ORIGINS: ${{ vars.CSP_CONNECT_ORIGINS }}
         run: |
+          SEL=(--policy "$POLICY")
+          if [[ -n "$PATHS" ]]; then SEL+=(--paths "$PATHS"); fi
           case "$ACTION" in
             apply)
-              ARGS=(--snapshot-dir cf-snapshots)
+              ARGS=(--snapshot-dir cf-snapshots "${SEL[@]}")
               if [[ "$DRY_RUN" == "true" ]]; then ARGS+=(--dry-run); fi
               if [[ "$REPLACE_EXISTING" == "true" ]]; then ARGS+=(--replace-existing); fi
               node scripts/cloudfront-security-headers.mjs apply --distribution "$DIST" "${ARGS[@]}" ;;
             verify)
-              node scripts/cloudfront-security-headers.mjs verify --distribution "$DIST" ;;
+              node scripts/cloudfront-security-headers.mjs verify --distribution "$DIST" "${SEL[@]}" ;;
             rollback)
               node scripts/cloudfront-security-headers.mjs rollback --distribution "$DIST" --snapshot-dir cf-snapshot-in ;;
           esac
 
-      - name: Verify every behavior
+      - name: Verify the selected behaviors
         if: inputs.action == 'apply' && inputs.dry_run == false
         env:
           DIST: ${{ steps.target.outputs.id }}
-        run: node scripts/cloudfront-security-headers.mjs verify --distribution "$DIST"
+          POLICY: ${{ inputs.policy }}
+          PATHS: ${{ inputs.paths }}
+          CSP_CONNECT_ORIGINS: ${{ vars.CSP_CONNECT_ORIGINS }}
+        run: |
+          SEL=(--policy "$POLICY")
+          if [[ -n "$PATHS" ]]; then SEL+=(--paths "$PATHS"); fi
+          node scripts/cloudfront-security-headers.mjs verify --distribution "$DIST" "${SEL[@]}"
+
+      - name: Verify live response headers
+        if: inputs.action == 'verify-live'
+        env:
+          ENVIRONMENT: ${{ inputs.environment }}
+          ASSET: ${{ inputs.asset }}
+          HOST: ${{ inputs.host }}
+          POLICY: ${{ inputs.policy }}
+          CSP_CONNECT_ORIGINS: ${{ vars.CSP_CONNECT_ORIGINS }}
+        run: |
+          case "$POLICY" in
+            etendo-go-security-headers-enforced-v3|etendo-go-assets-headers-enforced-v3) ;;
+            *) echo "::error::verify-live requires an explicit v3 policy"; exit 1 ;;
+          esac
+          ARGS=(--env "$ENVIRONMENT" --asset "$ASSET")
+          if [[ -n "$HOST" ]]; then ARGS+=(--host "$HOST"); fi
+          node scripts/verify-security-headers.mjs "${ARGS[@]}"
 
       - name: Upload pre-change snapshot
         if: always() && inputs.action == 'apply'
@@ -171,4 +250,155 @@ jobs:
           name: cf-snapshot-${{ inputs.environment }}-${{ github.run_id }}
           path: cf-snapshots/
           if-no-files-found: ignore
+          retention-days: 90
+
+  report-only:
+    name: Production Report-Only (${{ inputs.action }})
+    if: endsWith(inputs.action, '-report-only')
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment == 'production' && github.ref == 'refs/heads/main' && inputs.approve_shared_scope && !inputs.dry_run && (inputs.action == 'apply-report-only' || inputs.action == 'rollback-report-only') && 'production-cloudfront' || 'production-cloudfront-readonly' }}
+    concurrency:
+      # This policy is account-global. Share the legacy policy writer's lock.
+      group: cloudfront-security-headers-policy
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      actions: read
+      id-token: write
+    steps:
+      - name: Validate production dispatch inputs
+        env:
+          ACTION: ${{ inputs.action }}
+          TARGET_ENVIRONMENT: ${{ inputs.environment }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          APPROVE_SHARED_SCOPE: ${{ inputs.approve_shared_scope }}
+          EXPECTED_PLAN: ${{ inputs.expected_report_only_plan }}
+          SNAPSHOT_RUN_ID: ${{ inputs.snapshot_run_id }}
+          DIST: ${{ vars.CF_DISTRIBUTION_PRODUCTION }}
+        run: |
+          set -euo pipefail
+          if [[ "$TARGET_ENVIRONMENT" != production || -z "$DIST" ]]; then
+            echo "::error::Report-Only operations require production and CF_DISTRIBUTION_PRODUCTION"
+            exit 1
+          fi
+          case "$ACTION" in
+            plan-report-only|verify-report-only) ;;
+            apply-report-only|rollback-report-only)
+              if [[ "$DRY_RUN" != false || "$GITHUB_REF" != refs/heads/main ]]; then
+                echo "::error::Changes to production Report-Only require an explicit dry_run=false dispatch from main"
+                exit 1
+              fi
+              if [[ "$APPROVE_SHARED_SCOPE" != true ]]; then
+                echo "::error::Changes require explicit approval of the shared production and experimental scope"
+                exit 1
+              fi ;;
+            *) exit 1 ;;
+          esac
+          if [[ "$ACTION" == apply-report-only && ! "$EXPECTED_PLAN" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error::Apply requires the SHA-256 fingerprint from a reviewed plan-report-only run"
+            exit 1
+          fi
+          if [[ "$ACTION" == rollback-report-only || ( "$ACTION" == verify-report-only && -n "$SNAPSHOT_RUN_ID" ) ]]; then
+            if [[ ! "$SNAPSHOT_RUN_ID" =~ ^[1-9][0-9]*$ ]]; then
+              echo "::error::Expected the run ID of a successful apply-report-only"
+              exit 1
+            fi
+          fi
+
+      - name: Validate the receipt source run
+        if: inputs.action == 'rollback-report-only' || (inputs.action == 'verify-report-only' && inputs.snapshot_run_id != '')
+        uses: actions/github-script@v7
+        env:
+          SNAPSHOT_RUN_ID: ${{ inputs.snapshot_run_id }}
+        with:
+          script: |
+            const runId = Number(process.env.SNAPSHOT_RUN_ID);
+            if (!Number.isSafeInteger(runId) || runId <= 0) {
+              throw new Error('Invalid Report-Only receipt run ID');
+            }
+            const { owner, repo } = context.repo;
+            const { data: workflow } = await github.rest.actions.getWorkflow({
+              owner, repo, workflow_id: 'cloudfront-security-headers.yml',
+            });
+            const { data: run } = await github.rest.actions.getWorkflowRun({
+              owner, repo, run_id: runId,
+            });
+            if (run.workflow_id !== workflow.id ||
+                run.head_repository?.full_name !== `${owner}/${repo}` ||
+                run.head_branch !== 'main' || run.event !== 'workflow_dispatch' ||
+                run.status !== 'completed') {
+              throw new Error('Expected a completed main dispatch of CloudFront security headers in this repository');
+            }
+            const jobs = await github.paginate(github.rest.actions.listJobsForWorkflowRun, {
+              owner, repo, run_id: runId, filter: 'all',
+            });
+            const uploaded = jobs.some(job =>
+              job.name === 'Production Report-Only (apply-report-only)' &&
+              job.conclusion === 'success' &&
+              job.steps?.some(step => step.name === 'Upload Report-Only receipt' && step.conclusion === 'success'));
+            if (!uploaded) {
+              throw new Error('Source run did not complete a Report-Only apply with a receipt');
+            }
+
+      - name: Download the applied receipt
+        if: inputs.action == 'rollback-report-only' || (inputs.action == 'verify-report-only' && inputs.snapshot_run_id != '')
+        uses: actions/download-artifact@v4
+        with:
+          name: cf-report-only-receipt-${{ inputs.snapshot_run_id }}
+          run-id: ${{ inputs.snapshot_run_id }}
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/report-only-receipt-in
+
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Configure AWS credentials
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume:        ${{ vars.FRONT_RELEASE_ROLE_ARN }}
+          role-session-name:     cf-report-only-${{ github.run_id }}
+          aws-access-key-id:     ${{ vars.FRONT_RELEASE_ROLE_ARN == '' && secrets.AWS_ACCESS_KEY_ID || '' }}
+          aws-secret-access-key: ${{ vars.FRONT_RELEASE_ROLE_ARN == '' && secrets.AWS_SECRET_ACCESS_KEY || '' }}
+          aws-region:            ${{ vars.AWS_REGION }}
+
+      - name: Run Report-Only operation
+        id: report-only-operation
+        env:
+          ACTION: ${{ inputs.action }}
+          DIST: ${{ vars.CF_DISTRIBUTION_PRODUCTION }}
+          EXPECTED_PLAN: ${{ inputs.expected_report_only_plan }}
+          SNAPSHOT_RUN_ID: ${{ inputs.snapshot_run_id }}
+          GITHUB_ENVIRONMENT: ${{ (inputs.action == 'apply-report-only' || inputs.action == 'rollback-report-only') && 'production-cloudfront' || 'production-cloudfront-readonly' }}
+        run: |
+          set -euo pipefail
+          ARGS=("$ACTION" --distribution "$DIST")
+          case "$ACTION" in
+            apply-report-only)
+              RECEIPT_DIR="$RUNNER_TEMP/report-only-receipt-out"
+              mkdir -m 700 "$RECEIPT_DIR"
+              RECEIPT="$RECEIPT_DIR/receipt.json"
+              ARGS+=(--approve-shared-scope --expected-plan "$EXPECTED_PLAN" --receipt "$RECEIPT") ;;
+            rollback-report-only)
+              ARGS+=(--approve-shared-scope --receipt "$RUNNER_TEMP/report-only-receipt-in/receipt.json") ;;
+            verify-report-only)
+              if [[ -n "$SNAPSHOT_RUN_ID" ]]; then
+                ARGS+=(--rollback-receipt "$RUNNER_TEMP/report-only-receipt-in/receipt.json")
+              fi ;;
+          esac
+          node scripts/cloudfront-security-headers.mjs "${ARGS[@]}"
+          if [[ "$ACTION" == apply-report-only && -f "$RECEIPT" ]]; then
+            jq -e '.version == 1 and .status == "applied"' "$RECEIPT" >/dev/null
+            echo "receipt=true" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Upload Report-Only receipt
+        if: steps.report-only-operation.outputs.receipt == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: cf-report-only-receipt-${{ github.run_id }}
+          path: ${{ runner.temp }}/report-only-receipt-out/receipt.json
+          if-no-files-found: error
           retention-days: 90

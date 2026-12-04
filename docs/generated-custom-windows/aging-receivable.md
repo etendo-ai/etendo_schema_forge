@@ -37,3 +37,7 @@ Show treasury users how much each contact owes and how overdue it is: the open r
 - `tools/app-shell/test/report-aging-detail-cards.test.js` (detail cards, subtotals, grand total, bracket columns) and `report-aging-excel-csv-detail.test.js` (one export row per document, Credit / Net) run against both aging reports.
 - `tools/app-shell/src/pages/__tests__/ReportViewerPage.vitest.jsx` covers the treasury category gate and `catalogCategoryOf`; `components/__tests__/CommandPalette.vitest.jsx` the global-search listing per grant.
 - `com.etendoerp.go`: `RoleAccessMatrixTest` / `SFRolesOverviewTest` pin both aging rows under the `Treasury` category of `reportsMatrix`.
+
+## Template links and the CSP (ETP-6558)
+
+The classic (template) preview of this report renders in an iframe that inherits the app CSP, so its drill/document links carry no inline `on*` handler: each link is a `data-report-action` attribute plus kebab-case `data-*` values, turned into the viewer's message by `tools/app-shell/src/components/reports/reportActionBridge.js`.

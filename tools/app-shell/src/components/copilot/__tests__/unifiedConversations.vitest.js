@@ -2,7 +2,8 @@
  * @covers tools/app-shell/src/components/copilot/unifiedConversations.js
  */
 import { describe, expect, it } from 'vitest';
-import { caseIdForChat, mergeConversations, personMessagesAsUi, withClosureMarker } from '../unifiedConversations.js';
+import { toUiMessages } from '../agentHistory.js';
+import { caseIdForChat, mergeByTime, mergeConversations, personMessagesAsUi, withClosureMarker } from '../unifiedConversations.js';
 
 const CHAT = '0f8fad5b-d9cb-469f-a165-70867728950e';
 const CASE = '0F8FAD5BD9CB469FA16570867728950E';
@@ -125,5 +126,21 @@ describe('closure marker placement', () => {
   it('goes last when nothing is newer or the time is unknown', () => {
     expect(withClosureMarker(msgs, marker, 20000).map((m) => m.id)).toEqual(['a', 'b', 'c', 'closure']);
     expect(withClosureMarker(msgs, marker, null).map((m) => m.id)).toEqual(['a', 'b', 'c', 'closure']);
+  });
+});
+
+describe('order of messages after a support reply (12-03)', () => {
+  it.each(['UTC', 'America/Argentina/Buenos_Aires', 'Asia/Tokyo'])('user message after the reply stays below it (history and live) in %s', () => {
+    // Core clock (naive, UTC): reply 10:00, user thanks at 10:05; same strings as the real data.
+    const person = personMessagesAsUi([{ id: 'j1', sender: 'human', senderName: 'Ana', text: 'Prueba', timestamp: '2026-12-03T10:00:00.000' }]);
+    const history = toUiMessages([
+      { role: 'user', text: 'Hola', external_id: 'u1', timestamp: '2026-12-03 09:50:00.000' },
+      { role: 'assistant', text: 'Escalo', external_id: 'a1', timestamp: '2026-12-03 09:51:00.000' },
+      { role: 'user', text: '[PRUEBA] gracias, ya está', external_id: 'u2', timestamp: '2026-12-03 10:05:00.000' },
+    ]).map((m) => ({ id: m.id, at: m.metadata.at }));
+    expect(mergeByTime(history, person).map((m) => m.id)).toEqual(['u1', 'a1', 'support-j1', 'u2']);
+    // Live: the browser stamps Date.now() (true UTC).
+    const live = [...history.slice(0, 2), { id: 'u3', at: Date.parse('2026-12-03T10:05:00Z') }];
+    expect(mergeByTime(live, person).map((m) => m.id)).toEqual(['u1', 'a1', 'support-j1', 'u3']);
   });
 });

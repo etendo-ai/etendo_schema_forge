@@ -52,6 +52,11 @@ Selections (org, period, pickers, `groupBy`, the toggles, `compareMovements`) pe
 - Leaves with no ancestor at the chosen level are shown and counted (the old query dropped them at a coarser level).
 - **Classic semantics after a year close (ETP-6065, resolves ETP-6059).** Opening = everything before `dateFrom`; the movements exclude O/R/C entries, except that with `openingEntryAmount` off the O entry dated on `dateFrom` counts as a movement; closing = opening + debit - credit, so a closed year is no longer double-counted. With `includeClosingEntries` on, O/R/C entries inside the range count as movements (an R/C dated on or after `dateTo` still does not). Applies to the old viewer and exports, the interactive view (`treeQuery`/`periodQuery`) and the MCP `generate_report_trial_balance` (`includeClosingEntries`). The es_ES entry-type labels ("Asiento de cierre / apertura / regularización") live in the translation module, a separate repo.
 
+## Performance (ETP-6147)
+- The interactive view and its exports run `sql.treeQuery` (`tree: 'chart'`), which is already scoped to the tenant.
+- The legacy `sql.query` (a render with no expanded nodes) and the Java MCP `TrialBalanceReportHandler` join `c_elementvalue` by ancestor id. Both joins (`ev`, and `anc_ev` inside `is_root`) are now limited to the schema's account element: `ev.c_element_id = (SELECT … FROM c_acctschema_element … elementtype = 'AC' LIMIT 1)`. One `AC` element per schema is the same invariant `acct_tree` relies on. Results are unchanged. Production: 430–821 → 68–206 ms (Node), 338–535 → 26–35 ms (Java), on the client with the largest history.
+- Not changed: the legacy `query` filters org by equality (`fa.ad_org_id = '__ORGID__'`), so org `*` returns no rows. `treeQuery` uses the org tree.
+
 ## Gap assessment
 - Single-currency (schema base currency) only.
 - Accounts without activity are excluded unless `showOnlyAccountsWithValue` is off; for a specific zero account use the General Ledger.
@@ -71,3 +76,7 @@ Selections (org, period, pickers, `groupBy`, the toggles, `compareMovements`) pe
 - `artifacts/report-trial-balance/template.hbs`, `template-excel.hbs`, `template-csv.hbs`: both shapes (`{{#if meta.chartTotals}}`).
 - `tools/app-shell/test/report-trial-balance-account-blocks.test.js`, `report-trial-balance-account-level.test.js`, and the `dynamic/__tests__` vitest suites.
 - `tools/app-shell/vite-plugins/report-api.js`: dev engine mirror of the core `/query` and `/render` tree path.
+
+## Template links and the CSP (ETP-6558)
+
+The classic (template) preview of this report renders in an iframe that inherits the app CSP, so its drill/document links carry no inline `on*` handler: each link is a `data-report-action` attribute plus kebab-case `data-*` values, turned into the viewer's message by `tools/app-shell/src/components/reports/reportActionBridge.js`.

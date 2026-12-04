@@ -50,6 +50,9 @@ const PL_CONTRACT = JSON.parse(readFileSync(resolve(PL_DIR, 'report-contract.jso
 // is still asserted as shared.
 const BS_OWN_PARAMS = ['dateFrom', 'dateTo', 'accountLevel', 'compareTo'];
 const SQL = CONTRACT.sql.query;
+// The org tree is checked once over ad_org, never per fact_acct line (same predicate as Profit & Loss).
+const ORG_PREDICATE = "('__ORGID__' = '' OR fa.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1))";
+const countOf = (sql, needle) => sql.split(needle).length - 1;
 const OPERANDS_SQL = CONTRACT.sql.operandsQuery;
 const HELPERS_CODE = readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8');
 
@@ -435,7 +438,8 @@ describe('balance-sheet SQL — amounts are RAW debit minus credit (the sign fli
 
   it('scopes facts to the client, the org tree and the accounting schema', () => {
     assert.match(SQL, /fa\.ad_client_id IN \('__CLIENT_ID__'\)/);
-    assert.match(SQL, /ad_isorgincluded\(fa\.ad_org_id, '__ORGID__', fa\.ad_client_id\)\s*<>\s*-1/);
+    assert.ok(SQL.includes(ORG_PREDICATE));
+    assert.doesNotMatch(SQL, /ad_isorgincluded\(fa\./);
     assert.match(SQL, /fa\.c_acctschema_id\s*=\s*'__ACCTSCHEMAID__'/);
   });
 });
@@ -460,15 +464,15 @@ describe('balance-sheet SQL — synthetic net income on the Income Summary accou
   });
 
   it('bounds net_income by the SAME as-of date as the posted balances', () => {
-    const cte = SQL.slice(SQL.indexOf('net_income AS ('), SQL.indexOf('facts AS ('));
+    const cte = SQL.slice(SQL.indexOf('net_income AS ('), SQL.indexOf('facts AS MATERIALIZED ('));
     assert.match(cte, /fa\.dateacct\s*<=\s*\(SELECT MAX\(p\.enddate\) FROM c_period p WHERE p\.c_year_id = '__YEARID__'\)/);
     assert.match(cte, /\('__DATETO__' = '' OR fa\.dateacct <= '__DATETO__'::date\)/);
     assert.doesNotMatch(cte, /fa\.dateacct\s*>=?/, 'net income is cumulative to the as-of date, with no lower bound');
   });
 
   it('UNIONs the contribution onto whatever is already posted, never replacing it', () => {
-    assert.match(SQL, /facts AS \(/);
-    const facts = SQL.slice(SQL.indexOf('facts AS ('), SQL.indexOf(') SELECT t.node_id'));
+    assert.match(SQL, /facts AS MATERIALIZED \(/);
+    const facts = SQL.slice(SQL.indexOf('facts AS MATERIALIZED ('), SQL.indexOf(') SELECT t.node_id'));
     assert.match(facts, /FROM posted/);
     assert.match(facts, /UNION ALL/);
     assert.match(facts, /\(SELECT node_id FROM income_summary\)/);
@@ -1066,7 +1070,7 @@ const FACT_QUERIES = ['query', 'splitQuery', 'periodQuery', 'splitPeriodQuery'];
 // The predicates every ledger read shares, whatever it computes from them (E1: same as `sql.query`).
 const SHARED_PREDICATES = [
   "fa.ad_client_id IN ('__CLIENT_ID__')",
-  "('__ORGID__' = '' OR ad_isorgincluded(fa.ad_org_id, '__ORGID__', fa.ad_client_id) <> -1)",
+  ORG_PREDICATE,
   "('__ACCTSCHEMAID__' = '' OR fa.c_acctschema_id = '__ACCTSCHEMAID__')",
   "('__BPARTNERID__' = '' OR fa.c_bpartner_id = '__BPARTNERID__')",
   "('__PRODUCTID__' = '' OR fa.m_product_id = '__PRODUCTID__')",
@@ -1096,6 +1100,18 @@ describe('balance-sheet SQL — predicate parity across query, splitQuery, perio
       for (const col of ['b.t', 'b.st', 'b.pt']) assert.ok(SQLS[key].includes(`(d.dateacct < ${col} OR (d.dateacct = ${col} AND NOT d.is_rc))`), `${key} ${col}`);
       assert.doesNotMatch(SQLS[key], /d\.dateacct\s*(>=|<=)/);
     }
+  });
+
+  it('no key checks the org tree per fact_acct line; the P&L predicate appears once per ledger read (twice in query: posted + net_income)', () => {
+    for (const key of FACT_QUERIES) {
+      assert.doesNotMatch(SQLS[key], /ad_isorgincluded\(fa\./, key);
+      assert.equal(countOf(SQLS[key], ORG_PREDICATE), key === 'query' ? 2 : 1, key);
+    }
+  });
+
+  it('only query materializes the facts CTE (no gain measured on the other keys)', () => {
+    assert.ok(SQLS.query.includes('facts AS MATERIALIZED ('));
+    for (const key of FACT_QUERIES.filter((k) => k !== 'query')) assert.doesNotMatch(SQLS[key], /facts AS MATERIALIZED/, key);
   });
 
   it('periodQuery and splitPeriodQuery return the columns the engine reads', () => {
@@ -1141,13 +1157,13 @@ describe('balance-sheet SQL — predicate parity across query, splitQuery, perio
 describe('balance-sheet SQL — the on-the-fly result (129) is reported on the income-summary node only (ETP-6083, E2)', () => {
   it('sql.query: result_onthefly(_ref) come from net_income, the posted branch contributes NULL', () => {
     assert.match(SQL, /FROM posted UNION ALL SELECT \(SELECT node_id FROM income_summary\)/);
-    const posted = SQL.slice(SQL.indexOf('facts AS ('), SQL.indexOf('FROM posted'));
+    const posted = SQL.slice(SQL.indexOf('facts AS MATERIALIZED ('), SQL.indexOf('FROM posted'));
     assert.match(posted, /NULL::numeric AS result_dr_minus_cr,\s*NULL::numeric AS result_dr_minus_cr_ref/);
     assert.match(SQL, /SUM\(f\.result_dr_minus_cr\) AS result_onthefly, SUM\(f\.result_dr_minus_cr_ref\) AS result_onthefly_ref/);
   });
 
   it('sql.query: the on-the-fly part is the same R/E net income the old CTE summed (excluding R/C)', () => {
-    const cte = SQL.slice(SQL.indexOf('net_income AS ('), SQL.indexOf('facts AS ('));
+    const cte = SQL.slice(SQL.indexOf('net_income AS ('), SQL.indexOf('facts AS MATERIALIZED ('));
     assert.match(cte, /ev\.accounttype IN \('R', 'E'\)/);
     // ETP-6065: closing-aware (one optional clause per end bound, stripped when blank), so the prior year's result is not summed on top of an opening entry.
     assert.match(cte, /AND \('__YEARID__' = '' OR fa\.factaccttype NOT IN \('R', 'C'\) OR fa\.dateacct < /);
