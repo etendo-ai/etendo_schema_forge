@@ -30,6 +30,9 @@ count is the removal cost.
 The scorer greps each flag's `symbols` across every repo it covers and buckets every
 matching file:
 
+Only files git would version are scanned (`git ls-files --cached --others --exclude-standard`):
+anything `.gitignore` excludes, such as `dist-e2e/` or `node_modules/`, is never a touch point, so a local build cannot inflate the score.
+
 | Bucket | What it is | Scored? |
 |--------|-----------|---------|
 | **owned** | Files under the flag's `paths` — deleted wholesale at removal | no |
@@ -338,6 +341,13 @@ stop applying (there is nothing to retire and no expiry to miss), while tests,
 coverage and open items keep scoring. Retiring a flag therefore lowers the score
 without deleting the accounting — deleting the whole entry would delete the
 *evidence*, not the debt.
+
+**Retiring is gated, not scored.** This scorer always exits 0; the retirement gate does not.
+Before a flag is retired, `make flag-retire-check FLAG=<key>` must pass: it reads both
+registries and blocks on every open deferred item, unwritten spec, `ttlNote` and
+ticket debt line that is neither resolved with evidence nor accepted by a named human. The
+evidence lives in a `retirement` object on the feature entry, which the gate reads and this
+scorer ignores. Procedure and schema: [flag-retirement.md](flag-retirement.md).
 
 Three things are worth getting right:
 

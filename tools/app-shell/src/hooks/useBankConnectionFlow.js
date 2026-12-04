@@ -41,7 +41,6 @@ import { usePsd2ImportSettingsFlag } from './usePsd2ImportSettingsFlag.js';
 const NO_ACCOUNTS_REASON_KEYS = {
   currencyMismatch: 'financeAccountsBankConnectionNoAccountsCurrency',
   typeMismatch: 'financeAccountsBankConnectionNoAccountsType',
-  allLinked: 'financeAccountsBankConnectionNoAccountsAllLinked',
 };
 
 /** Maps the bridge's empty-list diagnosis to a user-facing i18n message. */

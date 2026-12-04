@@ -9,12 +9,13 @@ import { useUI } from '@/i18n';
 import { AttachmentChips } from './AttachmentChips.jsx';
 import { MarkdownContent } from './MarkdownContent.jsx';
 import { ValerIATile } from '@/components/support/ValerIATile.jsx';
+import { MessageRating } from './MessageRating.jsx';
 
 /**
  * ChatView — scrollable message area + file upload bar + input form.
  *
  * Props:
- *   messages          {Array}    [{ id, role, text, timestamp, files? }]
+ *   messages          {Array}    [{ id, role, text, timestamp, files?, rateable?, rating? }]
  *   input             {string}
  *   onInputChange     {Function} called with new input string
  *   onSubmit          {Function} called when form is submitted
@@ -27,6 +28,8 @@ import { ValerIATile } from '@/components/support/ValerIATile.jsx';
  *   isSending         {boolean}
  *   welcomeMessage    {string}
  *   inputPlaceholder  {string}
+ *   onRateMessage     {Function} (messageId, 'up'|'down', comment|null) => Promise; when set, a
+ *                                copilot message with `rateable: true` shows thumbs up/down
  */
 export function ChatView({
   messages = [],
@@ -48,6 +51,7 @@ export function ChatView({
   welcomeMessage,
   inputPlaceholder,
   footer = null,
+  onRateMessage,
 }) {
   const ui = useUI();
   const inputRef = React.useRef(null);
@@ -142,28 +146,38 @@ export function ChatView({
                   </div>
                 )
               )}
-              <div
-                className={cn(
-                  'rounded-lg px-3 py-2 text-sm',
-                  message.role === 'user' && 'bg-primary text-primary-foreground',
-                  message.role === 'copilot' && 'bg-muted text-foreground',
-                  message.role === 'error' &&
-                    'bg-destructive/10 text-destructive',
-                )}
-              >
-                <MarkdownContent data-testid="MarkdownContent__61b427">{message.text}</MarkdownContent>
-                {Array.isArray(message.files) && message.files.length > 0 && (
-                  <div className="mt-2 flex flex-wrap gap-1">
-                    {message.files.map((file, index) => (
-                      <Badge
-                        key={`${file.name}-${index}`}
-                        variant="secondary"
-                        className="max-w-full truncate"
-                        data-testid="Badge__61b427">
-                        {file.name}
-                      </Badge>
-                    ))}
-                  </div>
+              <div className="flex min-w-0 flex-col">
+                <div
+                  className={cn(
+                    'rounded-lg px-3 py-2 text-sm',
+                    message.role === 'user' && 'bg-primary text-primary-foreground',
+                    message.role === 'copilot' && 'bg-muted text-foreground',
+                    message.role === 'error' &&
+                      'bg-destructive/10 text-destructive',
+                  )}
+                >
+                  <MarkdownContent data-testid="MarkdownContent__61b427">{message.text}</MarkdownContent>
+                  {Array.isArray(message.files) && message.files.length > 0 && (
+                    <div className="mt-2 flex flex-wrap gap-1">
+                      {message.files.map((file, index) => (
+                        <Badge
+                          key={`${file.name}-${index}`}
+                          variant="secondary"
+                          className="max-w-full truncate"
+                          data-testid="Badge__61b427">
+                          {file.name}
+                        </Badge>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                {/* ETP-6557: thumbs under a stored reply of the agent, never under a support person's message. */}
+                {message.role === 'copilot' && message.rateable && !message.fromSupport && onRateMessage && (
+                  <MessageRating
+                    messageId={message.id}
+                    rating={message.rating}
+                    onRate={onRateMessage}
+                    data-testid="MessageRating__61b427" />
                 )}
               </div>
             </div>

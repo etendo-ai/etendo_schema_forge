@@ -778,7 +778,7 @@ command that re-seals it. See **Bypass** in `CLAUDE.md`.
 
 ### CI behavior
 
-`.github/workflows/pipeline-validate.yml` runs in **shadow mode** today (`continue-on-error: true`) — failures
+The `validate` job of `.github/workflows/pr-guards.yml` runs in **shadow mode** today (`continue-on-error: true`) — failures
 annotate the PR but do not block merge. This will flip to enforce mode once the P3 backfill lands.
 
 ### What to do when it fails

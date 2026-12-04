@@ -351,3 +351,35 @@ describe('DynamicJournalView — "Abrir mayor completo" in the ledger step (ETP-
   });
 });
 
+
+describe('DynamicJournalView — whole-entry balance and partial note', () => {
+  const partialDebitOnly = (flags) => [L('G1', '2026-02-10', 1, flags, 100, 0)];
+
+  it('a line-filtered entry that is balanced as a whole shows no unbalanced tag or warning, and the partial note', async () => {
+    rows = partialDebitOnly({ entry_balanced: true, entry_partial: true });
+    renderView();
+    await loaded();
+    expect(screen.queryByTestId('DynamicJournalView__unbalanced')).toBeNull();
+    expect(screen.queryByTestId('DynamicJournalView__unbalancedWarning')).toBeNull();
+    expect(screen.getByTestId('DynamicJournalView__partialNote')).toBeInTheDocument();
+  });
+
+  it('an entry flagged unbalanced as a whole is still reported, even when its rows are partial', async () => {
+    rows = partialDebitOnly({ entry_balanced: false, entry_partial: true });
+    renderView();
+    await loaded();
+    expect(screen.getAllByTestId('DynamicJournalView__unbalanced')).toHaveLength(1);
+    expect(screen.getByTestId('DynamicJournalView__unbalancedWarning')).toHaveTextContent('journalUnbalancedWarningOne');
+    expect(screen.getByTestId('DynamicJournalView__partialNote')).toBeInTheDocument();
+  });
+
+  it.each([
+    ['entry_partial false', { entry_balanced: true, entry_partial: false }],
+    ['no flags', {}],
+  ])('shows no partial note when rows carry %s', async (_name, flags) => {
+    rows = [L('G1', '2026-02-10', 1, flags, 100, 0), L('G1', '2026-02-10', 1, flags, 0, 100, ['700', 'Ventas'])];
+    renderView();
+    await loaded();
+    expect(screen.queryByTestId('DynamicJournalView__partialNote')).toBeNull();
+  });
+});

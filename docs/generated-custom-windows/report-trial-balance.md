@@ -4,7 +4,7 @@
 One row per account with opening balance, period debit, period credit and closing balance, so accountants can check that the books balance and inspect activity before issuing financial statements. Since ETP-6084 the report also runs on the dynamic report engine (flag `dynamic-balance-reports` since ETP-6083, shared with the Balance Sheet; it was `dynamic-reports` until then), where the user explores it without re-running: level, folding, grouping by dimension, comparison and drill-down.
 
 ## What this report should allow
-- Browse it from Finance / Reports as **Balance de Sumas y Saldos** (es) / **Trial Balance** (en).
+- Browse it from Finance / Reports as **Balance de sumas y saldos** (es) / **Trial Balance** (en).
 - Download PDF, XLSX or CSV from either viewer.
 - Two viewers, same contract (`artifacts/report-trial-balance/report-contract.json`):
 
@@ -57,7 +57,7 @@ Selections (org, period, pickers, `groupBy`, the toggles, `compareMovements`) pe
 - Accounts without activity are excluded unless `showOnlyAccountsWithValue` is off; for a specific zero account use the General Ledger.
 
 ## Manual verification
-1. Reports list: card titled **Balance de Sumas y Saldos** (es) / **Trial Balance** (en).
+1. Reports list: card titled **Balance de sumas y saldos** (es) / **Trial Balance** (en).
 2. Flag on: the view renders at once with the fiscal-year period; set level to Heading and Subaccount, and confirm totals do not change.
 3. Group by Contact: subaccounts expand to contact rows; their sum equals the subaccount.
 4. Turn on comparison: Closing shows compared value and variation; Debit/Credit only after the movements toggle.
@@ -71,3 +71,7 @@ Selections (org, period, pickers, `groupBy`, the toggles, `compareMovements`) pe
 - `artifacts/report-trial-balance/template.hbs`, `template-excel.hbs`, `template-csv.hbs`: both shapes (`{{#if meta.chartTotals}}`).
 - `tools/app-shell/test/report-trial-balance-account-blocks.test.js`, `report-trial-balance-account-level.test.js`, and the `dynamic/__tests__` vitest suites.
 - `tools/app-shell/vite-plugins/report-api.js`: dev engine mirror of the core `/query` and `/render` tree path.
+
+## Template links and the CSP (ETP-6558)
+
+The classic (template) preview of this report renders in an iframe that inherits the app CSP, so its drill/document links carry no inline `on*` handler: each link is a `data-report-action` attribute plus kebab-case `data-*` values, turned into the viewer's message by `tools/app-shell/src/components/reports/reportActionBridge.js`.

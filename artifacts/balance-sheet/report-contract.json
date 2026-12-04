@@ -4,7 +4,7 @@
   "category": "finance",
   "type": "grouped-listing",
   "source": "sql",
-  "title": { "en_US": "Balance Sheet", "es_ES": "Balance de Situación" },
+  "title": { "en_US": "Balance Sheet", "es_ES": "Balance de situación" },
   "orientation": "portrait",
   "balanceCheck": true,
   "listReportRoots": true,

@@ -20,17 +20,23 @@ vi.mock('@/windows/custom/fiscal-config/useFiscalConfig.js', () => ({
 vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step, children }) => createElement('section', {
+    default: ({ duaRequired, step, dateReference, readOnly, children }) => createElement('section', {
       'data-testid': 'stub-dua-block', 'data-required': String(duaRequired), 'data-step': String(step),
+      'data-date-field': dateReference?.field, 'data-read-only': String(readOnly),
     }, children),
     useSiiImportDuaEnabled: () => caps.importDua,
+    duaDateReference: sii => (sii
+      ? { field: 'aeatsiiFechaRegCont', hintKey: 'sifDataTabs.dua.dateAfterAccountingDate' }
+      : { field: 'accountingDate', hintKey: 'sifDataTabs.dua.dateAfterAccountingDateNoSii' }),
   };
 });
 vi.mock('@/windows/custom/shared/SiiImportTaxesSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step }) => createElement('div', {
+    default: ({ duaRequired, step, accountingRegisterDate, dateHintKey, saveHeaderFirst, readOnly }) => createElement('div', {
       'data-testid': 'stub-import-taxes', 'data-required': String(duaRequired), 'data-step': String(step),
+      'data-reference-date': accountingRegisterDate, 'data-hint-key': dateHintKey,
+      'data-save-header-first': String(saveHeaderFirst), 'data-read-only': String(readOnly),
     }),
     useSiiDeferredVat: () => false,
   };
@@ -163,6 +169,32 @@ describe('ImportDuaLinesSection — check on, availability and read-only', () =>
   });
 });
 
+describe('ImportDuaLinesSection — registral-error correction (QA CP-27)', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; caps.importDua = true; });
+
+  it('lets a reactivated draft flagged with registral error edit its tax rows, header DUA stays locked', () => {
+    const { switchEl } = renderSection({
+      ...draft, etgoImportDua: true, aeatsiiIssent: 'Y', aeatsiiErrorRegistral: true,
+    });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-read-only', 'false');
+    expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-read-only', 'true');
+    expect(switchEl).toBeDisabled();
+  });
+
+  it('keeps the tax rows locked on a sent draft without the registral-error flag', () => {
+    renderSection({ ...draft, etgoImportDua: true, aeatsiiIssent: 'Y', aeatsiiErrorRegistral: false });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-read-only', 'true');
+  });
+
+  it('keeps the tax rows locked on a completed invoice flagged with registral error', () => {
+    renderSection({
+      ...draft, etgoImportDua: true, documentStatus: 'CO', processed: true, aeatsiiIssent: 'Y',
+      aeatsiiErrorRegistral: 'Y',
+    }, vi.fn(), { isDocumentReadOnly: true });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-read-only', 'true');
+  });
+});
+
 describe('ImportDuaLinesSection — uncheck edge cases', () => {
   beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; caps.importDua = true; });
 
@@ -204,5 +236,56 @@ describe('ImportDuaLinesSection — DUA required boundaries', () => {
     fiscal.earliestSiiCutoverDate = undefined;
     renderSection({ ...draft, etgoImportDua: true, accountingDate: '2026-11-01' });
     expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-required', 'false');
+  });
+});
+
+describe('ImportDuaLinesSection — Fecha DUA reference date (QA obs a)', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; });
+
+  const dated = { ...draft, etgoImportDua: true, accountingDate: '2026-11-10', aeatsiiFechaRegCont: '2026-11-20' };
+
+  it('an organization in SII checks the DUA date against Fecha registro contable', () => {
+    renderSection(dated);
+    expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-date-field', 'aeatsiiFechaRegCont');
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-reference-date', '2026-11-20');
+    expect(screen.getByTestId('stub-import-taxes'))
+      .toHaveAttribute('data-hint-key', 'sifDataTabs.dua.dateAfterAccountingDate');
+  });
+
+  it('an organization not in SII checks it against the header Fecha contable', () => {
+    fiscal.profile = 'unconfigured';
+    renderSection(dated);
+    expect(screen.getByTestId('stub-dua-block')).toHaveAttribute('data-date-field', 'accountingDate');
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-reference-date', '2026-11-10');
+    expect(screen.getByTestId('stub-import-taxes'))
+      .toHaveAttribute('data-hint-key', 'sifDataTabs.dua.dateAfterAccountingDateNoSii');
+  });
+});
+
+// FC1000070: the import tax rows save on their own, so they must wait for the check to be saved.
+describe('ImportDuaLinesSection — import taxes wait for the saved check', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; });
+
+  const edited = { ...draft, etgoImportDua: true, aeatsiiClaveTipoFc: 'F1' };
+
+  it('keeps the tax block waiting while the check is on only in the unsaved form', () => {
+    renderSection(edited, vi.fn(), { savedData: { ...draft, etgoImportDua: false, aeatsiiClaveTipoFc: 'F1' } });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'true');
+  });
+
+  it('lets the tax block edit once the saved record has the check on', () => {
+    renderSection(edited, vi.fn(), { savedData: { ...draft, etgoImportDua: true, aeatsiiClaveTipoFc: 'F1' } });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
+  });
+
+  it('a saved legacy F5 counts as saved import', () => {
+    renderSection({ ...draft, etgoImportDua: true, aeatsiiClaveTipoFc: 'F5' }, vi.fn(),
+      { savedData: { ...draft, etgoImportDua: false, aeatsiiClaveTipoFc: 'F5' } });
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
+  });
+
+  it('does not wait when the caller does not pass the saved record', () => {
+    renderSection(edited);
+    expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
   });
 });

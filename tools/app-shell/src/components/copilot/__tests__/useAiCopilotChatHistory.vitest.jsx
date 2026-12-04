@@ -207,7 +207,8 @@ describe('agent chat history', () => {
     // `at` (11-26): when each message happened, to order the replies of a person from support.
     expect(result.current.messages).toEqual([
       { id: 'm1', role: 'user', text: 'pregunta', at: expect.any(Number) },
-      { id: 'm2', role: 'copilot', text: 'respuesta', at: expect.any(Number) },
+      // Stored without an external_id: it cannot be addressed by the rating endpoint (ETP-6557).
+      { id: 'm2', role: 'copilot', text: 'respuesta', at: expect.any(Number), rateable: false, rating: null },
     ]);
     expect(globalThis.__transportOptions.headers()['x-opencode-session']).toBe('OLD-1');
     const hydrated = [user('m1', 'pregunta'), assistant('m2', 'respuesta')];

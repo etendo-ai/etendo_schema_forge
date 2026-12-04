@@ -380,6 +380,12 @@
           "windowId": "125"
         },
         {
+          "name": "acct-process-monitor",
+          "label": "Accounting Process",
+          "favname": "Accounting Process",
+          "capability": "isAdminOrClientAdmin"
+        },
+        {
           "name": "calendar",
           "label": "Calendar",
           "favname": "Calendar",
@@ -602,13 +608,6 @@
           "name": "roles",
           "label": "Roles",
           "favname": "Roles",
-          "capability": "isAdminOrClientAdmin"
-        },
-        {
-          "name": "acct-process-monitor",
-          "label": "Accounting Process",
-          "favname": "Accounting Process",
-          "icon": "Cog",
           "capability": "isAdminOrClientAdmin"
         },
         {

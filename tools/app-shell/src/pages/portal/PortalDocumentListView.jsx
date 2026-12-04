@@ -5,9 +5,8 @@ import { Button } from '@/components/ui/button';
 import { getDateBounds } from '@/lib/dateRangeBounds.js';
 import { PORTAL_ERROR, fetchPortalDocuments } from '@/lib/portal/portalApi.js';
 import { PortalListToolbar as DesktopToolbar, PortalListTable as DesktopTable } from './PortalListDesktop.jsx';
-import { PortalLogoTile } from './PortalShell.jsx';
 import {
-  PortalDesktopHeader, PortalMain, PortalSearchPill, PortalCreatedWithTile, usePortalTabLabel,
+  PortalDesktopHeader, PortalMain, PortalSearchPill, usePortalTabLabel,
 } from './PortalBits.jsx';
 import { PortalMobileCard, PortalMobileFilters, usePortalCardActions } from './PortalListMobile.jsx';
 import {
@@ -56,6 +55,13 @@ function listDateState({ group, range, stateRange }) {
   return { effectiveRange: range, dateActive: !sameCalendarRange(range, defaultPortalRange()) };
 }
 
+/** Mobile tab (light redesign, 2026-12-03): 32px, padding 8px 16px (12 + the label's 4), 14/24. */
+const MOBILE_TAB = 'h-8 px-4 py-1 text-sm font-normal leading-6 text-[#40465C]';
+/** The selected mobile tab: white with the Figma's shadow-sm, label 500 #1B1A1F. */
+const MOBILE_TAB_ACTIVE = 'bg-white font-medium text-[#1B1A1F] shadow-[0_1px_3px_rgba(27,26,31,0.1),0_1px_2px_rgba(27,26,31,0.06)]';
+/** The mobile list's search input (Figma): 40px, white, 1px #C7CBD3, shadow-xs, radius 8, 14/24. */
+const MOBILE_SEARCH_BAR = 'h-10 rounded-lg border-[#C7CBD3] bg-white px-3 leading-6 shadow-[0_1px_2px_rgba(27,26,31,0.05)] hover:bg-white [&>svg]:text-[#81848F] [&_input::placeholder]:text-[#6B7280]';
+
 /** The segmented status tabs: the kind's customer-facing groups, the selected one from the URL. */
 function PortalStatusTabs({ tabs, group, onSelect, mobile }) {
   const ui = useUI();
@@ -66,7 +72,7 @@ function PortalStatusTabs({ tabs, group, onSelect, mobile }) {
       aria-label={ui('portalColStatus')}
       // Never wraps (M1): on a narrow phone the segmented control scrolls sideways with no visible
       // scrollbar, as the app's horizontal rails do (`PendingTasksRail`).
-      className={cn('flex overflow-x-auto p-1', mobile ? 'gap-1 rounded-xl bg-[#F3F5F9]' : 'gap-0.5 rounded-lg bg-muted')}
+      className={cn('flex overflow-x-auto', mobile ? 'gap-1 rounded-xl bg-[#F3F5F9] px-4 py-1' : 'gap-0.5 rounded-lg bg-muted p-1')}
       style={{ scrollbarWidth: 'none', msOverflowStyle: 'none' }}
     >
       {tabs.map((tab) => {
@@ -79,11 +85,10 @@ function PortalStatusTabs({ tabs, group, onSelect, mobile }) {
             aria-selected={selected}
             onClick={() => onSelect(tab.code)}
             className={cn(
-              'rounded-lg font-medium text-foreground',
-              'shrink-0 whitespace-nowrap',
-              mobile ? 'h-8 px-3 text-sm font-normal leading-6' : 'h-8 px-3',
-              selected ? 'bg-card shadow-sm' : '',
-              mobile && selected ? 'font-medium' : '',
+              'shrink-0 whitespace-nowrap rounded-lg',
+              mobile ? MOBILE_TAB : 'h-8 px-3 font-medium text-foreground',
+              mobile && selected ? MOBILE_TAB_ACTIVE : '',
+              !mobile && selected ? 'bg-card shadow-sm' : '',
             )}
             data-testid={`portal-status-tab-${(tab.code ?? 'all').toLowerCase()}${mobile ? '-mobile' : ''}`}
           >
@@ -158,7 +163,7 @@ function ListState({ failed, empty }) {
  * overdue invoices) — and say so in their tooltip.
  */
 export default function PortalDocumentListView({
-  apiFetch, token, kind, group = null, search: initialSearch = null, identity = null, logoUrl = null,
+  apiFetch, token, kind, group = null, search: initialSearch = null,
   onNavigate, onInvalid,
 }) {
   const ui = useUI();
@@ -177,10 +182,8 @@ export default function PortalDocumentListView({
   const [failed, setFailed] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [reload, setReload] = useState(0);
-  // Mobile card options (redesign 2026-11-25): PDF download and accept / reject.
-  const cardActions = usePortalCardActions({
-    apiFetch, token, tenantName: identity?.tenantName, onInvalid,
-  });
+  // Mobile card options (2026-12-03): only the PDF download.
+  const cardActions = usePortalCardActions({ apiFetch, token, onInvalid });
 
   // A new kind starts from the defaults: the rolling last month on the period tabs. Reset DURING
   // render (React's "adjust state when a prop changes"), not in an effect: an effect ran after the
@@ -286,26 +289,26 @@ export default function PortalDocumentListView({
       placeholder={ui('portalSearchPlaceholder')}
       testId={mobile ? 'portal-search-mobile' : 'portal-search'}
       className={mobile ? 'flex-1' : undefined}
+      barClassName={mobile ? MOBILE_SEARCH_BAR : undefined}
       data-testid="PortalSearchPill__c7f7d2" />
   );
 
   return (
     <>
-      {/* Mobile header (redesign 2026-11-25): the title with its count, the search with the funnel
-          (the quick filters, CP-37), then the status tabs. The company logo leads it (CP-46) and
-          Etendo's compact link stays on the right (marketing has not decided the mobile one). */}
-      <header className="flex shrink-0 flex-col gap-4 border-b border-[#E3E7EC] bg-white px-4 pb-5 pt-4 md:hidden">
-        <div className="flex items-center justify-between gap-3">
-          <div className="flex min-w-0 items-center gap-2.5">
-            <PortalLogoTile identity={identity} logoUrl={logoUrl} size="lg" data-testid="PortalLogoTile__c7f7d2" />
-            <h1 className="truncate text-2xl font-medium leading-9 text-[#1B1A1F] [font-family:'Plus_Jakarta_Sans','Inter',sans-serif]">{plural}</h1>
-            <span className="shrink-0 rounded-lg bg-[#F3F5F9] px-2 py-0.5 text-xs leading-4 text-[#40465C] tabular-nums" data-testid="portal-count-chip">
+      {/* Mobile header (light redesign 2026-12-03): the title with its count, then the search with
+          the funnel (the quick filters, CP-37). No company logo (user decision 2026-12-03, over CP-46
+          for the list) and no search circle (invisible in the design); the Etendo link is the
+          shell's band above. The status tabs follow on the grey body, below the white header. */}
+      <header className="flex shrink-0 flex-col gap-3 border-b border-[#E3E7EC] bg-white px-4 pb-5 pt-4 md:hidden">
+        <div className="flex h-10 min-w-0 items-center">
+          <div className="flex min-w-0 items-end gap-2">
+            <h1 className="truncate text-2xl font-medium leading-9 tracking-[-0.01em] text-[#1B1A1F] [font-family:'Plus_Jakarta_Sans','Inter',sans-serif]">{plural}</h1>
+            <span className="mb-1 flex h-6 shrink-0 items-center rounded-lg bg-[#F3F5F9] px-2.5 text-xs leading-4 tracking-[-0.005em] text-[#40465C] tabular-nums" data-testid="portal-count-chip">
               {totalCount}
             </span>
           </div>
-          <PortalCreatedWithTile data-testid="PortalCreatedWithTile__c7f7d2" />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-3">
           {searchPill(true)}
           <PortalMobileFilters
             kind={kind}
@@ -315,8 +318,10 @@ export default function PortalDocumentListView({
             onRange={changeRange}
             data-testid="PortalMobileFilters__c7f7d2" />
         </div>
-        <PortalStatusTabs tabs={tabs} group={group} onSelect={selectGroup} mobile data-testid="PortalStatusTabs__c7f7d2" />
       </header>
+      <div className="shrink-0 bg-[#F3F5F9] py-1 md:hidden">
+        <PortalStatusTabs tabs={tabs} group={group} onSelect={selectGroup} mobile data-testid="PortalStatusTabs__c7f7d2" />
+      </div>
 
       <PortalDesktopHeader
         title={plural}
@@ -329,7 +334,7 @@ export default function PortalDocumentListView({
         data-testid="PortalDesktopHeader__c7f7d2" />
 
       <PortalMain
-        className="overflow-y-auto bg-[#F3F5F9] px-4 pb-28 pt-4 md:gap-0 md:rounded-xl md:bg-card md:p-0"
+        className="overflow-y-auto bg-[#F3F5F9] px-4 pb-28 pt-2 md:gap-0 md:rounded-xl md:bg-card md:p-0"
         testId="portal-document-list"
         data-testid="PortalMain__c7f7d2">
         <DesktopToolbar
@@ -366,7 +371,6 @@ export default function PortalDocumentListView({
                     kind={kind}
                     onOpen={open}
                     onDownload={cardActions.download}
-                    onDecide={cardActions.decide}
                     data-testid="PortalMobileCard__c7f7d2" />
                 </li>
               ))}
@@ -383,7 +387,6 @@ export default function PortalDocumentListView({
             data-testid="ListFooter__c7f7d2" />
         </div>
       </PortalMain>
-      {cardActions.popups}
     </>
   );
 }

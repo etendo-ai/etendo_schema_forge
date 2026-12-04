@@ -14,7 +14,7 @@ function run(fn, files) {
   return out.stdout.trim();
 }
 
-const SPEC = 'e2e/tests/flows/platform/account-session-cookie.mocked.spec.js';
+const SPEC = 'e2e/tests/flows/platform/cookie-session.mocked.spec.js';
 const EVERYTHING = 'npm testid tests regen xml pw-mocked pw-integration';
 const OTHER_SPEC = 'e2e/tests/flows/sales/sales-order-confirm-idempotency.mocked.spec.js';
 

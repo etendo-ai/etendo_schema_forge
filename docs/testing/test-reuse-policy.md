@@ -111,7 +111,7 @@ it by opening the test.
 
 ## CI enforcement
 
-| Check | Functional (`ratchet-guards.yml` → `scripts/check-test-hygiene.js`) | `com.etendoerp.go` (`test-hygiene.yml` → `scripts/check-test-hygiene.py`) |
+| Check | Functional (`pr-guards.yml` → `scripts/check-test-hygiene.js`) | `com.etendoerp.go` (`pr-guards.yml` → `scripts/check-test-hygiene.py`) |
 |---|---|---|
 | New/modified test file without `@covers` | yes | yes (Javadoc) |
 | `@covers` pointing to a missing file or class | yes | yes (class looked up under `src/` and `src-util/*/src/`) |
@@ -124,7 +124,7 @@ workflow has one switch, `TEST_HYGIENE_MODE: annotate` → `block`, next to a da
 **Pre-push (functional repo):** `.githooks/pre-push` runs the same `scripts/check-test-hygiene.js`
 over the same change set (`<target branch>...HEAD`) right after the data-testid check, and prints
 each finding as `file:line [rule] message`. It reads the mode from `TEST_HYGIENE_MODE` in
-`ratchet-guards.yml`, so flipping that one switch also flips the hook: `annotate` shows the
+`pr-guards.yml` (test-hygiene job), so flipping that one switch also flips the hook: `annotate` shows the
 findings without blocking the push, `block` blocks it exactly when CI would fail. With no target
 branch to diff against, the step is skipped and says so.
 

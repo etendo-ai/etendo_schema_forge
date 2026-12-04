@@ -3090,7 +3090,7 @@ export function DetailView({
                       return (
                         <BottomComponent
                           recordId={data?.id || recordId}
-                          data={data}
+                          data={data} savedData={hook.selected ?? null}
                           token={token}
                           apiBaseUrl={apiBaseUrl}
                           api={api} isDocumentReadOnly={isDocumentReadOnly} windowReadOnly={windowReadOnly}

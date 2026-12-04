@@ -1,3 +1,6 @@
+// @covers tools/app-shell/src/locales/en_US.json
+// @covers tools/app-shell/src/locales/es_ES.json
+// @covers tools/app-shell/src/locales/es_AR.json
 import { describe, expect, it } from 'vitest';
 import enUS from '../en_US.json';
 import esAR from '../es_AR.json';
@@ -22,7 +25,6 @@ const CURRENCY_KEY = 'financeAccountsBankConnectionNoAccountsCurrency';
 const NEW_KEYS = [
   CURRENCY_KEY,
   'financeAccountsBankConnectionNoAccountsType',
-  'financeAccountsBankConnectionNoAccountsAllLinked',
 ];
 
 /** The pre-existing generic label, still used as the fallback for an unknown reason. */

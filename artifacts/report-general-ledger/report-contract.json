@@ -4,7 +4,7 @@
   "category": "finance",
   "type": "grouped-listing",
   "source": "sql",
-  "title": { "en_US": "General Ledger", "es_ES": "Libro Mayor" },
+  "title": { "en_US": "General Ledger", "es_ES": "Libro mayor" },
   "orientation": "landscape",
   "body": "ledger",
   "sql": {
