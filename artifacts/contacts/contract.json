@@ -1,8 +1,8 @@
 {
   "version": "0.16.0",
   "generatedAt": "2026-09-20T18:16:41.258Z",
-  "updatedAt": "2026-11-30T18:06:41.705Z",
-  "checksum": "93d16ebc9a89a4a9",
+  "updatedAt": "2026-12-03T13:25:43.508Z",
+  "checksum": "85df06a1e8237cf6",
   "frontendContract": {
     "window": {
       "id": "123",
@@ -5328,8 +5328,7 @@
               "source": "N"
             }
           }
-        ],
-        "javaQualifier": "contactHandler"
+        ]
       },
       "basicDiscount": {
         "tableName": "C_BPartner_Discount",
@@ -11368,8 +11367,7 @@
             "visibility": "system",
             "required": true
           }
-        ],
-        "javaQualifier": "contactHandler"
+        ]
       },
       "basicDiscount": {
         "tableName": "C_BPartner_Discount",

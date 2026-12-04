@@ -33,7 +33,7 @@ const SKIP_MSG = 'needs VITE_FEATURE_FLAGS={"dynamic-reports":true} and E2E_DYNA
 const line = (group, day, no, dr, cr, account, extra = {}) => ({
   fact_acct_group_id: group, dateacct: day, entry_no: no, docbasetype: 'ARI', isreturn: 'N', document_type: 'AR Invoice',
   documentno: `F-${no}`, entry_family: 'invoice', bpname: 'Acme', entry_description: '', account_id: `A${account[0]}`,
-  account_no: account[0], account_name: account[1], amtacctdr: dr, amtacctcr: cr, ...extra,
+  account_no: account[0], account_name: account[1], amtacctdr: dr, amtacctcr: cr, entry_balanced: true, entry_partial: false, ...extra,
 });
 const ROWS = [
   line('G1', '2026-01-10', 1, 100, 0, ['430', 'Clientes']),

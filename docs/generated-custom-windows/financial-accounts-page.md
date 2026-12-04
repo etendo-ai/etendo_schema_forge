@@ -58,6 +58,8 @@ A multi-step modal launched from **+ Nueva cuenta**:
 
 ### Edit account (`EditAccountModal`)
 
+Layout per the Figma «Editar Cuenta» frames (ETP-6516): see "Edit modal layout" in `financial-account-management.md`.
+
 Row kebab → **Editar cuenta** opens the shared edit modal. BIC/SWIFT is intentionally
 omitted from the top-level form; the backend leaves any field absent from the request
 untouched, so editing never wipes a stored BIC.

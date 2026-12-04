@@ -18,12 +18,13 @@ const groups = {
   // ETP-6389 — Tesorería: Cobro, Pago, Cuentas, an Informes link holding only the aging reports,
   // and Condiciones de pago (moved from Settings). ETP-6247 — Remesas moved here too, after Pago.
   Treasury: 'payment-in payment-out remittance financial-account report-viewer-treasury payment-term',
-  Finance: 'chart-of-accounts cost-center service-project general-ledger-configuration calendar assets asset-group amortization not-posted-documents manual-journals conversion-rates-legacy report-viewer-finance',
+  // ETP-6388 — Proceso contable moved here from Settings, after Esquema contable.
+  Finance: 'chart-of-accounts cost-center service-project general-ledger-configuration acct-process-monitor calendar assets asset-group amortization not-posted-documents manual-journals conversion-rates-legacy report-viewer-finance',
   // ETP-6380 — Impuestos: the fiscal windows out of Finance, an Informes link holding only the Tax
   // Report, and Configuración fiscal (moved from Settings).
   Taxes: 'tax tax-category fiscal-monitor fiscal-config fiscal-models report-viewer-taxes',
   Connections: 'authorize',
-  Settings: 'organization document-sequence business-partner-category user roles api-keys document-templates acct-process-monitor conversion-rates',
+  Settings: 'organization document-sequence business-partner-category user roles api-keys document-templates conversion-rates',
 };
 
 // Composition aliases documented in calendar/fiscal-monitor/fiscal-config guides.
@@ -53,7 +54,7 @@ const exceptions = {
   // sepa-remittances flag (capability) and the window grant, like invoice-inbox above.
   remittance: { accessWindowId: 'FF8080812E71F7C7012E71FD0499001B', capability: 'sepaRemittances' },
   // ETP-5269. Synthetic destination (runtime-routes.jsx), no AD window of its own.
-  // GA (ETP-6425): an ordinary capability-gated Settings entry, exactly like `roles` above.
+  // GA (ETP-6425): an ordinary capability-gated entry, exactly like `roles` above. ETP-6388: in Finance.
   'acct-process-monitor': { capability: 'isAdminOrClientAdmin' },
   // Tax Report AD window: core-maps/ad-menu-cache.json (typed window entry),
   // app-shell-functional-flows.md, "Role-gated custom pages".

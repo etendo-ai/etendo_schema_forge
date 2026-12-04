@@ -7,6 +7,7 @@ import { ContactsProvider } from './ContactsContext';
 import { ContactsFinanceProvider } from './ContactsFinanceContext';
 import ContactsBusinessPartnerForm from './ContactsBusinessPartnerForm';
 import ContactsSummaryWidget from './ContactsSummaryWidget';
+import { ContactsTabsBarPeriod } from './ContactsPeriodButton';
 import { useUI } from '@/i18n';
 import { useChromelessEmbed } from '@/lib/embeddedWindow.js';
 import { useSupportSession } from '@/hooks/useSupportSession.js';
@@ -101,6 +102,7 @@ export default function ContactsWindow(props) {
            selectionBarSize="default"
            toolbarButtonSize="default"
            primaryTabsVariant="pill"
+           tabsBarAfter={ContactsTabsBarPeriod}
            tabsBarPaddingX="pl-2 pr-2"
            formScrollPaddingX="pl-0 pr-0"
            formScrollPaddingB="pb-2"

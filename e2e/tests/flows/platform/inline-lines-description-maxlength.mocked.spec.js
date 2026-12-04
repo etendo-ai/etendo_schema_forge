@@ -113,7 +113,7 @@ test.describe('Inline lines — Description too-long error (ETP-5323, mocked)', 
 
     const row = page.locator(`[data-testid="line-row-${LINE.id}"]`);
     await row.dispatchEvent('mouseover');
-    await row.locator('[data-testid="line-actions"] button').first().dispatchEvent('click');
+    await row.locator('[data-testid="line-actions"] button:has([data-testid="Pencil__3b7ec2"])').dispatchEvent('click');
 
     const descriptionField = row.locator('[data-testid="field-description"]');
     await expect(descriptionField).toBeVisible({ timeout: 3_000 });
