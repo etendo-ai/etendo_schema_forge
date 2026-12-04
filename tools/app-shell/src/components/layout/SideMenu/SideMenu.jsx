@@ -338,7 +338,8 @@ function CompanyOption({ env, isCurrent, switching, onSwitch, logoSrc, ui }) {
       )}
       data-testid={`company-option-${env.clientId}`}
     >
-      <CompanyLogo src={companyLogoUrl(env)} fallbackSrc={logoSrc} alt="" className="mt-0.5 h-6 w-6 shrink-0 rounded-lg" />
+      <CompanyLogo src={companyLogoUrl(env)} fallbackSrc={logoSrc} alt="" className="mt-0.5 h-6 w-6 shrink-0 rounded-lg"
+        data-testid={`company-option-logo-${env.clientId}`} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span
           className={cn(
@@ -884,7 +885,7 @@ export default function SideMenu({
                     fallbackSrc={logoSrc}
                     alt="Etendo"
                     className="h-8 w-8 shrink-0 rounded-lg"
-                  />
+                    data-testid="company-switcher-logo" />
                   {/* Two lines so the name gets the whole width: the plan and commercial badges
                       used to sit beside it and left a few characters of a 240px sidebar. The
                       company is the client the session is in; the organization name is only the
