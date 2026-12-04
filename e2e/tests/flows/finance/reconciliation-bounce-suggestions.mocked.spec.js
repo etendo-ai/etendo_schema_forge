@@ -587,8 +587,12 @@ async function pressDiscard(page) {
   await page.keyboard.press('Enter');
 }
 
-/** The X of the modal's own dialog (the close-confirmation dialog has its own, and is not open). */
-const modalX = (page) => modal(page).getByRole('button', { name: 'Close' });
+/**
+ * The X of the modal's own dialog (the close-confirmation dialog has its own, and is not open).
+ * Since app-shell-core 0.3.142 (ETP-6594) the shared DialogContent X is labelled in the UI
+ * language through `ui('close')`, so in the Spanish mocked session it is "Cerrar", not "Close".
+ */
+const modalX = (page) => modal(page).getByRole('button', { name: 'Cerrar', exact: true });
 
 /**
  * Closes the modal while rows are checked: `via` triggers the close, the confirmation appears and
