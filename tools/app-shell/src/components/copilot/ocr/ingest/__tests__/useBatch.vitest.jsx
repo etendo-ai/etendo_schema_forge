@@ -448,17 +448,27 @@ describe('useBatch — async job mode (ETP-5677)', () => {
     const finished = reply(200, { jobId: 'J1', state: 'SUCCEEDED', done: true, processedRows: 1, totalRows: 1, rows: [
       row(0, true, { operations: [{ id: 'r0.product', ok: true, recordId: 'P-1' }] }),
     ] });
-    script(accepted, new Error('502'), new Error('502'), new Error('502'), finished);
+    const start = Date.now();
+    let outagePolls = 0;
+    let submitted = false;
+    // The outage is a span of time, not a count: without the failure back-off the five failures
+    // land at 0-2000 ms (500 ms apart) and the wait gives up before the proxy is back.
+    globalThis.fetch = vi.fn(async () => {
+      if (!submitted) { submitted = true; return accepted; }
+      if (Date.now() - start < 5000) { outagePolls += 1; throw new Error('502'); }
+      return finished;
+    });
     const { result } = renderHook(() => useBatch({ token: 'tok' }));
 
     let out;
     await act(async () => {
       const pending = result.current.runBatch(ops, { async: true });
-      await vi.advanceTimersByTimeAsync(6000);
+      await vi.advanceTimersByTimeAsync(10000);
       out = await pending;
     });
 
     expect(out.committed).toBe(true);
+    expect(outagePolls).toBeLessThanOrEqual(4); // backed-off spacing, not one GET per 500 ms
   });
 
   it('an explicit pollIntervalMs still wins over the default', async () => {
