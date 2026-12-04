@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "generatedAt": "2026-08-01T00:36:50.964Z",
-  "updatedAt": "2026-10-20T16:34:58.494Z",
-  "checksum": "9525840b8d6dae55",
+  "updatedAt": "2026-12-04T18:53:10.536Z",
+  "checksum": "b1de9498b539a1f1",
   "frontendContract": {
     "window": {
       "id": "110",
@@ -611,7 +611,11 @@
             "column": "Value",
             "type": "string",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 40
+            }
           },
           {
             "name": "name",
@@ -619,7 +623,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "description",
@@ -627,7 +635,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "active",
@@ -635,7 +646,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "summaryLevel",
@@ -643,7 +658,11 @@
             "column": "IsSummary",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "socialName",
@@ -651,7 +670,11 @@
             "column": "Social_Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "currency",
@@ -659,7 +682,10 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "organizationType",
@@ -667,7 +693,11 @@
             "column": "AD_Orgtype_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "allowPeriodControl",
@@ -675,7 +705,11 @@
             "column": "IsPeriodControlAllowed",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "calendar",
@@ -683,7 +717,10 @@
             "column": "C_Calendar_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "intrCCalendar",
@@ -691,7 +728,10 @@
             "column": "EM_Intr_C_Calendar_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "ready",
@@ -699,7 +739,11 @@
             "column": "IsReady",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "generalLedger",
@@ -707,7 +751,10 @@
             "column": "C_Acctschema_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "aPRMGlitem",
@@ -715,7 +762,10 @@
             "column": "EM_APRM_Glitem_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "periodControlAllowedOrganization",
@@ -723,7 +773,10 @@
             "column": "AD_Periodcontrolallowed_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "calendarOwnerOrganization",
@@ -731,7 +784,10 @@
             "column": "AD_Calendarowner_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "inheritedCalendar",
@@ -739,7 +795,10 @@
             "column": "AD_Inheritedcalendar_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "legalEntityOrganization",
@@ -747,7 +806,10 @@
             "column": "AD_Legalentity_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "businessUnitOrganization",
@@ -755,7 +817,10 @@
             "column": "AD_Businessunit_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "etsgAddCertificate",
@@ -763,7 +828,11 @@
             "column": "EM_Etsg_Add_Certificate",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "etgoBusinessType",
@@ -771,7 +840,11 @@
             "column": "EM_Etgo_Business_Type",
             "type": "enum",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "client",
@@ -779,7 +852,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "id",
@@ -787,7 +864,11 @@
             "column": "AD_Org_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -795,7 +876,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -803,7 +888,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "updated",
@@ -811,7 +900,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -819,7 +912,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           }
         ]
       },
@@ -834,7 +931,11 @@
             "column": "C_Location_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 120
+            }
           },
           {
             "name": "taxID",
@@ -842,7 +943,11 @@
             "column": "TaxID",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 20
+            }
           },
           {
             "name": "dUNS",
@@ -850,7 +955,10 @@
             "column": "DUNS",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 11
+            }
           },
           {
             "name": "active",
@@ -858,7 +966,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "businessPartner",
@@ -866,7 +978,10 @@
             "column": "C_BPartner_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "userContact",
@@ -874,7 +989,10 @@
             "column": "AD_User_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "yourCompanyDocumentImage",
@@ -882,7 +1000,10 @@
             "column": "Your_Company_Document_Image",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "notTaxDeductable",
@@ -890,7 +1011,11 @@
             "column": "Istaxundeductable",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "cashVAT",
@@ -898,7 +1023,11 @@
             "column": "Iscashvat",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "isDoubleCash",
@@ -906,7 +1035,11 @@
             "column": "IsDoubleCash",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "aPRMPaymentDescription",
@@ -914,7 +1047,11 @@
             "column": "EM_Aprm_Payment_Desc",
             "type": "enum",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "logo",
@@ -922,7 +1059,10 @@
             "column": "Logo",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 200
+            }
           },
           {
             "name": "automaticWriteoffAmt",
@@ -930,7 +1070,10 @@
             "column": "Automatic_Writeoff_Amt",
             "type": "amount",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "salesTaxExemptRate",
@@ -938,7 +1081,10 @@
             "column": "C_Tax_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "referenceOrder",
@@ -946,7 +1092,10 @@
             "column": "Reference_Order",
             "type": "boolean",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "aeat390Isperson",
@@ -954,7 +1103,11 @@
             "column": "EM_Aeat390_Isperson",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "aeat390Firstname",
@@ -962,7 +1115,10 @@
             "column": "EM_Aeat390_Firstname",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "etvfacInstallationNumber",
@@ -970,7 +1126,10 @@
             "column": "EM_Etvfac_Installation_Number",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "aeat390Surname1",
@@ -978,7 +1137,10 @@
             "column": "EM_Aeat390_Surname1",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "aeat390Surname2",
@@ -986,7 +1148,10 @@
             "column": "EM_Aeat390_Surname2",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "aeat390RepNif",
@@ -994,7 +1159,10 @@
             "column": "EM_Aeat390_Rep_Nif",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "aeat390RepName",
@@ -1002,7 +1170,10 @@
             "column": "EM_Aeat390_Rep_Name",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "aeat303IsNatPer",
@@ -1010,7 +1181,11 @@
             "column": "EM_Aeat303_Is_Nat_Per",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "aeat303PersonName",
@@ -1018,7 +1193,10 @@
             "column": "EM_Aeat303_Person_Name",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "aeat303PersonSurnames",
@@ -1026,7 +1204,10 @@
             "column": "EM_Aeat303_Person_Surnames",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "id",
@@ -1034,7 +1215,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "client",
@@ -1042,7 +1227,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "creationDate",
@@ -1050,7 +1239,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1058,7 +1251,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "etsgHasSIIConfig",
@@ -1066,7 +1263,11 @@
             "column": "EM_Etsg_Has_Sii_Config",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "etsgHasTbaiConfig",
@@ -1074,7 +1275,11 @@
             "column": "EM_Etsg_Has_Tbai_Config",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "etsgHasVfactuConfig",
@@ -1082,7 +1287,11 @@
             "column": "EM_Etsg_Has_Vfactu_Config",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "updated",
@@ -1090,7 +1299,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1098,7 +1311,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "etgoEmail",
@@ -1106,7 +1323,10 @@
             "column": "EM_Etgo_Email",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "etgoPhone",
@@ -1114,7 +1334,10 @@
             "column": "EM_Etgo_Phone",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "etgoWeb",
@@ -1122,7 +1345,10 @@
             "column": "EM_Etgo_Web",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           }
         ],
         "javaQualifier": "organization-information"
@@ -1138,7 +1364,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "active",
@@ -1146,7 +1376,11 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "lineNo",
@@ -1154,7 +1388,11 @@
             "column": "Line",
             "type": "integer",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "epgrafeIAE",
@@ -1162,7 +1400,10 @@
             "column": "Epiae_Epigraph_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "default",
@@ -1170,7 +1411,11 @@
             "column": "Isdefault",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "epiaeType",
@@ -1178,7 +1423,10 @@
             "column": "Epiae_Type_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "epiaeCode",
@@ -1186,7 +1434,10 @@
             "column": "Epiae_Code_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "client",
@@ -1194,7 +1445,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "id",
@@ -1202,7 +1457,11 @@
             "column": "Epiae_Orginfo_Epigraph_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -1210,7 +1469,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1218,7 +1481,11 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "updated",
@@ -1226,7 +1493,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1234,7 +1505,11 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           }
         ]
       },
@@ -1249,7 +1524,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "active",
@@ -1257,7 +1536,11 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "lineNo",
@@ -1265,7 +1548,11 @@
             "column": "Line",
             "type": "integer",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "taxID",
@@ -1273,7 +1560,11 @@
             "column": "Taxid",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 20
+            }
           },
           {
             "name": "firstName",
@@ -1281,7 +1572,11 @@
             "column": "Firstname",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "lastname1",
@@ -1289,7 +1584,11 @@
             "column": "Lastname1",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "lastname2",
@@ -1297,7 +1596,10 @@
             "column": "Lastname2",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "powerDate",
@@ -1305,7 +1607,11 @@
             "column": "Power_Date",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "notaryName",
@@ -1313,7 +1619,11 @@
             "column": "Notary_Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "id",
@@ -1321,7 +1631,11 @@
             "column": "Orep_Representative_Info_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "client",
@@ -1329,7 +1643,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -1337,7 +1655,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1345,7 +1667,11 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "updated",
@@ -1353,7 +1679,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1361,7 +1691,11 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           }
         ]
       }

@@ -1,8 +1,8 @@
 {
-  "version": "0.54.0",
+  "version": "0.55.0",
   "generatedAt": "2026-11-05T18:53:39.346Z",
-  "updatedAt": "2026-12-03T01:52:43.437Z",
-  "checksum": "8342bf944047d8b9",
+  "updatedAt": "2026-12-04T18:53:20.599Z",
+  "checksum": "7d8349bcb343d4ea",
   "frontendContract": {
     "window": {
       "id": "FF8080812E71F7C7012E71FD0499001B",
@@ -1335,7 +1335,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "documentType",
@@ -1343,7 +1347,11 @@
             "column": "C_Doctype_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "documentNo",
@@ -1351,7 +1359,10 @@
             "column": "DocumentNo",
             "type": "string",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 30
+            }
           },
           {
             "name": "remittanceType",
@@ -1359,7 +1370,11 @@
             "column": "REM_Remittance_Type_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "transactionDate",
@@ -1367,7 +1382,11 @@
             "column": "Datetrx",
             "type": "date",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "dueDate",
@@ -1375,7 +1394,11 @@
             "column": "Duedate",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "chargedate",
@@ -1383,7 +1406,10 @@
             "column": "Chargedate",
             "type": "date",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 19
+            }
           },
           {
             "name": "name",
@@ -1391,7 +1417,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "financialAccount",
@@ -1399,7 +1429,11 @@
             "column": "FIN_Financial_Account_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "singlePayment",
@@ -1407,7 +1441,11 @@
             "column": "SinglePayment",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "payment",
@@ -1415,7 +1453,10 @@
             "column": "FIN_Payment_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "selectpayments",
@@ -1423,7 +1464,11 @@
             "column": "Selectpayments",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "createLinesFrom",
@@ -1431,7 +1476,11 @@
             "column": "Createfrom",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "getFile",
@@ -1439,7 +1488,11 @@
             "column": "Getfile",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "processRemittance",
@@ -1447,7 +1500,11 @@
             "column": "Process_Remittance",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "posted",
@@ -1455,7 +1512,11 @@
             "column": "Posted",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "selectInvoicesAndOrders",
@@ -1463,7 +1524,10 @@
             "column": "selectInvoicesAndOrders",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "eTARAutomaticprocess",
@@ -1471,7 +1535,11 @@
             "column": "EM_Etar_Automaticprocess",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "creditorIdentifier",
@@ -1479,7 +1547,10 @@
             "column": "Creditor_Identifier",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 35
+            }
           },
           {
             "name": "client",
@@ -1487,7 +1558,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "processed",
@@ -1495,7 +1570,11 @@
             "column": "Processed",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "processNow",
@@ -1503,7 +1582,11 @@
             "column": "Processing",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "active",
@@ -1511,7 +1594,11 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "id",
@@ -1519,7 +1606,11 @@
             "column": "REM_Remittance_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -1527,7 +1618,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1535,7 +1630,11 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "updated",
@@ -1543,7 +1642,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1551,7 +1654,11 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "remittanceStatus",
@@ -1559,7 +1666,11 @@
             "column": "Remittance_Status",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "directDebitScheme",
@@ -1567,7 +1678,10 @@
             "column": "DD_Scheme",
             "type": "enum",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "iBAN",
@@ -1575,7 +1689,10 @@
             "column": "Iban",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 34
+            }
           },
           {
             "name": "etgoLineCount",
@@ -1583,7 +1700,10 @@
             "column": "EM_Etgo_Line_Count",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "etgoTotalAmt",
@@ -1591,7 +1711,10 @@
             "column": "EM_Etgo_Total_Amt",
             "type": "amount",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           }
         ]
       },
@@ -1606,7 +1729,10 @@
             "column": "Line",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "organization",
@@ -1614,7 +1740,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "invoice",
@@ -1623,6 +1753,9 @@
             "type": "foreignKey",
             "visibility": "readOnly",
             "required": false,
+            "validation": {
+              "maxLength": 32
+            },
             "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice"
           },
           {
@@ -1631,7 +1764,10 @@
             "column": "FIN_Payment_Schedule_Invoice",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "active",
@@ -1639,7 +1775,11 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "remittance",
@@ -1647,7 +1787,11 @@
             "column": "REM_Remittance_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "order",
@@ -1655,7 +1799,10 @@
             "column": "C_Order_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "orderPaymentInPlan",
@@ -1663,7 +1810,10 @@
             "column": "fin_payment_sched_ord_v_id",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "payment",
@@ -1671,7 +1821,10 @@
             "column": "FIN_Payment_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "paymentScheduleDetail",
@@ -1679,7 +1832,10 @@
             "column": "FIN_Payment_Scheduledetail_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "amount",
@@ -1687,7 +1843,11 @@
             "column": "Amount",
             "type": "amount",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "currency",
@@ -1695,7 +1855,10 @@
             "column": "Currency",
             "type": "string",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "origstatus",
@@ -1703,7 +1866,10 @@
             "column": "Origstatus",
             "type": "enum",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "status",
@@ -1712,6 +1878,9 @@
             "type": "enum",
             "visibility": "readOnly",
             "required": false,
+            "validation": {
+              "maxLength": 40
+            },
             "propertyPath": "payment.status"
           },
           {
@@ -1720,7 +1889,10 @@
             "column": "Displayedaccount",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 120
+            }
           },
           {
             "name": "displayedAccount2",
@@ -1728,7 +1900,10 @@
             "column": "Displayedaccount",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 120
+            }
           },
           {
             "name": "client",
@@ -1736,7 +1911,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "id",
@@ -1744,7 +1923,11 @@
             "column": "REM_Remittanceline_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -1752,7 +1935,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1760,7 +1947,11 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "updated",
@@ -1768,7 +1959,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1776,7 +1971,11 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "businessPartner",

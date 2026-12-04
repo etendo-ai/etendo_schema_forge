@@ -1,8 +1,8 @@
 {
-  "version": "0.37.0",
+  "version": "0.38.0",
   "generatedAt": "2026-06-26T16:40:04.731Z",
   "updatedAt": "2026-12-04T18:02:46.852Z",
-  "contractChecksum": "0b0bb5337a2d7998",
+  "contractChecksum": "e17e6c88495e1f71",
   "apiPrediction": {
     "specName": "sales-quotation",
     "baseUrl": "/sws/neo/sales-quotation",

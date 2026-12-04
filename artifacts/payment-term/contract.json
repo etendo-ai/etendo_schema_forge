@@ -1,8 +1,8 @@
 {
-  "version": "0.12.0",
+  "version": "0.13.0",
   "generatedAt": "2026-04-29T19:06:55.269Z",
-  "updatedAt": "2026-11-20T17:55:48.996Z",
-  "checksum": "0f184a70f296abd9",
+  "updatedAt": "2026-12-04T18:53:14.428Z",
+  "checksum": "cf83d6f6fb4a24a5",
   "frontendContract": {
     "window": {
       "id": "141",
@@ -239,7 +239,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "searchKey",
@@ -247,7 +251,11 @@
             "column": "Value",
             "type": "string",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 40
+            }
           },
           {
             "name": "name",
@@ -255,7 +263,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "description",
@@ -263,7 +275,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "offsetMonthDue",
@@ -271,7 +286,11 @@
             "column": "FixMonthOffset",
             "type": "integer",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "overduePaymentDaysRule",
@@ -279,7 +298,13 @@
             "column": "NetDays",
             "type": "integer",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10,
+              "minimum": 0,
+              "maximum": 365
+            }
           },
           {
             "name": "active",
@@ -287,7 +312,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "default",
@@ -295,7 +324,10 @@
             "column": "IsDefault",
             "type": "boolean",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "fixedDueDate",
@@ -303,7 +335,11 @@
             "column": "IsDueFixed",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "maturityDate1",
@@ -311,7 +347,10 @@
             "column": "FixMonthDay",
             "type": "integer",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "maturityDate2",
@@ -319,7 +358,10 @@
             "column": "FixMonthDay2",
             "type": "integer",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "maturityDate3",
@@ -327,7 +369,10 @@
             "column": "Fixmonthday3",
             "type": "integer",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "nextBusinessDay",
@@ -335,7 +380,10 @@
             "column": "IsNextBusinessDay",
             "type": "boolean",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "overduePaymentDayRule",
@@ -343,7 +391,10 @@
             "column": "NetDay",
             "type": "enum",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "comments",
@@ -351,7 +402,10 @@
             "column": "DocumentNote",
             "type": "text",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "valid",
@@ -359,7 +413,11 @@
             "column": "IsValid",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "client",
@@ -367,7 +425,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "id",
@@ -375,7 +437,11 @@
             "column": "C_PaymentTerm_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -383,7 +449,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -391,7 +461,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "updated",
@@ -399,7 +473,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -407,7 +485,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           }
         ]
       }

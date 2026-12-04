@@ -1,8 +1,8 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "generatedAt": "2026-04-28T16:08:39.756Z",
-  "updatedAt": "2026-11-03T16:26:16.657Z",
-  "checksum": "af454dc194b1436e",
+  "updatedAt": "2026-12-04T18:53:18.482Z",
+  "checksum": "0ee14487e4ea5555",
   "frontendContract": {
     "window": {
       "id": "C327DE215AC945F69363905840118177",
@@ -281,7 +281,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "active",
@@ -289,7 +293,11 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "etsgSifTerritory",
@@ -297,7 +305,10 @@
             "column": "ETSG_SIF_Territory",
             "type": "enum",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "tbaisystemdate",
@@ -305,7 +316,11 @@
             "column": "Tbaisystemdate",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "productionEnv",
@@ -313,7 +328,11 @@
             "column": "Production_Env",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "invoiceDescription",
@@ -321,7 +340,11 @@
             "column": "Invoice_Description",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "uSEAsproductDesc",
@@ -329,7 +352,11 @@
             "column": "USE_Asproduct_Desc",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "autoSendInvoices",
@@ -337,7 +364,11 @@
             "column": "Auto_Send_Invoices",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "jasperreportPath",
@@ -345,7 +376,10 @@
             "column": "Jasperreport_Path",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 500
+            }
           },
           {
             "name": "validatePreviousInvoice",
@@ -353,7 +387,11 @@
             "column": "Validate_Previous_Invoice",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "client",
@@ -361,7 +399,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -369,7 +411,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -377,7 +423,11 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "updated",
@@ -385,7 +435,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -393,7 +447,11 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "id",
@@ -401,7 +459,11 @@
             "column": "Tbai_Config_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "emailPassword",
@@ -409,7 +471,10 @@
             "column": "Email_Password",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "emailUser",
@@ -417,7 +482,10 @@
             "column": "Email_User",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           }
         ]
       }

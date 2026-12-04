@@ -1,8 +1,8 @@
 {
-  "version": "0.4.0",
+  "version": "0.5.0",
   "generatedAt": "2026-07-07T11:18:10.164Z",
-  "updatedAt": "2026-11-30T13:26:36.215Z",
-  "checksum": "f20195daa5be21a7",
+  "updatedAt": "2026-12-04T18:53:19.716Z",
+  "checksum": "b04f3a2b6bde7397",
   "frontendContract": {
     "window": {
       "id": "117",
@@ -250,7 +250,11 @@
             "column": "C_Year_ID",
             "type": "id",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "fiscalYear",
@@ -258,7 +262,11 @@
             "column": "Year",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "description",
@@ -266,7 +274,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "active",
@@ -274,7 +285,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "processNow",
@@ -282,7 +297,10 @@
             "column": "Processing",
             "type": "button",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "createRegFactAcct",
@@ -290,7 +308,10 @@
             "column": "Create_Reg_Fact_Acct",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "dropRegFactAcct",
@@ -298,7 +319,10 @@
             "column": "Drop_Reg_Fact_Acct",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "organization",
@@ -306,7 +330,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "client",
@@ -314,7 +342,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "calendar",
@@ -322,7 +354,11 @@
             "column": "C_Calendar_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "creationDate",
@@ -330,7 +366,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -338,7 +378,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "updated",
@@ -346,7 +390,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -354,7 +402,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           }
         ]
       }
