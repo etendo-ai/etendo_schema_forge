@@ -310,5 +310,5 @@ test('native prompt: check a date or period before proposing it and never offer 
   assert.match(native, /Settings you never offer to change on your own initiative: accounting periods \(opening or closing them\), exchange rates, and company or fiscal settings/);
   assert.match(native, /explain where the user \(or their accountant or administrator\) does it in the app/);
   assert.match(native, /only if the user explicitly asks you to do it yourself, confirm first/);
-  assert.match(native, /always written VERIFACTU \(one word, no asterisk\)/);
+  assert.match(native, /always written Verifactu \(one word, no asterisk\)/);
 }));

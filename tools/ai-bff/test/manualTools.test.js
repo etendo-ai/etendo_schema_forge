@@ -158,5 +158,5 @@ test('the two tools declare their schemas and run through the client', async () 
 
 test('trimManualPage removes the markdown escapes of the manual ("VERI\\*FACTU")', () => {
   const { content } = trimManualPage('# Verifactu\n\nEl sistema VERI\\*FACTU envía el campo nombre\\_campo y usa `a\\*b`.');
-  assert.equal(content, '# Verifactu\n\nEl sistema VERIFACTU envía el campo nombre_campo y usa `a\\*b`.');
+  assert.equal(content, '# Verifactu\n\nEl sistema Verifactu envía el campo nombre_campo y usa `a\\*b`.');
 });

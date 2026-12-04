@@ -421,7 +421,7 @@ test('rememberTurn: in native mode the cache matches the cleaned answer the clie
   const entry = historyStore.get(key);
   assert.ok(entry);
   const next = { id: 'u2', role: 'user', parts: [{ type: 'text', text: 'y entonces' }] };
-  const cleaned = { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Es VERIFACTU.' }] };
+  const cleaned = { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Es Verifactu.' }] };
   assert.equal(resolveHistoryHit(entry, [user, cleaned, next]), true, 'the text the user saw');
   const raw = { id: 'a1', role: 'assistant', parts: [{ type: 'text', text: 'Es VERI\\*FACTU.' }] };
   assert.equal(resolveHistoryHit(entry, [user, raw, next]), true, 'the raw text');

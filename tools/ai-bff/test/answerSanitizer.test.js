@@ -172,18 +172,18 @@ test('roadmap policy guard: sentences that claim something about the plan are dr
 });
 
 test('markdown escapes of the manual never reach the user as a stray backslash or broken emphasis', () => {
-  assert.equal(sanitizeAnswer('Es **VERI\\*FACTU** y SII voluntario.'), 'Es **VERIFACTU** y SII voluntario.');
-  assert.equal(sanitizeAnswer('*VERI\\FACTU y SII voluntario*'), '*VERIFACTU y SII voluntario*');
-  assert.equal(sanitizeAnswer('el hash* de VERI*FACTU'), 'el hash* de VERIFACTU');
-  assert.equal(fixMarkdownEscapes('el campo nombre\\_campo y VERI\\*FACTU'), 'el campo nombre_campo y VERIFACTU');
+  assert.equal(sanitizeAnswer('Es **VERI\\*FACTU** y SII voluntario.'), 'Es **Verifactu** y SII voluntario.');
+  assert.equal(sanitizeAnswer('*VERI\\FACTU y SII voluntario*'), '*Verifactu y SII voluntario*');
+  assert.equal(sanitizeAnswer('el hash* de VERI*FACTU'), 'el hash* de Verifactu');
+  assert.equal(fixMarkdownEscapes('el campo nombre\\_campo y VERI\\*FACTU'), 'el campo nombre_campo y Verifactu');
   // intentional escapes are left alone
   for (const same of ['\\*\\*texto\\*\\*', 'calcula 5\\*3\\*2', 'copia C:\\_backup\\datos', 'un \\*literal\\* aquí']) {
     assert.equal(fixMarkdownEscapes(same), same, same);
   }
-  assert.equal(VERIFACTU_SPELLING, 'VERIFACTU');
+  assert.equal(VERIFACTU_SPELLING, 'Verifactu');
   assert.equal(fixMarkdownEscapes('sin escapes'), 'sin escapes');
   // code is left alone
-  assert.equal(fixMarkdownEscapes('usa `a\\*b` o\n```\nx\\*y\n```\nfin VERI\\*FACTU'), 'usa `a\\*b` o\n```\nx\\*y\n```\nfin VERIFACTU');
+  assert.equal(fixMarkdownEscapes('usa `a\\*b` o\n```\nx\\*y\n```\nfin VERI\\*FACTU'), 'usa `a\\*b` o\n```\nx\\*y\n```\nfin Verifactu');
 });
 
 test('the escapes are also removed from a streamed answer', async () => {
@@ -197,7 +197,7 @@ test('the escapes are also removed from a streamed answer', async () => {
   const source = new ReadableStream({ start(c) { chunks.forEach(x => c.enqueue(x)); c.close(); } });
   let text = '';
   for await (const chunk of sanitizeTextStream(source, { query: 'x' })) if (chunk.type === 'text-delta') text += chunk.delta;
-  assert.equal(text, 'Para VERIFACTU hace falta el hash.');
+  assert.equal(text, 'Para Verifactu hace falta el hash.');
 });
 
 async function streamed(deltas, query = 'x') {
@@ -210,7 +210,7 @@ async function streamed(deltas, query = 'x') {
 
 test('a fenced code block keeps its backslashes when streamed, however the chunks fall', async () => {
   const whole = 'Ejemplo:\n```\nx = a \\* b\n```\nfin VERI\\*FACTU.';
-  const expected = 'Ejemplo:\n```\nx = a \\* b\n```\nfin VERIFACTU.';
+  const expected = 'Ejemplo:\n```\nx = a \\* b\n```\nfin Verifactu.';
   assert.equal(await streamed([whole]), expected);
   assert.equal(await streamed(whole.split('')), expected, 'char by char');
   assert.equal(await streamed(['Ejemplo:\n```\nx = a \\* b\n', '```\nfin VERI\\*FA', 'CTU.']), expected);

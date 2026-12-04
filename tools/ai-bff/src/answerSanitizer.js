@@ -101,7 +101,7 @@ export function redactSecrets(text) {
 
 // The help manual escapes the asterisk of the fiscal system's name ("VERI\*FACTU"); copied as it is, the
 // escape shows up as a stray backslash or breaks the emphasis of the whole sentence. Written as one word.
-export const VERIFACTU_SPELLING = 'VERIFACTU'; // the one place to change how the term is written (pending decision)
+export const VERIFACTU_SPELLING = 'Verifactu'; // the one place to change how the term is written
 const VERIFACTU_RE = /VERI[\\*]+FACTU/gi;
 const CODE_RE = /(```[\s\S]*?```|`[^`\n]*`)/;
 // Only ONE escaped "*" or "_" between two alphanumeric runs ("nombre\_campo"): "\*\*texto\*\*", "5\*3\*2" and
