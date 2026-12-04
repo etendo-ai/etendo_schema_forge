@@ -45,10 +45,15 @@ const PAYMENT_METHODS = [
 ];
 
 let patches;
+/** The row as the backend holds it, i.e. what the test loaded into the form. */
+let stored;
 
-/** Core's echo: written fields, and `$_identifier` only for an FK that still has a value. */
+/**
+ * Core's echo: the whole stored row with the written fields applied, and `$_identifier` only for
+ * an FK that has a value.
+ */
 function coreEcho(body) {
-  const row = { ...RECORD, ...body, updated: 'v2' };
+  const row = { ...stored, ...body, updated: 'v2' };
   for (const [key, value] of Object.entries(body)) {
     if (value == null) delete row[`${key}$_identifier`];
     const pm = PAYMENT_METHODS.find(p => p.id === value);
@@ -103,6 +108,7 @@ async function pickPaymentMethod(fieldKey, optionId) {
 
 beforeEach(() => {
   patches = [];
+  stored = RECORD;
   resetRecordVersionsForTests();
   installFetch();
 });
@@ -142,5 +148,29 @@ describe('BillingPreferencesForm — payment method change clears the account (E
     expect(ref.current.isDirtyHeader).toBe(false);
     expect(ref.current.selected['account$_identifier']).toBeNull();
     expect(ref.current.selected['pOFinancialAccount$_identifier']).toBeNull();
+  });
+
+  // Third cause: the account was ALREADY empty when the record loaded (the common "Efectivo"
+  // contact with no Cuenta). Core serialises no `$_identifier` for a null FK, so the loaded record
+  // has `account: null` and NO `account$_identifier` key, while the form's clear writes the label
+  // as `null`. The save response omits the label again, so `null` vs a missing key stayed apart.
+  it('leaves the header clean after saving when the account was already empty', async () => {
+    const ref = React.createRef();
+    render(<Harness ref={ref} />);
+    stored = { ...RECORD, account: null, pOFinancialAccount: null };
+    delete stored['account$_identifier'];
+    delete stored['pOFinancialAccount$_identifier'];
+    act(() => { ref.current.handleSelect(stored); });
+
+    await pickPaymentMethod('paymentMethod', 'PM-WIRE');
+    await waitFor(() => expect(ref.current.editing.paymentMethod).toBe('PM-WIRE'));
+    await pickPaymentMethod('pOPaymentMethod', 'PM-WIRE');
+    await waitFor(() => expect(ref.current.editing.pOPaymentMethod).toBe('PM-WIRE'));
+
+    await act(async () => { await ref.current.handleSave({ silent: true }); });
+
+    expect(patches).toHaveLength(1);
+    expect(ref.current.dirtyHeaderFieldKeys).toEqual([]);
+    expect(ref.current.isDirtyHeader).toBe(false);
   });
 });
