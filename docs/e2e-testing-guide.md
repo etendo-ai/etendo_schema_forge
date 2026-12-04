@@ -538,14 +538,16 @@ Etendo's optimistic lock is per RECORD: a write must echo the `updated` token it
 overlapping writes to one record therefore both carry the token the first is about to consume, and
 the server refuses the second with a 409 `stale_record` against a record nobody else touched.
 
-Four mocked specs guard it, one per panel:
+One mocked spec guards it, `e2e/tests/flows/platform/single-flight-writes.mocked.spec.js`, with one
+case per panel (a `CASES` entry each; to guard a fifth panel add an entry, do not copy the mock and
+journal):
 
-| Spec | Panel | The two triggers on one record |
+| Case | Panel | The two triggers on one record |
 |---|---|---|
-| `amortization-lines-single-flight.mocked.spec.js` | `AmortizationLinesTable` | percentage `onBlur` + amount `onBlur` (four triggers exist; two are enough) |
-| `product-price-single-flight.mocked.spec.js` | `ProductPriceBar` | the row's two `PriceStepper`s, `standardPrice` and `listPrice` |
-| `contacts-credit-limit-single-flight.mocked.spec.js` | `ContactsFinancialPanel` | two commits of `creditLimit` (only one field persists today) |
-| `fiscal-303-manual-data-single-flight.mocked.spec.js` | `FmModel303Page` | two identification edits inside the 800ms autosave debounce |
+| Amortization — lines | `AmortizationLinesTable` | percentage `onBlur` + amount `onBlur` (four triggers exist; two are enough) |
+| Product — tariff prices | `ProductPriceBar` | the row's two `PriceStepper`s, `standardPrice` and `listPrice` |
+| Contacts — credit limit | `ContactsFinancialPanel` | two commits of `creditLimit` (only one field persists today) |
+| Modelo 303 — manual data | `FmModel303Page` | an explicit Guardar, then Calcular while its PUT is still open (there is no autosave since ETP-5338) |
 
 ### Assert non-overlap, never arrival order
 
@@ -626,8 +628,9 @@ mistake that produced this whole class of bugs (class D of
 None of these were patched from a spec (tests do not edit production code), so they are still
 worth fixing at the component level:
 
-- `AmortizationLinesTable`: the percentage/amount `<input type="number">` and the row's edit
-  pencil have none — located by input type scoped to `[data-row-id]`, and by `aria-label`.
+- `AmortizationLinesTable`: the percentage/amount inputs share the non-unique `field-number` testid
+  and the row's edit pencil has none — located by that testid in DOM order scoped to
+  `[data-row-id]`, and by `aria-label`.
 - `ProductPriceBar`: both `PriceStepper`s of a row share one codemod-generated testid and their
   `−`/`+` buttons have none — reached by XPath sibling from the numeric input, with the row
   anchored on `price-delete-{row.id}`.
