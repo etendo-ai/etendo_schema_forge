@@ -403,7 +403,7 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
       )}
 
       {isCompleted && !isFullyInvoiced && (
-        // ETP-5612 — the primary action of a responsive record toolbar (never moves into ⋮).
+        // ETP-5612 — the primary action of a responsive record toolbar (never moves into the kebab menu).
         <ToolbarAction id="createInvoice" kind="primary" label={ui('createInvoiceBtn')} onSelect={() => setShowInvoiceConfirm(true)} disabled={creatingInvoice} data-testid="ToolbarAction__createInvoice">
         <button
           type="button"
