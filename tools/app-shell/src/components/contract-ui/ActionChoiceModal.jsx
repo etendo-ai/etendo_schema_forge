@@ -73,7 +73,8 @@ import { MODAL_STYLES } from './modal-styles.js';
  *     tabindex, no Arrow keys), Space toggles, Enter does nothing on a card (it must never
  *     submit), Esc closes. The checkbox is a square in the radio's slot: filled foreground with
  *     a white check when checked (selected card variant), an empty bordered square otherwise.
- *     Initial focus: the primary when it is enabled, else the first toggleable card. With ONE
+ *     Initial focus, and focus after loading ends: the first toggleable card (never the primary,
+ *     so Enter cannot confirm by accident); the primary only when every card is locked. With ONE
  *     option the existing single-option mode is used (static card, live primary) and
  *     `onContinue` receives `[id]`.
  *   - Per-option `locked` (multiple mode): the card renders checked and disabled — it cannot be
@@ -179,9 +180,9 @@ export default function ActionChoiceModal({
     onSelectionChangeRef.current?.(next);
   };
 
-  // Multiple mode: the primary when it can submit, else the first card that can be toggled.
+  // Multiple mode: the first card that can be toggled — never the primary, so Enter cannot
+  // confirm by accident on open or after a failed request — or the primary when every card is locked.
   const multipleFocusTarget = () => {
-    if (!primaryBlocked && primaryRef.current) return primaryRef.current;
     const firstFree = options.find(o => !o.locked);
     return firstFree ? optionRefs.current[firstFree.id] : primaryRef.current;
   };

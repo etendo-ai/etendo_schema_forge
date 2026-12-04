@@ -3232,7 +3232,8 @@ renders the card checked and disabled (e.g. «Ya creado» on a retry after a par
 indicator is a square in the radio's slot: filled foreground + white check on the selected card
 variant, an empty bordered square on the idle one. Keyboard: `role="group"` labelled by `question`,
 each card is `role="checkbox"` with its own Tab stop, Space toggles, Enter does nothing on a card (it
-never submits), Esc closes. With ONE option the single-option mode above applies (and `onContinue`
+never submits), Esc closes. Focus, on open and when loading ends, goes to the first toggleable card
+(the primary only when every card is locked), so Enter never confirms by accident. With ONE option the single-option mode above applies (and `onContinue`
 receives `[id]`). Also added: `primaryTestId` (default `action-confirm-modal`) and a `pre-line`
 error, so several errors joined with `\n` show one per line.
 
