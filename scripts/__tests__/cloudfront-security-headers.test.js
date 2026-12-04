@@ -21,6 +21,8 @@ import {
   assertPathsAllowed,
   DEPLOYED_REPORT_ONLY_POLICY_NAME,
   planReportOnlyUpdate,
+  coveredByWildcard,
+  validateApprovedOrigins,
   planDeployedReportOnlyUpdate,
   applyDeployedReportOnlyUpdate,
   rollbackDeployedReportOnlyUpdate,
@@ -348,13 +350,65 @@ describe('deployed Report-Only plan', () => {
     assert.equal(
       revised,
       live.CustomHeadersConfig.Items[0].Value
+        .replace("script-src 'self' https://www.googletagmanager.com;", `script-src 'self' https://www.googletagmanager.com ${result.additions['script-src'].join(' ')};`)
         .replace('*.example.test  ;', `*.example.test ${result.additions['img-src'].join(' ')}  ;`)
         .replace('*.telemetry.example.test;', `*.telemetry.example.test ${result.additions['connect-src'].join(' ')};`),
     );
     const unchanged = structuredClone(result.reportOnly);
     unchanged.CustomHeadersConfig.Items[0].Value = live.CustomHeadersConfig.Items[0].Value;
     assert.deepEqual(unchanged, writableReportOnlyConfig(live));
-    assert.deepEqual(planReportOnlyUpdate(result.reportOnly).additions, { 'img-src': [], 'connect-src': [] });
+    assert.deepEqual(planReportOnlyUpdate(result.reportOnly).additions, { 'script-src': [], 'img-src': [], 'connect-src': [] });
+  });
+
+  const HUBSPOT_SCRIPTS = ['https://js.hs-scripts.com', 'https://js.hs-analytics.net', 'https://js.hs-banner.com', 'https://js.hscollectedforms.net'];
+
+  it('proposes the HubSpot script origins that GTM loads, and nothing broader', () => {
+    const { additions, reportOnly } = planReportOnlyUpdate(fixture());
+    assert.deepEqual(additions['script-src'], HUBSPOT_SCRIPTS);
+    const script = reportOnly.CustomHeadersConfig.Items[0].Value.split(';').find((d) => d.trim().startsWith('script-src'));
+    assert.doesNotMatch(script, /unsafe-inline|unsafe-eval|\*|\shttps:(\s|$)/);
+  });
+
+  it('skips origins already covered by a deployed host wildcard (same scheme, port, subdomain only)', () => {
+    const wild = ['https://*.googletagmanager.com', 'https://*.analytics.google.com'];
+    assert.equal(coveredByWildcard('https://www.googletagmanager.com', wild), true);
+    assert.equal(coveredByWildcard('https://a.b.googletagmanager.com', wild), true);
+    assert.equal(coveredByWildcard('https://analytics.google.com', wild), false);
+    assert.equal(coveredByWildcard('https://googletagmanager.com', wild), false);
+    assert.equal(coveredByWildcard('https://a.googletagmanager.com:8443', wild), false);
+    assert.equal(coveredByWildcard('https://a.googletagmanager.com:443', wild), true);
+    assert.equal(coveredByWildcard('https://a.googletagmanager.com', ['https://*.googletagmanager.com:8443']), false);
+    assert.equal(coveredByWildcard('https://a.googletagmanager.com', ['*.googletagmanager.com', 'http://*.googletagmanager.com']), false);
+    const live = fixture();
+    live.CustomHeadersConfig.Items[0].Value = live.CustomHeadersConfig.Items[0].Value
+      .replace("connect-src 'self'", "connect-src 'self' https://*.googletagmanager.com https://*.analytics.google.com");
+    const { additions } = planReportOnlyUpdate(live);
+    assert.ok(!additions['connect-src'].includes('https://www.googletagmanager.com'));
+    assert.ok(!additions['connect-src'].includes('https://region1.analytics.google.com'));
+    assert.ok(additions['connect-src'].includes('https://analytics.google.com'));
+  });
+
+  it('rejects unsafe or non-origin script sources', () => {
+    for (const bad of ["'unsafe-inline'", '*', 'https:', 'https://*.hubspot.com', 'http://js.hs-scripts.com', 'https://x.com/path']) {
+      assert.throws(() => validateApprovedOrigins('script-src', [bad]), /invalid approved origins for script-src/);
+    }
+    assert.throws(() => validateApprovedOrigins('script-src', 'https://js.hs-scripts.com'));
+    const committed = JSON.parse(readFileSync(new URL('../../infra/cloudfront-response-headers/etendo-go-report-only-additions.json', import.meta.url), 'utf8'));
+    assert.deepEqual(validateApprovedOrigins('script-src', committed['script-src']), HUBSPOT_SCRIPTS);
+  });
+
+  // Pins the reviewed template on purpose. If this fails after a template refresh, the header budget
+  // is exhausted: it is a signal to trim sources, never a reason to raise CUSTOM_HEADER_MAX_LENGTH.
+  it('fits the real template plus every approved addition inside the CloudFront header limit', () => {
+    const dir = new URL('../../infra/cloudfront-response-headers/', import.meta.url);
+    const template = JSON.parse(readFileSync(new URL('etendo-go-report-only-template.json', dir), 'utf8'));
+    const collector = `https://browser-intake-datadoghq.eu/api/v2/logs?dd-api-key=${'a'.repeat(32)}&dd-evp-origin=content-security-policy&ddsource=csp-report&ddtags=service%3Aetendo-go-web`;
+    const live = fixture();
+    live.CustomHeadersConfig.Items[0].Value = template.directives.join('; ').replace('{{REPORT_URI}}', () => collector);
+    live.CustomHeadersConfig.Items[1].Value = template.reportingEndpoints.replace('{{REPORT_URI}}', () => collector);
+    const result = planReportOnlyUpdate(live);
+    assert.ok(result.proposedLength <= 1783, `proposed ${result.proposedLength} bytes`);
+    assert.deepEqual(result.additions['script-src'], HUBSPOT_SCRIPTS);
   });
 
   it('omits only the AWS empty native CSP object when preparing an update or rollback payload', () => {
@@ -533,7 +587,7 @@ describe('deployed Report-Only plan', () => {
     const confirmed = receipt();
     assert.equal(confirmed.status, 'applied');
     assert.match(confirmed.afterRevisionFingerprint, /^[a-f0-9]{64}$/);
-    assert.deepEqual(plan().additions, { 'img-src': [], 'connect-src': [] });
+    assert.deepEqual(plan().additions, { 'script-src': [], 'img-src': [], 'connect-src': [] });
     assert.doesNotMatch(JSON.stringify(confirmed), /TESTPOLICY|PROD1|EXPERIMENTAL1|revision-[12]|collector\.example\.test/);
     assert.equal(rollback().rolledBack, true);
     assert.deepEqual(state.config, prior);
