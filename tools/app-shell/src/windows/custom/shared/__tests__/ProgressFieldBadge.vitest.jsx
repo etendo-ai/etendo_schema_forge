@@ -5,6 +5,7 @@ vi.mock('@/i18n', () => ({
 
 import { render, screen } from '@testing-library/react';
 import ProgressFieldBadge from '../ProgressFieldBadge.jsx';
+import { RecordToolbarContext } from '@/components/contract-ui/record-toolbar/RecordToolbarContext.js';
 
 const renderBadge = (props) =>
   render(<ProgressFieldBadge label="Delivered" testId="p-badge" documentStatus="CO" {...props} />);
@@ -142,5 +143,17 @@ describe('ProgressFieldBadge', () => {
       const { container } = renderBadge({ value: null, documentStatus: 'CO', showWhenPositive: true });
       expect(container).toBeEmptyDOMElement();
     });
+  });
+
+  it('renders the ring at 16px by default and 14px inside the record toolbar', () => {
+    const { unmount } = renderBadge({ value: 50 });
+    expect(screen.getByTestId('p-badge-ring')).toHaveAttribute('width', '16');
+    unmount();
+    render(
+      <RecordToolbarContext.Provider value={{}}>
+        <ProgressFieldBadge label="Delivered" testId="p-badge" documentStatus="CO" value={50} />
+      </RecordToolbarContext.Provider>,
+    );
+    expect(screen.getByTestId('p-badge-ring')).toHaveAttribute('width', '14');
   });
 });
