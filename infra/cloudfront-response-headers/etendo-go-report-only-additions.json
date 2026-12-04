@@ -1,5 +1,11 @@
 {
-  "ticket": "ETP-6544",
+  "ticket": "ETP-6544, ETP-6543",
+  "script-src": [
+    "https://js.hs-scripts.com",
+    "https://js.hs-analytics.net",
+    "https://js.hs-banner.com",
+    "https://js.hscollectedforms.net"
+  ],
   "connect-src": ["https://pagead2.googlesyndication.com"],
   "attachments": [
     { "aliases": ["app.etendo.ai", "app.etendo.software"], "behavior": "default" },
