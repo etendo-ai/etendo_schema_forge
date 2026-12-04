@@ -4,7 +4,7 @@
 Give finance users a point-in-time snapshot of assets, liabilities, and owner equity grouped by accounting category, sourced from `fact_acct` and the chart of accounts, so they can review the company's financial position for a chosen accounting schema, organization, and year (old viewer) or, with the `dynamic-balance-reports` flag (shared with the Trial Balance; Profit & Loss stays on `dynamic-reports`), at any date with live filters, comparisons and a ledger drill-down.
 
 ## What this report should allow
-- Browse the report from the Finance / Reports menu listed as **Balance de Situación** (es) / **Balance Sheet** (en).
+- Browse the report from the Finance / Reports menu listed as **Balance de situación** (es) / **Balance Sheet** (en).
 - Pick an Accounting Schema (General Ledger), an Organization, and a Year before running.
 - Render the report inline as HTML preview and download it as PDF, XLSX, or CSV.
 - XLSX and CSV are a flat grid with the columns **Grupo · Profundidad · Tipo · Código · Nombre · Importe** (+ **Importe de Referencia** when comparing), headers translated and identical in both formats (ETP-5663). **Profundidad** is the tree indent, which varies by branch; **Tipo** is the account type from `C_ElementValue.ElementLevel` (Epígrafe / Cuenta / Desglose / Subcuenta), or **Total** on a formula heading (`A.TOTAL`, `P.TOTAL`; P&L's `P.G.A`–`P.G.D`). A formula at a lower level is a mirror account such as `(5510)` = −1 × `5510`, so it keeps its own type (Desglose). Profit & Loss exports the same columns.
@@ -58,13 +58,19 @@ With the flag on, `balance-sheet` is in `DYNAMIC_REPORT_IDS` and opens `componen
 - **Pure result row without an exact range (review r5 W1, follow-up, no ticket yet):** a folded row made of result accounts alone whose code range is interleaved has no `foldedRange`, so the 129 panel's **Ver el mayor de la parte contabilizada** opens the heading's own code (an empty ledger; the closing check is green only when the posted part is 0). The panel figures are right. Narrow reach: at Cuenta, 129 is contiguous; at Grupo / Epígrafe real data has a non-zero capital or reserves, so the row is mixed and drills the ledger. The fix is to try the exact range of the result accounts only, else hide the button.
 - Not verifiable locally: a **non-calendar fiscal year** (every local client starts in January); the shortcuts and `ledgerStartFor` are unit-tested only. The mixed-Grupo ledger note (a contiguous mixed row) could not be reproduced on local data either; it relies on unit/mocked tests. Verified live in the QA re-check (client asdf company): the partial note with a Producto filter, Desde clamping (deep link), the drills at Cuenta / Epígrafe, the PDF header.
 
+### Performance (ETP-6147)
+- **Org filter.** Every SQL key (`query`, `splitQuery`, `periodQuery`, `splitPeriodQuery`) filters the organization as `fa.ad_org_id IN (SELECT … FROM ad_org … ad_isorgincluded(o.ad_org_id, …) <> -1)`, the same predicate as the Profit & Loss. `ad_isorgincluded` runs once per org of the client, not once per `fact_acct` line, which made the report read every line of the client (3–10× slower on production).
+- **`facts AS MATERIALIZED`** in `query`. With the org list, an inlined `facts` is re-aggregated once per tree node: a ~1.8k-account chart went from 70 ms to 0.7–1 s without it. Never drop it. The split / period queries don't join `facts` per node, so they don't need it.
+- The Java MCP twin (`BalanceSheetReportHandler`) carries the same two changes.
+- The cumulative read (every line up to the date) is inherent to a balance sheet. The `fact_acct (c_acctschema_id, dateacct)` index from ETP-6147 keeps it within the schema instead of scanning the table.
+
 ## Gap assessment
 - The report assumes a single accounting schema per run; consolidated multi-schema views are not exposed.
 - Comparison: the old viewer compares by `referenceYearId` / reference dates; the interactive view compares one-day balances (*Interactive view* below). Columns by month/quarter are not offered on the Balance Sheet (a balance at a date has no period columns; the `columns` parameter was removed): ETP-6292.
-- The English title remains "Balance Sheet" (IFRS standard); the Spanish title is the formal Spanish accounting term "Balance de Situación", not the legacy "Balance General" wording.
+- The English title remains "Balance Sheet" (IFRS standard); the Spanish title is the formal Spanish accounting term "Balance de situación" (sentence case since ETP-6388), not the legacy "Balance General" wording.
 
 ## Manual verification
-1. Open the Reports list under Finanzas / Informes and confirm the card shows **Balance de Situación** in Spanish locale and **Balance Sheet** in English locale.
+1. Open the Reports list under Finanzas / Informes and confirm the card shows **Balance de situación** in Spanish locale and **Balance Sheet** in English locale.
 2. Click the card and confirm the report viewer header shows the same localized title.
 3. Pick General Ledger and Year, leave Organization on its default, and run the report.
 4. Confirm the two top rows **A - ACTIVO** and **P - PATRIMONIO NETO Y PASIVO** appear in order, each with the same amount as its `TOTAL` row, with their `A)` / `B)` / `C)` groups underneath, and that the PDF prints no separate band above them.
@@ -85,7 +91,7 @@ With the flag on, `balance-sheet` is in `DYNAMIC_REPORT_IDS` and opens `componen
 17. Export PDF / XLSX / CSV with and without a comparison: the PDF reads "a <Hasta>", does not print *Fecha de inicio*, and a comparison adds Variación / Variación %.
 
 ## Automated evidence
-- `artifacts/balance-sheet/report-contract.json` declares the report id, SQL, parameters, columns, groups, and outputs (PDF / XLSX / CSV / HTML). The localized title is `{ en_US: "Balance Sheet", es_ES: "Balance de Situación" }`.
+- `artifacts/balance-sheet/report-contract.json` declares the report id, SQL, parameters, columns, groups, and outputs (PDF / XLSX / CSV / HTML). The localized title is `{ en_US: "Balance Sheet", es_ES: "Balance de situación" }`.
 - `artifacts/balance-sheet/template.hbs` and `artifacts/balance-sheet/helpers.js` define the Handlebars rendering and currency/category helpers; `helpers.js` also carries `round2` / `numCellType` for the shared export templates (ETP-6080).
 - `artifacts/balance-sheet/template-excel.hbs` / `template-csv.hbs` (byte-identical to the profit-loss ones) render the export grid; their headers and Type names come from the contract's `labels` block (`hdr*`, `E`/`C`/`D`/`S`/`T`). Pinned for both reports in `tools/app-shell/test/report-balance-sheet-account-tree.test.js`; `report-template-helpers-contract.test.js` checks every `template*.hbs` against the helpers jsreport actually registers.
 - `artifacts/balance-sheet/mock-data.json` provides offline preview data for dev mode (`VITE_MOCK=true`).

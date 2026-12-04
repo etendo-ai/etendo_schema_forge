@@ -22,6 +22,7 @@ import ProductSearchDrawer from '@/components/contract-ui/ProductSearchDrawer.js
 import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchSelect.jsx';
 import { SearchPopup, SEARCH_POPUP_PAGE_SIZE } from '@/components/contract-ui/SearchPopup.jsx';
 import { ViewToggle } from '@/components/contract-ui/ListView.jsx';
+import { attachReportActionBridge } from '@/components/reports/reportActionBridge.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 
@@ -1048,7 +1049,7 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
     if (!iframe) return;
     iframe.src = 'about:blank';
     iframe.onload = () => {
-      try { const d = iframe.contentDocument; d.open(); d.write(html); d.close(); } catch { /* */ }
+      try { const d = iframe.contentDocument; d.open(); d.write(html); d.close(); attachReportActionBridge(d); } catch { /* */ }
       iframe.onload = null;
     };
   };
@@ -1216,7 +1217,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
       } else if (e.data?.type === 'navigate-invoice' && e.data.invoiceId) {
         // Opens the invoice in a real new tab instead of an embedded modal —
         // the document window (sales-invoice/purchase-invoice) is decided by
-        // the report's own template.hbs (docWindow in the postMessage), never
+        // the report's own template.hbs (data-doc-window, relayed by reportActionBridge), never
         // hardcoded here, since this handler is shared by every report.
         window.open(reportDocumentUrl({
           docWindow: e.data.docWindow || 'sales-invoice',
@@ -1397,7 +1398,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
     if (!iframe) return;
     iframe.src = 'about:blank';
     iframe.onload = () => {
-      try { const d = iframe.contentDocument; d.open(); d.write(html); d.close(); } catch { /* */ }
+      try { const d = iframe.contentDocument; d.open(); d.write(html); d.close(); attachReportActionBridge(d); } catch { /* */ }
       iframe.onload = null;
     };
   };

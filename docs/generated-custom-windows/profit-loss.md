@@ -4,7 +4,7 @@
 Show the result of a period (revenue, expenses and the profit or loss they add up to) as the indented account-report tree Etendo Classic prints (`c_acct_rpt`, report type `N`), for one accounting schema and organization, optionally compared with a reference period.
 
 ## What this report should allow
-- Browse the report from the Finance / Reports menu listed as **Pérdidas y Ganancias** (es) / **Profit & Loss** (en).
+- Browse the report from the Finance / Reports menu listed as **Pérdidas y ganancias** (es) / **Profit & Loss** (en).
 - Pick an Accounting Schema (General Ledger), a Year or a date range, and optionally a comparison year or date range.
 - Filter by one or more business partners (**Contacto**) and products (**Producto**) in the **Dimensiones** section (ETP-6080). Both are optional multi-select popups; empty means no filter. The product picker uses the `product-all` selector (any active product of the role's organizations, services included), not `product`, which only lists products with stock (ETP-6080).
 - Choose the account level (Heading / Account / Breakdown / Subaccount) and whether to show only accounts with value.
@@ -114,21 +114,21 @@ Those numbers predate the 2026-11-05 rewrite. Before it, almost all of the tree'
 | 1 year vs the previous one | 136–225 ms | 14–19 ms |
 | 1 month | 136–387 ms | 4 ms |
 
-A second pass (independent review, same day) found two gaps in that claim and fixed them: (1) estimated at about one row, the facts aggregate could be re-run once per tree node (production, year only: 62 → 8.7 ms), so the CTE is now `facts AS MATERIALIZED`; (2) with a comparison, the OR-shaped bounds could not use the date index and read the schema's whole history, so a single range covering both periods (`LEAST`/`GREATEST`, strippable) was added to the tree and the split (production, a month vs the same month last year: 11.5 → 4.7 ms). Identical rows on local (12 combinations) and production (6 periods, tree and split). What still grows with the number of tenants: `fact_acct` has no index scoped by schema/client and date, so a period scan also reads other tenants' lines in that period; tracked as a separate ticket. Over the SSM tunnel every query took about 265 ms either way: that is the round trip, not the query. The data is still small (few clients, little history), so these figures show the shape of the gain, not a load limit.
+A second pass (independent review, same day) found two gaps in that claim and fixed them: (1) estimated at about one row, the facts aggregate could be re-run once per tree node (production, year only: 62 → 8.7 ms), so the CTE is now `facts AS MATERIALIZED`; (2) with a comparison, the OR-shaped bounds could not use the date index and read the schema's whole history, so a single range covering both periods (`LEAST`/`GREATEST`, strippable) was added to the tree and the split (production, a month vs the same month last year: 11.5 → 4.7 ms). Identical rows on local (12 combinations) and production (6 periods, tree and split). What grew with the number of tenants (`fact_acct` had no index scoped by schema and date, so a period scan also read other tenants' lines) is closed by ETP-6147: `EM_ETGO_FACT_SCHEMA_DATE_IDX (c_acctschema_id, dateacct)` and `EM_ETGO_FACT_ACCOUNT_DATE_IDX (account_id, dateacct)` on `fact_acct`, plus `EM_ETGO_ELEMVALOP_CLIENT_IDX` on `c_elementvalue_operand` for the operands query (all in `com.etendoerp.go`). The Java MCP twin (`ProfitLossReportHandler`) got the same org predicate, `facts AS MATERIALIZED` and a `WHERE` date bound (the main period, or main OR reference period when comparing) in ETP-6147. Never ship the org predicate without `MATERIALIZED` there: measured 34 → 316–514 ms on a 1.8k-account chart. Over the SSM tunnel every query took about 265 ms either way: that is the round trip, not the query. The data is still small (few clients, little history), so these figures show the shape of the gain, not a load limit.
 
 ## Gap assessment
 - One accounting schema per run.
 - Balance Sheet keeps the old parameter set until ETP-6079; the two contracts match on everything except the parameters above.
 
 ## Manual verification
-1. Open Finanzas / Informes, open **Pérdidas y Ganancias**, pick a year and run it; compare totals with Classic for the same year and organization.
+1. Open Finanzas / Informes, open **Pérdidas y ganancias**, pick a year and run it; compare totals with Classic for the same year and organization.
 2. Pick a Contacto and run again: only that partner's amounts remain, and the totals drop accordingly.
 3. Pick two products: the amounts are the sum of both.
 4. Turn on Compare To with the previous year: the reference, Variation and Variation % columns fill.
 5. Download PDF, XLSX and CSV: all three show the same rows and amounts.
 
 Interactive view (flag `dynamic-reports` on):
-6. Open **Pérdidas y Ganancias**: it opens on the current fiscal year up to today, with no button to press, folded at Cuenta.
+6. Open **Pérdidas y ganancias**: it opens on the current fiscal year up to today, with no button to press, folded at Cuenta.
 7. Change the period with **Mes**, then pick a Contacto: the tree reloads each time, and the chips show both. Remove the Contacto from its chip.
 8. Pick **Mismo período del año anterior**: Comparado, Var. and Var. % appear, coloured by trend, and the four headline cards show their change; Ingresos − Gastos equals Resultado and the last formula row (*D. RESULTADO DEL EJERCICIO*).
 9. Pick **Desglosar cuentas por → Contacto**, expand all and open a leaf account's split: the parts add up to the account.

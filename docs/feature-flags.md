@@ -127,11 +127,15 @@ complete; remove them, this section and the CI key together.
 
 ### Readiness
 
-Network configuration fetches have a four-second timeout (Datadog through the
+Network configuration fetches have an eight-second timeout (Datadog through the
 SDK's `withTimeout`, ConfigCat through `maxInitWaitTimeSeconds`). The bootstrap
-bounds provider readiness to five seconds, never rejects to application startup
+bounds provider readiness to ten seconds, never rejects to application startup
 and never blocks rendering. A provider that fails to load or initialize leaves
-the declared defaults in place. Synchronous hook reads use shipped defaults
+the declared defaults in place. A timed-out or aborted request of the flag SDK
+(for example in a context change) is logged as a warning through the OpenFeature
+logger installed by `initFeatureFlags` and reported as a `feature_flags_diagnostic`
+event (`reason: timeout`), not as a `console.error`; other SDK errors still reach
+the error log. Synchronous hook reads use shipped defaults
 before readiness and when evaluation fails. Provider/context/configuration
 events cause subscribers to reread; the readiness notification also rereads on
 the next microtask to account for OpenFeature provider installation ordering.
@@ -312,8 +316,9 @@ visible at a time, the alternate by default, so nobody sees both. When both open
 the alternate gets its own `name` and declares the shared route as a plain `path` (no query
 string): name-keyed lookups (React keys, test ids, `windowMap`, the command palette) never collide,
 links and the Copilot's window index (`windowRoutes.js`) go to `path`, the favorite label of the
-route follows the member visible now, and the roles matrix (`buildMenuWindowIndex`) prefers the
-non-alternate entry for the shared window id. The only pair today is `conversion-rates` /
+route follows the member visible now, and the roles matrix (`useMenuWindowIndex` →
+`buildMenuWindowIndex(capabilities)`, ETP-6388) places the shared window id under the member visible
+now; before the capabilities load it falls back to the non-alternate entry. The only pair today is `conversion-rates` /
 `conversion-rates-legacy` (`currency-conversion-v2`). Like every flag gate it hides an entry point,
 it is not an access boundary: the route and the backend decide on their own.
 

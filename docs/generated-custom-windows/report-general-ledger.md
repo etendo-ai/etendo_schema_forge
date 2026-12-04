@@ -4,7 +4,7 @@
 Show the accounting movements of `fact_acct` grouped by account, with an opening balance carried from before the period, so accountants can audit how each account reached its balance. It is also the target of the Trial Balance account drill-down.
 
 ## What this report should allow
-- Browse the report from the Finance / Reports menu listed as **Libro Mayor** (es) / **General Ledger** (en).
+- Browse the report from the Finance / Reports menu listed as **Libro mayor** (es) / **General Ledger** (en).
 - Pick a date range (`From Date`, `To Date`, both required), optionally an account range (`From Account` / `To Account`) and dimension filters, then run.
 - Render the report inline as HTML preview and download it as PDF, XLSX, or CSV in landscape orientation.
 - Show one group per account (heading: account name, with its code) and one row per movement: Date, Description, Debit, Credit, Balance. Description is the business partner name, or the line description when there is none.
@@ -51,12 +51,15 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 - `showOpenBalances` is declared but hidden.
 - `openingEntryAmount` (ETP-6084) is a hidden toggle, default **false**: when false the report behaves exactly as before (R/C entries stay in the opening balance, correct after a year-end close). The Trial Balance drill sends its own value so the ledger opening matches the row clicked. The MCP `GeneralLedgerReportHandler.java` does not mirror it, by design.
 
+## Performance (ETP-6147)
+The `entry_numbers` CTE is shared with the Journal Entries report (the `entry-number` fragment, byte-identical in both contracts). Its schema and fiscal-year date bound, the index it depends on (`EM_ETGO_FACT_SCHEMA_DATE_IDX`) and the uncapped-fetch follow-up (ETP-6601) are described once, in [Journal Entries → Performance](report-journal-entries.md#performance-etp-6147).
+
 ## Gap assessment
 - The report assumes a single accounting schema per run.
 - The legacy `migration-notes.md` records the JRXML field mapping only; the grouping and opening-balance behavior above comes from the contract SQL.
 
 ## Manual verification
-1. Open the Reports list under Finanzas / Informes and confirm the card shows **Libro Mayor** in Spanish locale and **General Ledger** in English locale.
+1. Open the Reports list under Finanzas / Informes and confirm the card shows **Libro mayor** in Spanish locale and **General Ledger** in English locale.
 2. Pick a date range with activity, leave the rest empty, and run the report; confirm one group per account with Date, Description, Debit, Credit, Balance.
 3. Open the Product filter and confirm it lists services and products without stock, not only products with stock.
 4. Filter by a product and confirm only movements of that product remain.
@@ -71,9 +74,13 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 13. From the Trial Balance drill panel, click **Abrir mayor completo**: this report opens in a new tab on the same account and period, and its opening, debit, credit and closing equal the row clicked.
 
 ## Automated evidence
-- `artifacts/report-general-ledger/report-contract.json` declares the report id, SQL (`query` and `openingQuery`), parameters, sections, columns, groups, and outputs (PDF / XLSX / CSV / HTML). The localized title is `{ en_US: "General Ledger", es_ES: "Libro Mayor" }`.
+- `artifacts/report-general-ledger/report-contract.json` declares the report id, SQL (`query` and `openingQuery`), parameters, sections, columns, groups, and outputs (PDF / XLSX / CSV / HTML). The localized title is `{ en_US: "General Ledger", es_ES: "Libro mayor" }`.
 - `artifacts/report-general-ledger/template.hbs`, `template-excel.hbs`, `template-csv.hbs` and `helpers.js` define the rendering per output format.
 - `artifacts/report-general-ledger/mock-data.json` provides offline preview data for dev mode (`VITE_MOCK=true`).
 - `tools/app-shell/src/pages/ReportViewerPage.jsx` renders the localized title and handles the `trial-balance-drilldown` postMessage that opens this report.
 - `tools/app-shell/vite-plugins/report-api.js` mirrors the `product-all` selector for the dev report API (ETP-6080).
 - Interactive view (ETP-6512): `tools/app-shell/src/components/reports/dynamic/DynamicLedgerView.jsx`; core `toLedgerAccounts` / `shapeLedger` / `buildRenderLedger` (`cli/src/report-grouping.js`) shared by the screen and `/render` (`meta.ledger`); the `meta.ledger` branch of the three templates. Engine notes: `docs/dynamic-reports.md` → *A non-tree body: the account blocks*.
+
+## Template links and the CSP (ETP-6558)
+
+The classic (template) preview of this report renders in an iframe that inherits the app CSP, so its drill/document links carry no inline `on*` handler: each link is a `data-report-action` attribute plus kebab-case `data-*` values, turned into the viewer's message by `tools/app-shell/src/components/reports/reportActionBridge.js`.

@@ -1283,6 +1283,33 @@ export async function resolveSavedRecordAfterSave(saved, {
     }
 }
 
+/**
+ * Merges a save response onto the previous `selected`/`editing` state (ETP-5101: an omitted
+ * field keeps its last-known value; a field the response includes, `null` too, overwrites).
+ *
+ * ETP-5673 — one structural exception to "omitted keeps its value": the `$_identifier` companion
+ * of an FK the response just set to empty. Core serialises no `<fk>$_identifier` at all for a
+ * null FK, so a save that clears `account` answers `{ account: null }` with the companion simply
+ * absent. Merged naively, the previous label survived next to the cleared value — the read view
+ * kept showing the old account, and `dirtyHeaderFieldKeys` diverged on exactly that companion
+ * forever (Save stayed enabled; a second save PATCHed only `updated`). A companion is only ever
+ * the display label OF its FK, so once the FK is empty the label is null too, whatever window.
+ *
+ * @param {object|null} prev  the state being merged onto
+ * @param {object} saved      the normalized save response
+ * @returns {object} the merged state
+ */
+export function mergeSavedRecord(prev, saved) {
+    const merged = { ...prev, ...saved };
+    for (const [key, value] of Object.entries(saved || {})) {
+        const companion = `${key}$_identifier`;
+        if ((value == null || value === '') && !(companion in saved) && merged[companion] != null) {
+            merged[companion] = null;
+        }
+    }
+    return merged;
+}
+
 // ETP-4830 — stable id for the generic post-save toast. Any caller that needs to
 // REPLACE this toast with its own (e.g. a window's `onAfterCreate` showing a custom
 // "record created, do X next" message) MUST pass this same id to `toast.success()`
@@ -2481,8 +2508,8 @@ export function useEntity(entity, childEntity, {
                 // instead, so an omitted field keeps its last-known value; any field the response
                 // DOES include (explicit `null` too) still overwrites, so a genuine server-side
                 // change is never masked.
-                setSelected(prev => ({ ...prev, ...resolvedSaved }));
-                setEditing(prev => ({ ...prev, ...resolvedSaved }));
+                setSelected(prev => mergeSavedRecord(prev, resolvedSaved));
+                setEditing(prev => mergeSavedRecord(prev, resolvedSaved));
                 setSaveError(null);
                 setFieldErrors({});
                 // Cached record is now stale; invalidate lists/records for this entity.

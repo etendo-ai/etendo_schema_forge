@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  createHistoryStore, elideOldToolResults, fingerprintResponse, fingerprintUiMessages,
+  ELIDED_MARKER, createHistoryStore, elideOldToolResults, fingerprintResponse, fingerprintUiMessages,
   historyConfigFromEnv, resolveHistory,
 } from '../src/historyCache.js';
 
@@ -45,6 +45,22 @@ test('whitespace differences in the assistant text do not defeat the cache', () 
   const first = [ui('user', 'hola')];
   const entry = warmEntry(first, 'linea 1\nlinea 2 ');
   assert.equal(resolveHistory(entry, [...first, ui('assistant', 'linea 1 linea 2'), ui('user', 'x')]).hit, true);
+});
+
+test('a reopened conversation (one saved part with blank lines) hits the cache of a multi-step answer', () => {
+  const first = [ui('user', 'crea el pedido')];
+  const steps = [{ role: 'assistant', content: [{ type: 'text', text: 'Reintento con el precio.' }] }, { role: 'assistant', content: [{ type: 'text', text: 'He creado el pedido.' }] }];
+  const entry = { fingerprints: [...fingerprintUiMessages(first), fingerprintResponse(steps)], messages: [] };
+  const saved = ui('assistant', 'Reintento con el precio.\n\nHe creado el pedido.');
+  assert.equal(resolveHistory(entry, [...first, saved, ui('user', 'y ahora')]).hit, true, 'one saved part, blank line between steps');
+  const parts = { id: 'a', role: 'assistant', parts: [{ type: 'text', text: 'Reintento con el precio.' }, { type: 'text', text: 'He creado el pedido.' }] };
+  assert.equal(resolveHistory(entry, [...first, parts, ui('user', 'y ahora')]).hit, true, 'several parts');
+  const glued = ui('assistant', 'Reintento con el precio.He creado el pedido.');
+  assert.equal(resolveHistory(entry, [...first, glued, ui('user', 'y ahora')]).hit, true, 'older clients glued with nothing');
+  // the cleaned (transformed) response fingerprints the same way
+  const cleaned = fingerprintResponse(steps, t => t);
+  assert.equal(cleaned, fingerprintResponse(steps));
+  assert.equal(resolveHistory(entry, [...first, ui('assistant', 'Otra cosa.\n\nHe creado el pedido.'), ui('user', 'x')]).reason, 'diverged');
 });
 
 test('sliding TTL with an injected clock', () => {
@@ -97,7 +113,14 @@ test('elision shrinks old big results, keeps the latest turn and every call/resu
     { role: 'user', content: 'q2' }, call('c2'), result('c2', 9000), { role: 'assistant', content: 'a2' },
   ];
   const out = elideOldToolResults(history, 1000);
-  assert.match(out[2].content[0].output.value, /^\[elided \d+ chars\]$/);
+  // The marker says the result WAS read (the model used to accuse itself of inventing it) and keeps its start.
+  const marker = out[2].content[0].output.value;
+  assert.match(marker, /^\[Earlier tool result read earlier in this conversation and trimmed to save space \(\d+ chars\)/);
+  assert.match(marker, /really read, not invented/);
+  assert.match(marker, /call the tool again/);
+  assert.match(marker, /Start of it: \{"blob":"xxx/);
+  assert.ok(marker.length < 1000, 'the marker stays small');
+  assert.deepEqual(elideOldToolResults(out, 1000), out, 'trimming twice does not nest markers');
   assert.equal(out[2].content[0].toolCallId, 'c1');
   assert.equal(out[2].content[0].toolName, 'etendo_discover');
   assert.equal(out[6], history[6], 'latest turn result untouched');
@@ -124,4 +147,21 @@ test('page-help never reads or writes the store, and chat traces the cache decis
   const source = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
   assert.match(source, /trace\('history'/);
   assert.match(source, /if \(!key\) return;/);
+});
+
+test('a fingerprint may list alternatives: what the model said and what the user saw', () => {
+  const first = [ui('user', 'hola')];
+  const raw = fingerprintResponse(assistantResponse('Es VERI\\*FACTU.'));
+  const shown = fingerprintResponse(assistantResponse('Es VERI\\*FACTU.'), t => t.replace('\\*', ''));
+  assert.notEqual(raw, shown);
+  const entry = { fingerprints: [...fingerprintUiMessages(first), [shown, raw]], messages: [] };
+  // the client holds the cleaned text (what was streamed to the user) ...
+  assert.equal(resolveHistory(entry, [...first, ui('assistant', 'Es VERIFACTU.'), ui('user', 'x')]).hit, true);
+  // ... or the raw one; anything else still diverges
+  assert.equal(resolveHistory(entry, [...first, ui('assistant', 'Es VERI\\*FACTU.'), ui('user', 'x')]).hit, true);
+  assert.equal(resolveHistory(entry, [...first, ui('assistant', 'otra cosa'), ui('user', 'x')]).reason, 'diverged');
+});
+
+test('elided results keep their pair and are marked with the shared prefix', () => {
+  assert.equal(ELIDED_MARKER, '[Earlier tool result');
 });

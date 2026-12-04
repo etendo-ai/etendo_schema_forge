@@ -281,8 +281,17 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   oversized history is simply not stored.
 - **Tool output growth:** results of previous turns larger than
   `AI_BFF_HISTORY_TOOL_RESULT_BUDGET` chars (default 4000) are replaced by
-  `[elided N chars]`. The call/result pair is always kept, and the latest turn
-  is never elided.
+  a marker that says the result was really read and trimmed, keeps its first 600
+  chars and tells the model to call the tool again if it needs it. The
+  call/result pair is always kept, and the latest turn is never elided.
+- **Native support:** the fingerprint of the assistant turn also accepts the
+  cleaned text the user saw (answerSanitizer), and the extracted text of attached
+  files is remembered per chat (24000 chars) and re-sent only when the cache
+  misses. `AI_BFF_REASONING_EFFORT` (none|minimal|low|medium|high, unset by
+  default) sets the reasoning effort of chat turns; each step logs `step-timing`
+  (ms since the previous step, tokens, reasoning tokens, tool result chars).
+  Not every value is accepted by every model through LiteLLM: `minimal` (and
+  others) may return a 400, so try it on one replica first.
 - **Consistency rule:** the cache is used only when the incoming messages are
   exactly the cached turns (same roles and whitespace-normalized text; ids are
   not compared because the client generates its own) followed by one or more new

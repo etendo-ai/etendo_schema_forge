@@ -1,3 +1,4 @@
+// @covers artifacts/report-trial-balance/template.hbs
 // @covers artifacts/report-trial-balance/report-contract.json
 // @covers tools/app-shell/vite-plugins/report-api.js
 // @covers artifacts/report-general-ledger/report-contract.json
@@ -296,16 +297,16 @@ describe('report-trial-balance — template drill-down link vs accountLevel (ETP
     it(`renders the clickable account-link span at level 'S' — ${branch.name} branch`, () => {
       const html = renderTemplate({ accountLevel: 'S', groupBy: branch.groupBy });
       assert.match(html, /<span class="account-link"/);
-      assert.match(html, /trial-balance-drilldown/);
-      assert.match(html, /accountId:'ACC-1'/);
-      assert.match(html, /accountValue:'4300'/);
+      assert.match(html, /data-report-action="trial-balance-drilldown"/);
+      assert.match(html, /data-account-id="ACC-1"/);
+      assert.match(html, /data-account-value="4300"/);
     });
 
     for (const level of ['D', 'C', 'E']) {
       it(`renders the account code as plain text at level '${level}' — ${branch.name} branch`, () => {
         const html = renderTemplate({ accountLevel: level, groupBy: branch.groupBy });
         assert.doesNotMatch(html, /<span class="account-link"/);
-        assert.doesNotMatch(html, /trial-balance-drilldown/);
+        assert.doesNotMatch(html, /data-report-action="trial-balance-drilldown"/);
         // The code itself is still shown.
         assert.match(html, /<td>4300<\/td>/);
       });
@@ -329,8 +330,8 @@ describe('report-trial-balance — template drill-down link vs accountLevel (ETP
     assert.notEqual(start, -1, 'expected an acct-total closing row per account block');
     const totalRow = html.slice(start, html.indexOf('</tr>', start));
     assert.match(totalRow, /<span class="account-link"/, 'the drill-down link must live on the account total row');
-    assert.match(totalRow, /accountId:'ACC-1'/);
-    assert.match(totalRow, /accountValue:'4300'/);
+    assert.match(totalRow, /data-account-id="ACC-1"/);
+    assert.match(totalRow, /data-account-value="4300"/);
     assert.match(totalRow, /<td>Clientes<\/td>/, 'the total row also carries the account name');
     // ...and nowhere else: exactly one link per account block.
     assert.equal((html.match(/<span class="account-link"/g) || []).length, 1);
@@ -502,6 +503,21 @@ describe('report-trial-balance chart tree queries', () => {
     assert.match(query, /elementlevel = '__ACCOUNTLEVEL__'/);
     assert.doesNotMatch(query, /ad_isorgincluded/);
     assert.doesNotMatch(query, /__PERIODS__/);
+  });
+
+  it('keeps sql.query scoped to the schema account element on both elementvalue joins', () => {
+    const scope = "(SELECT ase.c_element_id FROM c_acctschema_element ase WHERE ase.c_acctschema_id = '__ACCTSCHEMAID__' AND ase.elementtype = 'AC' LIMIT 1)";
+    const count = (hay, needle) => hay.split(needle).length - 1;
+    const evJoin = `JOIN c_elementvalue ev ON ev.c_elementvalue_id = a.anc_id AND ev.c_element_id = ${scope}`;
+    const ancJoin = `JOIN c_elementvalue anc_ev ON anc_ev.c_elementvalue_id = eu.anc_id AND anc_ev.c_element_id = ${scope}`;
+    assert.equal(count(query, evJoin), 1);
+    assert.equal(count(query, ancJoin), 1);
+  });
+
+  it('leaves treeQuery and periodQuery elementvalue joins unscoped by the schema account element', () => {
+    for (const sql of [treeQuery, periodQuery]) {
+      assert.doesNotMatch(sql, /JOIN c_elementvalue ev ON ev\.c_elementvalue_id = [^\n]*?AND ev\.c_element_id = \(SELECT ase\./);
+    }
   });
 
   it('treeQuery returns chart nodes plus leaf x dimension rows, not filtered by account level', () => {
