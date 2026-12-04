@@ -1,6 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/financial-account/index.jsx
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { forwardRef, useImperativeHandle } from 'react';
+import { normalizeBreadcrumb } from '../../../../components/layout/TopBar/breadcrumb.js';
 
 // useSearchParams and useParams are used by FinancialAccountWindow and its children.
 vi.mock('react-router-dom', () => ({
@@ -334,7 +335,7 @@ describe('FinancialAccountWindow', () => {
     expect(setMetaMock).toHaveBeenCalled();
     const lastCall = setMetaMock.mock.calls.at(-1)[0];
     expect(lastCall.title).toBe('BBVA');
-    expect(lastCall.breadcrumb).toContain('BBVA');
+    expect(lastCall.breadcrumb.at(-1)).toEqual({ label: 'BBVA' });
   });
 
   it('uses an empty account name when account is null (no crash)', () => {
@@ -342,6 +343,18 @@ describe('FinancialAccountWindow', () => {
     render(<FinancialAccountWindow recordId="acc-1" />);
     const lastCall = setMetaMock.mock.calls.at(-1)[0];
     expect(lastCall.title).toBe('');
+  });
+
+  it('links only the Accounts level while the account is not loaded, and the TopBar drops the empty level', () => {
+    setHooks({ account: null });
+    render(<FinancialAccountWindow recordId="acc-1" />);
+    const { breadcrumb } = setMetaMock.mock.calls.at(-1)[0];
+    expect(breadcrumb.filter((item) => item.href)).toEqual([
+      { label: 'financeAccountsPageTitle', href: '/financial-account' },
+    ]);
+    const levels = normalizeBreadcrumb(breadcrumb);
+    expect(levels.map((item) => item.label)).toEqual(['treasury', 'financeAccountsPageTitle']);
+    expect(levels.at(-1).href).toBe('/financial-account');
   });
 
   it('passes the pendingCount through DetailTabs as the reconciliation count badge', () => {

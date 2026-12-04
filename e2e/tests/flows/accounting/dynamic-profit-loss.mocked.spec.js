@@ -19,8 +19,7 @@ import { t } from '../../helpers/i18n.js';
  * account → ledger → entry → document. With the flag off the old viewer still opens.
  *
  * The flag is fixed when Vite starts (`VITE_FEATURE_FLAGS`, no runtime override), so the flag-on
- * tests skip themselves unless the server was started with it, as in
- * `acct-process-monitor.mocked.spec.js`:
+ * tests skip themselves unless the server was started with it:
  *
  *   npx vite --port 3105        # flag off (default): only the flag-off test runs
  *   VITE_FEATURE_FLAGS='{"dynamic-reports":true}' npx vite --port 3105
@@ -300,25 +299,30 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
     await expect(page.getByTestId('DynamicReportPanel')).toBeVisible();
   });
 
-  test('at mobile width the panel is the bar on top of the table', async ({ page }) => {
+  test('at mobile width the panel opens collapsed as a bar, and expands on top of the table (ETP-6511)', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await installMocks(page);
     await page.goto(REPORT);
-    const panel = page.getByTestId('DynamicReportPanel');
-    await expect(panel).toBeVisible();
+    // Nothing saved: a phone-width screen starts with the panel collapsed, so the report gets the screen.
+    const stripEl = page.getByTestId('DynamicReportPanel__strip');
+    await expect(stripEl).toBeVisible();
     await expect(page.getByTestId('DynamicReportTable')).toBeVisible();
     // The shell keeps a rail beside the page, so "full width" is the view's width, not the viewport's.
-    const [p, tbl, view] = await Promise.all([panel.boundingBox(), page.getByTestId('DynamicReportTable').boundingBox(), page.getByTestId('DynamicReportView').boundingBox()]);
-    expect(p.width).toBeGreaterThanOrEqual(view.width - 2);
-    expect(p.y + p.height).toBeLessThanOrEqual(tbl.y + 1);
-    await page.getByTestId('DynamicReportPanel__collapse').click();
-    const strip = await page.getByTestId('DynamicReportPanel__strip').boundingBox();
+    const view = await page.getByTestId('DynamicReportView').boundingBox();
+    const strip = await stripEl.boundingBox();
     expect(strip.width).toBeGreaterThanOrEqual(view.width - 2);
     expect(strip.height).toBeLessThan(80);
     // The "Personalizar informe" text sits inside the button, so a tap on the text opens the panel too.
     await expect(page.getByTestId('DynamicReportPanel__expand')).not.toHaveAttribute('aria-controls');
-    await page.getByTestId('DynamicReportPanel__strip').getByText(t('customizeReport')).click();
+    await stripEl.getByText(t('customizeReport')).click();
+    const panel = page.getByTestId('DynamicReportPanel');
     await expect(panel).toBeVisible();
-    await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0);
+    await expect(stripEl).toHaveCount(0);
+    const [p, tbl] = await Promise.all([panel.boundingBox(), page.getByTestId('DynamicReportTable').boundingBox()]);
+    expect(p.width).toBeGreaterThanOrEqual(view.width - 2);
+    expect(p.y + p.height).toBeLessThanOrEqual(tbl.y + 1);
+    // The user's choice is saved: a reload keeps it open.
+    await page.reload();
+    await expect(panel).toBeVisible();
   });
 });

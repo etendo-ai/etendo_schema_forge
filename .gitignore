@@ -45,6 +45,7 @@ e2e/recordings/
 e2e/auth.json
 e2e/.auth-credentials.json
 e2e/.auth-credentials-*.json
+e2e/.bench/
 .fyso/
 tmp/
 sonar-results.md

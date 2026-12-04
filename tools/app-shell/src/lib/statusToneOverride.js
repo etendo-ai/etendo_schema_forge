@@ -16,7 +16,7 @@ import { getStatusTone } from './statusBadge.js';
  */
 
 // The StatusTag tones (`TONE_STYLES` in components/ui/status-tag-tokens.js).
-const STATUS_TONES = new Set(['success', 'warning', 'destructive', 'caution', 'info', 'neutral']);
+const STATUS_TONES = new Set(['success', 'warning', 'destructive', 'caution', 'info', 'blue', 'neutral']);
 
 // `enumVariants` is also the key an `enum` column colours its Tag with, in Tag-variant names
 // (green, red, …). A status column accepts those as well, mapped to the tone of the same colour
@@ -27,7 +27,7 @@ const TAG_VARIANT_TONE = Object.freeze({
   yellow: 'warning',
   red: 'destructive',
   orange: 'caution',
-  blue: 'info',
+  blue: 'blue',
   neutral: 'neutral',
 });
 

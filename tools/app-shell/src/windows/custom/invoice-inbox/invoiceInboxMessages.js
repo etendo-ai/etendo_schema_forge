@@ -155,7 +155,9 @@ export const CONFIRM_FAILED_DETAIL_KEYS = Object.freeze({
   total_mismatch: 'invoiceInboxConfirmDetailTotalMismatch',
   step_failed: 'invoiceInboxConfirmDetailStepFailed',
   search_key_exists: 'invoiceInboxConfirmDetailSearchKeyExists',
+  payment_term_mismatch: 'invoiceInboxConfirmDetailPaymentTermMismatch',
   refused: 'invoiceInboxConfirmDetailRefused',
+  step_refused_status: 'invoiceInboxConfirmDetailStepRefusedStatus',
 });
 
 /** The failed step of a `step_failed` / `search_key_exists` detail, by `params.step`. */
@@ -165,6 +167,7 @@ export const CONFIRM_STEP_KEYS = Object.freeze({
   header: 'invoiceInboxConfirmStepHeader',
   line: 'invoiceInboxConfirmStepLine',
   product: 'invoiceInboxConfirmStepProduct',
+  paymentTerm: 'invoiceInboxConfirmStepPaymentTerm',
   creation: 'invoiceInboxConfirmStepCreation',
 });
 
@@ -196,6 +199,7 @@ export function confirmFailedDetail(ui, info, legacy = null) {
     const missing = Array.isArray(params.missing) && params.missing.length > 0 ? ` (${params.missing.join(', ')})` : '';
     return ui(key, { step: stepText(ui, params), reason: params.reason ?? '', missing });
   }
+  if (code === 'step_refused_status') return ui(key, { step: stepText(ui, params), status: params.status ?? '' });
   return ui(key, { ...params });
 }
 

@@ -34,6 +34,7 @@ import { ListModalCompactDialog } from './ListModalCompactDialog.jsx';
 import { extractSingleRow, extractErrorMessage } from '@/hooks/useEntity.js';
 import { numericFieldToastId } from '@/lib/numericValidation.js';
 import { firstFieldViolation } from './listModalSave.js';
+import { buildListModalBreadcrumb } from './listModalBreadcrumb.js';
 import { buildFilterColumns } from './listModalFilterColumns.js';
 import { columnWidthStyle, cellContentMaxWidth } from './listModalColumnWidth.js';
 import { InfoBanner } from '../InfoBanner.jsx';
@@ -409,6 +410,8 @@ function useDeepLinkedRecord({ recordId, rows, loading, openEdit, apiFetch, enti
  *                                          autoPriorityField, autoPriorityStep,
  *                                          toolbarFilters, backLabelKey, backTo,
  *                                          footerToggleField, sectionGrid }
+ *   - backTo {string}  route of the parent window. Double role: the Back button navigates to it
+ *     (instead of history -1) and the breadcrumb level before the last links to it.
  *   - footerToggleField {string}  field name (a boolean field from `fields`) rendered
  *                                  as the footer switch + helper instead of in the body grid.
  *   - sectionGrid       {object}  per-section column count for the body grid, keyed by
@@ -463,9 +466,7 @@ export function ListModalWindow({
   );
 
   const label = tMenu(entityLabel) || entityLabel || entity;
-  const fullBreadcrumb = breadcrumb
-    ? breadcrumb.split(' / ').map(s => tMenu(s.trim())).join(' / ')
-    : label;
+  const fullBreadcrumb = buildListModalBreadcrumb(breadcrumb, label, tMenu, config?.backTo);
   useSetPageMeta({ title: label, breadcrumb: fullBreadcrumb });
 
   // --- List data (generic GET; reload after any mutation) -------------------

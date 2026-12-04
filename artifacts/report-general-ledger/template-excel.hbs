@@ -15,6 +15,75 @@
 </style>
 </head>
 <body>
+  {{#if meta.ledger}}
+  {{!-- ETP-6512: the interactive view's export. Same flat shape: an open account gives one row per line,
+        a closed one (or one with no line) a single row with its period sums; the screen's order and search
+        are kept, and a grouping within the account becomes a column (no subtotal rows, so the sheet sums). --}}
+  <table>
+    <thead><tr>
+      <th>{{meta.labels.value}}</th>
+      <th>{{meta.labels.name}}</th>
+      {{#if meta.ledger.by}}<th>{{meta.labels.ledgerGroupBy}}</th>{{/if}}
+      <th>{{meta.labels.dateacct}}</th>
+      <th>{{meta.labels.ledgerEntryNo}}</th>
+      <th>{{meta.labels.ledgerDocument}}</th>
+      <th>{{meta.descriptionLabel}}</th>
+      <th>{{meta.labels.amtacctdr}}</th>
+      <th>{{meta.labels.amtacctcr}}</th>
+      {{#ifCond meta.params.showDimensions '===' 'true'}}
+      <th>{{meta.labels.bPartnerId}}</th>
+      <th>{{meta.labels.productId}}</th>
+      <th>{{meta.labels.projectId}}</th>
+      <th>{{meta.labels.costCenterId}}</th>
+      {{/ifCond}}
+    </tr></thead>
+    <tbody>
+      {{#each meta.ledger.accounts}}
+      {{#if this.showLines}}
+      {{#each this.groups}}
+      {{#each this.lines}}
+      <tr>
+        <td>{{../../value}}</td>
+        <td>{{../../name}}</td>
+        {{#if @root.meta.ledger.by}}<td>{{../label}}</td>{{/if}}
+        <td>{{formatDate this.date}}</td>
+        <td>{{this.entryNo}}</td>
+        <td>{{this.document}}</td>
+        <td>{{this.detail}}</td>
+        <td data-cell-type="number">{{this.debit}}</td>
+        <td data-cell-type="number">{{this.credit}}</td>
+        {{#ifCond @root.meta.params.showDimensions '===' 'true'}}
+        <td>{{this.bpName}}</td>
+        <td>{{this.productName}}</td>
+        <td>{{this.projectName}}</td>
+        <td>{{this.costCenterName}}</td>
+        {{/ifCond}}
+      </tr>
+      {{/each}}
+      {{/each}}
+      {{else}}
+      <tr>
+        <td>{{this.value}}</td>
+        <td>{{this.name}}</td>
+        {{#if @root.meta.ledger.by}}<td></td>{{/if}}
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        <td data-cell-type="number">{{this.debit}}</td>
+        <td data-cell-type="number">{{this.credit}}</td>
+        {{#ifCond @root.meta.params.showDimensions '===' 'true'}}
+        <td></td>
+        <td></td>
+        <td></td>
+        <td></td>
+        {{/ifCond}}
+      </tr>
+      {{/if}}
+      {{/each}}
+    </tbody>
+  </table>
+  {{else}}
   <table>
     <thead><tr>
       <th>{{meta.labels.value}}</th>
@@ -49,4 +118,5 @@
       {{/each}}
     </tbody>
   </table>
+  {{/if}}
 </body></html>

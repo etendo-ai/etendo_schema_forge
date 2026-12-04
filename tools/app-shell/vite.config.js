@@ -306,6 +306,8 @@ export default defineConfig(({ mode }) => {
       { find: '@', replacement: resolve(__dirname, './src') },
       // LOCAL_CORE dev mode only — point the shared runtime at local core source.
       ...(LOCAL_CORE ? [
+        // ETP-6513: the report modules the views import (report-grouping.js, report-periods.js) from local core source.
+        { find: /^@etendo-ai\/schema-forge-cli\/src\/(.*)$/, replacement: resolve(CORE_REPO, 'cli/src/$1') },
         { find: /^@etendo-ai\/app-shell-core$/, replacement: resolve(CORE_APP_SHELL_SRC, 'index.js') },
         { find: /^@etendo-ai\/app-shell-core\/(.*)$/, replacement: resolve(CORE_APP_SHELL_SRC, '$1') },
         // etendo-go-core (onboarding / auth screens) from local source — mirrors app-shell-core.
@@ -315,6 +317,7 @@ export default defineConfig(({ mode }) => {
         { find: /^@etendo-ai\/etendo-go-core\/onboarding\/password-policy$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/passwordPolicy.js') },
         { find: /^@etendo-ai\/etendo-go-core\/onboarding\/password-strength-checklist$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/components/PasswordStrengthChecklist.jsx') },
         { find: /^@etendo-ai\/etendo-go-core\/onboarding\/oauth-return-to$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/oauthReturnTo.js') },
+        { find: /^@etendo-ai\/etendo-go-core\/onboarding\/hubspot-attribution$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/hubspotAttribution.js') },
         { find: /^@etendo-ai\/etendo-go-core\/onboarding$/, replacement: resolve(CORE_ETENDO_GO_SRC, 'onboarding/index.js') },
         { find: /^@etendo-ai\/etendo-go-core\/(.*)$/, replacement: resolve(CORE_ETENDO_GO_SRC, '$1') },
         // Force a single React instance: the linked source would otherwise resolve

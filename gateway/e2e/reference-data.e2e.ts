@@ -6,7 +6,8 @@
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { RUN_PREFIX } from './support/env.ts';
-import { api, cleanupCreated, expectErrorDocument, expectStatus, resource } from './support/client.ts';
+import { api, expectErrorDocument, expectStatus, resource } from './support/client.ts';
+import { cleanupCreated } from './support/cleanup.ts';
 import { itemPath, patch, readWithEtag } from './support/lifecycle.ts';
 
 after(cleanupCreated);
@@ -79,5 +80,46 @@ describe('tax (relationships)', () => {
     assert.ok(link, 'a tax carries its tax category as a relationship');
     assert.equal(link.type, 'tax-category');
     expectStatus(await api('GET', `tax-category/${link.id}`), 200, 'the related tax category is readable');
+  });
+});
+
+// Response language (docs/public-api.md 4.13): the same read answers in the language asked for.
+describe('response language (Accept-Language)', () => {
+  const lookupPath = 'contacts/lookups/payment_method?page[size]=100';
+  const asLanguage = (language: string) => ({ headers: { 'Accept-Language': language } });
+
+  it('labels a lookup in the language asked for and says which one it used', async (t) => {
+    const english = await api('GET', lookupPath, asLanguage('en-US'));
+    const spanish = await api('GET', lookupPath, asLanguage('es-ES'));
+    expectStatus(english, 200);
+    expectStatus(spanish, 200);
+    assert.equal(english.headers.get('content-language'), 'en-US');
+    assert.equal(spanish.headers.get('content-language'), 'es-ES');
+    assert.match(english.headers.get('vary') ?? '', /Accept-Language/i);
+    assert.match(spanish.headers.get('vary') ?? '', /Accept-Language/i);
+    const spanishById = new Map<string, string>(spanish.json.data.map((row: any) => [row.id, row.attributes.label]));
+    const translated = english.json.data.filter((row: any) => spanishById.has(row.id) && spanishById.get(row.id) !== row.attributes.label);
+    if (translated.length === 0) {
+      t.skip('this instance has no es_ES translation for any payment method: the labels cannot differ');
+      return;
+    }
+    const sample = translated[0];
+    assert.notEqual(sample.attributes.label, spanishById.get(sample.id), 'the same record is labelled in each language');
+  });
+
+  it('answers 200 with the key owner\'s language when the language is not active in Etendo', async () => {
+    const res = await api('GET', lookupPath, asLanguage('xx-XX'));
+    expectStatus(res, 200);
+    const fallback = res.headers.get('content-language');
+    assert.match(fallback ?? '', /^[a-z]{2,3}-[A-Z]{2}$/, 'Content-Language names the language Etendo used');
+    assert.notEqual(fallback, 'xx-XX');
+    const withoutHeader = await api('GET', lookupPath);
+    assert.equal(fallback, withoutHeader.headers.get('content-language'), 'the fallback is the key owner\'s language');
+  });
+
+  it('a list of a translated reference answers with Content-Language', async () => {
+    const res = await api('GET', 'tax?page[size]=1', asLanguage('es-ES'));
+    expectStatus(res, 200);
+    assert.equal(res.headers.get('content-language'), 'es-ES');
   });
 });

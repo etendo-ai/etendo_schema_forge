@@ -407,3 +407,23 @@ h6 {
     scroll-behavior: auto !important;
   }
 }
+
+/* ETP-6516 — the centred notification (`lib/notify.jsx` → `AppToast`). Sonner sizes its toaster at 356px and anchors
+   a custom toast to the toaster's left edge, so a wider Alert would hang off-centre and be clipped. A centred
+   toaster only exists while a `bottom-center` toast does (the app's own Toaster is bottom-right), so these rules
+   affect only the opted-in windows: the toaster spans the viewport minus the 16px gutters, each toast is a flex row
+   that centres the Alert, and only the Alert itself takes pointer events (the strip above the page stays clickable). */
+[data-sonner-toaster][data-x-position='center'] {
+  width: calc(100vw - 32px);
+}
+[data-sonner-toaster][data-x-position='center'] [data-sonner-toast][data-styled='false'] {
+  left: 0;
+  right: 0;
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  pointer-events: none;
+}
+[data-sonner-toaster][data-x-position='center'] [data-sonner-toast][data-styled='false'] > * {
+  pointer-events: auto;
+}

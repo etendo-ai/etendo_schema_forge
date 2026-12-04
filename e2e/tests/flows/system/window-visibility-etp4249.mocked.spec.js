@@ -72,6 +72,14 @@ async function expandSidebar(page) {
   }
 }
 
+/** The `menu-item-*` names rendered under one expanded group, in DOM order. */
+async function itemsOfGroup(page, groupSlug) {
+  // The group header button sits in its own wrapper; the items are a sibling of that wrapper.
+  const section = page.getByTestId(`menu-group-${groupSlug}`).locator('xpath=../..');
+  return section.locator('[data-testid^="menu-item-"]')
+    .evaluateAll((els) => els.map((el) => el.dataset.testid.replace(/^menu-item-/, '')));
+}
+
 // ---------------------------------------------------------------------------
 // TC-35 (partial) — Tax Category accessible
 //
@@ -158,14 +166,6 @@ test.describe('ETP-5068 — Conversion Rate Downloader Log retired from the menu
 test.describe('Tesorería menu group', () => {
   const TREASURY_ITEMS = ['payment-in', 'payment-out', 'remittance', 'financial-account', 'report-viewer-treasury', 'payment-term'];
 
-  /** The `menu-item-*` names rendered under one expanded group, in DOM order. */
-  async function itemsOfGroup(page, groupSlug) {
-    // The group header button sits in its own wrapper; the items are a sibling of that wrapper.
-    const section = page.getByTestId(`menu-group-${groupSlug}`).locator('xpath=../..');
-    return section.locator('[data-testid^="menu-item-"]')
-      .evaluateAll((els) => els.map((el) => el.dataset.testid.replace(/^menu-item-/, '')));
-  }
-
   test.beforeEach(async ({ page }) => {
     await login(page);
     await page.goto('/payment-in');
@@ -210,8 +210,8 @@ test.describe('Tesorería menu group', () => {
 
   test('opening Cobro shows a Tesorería breadcrumb and highlights the Cobro entry', async ({ page }) => {
     await expect(page.getByTestId('topbar-breadcrumb').first()).toHaveText(/^\s*(Tesorería|Treasury)/);
-    await expect(page.getByTestId('menu-item-payment-in')).toHaveClass(/ring-border-control/);
-    await expect(page.getByTestId('menu-item-payment-out')).not.toHaveClass(/ring-border-control/);
+    await expect(page.getByTestId('menu-item-payment-in')).toHaveClass(/border-border-control/);
+    await expect(page.getByTestId('menu-item-payment-out')).not.toHaveClass(/border-border-control/);
   });
 
   test('opening Condiciones de pago shows a Tesorería breadcrumb and highlights its entry', async ({ page }) => {
@@ -219,8 +219,65 @@ test.describe('Tesorería menu group', () => {
     await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
     await expect(page.getByTestId('menu-group-treasury')).toHaveAttribute('aria-expanded', 'true');
     await expect(page.getByTestId('topbar-breadcrumb').first()).toHaveText(/^\s*(Tesorería|Treasury)/);
-    await expect(page.getByTestId('menu-item-payment-term')).toHaveClass(/ring-border-control/);
-    await expect(page.getByTestId('menu-item-payment-in')).not.toHaveClass(/ring-border-control/);
+    await expect(page.getByTestId('menu-item-payment-term')).toHaveClass(/border-border-control/);
+    await expect(page.getByTestId('menu-item-payment-in')).not.toHaveClass(/border-border-control/);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ETP-6388 — Finanzas holds the accounting-process monitor (moved from Configuración), right after
+// the general-ledger configuration. «Conversion Rates» is the legacy alternate of window 116: it
+// only shows while `currencyConversionV2` is off, so the order is asserted with the flag off (the
+// mocked login grants every capability, i.e. flag on, where Configuración holds the current entry).
+// ---------------------------------------------------------------------------
+test.describe('Finanzas menu group — accounting process monitor (ETP-6388)', () => {
+  const FINANCE_ITEMS_FLAG_OFF = [
+    'chart-of-accounts', 'cost-center', 'service-project', 'general-ledger-configuration',
+    'acct-process-monitor', 'calendar', 'assets', 'asset-group', 'amortization',
+    'not-posted-documents', 'manual-journals', 'conversion-rates-legacy', 'report-viewer-finance',
+  ];
+
+  /** Re-stub the window-access map with `currencyConversionV2` false; call after login(). */
+  async function installFlagOff(page) {
+    await page.addInitScript(() => {
+      const loginFetch = window.fetch.bind(window);
+      const windowAccess = new Proxy({}, { get: () => 'full' });
+      const capabilities = new Proxy({}, { get: (_t, key) => key !== 'currencyConversionV2' });
+      window.fetch = (input, init) => {
+        const url = typeof input === 'string' ? input : input?.url;
+        if (url && url.includes('/sws/neo/windowaccessmap')) {
+          return Promise.resolve({
+            ok: true, status: 200, json: () => Promise.resolve({ windowAccess, capabilities }),
+          });
+        }
+        return loginFetch(input, init);
+      };
+    });
+  }
+
+  async function openSidebar(page, groupSlug) {
+    await page.goto('/');
+    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+    await expandSidebar(page);
+    await page.getByTestId(`menu-group-${groupSlug}`).click();
+    await expect(page.getByTestId(`menu-group-${groupSlug}`)).toHaveAttribute('aria-expanded', 'true');
+  }
+
+  test('Finanzas lists its items in order, with the accounting process after the ledger configuration', async ({ page }) => {
+    await login(page);
+    await installFlagOff(page);
+    await openSidebar(page, 'finance');
+    expect(await itemsOfGroup(page, 'finance')).toEqual(FINANCE_ITEMS_FLAG_OFF);
+  });
+
+  test('Configuración no longer lists the accounting process', async ({ page }) => {
+    await login(page);
+    await installFlagOff(page);
+    await openSidebar(page, 'settings');
+    const settingsItems = await itemsOfGroup(page, 'settings');
+    // Sanity: the group really is open and rendered (otherwise the absence below is vacuous).
+    expect(settingsItems).toContain('document-sequence');
+    expect(settingsItems).not.toContain('acct-process-monitor');
   });
 });
 
@@ -235,7 +292,7 @@ test.describe('Tesorería menu group', () => {
 test.describe('Legacy aging-report link opens under Tesorería', () => {
   const LEGACY = '/report-viewer?category=finance&report=aging-receivable';
   const TREASURY_URL = /\/report-viewer\?(?=.*category=treasury)(?=.*report=aging-receivable)/;
-  const ACTIVE = /ring-border-control/;
+  const ACTIVE = /border-border-control/;
   const idle = (page) => page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
   async function expectTreasuryReportView(page) {

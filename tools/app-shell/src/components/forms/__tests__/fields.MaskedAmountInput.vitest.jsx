@@ -539,6 +539,38 @@ describe('MaskedAmountInput — isAllowed veto', () => {
     expect(getInput('mi').value).toBe('0,0000001');
   });
 
+  // ETP-6247 CP-20 — a paste is read with the instance's decimal separator (comma here): a lone one is
+  // the decimal point whatever the digit count. Rounding is opt-in (`pasteMaxDecimals`), for a column
+  // that is money with 2 decimals; a price field (grouped too) keeps every decimal.
+  it.each([
+    ['10,555', '10.555', 10.555, '10,555'],
+    ['10.5', '10.5', 10.5, '10,5'],
+    ['1.234,56', '1234.56', 1234.56, '1.234,56'],
+    ['1,234.56', '1234.56', 1234.56, '1.234,56'],
+    ['1,500', '1.5', 1.5, '1,5'],
+  ])('a pasted «%s» is %s (no rounding by default)', (pasted, clean, parsed, shown) => {
+    const onChange = vi.fn();
+    render(<MaskedAmountInput value="" onChange={onChange} data-testid="mi" />);
+    fireEvent.paste(getInput('mi'), { clipboardData: { getData: () => pasted } });
+    expect(onChange).toHaveBeenLastCalledWith(clean, parsed);
+    expect(getInput('mi').value).toBe(shown);
+  });
+
+  it('a price field (grouped, no pasteMaxDecimals) keeps a pasted «0,1234» as 0.1234', () => {
+    const onChange = vi.fn();
+    render(<MaskedAmountInput value="" grouping onChange={onChange} data-testid="mi" />);
+    fireEvent.paste(getInput('mi'), { clipboardData: { getData: () => '0,1234' } });
+    expect(onChange).toHaveBeenLastCalledWith('0.1234', 0.1234);
+  });
+
+  it('pasteMaxDecimals={2} rounds a pasted amount half away from zero', () => {
+    const onChange = vi.fn();
+    render(<MaskedAmountInput value="" pasteMaxDecimals={2} onChange={onChange} data-testid="mi" />);
+    fireEvent.paste(getInput('mi'), { clipboardData: { getData: () => '10,555' } });
+    expect(onChange).toHaveBeenLastCalledWith('10.56', 10.56);
+    expect(getInput('mi').value).toBe('10,56');
+  });
+
   it('a pasted huge number is refused by a 15-integer-digit ceiling (the 303 box width) and nothing changes', () => {
     const fifteenIntegerDigits = (clean) => clean.replace('-', '').split('.')[0].length <= 15;
     const seen = [];

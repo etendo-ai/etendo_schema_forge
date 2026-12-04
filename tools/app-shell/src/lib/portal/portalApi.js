@@ -41,7 +41,9 @@ import { detectBaseUrl } from '@etendo-ai/app-shell-core/auth/api';
  * ({@link PORTAL_LINK_STATE}) instead of a 401, and only for a link that was really sent: an
  * expired link is renewed with {@link renewPortalLink}, which emails a new one to the original
  * recipients. The "unavailable" state never says why (customer blocked, inactive, or the
- * issuing company's plan expired).
+ * issuing company's plan expired). A link that went only to addresses that are not the
+ * customer's registered email or contact persons is never renewed (`notRenewable`); when the
+ * original send mixed both, the renewal goes to the registered ones alone (`partial`).
  *
  * Endpoints live under `/sws/portal/*`, never `/sws/neo/*`: the portal is a separate bounded
  * context and must not be reachable through the generic CRUD engine every window shares.
@@ -87,6 +89,8 @@ export const PORTAL_LINK_STATE = Object.freeze({
   expired: 'expired',
   unavailable: 'unavailable',
   renewed: 'renewed',
+  // `/renew` only: the link went to no registered address of the customer, so nothing was sent.
+  notRenewable: 'notRenewable',
 });
 
 /** What `/renew` did, when it answered {@link PORTAL_LINK_STATE.renewed}. */
@@ -257,7 +261,11 @@ export async function fetchPortalIdentity(fetchImpl, token) {
  * at this page — so nothing about the new link comes back here: only whether one went out.
  * A 5xx means the email could not be sent and is worth retrying ({@link PORTAL_ERROR.loadFailed}).
  *
- * @returns {Promise<{ state: string, renewal: string|null }>}
+ * Only the customer's registered addresses (its email and its contact persons) get a renewal:
+ * `notRenewable` means the original recipients held none of them and nothing was sent, and
+ * `partial` means some original recipients were left out of the new email.
+ *
+ * @returns {Promise<{ state: string, renewal: string|null, partial: boolean }>}
  */
 export async function renewPortalLink(fetchImpl, token) {
   const response = await portalGet(fetchImpl, token, '/renew', {
@@ -270,6 +278,8 @@ export async function renewPortalLink(fetchImpl, token) {
     state: readLinkState(data?.state),
     // Only a known answer is passed on; anything else reads as "no renewal".
     renewal: [PORTAL_RENEWAL.recentlySent, PORTAL_RENEWAL.sent].includes(renewal) ? renewal : null,
+    // Strictly `true`: a missing or malformed flag keeps the original "sent to your email" copy.
+    partial: data?.partial === true,
   };
 }
 
@@ -358,17 +368,51 @@ export async function fetchPortalHome(fetchImpl, token, { months = 12 } = {}) {
 }
 
 /**
- * The header search across every kind: newest matches first, a handful at most. A blank query
- * resolves to an empty list without a request.
+ * The search's results by document kind (ETP-6209), in the order the server gives them, each
+ * `{ kind, count, documents }`. The server's `groups` (`count`: every match of that kind, the
+ * `documents` a handful of them) when it sends them; otherwise the flat `documents` grouped here,
+ * in first-appearance order (newest first), `count` then `null` — only a sample was received.
+ */
+export function groupPortalSearchResults(data) {
+  if (Array.isArray(data?.groups)) {
+    return data.groups
+      .map((group) => ({
+        kind: String(group?.kind ?? '').toUpperCase(),
+        count: Number.isFinite(Number(group?.count)) ? Number(group.count) : null,
+        documents: Array.isArray(group?.documents) ? group.documents.map(normalizePortalDocument) : [],
+      }))
+      .filter((group) => group.kind && group.documents.length > 0);
+  }
+  const groups = new Map();
+  for (const row of Array.isArray(data?.documents) ? data.documents : []) {
+    const document = normalizePortalDocument(row);
+    const kind = String(document.kind ?? '').toUpperCase();
+    if (!kind) continue;
+    if (!groups.has(kind)) groups.set(kind, { kind, count: null, documents: [] });
+    groups.get(kind).documents.push(document);
+  }
+  return [...groups.values()];
+}
+
+/**
+ * The header search across every kind: `documents`, newest matches first and a handful at most,
+ * and the same results by kind (`groups`, see {@link groupPortalSearchResults}). A blank query
+ * resolves to empty results without a request.
+ *
+ * @returns {Promise<{ documents: object[], groups: Array<{kind: string, count: number|null,
+ *   documents: object[]}> }>}
  */
 export async function searchPortalDocuments(fetchImpl, token, query) {
   const trimmed = String(query ?? '').trim();
-  if (!trimmed) return [];
+  if (!trimmed) return { documents: [], groups: [] };
   const response = await portalGet(fetchImpl, token, `/search?q=${encodeURIComponent(trimmed)}`, {
     invalidOn: INVALID_TOKEN_STATUSES_PDF,
   });
   const data = await response.json().catch(() => ({}));
-  return Array.isArray(data?.documents) ? data.documents.map(normalizePortalDocument) : [];
+  return {
+    documents: Array.isArray(data?.documents) ? data.documents.map(normalizePortalDocument) : [],
+    groups: groupPortalSearchResults(data),
+  };
 }
 
 /**

@@ -23,8 +23,8 @@ Schema Forge is now **two sibling repos + one runtime module**. Always know whic
 
 | Where | Location / remote | Holds | You touch it to… |
 |-------|-------------------|-------|------------------|
-| **etendo_schema_forge** (functional) | this repo · `etendosoftware/etendo_schema_forge` | `tools/app-shell/**` (windows + custom + generic React components), `artifacts/**`, `docs/generated-custom-windows/**`, `e2e/**`, per-window `decisions.json` | **USE** the tooling: process windows, edit decisions, regenerate UI |
-| **schema_forge_core** (platform/tooling) | sibling `../schema_forge_core` · `etendosoftware/schema_forge_core` | `packages/**`, the pipeline CLI (`cli/src/generate-*`, `extract-*`, `pipeline.js`, `push-to-neo.js`, `resolve-curated.js`, migrations), `templates/`, `schemas/` | **CHANGE** the tooling: generators, extractors, pipeline |
+| **etendo_schema_forge** (functional) | this repo · `etendo-ai/etendo_schema_forge` | `tools/app-shell/**` (windows + custom + generic React components), `artifacts/**`, `docs/generated-custom-windows/**`, `e2e/**`, per-window `decisions.json` | **USE** the tooling: process windows, edit decisions, regenerate UI |
+| **schema_forge_core** (platform/tooling) | sibling `../schema_forge_core` · `etendo-ai/schema_forge_core` | `packages/**`, the pipeline CLI (`cli/src/generate-*`, `extract-*`, `pipeline.js`, `push-to-neo.js`, `resolve-curated.js`, migrations), `templates/`, `schemas/` | **CHANGE** the tooling: generators, extractors, pipeline |
 | **com.etendoerp.go** (runtime) | `{etendo_root}/modules/com.etendoerp.go` | NEO Headless engine (Java), NeoHandler beans, ETGO_SF_* tables | extend runtime API behavior |
 | shared bucket | duplicated in **both** SF repos | `cli/src/data-fixes/**`, `cli/src/db.js`, `cli/src/lib/**` | tenant data-fixes / DB access from either side |
 
@@ -112,6 +112,7 @@ JUnit/OBBaseTest, not Vitest. Full reference: `docs/neo-headless-extensibility.m
 - Add a fictitious list column — a `type: 'custom'` cell with no backing AD `column`. It is silently unfilterable and unsortable. See `<list_columns>`
 - Inject a synthetic field into the NEO response from `afterHandle()` to feed a list column
 - Report a stored computed column as working because the build was green — the failures are warnings, see `<stored_computed_columns>`
+- Start a flag retirement ("retire/remove the flag", "promote to GA", "sacar el flag", TTL cleanup) by editing code. The first action is `make flag-retire-check FLAG=<key>` plus the ticket's debt/acceptance lines (`retire-flag` skill). Non-zero = STOP and report the blocking items; never write acceptances, sign-offs or `acceptedDebt` myself. ETP-6425: a bot shipped only the code removal, every gate went green, and all the ticket's debt reached QA open
 - Widen the assigned scope on my own. If the same fix obviously applies to a sibling window, SAY SO in the delivery report and let the coordinator decide; do not migrate it unasked. In ETP-5216 a developer scoped to sales-invoice also migrated purchase-invoice — correct work, unapproved, and it made the PR harder to review and to split
 </what_i_never_do>
 

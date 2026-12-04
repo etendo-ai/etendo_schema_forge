@@ -1,7 +1,7 @@
 import { CaretLeftIcon, CaretRightIcon, SlidersHorizontalIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/date-field';
-import { PopupMultiSelector } from '@/pages/ReportViewerPage.jsx';
+import { PopupMultiSelector } from '@/components/reports/PopupMultiSelector.jsx';
 import { MAX_PICKER_IDS } from './reportUrlState.js';
 import { useUI } from '@/i18n';
 import { cn } from '@/lib/utils';
@@ -32,16 +32,39 @@ const COLUMN_OPTIONS = [
 
 const PANEL_ID = 'dynamic-report-panel';
 const DEFAULT_PICKERS = Object.freeze([{ name: 'bPartnerId', selector: 'bpartner' }, { name: 'productId', selector: 'product' }]);
-// An account range bound is one account; every other filter takes a list.
-const maxItemsOf = (selector) => (selector === 'account' ? 1 : MAX_PICKER_IDS);
-const selectClass = 'w-full h-9 rounded-lg border border-[hsl(var(--border-control))] bg-card px-2 text-sm';
+// An account range bound is one account; every other filter (the ledger's account list too) takes a list.
+const maxItemsOf = ({ selector, multi }) => (selector === 'account' && !multi ? 1 : MAX_PICKER_IDS);
+export const selectClass = 'w-full h-9 rounded-lg border border-[hsl(var(--border-control))] bg-card px-2 text-sm';
 
-function Section({ title, children }) {
+export function Section({ title, children }) {
   return (
     <section className="flex flex-col gap-2 border-t border-border/40 px-3 py-3 first:border-t-0">
       <h3 className="text-xs font-semibold text-muted-foreground">{title}</h3>
       {children}
     </section>
+  );
+}
+
+/** ETP-6513: a contract `list` parameter as checkboxes; the value is the checked values comma-joined (none = no filter). */
+function ListFilter({ name, label, options, value, onChange }) {
+  const checked = new Set(String(value || '').split(',').filter(Boolean));
+  const flip = (v) => {
+    if (checked.has(v)) checked.delete(v); else checked.add(v);
+    // Kept in the options' order, so the same choice is always the same value (URL, request, cache).
+    onChange({ [name]: options.map((o) => o.value).filter((o) => checked.has(o)).join(',') });
+  };
+  return (
+    <fieldset className="text-xs" data-testid={`DynamicReportPanel__list-${name}`}>
+      <legend>{label}</legend>
+      <div className="grid grid-cols-2 gap-x-2 gap-y-1 mt-1">
+        {options.map((o) => (
+          <label key={o.value} className="flex items-start gap-1.5">
+            <input type="checkbox" className="mt-0.5" checked={checked.has(o.value)} onChange={() => flip(o.value)} data-testid={`DynamicReportPanel__list-${name}-${o.value}`} />
+            <span>{o.label}</span>
+          </label>
+        ))}
+      </div>
+    </fieldset>
   );
 }
 
@@ -52,18 +75,32 @@ function Section({ title, children }) {
  *
  * ETP-6084: the filters (`pickers`), the option toggles (`toggles`) and the grouping options (`groupByOptions`)
  * come from the report's contract; the defaults are the P&L's own (contact and product, nothing else).
+ *
+ * ETP-6417: `customSections` (a node) replaces the accounting sections between the header and "Limpiar filtros": the Stock
+ * report's panel keeps the header, the collapse strip and the reset button of this one and brings its own sections.
+ *
+ * ETP-6513: `lists` (a contract `list` parameter: `{ name, options: [{ value, label }] }`, its value the checked
+ * values comma-joined, none = no filter) and `numbers` (a contract `number` parameter, digits only) add filters;
+ * the account level select shows only when the report has levels.
  */
 export default function DynamicReportPanel({
   state, onChange, onShortcut, onPickYear, onLevel, onExpandAll, onCollapseAll, onReset,
   shortcut, yearId, years, orgs, splitDimensions, levelOptions, label, sectionLabel, noFiscalYear, selectorOf, endShortcuts = null, ledgerStart = false, compareOptions = null, endShortcutDates = {},
   offers = { columns: true, compare: true, splitBy: true }, pickers = DEFAULT_PICKERS, toggles = [], groupByOptions = null, collapsed = false, onToggleCollapsed, activeFilterCount = 0, collapseRef, expandRef,
+  side = 'left', lists = [], numbers = [],
+  customSections = null,
 }) {
   const ui = useUI();
+  // ETP-6511: the panel sits on `side` (REPORT_LAYOUT.filtersSide); its border faces the report and collapsing points to its edge.
+  const right = side === 'right';
+  const edgeBorder = right ? 'md:border-l' : 'md:border-r';
+  const ExpandIcon = right ? CaretLeftIcon : CaretRightIcon;
+  const CollapseIcon = right ? CaretRightIcon : CaretLeftIcon;
   const toggleLabel = ui(collapsed ? 'dynamicReportShowPanel' : 'dynamicReportHidePanel');
   if (collapsed) {
     // Desktop: a narrow strip; mobile: a bar across the top. Both keep the filters one click away.
     return (
-      <aside className="shrink-0 flex md:flex-col items-center gap-2 bg-card border-b md:border-b-0 md:border-r border-border/30 px-3 py-2 md:w-10 md:px-0 md:py-3" data-testid="DynamicReportPanel__strip">
+      <aside className={cn('shrink-0 flex md:flex-col items-center gap-2 bg-card border-b md:border-b-0 border-border/30 px-3 py-2 md:w-10 md:px-0 md:py-3', edgeBorder)} data-testid="DynamicReportPanel__strip">
         <button
           type="button"
           ref={expandRef}
@@ -74,7 +111,7 @@ export default function DynamicReportPanel({
           onClick={() => onToggleCollapsed?.(false)}
           data-testid="DynamicReportPanel__expand"
         >
-          <CaretRightIcon className="w-4 h-4 hidden md:block" data-testid="ChevronRight__panel" />
+          <ExpandIcon className="w-4 h-4 hidden md:block" data-testid="ChevronRight__panel" />
           <SlidersHorizontalIcon className="w-4 h-4 md:hidden" data-testid="SlidersHorizontal__panel" />
           {activeFilterCount > 0 && (
             <span className="absolute -top-1 -right-1 min-w-4 h-4 px-1 rounded-full bg-foreground text-background text-[10px] leading-4 text-center" aria-label={ui('dynamicReportActiveFilters', { count: activeFilterCount })} data-testid="DynamicReportPanel__activeCount">
@@ -87,7 +124,7 @@ export default function DynamicReportPanel({
     );
   }
   return (
-    <aside id={PANEL_ID} className="w-full md:w-72 shrink-0 flex flex-col bg-card border-b md:border-b-0 md:border-r border-border/30 overflow-y-auto max-h-[60vh] md:max-h-none" data-testid="DynamicReportPanel">
+    <aside id={PANEL_ID} className={cn('w-full md:w-72 shrink-0 flex flex-col bg-card border-b md:border-b-0 border-border/30 overflow-y-auto max-h-[60vh] md:max-h-none', edgeBorder)} data-testid="DynamicReportPanel">
       <div className="px-3 pt-3 flex items-start justify-between gap-2">
         <div>
           <h2 className="text-sm font-semibold">{ui('customizeReport')}</h2>
@@ -105,11 +142,12 @@ export default function DynamicReportPanel({
             onClick={() => onToggleCollapsed(true)}
             data-testid="DynamicReportPanel__collapse"
           >
-            <CaretLeftIcon className="w-4 h-4" data-testid="ChevronLeft__panel" />
+            <CollapseIcon className="w-4 h-4" data-testid="ChevronLeft__panel" />
           </button>
         )}
       </div>
 
+      {customSections ?? (<>
       <Section title={sectionLabel('periodo')} data-testid="Section__f52339">
         <div className="grid grid-cols-2 gap-2">
           <label className="text-xs">{ledgerStart ? ui('dynamicReportLedgerStart') : label('dateFrom')}
@@ -176,10 +214,11 @@ export default function DynamicReportPanel({
             </select>
           </label>
         )}
-        {pickers.map(({ name, selector }) => {
+        {pickers.map((picker) => {
+          const { name, selector } = picker;
           const named = state[`_display_${name}`] ? '-named' : '';
           return (
-          <div key={name} className="text-xs">
+          <div key={name} className="text-xs" data-testid={`DynamicReportPanel__picker-${name}`}>
             <span>{label(name)}</span>
             <PopupMultiSelector
               // Remounts when the restored names land (the selector seeds its chips from props only once).
@@ -189,21 +228,40 @@ export default function DynamicReportPanel({
               value={state[name]}
               displayValue={state[`_display_${name}`]}
               displayNames={state[`_names_${name}`]}
-              maxItems={maxItemsOf(selector)}
+              maxItems={maxItemsOf(picker)}
               onChange={(ids, names, list) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list })}
               data-testid={`DynamicReportPanel__${name}`}
             />
           </div>
           );
         })}
+        {numbers.length > 0 && (
+          <div className="grid grid-cols-2 gap-2">
+            {numbers.map((name) => (
+              <label key={name} className="text-xs">{label(name)}
+                <input
+                  type="text"
+                  inputMode="numeric"
+                  className={selectClass}
+                  value={state[name] ?? ''}
+                  onChange={(e) => onChange({ [name]: e.target.value.replace(/\D/g, '').slice(0, 9) })}
+                  data-testid={`DynamicReportPanel__number-${name}`}
+                />
+              </label>
+            ))}
+          </div>
+        )}
+        {lists.map(({ name, options }) => (
+          <ListFilter key={name} name={name} label={label(name)} options={options} value={state[name]} onChange={onChange} data-testid="ListFilter__f52339" />
+        ))}
       </Section>
 
       <Section title={sectionLabel('agrupacion')} data-testid="Section__f52339">
-        <label className="text-xs">{label('accountLevel')}
+        {levelOptions.length > 0 && <label className="text-xs">{label('accountLevel')}
           <select className={selectClass} value={state.level} onChange={(e) => onLevel(e.target.value)} data-testid="DynamicReportPanel__level">
             {levelOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
           </select>
-        </label>
+        </label>}
         <div className="flex gap-2">
           <Button variant="outline" className="h-8 px-2 text-xs" onClick={onExpandAll} data-testid="DynamicReportPanel__expandAll">{ui('expandAll')}</Button>
           <Button variant="outline" className="h-8 px-2 text-xs" onClick={onCollapseAll} data-testid="DynamicReportPanel__collapseAll">{ui('collapseAll')}</Button>
@@ -247,6 +305,8 @@ export default function DynamicReportPanel({
           </label>
         )}
       </Section>}
+
+      </>)}
 
       <div className="px-3 py-3 border-t border-border/40">
         <Button variant="outline" className="w-full h-9 text-sm" onClick={onReset} data-testid="DynamicReportPanel__reset">{ui('resetFilters')}</Button>

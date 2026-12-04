@@ -1,10 +1,12 @@
 // @covers gateway/src/public-api/public-api.controller.ts
 import { after, describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { api, cleanupCreated, createRecord, expectErrorDocument, expectStatus, resource } from './support/client.ts';
-import { CONTACT_HINT, createAddress, createContact, createContactCategory, personAttributes } from './support/fixtures.ts';
+import { api, createRecord, expectErrorDocument, expectStatus, resource } from './support/client.ts';
+import { cleanupCreated, scoped } from './support/cleanup.ts';
+import { STRUCTURED_ADDRESS } from './support/env.ts';
+import { CONTACT_HINT, createAddress, createContact, createContactCategory, createContactPerson, personAttributes } from './support/fixtures.ts';
 import {
-  expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectStaleEtagRefused,
+  expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
   patch, readWithEtag, type LifecycleSpec,
 } from './support/lifecycle.ts';
 
@@ -40,6 +42,8 @@ describe('contacts and their location address', () => {
       assert.ok(row.attributes[field] !== undefined && row.attributes[field] !== null, `list row carries ${field}`);
     }
     assert.equal(row.attributes.country_code, 'ES', 'the address created with country ES reads back its ISO code');
+    // Present only when the account has structured-address-for-sepa on; then it is the street sent.
+    if (row.attributes.street_name != null) assert.equal(row.attributes.street_name, 'Calle Mayor');
   });
 
   it('PATCHing one address field keeps the others', async () => {
@@ -47,7 +51,11 @@ describe('contacts and their location address', () => {
     await expectPatchWithEtag(address);
     const after = (await readWithEtag(`${address.collection}/${address.id}`)).res.json.data.attributes;
     assert.equal(after.city_name, 'Sevilla');
-    for (const field of ['address_line1', 'postal_code', 'country', 'name']) {
+    // With structured-address-for-sepa on (street_name is read back), an update without `name`
+    // recomputes it from the address; with the flag off the stored name is kept.
+    const structured = before.street_name != null;
+    const kept = structured ? ['address_line1', 'postal_code', 'country', 'street_name', 'building_number'] : ['address_line1', 'postal_code', 'country', 'name'];
+    for (const field of kept) {
       assert.equal(after[field], before[field], `${field} is unchanged by a single-field PATCH`);
     }
   });
@@ -57,8 +65,23 @@ describe('contacts and their location address', () => {
     await expectMissingIfMatchRefused(address);
   });
 
+  it('address: street_name matches the structured-address-for-sepa state the run declares', {
+    skip: STRUCTURED_ADDRESS ? false : 'PUBLIC_API_E2E_STRUCTURED_ADDRESS is not set',
+  }, async () => {
+    const { attributes } = (await readWithEtag(`${address.collection}/${address.id}`)).res.json.data;
+    if (STRUCTURED_ADDRESS === 'on') {
+      assert.ok(attributes.street_name, 'flag on: a read returns the street_name the create sent');
+    } else {
+      assert.equal(attributes.street_name ?? null, null, 'flag off: a read carries no street_name');
+    }
+  });
+
   it('PATCHes the contact with the ETag from its read', async () => {
     await expectPatchWithEtag(contact);
+  });
+
+  it('PUT is exposed: the current ETag applies it, none or * is 428, a stale one is 412', async () => {
+    await expectPutWithEtag(contact, { web: 'put.example.com' }, { phone: '600000009' });
   });
 
   it('contact: a stale ETag is 412 and a missing If-Match is 428', async () => {
@@ -289,5 +312,82 @@ describe('contact roles: is_customer and is_vendor', () => {
     const read = (await readWithEtag(`contacts/${created.id}`)).res.json.data.attributes;
     assert.equal(read.is_vendor, true, 'the patched role changed');
     assert.equal(read.is_customer, true, 'the other role is untouched');
+  });
+});
+
+// The people of a contact: `contacts/{id}/contact` (resource contacts-contact), a child of the contact.
+describe('contacts-contact: the people of a contact', () => {
+  let master = '';
+  let person: LifecycleSpec;
+
+  it('creates a person under its contact and reads it back with an ETag', async () => {
+    master = (await createContact('people-master')).id;
+    const created = await createContactPerson(master, 'person');
+    person = {
+      collection: `contacts/${master}/contact`, type: 'contacts-contact', id: created.id,
+      firstPatch: { position: 'Buyer' }, secondPatch: { comments: 'stale write must not land' },
+    };
+    assert.equal(created.data.type, 'contacts-contact');
+    const { res } = await readWithEtag(`${person.collection}/${person.id}`);
+    const read = res.json.data.attributes;
+    assert.equal(read.first_name, created.data.attributes.first_name);
+    assert.equal(read.last_name, 'Person');
+    assert.equal(read.email, created.data.attributes.email);
+    assert.equal(read.phone, '600000003');
+  });
+
+  it('is reachable only through its master: the top-level path is 404', async () => {
+    expectErrorDocument(await api('GET', 'contacts-contact'), 404);
+    expectErrorDocument(await api('GET', `contact/${person.id}`), 404);
+  });
+
+  it('lists the person under its master, with filter and sort', async () => {
+    await expectListed(person);
+    const byPhone = await api('GET', `${person.collection}?filter[phone][contains]=60000000&sort=-first_name`);
+    expectStatus(byPhone, 200);
+    assert.ok(byPhone.json.data.some((r: any) => r.id === person.id), 'the child list honors filter[...][contains]');
+    const none = await api('GET', `${person.collection}?filter[last_name]=no-such-${master}`);
+    expectStatus(none, 200);
+    assert.deepEqual(none.json.data, []);
+    assert.equal(none.json.meta.page.total, 0);
+  });
+
+  it('a person of another contact is not listed under this master', async () => {
+    await scoped(async () => {
+      const other = await createContact('people-other');
+      const stranger = await createContactPerson(other.id, 'stranger');
+      const res = await api('GET', `${person.collection}?filter[id]=${stranger.id}`);
+      expectStatus(res, 200);
+      assert.deepEqual(res.json.data, [], 'the master scopes the child list');
+    });
+  });
+
+  it('PATCH with the ETag updates only the sent field', async () => {
+    const before = (await readWithEtag(`${person.collection}/${person.id}`)).res.json.data.attributes;
+    await expectPatchWithEtag(person);
+    const after = (await readWithEtag(`${person.collection}/${person.id}`)).res.json.data.attributes;
+    assert.equal(after.position, 'Buyer');
+    for (const field of ['first_name', 'last_name', 'email', 'phone']) assert.equal(after[field], before[field], `${field} is unchanged`);
+  });
+
+  it('a stale ETag is 412 and a missing If-Match is 428', async () => {
+    await expectStaleEtagRefused(person);
+    await expectMissingIfMatchRefused(person);
+  });
+
+  it('PUT is exposed: the current ETag applies it, none or * is 428, a stale one is 412', async () => {
+    await expectPutWithEtag(person, { position: 'Manager' }, { comments: 'stale put must not land' });
+  });
+
+  it('active is read-only: sending it is 400', async () => {
+    const error = expectErrorDocument(await api('POST', `contacts/${master}/contact`, {
+      body: resource('contacts-contact', { first_name: 'x', last_name: 'y', active: false }),
+    }), 400);
+    assert.match(error.detail, /active/);
+  });
+
+  it('deletes the person and it answers 404 afterwards; the master stays', async () => {
+    await expectDeleted(person);
+    expectStatus(await api('GET', `contacts/${master}`), 200);
   });
 });

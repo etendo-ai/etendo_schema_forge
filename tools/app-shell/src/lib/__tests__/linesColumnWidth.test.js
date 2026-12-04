@@ -480,6 +480,17 @@ describe('linesColumnWidth', () => {
       assert.equal(columnFlex({ type: 'multiField' }, 1), '0 0 120px');
     });
 
+    // ETP-6516 — only a multiField that declares exactly one part (and no subtitle/media) is title-only.
+    it('a title-only multiField (one part) uses the string basis; subtitle, media or several parts keep 240', () => {
+      const plain = columnMinWidthPx({ type: 'string' });
+      assert.equal(plain, 224);
+      assert.equal(columnMinWidthPx({ type: 'multiField', parts: [{ key: 'documentNo' }] }), plain);
+      assert.equal(columnMinWidthPx({ type: 'multiField', parts: [{ key: 'documentNo' }], subtitle: 'x' }), 240);
+      assert.equal(columnMinWidthPx({ type: 'multiField', parts: [{ key: 'documentNo' }], media: { field: 'i' } }), 240);
+      assert.equal(columnMinWidthPx({ type: 'multiField', parts: [{ key: 'a' }, { key: 'b' }] }), 240);
+      assert.equal(columnMinWidthPx({ type: 'multiField', parts: [] }), 240);
+    });
+
     it('an explicit minWidth still wins over the list basis', () => {
       assert.equal(columnMinWidthPx({ type: 'status', minWidth: 90 }), 90);
     });

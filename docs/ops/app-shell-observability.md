@@ -66,6 +66,28 @@ To validate emission on purpose from a developer machine, build or run with
 `VITE_MIXPANEL_ALLOW_LOCAL=true` (only the literal `true`) in addition to the switch and the token.
 Never set it in a deployment workflow.
 
+### Mixpanel waits for the cookie banner (ETP-6363)
+
+On a production host Mixpanel starts only once the visitor accepts the **Analytics** category of
+marketing's cookie banner (HubSpot's, loaded by GTM; `src/lib/marketing/consent.js` listens with
+`_hsp.push(['addPrivacyConsentListener', …])`). Until then the provider's `enabled` is false for
+the gateway, which reads it on every call: the SDK is not downloaded, no cookie is written and the
+events are dropped, not queued. On acceptance the gateway starts it and hands it the current user
+and groups, so the identity is not lost. If the visitor withdraws consent, Mixpanel stops for the
+rest of the page load and its `mp_*` cookies are removed.
+
+Consequences to keep in mind when reading the KPIs:
+
+- A visitor who never accepts is never counted, and the events before the acceptance are not
+  replayed (the onboarding's first steps of someone who accepts late).
+- Where the banner does not load (`app.etendo.software`, outside GTM's hosts; a support session;
+  GTM blocked) Mixpanel never starts.
+- `VITE_MIXPANEL_ALLOW_LOCAL=true` on a developer machine needs no banner.
+
+The cookie is set on the parent domain (`.etendo.ai`), shared with the website's Mixpanel, as
+marketing asked. `feature_flag_evaluated` and `feature_flags_diagnostic` no longer go to Mixpanel
+(they were 72 % of the project's volume); Datadog keeps them.
+
 | Variable | Description |
 |----------|-------------|
 | `VITE_MIXPANEL_ALLOW_LOCAL` | Set to `true` to let Mixpanel emit from a non-production host (local validation only). Off by default. |
@@ -256,8 +278,43 @@ Its value (36 characters) stays under the gateway's opaque-value scrub. `errorCo
 | `report_opened` | Once per report session, when the first request answers | `source` (`menu` when picked from the report list, else `deep_link`), `outcome`, `durationMs`, `errorCode`, `account_id` |
 | `report_filter_applied` | One per user change, when its result is visible or its request failed. Never for the defaults, "Limpiar filtros" or a change whose request was replaced inside the debounce | `type` (`period`, `organization`, `account_level`, `business_partner`, `product`, `comparison`, `columns`), `outcome`, `durationMs` (none for `account_level` and `comparison`: nothing loads), `errorCode`, `account_id` |
 | `report_group_toggled` | A row folded or unfolded, expand all, collapse all | `type` (`expand`, `collapse`, `expand_all`, `collapse_all`), `outcome: success`, `account_id` |
-| `report_drilldown` | A drill-down step | `type` (`ledger`, `entry` timed from the click to the answer; `result` when the balance sheet's income-summary (129) explanation panel opens, no duration, ETP-6083; `document` when the tab opens), `outcome` (`success`, `error` incl. a blocked pop-up, `no_document` for an entry with no window), `account_id` |
-| `report_panel_toggled` | The "Personalizar informe" panel was hidden or shown (ETP-6239) | `panelState` (`collapsed`, `expanded`), `trigger` (`user` for the button, `auto_columns` when choosing Mes/Trimestre hid it), `outcome: success`, `account_id`. The property is `panelState` and not `state`: the payload policy denylists `state` (OAuth) and would drop it |
+| `report_drilldown` | A drill-down step | `type` (`ledger`, `entry` timed from the click to the answer; `result` when the balance sheet's income-summary (129) explanation panel opens, no duration, ETP-6083; `document` when the tab opens; in the Stock report (ETP-6417) `movements` and `document` are both timed from the click to the answer of their query, `document` answered at once, without a duration, when its source has no document query), `outcome` (`success`, `error` incl. a blocked pop-up, `no_document` for an entry with no window), `account_id` |
+| `report_panel_toggled` | The "Personalizar informe" panel was hidden or shown (ETP-6239) | `panelState` (`collapsed`, `expanded`), `trigger` (`user` for the button, `auto_columns` when choosing Mes/Trimestre hid it, `auto_compare` when turning a comparison on hid it in a report whose contract sets `layout.autoCollapseOn: ["compare"]`, ETP-6511; always `auto_<key>`; the Stock report folds the panel itself with `auto_comparison`, a comparison with both measures on a narrow screen, ETP-6417), `outcome: success`, `account_id`. The property is `panelState` and not `state`: the payload policy denylists `state` (OAuth) and would drop it |
+
+### Stock report telemetry (ETP-6417, flag `dynamic-reports`)
+
+The interactive Stock report (`DynamicStockView`) emits the same five `report_*` events through `reportTelemetry.js`, with these differences from the accounting reports:
+
+- **`specName` is `stock_report`**, not the report id (`inventory-stock-report`). It breaks the "specName = report id" convention above. Decision pending with QA under **D4** (the KPI definition): either keep `stock_report` and teach the KPI formulas, or switch to the report id. The `etendo-kpis` `eng_report_*` formulas only cover the three accounting reports today.
+- **`report_filter_applied.type`** values: `date`, `warehouse`, `category`, `product`, `include_zero`, `grouping` (`groupBy` and `thenBy`), `measure`, `comparison` (`compare` and `compareDate`). The measure sends no request, so it is emitted at once with `outcome: success` and no `durationMs`. The defaults and "Limpiar filtros" emit nothing.
+- **`report_panel_toggled.trigger`** adds `auto_comparison`: turning a comparison on collapses the panel when `measure` is both and the viewport is narrower than 1440 px (with a toast). `user` is the button; `auto_columns` does not exist here.
+- **`report_drilldown`** `type` is `movements` (a product's movements opened; timed from the click to the answer of the `inventory-stock-movements` query) or `document` (a movement's source document; timed to the answer of `inventory-stock-document`, or answered at once without a duration when its source has no document query). `outcome`: `success`; `error` with `errorCode` `query_failed` (the drill query failed) or `popup_blocked` ("Abrir en Etendo" returned no tab); `no_document` when the source has no document query **and** no window to open (end of the path, e.g. a production).
+- `report_group_toggled` and `report_opened` behave as for the other reports.
+
+Dev only: `report_opened` fires twice per load under React StrictMode. The telemetry delivery was verified with a local sink; `report_drilldown` with `outcome: error` and `report_panel_toggled` were covered by unit tests, not exercised live in QA.
+
+### Copilot funnel events (ETP-6557)
+
+Emitted by the agent chat through `components/copilot/copilotTelemetry.js` (`trackCopilotEvent`),
+for the open → send → rate funnel of etendo-kpis `agentic-usage` (`docs/agentic-usage-plan.md` §1.5).
+Every event carries only `target` and `conversationId`; never message text, comment text or a record
+id. `target` is a closed list in `payload.js` (`ENUM_EVENT_PROPERTY_VALUES`: `agent-chat`,
+`page-help`; any other value is dropped). `conversationId` is the conversation's external id
+(`ETCOP_CONVERSATION.EXTERNAL_ID`, a random UUID, 36 characters, under the gateway's opaque-value
+scrub); it is the same value as the BFF's `ai.agent.message` `session_key`, so Mixpanel and
+`ETGO_USAGE_EVENT` join on it. Both keys are in `SAFE_EVENT_PROPERTY_KEYS`.
+
+| Event | When | Properties |
+|-------|------|-----------|
+| `copilot_panel_opened` | Once per closed → open transition of the panel (`CopilotProvider`); opening it while already open is not a new one | `target` (`page-help` when opened from the floating page-help suggestion, else `agent-chat`), `conversationId` (the conversation open at that moment, possibly a new empty one) |
+| `copilot_session_started` | The first user message of a conversation, once per conversation; continuing a reopened conversation that already has user messages sends none | `target` (`page-help` when the message is the page-help suggestion, else `agent-chat`), `conversationId` |
+| `copilot_task_resolved` | A thumbs up was saved on a reply | `target` (`agent-chat`), `conversationId` |
+| `copilot_correction_needed` | A thumbs down was saved on a reply | `target` (`agent-chat`), `conversationId` |
+
+The rating events fire only after the rating endpoint answered 200, and only when the saved value
+changes: rating the same thumb again, or adding the optional comment to a thumbs down, sends nothing
+new; switching from up to down (or back) sends the new outcome. The server-side record of every rating
+is the `ai.agent.feedback` usage event (com.etendoerp.go), not these events.
 
 ### `account_id` and `internal_user` on report and walkthrough events (ETP-6230)
 
@@ -888,7 +945,11 @@ HubSpot's banner (`_hsp.push(['showBanner'])`). Signing up never depends on acce
 **`hubspotutk` and the sign-up** (`etendo-go-core` `onboarding/hubspotAttribution.js`). The
 register and single sign-on requests carry `hubspotContext`: `hutk` (only when the cookie exists),
 `pageUri` (the address with its campaign parameters only, `utm_*`, `hsa_*`, `gclid`, `fbclid`,
-`msclkid`, `li_fat_id`..., so no token in the address leaves the app) and `pageName`. The backend
+`msclkid`, `li_fat_id`..., so no token in the address leaves the app) and `pageName`. The app's
+redirect from `/` to `/onboarding` drops the campaign parameters, so `main.jsx` keeps the landing
+page of the tab's first load that carries them (`captureLandingAttribution`, in `sessionStorage`,
+already reduced to its campaign parameters) and the sign-up sends that page as `pageUri`; it
+survives a single sign-on, which returns to the same tab. The backend
 keeps it on the account and submits the confirmed sign-up to HubSpot's form (see
 `com.etendoerp.go` `docs/hubspot-sync.md`, `SIGNUP_FORM`).
 
@@ -912,3 +973,10 @@ reads it off the `/me` call it already makes on each load (`useSupportSessionSyn
 on the next load after the milestone, not on the action itself. GA attributes it by its cookie, so
 the delay does not change the attribution. The 30-day limit keeps accounts active before the event
 shipped from reporting old milestones as new conversions.
+
+
+## Feature usage and backend correlation (ETP-5646)
+
+Stable feature keys, `feature_opened`, the `X-Etendo-Feature` request attribution, the structured
+backend line, Datadog forwarding/parsing, Java APM prerequisites, dashboards, adoption denominator
+and cardinality rules are in [feature-usage-and-correlation.md](feature-usage-and-correlation.md).

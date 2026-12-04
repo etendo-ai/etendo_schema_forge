@@ -2,7 +2,8 @@
       ported from Profit & Loss (ETP-6083). Rows arrive pre-flattened from buildAccountReportTree():
       each carries its own `indentClass`, `isHeading` and `isGroupStart`, so this template needs no
       arithmetic. The report has two c_acct_rpt_group roots ("Activo" / "Patrimonio Neto y Pasivo"),
-      each under its own group-header band. A balance is read AT a date: the header says "a <Hasta>"
+      each under its own group-header band, unless the contract lists the roots (`listReportRoots`, QA CP-4):
+      then the root row ("A - ACTIVO") carries the name and total, and a row with `isReportRoot` prints no band. A balance is read AT a date: the header says "a <Hasta>"
       and a comparison names the date it is compared against. With a comparison it adds the
       variation in amount and % (from addVariation; no % when the reference is 0). With
       expandedNodeIds the rows are the expanded ones (buildRenderAccountTree), as on screen. --}}
@@ -63,11 +64,13 @@
   {{!-- Period columns (ETP-6239): one table per page of period groups (meta.columnPages: 2 groups a
         page with a comparison; without one the periodPages helper cuts them in even pages of at most 7), the range total last. Concepto and the 2-row
         header repeat on every page. Explicit table-layout and widths: without them Chrome shrinks a
-        wide table to fit and then cuts columns. --}}
+        wide table to fit and then cuts columns. Concepto gets 80 mm on a page with one period group (the usual
+        balance at a date, with or without a comparison: at most 1 + 4 columns) and 45 mm when two or more share the
+        page, so account names do not wrap onto 3-4 lines (ETP-6083 QA CP-19). --}}
   {{#each (periodPages meta.columnPages meta.columnPageSize) as |page|}}
   <table class="report-table period-table {{#if (periodMode @root.meta.params.compareMode)}}with-compare{{/if}}" style="table-layout: fixed;{{#unless @first}} page-break-before: always;{{/unless}}">
     <colgroup>
-      <col style="width:45mm">
+      <col style="width:{{#ifCond page.length '===' 1}}80mm{{else}}45mm{{/ifCond}}">
       {{#each page}}{{#if (periodMode @root.meta.params.compareMode)}}<col><col><col><col>{{else}}<col>{{/if}}{{/each}}
     </colgroup>
     <thead>
@@ -83,11 +86,11 @@
     </thead>
     <tbody>
       {{#each @root.rows as |row|}}
-      {{#if row.isGroupStart}}
+      {{#if row.isGroupStart}}{{#unless row.isReportRoot}}
       <tr class="group-header">
         <td colspan="{{periodSpan page.length @root.meta.params.compareMode}}">{{row.group}}</td>
       </tr>
-      {{/if}}
+      {{/unless}}{{/if}}
       <tr class="tree-row {{#if row.isHeading}}heading{{/if}}">
         <td class="{{row.indentClass}}">{{row.element}}</td>
         {{#each page as |idx|}}
@@ -123,11 +126,11 @@
     </thead>
     <tbody>
       {{#each rows}}
-      {{#if this.isGroupStart}}
+      {{#if this.isGroupStart}}{{#unless this.isReportRoot}}
       <tr class="group-header">
         <td colspan="{{#ifCond @root.meta.params.compareTo '===' 'true'}}5{{else}}2{{/ifCond}}">{{this.group}}</td>
       </tr>
-      {{/if}}
+      {{/unless}}{{/if}}
       <tr class="tree-row {{#if this.isHeading}}heading{{/if}}">
         <td class="{{this.indentClass}}">{{this.element}}</td>
         <td class="cell-amount">{{formatCurrency this.amount}}</td>

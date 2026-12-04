@@ -284,7 +284,11 @@ export function MultiFieldCell({ row, col, token, apiBaseUrl }) {
           : <span className="text-sm font-semibold text-[hsl(var(--foreground))] leading-5">{titleValue}</span>}
         {subtitleValue && (
           <span className="inline-flex max-w-full items-center px-2 py-0.5 bg-[hsl(var(--muted))] rounded-full text-xs text-[hsl(var(--muted-foreground))] leading-4 w-fit">
-            <span className="min-w-0 truncate">{subtitleValue}</span>
+            {/* ETP-5572 — a long identifier ellipsises inside the chip and, like the title,
+                reveals its full value in a tooltip. `w-auto` keeps the chip sized to its text. */}
+            {typeof subtitleValue === 'string'
+              ? <TruncatedText text={subtitleValue} className="w-auto min-w-0" data-testid="TruncatedText__mf5572" />
+              : <span className="min-w-0 truncate">{subtitleValue}</span>}
           </span>
         )}
       </div>
@@ -358,6 +362,10 @@ export function renderDefaultCell({ row, col, display, visibleColumns }) {
     );
   }
   const val = display;
+  // ETP-6516 — opt-in `display: 'singleLine'`: one line, ellipsis, tooltip only when clipped (no 2-line wrap).
+  if (col.display === 'singleLine' && typeof val === 'string') {
+    return <TruncatedText text={val} className={capClass} data-testid="TruncatedText__singleLine" />;
+  }
   if (typeof val === 'string' && val.length > 30) {
     // ETP-5510 — up to 2 lines then ellipsis (tooltip only when actually clipped).
     return <TruncatedText text={val} lines={2} className={capClass} data-testid="TruncatedText__a91437" />;

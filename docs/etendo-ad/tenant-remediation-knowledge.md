@@ -3599,6 +3599,26 @@ restart — but it argues for running this fix close to a restart.
   subscription-backfill` wrote a ledger row under the SHORT id, which matches no catalog `fixId`, so
   the watermark and `--list-clients` ignored it (OPT-IN stayed 0/1). Now resolved to the full
   `fix_id` exactly like `--fix`, and an unknown id is rejected.
+
+## ETP-6515 — S1 R37 retired, R60 ships the backfill as a chain fix (2026-12-02)
+
+- **Wrong assumption:** "To run R37 in production, drop `@optIn` and let the next full run apply
+  it." The watermark makes that a silent no-op: every production tenant had already processed
+  fixes dated in November, so R37 (`20261005T180000Z`) sat below every watermark and would never
+  run. Production's Jenkins job also has no `FIX=` parameter, so the opt-in route was not usable
+  there either. R37 had never run in production (67 legacy productive tenants with only the marker).
+- **Second problem:** R37 always chose `legacy-productive`. Production configured the catalog plans
+  on 2026-11-06 but set `ETGO_SubscriptionModel` to `Y` only on 2026-11-24; tenants that bought a
+  catalog plan in between also wrote only the marker, and R37 would have put them on the
+  grandfathered plan.
+- **Apply:** R37 retired in `retired.json` (`supersededBy` R60). New
+  `20261202T180000Z__R60-tenant-subscription-backfill.sql`, an ordinary chain fix with R37's check,
+  guards, status seeding and marker retirement; plan = checkout `ETGO_PLAN_ID`, else the plan whose
+  `PROVIDER_PRICE_ID` equals the checkout's `STRIPE_PRICE_ID` (active first), else
+  `legacy-productive`; `ETGO_ACCOUNT_ID` copied from the checkout. `runMain` takes an optional
+  `catalog` so the runMain tests that exercise opt-in behaviour keep using R37 un-retired in memory.
+- **Lesson:** an opt-in fix is opt-in for good. To bring the same work into the chain later, ship a
+  new fix dated after the current watermarks and retire the old one in the same change.
 - **2026-10-19 — Table name is `c_taxcategory` (no underscore before "category"), NOT `c_tax_category`.**
   `FinancialMgmtTaxCategory` (AD entity) maps to `C_TaxCategory` (AD_Table 252), confirmed via
   `information_schema.tables` — a first guess at `c_tax_category` returns "relation does not exist".
@@ -3633,6 +3653,29 @@ restart — but it argues for running this fix close to a restart.
   `828E8E40DD3C4FA6A4F531569D26A6AF`, "OLD IVA Normal", left `active='Y'` with a stale `es_ES`
   translation) is the piece ETP-4944 left behind. **Apply:** confirms deactivate-don't-delete is the
   established convention for this file — never delete a `FinancialMgmtTax*` row, only flip `active`.
+- **2026-11-30 — How `C_GETTAX` picks a tax, and why the BP tax category decides the withholding
+  variant (ETP-6428).** Source: `src-db/database/model/functions/C_GETTAX.xml` (core). Candidates
+  are the taxes of the product's `C_TaxCategory` with matching country/region, `ValidFrom <=` the
+  date, the right `SoPoType`, and an org the document's org includes (System `0/0` taxes always
+  qualify). The BP filter is
+  `(t.C_BP_TaxCategory_ID IS NOT NULL AND t.C_BP_TaxCategory_ID = <BP's SO/PO category>) OR t.C_BP_TaxCategory_ID IS NULL`:
+  a tax carrying a BP category is a candidate **only** for a BP with that exact category; a tax
+  without one is a candidate for everybody. Order: (1) client taxes before System taxes (System
+  sorts as `9999`, client taxes by `ad_isorgincluded` depth); (2) `C_BP_TaxCategory_ID` ASC, which
+  in PostgreSQL puts non-null before null, so a category-specific tax beats the generic one;
+  (3) `IsDefault DESC`; (4) country/region; (5) `ValidFrom DESC`. **Consequence:** if the
+  withholding variants (`21% -15%R`, `21% -24%R`, ...) lose their BP category they all become
+  generic, compete with the normal 21% for every vendor, and `ValidFrom DESC` picks one
+  arbitrarily — exactly U3. With the categories in place, a vendor without category gets the normal
+  21% and a vendor with "Servicios Profesionales Normal" gets `21% -15%R`. **Apply:** when a tax is
+  proposed "wrong", check `c_tax.c_bp_taxcategory_id` and the BP's `so_bp_taxcategory_id` /
+  `po_bp_taxcategory_id` before suspecting the callout.
+- **2026-11-30 — DAL access level 3 (Client/Organization) forbids `ad_client_id='0'` rows.** A
+  System row in a level-3 table is rejected by `AccessLevelChecker` on any DAL write, so System
+  reference data (taxes) cannot reference a per-client master (`C_BP_TaxCategory` was level 3,
+  23 copies per tenant). ETP-6428 moves `C_BP_TaxCategory` to level 6 (System/Client) through the
+  `com.etendoerp.go.template` config script, without touching `etendo_core`; level 6 in turn
+  rejects org-level rows (only org `*`). See `onboarding-gaps.md` → U3 for the consequences.
 
 ## ETP-5729 — R50: rectificatives from a return document with duplicated tax and an order link (2026-10-16)
 

@@ -42,7 +42,8 @@ const usesSafeString = (source) => /SafeString/.test(source);
 // Reviewed `dangerouslySetInnerHTML` sites. ArtifactViewerPage entity-escapes `& < >` first.
 const INNER_HTML_ALLOWLIST = ['tools/app-shell/src/pages/ArtifactViewerPage.jsx'];
 
-const SKIP_DIRS = new Set(['node_modules', '.git', 'build', 'dist', 'artifacts-out']);
+// `.worktrees` holds other branches' checkouts (and links that may dangle): never this branch's files.
+const SKIP_DIRS = new Set(['node_modules', '.git', '.worktrees', 'build', 'dist', 'artifacts-out']);
 
 function walk(dir, out = []) {
   for (const name of readdirSync(dir)) {

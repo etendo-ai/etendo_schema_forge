@@ -7,6 +7,7 @@
 import { render, screen, within, act, fireEvent } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import InlineLinesPanel from '../InlineLinesPanel.jsx';
+import { RecordPreviewContext } from '../RecordPreviewContext.js';
 import React, { createRef } from 'react';
 import { toast } from 'sonner';
 
@@ -133,7 +134,7 @@ const ROWS = [
   { id: 'L2', product: 'P2', 'product$_identifier': 'Gadget', quantity: 3, unitPrice: 20.0, lineNetAmount: 60 },
 ];
 
-function renderPanel(props = {}) {
+function renderPanel({ wrapper, ...props } = {}) {
   const ref = createRef();
   const result = render(
     <InlineLinesPanel
@@ -149,6 +150,7 @@ function renderPanel(props = {}) {
       onDeleteRow={vi.fn().mockResolvedValue()}
       {...props}
     />,
+    { wrapper },
   );
   return { ...result, ref };
 }
@@ -2795,6 +2797,32 @@ describe('InlineLinesPanel — link read cell', () => {
     renderPanel({ columns: [INVOICE], data: [{ id: 'R1', invoice: 'INV-1', 'invoice$_identifier': 'FAC-1', salesTransaction: 'maybe' }] });
     expect(screen.queryByTestId('line-link-invoice')).toBeNull();
     expect(screen.getByText('FAC-1')).toBeInTheDocument();
+  });
+
+  // ETP-6516 — the remittance route provides RecordPreviewContext so its invoice links open a preview
+  // drawer instead of navigating; the panel itself changed nothing, the shared RecordLink reads the context.
+  it('under a RecordPreviewContext the link opens the preview with the route and does not navigate', async () => {
+    const open = vi.fn(() => true);
+    renderPanel({
+      columns: [INVOICE],
+      data: [{ id: 'R1', invoice: 'INV-1', 'invoice$_identifier': 'FAC-1', salesTransaction: true }],
+      wrapper: ({ children }) => <RecordPreviewContext.Provider value={{ open }}>{children}</RecordPreviewContext.Provider>,
+    });
+    await act(async () => { await userEvent.click(screen.getByTestId('line-link-invoice')); });
+    expect(open).toHaveBeenCalledWith('/sales-invoice/INV-1');
+    expect(mockNavigate).not.toHaveBeenCalled();
+  });
+
+  it('under a RecordPreviewContext that declines the route, the link navigates as usual', async () => {
+    const open = vi.fn(() => false);
+    renderPanel({
+      columns: [PAYMENT],
+      data: [{ id: 'R1', payment: 'PAY-ID-1', 'payment$_identifier': '1001' }],
+      wrapper: ({ children }) => <RecordPreviewContext.Provider value={{ open }}>{children}</RecordPreviewContext.Provider>,
+    });
+    await act(async () => { await userEvent.click(screen.getByTestId('line-link-payment')); });
+    expect(open).toHaveBeenCalledWith('/payment-in/PAY-ID-1');
+    expect(mockNavigate).toHaveBeenCalledWith('/payment-in/PAY-ID-1');
   });
 
   it('without `link`, the cell renders exactly as before (no link, no navigation)', async () => {

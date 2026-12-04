@@ -58,10 +58,8 @@ vi.mock('@/components/layout/FavoritesContext', () => ({
 
 vi.mock('@/lib/flags', () => ({
   useFeatureFlag: (...args) => mockUseFeatureFlag(...args),
-  PROOF_OF_CONCEPT_MENU: 'proof-of-concept-menu',
   PUBLIC_API_KEYS: 'public-api-keys',
   DOC_TEMPLATE_SELECTION: 'doc-template-selection',
-  UNIFIED_CALENDAR_POC: 'unified-calendar-poc',
 }));
 
 vi.mock('@/hooks/useEnvironmentSwitch.js', () => ({
@@ -165,7 +163,9 @@ vi.mock('@/components/UserAvatarButton.jsx', () => ({
 // Mock Phosphor icons — return simple span stubs
 // Every icon SideMenu imports, stubbed (allIconsAs takes the list from the real module).
 vi.mock('@phosphor-icons/react', async (importOriginal) =>
-  allIconsAs(({ className, weight }) => <span className={className} data-weight={weight} />, importOriginal));
+  allIconsAs(({ className, weight }) => <span className={className} data-weight={weight} />, importOriginal, {
+    ShoppingCart: ({ className, weight }) => <span className={className} data-weight={weight} data-icon="ShoppingCart" />,
+  }));
 
 import SideMenu, { findActiveGroup } from '../SideMenu.jsx';
 import { applySupportSessionFromServer, resetSupportSessionForTests } from '@/lib/supportSession.js';
@@ -188,8 +188,7 @@ describe('SideMenu shipped navigation profiles (ETP-5240)', () => {
     // These profiles assert catalog MEMBERSHIP, so every flag a catalog entry declares is turned
     // on here — otherwise a flag-gated entry would read as missing from the catalog rather than
     // as switched off. Each flag's own on/off behaviour is asserted in its own test.
-    mockUseFeatureFlag.mockImplementation(
-      key => (key === 'proof-of-concept-menu' && profile.proof) || catalogFeatureFlags.includes(key));
+    mockUseFeatureFlag.mockImplementation(key => catalogFeatureFlags.includes(key));
     const { allowedIds, capabilities, windowAccess } = navigationPermissions();
     // 5th arg (ETP-5364): `false` = "the checklist is not dismissed". It is a user preference,
     // not a grant, so `navigationPermissions()` does not model it — and omitting it fails
@@ -282,8 +281,8 @@ describe('findActiveGroup — report-category entries', () => {
   });
 });
 
-// ETP-6380 — the Impuestos header is styled as active (filled icon, card background) only when the
-// route belongs to it; on a Finance window it renders like any other inactive group.
+// ETP-6380 / ETP-6438 — the group header is never highlighted (same light icon, no card background);
+// the group that owns the route is the one that is open.
 describe('SideMenu — Taxes group header state', () => {
   beforeEach(() => { menuFixture.useShippedMenu = true; });
   afterEach(() => {
@@ -293,15 +292,19 @@ describe('SideMenu — Taxes group header state', () => {
   const headerWeight = testId => screen.getByTestId(testId).querySelector('[data-weight]').getAttribute('data-weight');
 
   it.each([
-    ['/chart-of-accounts', '', 'regular', 'fill'],
-    ['/report-viewer', '?category=finance', 'regular', 'fill'],
-    ['/fiscal-config', '', 'fill', 'regular'],
-    ['/report-viewer', '?category=taxes&report=tax-report', 'fill', 'regular'],
-  ])('at %s%s Taxes is %s and Finance is %s', (pathname, search, taxesWeight, financeWeight) => {
+    ['/chart-of-accounts', '', 'false', 'true'],
+    ['/report-viewer', '?category=finance', 'false', 'true'],
+    ['/fiscal-config', '', 'true', 'false'],
+    ['/report-viewer', '?category=taxes&report=tax-report', 'true', 'false'],
+  ])('at %s%s Taxes open=%s and Finance open=%s, neither highlighted', (pathname, search, taxesOpen, financeOpen) => {
     mockUseLocation.mockReturnValue({ pathname, search });
     render(<SideMenu menuGroups={buildMenuGroups()} expanded onToggle={vi.fn()} />);
-    expect(headerWeight('menu-group-taxes')).toBe(taxesWeight);
-    expect(headerWeight('menu-group-finance')).toBe(financeWeight);
+    expect(screen.getByTestId('menu-group-taxes')).toHaveAttribute('aria-expanded', taxesOpen);
+    expect(screen.getByTestId('menu-group-finance')).toHaveAttribute('aria-expanded', financeOpen);
+    expect(headerWeight('menu-group-taxes')).toBe('light');
+    expect(headerWeight('menu-group-finance')).toBe('light');
+    expect(screen.getByTestId('menu-group-taxes').className).not.toMatch(/bg-card/);
+    expect(screen.getByTestId('menu-group-finance').className).not.toMatch(/bg-card/);
   });
 });
 
@@ -359,7 +362,7 @@ describe('SideMenu — Treasury entry highlighting', () => {
     mockUseLocation.mockReturnValue({ pathname: '/dashboard', search: '' });
   });
 
-  const ACTIVE = /ring-border-control/;
+  const ACTIVE = /border-border-control/;
 
   it('an open aging report highlights Tesorería › Informes and not Finanzas › Informes', () => {
     mockUseLocation.mockReturnValue({ pathname: '/report-viewer', search: '?category=treasury&report=aging-payable' });
@@ -405,15 +408,6 @@ const MENU_GROUPS = [
       { name: 'sales-invoice', label: 'Sales Invoice' },
     ],
   },
-  {
-    group: 'Proof of Concept',
-    icon: 'FlaskConical',
-    section: 'System',
-    items: [
-      { name: 'quick-sales-order', label: 'Quick Sales Order' },
-      { name: 'quick-purchase-order', label: 'Quick Purchase Order' },
-    ],
-  },
 ];
 
 describe('SideMenu', () => {
@@ -428,14 +422,82 @@ describe('SideMenu', () => {
     expect(screen.getByRole('navigation')).toBeInTheDocument();
   });
 
-  // ETP-6155 — Fill is reserved for the navigation rail's active entry; the rest stays Regular.
-  it('draws only the active rail entry with the fill weight', () => {
+  // ETP-6438 — Figma Navigation Rail: every icon is thin-line, the active entry included.
+  it('draws every rail icon with the light weight and none filled', () => {
     render(<SideMenu {...defaultProps} />);
-    const active = screen.getByTestId('menu-item-dashboard');
-    expect(active.querySelector('[data-weight]')).toHaveAttribute('data-weight', 'fill');
-    const nav = active.closest('nav');
-    expect(nav.querySelectorAll('[data-weight="regular"]').length).toBeGreaterThan(0);
-    expect(nav.querySelectorAll('[data-weight="fill"]')).toHaveLength(1);
+    const nav = screen.getByTestId('menu-item-dashboard').closest('nav');
+    expect(nav.querySelectorAll('[data-weight="light"]').length).toBeGreaterThan(0);
+    expect(nav.querySelectorAll('[data-weight="fill"]')).toHaveLength(0);
+    expect(nav.querySelectorAll('[data-weight="regular"]')).toHaveLength(0);
+  });
+
+  it('toggles from the collapse and expand buttons (grey rounded, arrow icons)', () => {
+    const onToggle = vi.fn();
+    const { unmount } = render(<SideMenu {...defaultProps} expanded onToggle={onToggle} />);
+    const collapse = screen.getByTestId('sidebar-collapse');
+    expect(collapse.className).toMatch(/bg-muted/);
+    expect(collapse.className).toMatch(/rounded-lg/);
+    fireEvent.click(collapse);
+    expect(onToggle).toHaveBeenCalledTimes(1);
+    unmount();
+    render(<SideMenu {...defaultProps} expanded={false} onToggle={onToggle} />);
+    fireEvent.click(screen.getByTestId('sidebar-expand'));
+    expect(onToggle).toHaveBeenCalledTimes(2);
+  });
+
+  it('renders the active sub-item as a bordered rounded card with no vertical guide line', () => {
+    mockUseLocation.mockReturnValue({ pathname: '/purchase-order', search: '' });
+    render(<SideMenu {...defaultProps} menuGroups={[
+      { group: 'Purchases', icon: 'Receipt', items: [{ name: 'purchase-order', label: 'Purchase Order' }, { name: 'other', label: 'Other' }] },
+    ]} expanded />);
+    const group = screen.getByTestId('menu-group-purchases');
+    expect(group).toHaveAttribute('aria-expanded', 'true');
+    expect(group.className).not.toMatch(/bg-card|shadow-sm|font-medium/);
+    const active = screen.getByTestId('menu-item-purchase-order');
+    expect(active.className).toMatch(/rounded-md/);
+    expect(active.className).toMatch(/bg-card/);
+    expect(active.className).toMatch(/border-border-control/);
+    expect(active.className).not.toMatch(/font-semibold/);
+    const inactive = screen.getByTestId('menu-item-other');
+    expect(inactive.className).not.toMatch(/bg-card|border-border-control/);
+    expect(active.closest('nav').querySelector('span.w-px')).toBeNull();
+    mockUseLocation.mockReturnValue({ pathname: '/dashboard', search: '' });
+  });
+
+  it('draws the Compras, Tesorería and Finanzas group icons with the light weight', () => {
+    menuFixture.useShippedMenu = true;
+    try {
+      render(<SideMenu menuGroups={buildMenuGroups()} expanded onToggle={vi.fn()} />);
+      ['purchases', 'treasury', 'finance'].forEach(g => {
+        expect(screen.getByTestId(`menu-group-${g}`).querySelector('[data-weight]')).toHaveAttribute('data-weight', 'light');
+      });
+    } finally {
+      menuFixture.useShippedMenu = false;
+    }
+  });
+
+  it('renders an active expanded direct link as a bordered rounded card', () => {
+    render(<SideMenu {...defaultProps} />);
+    const link = screen.getByTestId('menu-item-dashboard');
+    expect(link.className).toMatch(/rounded-md/);
+    expect(link.className).toMatch(/bg-card/);
+    expect(link.className).toMatch(/border-border-control/);
+    expect(link.className).not.toMatch(/font-medium|shadow-sm/);
+  });
+
+  it('gives the Sales group the ShoppingCart icon', async () => {
+    const { readFileSync } = await vi.importActual('node:fs');
+    const menu = JSON.parse(readFileSync(`${process.cwd()}/src/menu.json`, 'utf8'));
+    expect(menu.menu.find(g => g.group === 'Sales').icon).toBe('ShoppingCart');
+    // ...and ICON_MAP resolves it (a missing key would fall back to the Package icon).
+    menuFixture.useShippedMenu = true;
+    try {
+      render(<SideMenu menuGroups={buildMenuGroups()} expanded onToggle={vi.fn()} />);
+      const icon = screen.getByTestId('menu-group-sales').querySelector('[data-weight]');
+      expect(icon).toHaveAttribute('data-icon', 'ShoppingCart');
+    } finally {
+      menuFixture.useShippedMenu = false;
+    }
   });
 
   it('renders the navigation aria label', () => {
@@ -702,7 +764,7 @@ describe('SideMenu', () => {
       const activeLink = screen.getByTestId('menu-item-dashboard');
       const inactiveLink = screen.getByTestId('menu-item-dashboard-extra');
       expect(activeLink.className).toMatch(/bg-card/);
-      expect(activeLink.className).toMatch(/ring-border-control/);
+      expect(activeLink.className).toMatch(/border-border-control/);
       expect(inactiveLink.className).not.toMatch(/bg-card/);
       fireEvent.mouseLeave(trigger);
     });
@@ -889,22 +951,21 @@ describe('SideMenu', () => {
       expect(screen.getByText('Artifacts')).toBeInTheDocument();
     });
 
-    it('hides the Proof of Concept section while its flag is off', () => {
+    it('keeps retired quick order links out of saved favorites', async () => {
+      const user = userEvent.setup();
+      mockUseFeatureFlag.mockReturnValue(true);
+      mockUseFavorites.mockReturnValue({
+        favorites: [
+          { name: 'quick-sales-order', label: 'Quick Sales Order' },
+          { name: 'quick-purchase-order', label: 'Quick Purchase Order' },
+          { name: 'sales-order', label: 'Sales Order' },
+        ],
+      });
       render(<SideMenu {...defaultProps} />);
-      expect(screen.queryByText('Proof of Concept')).not.toBeInTheDocument();
-    });
-
-    it('shows the Proof of Concept section when its flag is on', () => {
-      mockUseFeatureFlag.mockImplementation(key => key === 'proof-of-concept-menu');
-      render(<SideMenu {...defaultProps} />);
-      expect(screen.getByText('Proof of Concept')).toBeInTheDocument();
-    });
-
-    it('keeps the Proof of Concept section hidden when the provider falls back', () => {
-      // A failed provider resolves useFeatureFlag to the declared false default.
-      mockUseFeatureFlag.mockReturnValue(false);
-      render(<SideMenu {...defaultProps} />);
-      expect(screen.queryByText('Proof of Concept')).not.toBeInTheDocument();
+      await user.click(screen.getByTestId('menu-group-favorites'));
+      expect(screen.getByTestId('menu-item-sales-order')).toBeVisible();
+      expect(screen.queryByTestId('menu-item-quick-sales-order')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('menu-item-quick-purchase-order')).not.toBeInTheDocument();
     });
 
     it('keeps a saved accounting-process favorite visible with every feature flag off', async () => {
@@ -1000,5 +1061,80 @@ describe('SideMenu in a support session', () => {
     applySupportSessionFromServer(null, { storage: localStorage });
     render(<SideMenu {...props} />);
     expect(screen.getByTestId('help-menu-open-chat')).toBeInTheDocument();
+  });
+});
+
+describe('SideMenu — "Ayuda y soporte" with unified help (ETP-3504, 11-30): menu with 3 options', () => {
+  const props = { menuGroups: MENU_GROUPS, onToggle: vi.fn(), helpOpensDirectly: true };
+
+  it.each([true, false])('expanded=%s: shows ValerIA, support panel and docs, in that order', (expanded) => {
+    render(<SideMenu {...props} expanded={expanded} onHelpClick={vi.fn()} />);
+    const ids = ['help-open-copilot', 'help-menu-report-bug', 'help-menu-docs'];
+    const nodes = ids.map((id) => screen.getByTestId(id));
+    expect(nodes[0].compareDocumentPosition(nodes[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nodes[1].compareDocumentPosition(nodes[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId('help-menu-open-chat')).toBeNull();
+  });
+
+  it('the ValerIA item opens the Copilot', () => {
+    const onHelpClick = vi.fn();
+    render(<SideMenu {...props} expanded onHelpClick={onHelpClick} />);
+    fireEvent.click(screen.getByTestId('help-open-copilot'));
+    expect(onHelpClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('the support panel and docs items are external links opening in a new tab', () => {
+    render(<SideMenu {...props} expanded onHelpClick={vi.fn()} />);
+    const portal = screen.getByTestId('help-menu-report-bug');
+    expect(portal.getAttribute('href')).toContain('servicedesk/customer/portals');
+    expect(portal.getAttribute('target')).toBe('_blank');
+    expect(portal.getAttribute('rel')).toBe('noopener noreferrer');
+    const docs = screen.getByTestId('help-menu-docs');
+    expect(docs.getAttribute('href')).toBe('https://help.etendo.ai');
+    expect(docs.getAttribute('target')).toBe('_blank');
+    expect(docs.getAttribute('rel')).toBe('noopener noreferrer');
+  });
+});
+
+// The api-keys entry is gated by the public-api-keys flag. The admin restriction
+// (capability isAdminOrClientAdmin) is NOT applied here: it is applied upstream by
+// filterMenuGroupsByAccess, so a menuGroups prop that reaches SideMenu is already role-filtered.
+describe('SideMenu — api-keys entry feature flag', () => {
+  const settingsGroups = () => [{
+    group: 'Settings',
+    icon: 'Gear',
+    items: [
+      { name: 'dashboard', label: 'Home' },
+      { name: 'api-keys', label: 'Public API Keys', featureFlag: 'public-api-keys' },
+    ],
+  }];
+
+  beforeEach(() => {
+    mockUseFavorites.mockReturnValue({ favorites: [] });
+    mockUseLocation.mockReturnValue({ pathname: '/api-keys', search: '' });
+  });
+
+  afterEach(() => {
+    mockUseFeatureFlag.mockReset();
+    mockUseFeatureFlag.mockReturnValue(false);
+  });
+
+  it('hides the api-keys item and keeps its siblings when the flag is off', () => {
+    mockUseFeatureFlag.mockImplementation(() => false);
+    render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
+    expect(screen.getByTestId('menu-item-dashboard')).toBeInTheDocument();
+    expect(screen.queryByTestId('menu-item-api-keys')).not.toBeInTheDocument();
+  });
+
+  it('shows the api-keys item linking to /api-keys when the flag is on', () => {
+    mockUseFeatureFlag.mockImplementation(key => key === 'public-api-keys');
+    render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
+    expect(screen.getByTestId('menu-item-api-keys')).toHaveAttribute('href', '/api-keys');
+  });
+
+  it('turning on another flag does not reveal the api-keys item', () => {
+    mockUseFeatureFlag.mockImplementation(key => key === 'doc-template-selection');
+    render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
+    expect(screen.queryByTestId('menu-item-api-keys')).not.toBeInTheDocument();
   });
 });

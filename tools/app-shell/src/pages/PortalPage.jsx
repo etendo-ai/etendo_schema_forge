@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { CircleNotchIcon, EnvelopeSimpleOpenIcon, FileTextIcon, ProhibitIcon, WarningCircleIcon } from '@phosphor-icons/react';
+import { CircleNotchIcon, ClockIcon, EnvelopeSimpleOpenIcon, FileTextIcon, ProhibitIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { Button } from '@/components/ui/button';
 import { usePortalApiFetch } from '@/lib/portal/usePortalApiFetch.js';
@@ -55,7 +55,10 @@ import {
  * asks for a new one once, on its own, and the backend emails it to the address the document was
  * sent to — never to whoever is looking at this page. The page then says a new link was sent (or
  * was sent recently). A customer who is blocked or inactive, or whose supplier's plan expired,
- * gets "contact the company" and no reason.
+ * gets "contact the company" and no reason. Only the customer's registered addresses (its email
+ * and contact persons) are renewed: a link sent to none of them is never renewed and the page asks
+ * the reader to request the document again from the company (`notRenewable`); a send that mixed
+ * both renews to the registered ones only, and the page says so (`partial`).
  *
  * **The token never stays in the address bar (ETP-6209, QA CP-43).** Third-party tags (GTM,
  * Google Analytics, HubSpot) read `location`, and the token is a password. Links are
@@ -78,7 +81,20 @@ const VIEW = {
   renewed: 'renewed',
   recentlySent: 'recently-sent',
   unavailable: 'unavailable',
+  notRenewable: 'not-renewable',
   renewFailed: 'renew-failed',
+};
+
+/** The renewed / recently-sent copy keys, by whether the renewal left some recipients out. */
+const RENEWED_COPY = {
+  renewed: {
+    full: ['portalRenewedTitle', 'portalRenewedDescription'],
+    partial: ['portalRenewedPartialTitle', 'portalRenewedPartialDescription'],
+  },
+  recentlySent: {
+    full: ['portalRecentlySentTitle', 'portalRecentlySentDescription'],
+    partial: ['portalRecentlySentPartialTitle', 'portalRecentlySentPartialDescription'],
+  },
 };
 
 /** Full-page frame shared by every state, so the portal looks like one surface throughout. */
@@ -109,11 +125,72 @@ function PortalNotice({ testId, icon, title, description, children }) {
   );
 }
 
+/** The renewed / recently-sent screen; `partialRenewal` picks the "registered addresses" copy. */
+function renewedScreen(ui, recently, partialRenewal) {
+  const [titleKey, descriptionKey] = RENEWED_COPY[recently ? 'recentlySent' : 'renewed'][
+    partialRenewal ? 'partial' : 'full'];
+  return (
+    <PortalFrame data-testid="PortalFrame__3db5f6">
+      <PortalNotice
+        testId={recently ? 'portal-recently-sent' : 'portal-renewed'}
+        icon={(
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
+            <EnvelopeSimpleOpenIcon className="h-6 w-6" data-testid="MailCheck__3db5f6" />
+          </span>
+        )}
+        title={ui(titleKey)}
+        description={ui(descriptionKey)}
+        data-testid="PortalNotice__3db5f6" />
+    </PortalFrame>
+  );
+}
+
+/** The "no access" screen for blocked, inactive and plan-expired alike. */
+function unavailableScreen(ui, tenantName) {
+  return (
+    <PortalFrame data-testid="PortalFrame__3db5f6">
+      <PortalNotice
+        testId="portal-unavailable"
+        icon={(
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <ProhibitIcon className="h-6 w-6" data-testid="Ban__3db5f6" />
+          </span>
+        )}
+        title={ui('portalUnavailableTitle')}
+        description={tenantName
+          ? ui('portalUnavailableDescription', { tenantName })
+          : ui('portalUnavailableDescriptionGeneric')}
+        data-testid="PortalNotice__3db5f6" />
+    </PortalFrame>
+  );
+}
+
+/** The expired link that is never renewed: ask the issuing company to resend the document. */
+function notRenewableScreen(ui, tenantName) {
+  return (
+    <PortalFrame data-testid="PortalFrame__3db5f6">
+      <PortalNotice
+        testId="portal-not-renewable"
+        icon={(
+          <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
+            <ClockIcon className="h-6 w-6" data-testid="Clock__3db5f6" />
+          </span>
+        )}
+        title={ui('portalNotRenewableTitle')}
+        description={tenantName
+          ? ui('portalNotRenewableDescription', { tenantName })
+          : ui('portalNotRenewableDescriptionGeneric')}
+        data-testid="PortalNotice__3db5f6" />
+    </PortalFrame>
+  );
+}
+
 /**
  * The full-page screen of every state but "ready" (loading, dead link, renewal, unavailable,
- * failures), or {@code null} when the portal itself is shown.
+ * failures), or {@code null} when the portal itself is shown. `partialRenewal` switches the
+ * renewed / recently-sent copy to "sent to the customer's registered addresses".
  */
-function portalStatusScreen(view, ui, tenantName, onRetry) {
+function portalStatusScreen(view, ui, tenantName, onRetry, partialRenewal = false) {
   if (view === VIEW.loading) {
     return (
       <PortalFrame data-testid="PortalFrame__3db5f6">
@@ -163,42 +240,19 @@ function portalStatusScreen(view, ui, tenantName, onRetry) {
   }
 
   if (view === VIEW.renewed || view === VIEW.recentlySent) {
-    const recently = view === VIEW.recentlySent;
-    return (
-      <PortalFrame data-testid="PortalFrame__3db5f6">
-        <PortalNotice
-          testId={recently ? 'portal-recently-sent' : 'portal-renewed'}
-          icon={(
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-primary/10 text-primary">
-              <EnvelopeSimpleOpenIcon className="h-6 w-6" data-testid="MailCheck__3db5f6" />
-            </span>
-          )}
-          title={ui(recently ? 'portalRecentlySentTitle' : 'portalRenewedTitle')}
-          description={ui(recently ? 'portalRecentlySentDescription' : 'portalRenewedDescription')}
-          data-testid="PortalNotice__3db5f6" />
-      </PortalFrame>
-    );
+    return renewedScreen(ui, view === VIEW.recentlySent, partialRenewal);
   }
 
   // One message for blocked, inactive and plan-expired alike: the reason is the company's
   // business, not the customer's.
   if (view === VIEW.unavailable) {
-    return (
-      <PortalFrame data-testid="PortalFrame__3db5f6">
-        <PortalNotice
-          testId="portal-unavailable"
-          icon={(
-            <span className="flex h-12 w-12 items-center justify-center rounded-full bg-muted text-muted-foreground">
-              <ProhibitIcon className="h-6 w-6" data-testid="Ban__3db5f6" />
-            </span>
-          )}
-          title={ui('portalUnavailableTitle')}
-          description={tenantName
-            ? ui('portalUnavailableDescription', { tenantName })
-            : ui('portalUnavailableDescriptionGeneric')}
-          data-testid="PortalNotice__3db5f6" />
-      </PortalFrame>
-    );
+    return unavailableScreen(ui, tenantName);
+  }
+
+  // The link went only to addresses the customer never registered: it is not renewed, so the
+  // reader has to ask the issuing company to send the document again.
+  if (view === VIEW.notRenewable) {
+    return notRenewableScreen(ui, tenantName);
   }
 
   if (view === VIEW.renewFailed) {
@@ -341,6 +395,7 @@ function portalViewBody({
           token={token}
           kind={current.kind}
           group={current.group ?? null}
+          search={current.q ?? null}
           identity={identity}
           logoUrl={logoUrl}
           onNavigate={onNavigate}
@@ -408,6 +463,8 @@ export default function PortalPage() {
   monthsRef.current = months;
   // The renewal already requested in this page's life, `{ token, request }` (see renewOnce).
   const renewalRef = useRef(null);
+  // Whether the last renewal went to the customer's registered addresses only (`partial`).
+  const [partialRenewal, setPartialRenewal] = useState(false);
 
   useEffect(() => {
     const trimmed = token.trim();
@@ -420,6 +477,8 @@ export default function PortalPage() {
 
     let active = true;
     setView(VIEW.loading);
+    // A renewal's `partial` belongs to the token it answered for; never carry it to another one.
+    setPartialRenewal(false);
 
     const showError = (error) => {
       if (!active) return;
@@ -440,7 +499,10 @@ export default function PortalPage() {
         if (!active) return;
         if (result.state === PORTAL_LINK_STATE.unavailable) {
           setView(VIEW.unavailable);
+        } else if (result.state === PORTAL_LINK_STATE.notRenewable) {
+          setView(VIEW.notRenewable);
         } else if (result.state === PORTAL_LINK_STATE.renewed) {
+          setPartialRenewal(result.partial === true);
           setView(result.renewal === PORTAL_RENEWAL.recentlySent ? VIEW.recentlySent : VIEW.renewed);
         } else {
           // The link had not expired after all (clock skew): load the portal normally.
@@ -561,7 +623,7 @@ export default function PortalPage() {
   }, [apiFetch, trimmedToken]);
 
   const statusScreen = portalStatusScreen(view, ui, identity?.tenantName,
-    () => setAttempt((value) => value + 1));
+    () => setAttempt((value) => value + 1), partialRenewal);
   if (statusScreen) return statusScreen;
 
   const body = portalViewBody({

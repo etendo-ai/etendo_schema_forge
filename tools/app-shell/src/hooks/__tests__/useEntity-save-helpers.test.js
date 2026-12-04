@@ -128,6 +128,7 @@ const {
   reportMissingRequiredFields,
   shouldRefetchAfterSave,
   resolveSavedRecordAfterSave,
+  mergeSavedRecord,
   showSaveSuccessToast,
   isEmailField,
 } = mod;
@@ -1022,6 +1023,15 @@ describe('getSaveSuccessMessage / showSaveSuccessToast', () => {
     assert.equal(getSaveSuccessMessage(false, interpolatingUi()), 'recordSaved');
   });
 
+  // ETP-6516 — a spec words its own confirmation through a `recordCreated.<spec>` locale entry; without one the
+  // generic text is used.
+  it('a spec-specific locale entry wins over the generic text, and a missing one falls back', () => {
+    const ui = (key) => (key === 'recordCreated.remittance' ? 'Remesa creada correctamente.' : key);
+    assert.equal(getSaveSuccessMessage(true, ui, 'remittance'), 'Remesa creada correctamente.');
+    assert.equal(getSaveSuccessMessage(true, ui, 'sales-order'), 'recordCreated');
+    assert.equal(getSaveSuccessMessage(false, ui, 'remittance'), 'recordSaved');
+  });
+
   it('resolves the message only when not silent', () => {
     const ui = spy((key) => key);
     showSaveSuccessToast(true, true, ui);
@@ -1037,6 +1047,46 @@ describe('shouldRefetchAfterSave', () => {
     assert.ok(!shouldRefetchAfterSave({ id: '1' }, false));
     assert.ok(!shouldRefetchAfterSave({}, true));
     assert.ok(!shouldRefetchAfterSave(null, true));
+  });
+});
+
+describe('mergeSavedRecord', () => {
+  // ETP-5673: core omits `<fk>$_identifier` for a null FK, so the companion of an FK the save
+  // just emptied must be cleared instead of surviving the merge.
+  it('clears the companion of an FK the response set to null and whose label it omits', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja', name: 'A' }, { account: null });
+    assert.equal(merged.account, null);
+    assert.equal(merged['account$_identifier'], null);
+    assert.equal(merged.name, 'A');
+  });
+
+  it('treats an empty-string FK the same as null', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja' }, { account: '' });
+    assert.equal(merged['account$_identifier'], null);
+  });
+
+  it('keeps the companion of an FK the response omits entirely (ETP-5101)', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja' }, { name: 'B' });
+    assert.equal(merged['account$_identifier'], 'Caja');
+  });
+
+  it('keeps the companion of an FK the response returns with a value but no label', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja' }, { account: 'acc-1' });
+    assert.equal(merged['account$_identifier'], 'Caja');
+  });
+
+  it('lets a companion the response does carry win', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja' }, { account: null, 'account$_identifier': '' });
+    assert.equal(merged['account$_identifier'], '');
+  });
+
+  it('does not invent a companion key for a plain null field', () => {
+    const merged = mergeSavedRecord({ description: 'x' }, { description: null });
+    assert.equal('description$_identifier' in merged, false);
+  });
+
+  it('merges onto a missing previous state', () => {
+    assert.deepEqual(mergeSavedRecord(null, { id: '1', account: null }), { id: '1', account: null });
   });
 });
 

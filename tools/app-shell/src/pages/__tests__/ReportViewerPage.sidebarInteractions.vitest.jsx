@@ -217,6 +217,21 @@ describe('ReportViewerPage — ReportSidebar select / boolean / date interaction
     expect(screen.queryByTestId('field-groupBy')).toBeNull();
   });
 
+  // The manual report-adjust benchmark (e2e/tests/benchmarks) drives the old viewer through these ids and never runs in CI.
+  it('exposes the ids the report-adjust benchmark depends on (param, section header, run)', async () => {
+    mockSearchParams = new URLSearchParams({ report: 'report-date' });
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      if (url === '/api/reports') return Promise.resolve(makeReportsListResponse([{ ...DATE_REPORT, sections: [{ id: 'primary', label: { en_US: 'Primary' } }] }]));
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [] }) });
+    });
+
+    render(<ReportViewerPage />);
+
+    expect(await screen.findByTestId('ReportSidebar__param-dateFrom')).toBeInTheDocument();
+    expect(screen.getByTestId('ReportSidebar__section-primary')).toBeInTheDocument();
+    expect(screen.getByTestId('ReportSidebar__run')).toBeInTheDocument();
+  });
+
   // ETP-6083: the Balance's Grupo / Epígrafe folds (`dynamicOnly`) only exist in the interactive view.
   it('hides a dynamicOnly option from the old viewer and keeps the legacy-only and shared ones', async () => {
     const LEVEL_REPORT = {

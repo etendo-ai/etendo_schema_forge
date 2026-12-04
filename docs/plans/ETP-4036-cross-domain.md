@@ -83,7 +83,8 @@ Shared components used by every generated window:
 - `tools/app-shell/src/windows/custom/purchase-invoice/__tests__/PurchaseInvoiceHeaderTable.test.js`
   — updated; all pass.
 - `e2e/tests/flows/purchase-invoice-type-filter.mocked.spec.js` — new E2E
-  mocked spec covering type-filter pill, selection, and reset.
+  mocked spec covering type-filter pill, selection, and reset (since ETP-6526
+  folded into `e2e/tests/flows/purchases/purchase-invoice-batuz-column.mocked.spec.js`).
 - `cli/test/bottom-panels-rollout.test.js` — updated test names to match
   `import-return` / `openImportReturnModal` (was `import-order`).
 - Full CLI test suite: 0 failures.

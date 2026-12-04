@@ -51,7 +51,7 @@ The Contacts window should let users maintain a shared business-partner master r
   - **Banner** (`contactsEmptyGuideBanner`) with a **"Ver guía"** link that launches the `create-contact` walkthrough through `useLaunchWalkthrough('contacts_empty_state')`, the same steps as the topbar "Tutoriales guiados" menu. The banner is hidden when that tutorial is not available.
 - The list supports hover actions (`hoverRowActions={true}`): hovering a row reveals a circular pencil icon (edit) and a circular trash icon (delete) at the right end of the row. When a row is in edit mode the pencil becomes a ✓ (confirm save) and the trash becomes an ✗ (cancel edit). Clicking the row while it is in edit mode does not navigate to the detail view.
 - Inline editing is conditional on contact type (`etgoIsperson`): for **Persona** records only `etgoFirstname`, `etgoLastname`, `etgoWeb`, `etgoEmail`, and `etgoPhone` become inputs — `name` (Razón Social) remains read-only because `ContactNameSyncHandler` rebuilds it server-side from first + last. For **Empresa** records only `name`, `etgoWeb`, `etgoEmail`, and `etgoPhone` become inputs — `etgoFirstname` and `etgoLastname` remain read-only. The PATCH payload therefore contains different fields per type.
-- The "Tipo" column in the advanced filter panel maps to a hidden virtual enum column (`__contactType`) that accepts "Cliente" and "Proveedor" as values and translates them via a `buildCriteria` hook into real backend boolean criteria (`customer = true/false`, `vendor = true/false`). The visible "Tipo" table column is separate and only displays the business-role badges.
+- The "Tipo" column in the advanced filter panel maps to a hidden virtual enum column (`__contactType`) that accepts "Cliente" and "Proveedor" as values and translates them via a `buildCriteria` hook into real backend boolean criteria (`customer = true/false`, `vendor = true/false`). The visible "Tipo" table column is separate and only displays the business-role badges. The enum picker is multi-select, so the hook (`buildContactTypeCriteria` in `ContactsTable.jsx`) receives an **array** of codes (a scalar is still accepted for presets saved before multi-select). **Es** with several values ORs `= true` (`Tipo es Cliente, Proveedor` lists every contact that is either); **No es** ANDs `= false`. One value is sent as a flat clause; several are wrapped in their own `AdvancedCriteria` junction, so an outer OR between filter rows cannot turn the AND into an OR. `Tipo es Proveedor` includes contacts that are both Cliente and Proveedor. An empty or unknown value adds no criteria. Before ETP-6474 the hook only compared scalars, so every value the picker sent returned `null` and the filter showed its "1" indicator while filtering nothing. The MCP was never affected: `etendo_list` filters on the real `customer`/`vendor` properties.
 - When one or more rows are selected, the shared floating `SelectionToolbar` (ETP-4972) appears as a viewport-fixed dark pill pinned bottom-center of the screen — additive, not a replacement of the idle toolbar above it — showing: count on the left; ListView's generic "Delete selected" button (`data-testid="bulk-delete-selected"`, ETP-5758 — the window's former bespoke trash button rendered via `selectionBarRightActions` was removed) on the right; `SelectionToolbar` renders its own trailing close (×) button. The **Imprimir** button is hidden for this window via `listViewOptions.hidePrint: true` (the **Vista Previa** button was removed unconditionally from every window's selection bar in ETP-4644, so it no longer needs a per-window flag). The X clears the selection immediately and also resets the DataTable's internal checkbox state via a `clearSelectionTrigger` counter passed from `ListView`.
 - Single-row delete goes through the app's shared row-quick-actions pipeline (`RowQuickActions`'s `onDelete` → `ListView`'s `defaultRequestDelete` → `useRowDelete`, `tools/app-shell/src/hooks/useRowDelete.jsx`) — **not** `ContactsTable`'s own `confirmDelete`, which is unreachable dead code for this window (see the `ContactsTable.jsx` bullet in "Automated evidence" below). Bulk delete is ListView's generic action (`useBulkRowDelete`, `tools/app-shell/src/hooks/useBulkRowDelete.jsx`, since ETP-5758), which uses the shared `runBatchDelete`/`toastBatchDeleteOutcome` utilities (`tools/app-shell/src/lib/batchDelete.js`). Both single-row and bulk delete parse NEO Headless / Etendo JsonDataService error bodies through `extractErrorMessage` from `tools/app-shell/src/hooks/useEntity.js`, which maps FK-violation error shapes to the translated `deleteBlockedByReferences` message and displays it via `toast.error` (single-row) or `toast.warning`/`toast.error` (bulk, per outcome). Before ETP-3660, failed DELETEs were silently swallowed.
 - The detail top bar exposes a Company/Person toggle backed by local contacts window context. Each option is a radio (ETP-5600, Figma `_Base Radio`): a 16px circle with an inset 1.5px ring and an exactly centred 8px dot when selected, a darker ring on hover, and a focus ring on the circle when the radio has keyboard focus. That toggle changes which header fields are rendered: Company mode excludes first/last name; Person mode excludes commercial name and marks first/last name as required. The required constraint is frontend-only — the backend concatenates first + last name into the `name` column on save, so both fields must be filled for that to work correctly.
@@ -69,6 +69,7 @@ The Contacts window should let users maintain a shared business-partner master r
   - the Customer and Vendor flags are rendered by the shared `SquareCheckbox` (`windows/custom/shared/SquareCheckbox.jsx`: square box, label to its right, one row), each heading its own muted card (`bg-muted rounded-lg p-3`) that holds that side's billing fields;
   - customer and vendor blocking are rendered as a `PillToggle` switch labelled **"Bloquear"** (label to the right of the switch), placed right after Condiciones de pago, not as checkboxes or radios (ETP-5519, see below);
   - the billing fields per side (Price List, Payment Method, Account, Condiciones de pago and the Bloquear switch — on both the customer and the vendor side) are rendered by ONE EntityForm in its default 3-column grid, Bloquear being the grid's `trailing` cell, so all five controls share the same column width and stay aligned (ETP-5519). The third selector in the top row uses `FIN_Financial_Account_ID` for customer and `PO_Financial_Account_ID` for vendor. Both are labelled **"Cuenta" / "Account"** (ETP-5328 reverted ETP-4017's vendor-side rename to "Cuenta contable de gastos" / "Expense Account"). The two labels are declared independently in `decisions.json → window.labelOverrides` and happen to share copy — they are still two different AD columns, so changing one does not change the other.
+  - the vendor side has one more selector after Condiciones de pago: **"Categoría de impuestos de proveedor" / "Vendor Tax Category"** (`taxCategory`, `PO_BP_TaxCategory_ID`, ETP-6428), so its grid reads Tarifa de compra, Método de pago, Cuenta / Condiciones de pago, Categoría de impuestos de proveedor, Bloquear. C_GETTAX reads it to propose the withholding tax on purchase documents (e.g. "Servicios Profesionales Normal" proposes "21% -15%R"); the options are the System-level BP tax categories. The panel writes through the `businessPartner` entity, so `decisions.json → entities.businessPartner.fields.taxCategory` is `editable` (`form: false`, rendered only by `BillingPreferencesForm`) and the label comes from `window.labelOverrides.PO_BP_TaxCategory_ID`. The customer counterpart (`sOBPTaxCategory`, `SO_Bp_Taxcategory_ID`) is still not shown in this panel.
 - Before the header is saved, the financial panel suppresses effective billing-preference editing and clears prefilled billing values from the unsaved draft so those values are not posted too early.
 - The two type checkboxes of the financial panel read **Cliente** and **Proveedor** — with the `contact-category-type` flag on, **Cliente** and **Proveedor/Acreedor** (`contactVendorCreditor`, ETP-5791; the generic `vendor` key stays "Proveedor" for every other use), and on a saved contact changing the Contact Category overwrites both with the new category's flags — see *ETP-5791* below.
 - The discount selector (native `<select>`) is only visible after the header exists **and** there is at least one available discount option in the catalog. If the catalog returns no options the selector is not rendered, so the "Ninguno" empty state never appears without meaningful choices.
@@ -128,7 +129,7 @@ The Contacts window should let users maintain a shared business-partner master r
 7. In the Financial tab, verify the Credit section shows as a horizontal row: descriptive text on the left, stepper on the right. Click + rapidly five times; confirm the UI updates immediately on each click but only **one PATCH request** is sent to the backend after you stop clicking (verify in the Network tab). Confirm − does not go below 0.
 8. Verify a horizontal separator line (`<hr>`) appears between the Credit section and the Billing Preferences section.
 9. In the Financial tab, verify the Customer and Vendor flags are square checkboxes with the label to their right, each at the top of its own grey card.
-10. When Customer is enabled, verify billing fields appear in two rows: top row (Tarifa, Método de pago, Cuenta); bottom row (Condiciones de pago, then the **Bloquear** switch). When Vendor is enabled, verify the equivalent block shows: top row (Tarifa de compra, Método de pago, Cuenta); bottom row (Condiciones de pago, **Bloquear** switch).
+10. When Customer is enabled, verify billing fields appear in two rows: top row (Tarifa, Método de pago, Cuenta); bottom row (Condiciones de pago, then the **Bloquear** switch). When Vendor is enabled, verify the equivalent block shows: top row (Tarifa de compra, Método de pago, Cuenta); bottom row (Condiciones de pago, Categoría de impuestos de proveedor, **Bloquear** switch). Open Categoría de impuestos de proveedor and confirm it lists the System BP tax categories and, on a contact that already has one, opens on that value.
 11. Verify customer and vendor blocking show as a `[switch] Bloquear` toggle, not as checkboxes or radios. Default is off (not blocked).
 12. In the Financial tab, verify customer and vendor flags control the related billing-preference sections.
 13. Select a payment method in the financial section and confirm the eligible financial account selector is filtered to only accounts compatible with that payment method.
@@ -150,7 +151,7 @@ The Contacts window should let users maintain a shared business-partner master r
 24. Select two rows where one cannot be deleted (e.g. test9 + test6). Click the bulk trash button in the selection bar, confirm the dialog. Confirm neither row is deleted and a toast shows the error. Confirm the other row (test6) was NOT deleted.
 25. Select two rows that can both be deleted. Click the bulk trash button, confirm. Confirm both rows disappear and the selection is cleared.
 26. With rows selected, click the X button in the selection bar. Confirm the selection bar disappears AND all row checkboxes are visually unchecked.
-27. In the advanced filter panel, confirm "Tipo" appears as a filterable field with "Cliente" and "Proveedor" options. Apply `Tipo = Cliente` and confirm only customer contacts are shown. Apply `Tipo = Proveedor` and confirm only vendor contacts are shown.
+27. In the advanced filter panel, confirm "Tipo" appears as a filterable field with "Cliente" and "Proveedor" options. Apply `Tipo = Cliente` and confirm only customer contacts are shown. Apply `Tipo = Proveedor` and confirm only vendor contacts are shown, including those that are also customers. Apply `Tipo = Cliente, Proveedor` and confirm every contact with either role is shown; apply `Tipo ≠ Cliente` and confirm no customer remains.
 28. Confirm the Tipo column shows **Cliente** in purple (`#F4F1FD` bg / `#4316CA` text) and **Proveedor** in blue (`#F0FAFF` bg / `#0075AD` text).
 29. Open a saved record and confirm the **Attachments** tab is visible in the tab strip. Upload a file and verify it appears in the table. Download it and delete it. When multiple files exist, tick two rows and confirm the selection bar appears with the selected count, that its ZIP download brings only the ticked files, and that its delete asks for confirmation first. The table header carries no 'Download all (ZIP)' or 'Delete all' control any more (ETP-5526).
 30. **New split button (ETP-5600).** In the list toolbar confirm there is no standalone import icon; open the chevron of **"Nuevo contacto"** and confirm **"Importar contactos"** opens the import dialog. With a read-only role, confirm the New button is gone and the standalone import icon is back.
@@ -177,7 +178,7 @@ The Contacts window should let users maintain a shared business-partner master r
 - `modules/com.etendoerp.go/src-test/src/com/etendoerp/go/schemaforge/ContactNameSyncHandlerTest.java` contains 14 JUnit 5 unit tests (>80 % coverage) for `ContactNameSyncHandler`: happy paths (first-name-only change, last-name-only, both changed, trimming, null partial names), isPerson guards (false, null), no-changes guard, blank-name guard, isValidEvent guards (TriggerHandler disabled, wrong entity), and getObservedEntities caching. Uses `MockedStatic<ModelProvider>` and `MockedStatic<TriggerHandler>`; resets the static `entities` field via reflection in `@BeforeEach`.
 - `tools/app-shell/src/lib/apiError.js` is the shared utility for parsing non-ok fetch Responses into human-readable error messages. It supports NEO Headless format (`{error: {message}}`), Etendo JsonDataService format (`{response: {error: {message|string}}}`), top-level `{message}`, and falls back to `Error ${status}` for non-JSON bodies. `ContactsTable.jsx` is the only place in the app-shell that still imports it (its own `confirmDelete`), and that path is unreachable dead code for this window (see the `ContactsTable.jsx` bullet above) — bulk delete never uses it (it goes through `extractErrorMessage` from `useEntity.js` in the generic `useBulkRowDelete`, see above).
 - `tools/app-shell/src/components/contract-ui/DataTable.jsx` now accepts `clearSelectionTrigger` (number, default 0); a `useEffect` watching it resets the internal `selectedRows` Set when the value increments. `ListView.jsx` owns a `clearSelectionCounter` state, increments it as part of its `clearSelection` callback, and passes it as `clearSelectionTrigger`. This ensures checkboxes are visually cleared when the X button is pressed, not just the parent's array state.
-- `tools/app-shell/src/lib/__tests__/apiError.test.js`, `tools/app-shell/src/components/ui/__tests__/checkbox.test.js`, `tools/app-shell/src/components/ui/__tests__/custom-icons.test.js`, and a new `buildCriteria` describe block in `tools/app-shell/src/lib/__tests__/gridQuery.test.js` provide automated regression coverage for the ETP-3660 additions.
+- `tools/app-shell/src/lib/__tests__/apiError.test.js`, `tools/app-shell/src/components/ui/__tests__/checkbox.test.js`, `tools/app-shell/src/components/ui/__tests__/custom-icons.test.js`, and a new `buildCriteria` describe block in schema_forge_core `packages/app-shell-core/src/lib/__tests__/gridQuery.test.js` provide automated regression coverage for the ETP-3660 additions.
 - `tools/app-shell/src/windows/custom/contacts/__tests__/ContactsFinancialPanel.test.js` (ETP-3660) — 9 source-read assertions covering `CreditLimitStepper` debounce behavior (debounceRef declaration, clearTimeout before scheduling, 400 ms delay, null reset after firing, useEffect cleanup on unmount, absence of the old direct `setTimeout(onBlur, 0)`), the `<hr>` separator presence, and `BillingPreferencesForm` props wiring.
 - `tools/app-shell/src/components/ui/__tests__/add-line-button-hide-chevron.test.js` (ETP-3660) — 5 source-read assertions verifying the `hideChevron` prop default, the `!hideChevron` guard around divider and dropdown, full `borderRadius: 7` when chevron is hidden, primary button always rendered, and `DIVIDER_STYLE` rendered only inside the `!hideChevron` block.
 - No contacts-window-specific E2E test was found in the current repo. Generic route-loading and shared entity-flow evidence lives in `docs/generated-custom-windows/app-shell-functional-flows.md`, including registry-backed window loading and shared child-refresh/defaults behavior.
@@ -339,7 +340,7 @@ Explicit **Refresh** still forces a network revalidation (bypasses freshness).
 
 **What changed.** The derivation of the two AD-mandatory `AD_User` columns that this window does not expose as editable fields moved out of the app-shell's generic `useEntity` hook into a dedicated `NeoHandler`. The hook used to branch on hardcoded entity names (`contact` / `adUser` / `user` / `businessPartner` / `bpartner`) inside `applyContactsRequiredFields`, violating the "no window-specific logic in generic services" principle — the metadata-driven runtime must stay entity-agnostic.
 
-**New handler.** `ContactHandler` (`@Named("contactHandler")`, `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/handlers/ContactHandler.java`) is a `handle()` pre-hook on the contacts spec's `contact` entity, routed via `entities.contact.javaQualifier` in `decisions.json`:
+**New handler.** `ContactHandler` (`@NeoExtension(spec = "contacts", entity = "contact")`, `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/handlers/ContactHandler.java`) is a `handle()` pre-hook on the contacts spec's `contact` entity, bound by the annotation (no `javaQualifier` in `decisions.json` since ETP-6455):
 
 - **`name`** (`AD_User.Name`, mandatory, declared `readOnly / form: false`) — derived as `firstName + " " + lastName` when the effective name is blank: the body value on POST, the persisted `ad_user.name` on PATCH/PUT (merging body and persisted parts for whichever half the body omits, mirroring `BusinessPartnerHandler#deriveNameFromPerson`). An explicit name always wins.
 - **`username`** (`AD_User.Username`, AD-mandatory, not declared as a Schema Forge field at all) — derived from `name` on **POST only**, when blank. `NeoHiddenMandatoryDefaultsResolver` cannot cover it: that resolver only handles mandatory columns that are *not* exposed as SF fields **and** have an AD default, and it runs on the `/defaults` pre-fill path, so it cannot see values the user just typed.
@@ -359,7 +360,9 @@ Both are truncated to the column length — `AD_User.Name` and `AD_User.Username
 
 **Regeneration side effect.** The `make regen` this change required also brought `oBTIKVIESStatus` up to date in `contract.json` / `contract.mcp.json` / `BusinessPartnerForm.jsx` (`defaultValue: 'P'`, `maxLength` 10 → 60). That is not stray drift: it completes the contacts artifact regeneration called for by ETP-4144 (see `schema_forge_core/docs/plans/ETP-4144-cross-domain.md` § `window:contacts` — artifact regeneration), whose output never reached this repo's committed artifacts. Re-running the regen reproduces it, since it is a faithful read of AD.
 
-**Automated evidence.** `ContactHandlerTest.java` — 16 JUnit 5 tests covering the method guards, POST name derivation (both parts, one part, explicit name wins, 60-char truncation), POST username derivation (from derived name, from explicit name, existing username respected, truncation), PATCH derivation from persisted parts, the persisted-name and blank-record-id guards, and the regression that PATCH never touches `username`. `BusinessPartnerHandlerTest#testHandlePostTruncatesInjectedSearchKeyToColumnLength` covers the 40-char guard. On the front end, the obsolete `applyContactNameDefaults` / `applyContactsRequiredFields` suites were removed and `buildPatchPayload`'s now-unused `entity` parameter dropped; `buildPatchPayload` gained a test asserting a contact PATCH carries only the changed fields.
+**Name required on create (ETP-6455).** A contact created with no name and no first or last name is refused by the pre-hook with `400 MISSING_REQUIRED_FIELDS ["name"]` before any insert (the same body the database not-null fallback returned, without the Hibernate SQL ERROR). `PATCH`/`PUT` are never refused by this check.
+
+**Automated evidence.** `ContactHandlerTest.java` — JUnit 5 tests (plus, since ETP-6455, the empty/blank/null-name refusals on POST, the valid-create fall-through and the PATCH that is not refused) covering the method guards, POST name derivation (both parts, one part, explicit name wins, 60-char truncation), POST username derivation (from derived name, from explicit name, existing username respected, truncation), PATCH derivation from persisted parts, the persisted-name and blank-record-id guards, and the regression that PATCH never touches `username`. `BusinessPartnerHandlerTest#testHandlePostTruncatesInjectedSearchKeyToColumnLength` covers the 40-char guard. On the front end, the obsolete `applyContactNameDefaults` / `applyContactsRequiredFields` suites were removed and `buildPatchPayload`'s now-unused `entity` parameter dropped; `buildPatchPayload` gained a test asserting a contact PATCH carries only the changed fields.
 
 **Contact persons vs Go users — email (ETP-5194).** A contact person (the Persona tab, entity `contact`) is an `AD_User` row, the same table the Users window edits. Its email is edited here, through spec `contacts`, entity `contact`: `ContactHandler` applies no email lock and never sends an invitation, so a contact person's address can be changed freely and a contact is never invited by any flow. **One exception:** any `AD_User` linked to the business partner is listed here, so an Etendo user (the tenant owner, or a user with an invitation of its own) can show up as a contact person if it was given a business partner (through MCP/REST or the classic backend). Changing such a record's email here is refused with the 400 `This contact is an Etendo user: change its email through spec 'user', entity 'user'` (SPA key `backendError.contactEmailIsGoUser`), so it cannot bypass the Users window's correction window, username re-derivation and re-invite (`UserEmailCorrection#rejectContactPathEmailChangeOnGoUser`, called from `ContactHandler` on PATCH/PUT; fails closed with a 500 on a lookup error). Other fields, and the email of a real contact person, are unaffected. The Users window (spec `user`, entity `user`, `UserRoleAssignmentHandler`) is the opposite: its email is locked except during the ETP-5194 correction window, and every correction re-invites. A record that was never invited (a contact) reached through `user/user` is refused with the 400 `This user was never invited to Etendo (for example, a business partner contact person): edit its email through spec 'contacts', entity 'contact'` (SPA key `backendError.userEmailNotAGoUser`), so an MCP agent that picked the wrong spec is pointed here. Full rule: `user.md`, "Email correction window" under "Invite-on-create flow".
 
@@ -1932,8 +1935,9 @@ A customer's SEPA direct-debit mandate is edited in the **Financial** tab, in a 
 
 - *Flag on, create of a customer:* an empty mandate ID stores the contact's tax ID (`TaxID`, the CIF, cut to 35); an empty signature date stores today. `IsCustomer` defaults to `Y` in AD, so a create that does not send `customer` counts as a customer. The new form already receives the date from `GET /contacts/businessPartner/defaults`; the ID stays empty until the save.
 - *Flag on, any later save of a customer:* each mandate field that is empty in the database AND not sent in the body is filled: the ID with the current tax ID (the one the body sends, else the stored one), the date with the contact's creation date (`Created`). So a customer created before the feature, or while the flag was off, gets its mandate on its next save.
-- A value that is sent always wins.
-- A field sent empty is a clear for that save only. Nothing remembers it, so the next save that does not send the key fills it again. A mandate cannot be cleared for good.
+- A non-empty value that is sent always wins.
+- *Mandate ID sent empty (CP-7, ETP-6148):* a customer with a tax ID gets the tax ID back in that same save (the current one, as above), exactly as a create does, so a customer with a CIF never keeps an empty mandate reference. Without a tax ID the empty value is saved.
+- *Signature date sent empty:* a clear for that save only. Nothing remembers it, so the next save that does not send the key fills it again with the creation date.
 - A stored value is never overwritten, so a change of the tax ID never moves a stored mandate ID.
 - A non-customer is never filled. A create of a non-customer drops the two keys (only the form's DEFAULTS put them there); an update of a non-customer keeps what it carries. On an instance without OBSEPAD (the DAL model has no `obsepadMandateIdentifier`) the rule is a no-op.
 - *Flag off:* both keys are dropped from the write body, silently: never persisted, never rejected. Same contract as `structured-address-for-sepa` on the address (`BpLocationHandler`), chosen over a 403 because the MCP schema still advertises the two fields while the flag is off, and a 403 would refuse the whole contact save for two stray keys.
@@ -1944,7 +1948,7 @@ A customer's SEPA direct-debit mandate is edited in the **Financial** tab, in a 
 1. Flag off for the account: the section does not appear; a `PATCH /sws/neo/contacts/businessPartner/{id}` carrying `obsepadMandateIdentifier` saves the rest and leaves the mandate untouched.
 2. Flag on: create a customer with a tax ID and no mandate: the saved record has mandate ID = tax ID and signature date = today. Type another ID and date: they are kept.
 3. Flag on, an existing customer with an empty mandate: edit any other field and save: the mandate takes the tax ID and the creation date.
-4. Flag on: clear the mandate ID and save: it is saved empty. Edit any other field and save again: it is filled with the tax ID.
+4. Flag on: clear the mandate ID of a customer with a tax ID and save: it is saved with the tax ID (CP-7). Without a tax ID it is saved empty.
 5. Flag on: change the tax ID of a customer with a mandate ID: the mandate ID does not change.
 6. A vendor-only contact: no section, and nothing is filled.
 
@@ -1984,3 +1988,109 @@ is the customer portal link (contacts action `portalLink`, com.etendoerp.go
 first pilots of MCP test `w-portal-link` the agent handed over the record URL instead. The text lives
 in this window's `decisions.json` and in `com.etendoerp.go`'s `ETGO_SF_ENTITY` sourcedata; keep both
 equal.
+
+## ETP-6225 — Import: phones with spaces, and the phone error on its column
+
+**The `isPhone` flag.** `window.import.fields[etgoPhone]` declares `"isPhone": true`. The core import
+dialog (`@etendo-ai/app-shell-core`, `lib/import/normalizePhone.js`) only normalizes the columns that
+declare it, never by guessing from the field name. On those columns it removes whitespace before the
+review-time check and before sending: `+34 910 565 400` is sent as `+34910565400`, and a numeric Excel
+cell comes back as plain digits (no `.0`, no exponent). A leading apostrophe is kept, so
+`'+34 910 565 400` is still refused. Without the flag none of this runs, and every spaced phone reached
+the backend as typed. QA pass 2 caught exactly that: the core change had shipped, but this window never
+declared the flag. `importTemplateRoundTrip.vitest.js` now fails if the flag is dropped. The contact
+person's `phone` (`AD_User.Phone`, `headerScope: contact`) deliberately has no flag: the backend applies
+no 15-character rule to it.
+
+The review-time message is the `importErrorInvalidPhone` key, in `en_US`, `es_ES` and `es_AR`. The core
+PR used the key without adding it, so the cell showed the English fallback until the manual QA of this fix.
+
+**Server side.** `BusinessPartnerHandler` (com.etendoerp.go) also strips whitespace from an incoming
+`etgoPhone` (`stripPhoneWhitespace`) before the format check and before the value is stored. That covers
+every channel (form, import, `/batch`, MCP): `+34 (910) 565-400` is accepted and stored as
+`+34(910)565-400` (15 characters). A persisted phone is compared without its spaces too, so a legacy
+`+34 910 565 400` sent back unchanged by an edit form is still treated as unchanged. A rejected phone,
+NIF, email or website comes back as a 400 keyed by field (`response.errors.<field>`), and the import
+review marks that column in red with the message instead of showing a generic row error.
+
+**Export.** The CSV export writes the phone without spaces and without a leading `'`. Formula
+neutralization still applies to real formula payloads (`docs/security/csv-neutralization-fixtures.md`
+in com.etendoerp.go), so an exported file re-imports unchanged.
+
+## ETP-6474 — Same header order for Persona and Empresa; address popup inside "Nuevo contacto"
+
+**Header field order.** The General header form is limited to two rows behind "Mostrar más datos"
+(`DetailView` passes `initialRows={2}`). When the fields overflow those rows, `partitionInitialRows`
+(`components/contract-ui/formResponsiveLayout.js`) moves required, non-read-only fields first. Persona has
+one field more than Empresa (Nombre + Apellidos instead of Razón Social), so Persona overflowed and was
+reordered while Empresa kept the declared order: the two layouts differed.
+
+The rule now: **declare the required fields first** in `decisions.json → entities.businessPartner.fields[*].order`,
+so the collapse never has anything to move and both modes share one order. Current order:
+`name` (2) | `etgoFirstname` (3) · `etgoLastname` (4) · `businessPartnerCategory` (5) · `oBTIKTaxIDKey` (6) ·
+`etgoIdentifier` (7, read-only) · `taxID` (8) · `oBTIKVIESStatus` (9, only for NIF Intracomunitario) ·
+`etgoWeb` (10) · `etgoEmail` (11) · `etgoPhone` (12). `searchKey` keeps order 1 but is not on the form.
+At 4 columns:
+
+| Mode | Row 1 | Row 2 | Behind "Mostrar más datos" |
+|---|---|---|---|
+| Persona | Nombre · Apellidos · Categoría de contacto · Clave NIF País Residencia | Identificador · NIF · Página web · Correo electrónico | Teléfono |
+| Empresa | Razón Social · Categoría de contacto · Clave NIF País Residencia · Identificador | NIF · Página web · Correo electrónico · Teléfono | — |
+
+At 3 columns the same order is cut after six fields. When adding a field to this form, give a required
+field an `order` before `etgoIdentifier`, or the collapse will start reordering the form again. No field's
+mandatory flag changed; the form `order` is not pushed to NEO (`push-to-neo` only pushes grid order).
+
+**Address popup inside "Nuevo contacto".** The Dirección tab's "+ Añadir dirección" opens
+`LocationEditorModal` (`windows/custom/shared/`), a hand-rolled `position: fixed` overlay rendered in place,
+not portaled. Inside the "Nuevo contacto" popup (`RecordCreateModal`, the Contacts window embedded from a
+document's Contacto selector) its fixed positioning resolves against the Radix `DialogContent`, which is
+centred with a CSS translate. The box was capped at `calc(100vh - 64px)` only, so it was taller than the dialog
+and the dialog clipped its title, X and the Calle field (only the buttons could be reached by scrolling).
+The box is now capped at `min(calc(100vh - 64px), calc(100% - 32px))`: at page level `100%` is the viewport,
+so nothing changes there; nested, the box fits the dialog and only its body scrolls. Header (title + X) and
+footer (Cancelar / Guardar) sit outside the scrolling body and stay visible. The "Nuevo contacto" dialog
+itself keeps its size.
+
+## ETP-5673 — Changing the payment method left the form permanently dirty
+
+**Symptom.** After changing the customer or vendor payment method in "Preferencias de
+facturación" and saving, the form still said it had unsaved changes. Saving again only sent
+`{"updated": ...}`. There were two independent causes, and both are fixed.
+
+**Cause 1 — backend: a callout key that is not a column.** Core's `SE_PaymentMethod_FinAccount`
+callout (on `paymentMethod` / `pOPaymentMethod`) always returns `inpismulticurrencyenabled`.
+That key is not a column of `C_BPartner`, so NEO passes it through as `ismulticurrencyenabled`.
+The SPA applied it to the form, and since a saved record never carries it, the form never
+compared clean. `com.etendoerp.go` drops the key from the callout response for
+`businessPartner` (`BusinessPartnerHandler.afterHandle`, CALLOUT branch), `customer`
+(`ContactsCustomerHandler`) and `vendorCreditor` (`ContactsVendorCreditorHandler`), all through
+`ContactsCalloutSupport`. The other callout updates are untouched.
+
+**Cause 2 — SPA: the cleared account kept its old label.** Changing the payment method clears the
+financial account: `BillingPreferencesForm` sets `account`/`pOFinancialAccount` and their
+`$_identifier` to `null`. The callout does not clear them. Core's save response then returns
+`account: null` and **no** `account$_identifier` key at all, because core serialises no label for
+a null FK. The post-save merge in `useEntity` kept the previous label ("Caja") next to the
+cleared value, so `dirtyHeaderFieldKeys` reported `account$_identifier` /
+`pOFinancialAccount$_identifier`, and the read view kept showing the old account. Fixed
+generically in `useEntity.mergeSavedRecord`: when a save response sets an FK to empty and
+carries no label for it, the label becomes `null` too. This applies to every window.
+
+**Residual (LOW, latent, not fixed).** The `/defaults` callout cascade runs the same core
+callout. A new contact whose defaults include a payment method could still receive
+`ismulticurrencyenabled` from `/defaults`. On a new record this does not show as a dirty
+existing record, so it is left as-is. Treat it as the same pattern if it ever surfaces.
+
+**Manual verification.** Open an existing contact with a customer payment method and financial
+account set. Change the payment method and save. The form must be clean right away, the Save
+button disabled, and the account empty. Repeat for the vendor payment method.
+
+**Tests.** Backend: `BusinessPartnerHandlerTest` (CALLOUT strip, write path skipped on
+callouts) and `ContactsCalloutSupportTest` (customer/vendorCreditor), plus `NeoHookDispatcherTest` (the
+`@NeoExtension` binding and a CALLOUT through the dispatcher) as the end-to-end guard for the
+backend half. SPA:
+`hooks/__tests__/useEntity.vitest.jsx` ("post-save merge of a nulled FK identifier") and
+`hooks/__tests__/useEntity-save-helpers.test.js` (`mergeSavedRecord`), and
+`windows/custom/contacts/__tests__/BillingPreferencesForm.accountClear.vitest.jsx` (the real
+form + selector + `useEntity` chain, from payment method change to a clean header after save).

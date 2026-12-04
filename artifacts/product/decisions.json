@@ -34,7 +34,8 @@
         "M_Product_Category_ID": "Category",
         "ProductType": "Type",
         "DateFrom": "Start Date",
-        "DateTo": "Expiry Date"
+        "DateTo": "Expiry Date",
+        "AD_Image_ID": "Product image"
       },
       "es_ES": {
         "M_Product_Category_ID": "Categoría",
@@ -42,12 +43,14 @@
         "Value": "Código",
         "IsStocked": "Almacenable",
         "DateFrom": "Fecha de inicio",
-        "DateTo": "Fecha de expiración"
+        "DateTo": "Fecha de expiración",
+        "AD_Image_ID": "Imagen del producto"
       },
       "es_AR": {
         "IsStocked": "Almacenable",
         "DateFrom": "Fecha de inicio",
-        "DateTo": "Fecha de expiración"
+        "DateTo": "Fecha de expiración",
+        "AD_Image_ID": "Imagen del producto"
       }
     },
     "headerExtra": { "customForm": "ProductStockDefaultsWatcher" },
@@ -137,6 +140,7 @@
           "section": "principal",
           "seq": 10,
           "span": 3,
+          "rows": 2,
           "publicApi": { "exposed": true, "name": "description" }
         },
         "productType": {
@@ -458,7 +462,6 @@
     },
     "stock": {
       "readOnly": true,
-      "javaQualifier": "productStockWarehouseHandler",
       "agentPrompt": "Stock per product, warehouse and storage bin. Lots, serial numbers and expiry dates are not handled in Etendo GO, so a row says nothing about them and no product is lot-tracked here.",
       "fields": {
         "storageBin": {
@@ -590,14 +593,20 @@
       "exclude": true
     },
     "costing": {
-      "publicApi": { "readOnly": true },
-      "javaQualifier": "productCostingHandler",
+      "publicApi": {
+        "inputFields": [
+          { "name": "is_manual", "internalPath": "manual", "dataType": "boolean", "writable": false, "description": "True for a cost entered by hand, which can be updated and deleted. False for a cost the costing engine generated: it is read-only, and an update or delete answers 403." },
+          { "name": "cost_type", "internalPath": "costType", "dataType": "string", "writable": false, "description": "Cost type: STA (standard) or AVA (average). A cost created through the API is always STA; AVA rows come from the costing engine." },
+          { "name": "currency", "internalPath": "cCurrencyID", "dataType": "string", "writable": false, "description": "Id of the cost currency: the organization's currency, set by Etendo on create." }
+        ]
+      },
       "fields": {
         "costType": {
           "visibility": "system"
         },
         "cost": {
           "visibility": "editable",
+          "publicApi": { "exposed": true, "required": true },
           "grid": true,
           "required": true,
           "columnType": "amount",
@@ -608,6 +617,7 @@
         },
         "startingDate": {
           "visibility": "editable",
+          "publicApi": { "exposed": true, "required": true },
           "grid": true,
           "required": true,
           "readOnlyLogic": null,
@@ -615,6 +625,7 @@
         },
         "endingDate": {
           "visibility": "editable",
+          "publicApi": { "exposed": true },
           "grid": true,
           "required": false,
           "derivation": "fromConfig",

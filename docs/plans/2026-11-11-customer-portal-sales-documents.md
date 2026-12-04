@@ -188,6 +188,11 @@ el portal", and the "Descargar documento" button is dropped — see *Part B — 
 - **Renewal goes to exactly those recipients, To and CC, never to whoever opened the link** (PO 3
   and 4). Consequence worth stating: a leaked link can never be turned into a fresh link for the
   leak holder; at worst it re-mails the original customer.
+- **Only registered addresses are renewed** (Jira comment 150834, 2026-11-27). A recipient that is
+  neither the customer's registered email nor one of its contact persons gets a link that lasts its
+  48 hours and is never renewed. A send whose recipients were all non-registered answers
+  `notRenewable` and sends nothing; a send that mixed both renews to the registered ones only and
+  answers `partial: true`.
 
 ## A.4 Endpoints and the expired-link flow
 
@@ -223,6 +228,8 @@ no button). `POST /renew` answers:
 |---|---|---|
 | **expired-renewed** | `{state:"renewed", renewal:"sent"}` | "This link expired. We have sent a new one to the email it was sent to." |
 | expired-renewed (cool-down hit) | `{state:"renewed", renewal:"recentlySent"}` | "This link expired. A new one was already sent recently; check your inbox." No email |
+| expired-renewed, partial | `{state:"renewed", renewal:"sent"\|"recentlySent", partial:true}` | Same screens, but the copy says the new link went to "the customer's registered email addresses" (`portalRenewedPartial*` / `portalRecentlySentPartial*`). Any value but `true` keeps the regular copy |
+| **expired-not-renewable** | 200 `{state:"notRenewable"}` | "This link has expired. To see the document again, contact {tenantName} and ask them to send it again." (`portalNotRenewable*`; without a tenant name, "contact whoever sent it to you"). Nothing sent |
 | **expired-blocked** | `{state:"unavailable"}` | "This link expired and a new one cannot be sent. Please contact {tenantName}." |
 | invalid | 401 identical to the above | generic invalid page |
 | transient | 5xx | existing retry screen (`PortalPage.jsx:305-307`) |
@@ -985,7 +992,8 @@ arrives, so every shared piece takes the new look as an opt-in (`PortalSection v
   pill from `lg` up and the compact lime circle between `md` and `lg` (one or the other, never both:
   `PortalCreatedWithHeaderLink`). Below `md` the compact circle sits in each view's mobile top bar,
   left of the other controls: Inicio (search, avatar), lists (avatar), detail (PDF download). The
-  detail drawer has no header of its own; the list header behind it carries the link.
+  detail drawer has no header of its own; the list header behind it carries the link. (Mobile part
+  superseded on 2026-12-03 by the shell's Etendo band, see "Mobile light redesign".)
 - **Body.** Greeting with the smiley tile; tiles 154 px with the icon bubble, the 60 px figure and a
   pill badge (icons: FileText, Receipt, ShoppingCart, Package — the closest Lucide glyphs to the
   design's Phosphor ones); "Tu saldo" now lists "Pagado este año" first, each with a count pill and
@@ -1461,8 +1469,8 @@ Figma `6cMWBbmrAt65GwZCT5YIF1`, node `3377-13236`. Built in `sf/tools/app-shell/
   unchanged, now built by `etendoLinkFor('learnMore', clientId)` with `&portal_ref=<AD_Client_ID>`
   (`portalMarketingLinks.js`, marketing's UTM document of 2026-11-25; the banner uses `startFree`).
   The rest of desktop is unchanged.
-- **Inicio** (`PortalHomeView.jsx`):
-  - the dark summary (`MobileHomeSummary`): company logo, name, Etendo's compact link and search;
+- **Inicio** (`PortalHomeView.jsx`; light redesign of 2026-12-03, see below):
+  - the white summary card (`PortalMobileHomeSummary.jsx`): company logo, name and search;
     "Hola, …" with the number of invoices pending payment; "Total pendiente" (the converted "≈" one
     with several currencies); the overdue badge and "Desde el …"; "Ver facturas pendientes";
   - "Requiere tu atención" as a horizontal row of 152×124 tiles, with the desktop tiles' wording;
@@ -1474,13 +1482,14 @@ Figma `6cMWBbmrAt65GwZCT5YIF1`, node `3377-13236`. Built in `sf/tools/app-shell/
     "Importe total" and an options menu ⋮;
   - the options menu offers "Ver detalle" and "Descargar PDF", plus Aceptar / Rechazar only when
     `canOfferDecision`. It reads the detail and opens the detail's own popups
-    (`PortalDecisionActions variant="headless"`).
+    (`PortalDecisionActions variant="headless"`). (Superseded on 2026-12-03: the menu offers only "Descargar PDF".)
 - **Detail**:
   - header: back, title, "Emitido por" and a round download button;
   - the summary card (`PortalSummary`), "Ver PDF" and the related documents (`PortalRelatedList
     variant="mobile"`);
   - Aceptar presupuesto / Rechazar, stacked.
 - **Bottom bar**: Inicio, Presupuestos, Facturas, Más. The active item is #325CFF with a 4px dot.
+- **Etendo band** (light redesign of 2026-12-03, see below): above every mobile view.
 
 **Deviations from the mockup (PO decisions):**
 - The header has no user button. The customer's popup (name, email, ES/EN) lives in "Más".
@@ -1490,9 +1499,10 @@ Figma `6cMWBbmrAt65GwZCT5YIF1`, node `3377-13236`. Built in `sf/tools/app-shell/
 - The detail has no "Líneas" and no "Comentarios".
 - The note above the buttons does not promise an order: «Al aceptar, <empresa> recibirá tu
   confirmación.».
-- The mobile "Creado con" stays the compact Etendo tile where it was, because marketing has not
-  decided.
-- The company logo also stays in the list and detail headers (QA CP-46).
+- ~~The mobile "Creado con" stays the compact Etendo tile where it was, because marketing has not
+  decided.~~ Superseded by the Etendo band of the light redesign (2026-12-03).
+- ~~The company logo also stays in the list and detail headers (QA CP-46).~~ Since 2026-12-03
+  neither the list nor the detail mobile header shows it (user decision, light redesign).
 
 **Data the backend does not send, so the element is approximated or left out:**
 - **«Desde el …»:** the design asks for the oldest *pending* invoice date. It shows `overdueSince`
@@ -1500,6 +1510,150 @@ Figma `6cMWBbmrAt65GwZCT5YIF1`, node `3377-13236`. Built in `sf/tools/app-shell/
 - **Overdue badge with several currencies:** omitted, because there is no converted overdue amount.
 - **Card category chip:** uses the row's `reference`. The design shows a description (e.g.
   «Servicios de consultoría»), which the list rows do not carry.
+
+
+## Mobile light redesign (designer's update, 2026-12-03)
+
+The designer's updated mobile "Inicio" (light mode) and the new Etendo band. Front-end only; desktop
+is unchanged. Built in `sf/tools/app-shell/src/pages/portal/`:
+
+- **Etendo band** (`PortalBits.jsx` `PortalEtendoBand`, mounted once by `PortalShell.jsx` above the
+  view, `md:hidden`): full-width 52px #1B1A1F strip, "Creado con" (Inter 500 12/16), the etendo.ai
+  horizontal logo (the desktop pill's `EtendoWordmark`: the lime `/logo-etendo-ai.png` tile with
+  radius 9 and the white wordmark) and the 32px round "Ir" arrow. The whole band is one link: the
+  same `etendoLinkFor('learnMore', clientId)` URL as the desktop pill, new tab, `noopener
+  noreferrer`, counted as a `mobile` Etendo click. It sits above the view's column, so the view
+  scrolls below it on every page (Inicio, lists, detail). The lime compact tile is gone from every
+  mobile header; between `md` and `lg` the desktop headers keep it (`PortalCreatedWithHeaderLink`).
+- **Inicio summary** (`PortalMobileHomeSummary.jsx`): the dark card became white, radius
+  0 0 32px 32px, padding 16/16/20, 20px between blocks. Header: the 40px round company logo
+  (initials without a logo, `PortalLogoTile`), the tenant name and "Portal de cliente", and the
+  40px white search button (1.11px #C7CBD3, shadow-xs, 22px #81848F glass) that toggles Inicio's
+  search. Greeting card on #F3F5F9. "Total pendiente" with the 48px #F3F5F9 Coins circle and the
+  48/48 figure. The overdue badge is borderless (#FEF0F4, 14/20 #D50B3E) beside "Desde el …"
+  (#40465C). "Ver facturas pendientes" is the 40px #325CFF pill. Data and behaviour as before.
+- **"Requiere tu atención"**: title with 16px top padding (the design's invisible header button is
+  not drawn); tiles 152×124 with a 44px header (24px #F3F5F9 icon circle, #81848F icon, 12/16
+  #555B6D label), then the figure (Plus Jakarta Sans 500 30/32, -0.015em, already loaded by
+  `index.css`) and the bordered Figma badge (4px 8px) at the bottom.
+- **"Documentos recientes"**: "Ver todos" Inter 500 14/24 underlined #1B1A1F; the rows sit in a
+  white radius-12 table with 12px side padding, a #E3E7EC rule between rows, the status as text in
+  the tone's colour.
+- **Bottom bar**: checked against the spec and aligned — 24px icons, Inter 500 12/16 labels,
+  padding 8px 0 24px, active icon/dot #325CFF with label #2F55E8, inactive icon #81848F with label
+  #6B7280, and "Más" uses DotsThree.
+- **Lists** (`PortalDocumentListView.jsx`, `PortalListMobile.jsx`; every kind, mobile only):
+  - header: white, padding 16/16/20, 12px gap. The title (Plus Jakarta Sans 500 24/36, -0.01em)
+    and the 24px count chip, bottom-aligned with it. **No company logo** (user decision
+    2026-12-03, overrides QA CP-46 for the list; the detail keeps it). The design's search circle is
+    invisible, so it is not drawn. Then the 40px Figma search input (`PortalSearchPill`
+    `barClassName`) and the 40px funnel button (1.11px border, shadow-xs, 22.22px Funnel);
+  - status tabs: out of the white header, on the grey body (padding 4px 0), a #F3F5F9 track with
+    padding 4px 16px; 32px tabs, 14/24, inactive #40465C, active white with the Figma shadow and a
+    500 #1B1A1F label. Header and tabs stay pinned above the scrolling cards, as before;
+  - card: no padding of its own; header (12/16/2) with the number (600 20/28) and the 28px bordered
+    badge; the 24px reference chip; "Fecha" and the second value in two equal columns (12px 16px,
+    14px #81848F icons, 12/16 #6B7280 labels, 14/20 values); the footer with a top rule, "Importe
+    total" and the 40px round ⋮ (22.22px). The second value is unchanged: a quotation with a
+    generated order shows "Pedido" + its number (FileText); otherwise its "Válido hasta" with
+    CalendarCheck, or CalendarX with only the value in #AF0932 once expired; an invoice its due date
+    (CalendarCheck); orders and shipments nothing;
+  - ⋮ menu: ONLY "Descargar PDF", with the DownloadSimple icon, exactly like the Figma (user
+    decision 2026-12-03, overriding the earlier "Ver detalle" + Aceptar / Rechazar menu). It uses
+    `usePortalCardActions().download`: `fetchPortalDocumentPdf(…, { purpose: 'download', origin:
+    'list' })`, counted as a download. Tapping the card opens the detail, whose bottom bar keeps
+    Aceptar / Rechazar; the popups-only `PortalDecisionActions variant="headless"` the menu used is
+    gone. The menu container keeps the app's dropdown look until the design's popover spec arrives.
+- **"Más" bottom sheet** (`PortalMoreSheet.jsx`, opened by the bottom bar's "Más"; mobile only, the
+  desktop user menu is unchanged). It replaced the 2026-11-25 popover. Built on the app's `Sheet`
+  (Radix Dialog: `role=dialog`, `aria-modal`, focus trap, Escape / backdrop close), with a grab
+  handle, a dimmed page and a header with the title and an X (`close`):
+  - "Más": first the kinds outside the bar (Pedidos, Albaranes) as rows that open their lists (icon
+    and label, as the popover had; no counts), then the "Cuenta" card (#F3F5F9: label, user icon,
+    name and email from `/me`), then "Preferencias" → "Idioma" with the current language under it
+    and a caret, which opens the language step;
+  - "Idioma": back arrow, title and X; "Selecciona el idioma de la aplicación"; Español / English only
+    (no Português, user decision), the current one checked; "El cambio se aplicará en toda la
+    interfaz."; the full-width "Aplicar idioma" pill, disabled until another language is picked. It
+    applies through the portal's language switch (`useLocaleSwitch().setLocale`) and returns to "Más";
+  - footer on both steps: a top rule and "Creado con etendo.ai" / "Created with etendo.ai" as plain
+    text, matching the top band (user decision 2026-12-03; key `portalCreatedWithEtendoAi`),
+    the same `learnMore` link as the top band, counted as a `mobile` Etendo click (the backend's
+    location list is `header` / `mobile` / `rail`, so no new location was added);
+  - Figma CSS (2026-12-03): the sheet floats 16px from the sides and 28px from the bottom, white,
+    radius 26; a 32×4 #E3E7EC handle 8px from the top; a 68px header (padding 20, title 600 20/28)
+    with the 40px X 8px from the top right (keyboard-only focus ring: opening focuses the sheet
+    itself); the "Cuenta" card (padding 0 20px; #F3F5F9, radius 16, padding 16, 14/20 label, 40px
+    avatar with a 24px #9A9CA8 UserCircle, name 14/20 #40465C, email 500 16/24); the menu block
+    (padding 8px 20px 12px; "Preferencias" 12/24; 52px "_Base Menu Item" rows); a 16px 20px
+    footer (text "Creado con etendo.ai", no logo). The Pedidos / Albaranes block uses the same item style and block padding (8px 20px
+    12px), above the account card. The "Idioma" step has no CSS of its own and reuses the same
+    container, handle, header (plus a 40px back arrow on the left), 20px side padding, 52px rows
+    (the selected one on #F3F5F9 with a 20px #325CFF check) and footer. Still our own choice: the
+    page dim (app scrim at 35%), the slide-in, the back arrow's place, the "Idioma" body spacing
+    (12px gaps, 16px bottom), its subtitle (500 14/20) and the disabled button colour (#B0BEFF).
+- **Detail** (`PortalDocumentDetailView.jsx`, `PortalDetailPanel.jsx`, `PortalDecisionActions.jsx`;
+  every kind, mobile only; desktop page and drawer unchanged):
+  - header: white, padding 16/16/20, 12px gap. Back (40px round, 22.22px #81848F arrow), the title
+    (500 16/24) and "Emitido por <empresa>" (12/16 #6B7280). **No company logo** (user decision
+    2026-12-03, overrides QA CP-46) and no download circle (invisible in the design). Below it,
+    "Descargar PDF" as a grey (#F3F5F9) full-width 40px pill with a #81848F DownloadSimple: the same
+    `downloadPdf` as before (`purpose: 'download'`, `origin: 'detail'`, preview copy as fallback);
+  - total card (16px 16px 0 around it): "Importe total" and the 500 30/32 amount with the 28px
+    bordered status badge, over a #E3E7EC rule; then 20px label / value rows, 12px apart. Rows are
+    unchanged per kind: quotation — Fecha, Válido hasta, [Método de pago], Base imponible, Impuestos
+    (with the tax name when there is one); order — Fecha, [Método de pago], Base imponible,
+    Impuestos; invoice — Fecha, Vencimiento, Estado de pago, Pendiente, [Método de pago], Base
+    imponible, Impuestos; shipment — Fecha only (no amount header, the badge alone). "Ver PDF" stays
+    below the card; an invoice with several instalments keeps its instalments list;
+  - "Documentos relacionados": title 500 16/24 (padding 16px 16px 8px), a white radius-12 table 16px
+    from the edges with rows of a 14px file icon, the 500 14/24 name and the status as coloured
+    text; no amount. No "Líneas" and no "Comentarios" (Isa's decision, confirmed 2026-12-03);
+  - bottom action bar (`PortalDecisionActions variant="bar"` → `MobileDecisionBar`): fixed at the
+    bottom over the shell's bottom navigation while the quotation can be answered
+    (`canOfferDecision`; Aceptar also needs `PORTAL_ACCEPT_ENABLED` and `acceptAvailable`). White with
+    a top rule; the current note (11/16, centred, never promises an order) when Aceptar is offered;
+    "Aceptar presupuesto" (#325CFF pill, Check) over "Rechazar" (transparent pill, #81848F X); an
+    in-flow spacer keeps the page end reachable. When the quotation cannot be answered, nothing is
+    fixed and the bottom navigation stays: the panel shows, in flow, the "request sent" notice, the
+    not-recipient notice or the blocked reason (expired, no recipient), or nothing.
+
+## Review call follow-up (product decisions, 2026-11-26)
+
+Four asks after the review call, built in the SPA (`etendo_schema_forge`); the backend part of the
+search is its own change in `com.etendoerp.go`.
+
+- **Quick filters = the app list toolbar's.** `pages/portal/PortalListFilters.jsx` builds the
+  document-type selector (invoices only) and the date selector from the very pieces `ListFilterBar`
+  uses — outline `Button` in `TOOLBAR_SELECT_CLASS` (now in `contract-ui/listToolbarStyles.js`,
+  imported by both), the `border-primary/40` active border, `Popover` + `DistinctValuesList` (search
+  box, "all" row, check on the committed option), the shared `DateRangePopoverContent`. The type
+  options are the portal's fixed list, filtered in memory (no NEO distinct endpoint). `ListFilterBar`
+  is unchanged; there is no advanced filter (the portal API takes no NEO criteria). **No status
+  selector** (product, after a first build that had one): the segmented status tabs are the status
+  filter on desktop and mobile, as the app's windows with status tabs hide their dropdown
+  (`hideStatusFilter`). Desktop: tabs + type + date + refresh (the old funnel dropdown is gone).
+  Mobile: the funnel opens a panel with the type selector (invoices) and the range picker in its
+  compact layout; the status tabs stay under the search. The date button is "active" when the range
+  is not the tab's default. Testids: `portal-filter-type[-mobile]`, options
+  `portal-list-subtype-<type>` (+ `-mobile`), `portal-date-range` kept.
+- **Rows = the app list row.** The desktop table renders core `TableRow`s with
+  `listRowClassName({ clickable: true })` from `contract-ui/rowVisuals.js`, the helper
+  `DataTable.getRowClassName` now uses too: the same hover lift, borders and cursor as every list.
+  The rows stay 40px (the Figma's) and keep the portal's focus ring.
+- **Mobile filters fit the phone.** `DateRangePopoverContent` has an opt-in `layout="compact"`:
+  wrapping preset pills; "Personalizado" stacks the two calendars ("Desde" over "Hasta", each still
+  setting its own end — no range-click change) above a full-width footer. Nothing is wider than one
+  244px calendar, so the panel fits from 320px; the default layout (≈680px) is unchanged for the app.
+- **Search like the app's.** Inicio's search dropdown uses the `GlobalSearch*` primitives of the
+  app's `CommandPalette`: one group per kind (heading = plural kind name), its matches, and a last
+  "Ver todos en <kind>" item that opens that list on the same search (`?view=list&kind=…&q=…`;
+  `readPortalView` / `writePortalView` carry `q` on a list only). The list seeds its search box from
+  `q` and opens on **all time**, so it shows what the search found; a `q` that goes away (a document
+  opened over the list, then closed) keeps the customer's search. Document opens keep
+  `origin=search`. `searchPortalDocuments` now returns `{ documents, groups }`: the server's
+  `groups: [{ kind, count, documents[≤5] }]` when present (with a per-kind count on "Ver todos"),
+  otherwise the flat `documents` grouped client-side.
 
 ## Still open
 

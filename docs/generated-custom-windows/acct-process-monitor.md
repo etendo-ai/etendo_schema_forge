@@ -16,6 +16,8 @@ Like Not Posted Documents, this has **no backing AD window** — it is a synthet
 
 Delivered by **ETP-5269** and promoted to general availability by **ETP-6425**: the `acct-process-monitor` feature flag was retired and the page is permanent.
 
+**User documentation (Spanish admin guide):** [Cómo revisar el proceso contable](https://help.etendo.ai/sistema/configuracion/como-revisar-el-proceso-contable/como-revisar-el-proceso-contable/) (ETP-5532) — declared for this feature with `features: [acct-process-monitor]` in its `etendo-docs` front matter.
+
 ---
 
 ## What this page should allow
@@ -63,7 +65,7 @@ Source of truth: `SFAcctProcessMonitor#triggerManualRun` javadoc (`§Why the cal
 ## Interaction model
 
 - **Route:** `/acct-process-monitor`, registered in `tools/app-shell/src/runtime-routes.jsx` via `lazyRoute('acct-process-monitor', AcctProcessMonitorPage)`. **Registered unconditionally** — see *Two gates* below.
-- **Menu entry:** `Settings` group in `tools/app-shell/src/menu.json`, item name `acct-process-monitor`, label `Accounting Process` / `Proceso contable`, icon `Cog`, `capability: "isAdminOrClientAdmin"`.
+- **Menu entry:** `Finance` group in `tools/app-shell/src/menu.json` (moved from Settings in ETP-6388), right after *Esquema contable*, item name `acct-process-monitor`, label `Accounting Process` / `Proceso contable`, `capability: "isAdminOrClientAdmin"`. The breadcrumb reads *Finanzas / Proceso contable*. The route did not change, so old favorites and links keep working. It never appears in the Roles matrix (no `AD_Window_ID`; see `app-shell-functional-flows.md` → *Admin-only and capability-only rows*).
 - **Implementation type:** synthetic app-shell page. No artifact directory, no `decisions.json`, no `contract.json`, no `ETGO_SF_SPEC`/`ETGO_SF_ENTITY` rows, no pipeline involvement. It does not appear in `tools/app-shell/src/windows/registry.js`.
 - **Page shape:** two cards — a status card (title, subtitle, Refresh + Run now, three summary tiles, cadence hint, in-flight line, trigger outcome) and a history card (a five-column table, or an empty state).
 - **Mode:** read-mostly. The only mutation is scheduling a one-shot run; nothing on this page edits any record.
@@ -265,7 +267,7 @@ This is a full instant, not a calendar date, so the repo-wide `parseCalendarDate
 
 ### Menu gating (ETP-5269 history; the flag was retired in ETP-6425)
 
-At delivery, `SideMenu` previously flag-gated only whole **groups** (`Proof of Concept`). ETP-5269 adds per-**item** feature-flag gating via the item's declarative `featureFlag` metadata in `menu.json`; known metadata is indexed once, and an explicitly declared but unknown flag fails closed rather than accidentally exposing the entry.
+ETP-5269 added per-**item** feature-flag gating via the item's declarative `featureFlag` metadata in `menu.json`; known metadata is indexed once, and an explicitly declared but unknown flag fails closed rather than accidentally exposing the entry.
 
 The memoized filter is applied to the **Favorites** group as well. Favorites are rebuilt from the user's own saved list rather than from `menuGroups`, so the previous early-return for that group let a favourited flag-gated item stay visible with the flag off — the one hole through which a gated entry could still be reached. This mechanism still exists for other flags; the monitor no longer uses it and is gated only by `capability: "isAdminOrClientAdmin"`, including in Favorites and the command palette.
 
@@ -287,7 +289,7 @@ The memoized filter is applied to the **Favorites** group as well. Favorites are
 
 Prerequisites: an Etendo GO instance with the accounting process installed and a recurring request active; a session whose role is admin or client-admin.
 
-1. **Menu.** Expand the sidebar, open **Configuración / Settings** and confirm an **Accounting Process** / **Proceso contable** entry sits after **Roles**. Open it; the status card and history table render.
+1. **Menu.** Expand the sidebar, open **Finanzas / Finance** and confirm a **Proceso contable** / **Accounting Process** entry sits after **Esquema contable**, and that the breadcrumb starts with *Finanzas*. Open it; the status card and history table render.
 2. **Favorites and palette.** Favourite the entry and find it in the command palette; both must offer it to an admin.
 3. **Direct route.** Navigate directly to `/acct-process-monitor` — the page loads; the backend gate is what protects the data.
 4. **A bare load fires nothing.** With the network tab open, load the page and confirm the request is `GET /sws/neo/acctprocessmonitor?Limit=20` with **no `Action` parameter**, and that no new row appears in `AD_PROCESS_RUN`.
@@ -319,11 +321,12 @@ Prerequisites: an Etendo GO instance with the accounting process installed and a
 
 Recorded honestly so nobody reads absence of evidence as evidence:
 
-- **Non-admin denial at runtime.** The instance holds only one Etendo GO account, so no second, restricted session could be produced. The denial path is covered by unit tests (`SFAcctProcessMonitorTest` — restricted role, no role, and restricted-role-with-`Action=trigger`) and by the mocked E2E spec, but it was **not** exercised against a live server. Step 12 above is the first opportunity to close this.
+- **Non-admin denial at runtime.** The instance holds only one Etendo GO account, so no second, restricted session could be produced. The denial path is covered by unit tests (`SFAcctProcessMonitorTest` — restricted role, no role, and restricted-role-with-`Action=trigger`) and by the mocked E2E spec, but it was **not** exercised against a live server — through none of the entry points: menu, Favorites, command palette, direct URL, or the webhook itself (`GET /sws/neo/acctprocessmonitor`, with and without `Action=trigger`). Step 12 above is the first opportunity to close this.
 - **Documents actually being posted.** The instance had **zero** unposted documents anywhere, so every manual run was a legitimate no-op. The run was proven to *execute with the right scope* (see below), but "the caller's pending documents got posted, and only the caller's" has not been observed end to end against a real backlog.
+- **The `systemClientNotScopable` refusal, live.** No System-context session pressed the button on a deployed build. Unit-covered (a System-context caller is refused and schedules nothing), not runtime-observed. Step 11 above closes it.
 - **The `alreadyRunning` refusal, live.** Runs finish in roughly 85 ms, so the race could not be won by hand. Unit-covered (`A run already in progress refuses the trigger instead of stacking a second one`, `A one-shot already queued for this client refuses the trigger`), not runtime-observed.
 
-These correspond to the open `manual-trigger-runtime-verification` item in `flags-registry.json`.
+These correspond to the open `manual-trigger-runtime-verification` item in `flags-registry.json`, which stays open until all of them are observed and recorded in Production (a QA, staging or local run is not evidence, `docs/flag-retirement.md`) — in particular a run with pending documents in two companies (A's posted, B's still pending).
 
 ---
 
@@ -351,7 +354,7 @@ These correspond to the open `manual-trigger-runtime-verification` item in `flag
 - `tools/app-shell/src/pages/acct-process-monitor/__tests__/useAcctProcessMonitor.vitest.js` — 36 cases, including the `awaitingRun` poll and its 60 s deadline.
 - `tools/app-shell/src/lib/__tests__/acctProcessMonitorApi.vitest.js` — 12 cases.
 - `tools/app-shell/src/pages/acct-process-monitor/__tests__/RunStatusPill.vitest.jsx` — 7 cases.
-- `tools/app-shell/src/components/layout/SideMenu/__tests__/SideMenu.vitest.jsx` + `windows/__tests__/navigationExpectations.js` (`catalogFeatureFlags`) + `windows/__tests__/registry.vitest.jsx` (`capabilitySiblings`) — catalog membership and flag gating. `registry.vitest.jsx` needed the `capabilitySiblings` change because a capability is a **named boolean**, not a per-entry grant: this is the second `isAdminOrClientAdmin` entry next to `roles`, which made that latent distinction visible.
+- `tools/app-shell/src/components/layout/SideMenu/__tests__/SideMenu.vitest.jsx` + `windows/__tests__/navigationExpectations.js` (its `exceptions` entry, `capability: 'isAdminOrClientAdmin'`) + `windows/__tests__/registry.vitest.jsx` (`capabilitySiblings`) — catalog membership and menu gating. At delivery this included the per-item feature-flag gating; since ETP-6425 the entry is gated only by its `isAdminOrClientAdmin` capability (including in Favorites). `registry.vitest.jsx` needed the `capabilitySiblings` change because a capability is a **named boolean**, not a per-entry grant: this is the second `isAdminOrClientAdmin` entry next to `roles`, which made that latent distinction visible.
 - Whole-suite result at delivery: **16,348 vitest + 2,160 node tests green**.
 
 **E2E — `e2e/tests/flows/accounting/acct-process-monitor.mocked.spec.js`** (no feature flag or `VITE_FEATURE_FLAGS` needed):

@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
+import { canPromptOnUnload } from '@/lib/unsavedChanges.js';
 import { useRecordWriteQueue } from '@/hooks/useRecordWriteQueue.js';
 import { applyOperations, confirmInboxDocument, markReviewed } from './invoiceInboxApi.js';
 import { applyPendingToReview, canConfirm, canMarkReviewed, isReloadCode, saveErrorKey } from './invoiceInboxReviewModel.js';
@@ -7,7 +8,7 @@ import { useInvoiceInboxReview } from './useInvoiceInboxReview.js';
 
 /** "Guardado" fades back to nothing after this long. */
 const SAVED_VISIBLE_MS = 2000;
-const IDLE = Object.freeze({ status: 'idle', errorKey: null, errorText: null, code: null });
+const IDLE = Object.freeze({ status: 'idle', errorKey: null, errorText: null, code: null, params: null });
 const NO_ENTRIES = Object.freeze([]);
 
 /**
@@ -118,7 +119,7 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     pendingRef.current.clear();
     if (!mountedRef.current) return;
     syncPending();
-    setSave({ status: 'error', errorKey: error.errorKey ?? null, errorText: error.errorText ?? null, code: error.code ?? null });
+    setSave({ status: 'error', errorKey: error.errorKey ?? null, errorText: error.errorText ?? null, code: error.code ?? null, params: error.params ?? null });
   }, [syncPending]);
 
   /** The document changed under us: reload it, drop the local edits, tell the user. */
@@ -142,7 +143,7 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     if (isReloadCode(outcome.code)) {
       await reloadAfter(outcome.code);
     } else {
-      rollback({ errorKey: saveErrorKey(outcome.code), code: outcome.code });
+      rollback({ errorKey: saveErrorKey(outcome.code), code: outcome.code, params: outcome.params ?? null });
     }
     return false;
   }, [reloadAfter, rollback]);
@@ -368,7 +369,12 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
   // A reload or close while a write is open would lose it: ask the browser to confirm.
   useEffect(() => {
     if (!saving) return undefined;
-    const guard = (event) => { event.preventDefault(); event.returnValue = ''; };
+    const guard = (event) => {
+      // No user activation: the browser blocks the dialog and reports BeforeUnloadNoGesture.
+      if (!canPromptOnUnload()) return;
+      event.preventDefault();
+      event.returnValue = '';
+    };
     window.addEventListener('beforeunload', guard);
     return () => window.removeEventListener('beforeunload', guard);
   }, [saving]);

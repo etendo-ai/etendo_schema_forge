@@ -1,8 +1,8 @@
 {
-  "version": "0.43.0",
+  "version": "0.44.0",
   "generatedAt": "2026-05-12T16:47:39.614Z",
-  "updatedAt": "2026-11-18T15:10:53.542Z",
-  "checksum": "37ae022a6302d0cd",
+  "updatedAt": "2026-12-02T18:02:39.513Z",
+  "checksum": "786e21d4e8d682a3",
   "frontendContract": {
     "window": {
       "id": "143",
@@ -601,6 +601,76 @@
             }
           },
           {
+            "name": "project",
+            "apiKey": "project",
+            "column": "C_Project_ID",
+            "label": "Project",
+            "type": "foreignKey",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": true,
+            "reference": "Project",
+            "inputMode": "search",
+            "section": "principal",
+            "validation": {
+              "maxLength": 60
+            },
+            "validationRule": {
+              "code": "C_Project.projectstatus in ('OP', 'OR') and (C_Project.c_bpartner_id=@C_BPartner_ID@ or '@IsSOTrx@'='N') or C_Project.c_project_id = @c_project_id@",
+              "contextParams": [],
+              "cascadeParams": [
+                "C_BPartner_ID",
+                "IsSOTrx",
+                "c_project_id"
+              ]
+            },
+            "callout": {
+              "className": "org.openbravo.erpCommon.ad_callouts.SE_Order_Project"
+            },
+            "displayLogic": {
+              "raw": "@ACCT_DIMENSION_DISPLAY@",
+              "evaluable": false,
+              "reason": "server-macro",
+              "js": null
+            },
+            "readOnlyLogic": {
+              "raw": "@Posted@='Y' | @Processed@='Y'",
+              "evaluable": true,
+              "js": "record['posted'] === 'Y' || (record['processed'] === true || record['processed'] === 'Y')"
+            }
+          },
+          {
+            "name": "costcenter",
+            "apiKey": "costcenter",
+            "column": "C_Costcenter_ID",
+            "label": "Cost Center",
+            "type": "foreignKey",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": true,
+            "reference": "Costcenter",
+            "inputMode": "selector",
+            "section": "principal",
+            "validation": {
+              "maxLength": 32
+            },
+            "displayLogic": {
+              "raw": "@ACCT_DIMENSION_DISPLAY@",
+              "evaluable": false,
+              "reason": "server-macro",
+              "js": null
+            },
+            "readOnlyLogic": {
+              "raw": "@Posted@='Y' | @Processed@='Y'",
+              "evaluable": true,
+              "js": "record['posted'] === 'Y' || (record['processed'] === true || record['processed'] === 'Y')"
+            }
+          },
+          {
             "name": "etgoTotalDiscount",
             "apiKey": "etgoTotalDiscount",
             "column": "EM_Etgo_Total_Discount",
@@ -1061,6 +1131,64 @@
               "raw": "@Processed@='Y' | @GROSSPRICE@='N'",
               "evaluable": true,
               "js": "(record['processed'] === true || record['processed'] === 'Y') || record['gROSSPRICE'] === 'N'"
+            }
+          },
+          {
+            "name": "project",
+            "apiKey": "project",
+            "column": "C_Project_ID",
+            "label": "Project",
+            "type": "foreignKey",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": true,
+            "reference": "Project",
+            "inputMode": "search",
+            "dimensionsPanel": true,
+            "validation": {
+              "maxLength": 32
+            },
+            "displayLogic": {
+              "raw": "@ACCT_DIMENSION_DISPLAY@",
+              "evaluable": false,
+              "reason": "server-macro",
+              "js": null
+            },
+            "readOnlyLogic": {
+              "raw": "@Posted@='Y' | @Processed@='Y'",
+              "evaluable": true,
+              "js": "record['posted'] === 'Y' || (record['processed'] === true || record['processed'] === 'Y')"
+            }
+          },
+          {
+            "name": "costcenter",
+            "apiKey": "costcenter",
+            "column": "C_Costcenter_ID",
+            "label": "Cost Center",
+            "type": "foreignKey",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": true,
+            "reference": "Costcenter",
+            "inputMode": "selector",
+            "dimensionsPanel": true,
+            "validation": {
+              "maxLength": 32
+            },
+            "displayLogic": {
+              "raw": "@ACCT_DIMENSION_DISPLAY@",
+              "evaluable": false,
+              "reason": "server-macro",
+              "js": null
+            },
+            "readOnlyLogic": {
+              "raw": "@Posted@='Y' | @Processed@='Y'",
+              "evaluable": true,
+              "js": "record['posted'] === 'Y' || (record['processed'] === true || record['processed'] === 'Y')"
             }
           },
           {
@@ -1689,7 +1817,7 @@
             "apiKey": "project",
             "column": "C_Project_ID",
             "type": "foreignKey",
-            "visibility": "discarded",
+            "visibility": "editable",
             "required": false
           },
           {
@@ -1697,7 +1825,7 @@
             "apiKey": "costcenter",
             "column": "C_Costcenter_ID",
             "type": "foreignKey",
-            "visibility": "discarded",
+            "visibility": "editable",
             "required": false
           },
           {
@@ -2439,7 +2567,7 @@
             "apiKey": "project",
             "column": "C_Project_ID",
             "type": "foreignKey",
-            "visibility": "discarded",
+            "visibility": "editable",
             "required": false
           },
           {
@@ -2447,7 +2575,7 @@
             "apiKey": "costcenter",
             "column": "C_Costcenter_ID",
             "type": "foreignKey",
-            "visibility": "discarded",
+            "visibility": "editable",
             "required": false
           },
           {
@@ -2858,6 +2986,35 @@
         "url": "/sws/neo/sales-order/header/selectors/currency"
       },
       {
+        "entity": "header",
+        "field": "project",
+        "column": "C_Project_ID",
+        "reference": "Project",
+        "inputMode": "search",
+        "url": "/sws/neo/sales-order/header/selectors/project",
+        "context": {
+          "required": [
+            {
+              "param": "IsSOTrx",
+              "source": "windowCategory"
+            },
+            {
+              "param": "C_BPartner_ID",
+              "source": "field",
+              "field": "businessPartner"
+            }
+          ]
+        }
+      },
+      {
+        "entity": "header",
+        "field": "costcenter",
+        "column": "C_Costcenter_ID",
+        "reference": "Costcenter",
+        "inputMode": "selector",
+        "url": "/sws/neo/sales-order/header/selectors/costcenter"
+      },
+      {
         "entity": "lines",
         "field": "product",
         "column": "M_Product_ID",
@@ -2894,6 +3051,22 @@
         "reference": "UOM",
         "inputMode": "selector",
         "url": "/sws/neo/sales-order/lines/selectors/uOM"
+      },
+      {
+        "entity": "lines",
+        "field": "project",
+        "column": "C_Project_ID",
+        "reference": "Project",
+        "inputMode": "search",
+        "url": "/sws/neo/sales-order/lines/selectors/project"
+      },
+      {
+        "entity": "lines",
+        "field": "costcenter",
+        "column": "C_Costcenter_ID",
+        "reference": "Costcenter",
+        "inputMode": "selector",
+        "url": "/sws/neo/sales-order/lines/selectors/costcenter"
       },
       {
         "entity": "lines",
@@ -3397,6 +3570,30 @@
         "description": "Default value for 'orderedQuantity' in lines should be a string"
       },
       {
+        "id": "t-displaylogic-evaluable-header-costcenter",
+        "category": "displaylogic-evaluable",
+        "entity": "header",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Display logic for 'costcenter' in header should have evaluable flag"
+      },
+      {
+        "id": "t-displaylogic-evaluable-header-project",
+        "category": "displaylogic-evaluable",
+        "entity": "header",
+        "field": "project",
+        "runner": "node",
+        "description": "Display logic for 'project' in header should have evaluable flag"
+      },
+      {
+        "id": "t-displaylogic-evaluable-lines-costcenter",
+        "category": "displaylogic-evaluable",
+        "entity": "lines",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Display logic for 'costcenter' in lines should have evaluable flag"
+      },
+      {
         "id": "t-displaylogic-evaluable-lines-grossUnitPrice",
         "category": "displaylogic-evaluable",
         "entity": "lines",
@@ -3419,6 +3616,38 @@
         "field": "listPrice",
         "runner": "node",
         "description": "Display logic for 'listPrice' in lines should have evaluable flag"
+      },
+      {
+        "id": "t-displaylogic-evaluable-lines-project",
+        "category": "displaylogic-evaluable",
+        "entity": "lines",
+        "field": "project",
+        "runner": "node",
+        "description": "Display logic for 'project' in lines should have evaluable flag"
+      },
+      {
+        "id": "t-displaylogic-valid-header-costcenter",
+        "category": "displaylogic-valid",
+        "entity": "header",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Display logic for 'costcenter' in header should be valid JS"
+      },
+      {
+        "id": "t-displaylogic-valid-header-project",
+        "category": "displaylogic-valid",
+        "entity": "header",
+        "field": "project",
+        "runner": "node",
+        "description": "Display logic for 'project' in header should be valid JS"
+      },
+      {
+        "id": "t-displaylogic-valid-lines-costcenter",
+        "category": "displaylogic-valid",
+        "entity": "lines",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Display logic for 'costcenter' in lines should be valid JS"
       },
       {
         "id": "t-displaylogic-valid-lines-grossUnitPrice",
@@ -3445,12 +3674,28 @@
         "description": "Display logic for 'listPrice' in lines should be valid JS"
       },
       {
+        "id": "t-displaylogic-valid-lines-project",
+        "category": "displaylogic-valid",
+        "entity": "lines",
+        "field": "project",
+        "runner": "node",
+        "description": "Display logic for 'project' in lines should be valid JS"
+      },
+      {
         "id": "t-field-presence-header-businessPartner",
         "category": "field-presence",
         "entity": "header",
         "field": "businessPartner",
         "runner": "node",
         "description": "Field 'businessPartner' should be present in header"
+      },
+      {
+        "id": "t-field-presence-header-costcenter",
+        "category": "field-presence",
+        "entity": "header",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Field 'costcenter' should be present in header"
       },
       {
         "id": "t-field-presence-header-currency",
@@ -3589,6 +3834,14 @@
         "description": "Field 'processed' should be present in header"
       },
       {
+        "id": "t-field-presence-header-project",
+        "category": "field-presence",
+        "entity": "header",
+        "field": "project",
+        "runner": "node",
+        "description": "Field 'project' should be present in header"
+      },
+      {
         "id": "t-field-presence-header-summedLineAmount",
         "category": "field-presence",
         "entity": "header",
@@ -3603,6 +3856,14 @@
         "field": "warehouse",
         "runner": "node",
         "description": "Field 'warehouse' should be present in header"
+      },
+      {
+        "id": "t-field-presence-lines-costcenter",
+        "category": "field-presence",
+        "entity": "lines",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Field 'costcenter' should be present in lines"
       },
       {
         "id": "t-field-presence-lines-currency",
@@ -3669,6 +3930,14 @@
         "description": "Field 'product' should be present in lines"
       },
       {
+        "id": "t-field-presence-lines-project",
+        "category": "field-presence",
+        "entity": "lines",
+        "field": "project",
+        "runner": "node",
+        "description": "Field 'project' should be present in lines"
+      },
+      {
         "id": "t-field-presence-lines-tax",
         "category": "field-presence",
         "entity": "lines",
@@ -3699,6 +3968,14 @@
         "field": "businessPartner",
         "runner": "node",
         "description": "Field 'businessPartner' should have type 'string' in header"
+      },
+      {
+        "id": "t-field-type-header-costcenter",
+        "category": "field-type",
+        "entity": "header",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Field 'costcenter' should have type 'string' in header"
       },
       {
         "id": "t-field-type-header-currency",
@@ -3837,6 +4114,14 @@
         "description": "Field 'processed' should have type 'boolean' in header"
       },
       {
+        "id": "t-field-type-header-project",
+        "category": "field-type",
+        "entity": "header",
+        "field": "project",
+        "runner": "node",
+        "description": "Field 'project' should have type 'string' in header"
+      },
+      {
         "id": "t-field-type-header-summedLineAmount",
         "category": "field-type",
         "entity": "header",
@@ -3851,6 +4136,14 @@
         "field": "warehouse",
         "runner": "node",
         "description": "Field 'warehouse' should have type 'string' in header"
+      },
+      {
+        "id": "t-field-type-lines-costcenter",
+        "category": "field-type",
+        "entity": "lines",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Field 'costcenter' should have type 'string' in lines"
       },
       {
         "id": "t-field-type-lines-currency",
@@ -3917,6 +4210,14 @@
         "description": "Field 'product' should have type 'string' in lines"
       },
       {
+        "id": "t-field-type-lines-project",
+        "category": "field-type",
+        "entity": "lines",
+        "field": "project",
+        "runner": "node",
+        "description": "Field 'project' should have type 'string' in lines"
+      },
+      {
         "id": "t-field-type-lines-tax",
         "category": "field-type",
         "entity": "lines",
@@ -3947,6 +4248,14 @@
         "field": "businessPartner",
         "runner": "node",
         "description": "Read-only logic for 'businessPartner' in header should have evaluable flag"
+      },
+      {
+        "id": "t-readonlylogic-evaluable-header-costcenter",
+        "category": "readonlylogic-evaluable",
+        "entity": "header",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Read-only logic for 'costcenter' in header should have evaluable flag"
       },
       {
         "id": "t-readonlylogic-evaluable-header-currency",
@@ -4005,12 +4314,28 @@
         "description": "Read-only logic for 'priceList' in header should have evaluable flag"
       },
       {
+        "id": "t-readonlylogic-evaluable-header-project",
+        "category": "readonlylogic-evaluable",
+        "entity": "header",
+        "field": "project",
+        "runner": "node",
+        "description": "Read-only logic for 'project' in header should have evaluable flag"
+      },
+      {
         "id": "t-readonlylogic-evaluable-header-warehouse",
         "category": "readonlylogic-evaluable",
         "entity": "header",
         "field": "warehouse",
         "runner": "node",
         "description": "Read-only logic for 'warehouse' in header should have evaluable flag"
+      },
+      {
+        "id": "t-readonlylogic-evaluable-lines-costcenter",
+        "category": "readonlylogic-evaluable",
+        "entity": "lines",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Read-only logic for 'costcenter' in lines should have evaluable flag"
       },
       {
         "id": "t-readonlylogic-evaluable-lines-discount",
@@ -4053,6 +4378,14 @@
         "description": "Read-only logic for 'product' in lines should have evaluable flag"
       },
       {
+        "id": "t-readonlylogic-evaluable-lines-project",
+        "category": "readonlylogic-evaluable",
+        "entity": "lines",
+        "field": "project",
+        "runner": "node",
+        "description": "Read-only logic for 'project' in lines should have evaluable flag"
+      },
+      {
         "id": "t-readonlylogic-evaluable-lines-tax",
         "category": "readonlylogic-evaluable",
         "entity": "lines",
@@ -4083,6 +4416,14 @@
         "field": "businessPartner",
         "runner": "node",
         "description": "Read-only logic for 'businessPartner' in header should be valid JS"
+      },
+      {
+        "id": "t-readonlylogic-valid-header-costcenter",
+        "category": "readonlylogic-valid",
+        "entity": "header",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Read-only logic for 'costcenter' in header should be valid JS"
       },
       {
         "id": "t-readonlylogic-valid-header-currency",
@@ -4141,12 +4482,28 @@
         "description": "Read-only logic for 'priceList' in header should be valid JS"
       },
       {
+        "id": "t-readonlylogic-valid-header-project",
+        "category": "readonlylogic-valid",
+        "entity": "header",
+        "field": "project",
+        "runner": "node",
+        "description": "Read-only logic for 'project' in header should be valid JS"
+      },
+      {
         "id": "t-readonlylogic-valid-header-warehouse",
         "category": "readonlylogic-valid",
         "entity": "header",
         "field": "warehouse",
         "runner": "node",
         "description": "Read-only logic for 'warehouse' in header should be valid JS"
+      },
+      {
+        "id": "t-readonlylogic-valid-lines-costcenter",
+        "category": "readonlylogic-valid",
+        "entity": "lines",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Read-only logic for 'costcenter' in lines should be valid JS"
       },
       {
         "id": "t-readonlylogic-valid-lines-discount",
@@ -4187,6 +4544,14 @@
         "field": "product",
         "runner": "node",
         "description": "Read-only logic for 'product' in lines should be valid JS"
+      },
+      {
+        "id": "t-readonlylogic-valid-lines-project",
+        "category": "readonlylogic-valid",
+        "entity": "lines",
+        "field": "project",
+        "runner": "node",
+        "description": "Read-only logic for 'project' in lines should be valid JS"
       },
       {
         "id": "t-readonlylogic-valid-lines-tax",
@@ -6039,6 +6404,14 @@
         "description": "Selector endpoint for 'businessPartner' in header should exist"
       },
       {
+        "id": "t-selector-endpoint-header-costcenter",
+        "category": "selector-endpoint",
+        "entity": "header",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Selector endpoint for 'costcenter' in header should exist"
+      },
+      {
         "id": "t-selector-endpoint-header-currency",
         "category": "selector-endpoint",
         "entity": "header",
@@ -6079,12 +6452,28 @@
         "description": "Selector endpoint for 'priceList' in header should exist"
       },
       {
+        "id": "t-selector-endpoint-header-project",
+        "category": "selector-endpoint",
+        "entity": "header",
+        "field": "project",
+        "runner": "node",
+        "description": "Selector endpoint for 'project' in header should exist"
+      },
+      {
         "id": "t-selector-endpoint-header-warehouse",
         "category": "selector-endpoint",
         "entity": "header",
         "field": "warehouse",
         "runner": "node",
         "description": "Selector endpoint for 'warehouse' in header should exist"
+      },
+      {
+        "id": "t-selector-endpoint-lines-costcenter",
+        "category": "selector-endpoint",
+        "entity": "lines",
+        "field": "costcenter",
+        "runner": "node",
+        "description": "Selector endpoint for 'costcenter' in lines should exist"
       },
       {
         "id": "t-selector-endpoint-lines-currency",
@@ -6101,6 +6490,14 @@
         "field": "product",
         "runner": "node",
         "description": "Selector endpoint for 'product' in lines should exist"
+      },
+      {
+        "id": "t-selector-endpoint-lines-project",
+        "category": "selector-endpoint",
+        "entity": "lines",
+        "field": "project",
+        "runner": "node",
+        "description": "Selector endpoint for 'project' in lines should exist"
       },
       {
         "id": "t-selector-endpoint-lines-tax",
@@ -6253,14 +6650,6 @@
         "field": "copyFromPO",
         "runner": "node",
         "description": "System field 'copyFromPO' should exist in backend but not frontend for header"
-      },
-      {
-        "id": "t-system-field-header-costcenter",
-        "category": "system-field",
-        "entity": "header",
-        "field": "costcenter",
-        "runner": "node",
-        "description": "System field 'costcenter' should exist in backend but not frontend for header"
       },
       {
         "id": "t-system-field-header-createdBy",
@@ -6599,14 +6988,6 @@
         "description": "System field 'processNow' should exist in backend but not frontend for header"
       },
       {
-        "id": "t-system-field-header-project",
-        "category": "system-field",
-        "entity": "header",
-        "field": "project",
-        "runner": "node",
-        "description": "System field 'project' should exist in backend but not frontend for header"
-      },
-      {
         "id": "t-system-field-header-psd2GenerateBankPayment",
         "category": "system-field",
         "entity": "header",
@@ -6903,14 +7284,6 @@
         "description": "System field 'cOrderDiscountID' should exist in backend but not frontend for lines"
       },
       {
-        "id": "t-system-field-lines-costcenter",
-        "category": "system-field",
-        "entity": "lines",
-        "field": "costcenter",
-        "runner": "node",
-        "description": "System field 'costcenter' should exist in backend but not frontend for lines"
-      },
-      {
         "id": "t-system-field-lines-createdBy",
         "category": "system-field",
         "entity": "lines",
@@ -7159,14 +7532,6 @@
         "description": "System field 'printDescription' should exist in backend but not frontend for lines"
       },
       {
-        "id": "t-system-field-lines-project",
-        "category": "system-field",
-        "entity": "lines",
-        "field": "project",
-        "runner": "node",
-        "description": "System field 'project' should exist in backend but not frontend for lines"
-      },
-      {
         "id": "t-system-field-lines-quotationLine",
         "category": "system-field",
         "entity": "lines",
@@ -7334,25 +7699,25 @@
       }
     ],
     "summary": {
-      "total": 558,
+      "total": 582,
       "byCategory": {
         "action-endpoint": 23,
         "crud-flags": 2,
         "default-value-type": 9,
-        "displaylogic-evaluable": 3,
-        "displaylogic-valid": 3,
-        "field-presence": 31,
-        "field-type": 31,
-        "readonlylogic-evaluable": 17,
-        "readonlylogic-valid": 17,
+        "displaylogic-evaluable": 7,
+        "displaylogic-valid": 7,
+        "field-presence": 35,
+        "field-type": 35,
+        "readonlylogic-evaluable": 21,
+        "readonlylogic-valid": 21,
         "rule-declared": 254,
         "searchable-filters": 5,
-        "selector-endpoint": 11,
-        "system-field": 150,
+        "selector-endpoint": 15,
+        "system-field": 146,
         "visibility": 2
       },
       "byRunner": {
-        "node": 558,
+        "node": 582,
         "junit": 0
       }
     }

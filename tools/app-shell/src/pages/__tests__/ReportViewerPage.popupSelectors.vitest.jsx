@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/reports/PopupMultiSelector.jsx
 // @covers tools/app-shell/src/pages/ReportViewerPage.jsx
 // Coverage-recovery suite (ETP-4346 batch 2): targets the uncovered popup-style
 // selectors in ReportViewerPage.jsx — SelectorPopup (popup-single inputStyle),
@@ -472,6 +473,24 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
       expect(screen.getByText('Acme')).toBeInTheDocument();
       expect(screen.getByText('Globex')).toBeInTheDocument();
     });
+  });
+
+  // The manual report-adjust benchmark (e2e/tests/benchmarks) drives the picker through these ids and never runs in CI.
+  it('exposes the ids the report-adjust benchmark depends on (open, option, confirm)', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      if (url === '/api/reports') return Promise.resolve(makeReportsListResponse(MULTI_REPORT));
+      if (typeof url === 'string' && url.includes('businessPartner')) {
+        return Promise.resolve(makeSelectorResponse([{ id: 'bp1', name: 'Acme' }, { id: 'bp2', name: 'Globex' }]));
+      }
+      return Promise.resolve(makeSelectorResponse([]));
+    });
+
+    render(<ReportViewerPage />);
+    await user.click(await screen.findByTestId('PopupMultiSelector__open'));
+
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    expect(screen.getByTestId('PopupMultiSelector__confirm')).toBeInTheDocument();
   });
 
   it('cancels the modal without confirming any selection', async () => {

@@ -1,82 +1,54 @@
-# Copilot PR Review Gate
+# PR diff rules (formerly Copilot PR Review)
 
 > **Status:** APPLIED in repository automation
-> **Last updated:** 2026-04-14
+> **Last updated:** 2026-12-02 (ETP-6572: moved into PR Guards and renamed)
 
-## Context
+## What it is
 
-This repository already had deterministic PR automation (`core-approval.yml`, `test.yml`, `pr-architecture-alert.yml`), but the architecture review was limited to a PR comment with a few regex-based findings.
+A deterministic review of the PR diff, run as the `PR diff rules` job (id `diff-rules`) of
+`.github/workflows/pr-guards.yml` on every PR into `develop`. It uses no Copilot and no AI: it runs
+`npx sf-pr-review`, the `pr-review` module of `@etendo-ai/schema-forge-cli` (schema_forge_core), on the
+diff between the PR base and head.
 
-The goal of this change is to make pull request review stricter and more useful for the cases that repeatedly hurt this codebase:
+It used to be its own workflow, `pr-architecture-alert.yml`, shown as "Copilot PR Review" with the
+job context `architecture-check`. It was renamed because the name suggested an AI review.
 
-- duplicated blocks introduced during feature work
-- changes that break the documented repository architecture
-- missing tests for new behavior
-- CommonJS usage inside a Node.js 22 ESM repository
-- secrets, `.env` files, and oversized files
+## What it looks for
 
-## Decision
+| Code | Severity | Finding |
+| --- | --- | --- |
+| `DUPLICATED_BLOCK` | blocker | the same normalized run of added lines in several places |
+| `MISSING_TESTS` | blocker | new source files with no new test file |
+| `LARGE_FILE` | blocker | a changed file over the repository threshold |
+| `ENV_FILE_COMMITTED`, `POTENTIAL_SECRET` | blocker | a committed `.env` file or an obvious credential marker |
+| `WRONG_DIRECTORY` | blocker | test files or artifact JSON outside their directory |
+| `COMMONJS_USAGE` | blocker | `require` / `module.exports` in this ESM repository |
+| `NEW_DEPENDENCY` | warning | a new dependency in `package.json` |
 
-We keep two layers, with different responsibilities:
+## What it does with them
 
-1. **GitHub Copilot review instructions** in `.github/copilot-review-instructions.md`
-   - These guide native Copilot review comments when Copilot review is enabled in repository or organization rulesets.
-   - They stay advisory, because GitHub Copilot reviews do not approve PRs or request changes.
+- **Warnings** update one summary comment on the PR; the job passes.
+- **Blockers** update the summary comment, post a `REQUEST_CHANGES` review for the head commit and
+  fail the job.
+- When a later push clears every blocker, the job dismisses its earlier change requests and deletes
+  the summary comment.
+- The comment and the reviews carry the `<!-- copilot-pr-review -->` marker, kept across the rename
+  so the ones on PRs opened before it are still found.
 
-2. **A deterministic GitHub Actions review gate** in `.github/workflows/pr-architecture-alert.yml`
-   - This runs on PR open, reopen, and synchronize events.
-   - It delegates the review logic to `cli/src/pr-review.js`.
-   - It can update a PR summary comment and, when blockers exist, submit a `REQUEST_CHANGES` review through the GitHub API.
-   - The workflow keeps the historic job context `architecture-check` so the repository ruleset can require the check without a disruptive status-check rename.
-   - The workflow only runs for PRs targeting `develop` or `epic/ETP-3504`.
+It is not a required check, and `develop` requires no approvals, so neither the failed job nor the
+change request blocks the merge by themselves.
 
+## Relation to other checks
 
+- Sonar's quality gate in the Mini Pipeline (required) also covers duplication and coverage of new
+  code, with more precision than `DUPLICATED_BLOCK` and `MISSING_TESTS`.
+- GitHub secret scanning and push protection are off in this repository, so the credential rules here
+  are the only secret check on PRs.
+- `.github/copilot-review-instructions.md` only applies if native Copilot review is enabled in a
+  ruleset. It is not today: since the move to etendo-ai the only ruleset on `develop` blocks deletion
+  and force-push.
 
-This split matches GitHub's current model: Copilot comments are useful guidance, while merge-blocking behavior must come from repository automation.
+## Changing the rules
 
-## Review outcomes
-
-The gate classifies findings into two severities:
-
-- **warning**
-  - advisory only
-  - updates the PR summary comment
-  - does not fail the workflow
-- **blocker**
-  - updates the PR summary comment
-  - creates a `REQUEST_CHANGES` review for the current head SHA
-  - fails the workflow so the check can be required in branch protection
-
-When a later push fixes all blockers, the workflow dismisses prior bot change requests and removes the summary comment.
-
-## Detection scope
-
-`cli/src/pr-review.js` is intentionally deterministic and zero-dependency. It inspects the diff between the PR base SHA and head SHA and looks for:
-
-- duplicated added code blocks (normalized contiguous added-line runs)
-- new npm dependencies in `package.json`
-- committed `.env` files or obvious credential markers
-- the currently enforced directory-placement rules: test-file placement and artifact JSON files that must live under `artifacts/`
-- new source files without corresponding test files
-- CommonJS patterns (`require`, `module.exports`) in changed JS/TS files
-- changed files larger than the repository threshold
-
-The goal is not to replace human review. The goal is to catch obvious architecture drift before review time is wasted.
-
-## Operational notes
-
-- For the full Copilot experience, repository or organization admins still need to enable **automatic Copilot review** via GitHub rulesets.
-- The action itself does not enable Copilot; it enforces the same repository rules in a machine-checkable way.
-- The repository ruleset now targets `refs/heads/develop` and `refs/heads/epic/ETP-3504`, enabling Copilot review on push and requiring the `architecture-check` status check on those branches.
-
-- Because the review gate is implemented as a CLI module plus tests, behavior changes must update:
-  - `cli/test/pr-review.test.js`
-  - `.github/copilot-review-instructions.md`
-  - this document
-
-## Files involved
-
-- `.github/workflows/pr-architecture-alert.yml`
-- `.github/copilot-review-instructions.md`
-- `cli/src/pr-review.js`
-- `cli/test/pr-review.test.js`
+The logic and its tests live in schema_forge_core (`cli/src/pr-review.js`, `cli/test/pr-review.test.js`).
+The report title still says "Copilot PR Review": it comes from that CLI and changes there.

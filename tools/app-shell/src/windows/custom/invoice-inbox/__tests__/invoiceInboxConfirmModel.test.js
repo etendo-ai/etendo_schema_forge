@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   summarizeConfirm, contiguousRange, numberingText, confirmToastText, nextPendingRow, singleConfirmResult,
-  isTotalMismatch, rowCurrencyCode, TOAST_LISTED_NUMBERS,
+  isTotalMismatch, rowCurrencyCode, TOAST_LISTED_NUMBERS, countNewPaymentTerms, countReactivatedPaymentTerms,
 } from '../invoiceInboxConfirmModel.js';
 
 /** ui stub: the key plus its params, so the tests assert the key and the numbers the toast passes. */
@@ -208,6 +208,67 @@ describe('confirmToastText', () => {
   });
 });
 
+describe('confirmToastText: the reason of a confirm_failed comes from its detail', () => {
+  const base = { total: 0, ok: [], failed: [], stopped: null, notSent: [] };
+  const fail = (detailInfo) => ({ code: 'confirm_failed', reasonKey: 'invoiceInboxConfirmReasonFailed', detailInfo });
+  const detailUi = (key, params) => (params ? `${key}(${Object.entries(params).map(([k, v]) => `${k}=${v}`).join(',')})` : key);
+
+  it('one shared detail code shows its translated detail instead of the generic text', () => {
+    const t = confirmToastText({ ...base, total: 2, failed: [fail({ code: 'no_file', params: {} }), fail({ code: 'no_file', params: {} })] }, detailUi);
+    assert.equal(t.tone, 'error');
+    assert.match(t.text, /invoiceInboxConfirmFailed\(reason=invoiceInboxConfirmDetailNoFile\(\)?/);
+  });
+  it('a step_refused_status detail reaches the toast with its step and status', () => {
+    const t = confirmToastText({ ...base, total: 1, failed: [fail({ code: 'step_refused_status', params: { step: 'vendorAddress', status: 400 } })] }, detailUi);
+    assert.match(t.text, /invoiceInboxConfirmDetailStepRefusedStatus\(step=invoiceInboxConfirmStepVendorAddress/);
+    assert.match(t.text, /status=400/);
+  });
+  it('different detail codes in one run keep the several-reasons text', () => {
+    const t = confirmToastText({ ...base, total: 2, ok: [{ id: 'x', documentNo: 'FC1' }], failed: [fail({ code: 'no_file', params: {} }), fail({ code: 'attach_failed', params: {} })] }, detailUi);
+    assert.match(t.text, /reason=invoiceInboxConfirmReasonSeveral\)$/);
+  });
+  it('the same detail code with identical params still merges into one specific text', () => {
+    const info = { code: 'step_failed', params: { step: 'line', n: 2, reason: 'x' } };
+    const t = confirmToastText({ ...base, total: 2, failed: [fail(info), fail({ ...info, params: { reason: 'x', n: 2, step: 'line' } })] }, detailUi);
+    assert.match(t.text, /reason=invoiceInboxConfirmDetailStepFailed\(/);
+    assert.doesNotMatch(t.text, /Several/);
+  });
+  it('the same detail code with different params is several reasons (refused, total_mismatch, step_failed lines)', () => {
+    const pairs = [
+      [{ code: 'refused', params: { message: 'Period closed' } }, { code: 'refused', params: { message: 'No exchange rate' } }],
+      [{ code: 'total_mismatch', params: { invoice: '121.02', document: '121.00' } }, { code: 'total_mismatch', params: { invoice: '50', document: '49' } }],
+      [{ code: 'step_failed', params: { step: 'line', n: 2, reason: 'a' } }, { code: 'step_failed', params: { step: 'line', n: 5, reason: 'b' } }],
+    ];
+    for (const [one, two] of pairs) {
+      const t = confirmToastText({ ...base, total: 2, failed: [fail(one), fail(two)] }, detailUi);
+      assert.match(t.text, /reason=invoiceInboxConfirmReasonSeveral\)?$/, one.code);
+    }
+  });
+  it('the same missing array in the same order merges into one specific text', () => {
+    const info = () => ({ code: 'step_failed', params: { step: 'header', reason: 'missing', missing: ['documentNo', 'date'] } });
+    const t = confirmToastText({ ...base, total: 2, failed: [fail(info()), fail(info())] }, detailUi);
+    assert.match(t.text, /reason=invoiceInboxConfirmDetailStepFailed\(/);
+    assert.doesNotMatch(t.text, /Several/);
+  });
+  it('a different missing array is several reasons', () => {
+    const one = { code: 'step_failed', params: { step: 'header', reason: 'missing', missing: ['documentNo', 'date'] } };
+    const two = { code: 'step_failed', params: { step: 'header', reason: 'missing', missing: ['date', 'documentNo'] } };
+    const three = { code: 'step_failed', params: { step: 'header', reason: 'missing', missing: ['documentNo'] } };
+    for (const other of [two, three]) {
+      const t = confirmToastText({ ...base, total: 2, failed: [fail(one), fail(other)] }, detailUi);
+      assert.match(t.text, /reason=invoiceInboxConfirmReasonSeveral\)?$/);
+    }
+  });
+  it('a confirm_failed without detail identifier keeps the generic text', () => {
+    const t = confirmToastText({ ...base, total: 1, failed: [fail(null)] }, detailUi);
+    assert.match(t.text, /invoiceInboxConfirmReasonFailed/);
+  });
+  it('an unknown detail code with no message falls back to the generic text', () => {
+    const t = confirmToastText({ ...base, total: 1, failed: [fail({ code: 'brand_new', params: {} })] }, detailUi);
+    assert.match(t.text, /invoiceInboxConfirmReasonFailed/);
+  });
+});
+
 describe('nextPendingRow / singleConfirmResult', () => {
   const rows = [row('a', 'READY'), row('b', 'CONFIRMED'), row('c', 'ERROR', { errorCode: 'UNREADABLE' }), row('d', 'PENDING_REVIEW'), row('e', 'READY')];
   it('is the first pending or ready row AFTER the current one, in list order', () => {
@@ -231,5 +292,46 @@ describe('nextPendingRow / singleConfirmResult', () => {
     assert.equal(empty.ok[0].documentNo, null);
     assert.equal(empty.ok[0].createdProducts, 0);
     assert.equal(empty.ok[0].totalMismatch, false);
+  });
+});
+
+describe('countNewPaymentTerms', () => {
+  it('counts days per client and ignores rows without a proposal', () => {
+    assert.equal(countNewPaymentTerms([
+      { proposedPaymentTerms: { days: 30, scopeKey: 'A' } },
+      { proposedPaymentTerms: { days: 30, scopeKey: 'A', name: 'Net 30' } },
+      { proposedPaymentTerms: { days: 30, scopeKey: 'B' } },
+      { proposedPaymentTerms: { days: 0, scopeKey: 'A' } },
+      { proposedPaymentTerms: null },
+    ]), 3);
+  });
+
+  it('counts one term for sibling organizations of the same client (one simple term per days and client)', () => {
+    assert.equal(countNewPaymentTerms([
+      { proposedPaymentTerms: { days: 10, scopeKey: 'C1:O1' } },
+      { proposedPaymentTerms: { days: 10, scopeKey: 'C1:O2' } },
+      { proposedPaymentTerms: { days: 10, scopeKey: 'C2:O1' } },
+      { proposedPaymentTerms: { days: 15, scopeKey: 'C1:O2' } },
+    ]), 3);
+  });
+});
+
+describe('reactivated payment terms (D24)', () => {
+  it('counts a reactivation apart from a creation', () => {
+    const rows = [
+      { proposedPaymentTerms: { days: 45, scopeKey: 'C1:O1', reactivate: true } },
+      { proposedPaymentTerms: { days: 45, scopeKey: 'C1:O2', reactivate: true } },
+      { proposedPaymentTerms: { days: 25, scopeKey: 'C1:O1' } },
+      { proposedPaymentTerms: { days: 90, scopeKey: 'C1:O1', reactivate: true } },
+      { proposedPaymentTerms: { days: 7, scopeKey: 'C1:O1', reactivate: false } },
+      { proposedPaymentTerms: null },
+    ];
+    assert.equal(countReactivatedPaymentTerms(rows), 2, 'one per client and days');
+    assert.equal(countNewPaymentTerms(rows), 2, 'only the real creations: 25 and 7 days');
+  });
+
+  it('counts nothing for a batch without proposals', () => {
+    assert.equal(countReactivatedPaymentTerms([{ proposedPaymentTerms: null }, {}]), 0);
+    assert.equal(countNewPaymentTerms([{ proposedPaymentTerms: { days: 5, scopeKey: 'C:O', reactivate: true } }]), 0);
   });
 });

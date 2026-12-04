@@ -177,8 +177,8 @@ test.describe('Calendar — bulk open periods', () => {
   });
 });
 
-test.describe('Calendar — Cerrar Año guard', () => {
-  test('stays disabled while a period is still open', async ({ page }) => {
+test.describe('Calendar — Cerrar Año confirm', () => {
+  test('warns about open periods but stays enabled (the backend closes them)', async ({ page }) => {
     await login(page);
     await installYearMock(page);
     await installPeriodControlMock(page, [PERIOD_OPEN, PERIOD_CLOSED]);
@@ -190,7 +190,8 @@ test.describe('Calendar — Cerrar Año guard', () => {
 
     await page.getByTestId('action-more').click();
     await page.getByTestId('menu-action-closeYear').click();
-    await expect(page.getByTestId('close-year-confirm')).toBeDisabled();
+    await expect(page.getByTestId('close-year-open-periods-warning')).toBeVisible();
+    await expect(page.getByTestId('close-year-confirm')).not.toBeDisabled();
   });
 
   test('enables once all periods are Closed or Permanently Closed', async ({ page }) => {

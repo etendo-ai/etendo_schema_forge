@@ -879,34 +879,65 @@ native app-shell UI; only the bank login is an external popup.
   (another sync running, the lock unavailable, a failed duplicate check) arrive with the bridge's own
   translated wording and a stable `code`, and every entry point toasts through one notifier,
   `bankSyncNotify.js` (see *Bank sync* below).
-- **An empty account list explains itself with a CODE, not a sentence (ETP-5179).** Connecting a USD
+- **An empty account list explains itself with a CODE, not a sentence (ETP-5179, reshaped by ETP-6517).** Connecting a USD
   Financial Account to a bank that only exposes EUR accounts used to raise the very same generic
   toast ("No se encontraron cuentas bancarias compatibles para esta conexión") as a wrong account
-  type or an account already linked elsewhere, so the user had no way to learn that the currency was
-  the cause. The connection *was* correctly refused — what was missing was the why.
-  `handleAccounts` had chained its three filters (`filterAccountsByFAType` →
-  `filterUnlinkedAccounts` → `filterAccountsByCurrency`) by reassigning one variable, so by the time
-  the list came out empty the stage that emptied it was unrecoverable. Each stage now keeps its own
-  array (`fromBank` → `typeFiltered` → `unlinked` → the currency-filtered result), and when the
-  final list is empty `putEmptyDiagnosis` adds a machine-readable `emptyReason` to the payload —
-  plus `accountCurrency` for the one reason that carries a parameter:
+  type, so the user had no way to learn that the currency was the cause. The connection *was*
+  correctly refused — what was missing was the why. `handleAccounts` keeps each filter stage in its
+  own array (`fromBank` → `typeFiltered` → the currency-filtered result), and when the final list is
+  empty `putEmptyDiagnosis` adds a machine-readable `emptyReason` to the payload — plus
+  `accountCurrency` for the one reason that carries a parameter:
 
   | The list was emptied by | `emptyReason` | `accountCurrency` |
   |---|---|---|
   | the bank returned nothing at all | `noAccounts` | absent |
   | the Financial Account **type** filter | `typeMismatch` | absent |
-  | the **already-linked** filter | `allLinked` | absent |
   | the **currency** filter | `currencyMismatch` | the FA's ISO code, e.g. `USD` |
 
   **Cascade rule:** the FIRST stage that emptied the list wins — `emptyReasonOf` tests
-  `fromBank` → `typeFiltered` → `unlinked` in that order and falls through to `currencyMismatch`
-  as the last resort (the currency filter only runs in case 1, where the FA already exists and
-  therefore already has a currency). Note the bridge's order is type → already-linked → currency,
-  which is *not* Classic's order (type → currency → already-linked), so a list that both the
-  currency and the already-linked filter would have emptied is reported here as `allLinked`.
-  Neither key appears when the list is non-empty — that branch resolves `providerName` /
-  `providerLogoUrl` instead. The status code is unchanged in every case: still **HTTP 200 with
-  `{accounts: []}`**, never an error.
+  `fromBank` → `typeFiltered` and falls through to `currencyMismatch` as the last resort (the
+  currency filter only runs in case 1, where the FA already exists and therefore already has a
+  currency). The type filter runs first, then the currency filter. Neither key appears when the
+  list is non-empty — that branch resolves `providerName` / `providerLogoUrl` instead. The status
+  code is unchanged in every case: still **HTTP 200 with `{accounts: []}`**, never an error.
+
+  **Already-linked accounts are listed, not hidden (ETP-6517).** The former `unlinked` filter stage
+  and the `allLinked` reason are gone: `accounts` is empty only when nothing is offered
+  (`noAccounts` | `typeMismatch` | `currencyMismatch`). Every row is
+  `{saltEdgeAccountId, name, currency, nature, iban, linked}`, and `linkedAccountName` is present
+  only when `linked` is `true` (it can be `""` when that financial account has no name). An account
+  counts as **already linked** when either holds:
+  - the same Salt Edge account id sits on another financial account (any organization); or
+  - the same IBAN, compared normalized on both sides (trimmed, spaces removed, upper-case), sits on
+    another **active** financial account of the **same organization** that is actually linked to the
+    bank (it has a Salt Edge account id). A **soft-disconnected** account (the default disconnect,
+    `permanentDeletion=false`) keeps its Salt Edge id so it can be reconnected, so it STILL blocks, by
+    id and by IBAN. Only a **permanent** disconnect (which clears the PSD2 fields) or an account that
+    never was linked (e.g. created by hand with that IBAN) does not block.
+
+  The financial account being linked is excluded from both checks. The organization is the FA's own
+  for `link` and the current organization for `createAndLink`. The lookup fails closed: a lookup
+  error refuses the link.
+
+  **Known limitations.** The IBAN check compares the IBAN stored on the financial account
+  (`FIN_FinancialAccount.iban`), which is filled at link time only when the bank IBAN passes MOD-97
+  and its country matches the account's. An account linked without a stored IBAN (validation failed,
+  or the IBAN was edited by hand afterwards), a Card-type account (no IBAN), or one whose bank
+  returns no `extra.iban` is protected only by the Salt Edge account id; if the bank is reconnected
+  (new Salt Edge ids) such an account is not detected as a duplicate. There is no database
+  uniqueness constraint, so two simultaneous links can both pass the check.
+
+  **`link` / `createAndLink` refuse an already-linked account** with **HTTP 400** and the message key
+  `psd2BankAccountAlreadyLinked` (`{0}` = name of the financial account that holds it). The text tells the user to remove the connection of that account; it no longer says "disconnect first".
+  `createAndLink` checks BEFORE creating the account, so a refusal creates no financial account. The
+  classic `AisConnectionCallback` flow now also hides IBAN duplicates in its selection page.
+
+  **Popup behavior ("Cuentas de {banco}", `BankConnectionFlowUI.jsx`).** Linked rows are shown
+  **disabled** with an "Ya vinculada" badge (`financeAccountsBankConnectionAlreadyLinked`) and the
+  name of the financial account that holds them. When every row is linked, the hint
+  `financeAccountsBankConnectionAllLinked` is shown (`data-testid="bank-connection-all-linked-hint"`)
+  and "Vincular cuenta" stays disabled. The option title is the IBAN grouped by 4 (the account name
+  as a secondary line when it does not contain the IBAN), with the currency shown separately.
 
   **Why a code and not an English message.** The obvious alternative was an `AD_MESSAGE` from
   `com.etendoerp.psd2.bank.integration`, which is what Etendo Classic does — `AisConnectionCallback`
@@ -928,7 +959,7 @@ native app-shell UI; only the bank login is an external popup.
   `fetchAccounts` also passes `maxFetchInterval` through (ETP-6151; `undefined` unless it is a finite
   number, so the advisory stays silent when the bridge omits it; `useBankConnectionFlow` forwards it to the modal only with the flag ON). `useBankConnectionFlow` maps them in `NO_ACCOUNTS_REASON_KEYS` /
   `noAccountsMessage(emptyReason, accountCurrency, ui)` to
-  `financeAccountsBankConnectionNoAccountsCurrency` / `…Type` / `…AllLinked`, added to `en_US.json`,
+  `financeAccountsBankConnectionNoAccountsCurrency` / `…Type`, added to `en_US.json`,
   `es_ES.json` and `es_AR.json`. Two deliberate fall-backs to the generic
   `financeAccountsBankConnectionNoAccounts` label: `noAccounts` is **not** in the table (the generic
   wording already says exactly that), and a `currencyMismatch` that arrives without an
@@ -1096,7 +1127,7 @@ and the modal use `h-4 w-4`.
 
 | Key | es_ES | en_US |
 |---|---|---|
-| `financeAccountsBankSyncTooltip` | Sincronizar movimientos bancarios (PSD2) | Sync bank transactions (PSD2) |
+| `financeAccountsBankSyncTooltip` | Sincronizar movimientos bancarios | Sync bank transactions |
 | `financeAccountsBankSyncInProgress` | Sincronización en curso, por favor espere… | Sync in progress, please wait… |
 | `backendError.bankSyncLockUnavailable` | No se pudo iniciar la sincronización bancaria en este momento. Inténtalo de nuevo en unos instantes. | The bank sync could not start right now. Try again in a moment. |
 | `backendError.bankSyncDuplicateCheckFailed` | No se pudo comprobar si algunos movimientos bancarios ya estaban importados y no se importaron. Vuelve a sincronizar. | Some bank transactions could not be checked for duplicates and were not imported. Try syncing again. |

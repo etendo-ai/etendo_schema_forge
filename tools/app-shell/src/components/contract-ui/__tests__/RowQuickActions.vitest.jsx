@@ -247,7 +247,7 @@ describe('RowQuickActions', () => {
     expect(onMenuActionExecuted).toHaveBeenCalled();
   });
 
-  // ETP-6247 — a kebab entry with a `submenu` opens a side panel instead of running anything.
+  // ETP-6247 — a kebab entry with a `submenu` drills in place instead of running anything.
   describe('kebab entries with a submenu', () => {
     const buildSubmenu = (onPick = vi.fn()) => ([{
       key: 'changeStatus',
@@ -267,15 +267,47 @@ describe('RowQuickActions', () => {
       expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
     });
 
-    it('a click opens it to the side, listing every item (a disabled one stays listed but dimmed)', async () => {
+    it('opening the entry REPLACES the menu in place: Back, title, every item (a disabled one stays listed but dimmed)', async () => {
       const user = userEvent.setup();
-      setup({ menuActions: buildSubmenu() });
+      setup({ menuActions: [...buildSubmenu(), { key: 'plain', label: 'Plain', onClick: vi.fn() }] });
       await user.click(screen.getByTestId('row-quick-action-more'));
       await user.click(screen.getByTestId('menu-action-changeStatus'));
       expect(screen.getByTestId('submenu-changeStatus')).toBeInTheDocument();
+      expect(screen.queryByTestId('menu-action-changeStatus')).toBeNull();
+      expect(screen.queryByText('Plain')).toBeNull();
+      expect(screen.getByTestId('submenu-back-changeStatus')).toHaveTextContent('back');
+      // No `submenuTitleKey` declared: no title row; the list is a labelled group (not a second menu).
+      expect(screen.queryByTestId('submenu-title-changeStatus')).toBeNull();
+      expect(screen.getByTestId('submenu-changeStatus')).toHaveAttribute('role', 'group');
+      expect(screen.getByTestId('submenu-changeStatus')).toHaveAttribute('aria-label', 'Change status');
       expect(screen.getByTestId('submenu-action-changeStatus-a')).toBeDisabled();
       expect(screen.getByTestId('submenu-action-changeStatus-b')).toBeEnabled();
       expect(screen.getByTestId('chip-b')).toBeInTheDocument();
+      expect(screen.getByTestId('submenu-action-changeStatus-b')).toHaveFocus();
+    });
+
+    it('a declared submenuTitleKey draws the title row and labels the group', async () => {
+      const user = userEvent.setup();
+      setup({ menuActions: buildSubmenu().map((a) => ({ ...a, submenuTitleKey: 'selectStatus' })) });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      await user.click(screen.getByTestId('menu-action-changeStatus'));
+      expect(screen.getByTestId('submenu-title-changeStatus')).toHaveTextContent('selectStatus');
+      expect(screen.getByTestId('submenu-changeStatus')).toHaveAttribute('aria-label', 'selectStatus');
+    });
+
+    it('the selected item carries the check and aria-checked; the others do not', async () => {
+      const user = userEvent.setup();
+      const menuActions = [{ key: 'changeStatus', label: 'Change status', submenu: [
+        { key: 'a', label: 'Alpha', selected: true, disabled: true, onClick: vi.fn() },
+        { key: 'b', label: 'Beta', onClick: vi.fn() },
+      ] }];
+      setup({ menuActions });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      await user.click(screen.getByTestId('menu-action-changeStatus'));
+      expect(screen.getByTestId('submenu-action-changeStatus-a')).toHaveAttribute('aria-checked', 'true');
+      expect(screen.getByTestId('submenu-action-changeStatus-a').querySelector('[data-testid="submenu-check"]')).not.toBeNull();
+      expect(screen.getByTestId('submenu-action-changeStatus-b')).toHaveAttribute('aria-checked', 'false');
+      expect(screen.getByTestId('submenu-action-changeStatus-b').querySelector('[data-testid="submenu-check"]')).toBeNull();
     });
 
     it('a disabled item does nothing; an enabled one closes the kebab and runs its onClick with the row', async () => {
@@ -292,17 +324,34 @@ describe('RowQuickActions', () => {
       expect(screen.queryByTestId('menu-action-changeStatus')).toBeNull();
     });
 
-    it('the submenu closes when the pointer leaves the entry; entries without a submenu are unchanged', async () => {
+    it('Back, Escape and ArrowLeft return to the main menu (focus on the entry); ArrowRight opens; entries without a submenu are unchanged', async () => {
       const user = userEvent.setup();
       const onClick = vi.fn();
       setup({ menuActions: [...buildSubmenu(), { key: 'plain', label: 'Plain', onClick }] });
       await user.click(screen.getByTestId('row-quick-action-more'));
       await user.click(screen.getByTestId('menu-action-changeStatus'));
+      await user.click(screen.getByTestId('submenu-back-changeStatus'));
+      expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
+      expect(screen.getByTestId('menu-action-changeStatus')).toHaveFocus();
+      fireEvent.keyDown(screen.getByTestId('menu-action-changeStatus'), { key: 'ArrowRight' });
       expect(screen.getByTestId('submenu-changeStatus')).toBeInTheDocument();
-      await user.unhover(screen.getByTestId('menu-action-changeStatus'));
+      fireEvent.keyDown(screen.getByTestId('submenu-action-changeStatus-b'), { key: 'Escape' });
+      expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
+      fireEvent.keyDown(screen.getByTestId('menu-action-changeStatus'), { key: 'ArrowRight' });
+      fireEvent.keyDown(screen.getByTestId('submenu-action-changeStatus-b'), { key: 'ArrowLeft' });
       expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
       await user.click(screen.getByText('Plain'));
       expect(onClick).toHaveBeenCalledTimes(1);
+    });
+
+    it('an outside click still closes the whole menu from the drilled-in view', async () => {
+      const user = userEvent.setup();
+      setup({ menuActions: buildSubmenu() });
+      await user.click(screen.getByTestId('row-quick-action-more'));
+      await user.click(screen.getByTestId('menu-action-changeStatus'));
+      fireEvent.mouseDown(document.body);
+      expect(screen.queryByTestId('submenu-changeStatus')).toBeNull();
+      expect(screen.queryByTestId('menu-action-changeStatus')).toBeNull();
     });
 
     it('honours visibleWhen on the parent entry', async () => {
