@@ -2,8 +2,9 @@
 
 > La evidencia de ejecución que sigue corresponde al primer corte Product-only (2026-10-29).
 > La implementación en curso usa `attributeValue` con `recordId` polimórfico. Para probar cualquier
-> entidad, primero consultar `GET /sws/neo/attribute-definition/attributeDefinition?attributeTargets=true`,
-> elegir `tableId` y `url` de la entidad, y enviar `table` en la definición. `POST`/`PUT` de valores
+> ventana, primero consultar `GET /sws/neo/attribute-definition/attributeDefinition?attributeTargets=true`,
+> elegir el `specId` y la `url` de la ventana, y enviar `spec` en la definición (decisión 2026-12-04, ETP-6587:
+> el campo pertenece a la ventana, no a la tabla; `table` es de solo lectura y se deriva de la ventana). `POST`/`PUT` de valores
 > usan `recordId` y `attributeDefinition` en `/sws/neo/attribute-definition/attributeValue`.
 > El vínculo `recordId` no tiene FK a la entidad de negocio: la validación de existencia y tenant se
 > realiza contra la tabla DAL resuelta desde AD metadata en cada escritura. Los tipos del POC son T/N/D/L.
@@ -28,10 +29,10 @@ TOKEN=$(jq -n --arg username "$SWS_USERNAME" --arg password "$SWS_PASSWORD" \
 ```bash
 curl -sS -X POST "$BASE/sws/neo/attribute-definition/attributeDefinition" \
   -H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json' \
-  -d '{"searchKey":"ETP5977_CURL_DEMO_20261029_METRIC","name":"Demo Curl Rating","table":"208","dataType":"N","mandatory":false,"sequenceNumber":991}'
+  -d '{"searchKey":"ETP5977_CURL_DEMO_20261029_METRIC","name":"Demo Curl Rating","spec":"<specId de product>","dataType":"N","mandatory":false,"sequenceNumber":991}'
 ```
 
-Resultado: HTTP `200`, definición `Demo Curl Rating`, id `8C28F4F724C7407D8CC59E69711969EC`, tipo numérico (`N`), tabla Product (`M_Product`).
+Resultado (corrida 2026-10-29, entonces con `"table":"208"`): HTTP `200`, definición `Demo Curl Rating`, id `8C28F4F724C7407D8CC59E69711969EC`, tipo numérico (`N`), tabla Product (`M_Product`). Hoy el cuerpo lleva `spec` y la tabla se deriva.
 
 La definición aplica a todos los productos: custom fields V1 eliminó el acotado por categoría (decisión 2026-12-03).
 

@@ -11,6 +11,13 @@
 > **Scope update:** custom fields V1 dropped per-category scoping (decision 2026-12-03): a definition applies to every record of its target table. The PoC's categorizer scoping (`ETGO_ATTR_TABLE_CONFIG`,
 > `ETGO_ATTR_DEF_CATEGORY`, `ETGO_ATTR_DEF.ISGLOBAL`, NEO entity `categoryScope`) was removed and is no longer
 > described below.
+>
+> **Ownership update (decision 2026-12-04, ETP-6587):** a custom field belongs to the window (NEO spec) where it was
+> created, not to the table. `ETGO_ATTR_DEF.ETGO_SF_SPEC_ID` is mandatory; `AD_TABLE_ID` is kept for the value/query
+> code but derived from the spec's header entity, never sent. `VALUE` is unique per `(client, spec)`. Only the windows
+> of the explicit allowlist (`CustomFieldTargets` in com.etendoerp.go) accept custom fields; `?attrTable=` became
+> `?attrSpec=`. Where this PRD says "target table" for definitions, read "window". Current contract:
+> `modules/com.etendoerp.go/docs/product-attributes.md`.
 
 - **Date:** 2026-10-27
 - **Status:** POC requirements. Nothing is implemented by this document.

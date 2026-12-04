@@ -180,7 +180,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
         throw new Error(ui('configurableAttributesTargetMetadataUnavailable'));
       }
       setTargets(available);
-      setSelectedTarget(current => available.find(item => item.tableId === current?.tableId) ?? available[0]);
+      setSelectedTarget(current => available.find(item => item.spec === current?.spec) ?? available[0]);
     } catch (loadError) {
       setTargets([]);
       setSelectedTarget(null);
@@ -247,7 +247,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
     }
   }, [buildRecordParams, call, filters, sortDef, sortDir, startRow, selectedTarget, ui]);
 
-  useEffect(() => { if (token && selectedTarget) load(0); }, [token, selectedTarget?.tableId]); // Entity changes trigger one authenticated read.
+  useEffect(() => { if (token && selectedTarget) load(0); }, [token, selectedTarget?.spec]); // Entity changes trigger one authenticated read.
 
   const filtersReady = filters.every(filter => {
     const definition = definitions.find(item => item.id === filter.definitionId);
@@ -257,7 +257,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
       : definition.dataType === 'L' ? Boolean(filter.equals) : Boolean(filter.prefix);
   });
   const changeTarget = targetId => {
-    const next = targets.find(item => item.tableId === targetId);
+    const next = targets.find(item => item.spec === targetId);
     if (!next) return;
     setSelectedTarget(next);
     setFilters([]);
@@ -396,7 +396,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
         body: JSON.stringify({
           searchKey,
           name,
-          table: selectedTarget.tableId,
+          spec: selectedTarget.specId,
           dataType: fieldType,
           mandatory: false,
           sequenceNumber: Math.max(0, ...definitions.map(item => Number(item.sequenceNumber || 0))) + 10,
@@ -452,8 +452,8 @@ export default function ConfigurableAttributesWorkbenchPage() {
         <div className="max-w-xl space-y-1.5">
           <Label htmlFor="attribute-target-table">{ui('configurableAttributesTargetEntity')}</Label>
           <select id="attribute-target-table" className="h-10 w-full rounded-md border bg-background px-3 text-sm"
-            value={selectedTarget?.tableId ?? ''} onChange={event => changeTarget(event.target.value)} disabled={loading || !targets.length}>
-            {targets.map(target => <option key={target.tableId} value={target.tableId}>{configurableAttributeTargetLabel(target)}</option>)}
+            value={selectedTarget?.spec ?? ''} onChange={event => changeTarget(event.target.value)} disabled={loading || !targets.length}>
+            {targets.map(target => <option key={target.spec} value={target.spec}>{configurableAttributeTargetLabel(target)}</option>)}
           </select>
           {selectedTarget && <p className="text-xs text-muted-foreground">{selectedTarget.spec}/{selectedTarget.entity}</p>}
         </div>
