@@ -523,7 +523,10 @@ function renderNewRecordSaveActions({
         };
   const completeDisabled = hook.isSaving || blockCompleteForBalance || saveGate.blocked;
   const completeTitle = blockCompleteForBalance ? ui('journalUnbalancedCompleteBlocked') : saveGate.title;
-  const completeLabel = ui(draftMode.label) || tMenu(draftMode.label) || ui('process');
+  // Only evaluated when Complete is rendered: a new record without draftMode has no
+  // `draftMode` object, and reading `.label` eagerly would crash the whole toolbar.
+  const showComplete = !isProcessed && hook.children.length > 0;
+  const completeLabel = showComplete ? (ui(draftMode.label) || tMenu(draftMode.label) || ui('process')) : null;
   return (
     <>
       <ToolbarAction id="save" kind={hasExternalPrimaryAction ? 'secondary' : 'primary'} label={ui('save')} icon={FloppyDiskIcon} onSelect={saveNew} disabled={saveDisabled} title={saveTitle} data-testid="ToolbarAction__saveNew">
@@ -532,7 +535,7 @@ function renderNewRecordSaveActions({
         {ui('save')}
       </Button></GateTooltip>
       </ToolbarAction>
-      {!isProcessed && hook.children.length > 0 && (
+      {showComplete && (
         <ToolbarAction id="complete" kind="primary" label={completeLabel} icon={CheckIcon} onSelect={complete} disabled={completeDisabled} title={completeTitle} data-testid="ToolbarAction__complete">
         <GateTooltip data-testid="GateTooltip__3b2291" title={completeTitle}><Button data-missing-required={saveGate.missingAttr} size="default" className={saveBtnCls} data-testid="action-complete" disabled={completeDisabled} title={completeTitle} onClick={complete}>
           {hook.isSaving || calculating ? <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__fa3275" /> : <CheckIcon className="h-3.5 w-3.5" data-testid="Check__fa3275" />}
