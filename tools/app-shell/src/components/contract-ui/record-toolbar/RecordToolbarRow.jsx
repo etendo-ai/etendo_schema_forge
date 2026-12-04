@@ -37,7 +37,10 @@ function ResponsiveRow({ className, children }) {
       overflowed: descriptorRefs(layout.hiddenActions),
       collapsedBadges: descriptorRefs(layout.hiddenBadges),
     };
-  }, [layout, registerItem, unregisterItem]);
+    // registryVersion: an item that remounts under the same id brings a new descriptorRef while the
+    // layout (id lists) stays the same object; without it the kebab would keep the unmounted item's
+    // ref and call its stale onSelect.
+  }, [layout, registryVersion, registerItem, unregisterItem]);
 
   return (
     <RecordToolbarContext.Provider value={value}>
