@@ -1,3 +1,4 @@
+// @covers artifacts/report-trial-balance/template.hbs
 /**
  * ETP-5013 follow-up — when Trial Balance is grouped by any dimension
  * (Contacto/Producto/Proyecto/Centro de costos), the dimension row's own
@@ -75,7 +76,7 @@ describe('report-trial-balance — dimension row drill-down (ETP-5013 follow-up)
       assert.match(
         html,
         new RegExp(
-          `<span class="account-link" onclick="window\\.parent\\.postMessage\\(\\{type:'trial-balance-drilldown',accountId:'ACC-1',accountValue:'35000000',accountName:'Productos terminados A',dimensionGroupBy:'${groupBy}',dimensionId:'${dimensionId}',dimensionValue:'${escapedValue}'\\},'\\*'\\)">${escapedValue}<\\/span>`
+          `<span class="account-link" data-report-action="trial-balance-drilldown" data-account-id="ACC-1" data-account-value="35000000" data-account-name="Productos terminados A" data-dimension-group-by="${groupBy}" data-dimension-id="${dimensionId}" data-dimension-value="${escapedValue}">${escapedValue}<\\/span>`
         )
       );
     });
@@ -85,14 +86,16 @@ describe('report-trial-balance — dimension row drill-down (ETP-5013 follow-up)
     const html = renderGrouped('bpartner', oneAccountTwoDimensionRows('BP-1', 'Blanquiceleste S.A.'));
     // The blank-dimensionValue row (no value assigned) must render as a
     // plain empty cell, never wrapped in an account-link span.
-    assert.doesNotMatch(html, /dimensionId:''/);
+    assert.doesNotMatch(html, /data-dimension-id=""/);
+    // Only the row that has an id carries a dimension link.
+    assert.equal([...html.matchAll(/data-dimension-group-by=/g)].length, 1);
   });
 
-  it('the account-number link (no dimension) never carries dimensionGroupBy/dimensionId', () => {
+  it('the account-number link (no dimension) never carries data-dimension-* attributes', () => {
     const html = renderGrouped('bpartner', oneAccountTwoDimensionRows('BP-1', 'Blanquiceleste S.A.'));
     const accountLinkMatch = html.match(/<span class="account-link"[^>]*>35000000<\/span>/);
     assert.ok(accountLinkMatch, 'expected the account-number link');
-    assert.doesNotMatch(accountLinkMatch[0], /dimensionGroupBy/);
+    assert.doesNotMatch(accountLinkMatch[0], /data-dimension-(group-by|id|value)=/);
   });
 
   it('produces exactly one dimension drill-down link per dimension row that has an id', () => {
@@ -106,7 +109,7 @@ describe('report-trial-balance — dimension row drill-down (ETP-5013 follow-up)
         ],
       },
     ]);
-    const dimensionLinks = [...html.matchAll(/dimensionGroupBy:'[^']+'/g)];
+    const dimensionLinks = [...html.matchAll(/data-dimension-group-by="[^"]+"/g)];
     assert.equal(dimensionLinks.length, 2);
   });
 });

@@ -1,9 +1,11 @@
 // @covers scripts/cloudfront-security-headers.mjs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   POLICY_NAME,
   PROTECTED_ENVIRONMENT,
@@ -15,6 +17,12 @@ import {
   policyEnvironment,
   applyEnvironment,
   rollbackEnvironment,
+  loadPolicyByName,
+  assertPathsAllowed,
+  DEPLOYED_REPORT_ONLY_POLICY_NAME,
+  planReportOnlyUpdate,
+  planDeployedReportOnlyUpdate,
+  writableReportOnlyConfig,
 } from '../cloudfront-security-headers.mjs';
 
 const desired = loadDesiredPolicy();
@@ -298,5 +306,246 @@ describe('rollbackEnvironment', () => {
     assert.equal(f.state.dist.DefaultCacheBehavior.ResponseHeadersPolicyId, '');
     writeFileSync(join(dir, 'D1-b.json'), readFileSync(snap));
     assert.throws(() => rollbackEnvironment({ aws: f.aws, distributionId: 'D1', snapshotDir: dir }), /exactly one/);
+  });
+});
+
+const ENV = { CSP_CONNECT_ORIGINS: 'https://glitchtip.example.com' };
+const HTML = 'etendo-go-security-headers-enforced-v3';
+const ASSETS = 'etendo-go-assets-headers-enforced-v3';
+
+describe('deployed Report-Only plan', () => {
+  const fixture = () => ({
+    Name: DEPLOYED_REPORT_ONLY_POLICY_NAME,
+    SecurityHeadersConfig: { FrameOptions: { FrameOption: 'SAMEORIGIN', Override: true }, ContentSecurityPolicy: {} },
+    CustomHeadersConfig: {
+      Quantity: 3,
+      Items: [
+        {
+          Header: 'Content-Security-Policy-Report-Only',
+          Value: "default-src 'self'; script-src 'self' https://www.googletagmanager.com; img-src 'self' https://track.hubspot.com *.example.test  ; connect-src 'self' https://www.google-analytics.com *.telemetry.example.test; report-to existing; report-uri /collector; ",
+          Override: false,
+        },
+        { Header: 'Reporting-Endpoints', Value: 'existing="https://collector.example.test/embedded"', Override: true },
+        { Header: 'X-Existing', Value: 'unchanged', Override: false },
+      ],
+    },
+  });
+
+  it('appends only missing exact origins without mutating the input or changing other headers', () => {
+    const live = fixture();
+    const baseline = structuredClone(live);
+    const result = planReportOnlyUpdate(live);
+    const revised = result.reportOnly.CustomHeadersConfig.Items[0].Value;
+    assert.deepEqual(live, baseline);
+    assert.deepEqual(result.additions['img-src'], ['https://d1uuj3mi6rzwpm.cloudfront.net']);
+    assert.ok(result.additions['connect-src'].includes('https://www.googletagmanager.com'));
+    assert.ok(!result.additions['connect-src'].includes('https://www.google-analytics.com'));
+    assert.equal(
+      revised,
+      live.CustomHeadersConfig.Items[0].Value
+        .replace('*.example.test  ;', `*.example.test ${result.additions['img-src'].join(' ')}  ;`)
+        .replace('*.telemetry.example.test;', `*.telemetry.example.test ${result.additions['connect-src'].join(' ')};`),
+    );
+    const unchanged = structuredClone(result.reportOnly);
+    unchanged.CustomHeadersConfig.Items[0].Value = live.CustomHeadersConfig.Items[0].Value;
+    assert.deepEqual(unchanged, writableReportOnlyConfig(live));
+    assert.deepEqual(planReportOnlyUpdate(result.reportOnly).additions, { 'img-src': [], 'connect-src': [] });
+  });
+
+  it('omits only the AWS empty native CSP object when preparing an update or rollback payload', () => {
+    const live = fixture();
+    const out = writableReportOnlyConfig(live);
+    assert.deepEqual(live.SecurityHeadersConfig.ContentSecurityPolicy, {});
+    assert.equal(out.SecurityHeadersConfig.ContentSecurityPolicy, undefined);
+    assert.deepEqual(out.SecurityHeadersConfig.FrameOptions, live.SecurityHeadersConfig.FrameOptions);
+    assert.deepEqual(out.CustomHeadersConfig, live.CustomHeadersConfig);
+    assert.equal(planReportOnlyUpdate(live).reportOnly.SecurityHeadersConfig.ContentSecurityPolicy, undefined);
+  });
+  it('fails closed when the deployed policy is enforced or no longer has the expected header shape', () => {
+    for (const update of [
+      (p) => { p.SecurityHeadersConfig.ContentSecurityPolicy = { ContentSecurityPolicy: "default-src 'self'" }; },
+      (p) => { p.CustomHeadersConfig.Items.push({ Header: 'content-security-policy', Value: "default-src 'none'" }); },
+      (p) => { p.CustomHeadersConfig.Items.push(p.CustomHeadersConfig.Items[0]); },
+      (p) => { p.CustomHeadersConfig.Items[0].Value = "default-src 'self'"; },
+      (p) => { p.CustomHeadersConfig.Items[0].Value += "connect-src 'none';"; },
+      (p) => { p.CustomHeadersConfig.Items[0].Value = p.CustomHeadersConfig.Items[0].Value.replace("img-src 'self' https://track.hubspot.com *.example.test", "img-src 'none'"); },
+    ]) {
+      const policy = fixture();
+      update(policy);
+      assert.throws(() => planReportOnlyUpdate(policy));
+    }
+  });
+
+  it('fails before producing an over-limit custom header value', () => {
+    const policy = fixture();
+    policy.CustomHeadersConfig.Items[0].Value += `font-src https://${'a'.repeat(1700)}.example.test;`;
+    assert.throws(() => planReportOnlyUpdate(policy), /CloudFront custom header limit/);
+  });
+
+  it('calls only the AWS read operation and omits existing policy details from its report', () => {
+    const live = fixture();
+    const fake = fakeAws({ policies: [storedPolicy(live, 'TEST_ID')] });
+    const result = planDeployedReportOnlyUpdate(fake.aws);
+    assert.deepEqual(fake.state.calls, ['cloudfront list-response-headers-policies --type custom']);
+    assert.equal(result.policy, DEPLOYED_REPORT_ONLY_POLICY_NAME);
+    assert.ok(result.proposedLength > result.previousLength);
+    assert.doesNotMatch(JSON.stringify(result), /TEST_ID|collector\.example\.test/);
+  });
+});
+
+describe('v3 candidate CLI guard', () => {
+  const script = fileURLToPath(new URL('../cloudfront-security-headers.mjs', import.meta.url));
+  it('requires an explicit value when --policy is supplied', () => {
+    const result = spawnSync(process.execPath, [script, 'policy', '--policy', '--dry-run'], { encoding: 'utf8' });
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /--policy requires a valid policy name/);
+  });
+  for (const name of [HTML, ASSETS]) {
+    it(`refuses ${name} writes before contacting AWS`, () => {
+      for (const args of [['policy'], ['apply', '--distribution', 'D1', '--paths', '/assets/*']]) {
+        const result = spawnSync(process.execPath, [script, ...args, '--policy', name], { encoding: 'utf8' });
+        assert.equal(result.status, 1);
+        assert.match(result.stderr, /writes are disabled pending reconciliation/);
+      }
+    });
+  }
+});
+
+describe('production write entry points', () => {
+  it('refuses direct policy writes and attachment, including callers outside the CLI', () => {
+    const fake = fakeAws();
+    for (const name of [HTML, ASSETS]) {
+      const candidate = loadPolicyByName(name, ENV);
+      assert.throws(() => policyEnvironment({ aws: fake.aws, desired: candidate, env: PROTECTED }), /writes are disabled/);
+      assert.throws(() => applyEnvironment({
+        aws: fake.aws, desired: candidate, distributionId: 'D1', paths: ['default'],
+      }), /writes are disabled/);
+    }
+    assert.deepEqual(fake.state.calls, []);
+  });
+});
+
+describe('v3 policies scoped by path', () => {
+  it('requires an explicit paths list for every policy except v1', () => {
+    assert.doesNotThrow(() => assertPathsAllowed(desired, undefined));
+    for (const name of [HTML, ASSETS]) {
+      for (const paths of [undefined, []]) {
+        assert.throws(() => assertPathsAllowed(loadPolicyByName(name, ENV), paths), /requires an explicit --paths/);
+      }
+    }
+    assert.doesNotThrow(() => assertPathsAllowed(loadPolicyByName(HTML, ENV), ['default']));
+  });
+  it('refuses the assets policy on the default (HTML) behavior', () => {
+    const assets = loadPolicyByName(ASSETS, ENV);
+    assert.throws(() => assertPathsAllowed(assets, ['/assets/*', 'default']), /default \(HTML\) behavior/);
+    assert.doesNotThrow(() => assertPathsAllowed(assets, ['/assets/*']));
+  });
+  it('applyEnvironment with the assets policy and empty paths or on default writes nothing', () => {
+    const calls = [];
+    const aws = (args) => { calls.push(args[1]); throw new Error('unexpected aws call'); };
+    for (const paths of [undefined, ['default']]) {
+      assert.throws(() => applyEnvironment({
+        aws, distributionId: 'D', snapshotDir: mkdtempSync(join(tmpdir(), 's-')),
+        desired: loadPolicyByName(ASSETS, ENV), paths, dryRun: true,
+      }), /--paths|default \(HTML\)/);
+    }
+    assert.deepEqual(calls, []);
+  });
+  it('verifyEnvironment refuses a v3 policy without paths', () => {
+    assert.throws(() => verifyEnvironment({ aws: () => { throw new Error('x'); }, distributionId: 'D', desired: loadPolicyByName(HTML, ENV) }), /requires an explicit --paths/);
+  });
+});
+
+describe('attaching by path pattern', () => {
+  const config = {
+    DefaultCacheBehavior: { TargetOriginId: 's3' },
+    CacheBehaviors: { Quantity: 2, Items: [{ PathPattern: '/assets/*' }, { PathPattern: '/etendo/*' }] },
+  };
+  it('attaches only the listed behaviors and verifies only those', () => {
+    const r = attachPolicy(config, 'A', { paths: ['/assets/*'] });
+    assert.deepEqual(r.attach, ['/assets/*']);
+    assert.equal(r.config.DefaultCacheBehavior.ResponseHeadersPolicyId, undefined);
+    assert.equal(verifyDistribution(r.config, 'A', { paths: ['/assets/*'] }).ok, true);
+    assert.equal(verifyDistribution(r.config, 'A').ok, false);
+  });
+  it('rejects a path that is not a behavior of the distribution', () => {
+    assert.throws(() => attachPolicy(config, 'A', { paths: ['/nope/*'] }), /\/nope\/\*/);
+  });
+});
+
+
+describe('applyEnvironment with paths', () => {
+  it('applyEnvironment refuses an unknown path before any update-distribution', () => {
+    const calls = [];
+    const aws = (args) => {
+      calls.push(args[1]);
+      if (args[1] === 'list-response-headers-policies') {
+        return { ResponseHeadersPolicyList: { Items: [{ ResponseHeadersPolicy: { Id: 'P', ResponseHeadersPolicyConfig: loadPolicyByName(ASSETS, ENV) } }] } };
+      }
+      if (args[1] === 'get-distribution-config') {
+        return { ETag: 'E', DistributionConfig: { DefaultCacheBehavior: {}, CacheBehaviors: { Quantity: 0 } } };
+      }
+      throw new Error('unexpected');
+    };
+    assert.throws(() => applyEnvironment({
+      aws, distributionId: 'D', snapshotDir: mkdtempSync(join(tmpdir(), 's-')),
+      desired: loadPolicyByName(ASSETS, ENV), paths: ['/assets/*'], dryRun: true,
+    }), /\/assets\/\*/);
+    assert.ok(!calls.includes('update-distribution'));
+  });
+});
+
+
+describe('rollback after two applies with different policies on disjoint behaviors', () => {
+  const simulated = (name) => ({ ...loadPolicyByName(name, ENV), Name: `test-${name}` });
+  const dist = () => ({
+    DefaultCacheBehavior: { TargetOriginId: 's3', ResponseHeadersPolicyId: 'V1' },
+    CacheBehaviors: { Quantity: 1, Items: [{ PathPattern: '/assets/*', ResponseHeadersPolicyId: 'V1' }] },
+  });
+  const policies = () => [
+    { Id: 'HTML2', ResponseHeadersPolicyConfig: simulated(HTML) },
+    { Id: 'ASSETS2', ResponseHeadersPolicyConfig: simulated(ASSETS) },
+  ];
+  function setup() {
+    const state = { dist: dist(), etag: 'E1', policies: policies() };
+    const aws = (args, body) => {
+      const op = args[1];
+      if (op === 'list-response-headers-policies') {
+        return { ResponseHeadersPolicyList: { Items: state.policies.map((p) => ({ ResponseHeadersPolicy: p })) } };
+      }
+      if (op === 'get-distribution-config') return { DistributionConfig: structuredClone(state.dist), ETag: state.etag };
+      if (op === 'update-distribution') { state.dist = body; state.etag += '1'; return {}; }
+      throw new Error(`unexpected ${op}`);
+    };
+    const apply = (desired, paths) => applyEnvironment({
+      aws, distributionId: 'D', snapshotDir: mkdtempSync(join(tmpdir(), 'snap-')), desired, paths, replaceExisting: true,
+    }).snapshotFile;
+    const ids = () => [state.dist.DefaultCacheBehavior.ResponseHeadersPolicyId, state.dist.CacheBehaviors.Items[0].ResponseHeadersPolicyId];
+    return { aws, apply, ids };
+  }
+  const twoApplies = () => {
+    const t = setup();
+    const snapA = t.apply(simulated(ASSETS), ['/assets/*']);
+    const snapB = t.apply(simulated(HTML), ['default']);
+    assert.deepEqual(t.ids(), ['HTML2', 'ASSETS2']);
+    return { ...t, snapA, snapB };
+  };
+  it('oldest snapshot alone restores every behavior to its prior id', () => {
+    const t = twoApplies();
+    rollbackEnvironment({ aws: t.aws, distributionId: 'D', snapshotFile: t.snapA });
+    assert.deepEqual(t.ids(), ['V1', 'V1']);
+  });
+  it('newest first, then oldest, also ends on the prior ids', () => {
+    const t = twoApplies();
+    rollbackEnvironment({ aws: t.aws, distributionId: 'D', snapshotFile: t.snapB });
+    assert.deepEqual(t.ids(), ['V1', 'ASSETS2']);
+    rollbackEnvironment({ aws: t.aws, distributionId: 'D', snapshotFile: t.snapA });
+    assert.deepEqual(t.ids(), ['V1', 'V1']);
+  });
+  it('oldest first, then newest, leaves /assets/* on the assets policy (wrong order)', () => {
+    const t = twoApplies();
+    rollbackEnvironment({ aws: t.aws, distributionId: 'D', snapshotFile: t.snapA });
+    rollbackEnvironment({ aws: t.aws, distributionId: 'D', snapshotFile: t.snapB });
+    assert.deepEqual(t.ids(), ['V1', 'ASSETS2']);
   });
 });

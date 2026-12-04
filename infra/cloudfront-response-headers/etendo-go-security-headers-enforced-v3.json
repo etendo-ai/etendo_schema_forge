@@ -1,0 +1,26 @@
+{
+  "Comment": "Etendo Go edge security headers v3 for HTML documents: enforced CSP, XFO DENY, no-store (ETP-4574, ADR-0002). CSP_CONNECT_ORIGINS is rendered at load time and fails closed.",
+  "Name": "etendo-go-security-headers-enforced-v3",
+  "SecurityHeadersConfig": {
+    "ContentSecurityPolicy": {
+      "Override": true,
+      "ContentSecurityPolicy": "{{CSP}}"
+    },
+    "StrictTransportSecurity": { "Override": true, "IncludeSubdomains": true, "Preload": true, "AccessControlMaxAgeSec": 31536000 },
+    "ContentTypeOptions": { "Override": true },
+    "FrameOptions": { "Override": true, "FrameOption": "DENY" },
+    "ReferrerPolicy": { "Override": true, "ReferrerPolicy": "strict-origin-when-cross-origin" }
+  },
+  "RemoveHeadersConfig": {
+    "Quantity": 1,
+    "Items": [{ "Header": "Content-Security-Policy-Report-Only" }]
+  },
+  "CustomHeadersConfig": {
+    "Quantity": 3,
+    "Items": [
+      { "Header": "Cache-Control", "Value": "no-cache, no-store, must-revalidate", "Override": true },
+      { "Header": "Permissions-Policy", "Value": "camera=(), geolocation=(), microphone=()", "Override": true },
+      { "Header": "Reporting-Endpoints", "Value": "{{CSP_REPORTING_ENDPOINTS}}", "Override": true }
+    ]
+  }
+}
