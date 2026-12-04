@@ -488,6 +488,7 @@ export default function QuotationPage({ windowName, recordId, ...props }) {
         hidePrintWhen={{"documentStatus":{"notIn":["UE","ETGO_AC","CA","ETGO_CI","CJ"]}}}
         hideSaveStatuses={["CA","ETGO_CI","CL","VO"]}
         noHeaderBorder
+        recordToolbarOverflow
         notesField="description"
         customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_Order", config: {} } }]}
         bottomSection={QuotationBottomPanel}

@@ -1,8 +1,8 @@
 {
-  "version": "0.96.0",
+  "version": "0.97.0",
   "generatedAt": "2026-10-19T17:29:21.531Z",
-  "updatedAt": "2026-11-27T13:35:50.295Z",
-  "checksum": "5e02e625152aae33",
+  "updatedAt": "2026-12-04T12:55:58.155Z",
+  "checksum": "2fffa52f1903edef",
   "frontendContract": {
     "window": {
       "id": "167",
@@ -19,7 +19,7 @@
         }
       },
       "customComponents": {
-        "topbarExtra": "InvoiceDeliveryBadge",
+        "topbarExtra": "InvoiceTopbarBadges",
         "headerTable": "InvoiceHeaderTable",
         "bottomSection": "InvoiceBottomPanel",
         "topbarRight": "InvoiceTopbarExtra",
@@ -109,6 +109,7 @@
       ],
       "dateFilterKey": "invoiceDate",
       "noHeaderBorder": true,
+      "recordToolbarOverflow": true,
       "lineEntityConfig": "invoice",
       "extraTabs": [
         {
@@ -369,7 +370,7 @@
               ]
             },
             "callout": {
-              "className": "org.openbravo.erpCommon.ad_callouts.SE_Invoice_BPartnerLocation"
+              "className": "com.etendoerp.advanced.bank.account.management.ad_callouts.InvoiceBankAccountAssigner"
             },
             "readOnlyLogic": {
               "raw": "@Processed@='Y'",
@@ -1639,7 +1640,7 @@
             "name": "eTGOCurrencyRate",
             "apiKey": "eTGOCurrencyRate",
             "column": "EM_ETGO_Currency_Rate",
-            "label": "EM_ETGO_Currency_Rate",
+            "label": "Exchange rate",
             "type": "decimal",
             "tsType": "number",
             "visibility": "editable",
@@ -2482,6 +2483,21 @@
             "validation": {
               "maxLength": 32
             }
+          },
+          {
+            "name": "iBAN",
+            "apiKey": "iBAN",
+            "column": "Iban",
+            "label": "IBAN",
+            "type": "string",
+            "tsType": "string",
+            "visibility": "editable",
+            "required": false,
+            "grid": false,
+            "form": true,
+            "validation": {
+              "maxLength": 34
+            }
           }
         ],
         "searchableFields": [],
@@ -2566,6 +2582,9 @@
             "validation": {
               "maxLength": 1
             },
+            "callout": {
+              "className": "org.openbravo.module.aeat349.es.ad_callouts.CorrectiveInvoiceCallout"
+            },
             "readOnlyLogic": {
               "raw": "@Processed@='Y' & @DocStatus@!='VO'",
               "evaluable": true,
@@ -2588,6 +2607,13 @@
             "gridOrder": 10,
             "validation": {
               "maxLength": 32
+            },
+            "validationRule": {
+              "code": "C_Year.C_Calendar_ID = (SELECT o.AD_InheritedCalendar_ID FROM C_Invoice i JOIN AD_Org o ON o.AD_Org_ID = i.AD_Org_ID WHERE i.C_Invoice_ID = @Reversed_C_Invoice_ID@) AND C_Year.Year = (SELECT TO_CHAR(i.DateInvoiced, 'YYYY') FROM C_Invoice i WHERE i.C_Invoice_ID = @Reversed_C_Invoice_ID@)",
+              "contextParams": [],
+              "cascadeParams": [
+                "Reversed_C_Invoice_ID"
+              ]
             },
             "displayLogic": {
               "raw": "@aEAT349IsCorrective@='Y'",
@@ -2683,6 +2709,13 @@
             "gridOrder": 20,
             "validation": {
               "maxLength": 60
+            },
+            "validationRule": {
+              "code": "AD_Ref_List.Value IN ((SELECT TO_CHAR(i.DateInvoiced, 'MM') FROM C_Invoice i WHERE i.C_Invoice_ID = @Reversed_C_Invoice_ID@), (SELECT TO_CHAR(i.DateInvoiced, 'Q') || 'T' FROM C_Invoice i WHERE i.C_Invoice_ID = @Reversed_C_Invoice_ID@))",
+              "contextParams": [],
+              "cascadeParams": [
+                "Reversed_C_Invoice_ID"
+              ]
             },
             "displayLogic": {
               "raw": "@aEAT349IsCorrective@='Y'",
@@ -3222,7 +3255,7 @@
         }
       },
       "customComponents": {
-        "topbarExtra": "InvoiceDeliveryBadge",
+        "topbarExtra": "InvoiceTopbarBadges",
         "headerTable": "InvoiceHeaderTable",
         "bottomSection": "InvoiceBottomPanel",
         "topbarRight": "InvoiceTopbarExtra",
@@ -3312,6 +3345,7 @@
       ],
       "dateFilterKey": "invoiceDate",
       "noHeaderBorder": true,
+      "recordToolbarOverflow": true,
       "lineEntityConfig": "invoice",
       "extraTabs": [
         {
@@ -4689,6 +4723,22 @@
             "type": "amount",
             "visibility": "readOnly",
             "required": false
+          },
+          {
+            "name": "eTABAMBankaccount",
+            "apiKey": "eTABAMBankaccount",
+            "column": "EM_Etabam_Bankaccount_ID",
+            "type": "foreignKey",
+            "visibility": "discarded",
+            "required": false
+          },
+          {
+            "name": "etgoImportDua",
+            "apiKey": "etgoImportDua",
+            "column": "EM_Etgo_Import_Dua",
+            "type": "boolean",
+            "visibility": "discarded",
+            "required": true
           }
         ],
         "namedFilters": [
@@ -5424,6 +5474,38 @@
             "type": "foreignKey",
             "visibility": "system",
             "required": true
+          },
+          {
+            "name": "eTABAMBankaccount",
+            "apiKey": "eTABAMBankaccount",
+            "column": "EM_Etabam_Bankaccount_ID",
+            "type": "foreignKey",
+            "visibility": "discarded",
+            "required": false
+          },
+          {
+            "name": "eTABAMModifPaymentINPlan",
+            "apiKey": "eTABAMModifPaymentINPlan",
+            "column": "EM_Etabam_Modif_Paym_In_Sched",
+            "type": "button",
+            "visibility": "discarded",
+            "required": true
+          },
+          {
+            "name": "eTABAMModifPaymentOUTPlan",
+            "apiKey": "eTABAMModifPaymentOUTPlan",
+            "column": "EM_Etabam_Modif_Paym_Out_Sched",
+            "type": "button",
+            "visibility": "discarded",
+            "required": true
+          },
+          {
+            "name": "iBAN",
+            "apiKey": "iBAN",
+            "column": "Iban",
+            "type": "string",
+            "visibility": "editable",
+            "required": false
           }
         ]
       },
@@ -6630,7 +6712,16 @@
         "column": "EM_AEAT349_C_Year_ID",
         "reference": "Year",
         "inputMode": "search",
-        "url": "/sws/neo/sales-invoice/reversedInvoices/selectors/aEAT349CYear"
+        "url": "/sws/neo/sales-invoice/reversedInvoices/selectors/aEAT349CYear",
+        "context": {
+          "required": [
+            {
+              "param": "Reversed_C_Invoice_ID",
+              "source": "field",
+              "field": "reversedInvoice"
+            }
+          ]
+        }
       },
       {
         "entity": "exchangeRates",
@@ -6941,6 +7032,22 @@
         "url": "/sws/neo/sales-invoice/paymentPlan/{id}/action/aprmModifPaymentOUTPlan",
         "processId": "6F87442DF7BC43AB8A666BDED2F7D64E",
         "processType": "obuiapp"
+      },
+      {
+        "entity": "paymentPlan",
+        "field": "eTABAMModifPaymentINPlan",
+        "column": "EM_Etabam_Modif_Paym_In_Sched",
+        "url": "/sws/neo/sales-invoice/paymentPlan/{id}/action/eTABAMModifPaymentINPlan",
+        "processId": "F9C4EF13E5304F81BCF90F190EF31B13",
+        "processType": "obuiapp"
+      },
+      {
+        "entity": "paymentPlan",
+        "field": "eTABAMModifPaymentOUTPlan",
+        "column": "EM_Etabam_Modif_Paym_Out_Sched",
+        "url": "/sws/neo/sales-invoice/paymentPlan/{id}/action/eTABAMModifPaymentOUTPlan",
+        "processId": "287D50AF841D4AE990A6C7E3E6AAA738",
+        "processType": "obuiapp"
       }
     ],
     "queryParams": {
@@ -7186,6 +7293,22 @@
         "field": "aprmModifPaymentOUTPlan",
         "runner": "node",
         "description": "Action endpoint for 'aprmModifPaymentOUTPlan' in paymentPlan should exist"
+      },
+      {
+        "id": "t-action-endpoint-paymentPlan-eTABAMModifPaymentINPlan",
+        "category": "action-endpoint",
+        "entity": "paymentPlan",
+        "field": "eTABAMModifPaymentINPlan",
+        "runner": "node",
+        "description": "Action endpoint for 'eTABAMModifPaymentINPlan' in paymentPlan should exist"
+      },
+      {
+        "id": "t-action-endpoint-paymentPlan-eTABAMModifPaymentOUTPlan",
+        "category": "action-endpoint",
+        "entity": "paymentPlan",
+        "field": "eTABAMModifPaymentOUTPlan",
+        "runner": "node",
+        "description": "Action endpoint for 'eTABAMModifPaymentOUTPlan' in paymentPlan should exist"
       },
       {
         "id": "t-action-endpoint-paymentPlan-updatePaymentPlan",
@@ -8646,6 +8769,14 @@
         "description": "Field 'finPaymentmethodID' should be present in paymentPlan"
       },
       {
+        "id": "t-field-presence-paymentPlan-iBAN",
+        "category": "field-presence",
+        "entity": "paymentPlan",
+        "field": "iBAN",
+        "runner": "node",
+        "description": "Field 'iBAN' should be present in paymentPlan"
+      },
+      {
         "id": "t-field-presence-paymentPlan-lastPaymentDate",
         "category": "field-presence",
         "entity": "paymentPlan",
@@ -9420,6 +9551,14 @@
         "field": "finPaymentmethodID",
         "runner": "node",
         "description": "Field 'finPaymentmethodID' should have type 'string' in paymentPlan"
+      },
+      {
+        "id": "t-field-type-paymentPlan-iBAN",
+        "category": "field-type",
+        "entity": "paymentPlan",
+        "field": "iBAN",
+        "runner": "node",
+        "description": "Field 'iBAN' should have type 'string' in paymentPlan"
       },
       {
         "id": "t-field-type-paymentPlan-lastPaymentDate",
@@ -11428,6 +11567,14 @@
         "description": "System field 'dueAmount' should exist in backend but not frontend for header"
       },
       {
+        "id": "t-system-field-header-eTABAMBankaccount",
+        "category": "system-field",
+        "entity": "header",
+        "field": "eTABAMBankaccount",
+        "runner": "node",
+        "description": "System field 'eTABAMBankaccount' should exist in backend but not frontend for header"
+      },
+      {
         "id": "t-system-field-header-etblkpAccountingstatus",
         "category": "system-field",
         "entity": "header",
@@ -11450,6 +11597,14 @@
         "field": "etcopagCopilotFeedback",
         "runner": "node",
         "description": "System field 'etcopagCopilotFeedback' should exist in backend but not frontend for header"
+      },
+      {
+        "id": "t-system-field-header-etgoImportDua",
+        "category": "system-field",
+        "entity": "header",
+        "field": "etgoImportDua",
+        "runner": "node",
+        "description": "System field 'etgoImportDua' should exist in backend but not frontend for header"
       },
       {
         "id": "t-system-field-header-eTPRRemovePayment",
@@ -12476,6 +12631,30 @@
         "description": "System field 'creationDate' should exist in backend but not frontend for paymentPlan"
       },
       {
+        "id": "t-system-field-paymentPlan-eTABAMBankaccount",
+        "category": "system-field",
+        "entity": "paymentPlan",
+        "field": "eTABAMBankaccount",
+        "runner": "node",
+        "description": "System field 'eTABAMBankaccount' should exist in backend but not frontend for paymentPlan"
+      },
+      {
+        "id": "t-system-field-paymentPlan-eTABAMModifPaymentINPlan",
+        "category": "system-field",
+        "entity": "paymentPlan",
+        "field": "eTABAMModifPaymentINPlan",
+        "runner": "node",
+        "description": "System field 'eTABAMModifPaymentINPlan' should exist in backend but not frontend for paymentPlan"
+      },
+      {
+        "id": "t-system-field-paymentPlan-eTABAMModifPaymentOUTPlan",
+        "category": "system-field",
+        "entity": "paymentPlan",
+        "field": "eTABAMModifPaymentOUTPlan",
+        "runner": "node",
+        "description": "System field 'eTABAMModifPaymentOUTPlan' should exist in backend but not frontend for paymentPlan"
+      },
+      {
         "id": "t-system-field-paymentPlan-fINPaymentPriorityID",
         "category": "system-field",
         "entity": "paymentPlan",
@@ -12671,25 +12850,25 @@
       }
     ],
     "summary": {
-      "total": 713,
+      "total": 722,
       "byCategory": {
-        "action-endpoint": 26,
+        "action-endpoint": 28,
         "crud-flags": 6,
         "default-value-type": 26,
         "displaylogic-evaluable": 32,
         "displaylogic-valid": 32,
-        "field-presence": 97,
-        "field-type": 97,
+        "field-presence": 98,
+        "field-type": 98,
         "readonlylogic-evaluable": 51,
         "readonlylogic-valid": 51,
         "rule-declared": 10,
         "searchable-filters": 6,
         "selector-endpoint": 33,
-        "system-field": 240,
+        "system-field": 245,
         "visibility": 6
       },
       "byRunner": {
-        "node": 713,
+        "node": 722,
         "junit": 0
       }
     }

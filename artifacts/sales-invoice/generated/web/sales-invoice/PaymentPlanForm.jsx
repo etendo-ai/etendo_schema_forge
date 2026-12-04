@@ -14,6 +14,7 @@ const fields = [
   { key: 'numberOfPayments', column: 'NumberOfPayments', type: 'number', label: 'Number of Payments', readOnly: true, section: 'other' },
   { key: 'description', column: 'Description', type: 'textarea', label: 'Description', section: 'principal', maxLength: 255 },
   { key: 'totalDebtAmount', column: 'TotalDebtAmount', type: 'number', label: 'Doubtful Debt Amount', readOnly: true, section: 'other', defaultValue: '0' },
+  { key: 'iBAN', column: 'Iban', type: 'text', label: 'IBAN', section: 'principal', maxLength: 34 },
 ];
 // @sf-generated-end fields:paymentPlan
 

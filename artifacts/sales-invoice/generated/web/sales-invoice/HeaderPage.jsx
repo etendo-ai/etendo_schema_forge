@@ -16,7 +16,7 @@ import SifTab from '@/windows/custom/shared/SifTab.jsx';
 import SalesRectificationsTab from '@/windows/custom/sales-invoice/SalesRectificationsTab.jsx';
 import InvoiceBottomPanel from '../../../custom/InvoiceBottomPanel';
 import InvoiceTopbarExtra from '../../../custom/InvoiceTopbarExtra';
-import InvoiceDeliveryBadge from '../../../custom/InvoiceDeliveryBadge';
+import InvoiceTopbarBadges from '../../../custom/InvoiceTopbarBadges';
 import SifSendMenuItem from '../../../custom/SifSendMenuItem';
 import catalogs from './mockCatalogs';
 
@@ -395,7 +395,16 @@ export const api = {
       "column": "EM_AEAT349_C_Year_ID",
       "reference": "Year",
       "inputMode": "search",
-      "url": "/sws/neo/sales-invoice/reversedInvoices/selectors/aEAT349CYear"
+      "url": "/sws/neo/sales-invoice/reversedInvoices/selectors/aEAT349CYear",
+      "context": {
+        "required": [
+          {
+            "param": "Reversed_C_Invoice_ID",
+            "source": "field",
+            "field": "reversedInvoice"
+          }
+        ]
+      }
     },
     {
       "entity": "exchangeRates",
@@ -706,6 +715,22 @@ export const api = {
       "url": "/sws/neo/sales-invoice/paymentPlan/{id}/action/aprmModifPaymentOUTPlan",
       "processId": "6F87442DF7BC43AB8A666BDED2F7D64E",
       "processType": "obuiapp"
+    },
+    {
+      "entity": "paymentPlan",
+      "field": "eTABAMModifPaymentINPlan",
+      "column": "EM_Etabam_Modif_Paym_In_Sched",
+      "url": "/sws/neo/sales-invoice/paymentPlan/{id}/action/eTABAMModifPaymentINPlan",
+      "processId": "F9C4EF13E5304F81BCF90F190EF31B13",
+      "processType": "obuiapp"
+    },
+    {
+      "entity": "paymentPlan",
+      "field": "eTABAMModifPaymentOUTPlan",
+      "column": "EM_Etabam_Modif_Paym_Out_Sched",
+      "url": "/sws/neo/sales-invoice/paymentPlan/{id}/action/eTABAMModifPaymentOUTPlan",
+      "processId": "287D50AF841D4AE990A6C7E3E6AAA738",
+      "processType": "obuiapp"
     }
   ],
   "queryParams": {
@@ -789,12 +814,13 @@ export default function HeaderPage({ windowName, recordId, ...props }) {
         hideDeleteWhenComplete
         hidePrintWhen={{"documentStatus":{"notEquals":"CO"}}}
         noHeaderBorder
+        recordToolbarOverflow
         notesField="description"
         dimensionsPanelFieldKeys={["project","costcenter"]}
         customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_Invoice", config: {} } }, { key: 'sif', labelKey: 'sifDataTabs.sectionTitle', Component: SifTab, placement: 'tab' }, { key: 'reversedInvoices', labelKey: 'rectificationsTab', Component: SalesRectificationsTab, placement: 'tab' }]}
         bottomSection={InvoiceBottomPanel}
         topbarRight={InvoiceTopbarExtra}
-        topbarExtra={InvoiceDeliveryBadge}
+        topbarExtra={InvoiceTopbarBadges}
         customMenuContent={SifSendMenuItem}
         menuActions={({ data, status }) => [
           { key: 'reactivate', label: 'Reactivate', visible: status === 'CO', labelKey: 'reactivate', successKey: 'reactivated', documentAction: 'RE',  },

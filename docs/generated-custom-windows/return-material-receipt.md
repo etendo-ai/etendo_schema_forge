@@ -839,3 +839,11 @@ doc-type filter".
 
 Manual check: Ventas → Albarán de devolución → Nuevo, note the number, pick a customer. The number and the doc type stay the
 same, and Save stores that number.
+
+## Responsive record toolbar — ETP-5612
+
+`window.recordToolbarOverflow: true` (see `docs/ui-customization.md` §9g and `docs/decisions-reference.md`).
+At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
+⋮, above the existing menu items. Overflowable secondaries: utility icons, save. Primaries: confirm, "Crear factura rectificativa" (`action-create-return-invoice`).
+Left badges (status pill, invoiced badge (`ReturnMaterialReceiptInvoicedBadge`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
+panel is "Otros estados". Above 1280 px the actions are unchanged.
