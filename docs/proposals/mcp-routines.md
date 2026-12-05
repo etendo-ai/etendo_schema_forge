@@ -182,8 +182,11 @@ After the tables are created, run `./gradlew export.database` in the Etendo root
 - Sharing routines between users of the same client.
 - Mandatory dry-run when a step is irreversible (email, delete), which would also allow those tools.
 - Consolidating report and upload tools (part C of etendo-ai#51).
-- `etendo_batch` stays as it is; redirecting it to `etendo_routine` is evaluated once `forEach` and
-  an asynchronous mode exist.
+- `etendo_batch` is not redirected to `etendo_routine`. Part A of etendo-ai#51 (ETP-6567) instead gave
+  `etendo_batch` a `steps` form on the same engine, behind the flag `mcp-batch-steps`: every verb as a step,
+  `forEach`, `when`, `[*]`/`$item`, a `return` projection and the plan-then-confirm dry-run (delivered there,
+  see `docs/neo-headless.md` §4.12.46 in com.etendoerp.go). Routines do not have them yet
+  (follow-up: forEach, when, return and dry-run in saved routines).
 
 ## 7. Decisions log
 
@@ -196,7 +199,7 @@ After the tables are created, run `./gradlew export.database` in the Etendo root
 | P5 | Benchmark column | Child KR of KR2.1 ("how far do routines take us"): the KR2.1 with every task Etendo lost that has a routine replaced by its result with the routine; only those tasks are run again (`make mcp-compare-routines`). The prompt of a task with a routine ends with the hint "Tenés una rutina guardada para esto: revisá tus rutinas." (2026-11-13) |
 | P7 | Updates | Version history; older versions can run |
 | P8 | Response | `executionId`; `returnResult` per step, last step by default; `mode:"execution"` reads it all |
-| P9 | `etendo_batch` | Unchanged |
+| P9 | `etendo_batch` | Unchanged by this proposal; ETP-6567 adds its own `steps` form (flag `mcp-batch-steps`), the `operations` form is untouched |
 | P10 | Execution retention | Indefinite for now |
 | P11 | Parameters | Typed (`string`, `number`, `boolean`, `id`), required, description |
 | P12 | Step limit | 20 |

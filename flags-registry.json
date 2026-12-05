@@ -2186,6 +2186,28 @@
       "$pathsComment": "Backend owned files added with ETP-6236 (com.etendoerp.go). The mcp-tests harness support (routines = true targets, the child KR) lives in this repo and reads no flag."
     },
     {
+      "id": "mcp-batch-steps",
+      "description": "The steps form of the MCP tool etendo_batch (etendo-ai#51 part A): any MCP verb as a step with $ref/$item/$param references, forEach, when, a return projection and a plan-then-confirm dry-run when a step is irreversible. With the flag off etendo_batch declares no steps and a call carrying them is refused as an unknown argument; the operations form is never affected.",
+      "owner": "valenvivaldi",
+      "jira": "ETP-6567",
+      "created": "2026-12-04",
+      "flag": {
+        "key": "mcp-batch-steps",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-01",
+        "ttlNote": "Decide on this date whether the steps form goes GA (retire the flag), stays in beta with a new TTL or is rolled back, based on its use and errors and the KR2.1 first-call success per arm (ETP-6600).",
+        "symbols": [
+          "mcp-batch-steps",
+          "MCP_BATCH_STEPS"
+        ],
+        "$symbolsComment": "Backend-only flag: nothing in the browser evaluates it and no key is declared in flag-keys.js. The constant is GoFeatureFlags.FLAG_MCP_BATCH_STEPS and its one evaluator McpBatchStepsFlag (com.etendoerp.go); retiring the flag is a grep for that class."
+      },
+      "$gatingComment": "Toggle points in com.etendoerp.go: ToolRegistry (buildBatchTool declares steps; declaredArgumentNames, the unknown-argument guard) and McpToolRouter (routing of a call with steps). Per account on a hosted arm, evaluated for the ETGO_ACCOUNT email of the request user.",
+      "paths": [],
+      "$pathsComment": "Backend owned files added with ETP-6567 (com.etendoerp.go)."
+    },
+    {
       "id": "onboarding-tenant-pool",
       "description": "Pre-provisioned tenant pool for onboarding: POST /sws/go/onboarding claims a READY tenant from ETGO_TENANT_POOL and a filler process keeps the pool topped up. Environment level and backend-only — the browser never reads it.",
       "owner": "sebastianbarrozo",
