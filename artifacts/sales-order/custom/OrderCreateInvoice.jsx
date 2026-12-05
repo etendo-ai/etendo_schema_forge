@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -308,6 +309,8 @@ export default function OrderCreateInvoice({ data, recordId, token, apiBaseUrl, 
     <>
       {/* Main action button — only shown when action is still pending */}
       {isCompleted && buttonLabel && (
+        // ETP-5612 — the primary action of a responsive record toolbar (never moves into ⋮).
+        <ToolbarAction id="manageDocs" kind="primary" label={buttonLabel} onSelect={() => openModal(null)} data-testid="ToolbarAction__manageDocs">
         <button
           type="button"
           data-testid="sales-order-manage-docs"
@@ -318,6 +321,7 @@ export default function OrderCreateInvoice({ data, recordId, token, apiBaseUrl, 
         >
           {buttonLabel}
         </button>
+        </ToolbarAction>
       )}
       {/* ETP-5260 — Clone/Copy-link/Send moved to the topbarSecondary slot
           (OrderCreateInvoiceSecondaryActions). This component now only renders the

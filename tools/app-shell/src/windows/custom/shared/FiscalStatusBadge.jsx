@@ -48,13 +48,18 @@ export function normalizeVerifactuStatus(raw) {
   return VF_CODE_MAP[raw] ?? raw;
 }
 
+/** Catalogue entry of a raw fiscal status (`{ tone, key }`), or `undefined` for an unknown code. */
+export function fiscalStatusConfig(status) {
+  return CONFIG[status];
+}
+
 export function FiscalStatusBadge({ status, loading, 'data-testid': testId }) {
   const ui = useUI();
   if (loading) {
     return <span data-testid={testId} style={{ display: 'inline-block', height: 16, width: 52, borderRadius: 8, background: 'hsl(var(--muted))', animation: 'pulse 1.5s ease-in-out infinite' }} />;
   }
   if (!status) return <span data-testid={testId} style={{ color: 'hsl(var(--text-disabled))', fontSize: 12 }}>—</span>;
-  const cfg = CONFIG[status];
+  const cfg = fiscalStatusConfig(status);
   const tone = TONE_STYLE[cfg?.tone ?? 'neutral'];
   return (
     <span data-testid={testId} style={{
