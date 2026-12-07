@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Tag } from '@/components/ui/tag';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useUI } from '@/i18n';
+import { prependCurrentSelection } from '@/components/contract-ui/selectorSelection.js';
 
 // Etendo context path prefix (e.g. "/etendo" in production, "" in local dev where
 // Vite proxies /sws/* directly). Same logic as auth/api.js detectBaseUrl().
@@ -45,7 +46,8 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
   // Frozen at openModal() time — "what was confirmed as of the last OK". Options matching
   // this snapshot float to the top of the list. Deliberately NOT derived from `pending`, so
   // checking a brand-new item mid-session doesn't make it jump up until the next reopen.
-  const [openSnapshotIds, setOpenSnapshotIds] = useState(() => new Set());
+  const [openSnapshot, setOpenSnapshot] = useState([]);
+  const openSnapshotIds = useMemo(() => new Set(openSnapshot.map(s => s.id)), [openSnapshot]);
   // ETP-5400 — without this, "options.length === 0 && query === ''" was the
   // ONLY signal the empty-state text relied on, so a selector with genuinely
   // zero records (e.g. no products assigned to any accounting entry) got
@@ -70,16 +72,21 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
 
   const openModal = () => {
     setPending([...confirmed]);
-    setOpenSnapshotIds(new Set(confirmed.map(s => s.id)));
+    setOpenSnapshot([...confirmed]);
     setQuery('');
     setOpen(true);
   };
 
-  const orderedOptions = useMemo(() => (
-    [...options].sort((a, b) =>
+  // The committed rows open checked and on top (CLAUDE.md "Pickers open on the committed value"). A committed row the
+  // first page does not hold (a selector of hundreds of rows, e.g. System taxes) is pinned in front from the names the
+  // chips already carry, through the shared `prependCurrentSelection` (no single committed value: `null`), so reopening
+  // never depends on where the selection sorts. A typed search shows only what the server matched.
+  const orderedOptions = useMemo(() => {
+    const listed = query ? options : prependCurrentSelection(options, openSnapshot, null);
+    return [...listed].sort((a, b) =>
       (openSnapshotIds.has(b.id) ? 1 : 0) - (openSnapshotIds.has(a.id) ? 1 : 0)
-    )
-  ), [options, openSnapshotIds]);
+    );
+  }, [options, openSnapshot, openSnapshotIds, query]);
 
   const toggleItem = (item) => {
     const exists = pending.some(s => s.id === item.id);
@@ -112,7 +119,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
   let optionsListContent;
   if (loading) {
     optionsListContent = <p className="px-4 py-6 text-sm text-muted-foreground text-center">{ui('loading')}</p>;
-  } else if (options.length === 0) {
+  } else if (orderedOptions.length === 0) {
     optionsListContent = <p className="px-4 py-6 text-sm text-muted-foreground text-center">{ui('noResults')}</p>;
   } else {
     optionsListContent = orderedOptions.map(o => {

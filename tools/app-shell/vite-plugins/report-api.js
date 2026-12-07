@@ -837,7 +837,8 @@ export default function reportApiPlugin(options = {}) {
           const reportId = renderMatch[1];
           let body = '';
           for await (const chunk of req) body += chunk;
-          const { format = 'html', limit, params = {}, locale = 'en_US' } = JSON.parse(body || '{}');
+          // `dynamicLabels` (ETP-6618): an interactive view's export names its filters as the panel does. Mirrors the report-server.
+          const { format = 'html', limit, params = {}, locale = 'en_US', dynamicLabels = false } = JSON.parse(body || '{}');
 
           // ETP-5460: resolve identity from the session cookie BEFORE any
           // report data fetch — a missing/invalid/CSRF-rejected session must
@@ -925,7 +926,7 @@ export default function reportApiPlugin(options = {}) {
             // ETP-6512: the General Ledger accounts as the view shows them -> `meta.ledger` (same as the report-server).
             const ledger = contract.body === 'ledger' && Array.isArray(rows) ? buildRenderLedger(rows, openingRows, params, contract, locale) : null;
             if (ledger) chartMeta = { ...chartMeta, ledger };
-            const activeFilters = filterAndTransformParams(params, contract, locale);
+            const activeFilters = filterAndTransformParams(params, contract, locale, { dynamicLabels: dynamicLabels === true });
             const artifactDir = join(ARTIFACTS_DIR, reportId);
             // Excel/CSV get their own flat, calculation-friendly template when the report
             // declares one (ETP-4898). Both recipes render whatever markup/text they're given —

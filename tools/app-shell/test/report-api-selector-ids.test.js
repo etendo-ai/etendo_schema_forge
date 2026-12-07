@@ -63,3 +63,9 @@ test('tax and tax-category read the client and System rows, inactive ones last a
   assert.doesNotMatch(src, /FROM c_tax WHERE isactive='Y'/);
   assert.doesNotMatch(src, /FROM c_taxcategory WHERE isactive='Y'/);
 });
+
+// ETP-6618 (QA b): an interactive view's export asks for its panel's filter labels; the twin forwards it like the report-server.
+test('render forwards the body dynamicLabels flag to the filter grid, as the report-server does', () => {
+  assert.match(src, /locale = 'en_US', dynamicLabels = false \} = JSON\.parse\(body/);
+  assert.match(src, /filterAndTransformParams\(params, contract, locale, \{ dynamicLabels: dynamicLabels === true \}\)/);
+});

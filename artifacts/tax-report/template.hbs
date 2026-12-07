@@ -49,6 +49,7 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
 .tax-group-sub td { font-weight: 500; font-size: 11px; }
 .tax-invoice td { border: none; font-size: 11px; }
 .tax-count { font-weight: normal; color: #666; font-size: 10px; margin-left: 6px; }
+.tax-invoice td.tax-date { white-space: nowrap; }
 .region-title { font-size: 13px; font-weight: bold; margin: 28px 0 0; color: #1e3a5f; border-bottom: 2px solid #1e3a5f; padding-bottom: 3px; }
 </style></head>
 <body><div class="report-container">
@@ -358,8 +359,8 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     <tr class="tax-invoice">
       <td style="padding-left: {{depth}}0px"><span class="doc-link" data-report-action="navigate-invoice" data-invoice-id="{{invoiceId}}">{{docNo}}</span></td>
       <td>{{docType}}</td>
-      <td>{{formatDateDisplay docDate}}</td>
-      <td>{{formatDateDisplay acctDate}}</td>
+      <td class="tax-date">{{formatDateDisplay docDate}}</td>
+      <td class="tax-date">{{formatDateDisplay acctDate}}</td>
       <td>{{bPartner}}</td>
       <td>{{bpTaxId}}</td>
       <td>{{bpCountry}}</td>

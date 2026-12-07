@@ -1883,4 +1883,16 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     await user.click(remove[0]);
     expect(onChange).toHaveBeenCalledWith('i2', 'Beta', ['Beta']);
   });
+  // ETP-6618 (QA CP-8d): a committed row the first page does not hold (hundreds of System taxes) still reopens checked, on top.
+  it('reopens with the committed rows checked and on top, even when the first page does not list them', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'x', name: 'Another tax' }]));
+    render(<PopupMultiSelector selector="tax" label="Taxes" value="t1,t2" displayValue="IVA Normal, Entregas IVA 21%" displayNames={['IVA Normal', 'Entregas IVA 21%']} onChange={vi.fn()} />);
+    await user.click(screen.getByText('editSelection'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(3));
+    const rows = screen.getAllByTestId('PopupMultiSelector__option');
+    expect(within(rows[0]).getByRole('checkbox', { name: 'IVA Normal' })).toBeChecked();
+    expect(within(rows[1]).getByRole('checkbox', { name: 'Entregas IVA 21%' })).toBeChecked();
+    expect(within(rows[2]).getByRole('checkbox', { name: 'Another tax' })).not.toBeChecked();
+  });
 });

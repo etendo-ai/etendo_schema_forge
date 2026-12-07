@@ -180,8 +180,9 @@ function InvoiceRow({ row: invoice, fmt, onOpen, ui }) {
         </span>
       </td>
       <td className={cell}>{invoice.docType}</td>
-      <td className={cell}>{fmt(invoice.docDate)}</td>
-      <td className={cell}>{fmt(invoice.acctDate)}</td>
+      {/* A date never breaks across lines ("03-03-" / "2026"); the contact may still wrap. */}
+      <td className={cn(cell, 'whitespace-nowrap')}>{fmt(invoice.docDate)}</td>
+      <td className={cn(cell, 'whitespace-nowrap')}>{fmt(invoice.acctDate)}</td>
       <td className={cell}>{invoice.bPartner}</td>
       <td className={cell}>{invoice.bpTaxId}</td>
       <td className={cell}>{invoice.bpCountry}</td>
@@ -360,6 +361,8 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
       await downloadRender(apiFetch, report.id, format, {
         format,
         locale,
+        // The filter grid names each filter as the panel does (`dynamicLabel`: Desde / Hasta); the classic export keeps `label`.
+        dynamicLabels: true,
         params: {
           ...queryParams,
           search: queryParams.search || undefined,
