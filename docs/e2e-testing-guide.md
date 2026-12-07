@@ -637,7 +637,14 @@ worth fixing at the component level:
   label.
 - 303 identification checkboxes share one testid. Note the shared `Checkbox` renders its `<input>`
   `sr-only`, so **click the `<label>`, not the input** — clicking the input fails actionability
-  with "…intercepts pointer events" until it times out.
+  with "…intercepts pointer events" until it times out. `.check()` / `toBeChecked()` on that label
+  testid work (Playwright retargets a label to its control), so the dynamic reports' checkbox testids
+  (`DynamicReportPanel__toggle-*`, `__list-*`) are driven that way.
+- **Dynamic report selects** (`ReportSelect`, ETP-6594) are Radix selects, not `<select>`: pick with
+  `chooseReportOption(page, testId, value)` from `e2e/tests/helpers/selectors.js` (opens the trigger, clicks
+  `<testId>-option-<value>`; `''` is `__empty__`) and assert with `toHaveAttribute('data-value', value)` on the
+  trigger, never `selectOption` / `toHaveValue`. Vitest mocks `@/components/ui/select` with
+  `src/test/nativeSelectMock.jsx` and keeps `fireEvent.change`.
 
 ---
 
@@ -675,7 +682,8 @@ npm run report-benchmark:load -- <etendo_schema_forge>/e2e/.bench/report-adjust-
   (gitignored; a Vite log goes next to it). Options: `--company <name>=<credentials.json>` (repeatable,
   required), `--reps N` (default 10, must be a positive integer or the script exits before starting Vite) and
   `--out <file>`. `BENCH_REPORTS` / `BENCH_SCENARIOS` (comma lists) narrow a run of the spec.
-- **Rules:** a click, an option pick, a native select change or a committing key press is one action;
+- **Rules:** a click, an option pick, a select change or a committing key press is one action;
+  a Radix select change (`a.choose`, open + pick = 2 clicks) still counts as **one** logical action;
   typing is free. Time runs from the first action to the data on screen (the old viewer's `/render` answer
   plus iframe rows; the new view's `DynamicReportView__loading` indicator hidden again and rows on screen, or the table's own change for account level
   and comparison, which send no query). 10 measured runs plus a discarded warm-up per cell. It is machine

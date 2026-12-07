@@ -4,10 +4,10 @@
 // that only cares about "the user picked value X" uses this shim instead and keeps doing
 // `fireEvent.change(select, { target: { value: 'X' } })`. Usage, from any fiscal-models test:
 //
-//   vi.mock('@/components/ui/select', () => import('<relative>/__tests__/testUtils/nativeSelectMock.jsx'));
+//   vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 //
 // Mapping: <Select value onValueChange disabled> → <select>; <SelectValue placeholder> → an
-// empty <option> carrying the placeholder text; <SelectItem value> → <option>. The trigger's
+// empty <option> carrying the placeholder text (nothing when there is none); <SelectItem value> → <option>. The trigger's
 // className, aria-label and data-* attributes are forwarded to the <select> so tests can find
 // it the same way they find the real trigger.
 import React from 'react';
@@ -35,7 +35,8 @@ export function SelectTrigger({ children }) {
 }
 
 export function SelectValue({ placeholder }) {
-  return <option value="">{placeholder}</option>;
+  // No placeholder = no blank option (a select that never offers an empty choice, e.g. ReportSelect).
+  return placeholder === undefined ? null : <option value="">{placeholder}</option>;
 }
 
 export function SelectContent({ children }) {

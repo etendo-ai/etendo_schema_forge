@@ -7,6 +7,7 @@ import { documentPeriodDate } from '@/lib/periodNotAvailable.js';
 import CreateInvoiceConfirmModal from '@/components/contract-ui/CreateInvoiceConfirmModal';
 import { useConfirmWithCredit } from './useConfirmWithCredit';
 import { isCompletedStatus, isDraftStatus } from '../../../lib/docStatus.js';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 
 /**
  * Confirm flow + completed-state actions shared by the two return windows
@@ -92,6 +93,8 @@ export default function ConfirmWithCreditButtonBase({
       {isCompletedStatus(status) && !hasReturnInvoice && (
         // ETP-5601 — record-toolbar primary button (Figma): 40px, 8px radius, text-sm/leading-6,
         // #121217 fill with white text. Was the `--status-info-fg` badge token (saturated blue).
+        // ETP-5612 — the primary action of a responsive record toolbar (never moves into ⋮).
+        <ToolbarAction id="createReturnInvoice" kind="primary" label={postConfirmButtonLabel ?? ui('createReturnInvoice')} onSelect={() => setShowModal(true)} data-testid="ToolbarAction__createReturnInvoice">
         <button type="button" data-testid="action-create-return-invoice" onClick={() => setShowModal(true)}
           className="inline-flex items-center justify-center gap-2 h-10 px-3 rounded-lg bg-[#121217] text-white text-sm leading-6 font-medium hover:bg-[#121217]/90 transition-colors">
           <svg className="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5">
@@ -102,6 +105,7 @@ export default function ConfirmWithCreditButtonBase({
           </svg>
           {postConfirmButtonLabel ?? ui('createReturnInvoice')}
         </button>
+        </ToolbarAction>
       )}
       {extraActions}
       {extraPortals}

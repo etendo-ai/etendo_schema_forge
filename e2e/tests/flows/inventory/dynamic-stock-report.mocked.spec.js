@@ -2,6 +2,7 @@ import { test, expect } from '../../helpers/test.js';
 import { readFileSync } from 'node:fs';
 import { login } from '../../helpers/auth.js';
 import { t } from '../../helpers/i18n.js';
+import { chooseReportOption } from '../../helpers/selectors.js';
 
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicStockPanel.jsx
@@ -217,12 +218,12 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect.poll(() => last(seen.stock)).toMatchObject({ sortBy: 'qty', sortDir: 'desc' });
       await expect(th('qty')).toHaveAttribute('aria-sort', 'descending');
 
-      await page.getByTestId('DynamicReportPanel__measure').selectOption('value');
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'value');
       await expect.poll(() => last(seen.stock)).toMatchObject({ sortBy: 'value', sortDir: 'desc' });
       await expect(th('value')).toHaveAttribute('aria-sort', 'descending');
       await expect(page.getByTestId('DynamicStockTable__sort-qty')).toHaveCount(0);
 
-      await page.getByTestId('DynamicReportPanel__measure').selectOption('units');
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'units');
       await expect.poll(() => last(seen.stock)).toMatchObject({ sortBy: 'qty' });
       await expect(th('qty')).toHaveAttribute('aria-sort', 'descending');
     });
@@ -230,7 +231,7 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
     test('"Misma fecha año anterior" on 29 February resolves to 28 February of the previous year', async ({ page }) => {
       const seen = await open(page, `&dateTo=${LEAP_DAY}`);
       expect(seen.stock[0].dateTo).toBe(LEAP_DAY);
-      await page.getByTestId('DynamicReportPanel__compare').selectOption('same-last-year');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'same-last-year');
       await expect.poll(() => last(seen.stock).compareDate).toBe('2023-02-28');
       await expect(page.getByTestId('DynamicReportView__chip-compare')).toContainText(fmtDate('2023-02-28'));
       await expect(page.getByTestId('DynamicStockTable__units-cur')).toHaveText(fmtDate(LEAP_DAY));
@@ -241,7 +242,7 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
     test('comparison headers per measure; the average cost column is hidden while comparing', async ({ page }) => {
       await open(page, `&dateTo=${LEAP_DAY}`);
       await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(1); // both measures, no comparison
-      await page.getByTestId('DynamicReportPanel__compare').selectOption('previous-month');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
       await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
       await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(0);
 
@@ -255,13 +256,13 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(page.locator('th:has([data-testid="DynamicStockTable__sort-value"])')).toContainText(t('stockReportValueCurrency', { symbol: '€' }));
 
       // Only units: its Var. % column comes back, the value columns go.
-      await page.getByTestId('DynamicReportPanel__measure').selectOption('units');
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'units');
       await expect(page.getByTestId('DynamicStockTable__units-pct')).toHaveText(t('stockReportVariationPct'));
       await expect(page.getByTestId('DynamicStockTable__value-cur')).toHaveCount(0);
       await expect(page.getByTestId('DynamicStockTable__unitsVariationPct').first()).toBeVisible();
 
       // Only value: the units columns go.
-      await page.getByTestId('DynamicReportPanel__measure').selectOption('value');
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'value');
       await expect(page.getByTestId('DynamicStockTable__units-cur')).toHaveCount(0);
       await expect(page.getByTestId('DynamicStockTable__value-pct')).toBeVisible();
     });
@@ -269,23 +270,23 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
     test('the panel folds with a toast only below 1440px and with both measures', async ({ page }) => {
       // 1440: fits next to the open panel.
       await open(page);
-      await page.getByTestId('DynamicReportPanel__compare').selectOption('previous-month');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
       await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
       await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0);
       await expect(page.getByText(t('stockReportPanelFolded'))).toHaveCount(0);
-      await page.getByTestId('DynamicReportPanel__compare').selectOption('');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', '');
 
       // Narrow, but only one measure: still no fold.
       await page.setViewportSize({ width: 1439, height: 900 });
-      await page.getByTestId('DynamicReportPanel__measure').selectOption('units');
-      await page.getByTestId('DynamicReportPanel__compare').selectOption('previous-month');
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'units');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
       await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
       await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0);
-      await page.getByTestId('DynamicReportPanel__compare').selectOption('');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', '');
 
       // Narrow with both measures: it folds, says so, and the next comparison does not fold it again.
-      await page.getByTestId('DynamicReportPanel__measure').selectOption('both');
-      await page.getByTestId('DynamicReportPanel__compare').selectOption('previous-month');
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'both');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
       await expect(page.getByTestId('DynamicReportPanel__strip')).toBeVisible();
       await expect(page.getByText(t('stockReportPanelFolded'))).toBeVisible();
       await expect(page.getByTestId('DynamicReportPanel__expand')).toHaveAttribute('aria-expanded', 'false');
@@ -297,10 +298,10 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
     test('a reload keeps the date, the filters, the grouping, the measure and the comparison', async ({ page }) => {
       const seen = await open(page, `&dateTo=${LEAP_DAY}&M_Warehouse_ID=W1`);
       await expect(page.getByTestId('DynamicReportView__chip-M_Warehouse_ID')).toContainText('Almacén 1');
-      await page.getByTestId('DynamicReportPanel__groupBy').selectOption('category');
-      await page.getByTestId('DynamicReportPanel__thenBy').selectOption('warehouse');
-      await page.getByTestId('DynamicReportPanel__measure').selectOption('units');
-      await page.getByTestId('DynamicReportPanel__compare').selectOption('same-last-year');
+      await chooseReportOption(page, 'DynamicReportPanel__groupBy', 'category');
+      await chooseReportOption(page, 'DynamicReportPanel__thenBy', 'warehouse');
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'units');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'same-last-year');
       await expect.poll(() => last(seen.stock)).toMatchObject({
         dateTo: LEAP_DAY, compareDate: '2023-02-28', groupBy: 'category', thenBy: 'warehouse', M_Warehouse_ID: 'W1',
       });
@@ -316,16 +317,16 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await page.reload();
       await expect(rows(page).first()).toBeVisible();
       expect(seen.stock[0]).toEqual(before);
-      await expect(page.getByTestId('DynamicReportPanel__groupBy')).toHaveValue('category');
-      await expect(page.getByTestId('DynamicReportPanel__thenBy')).toHaveValue('warehouse');
-      await expect(page.getByTestId('DynamicReportPanel__measure')).toHaveValue('units');
-      await expect(page.getByTestId('DynamicReportPanel__compare')).toHaveValue('same-last-year');
+      await expect(page.getByTestId('DynamicReportPanel__groupBy')).toHaveAttribute('data-value', 'category');
+      await expect(page.getByTestId('DynamicReportPanel__thenBy')).toHaveAttribute('data-value', 'warehouse');
+      await expect(page.getByTestId('DynamicReportPanel__measure')).toHaveAttribute('data-value', 'units');
+      await expect(page.getByTestId('DynamicReportPanel__compare')).toHaveAttribute('data-value', 'same-last-year');
       await expect(page.getByTestId('DynamicReportView__chip-M_Warehouse_ID')).toContainText('Almacén 1');
     });
 
     test('the exports send the current date, filters, grouping, measure, comparison and the open and visible nodes', async ({ page }) => {
       const seen = await open(page, `&dateTo=${LEAP_DAY}&M_Warehouse_ID=W1&measure=units`);
-      await page.getByTestId('DynamicReportPanel__compare').selectOption('same-last-year');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'same-last-year');
       await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
 
       await page.getByTestId('DynamicReportView__export-pdf').click();
