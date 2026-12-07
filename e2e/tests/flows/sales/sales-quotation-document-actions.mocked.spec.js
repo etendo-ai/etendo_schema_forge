@@ -1,3 +1,7 @@
+// @covers artifacts/sales-quotation/custom/QuotationSecondaryActions.jsx
+// @covers artifacts/sales-quotation/custom/SendToEvaluationModal.jsx
+// @covers artifacts/sales-quotation/custom/QuotationConfirmModal.jsx
+// @covers tools/app-shell/src/windows/custom/sales-quotation/index.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
@@ -5,6 +9,14 @@ const ORIGINAL_ID = 'quot-source-001';
 const CLONE_ID = 'quot-clone-001';
 const UE_ID = 'quot-ue-001';
 const DELETE_ID = 'quot-delete-001';
+
+/**
+ * Sales Quotation — detail document actions (mocked). Originally the ETP-4006 regressions.
+ *
+ * The three actions share one mock of the sales-quotation endpoints:
+ * - Clone and invoice-from-UE keep the discount-adjusted (total-discount carry-over) totals.
+ * - A draft quotation can be deleted without a false related-documents blocker.
+ */
 
 // grandTotalAmount models a REALISTICALLY-compensated backend GET response:
 // 100 * (1 - 10/100) = 90 exactly (no backend rounding surprises). Before
@@ -262,85 +274,89 @@ async function openQuotationConfirmModal(page) {
   }
 }
 
-test.describe('Sales Quotation — ETP-4006 regressions (mocked)', () => {
+test.describe('Sales Quotation — detail document actions (mocked)', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
     await clearServiceWorkerState(page);
   });
 
-  test('cloned quotation keeps price list and shows the discount-adjusted draft preview total', async ({ page }) => {
-    const state = { cloneCalls: 0, invoiceCreateCalls: 0, deletedIds: [] };
-    await installQuotationMocks(page, state);
+  test.describe('discount-adjusted totals carry over', () => {
+    test('cloned quotation keeps price list and shows the discount-adjusted draft preview total', async ({ page }) => {
+      const state = { cloneCalls: 0, invoiceCreateCalls: 0, deletedIds: [] };
+      await installQuotationMocks(page, state);
 
-    await page.goto(`/sales-quotation/${ORIGINAL_ID}`);
-    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+      await page.goto(`/sales-quotation/${ORIGINAL_ID}`);
+      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
-    await page.getByTestId('DocumentSecondaryActions__clone').click();
+      await page.getByTestId('DocumentSecondaryActions__clone').click();
 
-    await page.getByTestId('action-clone-record').click();
-    await expect.poll(() => state.cloneCalls, { timeout: 5_000 }).toBe(1);
-    await page.waitForURL(new RegExp(`/sales-quotation/${CLONE_ID}$`), { timeout: 10_000 });
-    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
-    // ETP-5504: the record title now appears twice in the TopBar (the title and the
-    // breadcrumb's current page), so a bare getByText is ambiguous. The breadcrumb's
-    // current level is the record the router actually landed on.
-    await expect(page.getByTestId('topbar-breadcrumb-current'))
-      .toHaveText(CLONED_QUOTE.documentNo, { timeout: 10_000 });
+      await page.getByTestId('action-clone-record').click();
+      await expect.poll(() => state.cloneCalls, { timeout: 5_000 }).toBe(1);
+      await page.waitForURL(new RegExp(`/sales-quotation/${CLONE_ID}$`), { timeout: 10_000 });
+      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+      // ETP-5504: the record title now appears twice in the TopBar (the title and the
+      // breadcrumb's current page), so a bare getByText is ambiguous. The breadcrumb's
+      // current level is the record the router actually landed on.
+      await expect(page.getByTestId('topbar-breadcrumb-current'))
+        .toHaveText(CLONED_QUOTE.documentNo, { timeout: 10_000 });
 
-    // ETP-4600: a field with a committed value renders as a chip
-    // (`field-priceList-chip`) — the plain input testid is not in the DOM
-    // while a value is set. The chip's <span> holds the value label.
-    await expect(page.getByTestId('field-priceList-chip')).toContainText(CLONED_QUOTE['priceList$_identifier']);
+      // ETP-4600: a field with a committed value renders as a chip
+      // (`field-priceList-chip`) — the plain input testid is not in the DOM
+      // while a value is set. The chip's <span> holds the value label.
+      await expect(page.getByTestId('field-priceList-chip')).toContainText(CLONED_QUOTE['priceList$_identifier']);
 
-    await openQuotationConfirmModal(page);
-    // Opens SendToEvaluationModal (status is DR). Per ETP-5132's Fix B, its
-    // grandTotal is grossBase verbatim (BASE_DRAFT.grandTotalAmount = 90, the
-    // realistically-compensated value — see the fixture's own comment), so
-    // this is no longer the old client-side re-derivation happening to land
-    // on 90 — it's the persisted total shown as-is.
-    await expect(page.getByTestId('confirm-summary-total')).toHaveText(/90([.,])00/, { timeout: 5_000 });
-    // totalLines (subtotal) is unaffected by Fix B — it's still round2(netBase
-    // × discountFactor) = round2(80 × 0.9) = 72, since summedLineAmount is
-    // never backend-compensated.
-    await expect(page.getByTestId('confirm-summary-subtotal')).toHaveText(/72([.,])00/);
+      await openQuotationConfirmModal(page);
+      // Opens SendToEvaluationModal (status is DR). Per ETP-5132's Fix B, its
+      // grandTotal is grossBase verbatim (BASE_DRAFT.grandTotalAmount = 90, the
+      // realistically-compensated value — see the fixture's own comment), so
+      // this is no longer the old client-side re-derivation happening to land
+      // on 90 — it's the persisted total shown as-is.
+      await expect(page.getByTestId('confirm-summary-total')).toHaveText(/90([.,])00/, { timeout: 5_000 });
+      // totalLines (subtotal) is unaffected by Fix B — it's still round2(netBase
+      // × discountFactor) = round2(80 × 0.9) = 72, since summedLineAmount is
+      // never backend-compensated.
+      await expect(page.getByTestId('confirm-summary-subtotal')).toHaveText(/72([.,])00/);
+    });
+
+    test('invoice creation from UE keeps the agreed total after total-discount carry-over', async ({ page }) => {
+      const state = { cloneCalls: 0, invoiceCreateCalls: 0, deletedIds: [] };
+      await installQuotationMocks(page, state);
+
+      await page.goto(`/sales-quotation/${UE_ID}`);
+      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+
+      await openQuotationConfirmModal(page);
+      await expect(page.getByTestId('confirm-summary-total')).toHaveText(/90([.,])00/, { timeout: 5_000 });
+      await page.getByTestId('confirm-option-invoice').click();
+      await page.getByTestId('action-confirm-modal').click();
+
+      await expect.poll(() => state.invoiceCreateCalls, { timeout: 5_000 }).toBe(1);
+      await expect(page.getByText('INV-QUOTE-001')).toBeVisible({ timeout: 5_000 });
+      // As of ETP-4777, the quotation's OWN totals panel (still on screen
+      // behind the "Factura creada" confirmation banner) also reads the
+      // persisted 90,00 baseline verbatim, so an unscoped page-wide text
+      // search now matches both and trips Playwright's strict-mode ambiguity
+      // check. The totals panel renders first in the DOM and the confirmation
+      // banner is appended after it, so `.last()` reliably picks the banner's
+      // occurrence without depending on that banner's internal markup.
+      await expect(page.getByText(/90([.,])00/).last()).toBeVisible();
+    });
   });
 
-  test('invoice creation from UE keeps the agreed total after total-discount carry-over', async ({ page }) => {
-    const state = { cloneCalls: 0, invoiceCreateCalls: 0, deletedIds: [] };
-    await installQuotationMocks(page, state);
+  test.describe('draft delete', () => {
+    test('draft quotation can be deleted without a false related-documents blocker', async ({ page }) => {
+      const state = { cloneCalls: 0, invoiceCreateCalls: 0, deletedIds: [] };
+      await installQuotationMocks(page, state);
 
-    await page.goto(`/sales-quotation/${UE_ID}`);
-    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+      await page.goto(`/sales-quotation/${DELETE_ID}`);
+      await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
-    await openQuotationConfirmModal(page);
-    await expect(page.getByTestId('confirm-summary-total')).toHaveText(/90([.,])00/, { timeout: 5_000 });
-    await page.getByTestId('confirm-option-invoice').click();
-    await page.getByTestId('action-confirm-modal').click();
+      await page.getByTestId('action-delete').click();
+      await expect(page.getByRole('dialog')).toBeVisible({ timeout: 5_000 });
+      await page.getByTestId('action-delete-confirm').click();
 
-    await expect.poll(() => state.invoiceCreateCalls, { timeout: 5_000 }).toBe(1);
-    await expect(page.getByText('INV-QUOTE-001')).toBeVisible({ timeout: 5_000 });
-    // As of ETP-4777, the quotation's OWN totals panel (still on screen
-    // behind the "Factura creada" confirmation banner) also reads the
-    // persisted 90,00 baseline verbatim, so an unscoped page-wide text
-    // search now matches both and trips Playwright's strict-mode ambiguity
-    // check. The totals panel renders first in the DOM and the confirmation
-    // banner is appended after it, so `.last()` reliably picks the banner's
-    // occurrence without depending on that banner's internal markup.
-    await expect(page.getByText(/90([.,])00/).last()).toBeVisible();
-  });
-
-  test('draft quotation can be deleted without a false related-documents blocker', async ({ page }) => {
-    const state = { cloneCalls: 0, invoiceCreateCalls: 0, deletedIds: [] };
-    await installQuotationMocks(page, state);
-
-    await page.goto(`/sales-quotation/${DELETE_ID}`);
-    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
-
-    await page.getByTestId('action-delete').click();
-    await expect(page.getByRole('dialog')).toBeVisible({ timeout: 5_000 });
-    await page.getByTestId('action-delete-confirm').click();
-
-    await expect.poll(() => state.deletedIds.length, { timeout: 5_000 }).toBe(1);
-    await expect(page.getByText(/related documents/i)).toHaveCount(0);
+      await expect.poll(() => state.deletedIds.length, { timeout: 5_000 }).toBe(1);
+      await expect(page.getByText(/related documents/i)).toHaveCount(0);
+    });
   });
 });

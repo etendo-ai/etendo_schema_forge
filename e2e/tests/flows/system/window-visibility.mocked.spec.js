@@ -86,7 +86,7 @@ async function itemsOfGroup(page, groupSlug) {
 // TC-35 row 3 (role restriction) and TC-36 (API-level denial) are DEFERRED —
 // no roles system in V1.
 // ---------------------------------------------------------------------------
-test.describe('TC-35 — Tax Category window accessible', () => {
+test.describe('Tax Category window accessible', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
     await installListMock(page, 'tax-category');
@@ -126,7 +126,7 @@ test.describe('TC-35 — Tax Category window accessible', () => {
 // `tax`/`tax-category` (ETP-5146, to Finance; ETP-6380, to Impuestos), `fiscal-config`
 // (ETP-6380, to Impuestos) and `payment-term` (ETP-6389, to Tesorería). Re-check which group an anchor lives in before changing it.
 // ---------------------------------------------------------------------------
-test.describe('ETP-5068 — Conversion Rate Downloader Log retired from the menu', () => {
+test.describe('Conversion Rate Downloader Log retired from the menu', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
     await installListMock(page, 'document-sequence');
@@ -230,7 +230,7 @@ test.describe('Tesorería menu group', () => {
 // only shows while `currencyConversionV2` is off, so the order is asserted with the flag off (the
 // mocked login grants every capability, i.e. flag on, where Configuración holds the current entry).
 // ---------------------------------------------------------------------------
-test.describe('Finanzas menu group — accounting process monitor (ETP-6388)', () => {
+test.describe('Finanzas menu group — accounting process monitor', () => {
   const FINANCE_ITEMS_FLAG_OFF = [
     'chart-of-accounts', 'cost-center', 'service-project', 'general-ledger-configuration',
     'acct-process-monitor', 'calendar', 'assets', 'asset-group', 'amortization',
