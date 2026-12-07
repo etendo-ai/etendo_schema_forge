@@ -3617,6 +3617,38 @@ The invoice order import is the reference consumer: `windows/custom/shared/Invoi
 (one component, `direction="sales"|"purchase"`), with the global-discount notice from
 `useOrderGlobalDiscountImport.jsx`. See `docs/generated-custom-windows/sales-invoice.md`.
 
+### 9g. `window.recordToolbarOverflow` — responsive record toolbar (ETP-5612)
+
+Opt-in (`"recordToolbarOverflow": true`), used by `sales-quotation`, `sales-order`, `goods-shipment`,
+`sales-invoice` and `return-material-receipt`. Windows without it render the toolbar exactly as before:
+`ToolbarAction`, `ToolbarBadge` and `DocumentStatusPill` are pass-throughs outside the provider
+(`record-toolbar/RecordToolbarRow.jsx`), so shared components stay identical for every other window.
+
+- **Actions (right group).** At a viewport ≤ 1280 px at most 4 buttons (primary + secondary) stay; the
+  ⋮ kebab and `indicator` items do not count. Extra secondaries move into ⋮ (first those left of ⋮,
+  right to left; then the rest). A width safety net moves more if 4 still do not fit. Above 1280 px
+  nothing moves. Pure rules: `record-toolbar/recordToolbarLayout.js`.
+- **Badges (left group), any width.** When they do not fit, 2 stay and the rest collapse into a `+N`
+  pill; hovering/focusing it opens the "Otros estados" panel (Radix Tooltip, not selectable).
+- **Making a slot button overflowable.** Wrap only the *trigger* (never the modal host, which must stay
+  mounted) in `ToolbarAction` from `record-toolbar/ToolbarItem.jsx`:
+
+  ```jsx
+  <ToolbarAction id="clone" kind="secondary" label={ui('cloneOrderBtn')} icon={CopyIcon} onSelect={openClone}>
+    <CloneButton onClick={openClone} />
+  </ToolbarAction>
+  ```
+
+  `kind`: `primary` (pinned, counts), `secondary` (default, overflowable), `indicator` (pinned, does not
+  count — e.g. the sales-invoice payment status). `onSelect` must be the same handler the button uses,
+  so ⋮ runs the same code path. `disabled` / `title` / `destructive` carry over to the ⋮ item.
+- **Badges.** Every `DocumentStatusPill` rendered in the left group registers itself automatically
+  (this includes `ProgressFieldBadge`); anything else can opt in with `ToolbarBadge`.
+- **Fiscal badges (sales-invoice).** `InvoiceFiscalBadges` shows one pill per applicable system
+  ("SII · …", "TicketBAI · …", "Verifactu · …"). Which systems apply, eligibility, the `PE`/`Pendiente`
+  default and label/tone are shared with the list grid through `shared/fiscalBadgeStatus.js` and
+  `FiscalStatusBadge.jsx` — change them there, not in the pill.
+
 ## Decision tree: which option to use?
 
 ```

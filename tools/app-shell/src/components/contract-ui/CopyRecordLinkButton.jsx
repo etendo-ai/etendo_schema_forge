@@ -1,6 +1,7 @@
 import { LinkSimpleIcon } from '@phosphor-icons/react';
 import { Tooltip, TooltipTrigger, TooltipContent, TooltipProvider } from '@/components/ui/tooltip';
 import { useUI } from '@/i18n';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 import { useCopyRecordLinkAction } from '@/hooks/useCopyLinkAction';
 
 export default function CopyRecordLinkButton({ recordId, windowName }) {
@@ -9,7 +10,9 @@ export default function CopyRecordLinkButton({ recordId, windowName }) {
 
   if (!visible) return null;
 
+  // ETP-5612: an overflowable secondary of the responsive record toolbar (pass-through elsewhere).
   return (
+    <ToolbarAction id="copyLink" label={ui('copyLink')} icon={LinkSimpleIcon} onSelect={onCopyLink} data-testid="ToolbarAction__copyLink">
     <TooltipProvider data-testid="TooltipProvider__CopyRecordLinkButton">
       <Tooltip delayDuration={150} data-testid="Tooltip__CopyRecordLinkButton">
         <TooltipTrigger asChild data-testid="TooltipTrigger__CopyRecordLinkButton">
@@ -25,5 +28,6 @@ export default function CopyRecordLinkButton({ recordId, windowName }) {
         <TooltipContent data-testid="TooltipContent__CopyRecordLinkButton">{ui('copyLink')}</TooltipContent>
       </Tooltip>
     </TooltipProvider>
+    </ToolbarAction>
   );
 }

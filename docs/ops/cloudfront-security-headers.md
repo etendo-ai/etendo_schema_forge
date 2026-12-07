@@ -104,8 +104,23 @@ ETP-6544 tracks the Google and HubSpot connections, ETP-6545 the exact image pix
 the Analytics apex. The first read-only inspection of the reviewed policy found two pending image
 origins and ten pending connection origins. The workflow computes the actual missing origins from
 the current policy. It retains the existing directive order, sources, wildcard entries, and exact
-reporting collector. Enforcement, new wildcards, and changes to script sources or path scopes
-require separate review. The 48-hour production CSP observation remains pending.
+reporting collector. Enforcement, new wildcards, and path scopes require separate review. The
+48-hour production CSP observation remains pending.
+
+The planner skips an origin that a wildcard already deployed in the same directive covers (CSP3 host
+matching: same scheme, a subdomain at any depth, never the apex, a port the wildcard accepts). It
+only removes redundant tokens, and it is needed because the header is capped at 1783 bytes.
+
+**Script sources (ETP-6543).** `script-src` is managed like the other two directives, but only from
+the edge-only [additions file](../../infra/cloudfront-response-headers/etendo-go-report-only-additions.json),
+never from the shared GO baseline. It adds the four HubSpot origins that the marketing GTM container
+(`GTM-N8JMRDH9`, ETP-6363) loads, taken from production RUM `script-src-elem` reports:
+`js.hs-scripts.com`, `js.hs-analytics.net`, `js.hs-banner.com` and `js.hscollectedforms.net`. Only
+plain `https://host` origins are accepted: no `'unsafe-inline'`, `*`, `https:` or wildcard host.
+Every new script origin needs its own security review in its PR, and a tag added to the GTM
+container obliges a review of this CSP. About 80 bytes of header budget remain after this change; the
+planner fails closed rather than truncate. Inline scripts from GTM Custom HTML tags keep reporting:
+follow-up: Remove inline scripts injected by the GTM container.
 
 ### Plan, apply and verify
 
@@ -164,7 +179,7 @@ can appear as pending additions again.
 Both new AWS policy names were absent from the production account at review. The CLI blocks candidate
 creation, updates and attachment unless the operation is a dry-run. Before lifting that gate, reconcile
 the production Report-Only directives and reporting setup with this candidate and complete the
-critical-journey soak. The candidate has no explicit GTM script permission.
+critical-journey soak. The candidate has no explicit GTM script permission (follow-up: Add script-src to the enforced v3 CSP before enforcement).
 
 | Policy | Attach to | Contents |
 |---|---|---|

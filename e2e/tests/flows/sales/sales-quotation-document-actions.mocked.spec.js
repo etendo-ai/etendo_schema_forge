@@ -2,6 +2,8 @@
 // @covers artifacts/sales-quotation/custom/SendToEvaluationModal.jsx
 // @covers artifacts/sales-quotation/custom/QuotationConfirmModal.jsx
 // @covers tools/app-shell/src/windows/custom/sales-quotation/index.jsx
+// @covers tools/app-shell/src/windows/custom/shared/DocumentSecondaryActions.jsx
+// @covers tools/app-shell/src/components/contract-ui/record-toolbar/OverflowMenuItems.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
@@ -257,9 +259,23 @@ async function clearServiceWorkerState(page) {
   });
 }
 
+/**
+ * Clones the open quotation. Sales Quotation opts into the responsive record toolbar
+ * (`window.recordToolbarOverflow`, ETP-5612): at the mocked project's 1280 px viewport (Desktop
+ * Chrome device) at most 4 buttons stay on the toolbar, so Clone moves into the kebab and its
+ * toolbar trigger stays mounted but hidden. The kebab entry runs the same handler as the button.
+ */
+async function clickCloneAction(page) {
+  await expect(page.getByTestId('DocumentSecondaryActions__clone')).toBeAttached({ timeout: 8_000 });
+  await page.getByTestId('action-more').click();
+  await page.getByTestId('menu-overflow-clone').click();
+}
+
 async function openQuotationConfirmModal(page) {
   await expect(page.getByTestId('detail-view')).toBeVisible({ timeout: 8_000 });
-  await expect(page.getByTestId('DocumentSecondaryActions__clone')).toBeVisible({ timeout: 8_000 });
+  // Readiness gate: the record's secondary actions rendered. At 1280 px Clone lives in the kebab
+  // (see clickCloneAction), so its trigger is mounted but not visible.
+  await expect(page.getByTestId('DocumentSecondaryActions__clone')).toBeAttached({ timeout: 8_000 });
 
   for (let attempt = 0; attempt < 5; attempt++) {
     await page.evaluate(() => {
@@ -288,7 +304,7 @@ test.describe('Sales Quotation — detail document actions (mocked)', () => {
       await page.goto(`/sales-quotation/${ORIGINAL_ID}`);
       await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
 
-      await page.getByTestId('DocumentSecondaryActions__clone').click();
+      await clickCloneAction(page);
 
       await page.getByTestId('action-clone-record').click();
       await expect.poll(() => state.cloneCalls, { timeout: 5_000 }).toBe(1);

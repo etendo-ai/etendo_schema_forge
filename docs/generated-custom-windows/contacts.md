@@ -2058,7 +2058,7 @@ itself keeps its size.
 
 **Symptom.** After changing the customer or vendor payment method in "Preferencias de
 facturación" and saving, the form still said it had unsaved changes. Saving again only sent
-`{"updated": ...}`. There were two independent causes, and both are fixed.
+`{"updated": ...}`. There were three independent causes, and all are fixed.
 
 **Cause 1 — backend: a callout key that is not a column.** Core's `SE_PaymentMethod_FinAccount`
 callout (on `paymentMethod` / `pOPaymentMethod`) always returns `inpismulticurrencyenabled`.
@@ -2079,6 +2079,22 @@ cleared value, so `dirtyHeaderFieldKeys` reported `account$_identifier` /
 generically in `useEntity.mergeSavedRecord`: when a save response sets an FK to empty and
 carries no label for it, the label becomes `null` too. This applies to every window.
 
+**Cause 3 — SPA: an account that was already empty counted as changed.** Cause 2 only covers an
+account that HAD a value. A contact with no account (every contact whose payment method is set
+for the first time, and any method used without an account) loads from core as `account: null`
+with **no** `account$_identifier` key. Changing the payment method still runs the clear above,
+which writes `account$_identifier: null` into the form. The save response omits the key again,
+so the form held `null` where the saved record held no key at all, and the dirty check
+(`null !== undefined`) reported `account$_identifier` / `pOFinancialAccount$_identifier` after
+every save. Fixed generically in `useEntity.computeDirtyHeaderFieldKeys`: `null`, a missing key
+and `''` are the same empty value, so two empty values never make a field dirty. `0` and `false`
+are still values. This applies to every window.
+
+The production report of 2026-12-04 (Juan Perez, saved at 15:35:18Z) predates the front that
+carries cause 2's fix: `etendo-prod` #187 promoted the backend first (so the callout already came
+back without `ismulticurrencyenabled`) and published the front `c0b48ff81` only at 15:42:10Z;
+the front it replaced (`712d98205`) did not have the `mergeSavedRecord` fix.
+
 **Residual (LOW, latent, not fixed).** The `/defaults` callout cascade runs the same core
 callout. A new contact whose defaults include a payment method could still receive
 `ismulticurrencyenabled` from `/defaults`. On a new record this does not show as a dirty
@@ -2086,13 +2102,16 @@ existing record, so it is left as-is. Treat it as the same pattern if it ever su
 
 **Manual verification.** Open an existing contact with a customer payment method and financial
 account set. Change the payment method and save. The form must be clean right away, the Save
-button disabled, and the account empty. Repeat for the vendor payment method.
+button disabled, and the account empty. Repeat with a contact whose account is already empty
+(e.g. "Efectivo" with no account), and for the vendor payment method.
 
 **Tests.** Backend: `BusinessPartnerHandlerTest` (CALLOUT strip, write path skipped on
 callouts) and `ContactsCalloutSupportTest` (customer/vendorCreditor), plus `NeoHookDispatcherTest` (the
 `@NeoExtension` binding and a CALLOUT through the dispatcher) as the end-to-end guard for the
 backend half. SPA:
-`hooks/__tests__/useEntity.vitest.jsx` ("post-save merge of a nulled FK identifier") and
-`hooks/__tests__/useEntity-save-helpers.test.js` (`mergeSavedRecord`), and
+`hooks/__tests__/useEntity.vitest.jsx` ("post-save merge of a nulled FK identifier"),
+`hooks/__tests__/useEntity-save-helpers.test.js` (`mergeSavedRecord`,
+`computeDirtyHeaderFieldKeys`), and
 `windows/custom/contacts/__tests__/BillingPreferencesForm.accountClear.vitest.jsx` (the real
-form + selector + `useEntity` chain, from payment method change to a clean header after save).
+form + selector + `useEntity` chain, from payment method change to a clean header after save,
+with the account set and with the account already empty).

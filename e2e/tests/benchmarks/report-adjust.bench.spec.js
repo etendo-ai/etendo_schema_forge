@@ -2,6 +2,7 @@ import { test, expect } from '../helpers/test.js';
 import { appendFileSync, readFileSync } from 'node:fs';
 import { performance } from 'node:perf_hooks';
 import { login } from '../helpers/auth.js';
+import { chooseReportOption } from '../helpers/selectors.js';
 
 // @covers tools/app-shell/src/pages/ReportViewerPage.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
@@ -58,7 +59,8 @@ function actions(page) {
   let count = 0;
   return {
     click: async (locator) => { count += 1; await locator.click(); },
-    select: async (locator, value) => { count += 1; await locator.selectOption(value); },
+    // A select change is one logical action (trigger click + item click).
+    choose: async (testId, value) => { count += 1; await chooseReportOption(page, testId, value); },
     press: async (locator, key) => { count += 1; await locator.press(key); },
     type: (locator, text) => locator.fill(text),
     get count() { return count; },
@@ -143,8 +145,15 @@ const old = {
 };
 
 // --- new view: in-place filters, /query, DOM changes -----------------------------------------------
-const optionLabel = async (select, year) =>
-  (await select.locator('option').allTextContents()).find((text) => yearLabel(year).test(text));
+// The select is a Radix list: its items exist only while open, so read them (untimed) by opening it and closing it again.
+const optionsOf = async (page, testId) => {
+  await page.getByTestId(testId).click();
+  const items = page.locator(`[data-testid^="${testId}-option-"]`);
+  const options = await items.evaluateAll((els, prefix) => els.map((el) => ({ value: el.dataset.testid.slice(prefix.length), text: el.textContent })), `${testId}-option-`);
+  await page.keyboard.press('Escape');
+  return options;
+};
+const optionValue = async (page, testId, year) => (await optionsOf(page, testId)).find((o) => yearLabel(year).test(o.text))?.value;
 const rows = (page) => page.getByTestId('DynamicReportTable__row');
 const neu = {
   async ready(page) {
@@ -170,7 +179,7 @@ const neu = {
     async opening(a, report) { await neu.open(a.page, report); },
     async period(a, report, cfg) {
       await neu.queried(a, async () => (cfg.yearSelector
-        ? a.select(a.page.getByTestId('DynamicReportPanel__year'), { label: cfg.yearOption })
+        ? a.choose('DynamicReportPanel__year', cfg.yearOption)
         : a.click(a.page.getByTestId('DynamicReportPanel__shortcut-quarter'))));
     },
     async bPartner(a) {
@@ -181,12 +190,12 @@ const neu = {
     },
     async accountLevel(a, report, cfg) {
       const { before } = cfg;
-      await a.select(a.page.getByTestId('DynamicReportPanel__level'), cfg.level);
+      await a.choose('DynamicReportPanel__level', cfg.level);
       await expect.poll(() => a.page.getByTestId('DynamicReportTable').innerHTML(), { timeout: 60_000 }).not.toBe(before);
       await neu.ready(a.page);
     },
     async comparison(a) {
-      await a.select(a.page.getByTestId('DynamicReportPanel__compare'), { index: 1 });
+      await a.choose('DynamicReportPanel__compare', cfg.compareOption);
       await expect(a.page.getByTestId('DynamicReportTable__variation').first()).toBeVisible({ timeout: 60_000 });
     },
   },
@@ -194,7 +203,8 @@ const neu = {
 
 // Page reads a scenario needs, done before the clock starts so no round-trip is timed.
 neu.before = {
-  period: async (page, cfg) => (cfg.yearSelector ? { yearOption: await optionLabel(page.getByTestId('DynamicReportPanel__year'), PREVIOUS_YEAR) } : {}),
+  period: async (page, cfg) => (cfg.yearSelector ? { yearOption: await optionValue(page, 'DynamicReportPanel__year', PREVIOUS_YEAR) } : {}),
+  comparison: async (page) => ({ compareOption: (await optionsOf(page, 'DynamicReportPanel__compare'))[1]?.value }), // the first real comparison, after "none"
   accountLevel: async (page) => ({ before: await page.getByTestId('DynamicReportTable').innerHTML() }),
 };
 
