@@ -16,6 +16,7 @@ import DynamicReportPanel from './DynamicReportPanel.jsx';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
 import ReportKpiCard from './ReportKpiCard.jsx';
 import ReportSelect from './ReportSelect.jsx';
+import StickyHScroll from './StickyHScroll.jsx';
 import { shortcutPeriod } from './dynamicDates.js';
 import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
@@ -424,17 +425,19 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
       </div>
       {data && !view?.sides?.length && <p className="text-sm text-muted-foreground" data-testid="DynamicReportView__empty">{ui('noResults')}</p>}
       {view?.sides?.length > 0 && (
-        <div className={loading ? 'opacity-60 transition-opacity overflow-x-auto' : 'overflow-x-auto'}>
-          <table className="w-full text-sm" data-testid="DynamicTaxView__table">
-            <ListTableHead columns={COLUMNS} ui={ui} cell={cell} caretColumn={false} data-testid="ListTableHead__tax" />
-            <tbody>
-              {shown.map((row) => {
-                if (row.kind === 'side') return <SideRow key={row.key} node={row} ui={ui} data-testid="SideRow__tax" />;
-                if (row.kind === 'group') return <GroupRow key={row.key} row={row} onToggle={toggleGroup} ui={ui} data-testid="GroupRow__tax" />;
-                return <InvoiceRow key={row.key} row={row} dateText={dateText} onOpen={openInvoice} ui={ui} data-testid="InvoiceRow__tax" />;
-              })}
-            </tbody>
-          </table>
+        <div className={loading ? 'opacity-60 transition-opacity' : undefined}>
+          <StickyHScroll data-testid="StickyHScroll__tax">
+            <table className="w-full text-sm" data-testid="DynamicTaxView__table">
+              <ListTableHead columns={COLUMNS} ui={ui} cell={cell} caretColumn={false} data-testid="ListTableHead__tax" />
+              <tbody>
+                {shown.map((row) => {
+                  if (row.kind === 'side') return <SideRow key={row.key} node={row} ui={ui} data-testid="SideRow__tax" />;
+                  if (row.kind === 'group') return <GroupRow key={row.key} row={row} onToggle={toggleGroup} ui={ui} data-testid="GroupRow__tax" />;
+                  return <InvoiceRow key={row.key} row={row} dateText={dateText} onOpen={openInvoice} ui={ui} data-testid="InvoiceRow__tax" />;
+                })}
+              </tbody>
+            </table>
+          </StickyHScroll>
           {limit < rows.length && (
             <Button variant="outline" className="mt-3 h-8 text-xs" onClick={() => setLimit((l) => l + PAGE)} data-testid="DynamicTaxView__showMore">
               {ui('journalShowMore', { shown: limit, total: rows.length })}

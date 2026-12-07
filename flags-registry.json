@@ -2448,8 +2448,8 @@
         {
           "id": "core-pin-bump",
           "kind": "precondition",
-          "refs": ["package.json, @etendo-ai/schema-forge-cli"],
-          "note": "buildRenderTaxes ships in schema_forge_core and reaches this repo only after core publishes and the pin is bumped. Until then the dev twin defaults it to null and the server export of the dynamic view prints the classic layout; therefore the flag must not be turned on for a client before the bump."
+          "refs": ["package.json, @etendo-ai/schema-forge-cli", "DynamicTaxView.jsx, report-grouping.js import"],
+          "note": "DynamicTaxView.jsx statically imports taxViewRows, taxGroupOpener and TAX_EXPAND_* from @etendo-ai/schema-forge-cli/src/report-grouping.js, which the pinned 0.3.143 lacks (they ship in core 0b59ffd38 / 6110c34f8, with buildRenderTaxes). Without LOCAL_CORE the SPA build fails on the missing exports; therefore core must be published first and this PR must carry the @etendo-ai/schema-forge-cli pin bump before merge (core first, docs/repo-topology.md)."
         },
         {
           "id": "withholding-predicate",
