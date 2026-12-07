@@ -112,11 +112,17 @@ function groupTitle(group) {
   return group.label;
 }
 
+/** "1 factura" / "3 facturas": the `…One` key for one, as the other dynamic views do. */
+function countText(ui, key, count) {
+  const n = count ?? 0;
+  return n === 1 ? ui(`${key}One`) : ui(key, { count: n });
+}
+
 /** The counts under a group: contacts on a rate, invoices everywhere (story Q3). */
 function groupCounts(group, ui) {
   return group.level === 'rate'
-    ? ui('taxGroupContactCount', { count: group.contactCount ?? 0 })
-    : ui('taxGroupInvoiceCount', { count: group.invoiceCount ?? 0 });
+    ? countText(ui, 'taxGroupContactCount', group.contactCount)
+    : countText(ui, 'taxGroupInvoiceCount', group.invoiceCount);
 }
 
 function AmountCells({ node }) {
@@ -132,9 +138,9 @@ function AmountCells({ node }) {
 function SideRow({ node, ui }) {
   return (
     <tr className="bg-muted font-semibold border-b border-border/40" data-side={node.side} data-testid="DynamicTaxView__side">
-      <td className={cell} colSpan={COLUMNS.length - 3}>
+      <td className={cell} colSpan={COLUMNS.length - 4}>
         {ui(SIDE_LABELS[node.side])}
-        <span className="ml-2 text-xs font-normal text-muted-foreground">{ui('taxGroupInvoiceCount', { count: node.invoiceCount ?? 0 })}</span>
+        <span className="ml-2 text-xs font-normal text-muted-foreground">{countText(ui, 'taxGroupInvoiceCount', node.invoiceCount)}</span>
       </td>
       <td className={cell} />
       <AmountCells node={node} data-testid="AmountCells__side" />
@@ -434,7 +440,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
           value={state.sort}
           onChange={(v) => change({ sort: v })}
           options={SORTS.map(([value, key]) => ({ value, label: ui(key) }))}
-          ariaLabel={ui('journalSort')}
+          ariaLabel={ui('taxSort')}
           testId="DynamicTaxView__sort"
           data-testid="ReportSelect__tax" />
       </div>

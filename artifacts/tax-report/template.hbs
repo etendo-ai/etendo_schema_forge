@@ -344,7 +344,8 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     {{else if (eq kind 'group')}}
     <tr class="{{#if (eq depth 1)}}tax-group{{else}}tax-group-sub{{/if}}">
       <td colspan="5" style="padding-left: {{depth}}0px">{{title}}{{#if bpTaxId}} · {{bpTaxId}}{{/if}}<span class="tax-count">{{#if (eq level 'rate')}}{{contactCount}} {{@root.meta.labels.contacts}}{{else}}{{invoiceCount}} {{@root.meta.labels.invoices}}{{/if}}</span></td>
-      <td class="cell-amount">{{#if rate}}{{formatNumber rate}}{{/if}}</td>
+      {{!-- A null rate (a group mixing rates, a contact) prints blank; 0 (Exento) prints, as on screen. --}}
+      <td class="cell-amount">{{#unless (eq rate null)}}{{formatNumber rate}}{{/unless}}</td>
       <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
       <td class="cell-amount">{{formatCurrency taxAmt}}</td>
       <td class="cell-amount">{{formatCurrency totalAmt}}</td>
