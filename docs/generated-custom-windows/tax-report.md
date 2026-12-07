@@ -12,6 +12,23 @@ Tax Report (**Informe de Impuestos**) shows tax or withholding totals and the do
 
 Click a linked document number in the detail rows to open its invoice in a new tab. The template uses `data-report-action="navigate-invoice"` and `data-invoice-id` in both detail layouts. The [report viewer bridge](../../tools/app-shell/src/components/reports/reportActionBridge.js) handles the click from the preview iframe, where the app CSP governs inline event handlers. Exported documents are static.
 
+## Interactive view (flag `dynamic-tax-report`)
+
+With the backend-only flag `dynamic-tax-report` on for the account, the report opens in the interactive view instead of the classic viewer. Every control applies on change; there is no "Generar informe".
+
+- **Period.** Opens on the current quarter up to today. Mes, Trimestre and Año shortcuts, the fiscal year and the date type (accounting or operation date).
+- **Filters.** Contact, Impuesto and Categoría de impuesto (several of each).
+- **Scope.** Ventas / Cobros (default), Compras / Pagos or Ambos; Impuesto or Retención; currency (blank = the organization's currency).
+- **Grouping.** By tax, by tax category (then tax) or by rate and contact (then tax); expand all, collapse all and a caret per group. The invoices start collapsed.
+- **Cards.** Ventas: base, IVA repercutido, Nº facturas, Nº contactos. Compras: base, IVA soportado, Nº facturas, Nº contactos. Ambos: repercutido, soportado, Diferencia (repercutido − soportado, an indicative figure that does not replace form 303) and Nº facturas. Each card has an info hint.
+- **Table.** One section per side, the groups with rate, base, tax and total and their invoice (or, on a rate, contact) counts, and the invoices with Nº Doc., document type (Factura de venta / Factura rectificativa de venta / Factura de compra / Factura rectificativa de compra), date, contact (Razón Social), NIF, rate and amounts. Corrective invoices carry negative amounts and subtract. Importe Total keeps today's behaviour (the invoice total on each tax line).
+- **Search and order.** Search by document number, contact, NIF or amount; order by date or tax base, either direction. Both are applied by the server.
+- **Opening an invoice.** Click Nº Doc. to open the sales or purchase invoice in a new tab.
+- **Exports.** PDF, Excel and CSV print the cards and the tree as shown (open groups only). Excel and CSV add, per row, its section, its group path and whether it is a total or an invoice.
+- **MCP.** `generate_tax_report` offers the same grouping, filters, search and order under the same flag, and answers the same tree in `view`.
+
+Flag off: the classic viewer and exports, unchanged. Technical reference: [`docs/dynamic-reports.md`](../dynamic-reports.md) (*the tax tree*).
+
 ## Verification
 
 Run the report for a period with invoice activity. Open a linked document from the HTML preview and confirm the invoice opens in a new tab. Download a PDF and confirm the document labels print with the standard report styling. The [report template policy tests](../../tools/app-shell/test/report-templates-no-inline-handlers.test.js) and [preview styling tests](../../tools/app-shell/test/report-drilldown-interactive-style.test.js) cover the rendering and the bridge wiring.
