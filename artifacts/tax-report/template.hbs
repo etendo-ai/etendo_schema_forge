@@ -321,21 +321,25 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
 {{#if taxes.rows.length}}
 <table class="report-table">
   <thead><tr>
-    <th style="width:24%">{{@root.meta.labels.docNo}}</th>
-    <th style="width:12%">{{@root.meta.labels.docType}}</th>
-    <th style="width:8%">{{#if (eq @root.meta.params.dateType 'operation')}}{{@root.meta.labels.docDate}}{{else}}{{@root.meta.labels.acctDate}}{{/if}}</th>
-    <th style="width:16%">{{@root.meta.labels.contact}}</th>
+    {{!-- The screen's columns (story scope 8): both dates, contact, NIF, country and region. The bands span the first 8. --}}
+    <th style="width:16%">{{@root.meta.labels.docNo}}</th>
+    <th style="width:9%">{{@root.meta.labels.docType}}</th>
+    <th style="width:7%">{{@root.meta.labels.docDate}}</th>
+    <th style="width:7%">{{@root.meta.labels.acctDate}}</th>
+    <th style="width:13%">{{@root.meta.labels.contact}}</th>
     <th style="width:8%">{{@root.meta.labels.bpTaxId}}</th>
-    <th style="width:6%" class="cell-amount">{{@root.meta.labels.rate}}</th>
-    <th style="width:9%" class="cell-amount">{{@root.meta.labels.taxBaseAmt}}</th>
-    <th style="width:8%" class="cell-amount">{{@root.meta.labels.taxAmt}}</th>
-    <th style="width:9%" class="cell-amount">{{@root.meta.labels.totalAmt}}</th>
+    <th style="width:6%">{{@root.meta.labels.country}}</th>
+    <th style="width:6%">{{@root.meta.labels.region}}</th>
+    <th style="width:5%" class="cell-amount">{{@root.meta.labels.rate}}</th>
+    <th style="width:8%" class="cell-amount">{{@root.meta.labels.taxBaseAmt}}</th>
+    <th style="width:7%" class="cell-amount">{{@root.meta.labels.taxAmt}}</th>
+    <th style="width:8%" class="cell-amount">{{@root.meta.labels.totalAmt}}</th>
   </tr></thead>
   <tbody>
     {{#each taxes.rows}}
     {{#if (eq kind 'side')}}
     <tr class="tax-side">
-      <td colspan="5">{{label}}<span class="tax-count">{{invoiceCount}} {{@root.meta.labels.invoices}}</span></td>
+      <td colspan="8">{{label}}<span class="tax-count">{{invoiceCount}} {{@root.meta.labels.invoices}}</span></td>
       <td></td>
       <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
       <td class="cell-amount">{{formatCurrency taxAmt}}</td>
@@ -343,7 +347,7 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     </tr>
     {{else if (eq kind 'group')}}
     <tr class="{{#if (eq depth 1)}}tax-group{{else}}tax-group-sub{{/if}}">
-      <td colspan="5" style="padding-left: {{depth}}0px">{{title}}{{#if bpTaxId}} · {{bpTaxId}}{{/if}}<span class="tax-count">{{#if (eq level 'rate')}}{{contactCount}} {{@root.meta.labels.contacts}}{{else}}{{invoiceCount}} {{@root.meta.labels.invoices}}{{/if}}</span></td>
+      <td colspan="8" style="padding-left: {{depth}}0px">{{title}}{{#if bpTaxId}} · {{bpTaxId}}{{/if}}<span class="tax-count">{{#if (eq level 'rate')}}{{contactCount}} {{@root.meta.labels.contacts}}{{else}}{{invoiceCount}} {{@root.meta.labels.invoices}}{{/if}}</span></td>
       {{!-- A null rate (a group mixing rates, a contact) prints blank; 0 (Exento) prints, as on screen. --}}
       <td class="cell-amount">{{#unless (eq rate null)}}{{formatNumber rate}}{{/unless}}</td>
       <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
@@ -354,9 +358,12 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     <tr class="tax-invoice">
       <td style="padding-left: {{depth}}0px"><span class="doc-link" data-report-action="navigate-invoice" data-invoice-id="{{invoiceId}}">{{docNo}}</span></td>
       <td>{{docType}}</td>
-      <td>{{#if (eq @root.meta.params.dateType 'operation')}}{{formatDateDisplay docDate}}{{else}}{{formatDateDisplay acctDate}}{{/if}}</td>
+      <td>{{formatDateDisplay docDate}}</td>
+      <td>{{formatDateDisplay acctDate}}</td>
       <td>{{bPartner}}</td>
       <td>{{bpTaxId}}</td>
+      <td>{{bpCountry}}</td>
+      <td>{{bpRegion}}</td>
       <td class="cell-amount">{{formatNumber rate}}</td>
       <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
       <td class="cell-amount">{{formatCurrency taxAmt}}</td>

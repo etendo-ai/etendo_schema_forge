@@ -657,16 +657,18 @@ export default function reportApiPlugin(options = {}) {
                     : `ORDER BY (CASE WHEN c_currency_id = (SELECT c_currency_id FROM ad_client WHERE ad_client_id = '${clientId}') THEN 0 ELSE 1 END), iso_code`,
                   select: `SELECT c_currency_id AS id, iso_code AS name, iso_code || ' - ' || description AS label`
                 },
+                // ETP-6618: the Tax Report's tax and category filters. Taxes and categories are mostly System rows (client '0'), so
+                // both read the client's and System's; inactive rows are listed too, after the active ones, flagged `active: 'N'`.
+                // Mirrors ReportSelectorsServlet.buildTaxQuery / buildTaxCategoryQuery (CLIENT_OR_SYSTEM_NAME_SEARCH); keep in sync.
                 'tax': {
-                  fromWhere: `FROM c_tax WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`,
-                  orderBy: 'ORDER BY name',
-                  select: `SELECT c_tax_id AS id, name, name AS label`
+                  fromWhere: `FROM c_tax WHERE ad_client_id IN ('${clientId}', '0') AND name ILIKE $1`,
+                  orderBy: 'ORDER BY isactive DESC, name',
+                  select: `SELECT c_tax_id AS id, name, name AS label, isactive AS active`
                 },
-                // ETP-6618: the Tax Report's category filter. Mirrors ReportSelectorsServlet.buildTaxCategoryQuery.
                 'tax-category': {
-                  fromWhere: `FROM c_taxcategory WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`,
-                  orderBy: 'ORDER BY name',
-                  select: `SELECT c_taxcategory_id AS id, name, name AS label`
+                  fromWhere: `FROM c_taxcategory WHERE ad_client_id IN ('${clientId}', '0') AND name ILIKE $1`,
+                  orderBy: 'ORDER BY isactive DESC, name',
+                  select: `SELECT c_taxcategory_id AS id, name, name AS label, isactive AS active`
                 },
               };
               // The id column each `ids`-capable selector resolves by (the servlet's IDS_LOOKUP_TYPES).

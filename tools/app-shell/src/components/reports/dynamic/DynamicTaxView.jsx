@@ -48,7 +48,8 @@ const EXPAND = { all: TAX_EXPAND_ALL, none: TAX_EXPAND_NONE, default: TAX_EXPAND
 const SELECTS = [['dateType', 'periodo'], ['transactionType', 'alcance'], ['taxType', 'alcance']];
 const SELECT_NAMES = SELECTS.map(([name]) => name);
 const TAX_PICKERS = new Set(['tax', 'tax-category']);
-const COLUMNS = [['taxColDocument'], ['taxColDocType'], ['taxColDate'], ['taxColContact'], ['taxColBpTaxId'], ['taxColRate', true], ['taxColBase', true], ['taxColTax', true], ['taxColTotal', true]];
+/** An invoice line's columns (story scope 8): both dates always, whatever Tipo de Fecha filters on. Bands span all but the last four. */
+const COLUMNS = [['taxColDocument'], ['taxColDocType'], ['taxColDocDate'], ['taxColAcctDate'], ['taxColContact'], ['taxColBpTaxId'], ['taxColCountry'], ['taxColRegion'], ['taxColRate', true], ['taxColBase', true], ['taxColTax', true], ['taxColTotal', true]];
 const KPI_TESTID = 'DynamicTaxView__kpi';
 
 const amount = (v) => formatCurrency(null, v);
@@ -157,7 +158,7 @@ function GroupRow({ row: group, onToggle, ui }) {
   );
 }
 
-function InvoiceRow({ row: invoice, dateText, onOpen, ui }) {
+function InvoiceRow({ row: invoice, fmt, onOpen, ui }) {
   const { depth } = invoice;
   const no = invoice.docNo ?? '';
   return (
@@ -179,9 +180,12 @@ function InvoiceRow({ row: invoice, dateText, onOpen, ui }) {
         </span>
       </td>
       <td className={cell}>{invoice.docType}</td>
-      <td className={cell}>{dateText(invoice)}</td>
+      <td className={cell}>{fmt(invoice.docDate)}</td>
+      <td className={cell}>{fmt(invoice.acctDate)}</td>
       <td className={cell}>{invoice.bPartner}</td>
       <td className={cell}>{invoice.bpTaxId}</td>
+      <td className={cell}>{invoice.bpCountry}</td>
+      <td className={cell}>{invoice.bpRegion}</td>
       <td className={num}>{rateText(invoice.rate)}</td>
       <AmountCells node={invoice} data-testid="AmountCells__invoice" />
     </tr>
@@ -248,7 +252,8 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
   const apiFetch = useApiFetch('');
   const title = pick(report.title, locale) || report.id;
   const params = report.parameters || [];
-  const label = (name) => pick(params.find((p) => p.name === name)?.label, locale) || name;
+  // The panel and chips name a control by its `dynamicLabel` when declared (Desde / Hasta, as the Libro Mayor); the old viewer keeps `label`.
+  const label = (name) => { const declared = params.find((p) => p.name === name); return pick(declared?.dynamicLabel ?? declared?.label, locale) || name; };
   const sectionLabel = (id) => pick((report.sections || []).find((s) => s.id === id)?.label, locale) || '';
   const spec = useMemo(() => urlStateSpec(report), [report]);
   const pickers = useMemo(() => spec.pickers.map((p) => (TAX_PICKERS.has(p.selector) ? { ...p, multi: true } : p)), [spec]);
@@ -337,7 +342,6 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
     setText('');
   };
 
-  const dateText = (invoice) => fmt(state.dateType === 'operation' ? invoice.docDate : invoice.acctDate);
   const openInvoice = layout.drill
     ? (row) => {
       // A blocked pop-up returns null: the tab never opened.
@@ -433,7 +437,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
                 {shown.map((row) => {
                   if (row.kind === 'side') return <SideRow key={row.key} node={row} ui={ui} data-testid="SideRow__tax" />;
                   if (row.kind === 'group') return <GroupRow key={row.key} row={row} onToggle={toggleGroup} ui={ui} data-testid="GroupRow__tax" />;
-                  return <InvoiceRow key={row.key} row={row} dateText={dateText} onOpen={openInvoice} ui={ui} data-testid="InvoiceRow__tax" />;
+                  return <InvoiceRow key={row.key} row={row} fmt={fmt} onOpen={openInvoice} ui={ui} data-testid="InvoiceRow__tax" />;
                 })}
               </tbody>
             </table>

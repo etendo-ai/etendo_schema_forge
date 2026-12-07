@@ -16,17 +16,17 @@ Click a linked document number in the detail rows to open its invoice in a new t
 
 With the backend-only flag `dynamic-tax-report` on for the account, the report opens in the interactive view instead of the classic viewer. Every control applies on change; there is no "Generar informe".
 
-- **Period.** Opens on the current quarter up to today. Mes, Trimestre and Año shortcuts, the fiscal year and the date type (accounting or operation date).
-- **Filters.** Contact, Impuesto and Categoría de impuesto (several of each).
+- **Period.** Desde / Hasta, opening on the current quarter up to today. Mes, Trimestre and Año shortcuts, the fiscal year and the date type (accounting or operation date).
+- **Filters.** Contact, Impuesto and Categoría de impuesto (several of each). Impuesto and Categoría de impuesto list the client's own and the System (shared) ones; inactive ones are listed after the active ones and marked "(inactivo)", so an invoice that carries a since-deactivated tax can still be filtered.
 - **Scope.** Ventas / Cobros (default), Compras / Pagos or Ambos; Impuesto or Retención; currency (blank = the organization's currency).
 - **Grouping.** By tax, by tax category (then tax) or by rate and contact (then tax); expand all, collapse all and a caret per group. The invoices start collapsed.
 - **Cards.** Ventas: base, IVA repercutido, Nº facturas, Nº contactos. Compras: base, IVA soportado, Nº facturas, Nº contactos. Ambos: repercutido, soportado, Diferencia (repercutido − soportado, an indicative figure that does not replace form 303) and Nº facturas. Each card has an info hint.
-- **Table.** One section per side, the groups with rate, base, tax and total and their invoice (or, on a rate, contact) counts, and the invoices with Nº Doc., document type (Factura de venta / Factura rectificativa de venta / Factura de compra / Factura rectificativa de compra), date, contact (Razón Social), NIF, rate and amounts. Importe Total keeps today's behaviour (the invoice total on each tax line).
+- **Table.** One section per side, the groups with rate, base, tax and total and their invoice (or, on a rate, contact) counts, and the invoices with Nº Doc., document type (Factura de venta / Factura rectificativa de venta / Factura de compra / Factura rectificativa de compra), Fecha Doc., Fecha Contable, contact (Razón Social), NIF, País, Región, rate and amounts. A side (Ventas / Compras) the filters or the search leave without invoices is not shown, on screen nor in the exports. Importe Total keeps today's behaviour (the invoice total on each tax line).
 - **Signs.** Amounts are used as stored, so the interactive totals equal the classic report's. GO stores its corrective invoices (rectificativas, return invoices included) negative, so they subtract. ARC / APC credit memos are only recognised as a legacy category: GO does not produce them.
 - **Search and order.** Search by document number, contact, NIF or amount; order by date or tax base, either direction. Both are applied by the server.
 - **Opening an invoice.** Click Nº Doc. to open the sales or purchase invoice in a new tab.
 - **Exports.** PDF, Excel and CSV print the cards and the tree as shown (open groups only). Excel and CSV add, per row, its section, its group path and whether it is a total or an invoice.
-- **MCP.** `generate_tax_report` offers the same grouping, filters, search and order under the same flag, and answers the same tree in `view`.
+- **MCP.** `generate_tax_report` offers the same grouping, filters, search and order under the same flag, and answers the same tree in `view`. Date type takes the same values as the screen (`acct` / `operation`; the older `invoiced` still works), and an unknown grouping, order or direction is refused with the accepted values.
 
 Flag off: the classic viewer and exports, unchanged. Technical reference: [`docs/dynamic-reports.md`](../dynamic-reports.md) (*the tax tree*).
 

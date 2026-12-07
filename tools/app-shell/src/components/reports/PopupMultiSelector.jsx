@@ -132,6 +132,8 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
             text={o.name}
             className="text-sm min-w-0"
             data-testid="TruncatedText__PopupMultiSelector" />
+          {/* A selector that also lists inactive rows flags them (`active: 'N'`, e.g. a since-deactivated tax still on invoices). */}
+          {o.active === 'N' && <span className="text-xs text-muted-foreground shrink-0" data-testid="PopupMultiSelector__inactive">{ui('selectorOptionInactive')}</span>}
         </Checkbox>
       );
     });
