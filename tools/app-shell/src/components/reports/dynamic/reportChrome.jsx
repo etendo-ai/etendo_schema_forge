@@ -169,12 +169,15 @@ export function listPanelProps({ tpl, chips, state, onChange, onExpandAll, onCol
   };
 }
 
-/** A list body's column heads after the caret column: `[labelKey, numeric]` per column (numeric ones right-aligned). */
-export function ListTableHead({ columns, ui, cell }) {
+/**
+ * A list body's column heads after the caret column: `[labelKey, numeric]` per column (numeric ones right-aligned).
+ * `caretColumn={false}` drops the leading caret head, for a body whose carets sit inline in its first column (a nested tree).
+ */
+export function ListTableHead({ columns, ui, cell, caretColumn = true }) {
   return (
     <thead>
       <tr className={REPORT_TABLE.headRow}>
-        <th className={cell} aria-hidden="true" />
+        {caretColumn && <th className={cell} aria-hidden="true" />}
         {columns.map(([key, numeric]) => <th key={key} className={`${cell} ${numeric ? 'text-right' : 'text-left'}`}>{ui(key)}</th>)}
       </tr>
     </thead>

@@ -27583,8 +27583,6 @@
     "taxGroupInvoiceCountOne": "1 invoice",
     "taxGroupContactCountOne": "1 contact",
     "taxSort": "Sort",
-    "taxExpandGroup": "Expand {group}",
-    "taxCollapseGroup": "Collapse {group}",
     "taxOpenInvoice": "Open invoice {doc}",
     "taxCurrencyOrg": "Organization currency",
     "taxKpiTaxBase": "Tax base",

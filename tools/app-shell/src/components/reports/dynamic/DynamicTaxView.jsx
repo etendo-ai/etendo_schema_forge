@@ -11,6 +11,7 @@ import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
 import { cn } from '@/lib/utils';
 import { reportCategoryMenuKey } from '@/components/reports/reportCategories.js';
 import { reportDocumentUrl } from '@/components/reports/reportDocumentUrl.js';
+import { TAX_EXPAND_ALL, TAX_EXPAND_DEFAULT, TAX_EXPAND_NONE, taxGroupOpener, taxViewRows } from '@etendo-ai/schema-forge-cli/src/report-grouping.js';
 import DynamicReportPanel from './DynamicReportPanel.jsx';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
 import ReportKpiCard from './ReportKpiCard.jsx';
@@ -21,7 +22,7 @@ import { useReportLayout } from './useReportLayout.js';
 import { useReportState } from './useReportState.js';
 import { REPORT_EVENTS, filterTypeOf, trackReportEvent, useReportTelemetry } from './reportTelemetry.js';
 import { urlStateSpec } from './reportUrlState.js';
-import { ERROR_KEYS, ExportButtons, REPORT_TABLE, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ListTableHead, REPORT_TABLE, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
 
 /**
  * ETP-6618 — the interactive Tax Report, behind the backend-only flag `dynamic-tax-report` (capability `dynamicTaxReport`).
@@ -40,8 +41,8 @@ const GROUPINGS = [['tax', 'taxGroupByTax'], ['category', 'taxGroupByCategory'],
 const SORTS = [['date:asc', 'taxSortDateAsc'], ['date:desc', 'taxSortDateDesc'], ['amount:desc', 'taxSortAmountDesc'], ['amount:asc', 'taxSortAmountAsc']];
 const SIDE_LABELS = { sales: 'taxSideSales', purchase: 'taxSidePurchase' };
 const SIDE_WINDOWS = { sales: 'sales-invoice', purchase: 'purchase-invoice' };
-/** The view's fold: `default` opens every group but the ones listing invoices (the invoices start collapsed). */
-const EXPAND = { all: 'all', none: 'none', default: 'default' };
+/** The view's fold bases, core's `expandedGroups` values: `default` opens every group but the ones listing invoices. */
+const EXPAND = { all: TAX_EXPAND_ALL, none: TAX_EXPAND_NONE, default: TAX_EXPAND_DEFAULT };
 /** The selects the panel offers, by section; their options and labels come from the contract's parameters. */
 const SELECTS = [['dateType', 'periodo'], ['transactionType', 'alcance'], ['taxType', 'alcance']];
 const SELECT_NAMES = SELECTS.map(([name]) => name);
@@ -53,7 +54,6 @@ const amount = (v) => formatCurrency(null, v);
 const rateText = (rate) => (rate == null ? '' : `${formatGroupedNumber(rate, { maximumFractionDigits: 2 })} %`);
 const cell = REPORT_TABLE.cell;
 const num = `${cell} text-right tabular-nums`;
-const isLeafGroup = (group) => Array.isArray(group?.invoices);
 
 /** The contract's default of a select, or its first option. */
 const defaultOf = (param) => param?.default ?? param?.options?.[0]?.value ?? '';
@@ -66,43 +66,21 @@ function initialState(defaultOrgId, today, pickers, params) {
   return state;
 }
 
-/** Is `group` open: the fold's base, flipped for the groups the user toggled since. */
+/** Is `group` open: the fold's base (core `taxGroupOpener`, the export's own rule), flipped for the groups the user toggled since. */
 function isOpen(fold, group) {
-  const base = fold.base === EXPAND.default ? !isLeafGroup(group) : fold.base === EXPAND.all;
-  return base !== fold.flipped.has(group.key);
+  return taxGroupOpener(fold.base)(group) !== fold.flipped.has(group.key);
 }
 
-/** Every group of the view, depth first. */
-function allGroups(view) {
-  const out = [];
-  const walk = (groups) => (groups || []).forEach((g) => { out.push(g); walk(g.groups); });
-  (view?.sides || []).forEach((s) => walk(s.groups));
-  return out;
-}
+/** The rows the table shows, in order (core `taxViewRows`, the rows the export prints): per side its band, then its open groups depth first. */
+const visibleRows = (view, fold) => taxViewRows(view, (group) => isOpen(fold, group));
 
-/** `expandedGroups` for the export: the base when nothing was flipped, else the open groups' keys. */
-function expandedParam(fold, view) {
+/**
+ * `expandedGroups` for the export: the base when nothing was flipped, else the open groups among the rows shown. A group
+ * inside a closed one is not listed: the export does not walk into a closed group either, so it prints the same rows.
+ */
+function expandedParam(fold, rows) {
   if (!fold.flipped.size) return fold.base;
-  return allGroups(view).filter((g) => isOpen(fold, g)).map((g) => g.key).join(',') || EXPAND.none;
-}
-
-/** The rows the table shows, in order: per side its band, then its groups depth first; a group's children only when open. */
-function visibleRows(view, fold) {
-  const rows = [];
-  const walk = (groups, depth, side) => {
-    for (const g of groups || []) {
-      const open = isOpen(fold, g);
-      rows.push({ kind: 'group', key: g.key, depth, group: g, open, side });
-      if (!open) continue;
-      if (isLeafGroup(g)) g.invoices.forEach((inv, i) => rows.push({ kind: 'invoice', key: `${g.key}#${i}`, depth: depth + 1, invoice: inv, side }));
-      else walk(g.groups, depth + 1, side);
-    }
-  };
-  for (const s of view?.sides || []) {
-    rows.push({ kind: 'side', key: s.side, depth: 0, sideNode: s, side: s.side });
-    walk(s.groups, 1, s.side);
-  }
-  return rows;
+  return rows.filter((r) => r.kind === 'group' && r.open).map((r) => r.key).join(',') || EXPAND.none;
 }
 
 /** A group's title: its label, plus the NIF on a contact and the % on a rate. */
@@ -148,8 +126,8 @@ function SideRow({ node, ui }) {
   );
 }
 
-function GroupRow({ row, onToggle, ui }) {
-  const { group, open, depth } = row;
+function GroupRow({ row: group, onToggle, ui }) {
+  const { open, depth } = group;
   const Caret = open ? CaretDownIcon : CaretRightIcon;
   const title = groupTitle(group);
   return (
@@ -162,7 +140,7 @@ function GroupRow({ row, onToggle, ui }) {
             size="icon"
             className={REPORT_TABLE.toggle}
             aria-expanded={open}
-            aria-label={ui(open ? 'taxCollapseGroup' : 'taxExpandGroup', { group: title })}
+            aria-label={ui(open ? 'dynamicReportCollapseRow' : 'dynamicReportExpandRow', { name: title })}
             onClick={() => onToggle(group)}
             data-testid="DynamicTaxView__toggle"
           >
@@ -178,8 +156,8 @@ function GroupRow({ row, onToggle, ui }) {
   );
 }
 
-function InvoiceRow({ row, dateText, onOpen, ui }) {
-  const { invoice, depth } = row;
+function InvoiceRow({ row: invoice, dateText, onOpen, ui }) {
+  const { depth } = invoice;
   const no = invoice.docNo ?? '';
   return (
     <tr className={REPORT_TABLE.row} data-testid="DynamicTaxView__invoice">
@@ -191,7 +169,7 @@ function InvoiceRow({ row, dateText, onOpen, ui }) {
               variant="link"
               className={REPORT_TABLE.link}
               aria-label={ui('taxOpenInvoice', { doc: no })}
-              onClick={() => onOpen(row)}
+              onClick={() => onOpen(invoice)}
               data-testid="DynamicTaxView__openInvoice"
             >
               {no}
@@ -338,7 +316,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
   const groupToggled = (type) => telemetry.emit(REPORT_EVENTS.GROUP_TOGGLED, { type, outcome: 'success' });
   const refold = (base) => setFold({ base, flipped: new Set() });
   const toggleGroup = (group) => {
-    groupToggled(isOpen(fold, group) ? 'collapse' : 'expand');
+    groupToggled(group.open ? 'collapse' : 'expand');
     setFold((f) => {
       const flipped = new Set(f.flipped);
       if (flipped.has(group.key)) flipped.delete(group.key); else flipped.add(group.key);
@@ -362,7 +340,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
   const openInvoice = layout.drill
     ? (row) => {
       // A blocked pop-up returns null: the tab never opened.
-      const tab = window.open(reportDocumentUrl({ docWindow: SIDE_WINDOWS[row.side], recordId: row.invoice.invoiceId }), '_blank');
+      const tab = window.open(reportDocumentUrl({ docWindow: SIDE_WINDOWS[row.side], recordId: row.invoiceId }), '_blank');
       trackReportEvent(REPORT_EVENTS.DRILLDOWN, { ...telemetry.session, type: 'document', outcome: tab ? 'success' : 'error' });
     }
     : null;
@@ -381,7 +359,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
           ...queryParams,
           search: queryParams.search || undefined,
           // The export prints the tree as shown: the open groups, with the same grouping, filters, search and order.
-          expandedGroups: expandedParam(fold, view),
+          expandedGroups: expandedParam(fold, rows),
           _display_orgId: orgName,
           ...Object.fromEntries(pickers.map(({ name }) => [`_display_${name}`, state[`_display_${name}`]])),
         },
@@ -448,14 +426,10 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
       {view?.sides?.length > 0 && (
         <div className={loading ? 'opacity-60 transition-opacity overflow-x-auto' : 'overflow-x-auto'}>
           <table className="w-full text-sm" data-testid="DynamicTaxView__table">
-            <thead>
-              <tr className={REPORT_TABLE.headRow}>
-                {COLUMNS.map(([key, numeric]) => <th key={key} className={`${cell} ${numeric ? 'text-right' : 'text-left'}`}>{ui(key)}</th>)}
-              </tr>
-            </thead>
+            <ListTableHead columns={COLUMNS} ui={ui} cell={cell} caretColumn={false} data-testid="ListTableHead__tax" />
             <tbody>
               {shown.map((row) => {
-                if (row.kind === 'side') return <SideRow key={row.key} node={row.sideNode} ui={ui} data-testid="SideRow__tax" />;
+                if (row.kind === 'side') return <SideRow key={row.key} node={row} ui={ui} data-testid="SideRow__tax" />;
                 if (row.kind === 'group') return <GroupRow key={row.key} row={row} onToggle={toggleGroup} ui={ui} data-testid="GroupRow__tax" />;
                 return <InvoiceRow key={row.key} row={row} dateText={dateText} onOpen={openInvoice} ui={ui} data-testid="InvoiceRow__tax" />;
               })}
