@@ -53,6 +53,7 @@ describe('DetailDeleteButton', () => {
     ['destructive background on hover', 'hover:bg-[var(--status-destructive-bg)]'],
     ['double focus-visible ring', 'focus-visible:shadow-[0_0_0_2px_#FFFFFF,0_0_0_4px_#F53D6B]'],
     ['40px square size', 'h-10'],
+    ['8px radius like the other toolbar buttons', 'rounded-lg'],
   ])('carries the outline-destructive look: %s', (_label, token) => {
     const { button } = renderButton();
 

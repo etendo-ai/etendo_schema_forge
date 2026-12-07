@@ -1,5 +1,11 @@
 import { useState, useEffect, useRef, useMemo } from 'react';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { PlusIcon, XIcon } from '@phosphor-icons/react';
+import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { Tag } from '@/components/ui/tag';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useUI } from '@/i18n';
 
@@ -67,7 +73,6 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
     setOpenSnapshotIds(new Set(confirmed.map(s => s.id)));
     setQuery('');
     setOpen(true);
-    setTimeout(() => inputRef.current?.focus(), 50);
   };
 
   const orderedOptions = useMemo(() => (
@@ -112,20 +117,22 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
   } else {
     optionsListContent = orderedOptions.map(o => {
       const isSelected = pending.some(s => s.id === o.id);
+      const atCap = !isSelected && pending.length >= maxItems;
+      // The whole row is the Checkbox's label: one native toggle per click, no row handler to double-fire.
       return (
-        <label key={o.id} data-testid="PopupMultiSelector__option" className={`flex items-center gap-3 px-4 py-2 hover:bg-muted/40 ${!isSelected && pending.length >= maxItems ? 'opacity-60' : 'cursor-pointer'}`}>
-          <input
-            type="checkbox"
-            checked={isSelected}
-            disabled={!isSelected && pending.length >= maxItems}
-            onChange={() => toggleItem(o)}
-            className="w-4 h-4 accent-primary shrink-0"
-          />
+        <Checkbox
+          key={o.id}
+          checked={isSelected}
+          disabled={atCap}
+          onChange={() => toggleItem(o)}
+          className={`w-full gap-3 px-4 py-2 hover:bg-muted/50 ${atCap ? 'opacity-60' : ''}`}
+          data-testid="PopupMultiSelector__option"
+        >
           <TruncatedText
             text={o.name}
             className="text-sm min-w-0"
             data-testid="TruncatedText__PopupMultiSelector" />
-        </label>
+        </Checkbox>
       );
     });
   }
@@ -136,65 +143,81 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
         {confirmed.length > 0 && (
           <div className="flex flex-wrap items-center gap-1 mb-0.5">
             {visibleTags.map(s => (
-              <span key={s.id} className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded bg-primary/10 text-primary text-[10px] font-medium">
-                {s.name}
-                <button onClick={() => removeConfirmed(s.id)} className="ml-0.5 hover:text-destructive">&times;</button>
-              </span>
+              <Tag
+                key={s.id}
+                variant="blue"
+                className="gap-1 max-w-full min-w-0"
+                data-testid="Tag__3060aa">
+                <span className="truncate min-w-0">{s.name}</span>
+                <button
+                  type="button"
+                  onClick={() => removeConfirmed(s.id)}
+                  aria-label={ui('dynamicReportRemoveFilter', { label: s.name })}
+                  className="rounded-full hover:text-destructive focus-visible:outline focus-visible:outline-2"
+                >
+                  <XIcon className="w-3 h-3" aria-hidden="true" data-testid="XIcon__3060aa" />
+                </button>
+              </Tag>
             ))}
-            {hiddenCount > 0 && (
-              <span className="px-1.5 py-0.5 rounded bg-muted text-muted-foreground text-[10px] font-medium">
-                {ui('andNMore', { n: hiddenCount })}
-              </span>
-            )}
-            <button
+            {hiddenCount > 0 && <Tag variant="neutral" data-testid="Tag__3060aa">{ui('andNMore', { n: hiddenCount })}</Tag>}
+            <Button
+              type="button"
+              variant="link"
+              size="sm"
+              className="h-auto px-1 text-xs text-muted-foreground"
               onClick={clearAll}
-              className="text-[10px] text-muted-foreground hover:text-destructive underline underline-offset-2 ml-1"
-            >
+              data-testid="Button__3060aa">
               {ui('clearAll')}
-            </button>
+            </Button>
           </div>
         )}
-        <button
-          type="button"
-          onClick={openModal}
-          data-testid="PopupMultiSelector__open"
-          className="h-8 px-3 text-xs font-medium rounded-md border border-border bg-card hover:bg-muted/50 flex items-center gap-1.5 text-muted-foreground"
-        >
-          <span className="text-sm font-bold leading-none">+</span>
+        <Button type="button" variant="outline" className="justify-start text-muted-foreground" onClick={openModal} data-testid="PopupMultiSelector__open">
+          <PlusIcon aria-hidden="true" data-testid="PlusIcon__3060aa" />
           {confirmed.length === 0 ? label : ui('editSelection')}
-        </button>
+        </Button>
       </div>
 
-      {open && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/30" onClick={e => { if (e.target === e.currentTarget) setOpen(false); }}>
-          <div className="bg-card rounded-xl shadow-2xl w-[480px] max-h-[560px] flex flex-col">
-            <div className="flex items-center justify-between px-4 py-3 border-b border-border/50">
-              <h3 className="text-sm font-semibold">{ui('selectLabelPrefix')} {label}</h3>
-              <button onClick={() => setOpen(false)} className="text-lg leading-none text-muted-foreground hover:text-foreground">&times;</button>
-            </div>
-            <div className="px-4 py-2 border-b border-border/30">
-              <input
-                ref={inputRef}
-                type="text"
-                value={query}
-                onChange={e => setQuery(e.target.value)}
-                placeholder={`${ui('Search')}...`}
-                className="w-full h-8 px-2 text-sm border border-border rounded-md focus:outline-none focus:ring-1 focus:ring-primary/30"
-              />
-            </div>
-            <div className="flex-1 overflow-auto">
-              {optionsListContent}
-            </div>
-            <div className="flex items-center justify-between px-4 py-3 border-t border-border/30 bg-muted/20">
-              <span className="text-xs text-muted-foreground">{ui('selected', { count: pending.length })}<span role="status" data-testid="PopupMultiSelector__maxItems">{pending.length >= maxItems && ` · ${ui('dynamicReportMaxItems', { max: maxItems })}`}</span></span>
-              <div className="flex gap-2">
-                <button onClick={() => setOpen(false)} className="h-8 px-3 text-xs rounded-md border border-border hover:bg-muted/50">{ui('cancel')}</button>
-                <button onClick={confirm} data-testid="PopupMultiSelector__confirm" className="h-8 px-3 text-xs font-medium rounded-md bg-primary text-primary-foreground hover:bg-primary/90">OK</button>
-              </div>
-            </div>
+      <Dialog open={open} onOpenChange={setOpen} data-testid="Dialog__3060aa">
+        {/* The core DialogContent brings its own (translated) close X; z-60 so it opens above a Sheet too. */}
+        <DialogContent
+          className="z-[60] flex max-h-[560px] max-w-[480px] flex-col gap-0 p-0"
+          aria-describedby={undefined}
+          onOpenAutoFocus={(e) => { e.preventDefault(); inputRef.current?.focus(); }}
+          data-testid="DialogContent__3060aa">
+          <DialogHeader
+            className="px-4 py-3 border-b border-border-subtle"
+            data-testid="DialogHeader__3060aa">
+            <DialogTitle className="text-sm" data-testid="DialogTitle__3060aa">{ui('selectLabelPrefix')} {label}</DialogTitle>
+          </DialogHeader>
+          <div className="px-4 py-2 border-b border-border-subtle">
+            <Input
+              ref={inputRef}
+              type="text"
+              value={query}
+              onChange={e => setQuery(e.target.value)}
+              placeholder={`${ui('search')}...`}
+              aria-label={ui('search')}
+              data-testid="Input__3060aa" />
           </div>
-        </div>
-      )}
+          <div className="flex-1 overflow-auto">
+            {optionsListContent}
+          </div>
+          <DialogFooter
+            className="flex-row items-center justify-between sm:justify-between px-4 py-3 border-t border-border-subtle"
+            data-testid="DialogFooter__3060aa">
+            <span className="text-xs text-muted-foreground">{ui('selected', { count: pending.length })}<span role="status" data-testid="PopupMultiSelector__maxItems">{pending.length >= maxItems && ` · ${ui('dynamicReportMaxItems', { max: maxItems })}`}</span></span>
+            <div className="flex gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => setOpen(false)}
+                data-testid="Button__3060aa">{ui('cancel')}</Button>
+              <Button type="button" size="sm" onClick={confirm} data-testid="PopupMultiSelector__confirm">{ui('accept')}</Button>
+            </div>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </>
   );
 }

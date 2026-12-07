@@ -18835,6 +18835,8 @@
     "copyFailed": "No se pudo copiar",
     "linkCopied": "Enlace copiado",
     "copyLink": "Copiar enlace",
+    "otherStatuses": "Otros estados",
+    "moreStatusesCount": "{count} estados más",
     "oauthConnectHeading": "Conecta tu agente de IA a Etendo",
     "oauthConnectSubheading": "Elige tu aplicación y sigue los pasos para darle acceso a los datos de Etendo mediante el protocolo MCP (Model Context Protocol).",
     "oauthConnectPickClient": "Elige tu cliente para ver las instrucciones",
