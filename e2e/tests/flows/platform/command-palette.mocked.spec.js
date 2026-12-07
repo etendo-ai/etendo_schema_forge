@@ -1,9 +1,9 @@
 // @covers tools/app-shell/src/components/CommandPalette.jsx
 // @covers tools/app-shell/src/lib/globalSearchMenu.js
 /**
- * E2E tests for ETP-4003 i18n fixes.
+ * Command palette (global search) — mocked E2E. Origin: ETP-4003 i18n fixes.
  *
- * CommandPalette i18n — opens on Ctrl+K, shows translated items, hides hidden
+ * Translated items and scope — opens on Ctrl+K, shows translated items, hides hidden
  * items, searches visible items, and exercises top-bar scope interactions.
  *
  * Also guards, at 1280x720, the window search ranking (Enter opens the first
@@ -11,16 +11,16 @@
  * picker's geometry, and that Esc inside the picker closes only the picker.
  *
  * Mock mode only — no Etendo backend required.
- * Run: cd e2e && npx playwright test tests/flows/platform/command-palette-etp4003.mocked.spec.js
+ * Run: cd e2e && npx playwright test tests/flows/platform/command-palette.mocked.spec.js
  * Requires dev server: make dev (http://localhost:3100)
  */
 
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
-// ─── Group 1: CommandPalette i18n ─────────────────────────────────────────────
+// ─── Group 1: translated items and scope ─────────────────────────────────────────
 
-test.describe('CommandPalette i18n (ETP-4003)', () => {
+test.describe('CommandPalette shows translated items and keeps the search scope in sync', () => {
   test.beforeEach(async ({ page }) => {
     await login(page);
     await page.goto('/dashboard');
