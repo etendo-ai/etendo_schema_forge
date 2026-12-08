@@ -4,13 +4,16 @@ import { resolveInvoiceFiscalBadges, siiBadgeStatus, tbaiBadgeStatus, verifactuB
 
 const ALL = { showSii: true, showTbai: true, showVerifactu: true };
 const CUTOVERS = { earliestSiiCutoverDate: '2026-01-01T00:00:00', earliestVerifactuCutoverDate: '2026-01-01T00:00:00Z' };
-const ELIGIBLE = { accountingDate: '2026-03-10', created: '2026-03-10T09:00:00Z' };
+// ETP-6598: this module serves SALES rows, so SII gates on the invoice date.
+const ELIGIBLE = { invoiceDate: '2026-03-10', created: '2026-03-10T09:00:00Z' };
 
 describe('fiscal badge status (grid + record toolbar)', () => {
   it.each([
     ['sii: eligible, never sent defaults to PE', () => siiBadgeStatus(ELIGIBLE, CUTOVERS.earliestSiiCutoverDate), 'PE'],
     ['sii: persisted state wins', () => siiBadgeStatus({ ...ELIGIBLE, aeatsiiEstado: 'CO' }, CUTOVERS.earliestSiiCutoverDate), 'CO'],
-    ['sii: dated before the cutover → not applicable', () => siiBadgeStatus({ accountingDate: '2025-12-31' }, CUTOVERS.earliestSiiCutoverDate), null],
+    ['sii: dated before the cutover → not applicable', () => siiBadgeStatus({ invoiceDate: '2025-12-31' }, CUTOVERS.earliestSiiCutoverDate), null],
+    ['sii: invoiced before the cutover, accounted after it → not applicable (ETP-6598)', () => siiBadgeStatus({ invoiceDate: '2025-12-31', accountingDate: '2026-01-02' }, CUTOVERS.earliestSiiCutoverDate), null],
+    ['sii: invoiced after the cutover, accounted before it → applicable (ETP-6598)', () => siiBadgeStatus({ invoiceDate: '2026-01-02', accountingDate: '2025-12-31' }, CUTOVERS.earliestSiiCutoverDate), 'PE'],
     ['sii: no cutover on file → not applicable', () => siiBadgeStatus(ELIGIBLE, undefined), null],
     ['tbai: missing value defaults to Pendiente', () => tbaiBadgeStatus({}), 'Pendiente'],
     ['tbai: NoAplica → not applicable', () => tbaiBadgeStatus({ eTGOTbaiStatus: 'NoAplica' }), null],

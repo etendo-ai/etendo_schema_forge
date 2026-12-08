@@ -5,7 +5,7 @@ import { useUI } from '@/i18n';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
 import { normalizeDateInputValue } from '@/windows/custom/fiscal-config/fiscalConfig.utils.js';
-import { getInvoiceFiscalTargets, isSifEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
+import { getInvoiceFiscalTargets, isSalesSpec, isSiiInvoiceEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
 import { resolveInvoiceOrgId } from '@/windows/custom/shared/resolveInvoiceOrgId.js';
 import { isDraftStatus } from '../../../lib/docStatus.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
@@ -138,9 +138,9 @@ export function useSifFieldPatcher({ data, recordId, apiBaseUrl, onChange, locke
   // on this (ETP-5229); the SIF tab's own SII panel badge (`SiiStatusBadge` in
   // SifTab.jsx) never did, so an invoice dated before the org's SII adoption
   // always showed a "Pendiente" pill here instead of the dash the other two
-  // surfaces correctly render. SII books by accounting date, not invoice date —
-  // see `isSifEligibleByDate`'s doc and `useFiscalStatus.js`.
-  const siiEligible = showSii && isSifEligibleByDate(data?.accountingDate, earliestSiiCutoverDate);
+  // surfaces correctly render. ETP-6598: the reference date is direction-specific
+  // (sales: invoice date, purchases: accounting date) — see `getSiiReferenceDate`.
+  const siiEligible = showSii && isSiiInvoiceEligibleByDate(data, isSalesSpec(specName), earliestSiiCutoverDate);
   const isPurchaseInvoice = specName === 'purchase-invoice';
   const siiTypeField = isPurchaseInvoice ? 'aeatsiiClaveTipoFc' : 'aeatsiiClaveTipo';
   const siiDescriptionMasterIdentifier = isPurchaseInvoice

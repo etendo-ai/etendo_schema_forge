@@ -68,9 +68,9 @@ describe('useFiscalStatus', () => {
   });
 
   describe('SII', () => {
-    it('reads aeatsiiEstado directly off the invoice when showSii is true and the accountingDate is eligible', () => {
+    it('reads aeatsiiEstado directly off the invoice when showSii is true and the invoiceDate is eligible', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { aeatsiiEstado: 'CO', accountingDate: '2026-06-15' };
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-06-15' };
 
       const { result } = renderHook(() => useFiscalStatus(invoice, SPEC, 'sii', null, FAR_PAST_CUTOVERS));
 
@@ -84,7 +84,7 @@ describe('useFiscalStatus', () => {
     // differently.
     it('returns "PE" (pending marker, not a dash) when aeatsiiEstado is null but SII is eligible', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { aeatsiiEstado: null, accountingDate: '2026-06-15' };
+      const invoice = { aeatsiiEstado: null, invoiceDate: '2026-06-15' };
 
       const { result } = renderHook(() => useFiscalStatus(invoice, SPEC, 'sii', null, FAR_PAST_CUTOVERS));
 
@@ -93,7 +93,7 @@ describe('useFiscalStatus', () => {
 
     it('returns "PE" when aeatsiiEstado is undefined (field absent from the record) but SII is eligible', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { accountingDate: '2026-06-15' };
+      const invoice = { invoiceDate: '2026-06-15' };
 
       const { result } = renderHook(() => useFiscalStatus(invoice, SPEC, 'sii', null, FAR_PAST_CUTOVERS));
 
@@ -104,7 +104,7 @@ describe('useFiscalStatus', () => {
     // eligible at all, the pending fallback must never kick in — still a dash.
     it('still returns null (not "PE") when SII is not eligible for this invoice, even with no aeatsiiEstado', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { accountingDate: '2026-01-01' };
+      const invoice = { invoiceDate: '2026-01-01' };
 
       const { result } = renderHook(() => useFiscalStatus(invoice, SPEC, 'sii', null, {
         sii: '2026-06-01T00:00:00.000Z',
@@ -115,7 +115,7 @@ describe('useFiscalStatus', () => {
 
     it('returns the real persisted status unchanged when SII is eligible and aeatsiiEstado already holds a real code', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { aeatsiiEstado: 'CO', accountingDate: '2026-06-15' };
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-06-15' };
 
       const { result } = renderHook(() => useFiscalStatus(invoice, SPEC, 'sii', null, FAR_PAST_CUTOVERS));
 
@@ -124,7 +124,7 @@ describe('useFiscalStatus', () => {
 
     it('is null when showSii is false, even if aeatsiiEstado is set', () => {
       getInvoiceFiscalTargets.mockReturnValue(NONE_SHOWN);
-      const invoice = { aeatsiiEstado: 'CO', accountingDate: '2026-06-15' };
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-06-15' };
 
       const { result } = renderHook(() => useFiscalStatus(invoice, SPEC, 'tbai', null, FAR_PAST_CUTOVERS));
 
@@ -132,9 +132,9 @@ describe('useFiscalStatus', () => {
     });
 
     // ETP-5229 (corrected design): eligibility gate on the EARLIEST-ever cutover.
-    it('is null when showSii is true but the invoice accountingDate predates the earliest SII cutover on file', () => {
+    it('is null when showSii is true but the invoice invoiceDate predates the earliest SII cutover on file', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { aeatsiiEstado: 'CO', accountingDate: '2026-01-01' };
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-01-01' };
 
       const { result } = renderHook(() => useFiscalStatus(invoice, SPEC, 'sii', null, {
         sii: '2026-06-01T00:00:00.000Z',
@@ -145,16 +145,16 @@ describe('useFiscalStatus', () => {
 
     it('is null when showSii is true but no cutover date is on file at all (fail-safe)', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { aeatsiiEstado: 'CO', accountingDate: '2026-06-15' };
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-06-15' };
 
       const { result } = renderHook(() => useFiscalStatus(invoice, SPEC, 'sii'));
 
       expect(result.current.sii).toBeNull();
     });
 
-    it('is eligible when accountingDate exactly equals the cutover date (inclusive)', () => {
+    it('is eligible when invoiceDate exactly equals the cutover date (inclusive)', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { aeatsiiEstado: 'CO', accountingDate: '2026-06-01' };
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-06-01' };
 
       // ETP-5700 — fechaAcogidaSII is an AD Date column, so it reaches the client as a bare
       // `yyyy-MM-dd`; the former UTC-midnight fixture only passed west of UTC.
@@ -163,6 +163,29 @@ describe('useFiscalStatus', () => {
       }));
 
       expect(result.current.sii).toBe('CO');
+    });
+
+    // ETP-6598 — sales compare the INVOICE date against the SII adoption date (Classic's
+    // SendInvoicesGroupsToAEAT / FacturasEventHandler); purchases keep the accounting date.
+    it('is null for a sale invoiced before the cutover even when its accountingDate is after it', () => {
+      getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-05-31', accountingDate: '2026-06-15' };
+
+      const { result } = renderHook(() => useFiscalStatus(invoice, 'sales-invoice', 'sii', null, { sii: '2026-06-01' }));
+
+      expect(result.current.sii).toBeNull();
+    });
+
+    it('keeps gating a purchase on its accountingDate', () => {
+      getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
+      const bookedAfter = { aeatsiiEstado: 'CO', invoiceDate: '2026-05-31', accountingDate: '2026-06-15' };
+      const bookedBefore = { aeatsiiEstado: 'CO', invoiceDate: '2026-06-15', accountingDate: '2026-05-31' };
+
+      const after = renderHook(() => useFiscalStatus(bookedAfter, 'purchase-invoice', 'sii', null, { sii: '2026-06-01' }));
+      const before = renderHook(() => useFiscalStatus(bookedBefore, 'purchase-invoice', 'sii', null, { sii: '2026-06-01' }));
+
+      expect(after.result.current.sii).toBe('CO');
+      expect(before.result.current.sii).toBeNull();
     });
   });
 
@@ -412,7 +435,6 @@ describe('useFiscalStatus', () => {
         aeatsiiEstado: 'CO',
         eTGOTbaiStatus: 'Recibido',
         etvfacInvoiceStatus: 'AC',
-        accountingDate: '2026-03-15',
         invoiceDate: '2026-03-15',
         created: '2026-03-15T00:00:00.000Z',
       };
@@ -455,7 +477,7 @@ describe('useFiscalStatus', () => {
     // active config's own (later) one.
     it('shows the real historical status for an invoice dated between an old deactivated config cutover and the newer active one (scenario B)', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { aeatsiiEstado: 'CO', accountingDate: '2026-03-15' };
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-03-15' };
       // Earliest-ever cutover (from the deactivated row) is 2026-01-01, well
       // before the invoice — even though the active config's OWN cutover
       // (2026-06-01, not passed here) would have rejected it.
@@ -479,7 +501,6 @@ describe('useFiscalStatus', () => {
       getInvoiceFiscalTargets.mockReturnValue({ showSii: true, showTbai: true, showVerifactu: false });
       const invoice = {
         invoiceDate: '2026-09-09',
-        accountingDate: '2026-09-09',
         aeatsiiEstado: 'PE',
         eTGOTbaiStatus: 'Recibido',
       };
@@ -496,7 +517,7 @@ describe('useFiscalStatus', () => {
   describe('memoization', () => {
     it('does not recompute (same object reference) when rerendered with unchanged inputs', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { aeatsiiEstado: 'CO', accountingDate: '2026-06-15' };
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-06-15' };
 
       const { result, rerender } = renderHook(
         ({ inv, spec, profile }) => useFiscalStatus(inv, spec, profile, null, FAR_PAST_CUTOVERS),
@@ -515,11 +536,11 @@ describe('useFiscalStatus', () => {
 
       const { result, rerender } = renderHook(
         ({ inv }) => useFiscalStatus(inv, SPEC, 'sii', null, FAR_PAST_CUTOVERS),
-        { initialProps: { inv: { aeatsiiEstado: 'CO', accountingDate: '2026-06-15' } } },
+        { initialProps: { inv: { aeatsiiEstado: 'CO', invoiceDate: '2026-06-15' } } },
       );
 
       const firstResult = result.current;
-      rerender({ inv: { aeatsiiEstado: 'PE', accountingDate: '2026-06-15' } });
+      rerender({ inv: { aeatsiiEstado: 'PE', invoiceDate: '2026-06-15' } });
 
       expect(result.current).not.toBe(firstResult);
       expect(result.current.sii).toBe('PE');
@@ -530,7 +551,7 @@ describe('useFiscalStatus', () => {
     // eligibility instead of serving a stale memoized result.
     it('recomputes when a cutover date changes even though the invoice reference is unchanged', () => {
       getInvoiceFiscalTargets.mockReturnValue(ONLY_SII);
-      const invoice = { aeatsiiEstado: 'CO', accountingDate: '2026-03-15' };
+      const invoice = { aeatsiiEstado: 'CO', invoiceDate: '2026-03-15' };
 
       const { result, rerender } = renderHook(
         ({ cutoverDates }) => useFiscalStatus(invoice, SPEC, 'sii', null, cutoverDates),
