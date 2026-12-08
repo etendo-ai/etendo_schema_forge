@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from 'react';
+import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { PlusIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Tag } from '@/components/ui/tag';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useUI } from '@/i18n';
+import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { prependCurrentSelection } from '@/components/contract-ui/selectorSelection.js';
 
 // Etendo context path prefix (e.g. "/etendo" in production, "" in local dev where
@@ -24,15 +25,122 @@ export const ETENDO_BASE = getEtendoBase();
 // `active` ('Y' / 'N') only when the selector answered it. Callers that ignore it keep working.
 const toItem = ({ id, name, active }) => (active === undefined ? { id, name } : { id, name, active });
 
+// ETP-6618: rows per page when the picker pages (`paged`). The selector servlet's own default, so the first page
+// a paged picker shows is the one an unpaged picker shows.
+export const POPUP_MULTI_PAGE_SIZE = 20;
+
+const optionsOf = (data) => (Array.isArray(data) ? data : (data?.items ?? []));
+
+// The rows the open popup lists. Unpaged (the default): one request per search, the server's first page, exactly
+// as before. Paged (ETP-6618, opt-in): the same first request plus `limit` / `offset`, and `loadMore()` asks for the
+// next page while the server answers `hasMore`. A new search, a reopen or another selector starts again from the
+// first page; an answer that arrives after that belongs to an old list and is dropped.
+function useSelectorOptions({ open, selector, query, extraQuery, paged, apiFetch }) {
+  const [options, setOptions] = useState([]);
+  // ETP-5400 — without this, "options.length === 0 && query === ''" was the
+  // ONLY signal the empty-state text relied on, so a selector with genuinely
+  // zero records (e.g. no products assigned to any accounting entry) got
+  // stuck on "Loading..." forever: the fetch had already resolved, but an
+  // empty result looks identical to "still in flight" with no query typed.
+  const [loading, setLoading] = useState(false);
+  const [hasMore, setHasMore] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState(null);
+  const listIdRef = useRef(0);
+  const offsetRef = useRef(0);
+  const loadingMoreRef = useRef(false);
+  // The ids already listed: a page never repeats one (a row that moved between two requests).
+  const seenRef = useRef(new Set());
+
+  const urlFor = useCallback((offset) => {
+    const page = paged ? `&limit=${POPUP_MULTI_PAGE_SIZE}&offset=${offset}` : '';
+    return `/sws/report-selectors/${selector}?q=${encodeURIComponent(query)}${extraQuery}${page}`;
+  }, [selector, query, extraQuery, paged]);
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const listId = ++listIdRef.current;
+    offsetRef.current = 0;
+    loadingMoreRef.current = false;
+    setHasMore(false);
+    setLoadingMore(false);
+    setMoreError(null);
+    setLoading(true);
+    const t = setTimeout(() => {
+      apiFetch(urlFor(0))
+        .then(r => r.json())
+        .then(data => {
+          if (listId !== listIdRef.current) return;
+          const items = optionsOf(data);
+          setOptions(items);
+          seenRef.current = new Set(items.map(o => String(o.id)));
+          offsetRef.current = items.length;
+          setHasMore(paged && data?.hasMore === true);
+        })
+        .catch(() => { if (listId === listIdRef.current) setOptions([]); })
+        .finally(() => { if (listId === listIdRef.current) setLoading(false); });
+    }, query ? 300 : 0);
+    return () => clearTimeout(t);
+  }, [open, query, apiFetch, urlFor, paged]);
+
+  const loadMore = useCallback(() => {
+    if (!paged || loadingMoreRef.current) return;
+    const listId = listIdRef.current;
+    loadingMoreRef.current = true;
+    setLoadingMore(true);
+    setMoreError(null);
+    apiFetch(urlFor(offsetRef.current))
+      .then(r => {
+        if (!r.ok) throw new Error(`Report selector request failed: ${r.status}`);
+        return r.json();
+      })
+      .then(data => {
+        if (listId !== listIdRef.current) return;
+        const items = optionsOf(data);
+        offsetRef.current += items.length;
+        const fresh = items.filter(o => !seenRef.current.has(String(o.id)));
+        fresh.forEach(o => seenRef.current.add(String(o.id)));
+        setOptions(prev => [...prev, ...fresh]);
+        // A page that adds nothing new ends the list, even if the server still says `hasMore`.
+        setHasMore(fresh.length > 0 && data?.hasMore === true);
+      })
+      .catch(err => { if (listId === listIdRef.current) setMoreError(err ?? new Error('load failed')); })
+      .finally(() => {
+        if (listId !== listIdRef.current) return;
+        loadingMoreRef.current = false;
+        setLoadingMore(false);
+      });
+  }, [paged, apiFetch, urlFor]);
+
+  return { options, loading, hasMore, loadingMore, moreError, loadMore };
+}
+
+// Fires `onVisible` when the element at the end of the list scrolls into view (the list's own scroll box as root).
+function useEndOfList({ active, onVisible }) {
+  const rootRef = useRef(null);
+  const sentinelRef = useRef(null);
+  useEffect(() => {
+    const sentinel = sentinelRef.current;
+    if (!active || !sentinel || typeof IntersectionObserver === 'undefined') return undefined;
+    const observer = new IntersectionObserver((entries) => {
+      if (entries[0]?.isIntersecting) onVisible();
+    }, { root: rootRef.current, threshold: 0.1 });
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [active, onVisible]);
+  return { rootRef, sentinelRef };
+}
+
 // ETP-6417: moved out of ReportViewerPage so the interactive reports' panels stop importing a page
 // (the page re-exports it). `extraQuery` (ETP-6417, optional, e.g. `&categoryIds=a,b`) narrows the list the selector offers.
 // Multi-select popup: shows selected tags + a "+" button that opens a modal with
 // a searchable list and checkboxes. Used for Business Partner, Product, Project.
-export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, items = null, maxItems = Infinity, extraQuery = '' }) {
+// `paged` (ETP-6618, optional, default off): the list loads further pages as it scrolls to the end, so every row is
+// reachable without typing. Off, the list is the server's first page, as before.
+export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, items = null, maxItems = Infinity, extraQuery = '', paged = false }) {
   const ui = useUI();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
-  const [options, setOptions] = useState([]);
   const [pending, setPending] = useState([]); // selection inside modal (not yet confirmed)
   // [{id, name}] committed to the report. Seeded once from `value`/`displayValue`
   // (the same comma / ", "-joined shape `confirm()` below writes into params/
@@ -52,29 +160,12 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
   // checking a brand-new item mid-session doesn't make it jump up until the next reopen.
   const [openSnapshot, setOpenSnapshot] = useState([]);
   const openSnapshotIds = useMemo(() => new Set(openSnapshot.map(s => s.id)), [openSnapshot]);
-  // ETP-5400 — without this, "options.length === 0 && query === ''" was the
-  // ONLY signal the empty-state text relied on, so a selector with genuinely
-  // zero records (e.g. no products assigned to any accounting entry) got
-  // stuck on "Loading..." forever: the fetch had already resolved, but an
-  // empty result looks identical to "still in flight" with no query typed.
-  const [loading, setLoading] = useState(false);
   const inputRef = useRef(null);
   const apiFetch = useApiFetch(ETENDO_BASE);
-
-  useEffect(() => {
-    if (!open) return;
-    setLoading(true);
-    const t = setTimeout(() => {
-      apiFetch(`/sws/report-selectors/${selector}?q=${encodeURIComponent(query)}${extraQuery}`)
-        .then(r => r.json())
-        .then(data => {
-          setOptions(Array.isArray(data) ? data : (data?.items ?? []));
-        })
-        .catch(() => setOptions([]))
-        .finally(() => setLoading(false));
-    }, query ? 300 : 0);
-    return () => clearTimeout(t);
-  }, [query, open, selector, apiFetch, extraQuery]);
+  const { options, loading, hasMore, loadingMore, moreError, loadMore } =
+    useSelectorOptions({ open, selector, query, extraQuery, paged, apiFetch });
+  const { rootRef: listRef, sentinelRef } =
+    useEndOfList({ active: open && !loading && hasMore && !loadingMore && !moreError, onVisible: loadMore });
 
   // The chips are seeded from names only (and the picker remounts when they land), so a committed row takes its
   // `active` flag from the host's `items` (what an earlier pick or a link lookup answered): pinned on reopen it shows
@@ -224,8 +315,19 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
               aria-label={ui('search')}
               data-testid="Input__3060aa" />
           </div>
-          <div className="flex-1 overflow-auto">
+          <div ref={listRef} className="flex-1 overflow-auto">
             {optionsListContent}
+            {paged && !loading && moreError && (
+              <div className="flex justify-center gap-2 py-2 text-xs" data-testid="PopupMultiSelector__loadMoreError">
+                <span>{isNetworkError(moreError) ? moreError.message : ui('searchPopupError')}</span>
+                <button type="button" className="text-primary hover:underline" onClick={loadMore}>{ui('retry')}</button>
+              </div>
+            )}
+            {paged && !loading && hasMore && (
+              <div ref={sentinelRef} className="py-1 flex justify-center" data-testid="PopupMultiSelector__more">
+                {loadingMore && <span className="text-xs text-muted-foreground">{ui('loadingMore')}</span>}
+              </div>
+            )}
           </div>
           <DialogFooter
             className="flex-row items-center justify-between sm:justify-between px-4 py-3 border-t border-border-subtle"

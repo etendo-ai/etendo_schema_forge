@@ -2456,18 +2456,6 @@
           "kind": "open",
           "refs": ["TaxReportHandler, ReportParams.taxTypePredicate"],
           "note": "Tipo Impuesto = Retención filters c_tax.istaxundeductable (as before) instead of iswithholdingtax, so real withholdings (IRPF) land under Impuesto. Kept on purpose pending Isa's answer (Jira comment 151787); therefore the withholding KPIs show non-deductible taxes until that is decided."
-        },
-        {
-          "id": "tax-pickers-first-page",
-          "kind": "open",
-          "refs": ["PopupMultiSelector.jsx, report-selectors fetch (no limit / offset)", "ReportSelectorsServlet DEFAULT_LIMIT = 20"],
-          "note": "The Impuesto and Categoría de impuesto pickers ask /sws/report-selectors/tax|tax-category with no limit or offset, so they list only the first 20 rows the servlet answers (active first, then inactive) and offer no paging. A client with many System taxes reaches the rest only by typing a search; committed rows are pinned in front, so a saved selection is never hidden. Therefore an inactive tax beyond the first 20 rows is found only by searching for it."
-        },
-        {
-          "id": "mcp-legacy-sections",
-          "kind": "open",
-          "refs": ["TaxReportHandler, reportParameters() and executeReport()"],
-          "note": "With the flag on, generate_tax_report still declares the legacy taxId, showDetails and groupByBp parameters and still answers data.purchase / data.sales (the classic sections) next to data.view, so an agent gets both shapes and two ways to filter by tax (taxId in SQL, taxIds over the rows). Kept so the classic exports and older callers keep working. Therefore an MCP answer with the flag on is larger than the view alone, and groupByBp / showDetails shape only the legacy sections, never data.view."
         }
       ]
     },

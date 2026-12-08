@@ -47,6 +47,7 @@ const EXPAND = { all: TAX_EXPAND_ALL, none: TAX_EXPAND_NONE, default: TAX_EXPAND
 /** The selects the panel offers, by section; their options and labels come from the contract's parameters. */
 const SELECTS = [['dateType', 'periodo'], ['transactionType', 'alcance'], ['taxType', 'alcance']];
 const SELECT_NAMES = SELECTS.map(([name]) => name);
+// Impuesto and Categoría de impuesto: multi-select, and paged (a System tax list runs to hundreds of rows).
 const TAX_PICKERS = new Set(['tax', 'tax-category']);
 /** An invoice line's columns (story scope 8): both dates always, whatever Tipo de Fecha filters on. Bands span all but the last four. */
 const COLUMNS = [['taxColDocument'], ['taxColDocType'], ['taxColDocDate'], ['taxColAcctDate'], ['taxColContact'], ['taxColBpTaxId'], ['taxColCountry'], ['taxColRegion'], ['taxColRate', true], ['taxColBase', true], ['taxColTax', true], ['taxColTotal', true]];
@@ -257,7 +258,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
   const label = (name) => { const declared = params.find((p) => p.name === name); return pick(declared?.dynamicLabel ?? declared?.label, locale) || name; };
   const sectionLabel = (id) => pick((report.sections || []).find((s) => s.id === id)?.label, locale) || '';
   const spec = useMemo(() => urlStateSpec(report), [report]);
-  const pickers = useMemo(() => spec.pickers.map((p) => (TAX_PICKERS.has(p.selector) ? { ...p, multi: true } : p)), [spec]);
+  const pickers = useMemo(() => spec.pickers.map((p) => (TAX_PICKERS.has(p.selector) ? { ...p, multi: true, paged: true } : p)), [spec]);
   const orgs = useMemo(() => roleOrgs.filter((o) => o?.id && o.id !== '0'), [roleOrgs]);
   const multiOrg = orgs.length > 1;
   const selects = useMemo(() => SELECTS.map(([name, section]) => {
