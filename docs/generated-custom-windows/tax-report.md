@@ -28,8 +28,15 @@ With the backend-only flag `dynamic-tax-report` on for the account, the report o
 - **Exports.** PDF, Excel and CSV print the cards and the tree as shown (open groups only). Excel and CSV add, per row, its section, its group path and whether it is a total or an invoice.
 - **MCP.** `generate_tax_report` offers the same grouping, filters, search and order under the same flag, and answers the same tree in `view`. Date type takes the same values as the screen (`acct` / `operation`; the older `invoiced` still works), and an unknown grouping, order, direction or date type is refused with the accepted values.
 
+**Known limits** (open items of `dynamic-tax-report` in `flags-registry.json`):
+
+- **Not kept in the link.** The URL keeps the organization, the period and the Contact / Impuesto / Categoría de impuesto selections. Grouping, order, date type, Ventas / Compras / Ambos, Impuesto / Retención and currency are not kept: F5 or a shared link reopens on the defaults (Ventas / Cobros, by tax, by date ascending). (`tax-view-url-state`)
+- **The tax pickers list the first 20 rows.** Impuesto and Categoría de impuesto have no paging. Type in the search box to reach any other tax; the selected ones always appear first. (`tax-pickers-first-page`)
+- **The MCP answer still carries the classic report.** With the flag on, `generate_tax_report` still declares `taxId`, `showDetails` and `groupByBp`, and still answers the classic `purchase` / `sales` sections next to `view`. `groupByBp` and `showDetails` change only those classic sections, never `view`. (`mcp-legacy-sections`)
+- **Retención** filters the non-deductible taxes, as the classic report always did, not the withholding taxes (IRPF). This is pending a functional decision. (`withholding-predicate`)
+
 Flag off: the classic viewer and exports, unchanged. Technical reference: [`docs/dynamic-reports.md`](../dynamic-reports.md) (*the tax tree*).
 
 ## Verification
 
-Run the report for a period with invoice activity. Open a linked document from the HTML preview and confirm the invoice opens in a new tab. Download a PDF and confirm the document labels print with the standard report styling. The [report template policy tests](../../tools/app-shell/test/report-templates-no-inline-handlers.test.js) and [preview styling tests](../../tools/app-shell/test/report-drilldown-interactive-style.test.js) cover the rendering and the bridge wiring.
+Run the report for a period with invoice activity. Open a linked document from the HTML preview and confirm the invoice opens in a new tab. Download a PDF and confirm the document labels print with the standard report styling. The [report template policy tests](../../tools/app-shell/test/report-templates-no-inline-handlers.test.js) and [preview styling tests](../../tools/app-shell/test/report-drilldown-interactive-style.test.js) cover the rendering and the bridge wiring. For the interactive view, turn `dynamic-tax-report` on for the account (locally `etendo.go.flags.dynamic-tax-report=true`, Tomcat restart). Then change the grouping and confirm the side totals do not move, and export the PDF and the Excel with a group open and one closed. `DynamicTaxView.vitest.jsx`, `tax-report-excel-csv-templates.test.js` and `TaxReportHandlerTest` (com.etendoerp.go) cover the view, the exports and the handler.
