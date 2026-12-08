@@ -24,7 +24,7 @@ vi.mock('@/components/ui/checkbox', () => ({
 vi.mock('../FmPrimitives.jsx', () => ({
   StatusPill: ({ estado, onClick }) => <button data-testid="status-pill" onClick={onClick}>{estado}</button>,
   NumFactura: ({ n, onOpen }) => <button onClick={onOpen}>{n}</button>,
-  ScrollSentinel: () => null,
+  ScrollSentinel: ({ hasMore, onVisible }) => (hasMore ? <button data-testid="load-more" onClick={onVisible}>more</button> : null),
   isErrorStatus: estado => estado === 'Error',
   isPendingStatus: estado => estado === 'Pendiente',
   fmtDate: (d) => d ?? '',
@@ -51,6 +51,7 @@ vi.mock('../useFiscalMonitor.js', () => ({
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
 import { buildCutoverCriteria, SII_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
 import SiiMonitorSection from '../SiiMonitorSection.jsx';
+import { makeFakeNeoList } from './testHelpers/fakeNeoList.js';
 
 const baseProps = {
   orgId: 'org-1',
@@ -204,5 +205,38 @@ describe('SiiMonitorSection personal columns', () => {
     await screen.findByText('INV-1');
     expect(screen.getAllByRole('columnheader')).toHaveLength(9);
     expect(screen.getByText('fiscalMonitor.col.csv')).toBeInTheDocument();
+  });
+});
+
+// ETP-6598 — NEO pages with an INCLUSIVE `_startRow`/`_endRow` and an ESTIMATED totalRows.
+// Paging 0..20, 20..40 repeated the boundary row, and `rows.length < totalRows` stopped the
+// list after page 2. Real backend contract via makeFakeNeoList.
+describe('SiiMonitorSection — scroll paging against the inclusive NEO range', () => {
+  const ALL = Array.from({ length: 45 }, (_, i) => ({
+    id: `inv-${i}`, documentNo: `EV-${String(i).padStart(3, '0')}`, aeatsiiEstado: 'CO',
+  }));
+
+  beforeEach(() => {
+    const list = makeFakeNeoList(ALL);
+    stableApiFetch.mockImplementation((url) => (String(url).includes('SiiData')
+      ? Promise.resolve({ ok: true, json: async () => ({ response: { data: [] } }) })
+      : list(url)));
+  });
+  afterEach(() => {
+    stableApiFetch.mockImplementation(() => Promise.resolve({ ok: true, json: async () => ({ response: { data: [], totalRows: 0 } }) }));
+  });
+
+  it('loads every row once, page by page, until the last short page', async () => {
+    render(<SiiMonitorSection {...baseProps} mockRows={null} />);
+    await waitFor(() => expect(screen.getByText('EV-019')).toBeInTheDocument());
+    expect(screen.queryByText('EV-020')).toBeNull();
+
+    fireEvent.click(screen.getByTestId('load-more'));
+    await waitFor(() => expect(screen.getByText('EV-039')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('load-more'));
+    await waitFor(() => expect(screen.getByText('EV-044')).toBeInTheDocument());
+
+    expect(screen.queryByTestId('load-more')).toBeNull();
+    for (const row of ALL) expect(screen.getAllByText(row.documentNo)).toHaveLength(1);
   });
 });

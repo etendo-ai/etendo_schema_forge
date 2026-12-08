@@ -6,8 +6,9 @@ import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { neoBase } from '@/components/related-documents/helpers.js';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, PAGE_SIZE, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { TBAI_SPEC, TBAI_ENTITY, buildCutoverCriteria } from './useFiscalMonitor.js';
+import { pageRange, splitPage, appendUniqueById } from './fmPaging.js';
 
 // ETP-5229 #14 (ETP-5432 items #6/#7 fix) — a sales and a purchase invoice have
 // INDEPENDENT documentno sequences, so they can share the same number. The
@@ -150,8 +151,8 @@ function parseIdentifier(row) {
 async function fetchTbaiList(apiFetch, orgId, page, filterKey, earliestCutoverDate) {
   const params = new URLSearchParams({
     organization: orgId,
-    _startRow: String((page - 1) * PAGE_SIZE),
-    _endRow:   String(page * PAGE_SIZE),
+    // Inclusive range + one peek row (fmPaging, ETP-6598).
+    ...pageRange(page),
     _extraProperties: TBAI_EXTRA_PROPERTIES,
   });
   const criteria = [...buildCutoverCriteria(earliestCutoverDate)];
@@ -164,7 +165,7 @@ async function fetchTbaiList(apiFetch, orgId, page, filterKey, earliestCutoverDa
   const res = await apiFetch(`/${TBAI_SPEC}/${encodeURIComponent(TBAI_ENTITY)}?${params}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = await res.json();
-  return { data: json?.response?.data ?? [], totalRows: json?.response?.totalRows ?? 0 };
+  return splitPage(json?.response?.data);
 }
 
 const CheckIcon = () => (
@@ -195,7 +196,7 @@ export default function TbaiMonitorSection({
   const [filter, setFilter]       = useState(FILTER_ALL);
   const [page, setPage]           = useState(1);
   const [rows, setRows]           = useState([]);
-  const [totalRows, setTotalRows] = useState(0);
+  const [hasMore, setHasMore]     = useState(false);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const { selectedIds, setSelectedIds, allSelected, someSelected, handleToggleAll, handleToggleRow } = useFmSelection(rows);
@@ -217,7 +218,7 @@ export default function TbaiMonitorSection({
         filtered = mockRows;
       }
       setRows(filtered);
-      setTotalRows(filtered.length);
+      setHasMore(false);
       setLoading(false);
       setError(null);
       return;
@@ -226,9 +227,9 @@ export default function TbaiMonitorSection({
     setLoading(true);
     setError(null);
     fetchTbaiList(apiFetch, orgId, page, filter, earliestCutoverDate)
-      .then(({ data, totalRows }) => {
-        setRows(prev => page === 1 ? data : [...prev, ...data]);
-        setTotalRows(totalRows);
+      .then(({ data, hasMore: more }) => {
+        setRows(prev => page === 1 ? data : appendUniqueById(prev, data));
+        setHasMore(more);
       })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
@@ -402,7 +403,7 @@ export default function TbaiMonitorSection({
             </tbody>
           </table>
           <ScrollSentinel
-            hasMore={rows.length < totalRows}
+            hasMore={hasMore}
             loading={loading}
             onVisible={() => setPage(p => p + 1)}
             data-testid="ScrollSentinel__dd7710" />

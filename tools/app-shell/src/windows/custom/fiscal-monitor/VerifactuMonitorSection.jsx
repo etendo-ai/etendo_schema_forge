@@ -17,8 +17,9 @@ import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { neoBase } from '@/components/related-documents/helpers.js';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, PAGE_SIZE, ExportIcon, useFmSelection, buildCsvAndDownload, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, ExportIcon, useFmSelection, buildCsvAndDownload, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { mapVfStatus } from '../shared/useFiscalStatus.js';
+import { pageRange, splitPage, appendUniqueById, fetchAllRows } from './fmPaging.js';
 import {
   VF_SPEC,
   VF_ACEPTADAS_ENTITY,
@@ -70,38 +71,28 @@ function parseTypeLabel(row) {
  * counts above it.
  */
 async function fetchCorrect(apiFetch, orgId, page, earliestCutoverDate) {
-  const params = new URLSearchParams({
-    _org:      orgId,
-    _startRow: String((page - 1) * PAGE_SIZE),
-    _endRow:   String(page * PAGE_SIZE),
-  });
+  // Inclusive range + one peek row (fmPaging, ETP-6598).
+  const params = new URLSearchParams({ _org: orgId, ...pageRange(page) });
   const criteria = buildCutoverCriteria(earliestCutoverDate, VF_DATE_FIELD);
   if (criteria.length) params.set('criteria', JSON.stringify(criteria));
   const res = await apiFetch(`/${VF_SPEC}/${encodeURIComponent(VF_ACEPTADAS_ENTITY)}?${params}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = await res.json();
-  return { data: json?.response?.data ?? [], totalRows: json?.response?.totalRows ?? 0 };
+  return splitPage(json?.response?.data);
 }
 
 async function fetchProblems(apiFetch, orgId, earliestCutoverDate) {
   const criteria = buildCutoverCriteria(earliestCutoverDate, VF_DATE_FIELD);
   const base = { _org: orgId };
   if (criteria.length) base.criteria = JSON.stringify(criteria);
+  // All rows of each problem entity: a read without a range is capped at NEO's default
+  // 0..100, so they are read chunk by chunk (ETP-6598).
   const [partial, rejected, invalid] = await Promise.all([
-    apiFetch(`/${VF_SPEC}/${encodeURIComponent(VF_PARCIAL_ENTITY)}?${new URLSearchParams(base)}`).then(r => r.json()),
-    apiFetch(`/${VF_SPEC}/${encodeURIComponent(VF_RECHAZADAS_ENTITY)}?${new URLSearchParams(base)}`).then(r => r.json()),
-    apiFetch(`/${VF_SPEC}/${encodeURIComponent(VF_INVALIDAS_ENTITY)}?${new URLSearchParams(base)}`).then(r => r.json()),
+    fetchAllRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_PARCIAL_ENTITY)}`, base),
+    fetchAllRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_RECHAZADAS_ENTITY)}`, base),
+    fetchAllRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_INVALIDAS_ENTITY)}`, base),
   ]);
-  const data  = [
-    ...(partial?.response?.data  ?? []),
-    ...(rejected?.response?.data ?? []),
-    ...(invalid?.response?.data  ?? []),
-  ];
-  const totalRows =
-    (partial?.response?.totalRows  ?? 0) +
-    (rejected?.response?.totalRows ?? 0) +
-    (invalid?.response?.totalRows  ?? 0);
-  return { data, totalRows };
+  return { data: [...partial, ...rejected, ...invalid], hasMore: false };
 }
 
 export default function VerifactuMonitorSection({
@@ -116,7 +107,7 @@ export default function VerifactuMonitorSection({
   const [activeTab, setActiveTab] = useState(FILTER_CORRECT);
   const [page, setPage]           = useState(1);
   const [rows, setRows]           = useState([]);
-  const [totalRows, setTotalRows] = useState(0);
+  const [hasMore, setHasMore]     = useState(false);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const { selectedIds, setSelectedIds, allSelected, someSelected, handleToggleAll, handleToggleRow } = useFmSelection(rows);
@@ -133,7 +124,7 @@ export default function VerifactuMonitorSection({
         ? mockRows.filter(r => mapVfStatus(r.verifactuSendingStatus) !== 'accepted')
         : mockRows.filter(r => mapVfStatus(r.verifactuSendingStatus) === 'accepted');
       setRows(filtered);
-      setTotalRows(filtered.length);
+      setHasMore(false);
       setLoading(false);
       setError(null);
       return;
@@ -145,10 +136,10 @@ export default function VerifactuMonitorSection({
       ? fetchProblems(apiFetch, orgId, earliestCutoverDate)
       : fetchCorrect(apiFetch, orgId, page, earliestCutoverDate);
     fetcher
-      .then(({ data, totalRows }) => {
+      .then(({ data, hasMore: more }) => {
         // Problems tab loads all at once; correct tab accumulates on scroll
-        setRows(prev => (activeTab === FILTER_PROBLEMS || page === 1) ? data : [...prev, ...data]);
-        setTotalRows(totalRows);
+        setRows(prev => (activeTab === FILTER_PROBLEMS || page === 1) ? data : appendUniqueById(prev, data));
+        setHasMore(more);
       })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
@@ -295,7 +286,7 @@ export default function VerifactuMonitorSection({
             </tbody>
           </table>
           <ScrollSentinel
-            hasMore={rows.length < totalRows}
+            hasMore={hasMore}
             loading={loading}
             onVisible={() => setPage(p => p + 1)}
             data-testid="ScrollSentinel__8c1785" />

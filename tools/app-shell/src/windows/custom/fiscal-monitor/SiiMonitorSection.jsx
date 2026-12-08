@@ -8,8 +8,9 @@ import { neoBase } from '@/components/related-documents/helpers.js';
 import { formatAmount } from '@/lib/formatAmount.js';
 import { UploadSimpleIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, PAGE_SIZE, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { pickMostRecentMotivo } from './fiscalMonitor.utils.js';
+import { pageRange, splitPage, appendUniqueById } from './fmPaging.js';
 import {
   SII_SPEC,
   SII_EMITIDAS_ENTITY,
@@ -108,11 +109,9 @@ async function fetchSubtab(apiFetch, entityKey, parentId, orgId, page, earliestC
   const entity        = SUBTAB_ENTITIES[entityKey];
   const siiDataEntity = SUBTAB_SII_DATA_ENTITIES[entityKey];
 
-  const params = new URLSearchParams({
-    parentId,
-    _startRow: String((page - 1) * PAGE_SIZE),
-    _endRow:   String(page * PAGE_SIZE),
-  });
+  // Inclusive range + one peek row (fmPaging.pageRange): the old `page*PAGE_SIZE` end repeated
+  // the boundary row on the next page and trusted an estimated totalRows (ETP-6598).
+  const params = new URLSearchParams({ parentId, ...pageRange(page) });
   const criteria = buildCutoverCriteria(earliestCutoverDate, SII_DATE_FIELD);
   if (criteria.length) params.set('criteria', JSON.stringify(criteria));
   const siiDataParams = new URLSearchParams({ organization: orgId, _startRow: '0', _endRow: '9999' });
@@ -139,7 +138,8 @@ async function fetchSubtab(apiFetch, entityKey, parentId, orgId, page, earliestC
     motivoMap = pickMostRecentMotivo(siiDataRows);
   }
 
-  return { data: json?.response?.data ?? [], totalRows: json?.response?.totalRows ?? 0, csvMap, motivoMap };
+  const { data, hasMore } = splitPage(json?.response?.data);
+  return { data, hasMore, csvMap, motivoMap };
 }
 
 function headerClassName(columnKey) {
@@ -149,7 +149,7 @@ function headerClassName(columnKey) {
 }
 
 function SiiTableContent({
-  ui, tab, period, rows, loading, error, totalRows, page, onLoadMore,
+  ui, tab, period, rows, loading, error, hasMore, page, onLoadMore,
   onInvoiceOpen, onBpClick, csvMap = {}, motivoMap = {},
   selectedIds, onToggleAll, onToggleRow, gridView, columns,
 }) {
@@ -261,7 +261,7 @@ function SiiTableContent({
         </tbody>
       </table>
       <ScrollSentinel
-        hasMore={rows.length < totalRows}
+        hasMore={hasMore}
         loading={loading}
         onVisible={onLoadMore}
         data-testid="ScrollSentinel__be1aa5" />
@@ -289,7 +289,7 @@ export default function SiiMonitorSection({
 
   const [page, setPage]           = useState(1);
   const [rows, setRows]           = useState([]);
-  const [totalRows, setTotalRows] = useState(0);
+  const [hasMore, setHasMore]     = useState(false);
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const [csvMap, setCsvMap]       = useState({});
@@ -325,7 +325,7 @@ export default function SiiMonitorSection({
       const map = {};
       filtered.forEach(r => { if (r.id) map[r.id] = r.cdigoCSV ?? null; });
       setRows(filtered);
-      setTotalRows(filtered.length);
+      setHasMore(false);
       setCsvMap(map);
       setMotivoMap({});
       setLoading(false);
@@ -335,15 +335,15 @@ export default function SiiMonitorSection({
     if (!parentId) {
       setLoading(false);
       setRows([]);
-      setTotalRows(0);
+      setHasMore(false);
       return;
     }
     setLoading(true);
     setError(null);
     fetchSubtab(apiFetch, entityKey, parentId, orgId, page, earliestCutoverDate)
-      .then(({ data, totalRows, csvMap: newCsvMap, motivoMap: newMotivoMap }) => {
-        setRows(prev => page === 1 ? data : [...prev, ...data]);
-        setTotalRows(totalRows);
+      .then(({ data, hasMore: more, csvMap: newCsvMap, motivoMap: newMotivoMap }) => {
+        setRows(prev => page === 1 ? data : appendUniqueById(prev, data));
+        setHasMore(more);
         setCsvMap(prev => page === 1 ? newCsvMap : { ...prev, ...newCsvMap });
         setMotivoMap(prev => page === 1 ? newMotivoMap : { ...prev, ...newMotivoMap });
       })
@@ -468,7 +468,7 @@ export default function SiiMonitorSection({
         rows={rows}
         loading={loading}
         error={error}
-        totalRows={totalRows}
+        hasMore={hasMore}
         page={page}
         onLoadMore={() => setPage(p => p + 1)}
         onInvoiceOpen={onInvoiceOpen}

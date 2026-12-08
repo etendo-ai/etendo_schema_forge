@@ -118,6 +118,13 @@ describe('useFiscalMonitor — sii profile', () => {
     await waitFor(() => expect(result.current.loading).toBe(false));
     const urls = mockApiFetch.mock.calls.map(([url]) => decodeURIComponent(String(url)));
     expect(urls.some((u) => u.includes('previousPeriod'))).toBe(false);
+    // ETP-6598: badges ask for the exact count (`_noCount=false`), never the 0..100 estimate.
+    const countUrls = urls.filter((u) => /\/(issuedInvoices|receivedInvoices)\?/.test(u));
+    expect(countUrls).toHaveLength(2);
+    for (const u of countUrls) {
+      expect(u).toContain('_noCount=false');
+      expect(u).not.toContain('_limit');
+    }
     expect(result.current.kpis.sii).toEqual({ issued: 10, received: 5 });
   });
 

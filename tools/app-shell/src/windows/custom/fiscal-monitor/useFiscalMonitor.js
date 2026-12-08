@@ -4,6 +4,7 @@ import { detectProfile, activeOrNull, isActiveRecord } from '../fiscal-config/fi
 import { fetchAllRows, earliestCutoverDate } from '../fiscal-config/useFiscalConfig.js';
 import { computeKpis } from './fiscalMonitor.utils.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { EXACT_COUNT_PARAMS } from './fmPaging.js';
 
 // ── Config entity names (for profile detection) ───────────────────────────────
 const SII_CFG_SPEC         = 'sii-config';
@@ -94,8 +95,11 @@ function buildCutoverCriteria(cutoverDate, fieldName = TBAI_DATE_FIELD) {
   return [{ fieldName, operator: 'greaterOrEqual', value: cutoverDate.slice(0, 10) }];
 }
 
+// Badges need the real total: `_noCount=false` makes the backend run a COUNT. The former
+// `_limit: '1'` is not a NEO parameter, so the read fell back to 0..100 and `totalRows` was the
+// estimate `rows + 1` — 102 for 109 invoices (ETP-6598).
 async function fetchCount(apiFetch, spec, entity, params) {
-  const resp = await get(apiFetch, spec, entity, { ...params, _limit: '1' });
+  const resp = await get(apiFetch, spec, entity, { ...params, ...EXACT_COUNT_PARAMS });
   return { totalCount: resp.totalRows ?? 0 };
 }
 
@@ -178,7 +182,7 @@ async function fetchVerifactuMonitorData(apiFetch, orgId, cutoverDate) {
 async function fetchCountByCriteria(apiFetch, spec, entity, orgId, field, value, extraCriteria = []) {
   const params = {
     organization: orgId,
-    _limit: '1',
+    ...EXACT_COUNT_PARAMS,
     criteria: JSON.stringify([{ fieldName: field, operator: 'equals', value }, ...extraCriteria]),
   };
   const resp = await get(apiFetch, spec, entity, params);
@@ -194,7 +198,7 @@ async function fetchCountByCriteria(apiFetch, spec, entity, orgId, field, value,
  */
 async function fetchTbaiData(apiFetch, orgId, cutoverDate) {
   const cutoverCriteria = buildCutoverCriteria(cutoverDate);
-  const totalParams = { organization: orgId, _limit: '1' };
+  const totalParams = { organization: orgId, ...EXACT_COUNT_PARAMS };
   if (cutoverCriteria.length) totalParams.criteria = JSON.stringify(cutoverCriteria);
   const [total, received, rejected, error, pending] = await Promise.all([
     get(apiFetch, TBAI_SPEC, TBAI_ENTITY, totalParams).then(r => r.totalRows ?? 0),
