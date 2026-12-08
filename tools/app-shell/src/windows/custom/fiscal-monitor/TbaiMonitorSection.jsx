@@ -6,8 +6,9 @@ import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { neoBase } from '@/components/related-documents/helpers.js';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, PAGE_SIZE, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { TBAI_SPEC, TBAI_ENTITY, buildCutoverCriteria } from './useFiscalMonitor.js';
+import { pageRange, splitPage, usePagedList } from './fmPaging.js';
 
 // ETP-5229 #14 (ETP-5432 items #6/#7 fix) — a sales and a purchase invoice have
 // INDEPENDENT documentno sequences, so they can share the same number. The
@@ -119,16 +120,17 @@ const FILTER_REJECTED = 'rejected';
  * reason(s) shown in the table — same shape as the "Error Reason" join used
  * for the on-screen rows.
  */
-function buildTbaiExportCols(validationMap) {
+function buildTbaiExportCols(validationMap, ui) {
+  // Same keys as the grid headers/badges; status carries the StatusPill label (ETP-6598).
   return [
-    { label: 'Date',        get: r => { const inv = parseIdentifier(r); return r.invoiceDate ?? inv.date ?? ''; } },
-    { label: 'Invoice No.', get: r => parseIdentifier(r).docNo },
-    { label: 'Direction',   get: r => isSalesRow(r) ? 'Sales' : 'Purchase' },
-    { label: 'Description', get: r => r['invoice$description'] ?? r.descripcion ?? '' },
-    { label: 'Signature',   get: r => r.estado === 'Recibido' ? 'Yes' : 'No' },
-    { label: 'Status',      get: r => r.estado ?? '' },
+    { label: ui('fiscalMonitor.col.date'),          get: r => { const inv = parseIdentifier(r); return r.invoiceDate ?? inv.date ?? ''; } },
+    { label: ui('fiscalMonitor.col.invoiceNumber'), get: r => parseIdentifier(r).docNo },
+    { label: ui('fiscalMonitor.col.direction'),     get: r => ui(isSalesRow(r) ? 'fiscalMonitor.direction.sales' : 'fiscalMonitor.direction.purchase') },
+    { label: ui('fiscalMonitor.col.description'),   get: r => r['invoice$description'] ?? r.descripcion ?? '' },
+    { label: ui('fiscalMonitor.col.signature'),     get: r => ui(r.estado === 'Recibido' ? 'yes' : 'no') },
+    { label: ui('fiscalMonitor.col.status'),        get: r => statusLabel(ui, r.estado) ?? '' },
     {
-      label: 'Error Reason',
+      label: ui('fiscalMonitor.col.errorReason'),
       get: r => formatValidationEntries(validationMap[r.id]),
     },
   ];
@@ -149,8 +151,8 @@ function parseIdentifier(row) {
 async function fetchTbaiList(apiFetch, orgId, page, filterKey, earliestCutoverDate) {
   const params = new URLSearchParams({
     organization: orgId,
-    _startRow: String((page - 1) * PAGE_SIZE),
-    _endRow:   String(page * PAGE_SIZE),
+    // Inclusive range + one peek row (fmPaging, ETP-6598).
+    ...pageRange(page),
     _extraProperties: TBAI_EXTRA_PROPERTIES,
   });
   const criteria = [...buildCutoverCriteria(earliestCutoverDate)];
@@ -163,7 +165,7 @@ async function fetchTbaiList(apiFetch, orgId, page, filterKey, earliestCutoverDa
   const res = await apiFetch(`/${TBAI_SPEC}/${encodeURIComponent(TBAI_ENTITY)}?${params}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = await res.json();
-  return { data: json?.response?.data ?? [], totalRows: json?.response?.totalRows ?? 0 };
+  return splitPage(json?.response?.data);
 }
 
 const CheckIcon = () => (
@@ -193,8 +195,7 @@ export default function TbaiMonitorSection({
   const validationMap = useMemo(() => buildValidationMap(validationResults), [validationResults]);
   const [filter, setFilter]       = useState(FILTER_ALL);
   const [page, setPage]           = useState(1);
-  const [rows, setRows]           = useState([]);
-  const [totalRows, setTotalRows] = useState(0);
+  const { rows, hasMore, setList, applyPage } = usePagedList();
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const { selectedIds, setSelectedIds, allSelected, someSelected, handleToggleAll, handleToggleRow } = useFmSelection(rows);
@@ -215,8 +216,7 @@ export default function TbaiMonitorSection({
       } else {
         filtered = mockRows;
       }
-      setRows(filtered);
-      setTotalRows(filtered.length);
+      setList(filtered);
       setLoading(false);
       setError(null);
       return;
@@ -225,16 +225,15 @@ export default function TbaiMonitorSection({
     setLoading(true);
     setError(null);
     fetchTbaiList(apiFetch, orgId, page, filter, earliestCutoverDate)
-      .then(({ data, totalRows }) => {
-        setRows(prev => page === 1 ? data : [...prev, ...data]);
-        setTotalRows(totalRows);
+      .then(({ data, hasMore: more }) => {
+        applyPage(page, { data, hasMore: more });
       })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
-  }, [orgId, filter, page, apiFetch, mockRows, refreshKey, earliestCutoverDate]);
+  }, [orgId, filter, page, apiFetch, mockRows, refreshKey, earliestCutoverDate, setList, applyPage]);
 
   // Reset to first page, rows and selection when filter changes
-  useEffect(() => { setPage(1); setRows([]); setSelectedIds(new Set()); }, [filter, setSelectedIds]);
+  useEffect(() => { setPage(1); setList([]); setSelectedIds(new Set()); }, [filter, setList, setSelectedIds]);
 
   async function handleExport() {
     if (exporting) return;
@@ -253,7 +252,7 @@ export default function TbaiMonitorSection({
         `/${TBAI_SPEC}/${encodeURIComponent(TBAI_ENTITY)}`,
         params,
         `tbai_${filter}`,
-        buildTbaiExportCols(validationMap),
+        buildTbaiExportCols(validationMap, ui),
       );
     } finally {
       setExporting(false);
@@ -401,7 +400,7 @@ export default function TbaiMonitorSection({
             </tbody>
           </table>
           <ScrollSentinel
-            hasMore={rows.length < totalRows}
+            hasMore={hasMore}
             loading={loading}
             onVisible={() => setPage(p => p + 1)}
             data-testid="ScrollSentinel__dd7710" />

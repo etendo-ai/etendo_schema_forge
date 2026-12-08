@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Tag } from '@/components/ui/tag';
 import { TruncatedText } from '@/components/ui/truncated-text';
 import { useUI } from '@/i18n';
+import { prependCurrentSelection } from '@/components/contract-ui/selectorSelection.js';
 
 // Etendo context path prefix (e.g. "/etendo" in production, "" in local dev where
 // Vite proxies /sws/* directly). Same logic as auth/api.js detectBaseUrl().
@@ -19,11 +20,15 @@ function getEtendoBase() {
 }
 export const ETENDO_BASE = getEtendoBase();
 
+// What `onChange` hands back as its 4th argument and the host passes back as `items`: `{ id, name }`, plus
+// `active` ('Y' / 'N') only when the selector answered it. Callers that ignore it keep working.
+const toItem = ({ id, name, active }) => (active === undefined ? { id, name } : { id, name, active });
+
 // ETP-6417: moved out of ReportViewerPage so the interactive reports' panels stop importing a page
 // (the page re-exports it). `extraQuery` (ETP-6417, optional, e.g. `&categoryIds=a,b`) narrows the list the selector offers.
 // Multi-select popup: shows selected tags + a "+" button that opens a modal with
 // a searchable list and checkboxes. Used for Business Partner, Product, Project.
-export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, maxItems = Infinity, extraQuery = '' }) {
+export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, items = null, maxItems = Infinity, extraQuery = '' }) {
   const ui = useUI();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -45,7 +50,8 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
   // Frozen at openModal() time — "what was confirmed as of the last OK". Options matching
   // this snapshot float to the top of the list. Deliberately NOT derived from `pending`, so
   // checking a brand-new item mid-session doesn't make it jump up until the next reopen.
-  const [openSnapshotIds, setOpenSnapshotIds] = useState(() => new Set());
+  const [openSnapshot, setOpenSnapshot] = useState([]);
+  const openSnapshotIds = useMemo(() => new Set(openSnapshot.map(s => s.id)), [openSnapshot]);
   // ETP-5400 — without this, "options.length === 0 && query === ''" was the
   // ONLY signal the empty-state text relied on, so a selector with genuinely
   // zero records (e.g. no products assigned to any accounting entry) got
@@ -61,25 +67,42 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
     const t = setTimeout(() => {
       apiFetch(`/sws/report-selectors/${selector}?q=${encodeURIComponent(query)}${extraQuery}`)
         .then(r => r.json())
-        .then(data => setOptions(Array.isArray(data) ? data : (data?.items ?? [])))
+        .then(data => {
+          setOptions(Array.isArray(data) ? data : (data?.items ?? []));
+        })
         .catch(() => setOptions([]))
         .finally(() => setLoading(false));
     }, query ? 300 : 0);
     return () => clearTimeout(t);
   }, [query, open, selector, apiFetch, extraQuery]);
 
+  // The chips are seeded from names only (and the picker remounts when they land), so a committed row takes its
+  // `active` flag from the host's `items` (what an earlier pick or a link lookup answered): pinned on reopen it shows
+  // the inactive marker as a search result does, and the next `onChange` hands the flag back for a row kept as it was.
+  // No `items`, or no flag for that id: no marker, as before.
+  const withActive = (list) => {
+    const activeById = new Map((items ?? []).filter(i => i?.active !== undefined).map(i => [i.id, i.active]));
+    return list.map(s => (s.active === undefined && activeById.has(s.id) ? { ...s, active: activeById.get(s.id) } : s));
+  };
+
   const openModal = () => {
-    setPending([...confirmed]);
-    setOpenSnapshotIds(new Set(confirmed.map(s => s.id)));
+    const committed = withActive(confirmed);
+    setPending(committed);
+    setOpenSnapshot(committed);
     setQuery('');
     setOpen(true);
   };
 
-  const orderedOptions = useMemo(() => (
-    [...options].sort((a, b) =>
+  // The committed rows open checked and on top (CLAUDE.md "Pickers open on the committed value"). A committed row the
+  // first page does not hold (a selector of hundreds of rows, e.g. System taxes) is pinned in front from the names the
+  // chips already carry, through the shared `prependCurrentSelection` (no single committed value: `null`), so reopening
+  // never depends on where the selection sorts. A typed search shows only what the server matched.
+  const orderedOptions = useMemo(() => {
+    const listed = query ? options : prependCurrentSelection(options, openSnapshot, null);
+    return [...listed].sort((a, b) =>
       (openSnapshotIds.has(b.id) ? 1 : 0) - (openSnapshotIds.has(a.id) ? 1 : 0)
-    )
-  ), [options, openSnapshotIds]);
+    );
+  }, [options, openSnapshot, openSnapshotIds, query]);
 
   const toggleItem = (item) => {
     const exists = pending.some(s => s.id === item.id);
@@ -89,19 +112,19 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
 
   const confirm = () => {
     setConfirmed(pending);
-    onChange(pending.map(s => s.id).join(','), pending.map(s => s.name).join(', '), pending.map(s => s.name));
+    onChange(pending.map(s => s.id).join(','), pending.map(s => s.name).join(', '), pending.map(s => s.name), pending.map(toItem));
     setOpen(false);
   };
 
   const removeConfirmed = (id) => {
-    const next = confirmed.filter(s => s.id !== id);
+    const next = withActive(confirmed.filter(s => s.id !== id));
     setConfirmed(next);
-    onChange(next.map(s => s.id).join(','), next.map(s => s.name).join(', '), next.map(s => s.name));
+    onChange(next.map(s => s.id).join(','), next.map(s => s.name).join(', '), next.map(s => s.name), next.map(toItem));
   };
 
   const clearAll = () => {
     setConfirmed([]);
-    onChange('', '', []);
+    onChange('', '', [], []);
   };
 
   const MAX_VISIBLE_TAGS = 3;
@@ -112,7 +135,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
   let optionsListContent;
   if (loading) {
     optionsListContent = <p className="px-4 py-6 text-sm text-muted-foreground text-center">{ui('loading')}</p>;
-  } else if (options.length === 0) {
+  } else if (orderedOptions.length === 0) {
     optionsListContent = <p className="px-4 py-6 text-sm text-muted-foreground text-center">{ui('noResults')}</p>;
   } else {
     optionsListContent = orderedOptions.map(o => {
@@ -132,6 +155,8 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
             text={o.name}
             className="text-sm min-w-0"
             data-testid="TruncatedText__PopupMultiSelector" />
+          {/* A selector that also lists inactive rows flags them (`active: 'N'`, e.g. a since-deactivated tax still on invoices). */}
+          {o.active === 'N' && <span className="text-xs text-muted-foreground shrink-0" data-testid="PopupMultiSelector__inactive">{ui('selectorOptionInactive')}</span>}
         </Checkbox>
       );
     });

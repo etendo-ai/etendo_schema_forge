@@ -55,6 +55,7 @@ vi.mock('../FmPrimitives.jsx', () => ({
   PAGE_SIZE: 20,
   ExportIcon: () => <span>export</span>,
   fetchCsvAndDownload: vi.fn(),
+  statusLabel: (ui, estado) => ui(`status.${estado}`),
   useFmSelection: () => ({
     selectedIds: new Set(),
     setSelectedIds: stableSetSelectedIds,
@@ -168,7 +169,7 @@ describe('TbaiMonitorSection — Direction column (ETP-5229 #14)', () => {
     expect(rows[1].querySelector('[data-testid="tbai-direction-badge"]').getAttribute('data-direction')).toBe('purchase');
   });
 
-  it('exports the Direction column in the CSV export cols (Sales/Purchase)', async () => {
+  it('exports the Direction column in the CSV export cols, translated (ETP-6598)', async () => {
     // buildTbaiExportCols is not exported; exercised indirectly via
     // fetchCsvAndDownload's captured `cols` argument (mocked above).
     const { fetchCsvAndDownload } = await import('../FmPrimitives.jsx');
@@ -179,10 +180,31 @@ describe('TbaiMonitorSection — Direction column (ETP-5229 #14)', () => {
 
     await waitFor(() => expect(fetchCsvAndDownload).toHaveBeenCalled());
     const [, , , , cols] = fetchCsvAndDownload.mock.calls[0];
-    const directionCol = cols.find((c) => c.label === 'Direction');
+    const directionCol = cols.find((c) => c.label === 'fiscalMonitor.col.direction');
     expect(directionCol).toBeDefined();
-    expect(directionCol.get({ issotrx: 'Y' })).toBe('Sales');
-    expect(directionCol.get({ issotrx: 'N' })).toBe('Purchase');
+    expect(directionCol.get({ issotrx: 'Y' })).toBe('fiscalMonitor.direction.sales');
+    expect(directionCol.get({ issotrx: 'N' })).toBe('fiscalMonitor.direction.purchase');
+  });
+
+  it('exports translated headers, Yes/No signature and the StatusPill status label (ETP-6598)', async () => {
+    const { fetchCsvAndDownload } = await import('../FmPrimitives.jsx');
+    fetchCsvAndDownload.mockClear();
+    await renderWithRows([
+      { id: 't-sales', invoice: 'inv-1', invoiceIdentifier: 'FA-1', estado: 'Recibido', issotrx: 'Y' },
+    ]);
+    fireEvent.click(screen.getByText('fiscalMonitor.export'));
+
+    await waitFor(() => expect(fetchCsvAndDownload).toHaveBeenCalled());
+    const [, , , , cols] = fetchCsvAndDownload.mock.calls[0];
+    expect(cols.map((c) => c.label)).toEqual([
+      'fiscalMonitor.col.date', 'fiscalMonitor.col.invoiceNumber', 'fiscalMonitor.col.direction',
+      'fiscalMonitor.col.description', 'fiscalMonitor.col.signature', 'fiscalMonitor.col.status',
+      'fiscalMonitor.col.errorReason',
+    ]);
+    const col = (label) => cols.find((c) => c.label === label);
+    expect(col('fiscalMonitor.col.signature').get({ estado: 'Recibido' })).toBe('yes');
+    expect(col('fiscalMonitor.col.signature').get({ estado: 'Error' })).toBe('no');
+    expect(col('fiscalMonitor.col.status').get({ estado: 'Rechazado' })).toBe('status.Rechazado');
   });
 });
 

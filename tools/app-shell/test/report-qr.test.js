@@ -1,3 +1,6 @@
+// @covers templates/reports/helpers/report-html-helpers.js
+// @covers artifacts/print-sales-invoice/template.hbs
+// @covers artifacts/print-sales-invoice/report-contract.json
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
@@ -348,5 +351,83 @@ describe('print-sales-invoice template — Verifactu QR block (ETP-4912)', () =>
     const html = render(header);
     // A second, non-AEAT QR on a fiscal document is what the spec warns against.
     assert.ok(!html.includes('Scan to verify'));
+  });
+});
+
+// ---------------------------------------------------------------------------
+// TicketBAI mode (ETP-6598) — the print-sales-invoice contract SQL sets
+// qr_mode = 'ticketbai' when C_Invoice.EM_Tbai_Url is filled (TicketBAI wins over
+// Verifactu), and passes the URL as ticketbai_qr_url and the identifier as ticketbai_id.
+// ---------------------------------------------------------------------------
+
+const TBAI_URL =
+  'https://batuz.eus/QRTBAI/?id=TBAI-B12345678-301026-btFpwP8dcLGAF-237&s=F&nf=1&i=121.00&cr=007';
+const TBAI_ID = 'TBAI-B12345678-301026-btFpwP8dcLGAF-237';
+
+describe('buildDocumentQrText — TicketBAI mode', () => {
+  it('returns the TicketBAI URL verbatim, ignoring the Verifactu one', () => {
+    assert.equal(
+      buildDocumentQrText({ qr_mode: 'ticketbai', ticketbai_qr_url: ` ${TBAI_URL} `, verifactu_qr_url: AEAT_URL }),
+      TBAI_URL,
+    );
+  });
+
+  it('returns empty (no QR) when the TicketBAI URL is missing', () => {
+    assert.equal(buildDocumentQrText({ qr_mode: 'ticketbai', documentno: 'INV-1' }), '');
+  });
+});
+
+describe('computeDocumentQrDataUrl — TicketBAI mode', () => {
+  it('encodes the TicketBAI URL at the fiscal QR options (level M, 400px)', async () => {
+    const calls = [];
+    const fakeQrcode = { toDataURL: async (text, opts) => { calls.push({ text, opts }); return 'data:image/png;base64,T'; } };
+    await computeDocumentQrDataUrl({ qr_mode: 'ticketbai', ticketbai_qr_url: TBAI_URL }, { qrcode: fakeQrcode });
+    assert.deepEqual(calls, [{ text: TBAI_URL, opts: { width: 400, margin: 1, errorCorrectionLevel: 'M' } }]);
+  });
+});
+
+describe('print-sales-invoice contract — the fiscal QR mode comes from data presence', () => {
+  const contract = JSON.parse(readFileSync(join(ARTIFACTS_DIR, 'print-sales-invoice', 'report-contract.json'), 'utf8'));
+  const sql = contract.sql.header;
+
+  it('reads the TicketBAI URL and identifier and picks ticketbai first', () => {
+    assert.match(sql, /'em_tbai_url' AS ticketbai_qr_url/);
+    assert.match(sql, /'em_tbai_idtbai' AS ticketbai_id/);
+    assert.match(sql, /CASE WHEN COALESCE\(btrim\(to_jsonb\(i\) ->> 'em_tbai_url'\), ''\) <> '' THEN 'ticketbai' ELSE 'verifactu' END AS qr_mode/);
+  });
+});
+
+describe('print-sales-invoice template — TicketBAI QR block (ETP-6598)', () => {
+  const templateContent = expandDocumentPartials(
+    readFileSync(join(ARTIFACTS_DIR, 'print-sales-invoice', 'template.hbs'), 'utf8'),
+  );
+  const helpersPath = join(ARTIFACTS_DIR, 'print-sales-invoice', 'helpers.js');
+  const helpersCode = existsSync(helpersPath) ? readFileSync(helpersPath, 'utf8') : '';
+
+  function render(header) {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb, helpersCode);
+    const html = hb.compile(templateContent)({
+      css: '', meta: { title: 'Sales Invoice', filters: [], params: {} }, header, lines: [], taxes: [],
+    });
+    return html.slice(html.indexOf('<body>'));
+  }
+
+  it('prints the TicketBAI identifier above the QR, and no Verifactu legend', async () => {
+    const header = { qr_mode: 'ticketbai', ticketbai_qr_url: TBAI_URL, ticketbai_id: TBAI_ID, verifactu_qr_url: AEAT_URL };
+    header.qrDataUrl = await computeDocumentQrDataUrl(header);
+    const html = render(header);
+    assert.ok(html.indexOf(TBAI_ID) < html.indexOf('class="ticketbai-qr-img"'));
+    assert.equal((html.match(/data:image\/png;base64,/g) || []).length, 1);
+    assert.ok(!html.includes('QR Tributario:'));
+    assert.ok(!html.includes('<div class="verifactu-qr">'));
+  });
+
+  it('prints nothing when the TicketBAI URL is missing', async () => {
+    const header = { qr_mode: 'ticketbai', ticketbai_id: TBAI_ID };
+    header.qrDataUrl = await computeDocumentQrDataUrl(header);
+    const html = render(header);
+    assert.ok(!html.includes('data:image/png;base64,'));
+    assert.ok(!html.includes(TBAI_ID));
   });
 });

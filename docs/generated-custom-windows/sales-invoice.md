@@ -252,6 +252,47 @@ Verifactu config table. The other seven printables are untouched.
 The VERI\*FACTU logo is **not** rendered: art. 20.1.b requires the *phrase* «Factura verificable
 en la sede electrónica de la AEAT» **or** the «VERI\*FACTU» mark, and the phrase alone complies.
 
+The app's own PDF (`useInvoicePdf.js` → `DOCUMENT_TEMPLATE`, used by the preview, download, email
+and print) and the server-side render (`SalesInvoicePrintableData`, `com.etendoerp.go`) print the
+same VERI\*FACTU block from `etvfacQRURL`; the three paths and their keys are tabulated in
+`docs/document-printables.md`, "The sales invoice's fiscal QR".
+
+## TicketBAI QR and identifier on the printable — ETP-6598
+
+A sales invoice sent to a Diputación Foral prints its **TicketBAI QR** with the **TicketBAI
+identifier** above it, at the top of the invoice, on every print path. Before ETP-6598 only the
+VERI\*FACTU QR existed, so TicketBAI invoices printed no fiscal QR at all.
+
+**Where the content comes from.** As with VERI\*FACTU, nothing is built here. The classic
+TicketBAI module (`com.smf.ticketbai`, `SynchronizeUtils`) stores the QR URL in
+`C_Invoice.EM_Tbai_Url` and the identifier (`TBAI-…`) in `C_Invoice.EM_Tbai_Idtbai` when the
+invoice is sent; the printable encodes the URL verbatim and prints the identifier as text. Until
+the invoice has been sent both are empty and no TicketBAI block is printed.
+
+**TicketBAI wins over VERI\*FACTU, and only one QR is ever printed.** When `EM_Tbai_Url` is filled
+the invoice prints the TicketBAI block and never the VERI\*FACTU one, even if `EM_Etvfac_Qr_Url` is
+also filled: the two systems are mutually exclusive by territory (a Basque foral invoice is outside
+VERI\*FACTU), and the TicketBAI URL is only written once the invoice was actually sent to a
+Diputación, so it is the stronger evidence of which system the invoice belongs to. The choice is
+made from the data, not from the organization's fiscal configuration.
+
+| Path | How it gets the columns | Choice | Output |
+|---|---|---|---|
+| SPA (`useInvoicePdf.js` → `buildInvoiceData`) | `GET /sws/neo/sales-invoice/header/{id}?_extraProperties=tbaiUrl,tbaiIdtbai` — the columns have no AD field on this tab, so the spec does not serve them by default (and `etvfacQRURL` stays discarded in `decisions.json`, see above) | `selectInvoiceFiscalQr(header)` | data keys `ticketbaiQrDataUrl` + `ticketbaiId`, or `verifactuQrDataUrl`; the others `null` |
+| Server-side render (`SalesInvoicePrintableData`, `com.etendoerp.go`) | the same GET and `_extraProperties` (`HEADER_EXTRA_PROPERTIES`) | `fiscalQr(header)` | the same three keys (JSON `null` when absent) |
+| `print-sales-invoice` artifact (report server) | header SQL: `to_jsonb(i) ->> 'em_tbai_url' AS ticketbai_qr_url`, `to_jsonb(i) ->> 'em_tbai_idtbai' AS ticketbai_id` (safe without the TicketBAI module installed) | `qr_mode = 'ticketbai'` when `em_tbai_url` is non-blank, else `'verifactu'` | `header.qrDataUrl` + `header.ticketbai_id` |
+
+**Rendering.** An ISO/IEC 18004 symbol at error-correction level M, 40×40 mm with a 6 mm quiet
+zone — the VERI\*FACTU geometry, which sits inside TicketBAI's required 30–40 mm range, through
+the same `computeDocumentQrDataUrl` helper. The identifier is printed **above** the QR, centred,
+with no label or caption, as classic's `TBAI_Invoice.jrxml` does (`.inv-tbai-qr*` in
+`printableSources.js`, `.ticketbai-qr*` in `artifacts/print-sales-invoice/template.hbs`). The
+identifier is printed only when the QR was produced.
+
+The shared helper (`report-html-helpers.js`) has a copy in `schema_forge_core`
+(`cli/src/report-html-helpers.js`) that must stay identical; how the pair is guarded, the decision
+(D31) and the tests: `docs/document-printables.md`, "The sales invoice's fiscal QR".
+
 ## Follow-up shipment after Confirm — ETP-5576
 
 Confirming an invoice that ends **Completed** with quantities still pending to ship no longer sends the
@@ -1286,6 +1327,8 @@ siiCutoverDate)` gained a 6th parameter — `useFiscalConfig().earliestSiiCutove
 `siiEligibleByDate = showSii && isSifEligibleByDate(invoice?.accountingDate,
 siiCutoverDate)`. SII books by accounting date, not invoice date — same rule
 `useFiscalStatus.js`'s own `siiEligible` check and `isSifEligibleByDate`'s doc already use.
+**Superseded for sales invoices by ETP-6598** — see "SII scope by date: sales by invoice date,
+purchases by accounting date" below.
 Fail-safe: with no cutover date on file, SII is never pending, mirroring
 `isSifEligibleByDate`'s own default. `SendToSifButton.jsx` (removed in ETP-5700; that gate now lives in
 `useInvoiceSifSending.js`) and `useInvoicePreview.js` (both
@@ -1303,8 +1346,44 @@ cutover showed "Pendiente" here while correctly showing a dash everywhere else.
 **Fix:** `SiiStatusBadge` gained an `eligible` prop — renders a dash immediately when falsy,
 before touching `estado` at all. `useSifFieldPatcher.js` computes it as `siiEligible = showSii
 && isSifEligibleByDate(data?.accountingDate, earliestSiiCutoverDate)` (same accounting-date
-rule as above) and returns it in its hook result; `SifTab.jsx` passes `data?.aeatsiiEstado`
-and the new `siiEligible` value into the badge.
+rule as above — superseded by ETP-6598, below) and returns it in its hook result; `SifTab.jsx`
+passes `data?.aeatsiiEstado` and the new `siiEligible` value into the badge.
+
+### SII scope by date: sales by invoice date, purchases by accounting date (ETP-6598)
+
+Only invoices from the organization's SII adoption date (`fechaAcogidaSII`, the
+`earliestSiiCutoverDate` of `useFiscalConfig`) onwards go to SII. Which date of the invoice is
+compared with it **depends on the direction**, as in Classic:
+
+| Direction | Reference date | Why |
+|---|---|---|
+| Sales (`sales-invoice`, `sales-order`) | **invoice date** (`invoiceDate`, `DateInvoiced`) | Classic's scheduled send (`SendInvoicesGroupsToAEAT`) and `FacturasEventHandler.checkSalesInvoiceWindow` compare `DateInvoiced`. A sale invoiced before the adoption date but booked after it is **not** in scope |
+| Purchases (`purchase-invoice`) | **accounting date** (`accountingDate`, `DateAcct`, which `aeatsiiFechaRegCont` mirrors) | the purchase book is ordered by registration date |
+
+Until ETP-6598 every SII gate compared the accounting date in both directions (the "SII books
+by accounting date" rule of the ETP-5432 items above), so a sale invoiced before adoption and
+booked after it showed as pending and was offered to "Enviar a SIF".
+
+**One helper, every surface.** The rule lives only in `shared/fiscalTargets.js`:
+
+- `getSiiReferenceDate(invoice, isSales)` returns the date to compare
+  (`isSales ? invoiceDate : accountingDate`);
+- `isSiiInvoiceEligibleByDate(invoice, isSales, siiAdoptionDate)` applies it through
+  `isSifEligibleByDate` (same fail-safe: no adoption date or no reference date means not
+  eligible);
+- `isSalesSpec(specName)` is the single direction test (`sales-invoice`, `sales-order`), also
+  used by `getInvoiceFiscalTargets`.
+
+Every SII date gate calls `isSiiInvoiceEligibleByDate`, never `isSifEligibleByDate` with a
+hand-picked field: the send action (`getPendingSifTargets` in `sifSending.js`), the preview badge
+(`useFiscalStatus.js`), the SIF tab badge (`useSifFieldPatcher.js`), this window's list badge
+(`fiscalBadgeStatus.js`) and the purchase-invoice list columns
+(`PurchaseInvoiceHeaderTable.jsx`, `artifacts/purchase-invoice/custom/InvoiceHeaderTable.jsx`).
+The fiscal monitor follows the same split per tab (Emitidas on `invoiceDate`, Recibidas on
+`accountingDate`) — see `fiscal-monitor.md`, "Earliest-cutover-date gate on SII's
+counts/list/export". TicketBAI keeps the invoice date and VERI*FACTU `created`; neither changed.
+Tests: `shared/__tests__/fiscalTargets.test.js`, `sifSending.test.js`,
+`useFiscalStatus.vitest.jsx`, `SifTab.vitest.jsx`, `fiscalBadgeStatus.vitest.js`.
 
 ## Accounting dimension visibility per section — ETP-4529
 

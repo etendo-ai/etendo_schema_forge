@@ -58,7 +58,7 @@ function initialState(defaultOrgId, period, level, config) {
     compare: '', columns: 'total', splitBy: '', level, groupBy: '', compareMovements: false,
     ...config.toggleDefaults,
   };
-  for (const { name } of config.pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null });
+  for (const { name } of config.pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   return state;
 }
 

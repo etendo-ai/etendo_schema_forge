@@ -1326,6 +1326,9 @@ const COMPLETED_STATUSES = new Set([
  *   August         → no separate rule needed: August's own "following month"
  *   deadline is already September 20, which is where July's extended
  *   deadline lands too — both converge on the same date.
+ *   December       → EXCEPTION: January 30 of the FOLLOWING year, not January
+ *   20. The last period of the year is filed during the first 30 days of
+ *   January (art. 81 RIVA), exactly like the quarterly 4T above (ETP-6598).
  *
  * ── Deliberately NOT modeled: weekend/holiday shifting ──
  *   AEAT shifts a deadline to the next business day when it falls on a

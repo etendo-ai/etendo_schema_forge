@@ -37,7 +37,8 @@ export function useProductsPrunedToCategories(state, setState) {
           if (s.M_Product_ID !== products || s.M_Product_Category_ID !== categories) return s; // the user moved on meanwhile
           const names = s._names_M_Product_ID ?? (s._display_M_Product_ID ? s._display_M_Product_ID.split(', ') : null);
           const keptNames = names ? ids.map((id, i) => (offered.has(id) ? names[i] : null)).filter((n) => n != null) : null;
-          return { ...s, M_Product_ID: kept.join(','), _display_M_Product_ID: keptNames ? keptNames.join(', ') : '', _names_M_Product_ID: keptNames };
+          const keptItems = s._items_M_Product_ID ? s._items_M_Product_ID.filter((i) => offered.has(i.id)) : null;
+          return { ...s, M_Product_ID: kept.join(','), _display_M_Product_ID: keptNames ? keptNames.join(', ') : '', _names_M_Product_ID: keptNames, _items_M_Product_ID: keptItems };
         });
       })
       .catch(() => {});

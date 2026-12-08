@@ -545,6 +545,35 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
     });
   });
 
+  // The picker remounts when its accordion section is folded and reopened, seeded from names only: the page hands
+  // back the rows `onChange` gave it (`items`), so the pinned committed inactive row keeps its marker.
+  it('keeps the inactive marker of a committed row after its section is folded and reopened', async () => {
+    const user = userEvent.setup();
+    let firstPage = [{ id: 'bp1', name: 'Acme', active: 'N' }];
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      if (url === '/api/reports') return Promise.resolve(makeReportsListResponse({ ...MULTI_REPORT, sections: [{ id: 'primary', label: { en_US: 'Primary' } }] }));
+      if (typeof url === 'string' && url.includes('businessPartner')) return Promise.resolve(makeSelectorResponse(firstPage));
+      return Promise.resolve(makeSelectorResponse([]));
+    });
+
+    render(<ReportViewerPage />);
+    await user.click(await screen.findByTestId('PopupMultiSelector__open'));
+    await user.click(await screen.findByRole('checkbox', { name: /Acme/ }));
+    await user.click(screen.getByTestId('PopupMultiSelector__confirm'));
+
+    await user.click(screen.getByTestId('ReportSidebar__section-primary'));
+    expect(screen.queryByTestId('PopupMultiSelector__open')).toBeNull();
+    await user.click(screen.getByTestId('ReportSidebar__section-primary'));
+
+    firstPage = [{ id: 'bp2', name: 'Globex', active: 'Y' }]; // the committed row is not on the first page any more
+    await user.click(await screen.findByTestId('PopupMultiSelector__open'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    const [pinned, other] = screen.getAllByTestId('PopupMultiSelector__option');
+    expect(within(pinned).getByRole('checkbox', { name: /Acme/ })).toBeChecked();
+    expect(within(pinned).getByTestId('PopupMultiSelector__inactive')).toBeInTheDocument();
+    expect(within(other).queryByTestId('PopupMultiSelector__inactive')).toBeNull();
+  });
+
   it('shows "N more" indicator when more than 3 partners are confirmed', async () => {
     const user = userEvent.setup();
     const manyPartners = Array.from({ length: 5 }, (_, i) => ({ id: `bp${i}`, name: `Partner ${i}` }));
@@ -1839,7 +1868,7 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     expect(c).not.toBeDisabled();
     await user.click(c);
     await user.click(screen.getByText('accept'));
-    expect(onChange).toHaveBeenCalledWith('b,c', 'Beta, Gamma', ['Beta', 'Gamma']);
+    expect(onChange).toHaveBeenCalledWith('b,c', 'Beta, Gamma', ['Beta', 'Gamma'], [{ id: 'b', name: 'Beta' }, { id: 'c', name: 'Gamma' }]);
   });
 
   it('seeds one chip per entry of displayNames, so a name with a comma stays one chip', async () => {
@@ -1862,7 +1891,7 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     await user.click(within(rowB).getByRole('checkbox'));
     expect(within(rowB).getByRole('checkbox')).toBeChecked();
     await user.click(screen.getByText('accept'));
-    expect(onChange).toHaveBeenCalledWith('a,b', 'Acme, Beta', ['Acme', 'Beta']);
+    expect(onChange).toHaveBeenCalledWith('a,b', 'Acme, Beta', ['Acme', 'Beta'], [{ id: 'a', name: 'Acme' }, { id: 'b', name: 'Beta' }]);
   });
 
   it('names the checkbox by the row text', async () => {
@@ -1881,6 +1910,52 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     const remove = screen.getAllByRole('button', { name: 'dynamicReportRemoveFilter' });
     expect(remove).toHaveLength(2);
     await user.click(remove[0]);
-    expect(onChange).toHaveBeenCalledWith('i2', 'Beta', ['Beta']);
+    expect(onChange).toHaveBeenCalledWith('i2', 'Beta', ['Beta'], [{ id: 'i2', name: 'Beta' }]);
+  });
+  // ETP-6618 (QA CP-8d): a committed row the first page does not hold (hundreds of System taxes) still reopens checked, on top.
+  it('reopens with the committed rows checked and on top, even when the first page does not list them', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'x', name: 'Another tax' }]));
+    render(<PopupMultiSelector selector="tax" label="Taxes" value="t1,t2" displayValue="IVA Normal, Entregas IVA 21%" displayNames={['IVA Normal', 'Entregas IVA 21%']} onChange={vi.fn()} />);
+    await user.click(screen.getByText('editSelection'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(3));
+    const rows = screen.getAllByTestId('PopupMultiSelector__option');
+    expect(within(rows[0]).getByRole('checkbox', { name: 'IVA Normal' })).toBeChecked();
+    expect(within(rows[1]).getByRole('checkbox', { name: 'Entregas IVA 21%' })).toBeChecked();
+    expect(within(rows[2]).getByRole('checkbox', { name: 'Another tax' })).not.toBeChecked();
+  });
+
+  // ETP-6618: the chips are seeded from names only, so the host hands back what `onChange` gave it (`items`) and a
+  // pinned committed row keeps the inactive marker a search result shows.
+  it('hands the picked rows back with their active flag, and a remount fed those items pins the inactive row marked', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'n1', name: 'IVA Normal', active: 'N' }]));
+    const onChange = vi.fn();
+    const first = render(<PopupMultiSelector selector="tax" label="Taxes" onChange={onChange} />);
+    await user.click(screen.getByText('Taxes'));
+    await user.click(await screen.findByRole('checkbox', { name: /IVA Normal/ }));
+    await user.click(screen.getByText('accept'));
+    const items = onChange.mock.calls.at(-1)[3];
+    expect(items).toEqual([{ id: 'n1', name: 'IVA Normal', active: 'N' }]);
+    first.unmount();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'x', name: 'Another tax', active: 'Y' }]));
+    render(<PopupMultiSelector selector="tax" label="Taxes" value="n1" displayNames={['IVA Normal']} items={items} onChange={onChange} />);
+    await user.click(screen.getByText('editSelection'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    const [pinned, other] = screen.getAllByTestId('PopupMultiSelector__option');
+    expect(within(pinned).getByTestId('PopupMultiSelector__inactive')).toBeInTheDocument();
+    expect(within(other).queryByTestId('PopupMultiSelector__inactive')).toBeNull();
+    // Kept as it was, the row's flag goes back out with the next confirm.
+    await user.click(screen.getByText('accept'));
+    expect(onChange.mock.calls.at(-1)[3]).toEqual([{ id: 'n1', name: 'IVA Normal', active: 'N' }]);
+  });
+
+  it('pins a committed row with no marker when the host passes no items', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'x', name: 'Another tax', active: 'Y' }]));
+    render(<PopupMultiSelector selector="tax" label="Taxes" value="n1" displayNames={['IVA Normal']} onChange={vi.fn()} />);
+    await user.click(screen.getByText('editSelection'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    expect(screen.queryByTestId('PopupMultiSelector__inactive')).toBeNull();
   });
 });
