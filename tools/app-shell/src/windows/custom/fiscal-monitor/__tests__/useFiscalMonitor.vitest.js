@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-monitor/useFiscalMonitor.js
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { renderHook, act, waitFor } from '@testing-library/react';
 
@@ -87,9 +88,7 @@ describe('useFiscalMonitor — sii profile', () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(VF_CFG_RESP) })
       // fetchSiiParentId
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(SII_ORG_RESP) })
-      // fetchCount x4 (issued, received, issuedPrev, receivedPrev)
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(COUNT_10_RESP) })
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(COUNT_5_RESP) })
+      // fetchCount x2 (issued, received) — current period only (ETP-6598)
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(COUNT_10_RESP) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(COUNT_5_RESP) });
   });
@@ -110,6 +109,16 @@ describe('useFiscalMonitor — sii profile', () => {
     expect(result.current.kpis.sii).toBeDefined();
     expect(result.current.kpis.sii.issued).toBe(10);
     expect(result.current.kpis.sii.received).toBe(5);
+  });
+
+  // ETP-6598: the SII list only shows the current period, so the badges must not count the
+  // (previousPeriod) entities — they are not even requested.
+  it('does not count the previous-period SII entities', async () => {
+    const { result } = renderHook(() => useFiscalMonitor(ORG, API));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const urls = mockApiFetch.mock.calls.map(([url]) => decodeURIComponent(String(url)));
+    expect(urls.some((u) => u.includes('previousPeriod'))).toBe(false);
+    expect(result.current.kpis.sii).toEqual({ issued: 10, received: 5 });
   });
 
   it('siiParentId is null when organizations returns empty', async () => {
@@ -256,9 +265,7 @@ describe('useFiscalMonitor — sii+tbai profile', () => {
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(VF_CFG_RESP) })
       // fetchSiiParentId
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(SII_ORG_RESP) })
-      // fetchCount x4 for sii
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(COUNT_10_RESP) })
-      .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(COUNT_5_RESP) })
+      // fetchCount x2 for sii (issued, received — current period only, ETP-6598)
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(COUNT_10_RESP) })
       .mockResolvedValueOnce({ ok: true, json: () => Promise.resolve(COUNT_5_RESP) })
       // tbai: total + 4 criteria counts

@@ -8,7 +8,7 @@ import { neoBase } from '@/components/related-documents/helpers.js';
 import { formatAmount } from '@/lib/formatAmount.js';
 import { UploadSimpleIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, PAGE_SIZE, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, PAGE_SIZE, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { pickMostRecentMotivo } from './fiscalMonitor.utils.js';
 import {
   SII_SPEC,
@@ -20,17 +20,13 @@ import {
   SII_DATE_FIELD,
 } from './useFiscalMonitor.js';
 
-// Reference list: SII invoice type keys → display names (from AD_Ref_List)
-const SII_TIPO_NAMES = {
-  F1: 'Factura',
-  F2: 'Factura simplificada',
-  F4: 'Asiento resumen facturas simplificadas',
-  R:  'Factura rectificativa',
-  F5: 'Importaciones (DUA)',
-  F6: 'Justificantes contables',
-  LC: 'Aduanas - Liquidación complementaria',
+// Reference list: SII invoice type keys (from AD_Ref_List) → i18n keys
+// `fiscalMonitor.sii.tipo.<code>`. Unknown codes are shown raw.
+const SII_TIPO_CODES = new Set(['F1', 'F2', 'F4', 'R', 'F5', 'F6', 'LC']);
+const siiTipoLabel = (ui, raw) => {
+  if (!raw) return '—';
+  return SII_TIPO_CODES.has(raw) ? ui(`fiscalMonitor.sii.tipo.${raw}`) : raw;
 };
-const siiTipoLabel = (raw) => raw ? (SII_TIPO_NAMES[raw] ?? raw) : '—';
 
 const SUBTAB_ENTITIES = {
   issued:           SII_EMITIDAS_ENTITY,
@@ -52,18 +48,20 @@ const SUBTAB_ENTITIES = {
  * attempts, so a currently-accepted invoice (`CO`) must never export a
  * motivo, no matter what an old failed attempt in its history says.
  */
-function buildSiiExportCols(motivoMap) {
+// Headers and values are translated with the same keys as the grid; the status column carries
+// the StatusPill label, not the raw AD code (ETP-6598).
+function buildSiiExportCols(motivoMap, ui, partyLabelKey) {
   return [
-    { label: 'Date',             get: r => r.invoiceDate ?? '' },
-    { label: 'Invoice No.',      get: r => r.documentNo ?? '' },
-    { label: 'Business Partner', get: r => r['businessPartner$_identifier'] ?? r.businessPartnerIdentifier ?? r.businessPartner ?? '' },
-    { label: 'Type',             get: r => siiTipoLabel(r.aeatsiiClaveTipo ?? r.aeatsiiClaveTipoFc) },
-    { label: 'Total',            get: r => r.grandTotalAmount ?? '' },
-    { label: 'Currency',         get: r => r['currency$_identifier'] ?? '' },
-    { label: 'Status',           get: r => r.aeatsiiEstado ?? '' },
-    { label: 'CSV',              get: r => r.cdigoCSV ?? '' },
-    { label: 'Error Code',       get: r => r.aeatsiiErrorCode ?? '' },
-    { label: 'Error',            get: r => (isErrorStatus(r.aeatsiiEstado) ? (r.aeatsiiErrorMsg || motivoMap[r.id]) : null) || '' },
+    { label: ui('fiscalMonitor.col.date'),          get: r => r.invoiceDate ?? '' },
+    { label: ui('fiscalMonitor.col.invoiceNumber'), get: r => r.documentNo ?? '' },
+    { label: ui(partyLabelKey),                     get: r => r['businessPartner$_identifier'] ?? r.businessPartnerIdentifier ?? r.businessPartner ?? '' },
+    { label: ui('fiscalMonitor.col.type'),          get: r => siiTipoLabel(ui, r.aeatsiiClaveTipo ?? r.aeatsiiClaveTipoFc) },
+    { label: ui('fiscalMonitor.col.total'),         get: r => r.grandTotalAmount ?? '' },
+    { label: ui('currency'),                        get: r => r['currency$_identifier'] ?? '' },
+    { label: ui('fiscalMonitor.col.status'),        get: r => statusLabel(ui, r.aeatsiiEstado) ?? '' },
+    { label: ui('fiscalMonitor.col.csv'),           get: r => r.cdigoCSV ?? '' },
+    { label: ui('fiscalMonitor.col.errorCode'),     get: r => r.aeatsiiErrorCode ?? '' },
+    { label: ui('fiscalMonitor.col.errorReason'),   get: r => (isErrorStatus(r.aeatsiiEstado) ? (r.aeatsiiErrorMsg || motivoMap[r.id]) : null) || '' },
   ];
 }
 
@@ -236,7 +234,7 @@ function SiiTableContent({
                   businessPartner: (<td>
                   {row['businessPartner$_identifier'] ?? row.businessPartnerIdentifier ?? row.businessPartner ?? '—'}
                 </td>),
-                  aeatsiiClaveTipo: (<td>{siiTipoLabel(row.aeatsiiClaveTipo ?? row.aeatsiiClaveTipoFc)}</td>),
+                  aeatsiiClaveTipo: (<td>{siiTipoLabel(ui, row.aeatsiiClaveTipo ?? row.aeatsiiClaveTipoFc)}</td>),
                   grandTotalAmount: (<td className="num">{formatAmount(row.grandTotalAmount, row['currency$_identifier'])}</td>),
                   aeatsiiEstado: (<td>
                   <StatusPill
@@ -384,7 +382,7 @@ export default function SiiMonitorSection({
         `/${SII_SPEC}/${encodeURIComponent(SUBTAB_ENTITIES[entityKey])}`,
         exportParams,
         `sii_${tab}_${period}`,
-        buildSiiExportCols(exportMotivoMap),
+        buildSiiExportCols(exportMotivoMap, ui, partyLabelKey),
       );
     } finally {
       setExporting(false);
@@ -392,8 +390,9 @@ export default function SiiMonitorSection({
   }
 
   const siiKpis        = kpis?.sii ?? {};
-  const issuedTotal    = (siiKpis.issued ?? 0) + (siiKpis.issuedPrevious ?? 0);
-  const receivedTotal  = (siiKpis.received ?? 0) + (siiKpis.receivedPrevious ?? 0);
+  // Badges count the current period only — the same rows the list shows (ETP-6598).
+  const issuedTotal    = siiKpis.issued ?? 0;
+  const receivedTotal  = siiKpis.received ?? 0;
   const inner = (
     <>
       {/* Invoice type tabs — only in standard (non-compact) mode */}

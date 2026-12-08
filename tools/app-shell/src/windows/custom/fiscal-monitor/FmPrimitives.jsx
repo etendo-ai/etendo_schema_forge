@@ -42,11 +42,21 @@ const STATUS_CONFIG = {
   vf_pending:         { cls: 'pending', labelKey: 'fiscalMonitor.status.vf.pending' },
 };
 
+/**
+ * The translated label StatusPill shows for a status code (SII code, TBAI estado or a
+ * mapVfStatus key). Unknown codes are returned as-is. Shared with the CSV exports so the
+ * file carries the same text as the screen, never the raw code (ETP-6598).
+ */
+export function statusLabel(ui, estado) {
+  const cfg = STATUS_CONFIG[estado];
+  return cfg ? ui(cfg.labelKey) : estado;
+}
+
 export const StatusPill = ({ estado, onClick, title: titleProp }) => {
   const ui = useUI();
   const cfg = STATUS_CONFIG[estado];
   const cls  = cfg?.cls  ?? 'pending';
-  const text = cfg ? ui(cfg.labelKey) : (estado ?? '—');
+  const text = statusLabel(ui, estado) ?? '—';
   if (onClick) {
     return (
       <button

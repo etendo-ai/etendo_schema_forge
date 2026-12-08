@@ -227,3 +227,28 @@ describe('SiiMonitorSection — CSV export "Error" column fallback (ETP-4784 #3)
     expect(getCsv()).toContain('Header error message');
   });
 });
+
+// ETP-6598 — the export carries the grid's translated headers and the StatusPill label for the
+// status and the SII type, never hardcoded English headers, raw AD codes or hardcoded Spanish.
+describe('SiiMonitorSection — CSV export is translated', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('uses ui() headers and translated status/type values', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow({ aeatsiiClaveTipo: 'F2' })], []);
+    const getCsv = captureDownloadedCsv();
+
+    render(<SiiMonitorSection {...baseProps} />);
+    await userEvent.click(await screen.findByRole('button', { name: /fiscalMonitor\.export/ }));
+
+    await waitFor(() => expect(getCsv()).not.toBeNull());
+    const [header, dataLine] = getCsv().replace(/^\uFEFF/, '').split('\n');
+    expect(header).toBe([
+      'fiscalMonitor.col.date', 'fiscalMonitor.col.invoiceNumber', 'fiscalMonitor.sii.party.cliente',
+      'fiscalMonitor.col.type', 'fiscalMonitor.col.total', 'currency', 'fiscalMonitor.col.status',
+      'fiscalMonitor.col.csv', 'fiscalMonitor.col.errorCode', 'fiscalMonitor.col.errorReason',
+    ].map((h) => `"${h}"`).join(','));
+    expect(dataLine).toContain('"fiscalMonitor.status.sii.EE"');
+    expect(dataLine).not.toContain('"EE"');
+    expect(dataLine).toContain('"fiscalMonitor.sii.tipo.F2"');
+  });
+});

@@ -133,19 +133,20 @@ async function fetchSiiParentId(apiFetch, orgId) {
 async function fetchSiiMonitorData(apiFetch, orgId, cutoverDate) {
   const parentId = await fetchSiiParentId(apiFetch, orgId);
   if (!parentId) {
-    return { counts: { issued: { totalCount: 0 }, received: { totalCount: 0 }, issuedPrevious: { totalCount: 0 }, receivedPrevious: { totalCount: 0 } }, parentId: null };
+    return { counts: { issued: { totalCount: 0 }, received: { totalCount: 0 } }, parentId: null };
   }
   const cutoverCriteria = buildCutoverCriteria(cutoverDate, SII_DATE_FIELD);
   const siiParams = { parentId };
   if (cutoverCriteria.length) siiParams.criteria = JSON.stringify(cutoverCriteria);
-  const [issued, received, issuedPrev, receivedPrev] = await Promise.all([
-    fetchCount(apiFetch, SII_SPEC, SII_EMITIDAS_ENTITY,      siiParams),
-    fetchCount(apiFetch, SII_SPEC, SII_RECIBIDAS_ENTITY,     siiParams),
-    fetchCount(apiFetch, SII_SPEC, SII_EMITIDAS_ANT_ENTITY,  siiParams),
-    fetchCount(apiFetch, SII_SPEC, SII_RECIBIDAS_ANT_ENTITY, siiParams),
+  // Current period only: the list is fixed to the current period (the period toggle is hidden
+  // since ETP-5432), so the (previousPeriod) entities are not counted — counting them made the
+  // badges disagree with the rows the list can show (ETP-6598).
+  const [issued, received] = await Promise.all([
+    fetchCount(apiFetch, SII_SPEC, SII_EMITIDAS_ENTITY,  siiParams),
+    fetchCount(apiFetch, SII_SPEC, SII_RECIBIDAS_ENTITY, siiParams),
   ]);
   return {
-    counts: { issued, received, issuedPrevious: issuedPrev, receivedPrevious: receivedPrev },
+    counts: { issued, received },
     parentId,
   };
 }

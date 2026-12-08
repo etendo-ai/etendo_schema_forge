@@ -2,7 +2,7 @@
 
 ## Intent
 
-Use this window to observe the real-time submission status of electronic invoices for an organization. It adapts to the active fiscal profile (SII, TBAI, SII+TBAI, or Verifactu) and surfaces the invoices that require attention — errors, rejections, and partial acceptances — alongside aggregate KPI counts fetched from NEO Headless.
+Use this window to observe the real-time submission status of electronic invoices for an organization. It adapts to the active fiscal profile (SII, TBAI, SII+TBAI, or Verifactu) and surfaces the invoices that require attention — errors, rejections, and partial acceptances — with per-status counts (fetched from NEO Headless) shown as badges on each section's tabs and filter pills.
 
 The window is read-only. It does not create or modify invoice records; it only displays the status reported by AEAT or Hacienda Foral after submission.
 
@@ -16,9 +16,9 @@ roles. The developer debug panel remains outside this UI-theme scope.
 ## What this window should allow
 
 - Detect the active fiscal profile for the current organization and render only the relevant section(s).
-- Display KPI cards (aggregate counts per status category) at the top of each section, each clickable to jump directly to the matching table tab.
-- Show paginated invoice rows per status tab, with error codes and reasons inline when present.
-- Synchronize tab state bidirectionally: clicking a KPI card activates the matching tab; clicking a section tab highlights the matching KPI card.
+- Show the count of each category as a badge on the section's own tabs / filter pills (there is no separate row of KPI cards, see "Counts (no KPI cards)").
+- Show invoice rows per tab or filter pill, loaded 20 at a time as the user scrolls, with error codes and reasons in a dedicated column when present.
+- Keep each section's selected tab / filter pill in page state (`onTabChange` / `onFilterChange`), so it survives switching between the SII and TicketBAI system tabs of the combined view.
 - Show skeleton loading states while data is being fetched and clear error messages on failure.
 - Provide a developer debug panel (activated via keystroke sequence) for testing all profiles and layouts with mock data.
 
@@ -30,7 +30,7 @@ roles. The developer debug panel remains outside this UI-theme scope.
 |---------|-------------------|
 | `sii` | SII section only |
 | `sii-navarra` | SII section only |
-| `sii+tbai` | SII section + TBAI section (with a divider between them) |
+| `sii+tbai` | One card with two system tabs, **SII** and **TicketBAI** (`fm-system-tabs`, each with its count); the selected tab renders its section in compact mode (`SiiMonitorSection compact noWrap` / `TbaiMonitorSection noWrap`) |
 | `tbai` | TBAI section only |
 | `verifactu` | Verifactu section only |
 | `unconfigured` | Empty state with setup call-to-action |
@@ -47,9 +47,15 @@ useFiscalMonitor(orgId, apiBaseUrl)
         ↓
   computeKpis(profile, monitorData) → kpis object
         ↓
-  FiscalKpiCards (static display + click → tab navigation)
-  SiiMonitorSection / TbaiMonitorSection / VerifactuMonitorSection (paginated tables)
+  FiscalMonitorPage: record-count badge, SII | TicketBAI system-tab counts
+  SiiMonitorSection / TbaiMonitorSection / VerifactuMonitorSection
+    (kpis prop → tab / pill count badges; rows loaded 20 at a time on scroll)
 ```
+
+The `kpis` object only feeds counters (the page's record-count badge, the system-tab counts of
+`sii+tbai` and the badges on each section's tabs/pills). It is no longer rendered as KPI cards:
+`FiscalKpiCards.jsx` is still in the folder but no component imports it (see "Counts (no KPI
+cards)").
 
 Each section component fetches its own paginated rows independently, on tab/page/filter change.
 
@@ -84,12 +90,16 @@ pattern already used by `fetchConfigRecord()` (same file) and by `fetchRecord()`
 
 ## SII section (`SiiMonitorSection`)
 
-**Tabs:** Emitidas | Recibidas (with upload/download icon)
+**Tabs:** Emitidas | Recibidas (with upload/download icon, each with its count badge). In the
+standalone SII view they are tabs (`fm-tabs`); in the compact SII tab of the `sii+tbai` view the
+same two options are filter pills (`fm-filter-pills`). These are the only selectors: there is
+**no status filter** in the SII section — every status is listed, and the Status column tells
+them apart.
 
 **Period toggle:** REMOVED (ETP-5432). The "Periodo actual | Periodo anterior" segmented control
-(standard mode) and the compact-mode period dropdown were both hidden, and the 2 "· periodo
-anterior" KPI cards were dropped from `FiscalKpiCards.jsx`'s `sii` variant (leaving 2 cards instead
-of 4 — the KPI grid falls back to a new `.fm-kpis.two` CSS rule, `fiscal-monitor.css`). Root cause:
+(standard mode) and the compact-mode period dropdown were both hidden (the 2 "· periodo
+anterior" KPI cards went at the same time; the KPI cards themselves are no longer rendered at
+all, see "Counts (no KPI cards)"). Root cause:
 `AEATSII_PRESII_INVOICE` (`org.openbravo.module.sii`) doesn't implement a real rolling
 previous-period window — it only encodes a **pre-SII-enrollment bootstrap check** — so the
 "previous period" entities/KPIs showed duplicate/wrong data. This is **deferred, not fixed**: the
@@ -108,11 +118,7 @@ The tab × period combination maps to one of 4 NEO entities:
 | Recibidas | Actual | `receivedInvoices` |
 | Recibidas | Anterior | `receivedInvoices(previousPeriod)` |
 
-All entities live under spec `sii-monitor`. Pagination: 20 rows per page.
-
-**Status filter row** (second row, below the tabs): Todas | Aceptado (CO) | Aceptado con errores (AE) | Con errores | Pendiente (PE)
-
-The "Con errores" tab is a composite filter covering both `IN` (Rechazado) and `EE` (Error). For the real API it sends `operator: "inSet", value: ["IN","EE"]`; for mock data it filters both codes client-side. All other tabs send `operator: "equals"` with the single code.
+All entities live under spec `sii-monitor`. Rows are loaded 20 at a time (`PAGE_SIZE`) as the user scrolls (`ScrollSentinel`).
 
 **Columns:** Date · Invoice number · Cliente/Proveedor · Type (`aeatsiiClaveTipo` / `aeatsiiClaveTipoFc`) · Total · Status pill · Error reason · CSV AEAT
 
@@ -178,7 +184,7 @@ same `pickMostRecentMotivo()` helper. The CSV column builder — `buildSiiExport
 on-screen column: `row.aeatsiiErrorMsg || motivoMap[row.id] || ''`. If the SiiData re-fetch fails,
 export proceeds with the header-only Error column rather than failing the whole export.
 
-**KPI sync:** `onTabChange` callback encodes the combined key (`'emitidas'`, `'emitidas-anterior'`, `'recibidas'`, `'recibidas-anterior'`) and bubbles up to `FiscalMonitorPage`, which passes it back as `activeKey` to `FiscalKpiCards`.
+**Tab state:** `changeTab` reports the combined key (`'issued'` / `'received'`, or `'issued-previous'` / `'received-previous'` for the unreachable previous period) through `onTabChange` to `FiscalMonitorPage`, which stores it as `siiInitialTab` and passes it back as `initialTab`; `resolveTabState` turns it into the tab and period again. That keeps the chosen tab when the `sii+tbai` view switches to TicketBAI and back (the section unmounts in between).
 
 #### Fallback gated by the invoice's CURRENT status (ETP-4784 correction #4)
 
@@ -196,17 +202,23 @@ This same invoice was re-checked manually against the running app (`localhost:31
 
 ## TBAI section (`TbaiMonitorSection`)
 
-**Filter tabs:** Todas | Enviadas (Recibido) | Rechazadas | Con error | Pendientes
+**Filter pills:** Todas | Enviadas | Rechazadas (`fiscalMonitor.tbai.tab.all`, `fiscalMonitor.tbai.pill.sent`, `fiscalMonitor.tbai.pill.rejected`), each with its count badge. "Todas" is shown only in the standalone TBAI view (not inside the `sii+tbai` card, `noWrap`).
 
-Status is server-filtered via a `criteria` JSON parameter on the NEO request (`fieldName: estado, operator: equals, value: <status>`). The "Todas" tab omits the criteria parameter.
+| Pill | Status criteria (`estado`) | Count badge |
+|------|----------------------------|-------------|
+| Todas | none | `kpis.tbai.total` |
+| Enviadas | `operator: equals`, `Recibido` | `kpis.tbai.received` |
+| Rechazadas | `operator: inSet`, `['Rechazado', 'Error']` | `kpis.tbai.rejected + kpis.tbai.error` |
+
+Status is server-filtered via a `criteria` JSON parameter on the NEO request, merged with the cutover criteria (see below). There is no "Pendientes" pill: pending rows (`Pendiente`) appear under "Todas" only.
 
 Entity: `sincronización` under spec `tbai-facturas-enviadas`.
 
-**Columns:** Date · Invoice number · Description · Signature (check icon when `estado === 'Recibido'`) · Status pill · Error reason
+**Columns:** Date · Invoice number · Direction (see "Direction column") · Description · Signature (check icon when `estado === 'Recibido'`) · Status pill · Error reason
 
 The Invoice number column renders `invoiceIdentifier ?? invoice` — the Etendo FK identifier field when present, falling back to the raw FK id.
 
-KPI card "Con error / Rechazadas" aggregates both `rechazado` and `error` counts.
+The "Rechazadas" pill count aggregates both the `rechazado` and the `error` counts.
 
 ### Error reason (ETP-4784)
 
@@ -432,18 +444,16 @@ invoice's row opens the correct preview spec rather than always trying `sales-in
 
 ## Verifactu section (`VerifactuMonitorSection`)
 
-**Status tabs:** Aceptadas | Parcialmente aceptadas | Rechazadas | Inválidas
+**Filter pills:** Correctas | Con problemas (`fiscalMonitor.verifactu.pill.correct` / `.problems`, `data-testid="fm-tabs"`), each with its count badge. The four status entities under spec `monitor-verifactu` are grouped into the two pills:
 
-Each tab maps to a dedicated NEO entity under spec `monitor-verifactu`:
+| Pill | Entities read | Loading | Count badge |
+|------|---------------|---------|-------------|
+| Correctas (`correct`, default) | `facturasAceptadas` | `fetchCorrect`: 20 rows at a time as the user scrolls | `kpis.verifactu.accepted` |
+| Con problemas (`problems`) | `facturasParcialmenteAceptadas` + `facturasRechazadas` + `facturasInválidas` | `fetchProblems`: the three in parallel, merged into one list, loaded at once | `partiallyAccepted + rejected + invalid` |
 
-| Tab | Entity |
-|-----|--------|
-| Aceptadas | `facturasAceptadas` |
-| Parcialmente aceptadas | `facturasParcialmenteAceptadas` |
-| Rechazadas | `facturasRechazadas` |
-| Inválidas | `facturasInválidas` |
+Each row's own `verifactuSendingStatus` (mapped by `mapVfStatus`) drives its Status pill, so the "Con problemas" list still tells partially accepted (`AE`), rejected (`ER`) and invalid (`IN`) rows apart.
 
-**Columns:** Invoice number · Issuer NIF · Type · CSV AEAT · Status pill · Error reason (`[codeError] errorReason`)
+**Columns:** selection checkbox · Invoice number · Operation type (`fiscalMonitor.col.operationType`, `typeOperation$_identifier`) · CSV AEAT · Status pill · Error reason (`[codeError] errorReason`). There is no issuer NIF column.
 
 ### Error resolution (`VfSolveErrorModal`)
 
@@ -498,7 +508,7 @@ backend already refuses to resend it; the UI matches that:
 
 `isPendingStatus` matches `PE` (SII) and `Pendiente` (TBAI). The `StatusPill` component accepts an optional `title` prop that overrides the default tooltip — callers that want the `openInvoice` label pass it explicitly.
 
-For SII rows, the spec hint (`'sales-invoice'` or `'purchase-invoice'`) is derived from the active tab (Emitidas → sales, Recibidas → purchase) so `handleInvoiceOpen` tries the correct spec first. For TBAI rows the hint is always `'sales-invoice'` because TBAI applies to sales invoices only.
+For SII rows, the spec hint (`'sales-invoice'` or `'purchase-invoice'`) is derived from the active tab (Emitidas → sales, Recibidas → purchase) so `handleInvoiceOpen` tries the correct spec first. For TBAI rows the hint comes from `isSalesRow(row)` (`'sales-invoice'` or `'purchase-invoice'`, see "Direction column — sales vs. purchase").
 
 ## Certificate expiry banner (`CertExpiryBanner`)
 
@@ -508,15 +518,26 @@ For SII rows, the spec hint (`'sales-invoice'` or `'purchase-invoice'`) is deriv
 
 Debug: the debug panel exposes a "Cert expiry" toggle (None / 45d warn / 20d crit) that bypasses the API call and injects a mock `daysLeft` directly.
 
-## KPI cards (`FiscalKpiCards`)
+## Counts (no KPI cards)
 
-Each system gets a row of clickable metric cards above its section. Clicking a card calls `onPick(key)` which sets the parent's `siiInitialTab` / `tbaiInitialFilter` / `veriInitialTab` state, which flows down as `initialTab`/`initialFilter` to the section, triggering a `useEffect` that syncs the section's internal state.
+The page no longer renders a row of KPI cards above each section: `FiscalMonitorPage.jsx` renders
+only the SII / TBAI / VERI\*FACTU sections (since the design-system alignment of ETP-4088).
+`FiscalKpiCards.jsx` is still in the folder, but nothing imports it.
 
-| Variant | Cards |
-|---------|-------|
-| `sii` | Emitidas · Recibidas — 2 cards (ETP-5432: the 2 "· periodo anterior" cards were removed, see "Period toggle" under "SII section" above; the grid uses a new `.fm-kpis.two` CSS rule instead of the default 4-column layout) |
-| `tbai` | Total enviadas · Recibido · Con error/Rechazadas |
-| `verifactu` | Aceptadas · Parcialmente aceptadas · Rechazadas · Inválidas |
+The counts `useFiscalMonitor` computes (`computeKpis` → `kpis`) are shown as counters instead:
+
+| Where | Counter |
+|-------|---------|
+| Page title | Record-count badge (`useSetPageMeta`, see "Interaction model") |
+| `sii+tbai` system tabs | SII and TicketBAI totals |
+| SII section | Emitidas / Recibidas badges |
+| TBAI section | Todas / Enviadas / Rechazadas pill badges |
+| VERI\*FACTU section | Correctas / Con problemas pill badges |
+
+Each section receives `kpis` as a prop and reads only its own counters; a badge is hidden when its
+count is 0. The selected tab / pill is reported up through `onTabChange` / `onFilterChange` and
+stored in the page's `siiInitialTab` / `tbaiInitialFilter` / `veriInitialTab` state, which flows
+back down as `initialTab` / `initialFilter`.
 
 ## Debug mode
 
@@ -527,7 +548,7 @@ Typing the sequence `debugfiscal` anywhere in the app (any page) activates the d
 When active, `FiscalMonitorDebugPanel` appears as a fixed dark panel (top-right, z-index 9999):
 - **Profile override buttons** — clicking a profile renders that system's UI even without real config records in the DB. Clicking the active profile again clears the override and falls back to real data.
 - **Cert expiry toggle** — three buttons (None / 45d warn / 20d crit) that inject a mock `daysLeft` into `useCertExpiry`, bypassing the API call.
-- **Mock data toggle** — when on, section components receive `mockRows` from `fiscalMonitorMockData.js` instead of fetching from NEO. KPI counts are computed from `MOCK_MONITOR_DATA` (counts match the actual mock row arrays).
+- **Mock data toggle** — when on, section components receive `mockRows` from `fiscalMonitorMockData.js` instead of fetching from NEO. The tab/pill counts are computed from `MOCK_MONITOR_DATA` (counts match the actual mock row arrays).
 
 `FiscalConfigDebugPanel` appears in the same position on `/fiscal-config` and allows deleting config records per system (SII, TBAI, Verifactu, certificate) for the current org — useful for resetting onboarding state during development.
 
@@ -596,12 +617,12 @@ A role that has the SII Monitor gate but lacks one of these opens the page and t
 ## Manual verification
 
 1. Open `/fiscal-monitor` with an org that has no fiscal config — confirm the unconfigured empty state renders with the setup CTA buttons.
-2. Open with an SII org — confirm one KPI row (2 cards — Emitidas/Recibidas, see "Period toggle" removal above) and the SII table appear. Switch between Emitidas/Recibidas tabs and verify the table reloads. Confirm there is no "Periodo anterior" toggle anywhere in the section (ETP-5432).
-3. Open with an SII+TBAI org — confirm both sections render. Scroll down and confirm the TBAI section is reachable. Verify the "Y también" divider appears between them. Confirm the compact SII sub-tab (inside the combined view) also has no period dropdown.
-4. Click an SII KPI card (e.g. "Emitidas") — confirm the section tab updates to match.
-5. Click a section tab — confirm the corresponding KPI card becomes active (highlighted).
-6. Type `debugfiscal` anywhere on the page — confirm the debug panel appears top-right. Select "SII+TBAI" and enable mock data — confirm both sections render with mock rows and the KPI counts match the row counts in each tab.
-7. Switch tabs in each section under mock data — confirm the rows change (e.g. TBAI "Rechazadas" shows only 2 rows).
+2. Open with an SII org — confirm no KPI cards are shown, only the SII section with its Emitidas/Recibidas tabs (each with a count badge) and the table. Switch between Emitidas/Recibidas and verify the table reloads. Confirm there is no status filter row and no "Periodo anterior" toggle anywhere in the section (ETP-5432).
+3. Open with an SII+TBAI org — confirm a single card with the **SII** and **TicketBAI** system tabs (each with its count). The SII tab shows Emitidas/Recibidas as pills, with no period dropdown; the TicketBAI tab shows only the Enviadas/Rechazadas pills (no "Todas").
+4. In the SII+TBAI view, select "Recibidas" in the SII tab, switch to TicketBAI and back — confirm "Recibidas" is still selected (tab state kept in the page).
+5. Open with a VERI\*FACTU org — confirm the "Correctas" / "Con problemas" pills, and that "Con problemas" lists partially accepted, rejected and invalid invoices together, each with its own status pill. Confirm the columns are Invoice number · Operation type · CSV AEAT · Status · Error reason (no issuer NIF).
+6. Type `debugfiscal` anywhere on the page — confirm the debug panel appears top-right. Select "SII+TBAI" and enable mock data — confirm both system tabs render mock rows and the tab/pill count badges match the row counts.
+7. Switch tabs/pills in each section under mock data — confirm the rows change (e.g. TBAI "Rechazadas" shows 3 rows: the 2 `Rechazado` and the 1 `Error`).
 8. Refresh the page with debug mode active — confirm the panel persists (localStorage). Type `debugfiscal` again — confirm it disappears.
 9. Open `/fiscal-config` with debug mode active — confirm `FiscalConfigDebugPanel` appears and delete buttons work.
 10. In the debug panel, enable "45d warn" — confirm the amber subtle strip appears below the OrgLead bar. Enable "20d crit" — confirm it turns red and the dismiss button disappears.
@@ -619,10 +640,10 @@ A role that has the SII Monitor gate but lacks one of these opens the page and t
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/FiscalMonitorPage.vitest.jsx` — section-visibility-per-profile tests, plus (ETP-5395 Fix 3 follow-up) a `WindowAccessGuard`-renders-instead-of-the-sections regression test for a `'none'` access tier.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/useFiscalMonitor.js` — parallel config + monitor data fetcher; exports entity/spec constants for section components; fetches `resultadoValidación` (TBAI error reasons) in parallel with the TBAI count fetches, exposed as `tbaiValidationResults`. `fetchSiiParentId()` prefers the active `organizations` row (see "SII parentId resolution" above, ETP-5229). **ETP-5229 item #13:** the TBAI config fetch now pulls ALL rows (`fetchAllConfigRowsSafe`, reusing `fetchAllRows`/`earliestCutoverDate` exported from `fiscal-config/useFiscalConfig.js`) to derive `earliestTbaiCutoverDate`, exposed in the hook's state and applied via `buildCutoverCriteria()` (also exported) to `fetchTbaiData()`'s 5 count queries — see "Earliest-cutover-date gate on TBAI's counts/list/export" above. **ETP-5229 item #17:** the Verifactu config fetch was likewise switched from `fetchConfigRecord()` to `fetchAllConfigRowsSafe()` to derive `earliestVerifactuCutoverDate`, also exposed in the hook's state; `buildCutoverCriteria()` gained an optional `fieldName` param (new `VF_DATE_FIELD = 'invoiceDate'` constant, also exported) and `fetchVerifactuMonitorData()` gained a 3rd `cutoverDate` param, merged into its 4 count queries the same way TBAI's are. **ETP-5432 item #9:** SII now fetches ALL config rows via the same `fetchAllConfigRowsSafe()` (replacing the since-removed single-active-row `fetchConfigRecord()`), deriving `earliestSiiCutoverDate` and a new exported `SII_DATE_FIELD = 'invoiceDate'` constant; `fetchSiiMonitorData()` gained a 3rd `cutoverDate` param merged into its 4 count queries — see "Earliest-cutover-date gate on SII's counts/list/export" above.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/fiscalMonitor.utils.js` — `buildMonitorFetchPlan`, `computeKpis`, `pickMostRecentMotivo` (pure functions, fully tested). `pickMostRecentMotivo` builds the invoice → most-recent-`motivo` lookup used by `SiiMonitorSection`'s "Motivo error" header-empty fallback (ETP-4784 correction #2 — see above); since correction #4, it also skips a `*SiiData` row as a motivo source when that row's own `estadoRegistro` is not an error status (see "Fallback gated by the invoice's CURRENT status" above).
-- `tools/app-shell/src/windows/custom/fiscal-monitor/FiscalKpiCards.jsx` — clickable metric cards per system variant. **ETP-5432:** the `sii` variant dropped its 2 "· periodo anterior" cards (2 cards remain, not 4) — see "Period toggle" removal under "SII section" above.
+- `tools/app-shell/src/windows/custom/fiscal-monitor/FiscalKpiCards.jsx` — former clickable metric cards per system variant; **not rendered any more** (no component imports it, see "Counts (no KPI cards)").
 - `tools/app-shell/src/windows/custom/fiscal-monitor/SiiMonitorSection.jsx` — emitidas/recibidas × actual/anterior; `onTabChange` callback with combined key; dedicated "Error reason" column (`aeatsiiErrorCode`/`aeatsiiErrorMsg`) between Status and CSV AEAT, same visual pattern as Verifactu's column (see "Same layout for all three monitors" above); `fetchSubtab()` also builds a `motivoMap` (invoice → most-recent `motivo`) from the already-fetched `*SiiData` response, used to fill the column when the header field is empty (see "Header-empty fallback" above). `handleExport()` re-fetches the `*SiiData` sibling entity independently and rebuilds an `exportMotivoMap` via `pickMostRecentMotivo()`, feeding `buildSiiExportCols(motivoMap)` — the CSV export's Error column applies the same fallback as the on-screen column (see "CSV export replicates the same fallback" above). Since correction #4, both the on-screen `errorMsg` and `buildSiiExportCols` gate the header/`motivoMap` fallback on `isErrorStatus(row.aeatsiiEstado)` — the invoice's CURRENT status — so a `*SiiData` history entry never resurfaces after the invoice moves out of an error state (see "Fallback gated by the invoice's CURRENT status" above). **ETP-5432:** the period toggle UI (standard segmented control + compact dropdown) was removed — see "Period toggle" above; `earliestCutoverDate` prop added (item #9), merged into `fetchSubtab()`/`handleExport()` via `buildCutoverCriteria(date, SII_DATE_FIELD)`.
-- `tools/app-shell/src/windows/custom/fiscal-monitor/TbaiMonitorSection.jsx` — server-side criteria filter per status; `onFilterChange` callback; `buildValidationMap`/`validationResults` prop joins `resultadoValidación` error reasons onto a dedicated "Error reason" table column (see "Error reason (ETP-4784)" above); `buildTbaiExportCols` joins the same reasons into the CSV export. **ETP-5229 item #13:** new `earliestCutoverDate` prop, merged via `buildCutoverCriteria()` into the list fetch and CSV export criteria. **ETP-5229 item #14:** new `isSalesRow(row)` helper + Direction column (`fiscalMonitor.col.direction`) distinguishing sales/purchase invoices; the pending-status pill and invoice-number link now pick `'sales-invoice'`/`'purchase-invoice'` per row instead of a hardcoded spec hint — see "Direction column — sales vs. purchase" above. **ETP-5432 #6/#7:** `isSalesRow` fixed to read the correct DAL property (`salesTransaction`, requested via a new `TBAI_EXTRA_PROPERTIES` `_extraProperties` constant) instead of the never-populated `issotrx`; **ETP-5432:** the purchase/"Recibida" badge changed from `neutral` to the warm `warn` `fm-pill` variant — see "Direction column" follow-ups above.
-- `tools/app-shell/src/windows/custom/fiscal-monitor/VerifactuMonitorSection.jsx` — entity-per-status tab; `onTabChange` callback. **ETP-5229 item #17:** new `earliestCutoverDate` prop, merged via `buildCutoverCriteria(date, VF_DATE_FIELD)` into `fetchCorrect`/`fetchProblems` and the CSV export's params — same mechanism as `TbaiMonitorSection`'s prop above, now possible since the backing view projects `invoiceDate` (see "Verifactu — gap closed" above).
+- `tools/app-shell/src/windows/custom/fiscal-monitor/TbaiMonitorSection.jsx` — Todas (standalone only) / Enviadas / Rechazadas pills, server-side `estado` criteria per pill; `onFilterChange` callback; `buildValidationMap`/`validationResults` prop joins `resultadoValidación` error reasons onto a dedicated "Error reason" table column (see "Error reason (ETP-4784)" above); `buildTbaiExportCols` joins the same reasons into the CSV export. **ETP-5229 item #13:** new `earliestCutoverDate` prop, merged via `buildCutoverCriteria()` into the list fetch and CSV export criteria. **ETP-5229 item #14:** new `isSalesRow(row)` helper + Direction column (`fiscalMonitor.col.direction`) distinguishing sales/purchase invoices; the pending-status pill and invoice-number link now pick `'sales-invoice'`/`'purchase-invoice'` per row instead of a hardcoded spec hint — see "Direction column — sales vs. purchase" above. **ETP-5432 #6/#7:** `isSalesRow` fixed to read the correct DAL property (`salesTransaction`, requested via a new `TBAI_EXTRA_PROPERTIES` `_extraProperties` constant) instead of the never-populated `issotrx`; **ETP-5432:** the purchase/"Recibida" badge changed from `neutral` to the warm `warn` `fm-pill` variant — see "Direction column" follow-ups above.
+- `tools/app-shell/src/windows/custom/fiscal-monitor/VerifactuMonitorSection.jsx` — "Correctas" / "Con problemas" pills over the four status entities; `onTabChange` callback. **ETP-5229 item #17:** new `earliestCutoverDate` prop, merged via `buildCutoverCriteria(date, VF_DATE_FIELD)` into `fetchCorrect`/`fetchProblems` and the CSV export's params — same mechanism as `TbaiMonitorSection`'s prop above, now possible since the backing view projects `invoiceDate` (see "Verifactu — gap closed" above).
 - `tools/app-shell/src/windows/custom/fiscal-monitor/fmtDateUtils.js` — pure `fmtDate` helper (no React deps); converts `YYYY-MM-DD` → `DD/MM/YYYY`, passes through already-formatted dates, returns `'—'` for falsy input. Importable in Node.js tests without any alias setup.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/FmPrimitives.jsx` — shared `StatusPill`, `NumFactura`, `Pager`, `RowActionBtn` primitives; `isPendingStatus`/`PENDING_STATUSES` and error-status helpers; re-exports `fmtDate` from `fmtDateUtils.js` and `PAGE_SIZE = 20`.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/useDebugMode.js` — module-level keystroke sequence listener; localStorage persistence; multi-instance sync via listener Set.
@@ -636,7 +657,6 @@ A role that has the SII Monitor gate but lacks one of these opens the page and t
 - `cli/test/fiscal-monitor.utils.test.js` — 18 tests covering `buildMonitorFetchPlan` and `computeKpis` for all profiles and edge cases.
 - `cli/test/fiscal-monitor.mockdata.test.js` — mock data integrity tests: KPI counts match actual row arrays; all rows have required fields.
 - `cli/test/useFiscalMonitor.test.js` — 22 tests covering source guards (named export, Promise.all × ≥2, computeKpis/detectProfile wiring, entity constant exports), `get` helper (URL encoding, `useApiFetch` usage instead of manual Authorization headers, response parsing, error handling), `fetchCount` (totalRows extraction, zero fallback), `fetchSiiMonitorData` (4 parallel calls, correct entity names), `fetchVerifactuMonitorData` (4 parallel calls), and `fetchTbaiData` (5 calls: total + Recibido + Rechazado + Error + Pendiente, criteria filter with `estado` fieldName).
-- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/FiscalKpiCards.test.js` — 16 component source-guard tests: SII/TBAI/Verifactu variants, `activeKey` active-class logic, `onPick` callback dispatch, `de-DE` number formatting.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/SiiMonitorSection.test.js` — component source-guard tests: tab/period state, `initialTab` derivation, `mockRows` bypass, data fetching, pending-pill → `onInvoiceOpen` wiring, CSV export wiring. Correction #4 adds source-guard assertions that both the exported and on-screen `errorMsg`/Error-column expressions are gated by `isErrorStatus(...aeatsiiEstado)`.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/SiiMonitorSection.errorReason.vitest.jsx` — render tests for the ETP-4784 correction #2 fallback: header `aeatsiiErrorMsg` wins over SiiData `motivo` when present; falls back to SiiData `motivo` when the header is empty and there is one row; picks the most-recent `motivo` when there are 2+ SiiData rows for the invoice; shows a dash when the header is empty and there are no SiiData rows. Correction #4 adds: hides the SiiData motivo when the invoice's CURRENT status is Aceptado/`CO` (the reported purchase-invoice-10000009 repro), and confirms the fallback still shows when the current status IS an error (`EE`). `isErrorStatus` is mocked with real IN/EE/AE matching (no longer a stub returning `false`) so the new gate is actually exercised.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/fiscalMonitor.utils.vitest.js` — `pickMostRecentMotivo` tests: single row, most-recent-by-date across 2+ rows, `updated`/`created` fallback when `fechaltimaModificacinSII` is blank (mirrors the real ETP-4784 sample), no-invoice-FK skip, null/undefined/empty input, multi-invoice isolation. Correction #4 adds: skips a row whose own `estadoRegistro` is not an error status (`CO`); still picks a row whose `estadoRegistro` IS an error status; picks the most-recent ERROR row while skipping a later successful (`CO`) row for the same invoice; treats a missing `estadoRegistro` as unknown (back-compat).

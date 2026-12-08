@@ -17,7 +17,7 @@ import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { neoBase } from '@/components/related-documents/helpers.js';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, PAGE_SIZE, ExportIcon, useFmSelection, buildCsvAndDownload, fetchCsvAndDownload, selectedRowClassName } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, PAGE_SIZE, ExportIcon, useFmSelection, buildCsvAndDownload, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { mapVfStatus } from '../shared/useFiscalStatus.js';
 import {
   VF_SPEC,
@@ -34,14 +34,18 @@ const FILTER_PROBLEMS = 'problems';
 
 const INVOICE_FK_FIELD = 'invoice';
 
-const VF_CORRECT_EXPORT_COLS = [
-  { label: 'Invoice No.',    get: r => r['invoice$documentNo'] ?? r['invoice$_identifier']?.split(/\s[–-]\s/)[0]?.trim() ?? r.invoice ?? '' },
-  { label: 'Operation Type', get: r => r['typeOperation$_identifier'] ?? r.typeOperation ?? '' },
-  { label: 'CSV',            get: r => r.cSV ?? '' },
-  { label: 'Status',         get: r => mapVfStatus(r.verifactuSendingStatus ?? '') },
-  { label: 'Error Code',     get: r => r.codeError ?? '' },
-  { label: 'Error Reason',   get: r => r.errorReason ?? '' },
-];
+// One column definition for both exports (correct tab: server fetch; problems tab: loaded
+// rows). Headers use the grid's keys; status carries the StatusPill label (ETP-6598).
+function buildVfExportCols(ui) {
+  return [
+    { label: ui('fiscalMonitor.col.invoiceNumber'), get: r => r['invoice$documentNo'] ?? r['invoice$_identifier']?.split(/\s[–-]\s/)[0]?.trim() ?? r.invoice ?? '' },
+    { label: ui('fiscalMonitor.col.operationType'), get: r => r['typeOperation$_identifier'] ?? r.typeOperation ?? '' },
+    { label: ui('fiscalMonitor.col.csv'),           get: r => r.cSV ?? '' },
+    { label: ui('fiscalMonitor.col.status'),        get: r => statusLabel(ui, mapVfStatus(r.verifactuSendingStatus ?? '')) ?? '' },
+    { label: ui('fiscalMonitor.col.errorCode'),     get: r => r.codeError ?? '' },
+    { label: ui('fiscalMonitor.col.errorReason'),   get: r => r.errorReason ?? '' },
+  ];
+}
 
 // Extract human-readable invoice number from a row.
 // NEO includes $documentNo / $_identifier companion fields for FK columns.
@@ -166,18 +170,11 @@ export default function VerifactuMonitorSection({
           `/${VF_SPEC}/${encodeURIComponent(VF_ACEPTADAS_ENTITY)}`,
           params,
           'verifactu_correct',
-          VF_CORRECT_EXPORT_COLS,
+          buildVfExportCols(ui),
         );
       } else {
         // Problems tab loads all rows at once (no pagination) — client-side export is complete
-        buildCsvAndDownload('verifactu_problems', [
-          { label: 'Invoice No.',    get: r => parseInvoiceNo(r) },
-          { label: 'Operation Type', get: r => parseTypeLabel(r) },
-          { label: 'CSV',            get: r => r.cSV ?? '' },
-          { label: 'Status',         get: r => mapVfStatus(r.verifactuSendingStatus ?? '') },
-          { label: 'Error Code',     get: r => r.codeError ?? '' },
-          { label: 'Error Reason',   get: r => r.errorReason ?? '' },
-        ], rows);
+        buildCsvAndDownload('verifactu_problems', buildVfExportCols(ui), rows);
       }
     } finally {
       setExporting(false);

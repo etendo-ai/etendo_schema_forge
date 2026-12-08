@@ -86,6 +86,22 @@ describe('SiiMonitorSection', () => {
     expect(screen.getByText('fiscalMonitor.sii.tab.received')).toBeInTheDocument();
   });
 
+  // ETP-6598: the tab badges count the current period only — the rows the list can show —
+  // so previous-period counts (issuedPrevious/receivedPrevious) must not be added in.
+  it('tab badges show current-period counts only, ignoring previous-period kpis', () => {
+    render(<SiiMonitorSection {...baseProps} mockRows={[]}
+      kpis={{ sii: { issued: 3, received: 2, issuedPrevious: 4, receivedPrevious: 6 } }} />);
+    const counts = [...document.querySelectorAll('.tab-count')].map((el) => el.textContent);
+    expect(counts).toEqual(['3', '2']);
+  });
+
+  it('compact badges show current-period counts only, ignoring previous-period kpis', () => {
+    render(<SiiMonitorSection {...baseProps} mockRows={[]} compact
+      kpis={{ sii: { issued: 3, received: 2, issuedPrevious: 4, receivedPrevious: 6 } }} />);
+    const counts = [...document.querySelectorAll('.pill-count')].map((el) => el.textContent);
+    expect(counts).toEqual(['3', '2']);
+  });
+
   it('shows empty state when mockRows is empty', () => {
     render(<SiiMonitorSection {...baseProps} mockRows={[]} />);
     expect(screen.getByText('fiscalMonitor.empty')).toBeInTheDocument();

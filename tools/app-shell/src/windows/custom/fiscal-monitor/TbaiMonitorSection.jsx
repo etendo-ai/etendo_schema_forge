@@ -6,7 +6,7 @@ import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { neoBase } from '@/components/related-documents/helpers.js';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, PAGE_SIZE, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, PAGE_SIZE, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { TBAI_SPEC, TBAI_ENTITY, buildCutoverCriteria } from './useFiscalMonitor.js';
 
 // ETP-5229 #14 (ETP-5432 items #6/#7 fix) — a sales and a purchase invoice have
@@ -119,16 +119,17 @@ const FILTER_REJECTED = 'rejected';
  * reason(s) shown in the table — same shape as the "Error Reason" join used
  * for the on-screen rows.
  */
-function buildTbaiExportCols(validationMap) {
+function buildTbaiExportCols(validationMap, ui) {
+  // Same keys as the grid headers/badges; status carries the StatusPill label (ETP-6598).
   return [
-    { label: 'Date',        get: r => { const inv = parseIdentifier(r); return r.invoiceDate ?? inv.date ?? ''; } },
-    { label: 'Invoice No.', get: r => parseIdentifier(r).docNo },
-    { label: 'Direction',   get: r => isSalesRow(r) ? 'Sales' : 'Purchase' },
-    { label: 'Description', get: r => r['invoice$description'] ?? r.descripcion ?? '' },
-    { label: 'Signature',   get: r => r.estado === 'Recibido' ? 'Yes' : 'No' },
-    { label: 'Status',      get: r => r.estado ?? '' },
+    { label: ui('fiscalMonitor.col.date'),          get: r => { const inv = parseIdentifier(r); return r.invoiceDate ?? inv.date ?? ''; } },
+    { label: ui('fiscalMonitor.col.invoiceNumber'), get: r => parseIdentifier(r).docNo },
+    { label: ui('fiscalMonitor.col.direction'),     get: r => ui(isSalesRow(r) ? 'fiscalMonitor.direction.sales' : 'fiscalMonitor.direction.purchase') },
+    { label: ui('fiscalMonitor.col.description'),   get: r => r['invoice$description'] ?? r.descripcion ?? '' },
+    { label: ui('fiscalMonitor.col.signature'),     get: r => ui(r.estado === 'Recibido' ? 'yes' : 'no') },
+    { label: ui('fiscalMonitor.col.status'),        get: r => statusLabel(ui, r.estado) ?? '' },
     {
-      label: 'Error Reason',
+      label: ui('fiscalMonitor.col.errorReason'),
       get: r => formatValidationEntries(validationMap[r.id]),
     },
   ];
@@ -253,7 +254,7 @@ export default function TbaiMonitorSection({
         `/${TBAI_SPEC}/${encodeURIComponent(TBAI_ENTITY)}`,
         params,
         `tbai_${filter}`,
-        buildTbaiExportCols(validationMap),
+        buildTbaiExportCols(validationMap, ui),
       );
     } finally {
       setExporting(false);
