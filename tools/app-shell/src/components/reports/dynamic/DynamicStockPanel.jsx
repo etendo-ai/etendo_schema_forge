@@ -47,9 +47,10 @@ function ScopeSection({ state, onChange, pickers, label, sectionLabel, includeZe
               value={state[name]}
               displayValue={state[`_display_${name}`]}
               displayNames={state[`_names_${name}`]}
+              items={state[`_items_${name}`]}
               maxItems={MAX_PICKER_IDS}
               extraQuery={picker.selector === 'product' ? productPickerQuery(state) : ''}
-              onChange={(ids, names, list) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list })}
+              onChange={(ids, names, list, items) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list, [`_items_${name}`]: items ?? null })}
               data-testid={`DynamicReportPanel__${name}`}
             />
           </div>
