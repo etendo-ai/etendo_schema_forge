@@ -47,6 +47,9 @@ const FILTER_TYPES = [
   ['accountIds', 'account'], ['includeZero', 'include_zero'],
   // The closing-entries toggle (Trial Balance and General Ledger) and the ledger's "show dimensions".
   ['includeClosingEntries', 'closing_entries'], ['showDimensions', 'show_dimensions'],
+  // ETP-6618: the Tax Report's filters (its grouping is `groupBy`, 'grouping' above).
+  ['taxIds', 'tax'], ['taxCategoryIds', 'tax_category'], ['taxType', 'tax_type'], ['transactionType', 'transaction_type'],
+  ['dateType', 'date_type'], ['currencyId', 'currency'],
 ];
 // ETP-6417: the Stock report's own filters, in the same KPI vocabulary (its single date is `date`, not `period`).
 export const STOCK_FILTER_TYPES = [
