@@ -570,6 +570,15 @@ i18n keys: `invoicePreview.fiscalStatus.sii`, `invoicePreview.fiscalStatus.tbai`
 
 `FiscalMonitorPage.jsx` is a fully hand-written custom page, so — despite menu.json carrying this window's own real `AD_Window_ID` (`FEF76C3E0F104F06A89AAD15A4A4A35C`) — it never automatically picked up the generic `useWindowAccess`/`WindowAccessGuard` gate `generate-frontend.js` wires into every generated window, the same class of gap ETP-4658 found and fixed for `financial-account`/`sales-invoice`/etc, and the same gap ETP-5395 already fixed for `organization`/`fiscal-config`. `useFiscalMonitor.js` reuses `fiscal-config`'s shared `fetchAllRows()` helper, whose HTTP-status-only error message would otherwise render raw under the generic `fiscalMonitor.errorTitle` heading, with no way to retry that could ever help a genuine permission denial. Fixed by adding the guard check right after `useSetPageMeta` (the last hook in the component), before `handleRefresh`/the render branches. The tier check respects `debugOverrideActive` (`!debugOverrideActive && windowAccessTier === 'none'`) — same posture as the existing `loading`/`error` gates just below it — so the developer-only debug/mock profile preview is never blocked by a real access-tier check.
 
+**The data calls are gated by two more windows (ETP-6479).** The SPA guard above still checks only SII Monitor (`FEF76C3E0F104F06A89AAD15A4A4A35C`), and that is enough to open the page. But NEO checks window access on the window behind each spec the page reads, so the tabs also need:
+
+| Tab | Spec | AD_Window_ID |
+|-----|------|--------------|
+| TicketBAI | `tbai-facturas-enviadas` | `71F24BF89DE748B483BE87594747D6FB` (TBAI Facturas Enviadas) |
+| VERI*FACTU | `monitor-verifactu` | `F4675DAB02134762B66881DAE4672AD0` (Monitor Verifactu) |
+
+A role that has the SII Monitor gate but lacks one of these opens the page and then gets "Error cargando datos … HTTP 403" on that tab. Since ETP-6479 the Finance template role is granted all three windows. The full rule is in `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md`, section 8d (template roles, "Monitor fiscal is gated by three windows").
+
 ## Manual verification
 
 1. Open `/fiscal-monitor` with an org that has no fiscal config — confirm the unconfigured empty state renders with the setup CTA buttons.
@@ -625,7 +634,7 @@ i18n keys: `invoicePreview.fiscalStatus.sii`, `invoicePreview.fiscalStatus.tbai`
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/fmtDateUtils.test.js` — 12 tests: exports guard, null/falsy → `'—'`, ISO→DD/MM/YYYY conversion, already-formatted pass-through, invalid/non-date inputs. Imports `fmtDate` from the real module (no local copy).
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/FmPrimitives.test.js` — 41 source-guard tests: `isErrorStatus` (SII/TBAI/Verifactu/edge), `isPendingStatus`/`PENDING_STATUSES` export + status coverage, `StatusPill` onClick/title-prop guards, `fmtDate` re-export guard (matches `export.*fmtDate`), `PAGE_SIZE`, `WipBadge` i18n keys.
 - `tools/app-shell/src/windows/custom/shared/__tests__/SifSendingModal.test.js` — 22 component source-guard tests: props contract (no `headers` — auth via `useApiFetch`), three-phase state machine, progress bar formula/cap/snap, `callProcess` action columns, results display, `onAfterSend` callback.
-- `e2e/tests/flows/fiscal-monitor.mocked.spec.js` — 13 Playwright mocked E2E tests: no-org, unconfigured, SII/TBAI/Verifactu/combined/conflict profiles, KPI card → tab sync, period toggle; all assertions use `t()` i18n helper.
+- `e2e/tests/flows/fiscal/fiscal-monitor.mocked.spec.js` — 4 Playwright mocked E2E tests: the SII section renders with no current/previous period toggle, the Verifactu tab empty state, an error-status pill opens the Contact Detail popup, and the Contact Detail Tax ID Key dropdown lists the selector options; all assertions use `t()` i18n helper.
 - i18n: 40+ `fiscalMonitor.*` keys in `en_US.json` / `es_ES.json`; all user-visible strings go through `useUI()`. E2E tests resolved via `e2e/tests/helpers/i18n.js` (locale-switchable).
 
 ## Bespoke grid personal views
