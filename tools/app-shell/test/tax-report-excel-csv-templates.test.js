@@ -1,9 +1,13 @@
+// @covers artifacts/tax-report/template-excel.hbs
+// @covers artifacts/tax-report/template-csv.hbs
+// @covers artifacts/tax-report/template.hbs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import Handlebars from 'handlebars';
 import { registerReportHelpers, buildJsreportHelpersString } from '../../../templates/reports/helpers/report-html-helpers.js';
+import { expandBrandingPartial } from './reportBrandingPartialHelper.js';
 
 // ETP-4899 — tax-report Excel/CSV export templates.
 //
@@ -365,5 +369,106 @@ describe('tax-report — template-excel.hbs — dynamic view rows (meta.taxes)',
     assert.doesNotMatch(body, /data-cell-type="number">\s*</);
     assert.match(rows[1], /data-cell-type="number">21</);
     assert.match(rows[3], /data-cell-type="number">0</);
+  });
+});
+
+// meta.taxes rows as core buildRenderTaxes emits them, one tree per grouping. Each tree has a group without a rate
+// (the section, a group mixing 21 % and 0 %, a contact) and an Exento (rate 0) group and invoice.
+const DYN_AMOUNTS = { taxBaseAmt: 100, taxAmt: 21, totalAmt: 121 };
+const dynSide = { kind: 'side', side: 'sales', depth: 0, sideLabel: 'Ventas / Cobros', label: 'Ventas / Cobros', pathText: '', invoiceCount: 2, ...DYN_AMOUNTS };
+const dynGroup = (level, depth, rate, pathText, extra = {}) => ({ kind: 'group', level, depth, rate, title: pathText.split(' › ').at(-1), pathText, sideLabel: 'Ventas / Cobros', invoiceCount: 1, contactCount: 1, ...extra, ...DYN_AMOUNTS });
+const dynInvoice = (depth, rate, pathText, docNo) => ({
+  kind: 'invoice', depth, rate, pathText, sideLabel: 'Ventas / Cobros', docNo, invoiceId: `id-${docNo}`, docType: 'Factura (Cliente)',
+  docDate: '2026-08-01', acctDate: '2026-08-02', bPartner: 'Cliente "Uno", SL', bpTaxId: 'B1', bpCountry: 'ES', bpRegion: 'Madrid', ...DYN_AMOUNTS,
+});
+const DYN_ROWS = {
+  tax: [dynSide,
+    dynGroup('tax', 1, 21, 'IVA 21%'), dynInvoice(2, 21, 'IVA 21%', 'F-21'),
+    dynGroup('tax', 1, 0, 'Exento'), dynInvoice(2, 0, 'Exento', 'F-0')],
+  category: [dynSide,
+    dynGroup('category', 1, null, 'General'),
+    dynGroup('tax', 2, 21, 'General › IVA 21%'), dynInvoice(3, 21, 'General › IVA 21%', 'F-21'),
+    dynGroup('tax', 2, 0, 'General › Exento'), dynInvoice(3, 0, 'General › Exento', 'F-0')],
+  rateContact: [dynSide,
+    dynGroup('rate', 1, 0, '0 %'), dynGroup('contact', 2, null, '0 % › Acme', { bpTaxId: 'B1' }),
+    dynGroup('tax', 3, 0, '0 % › Acme › Exento'), dynInvoice(4, 0, '0 % › Acme › Exento', 'F-0')],
+};
+const ES_LABELS = Object.fromEntries(Object.entries(JSON.parse(readFileSync(resolve(ARTIFACT_DIR, 'report-contract.json'), 'utf8')).labels)
+  .map(([k, v]) => [k, v.es_ES]));
+
+// RFC 4180 split of one CSV line (quoted fields may hold commas and doubled quotes).
+function csvCells(line) {
+  const cells = [];
+  let cur = '';
+  let quoted = false;
+  for (let i = 0; i < line.length; i += 1) {
+    const ch = line[i];
+    if (quoted && ch === '"' && line[i + 1] === '"') { cur += '"'; i += 1; } else if (ch === '"') quoted = !quoted;
+    else if (ch === ',' && !quoted) { cells.push(cur); cur = ''; } else cur += ch;
+  }
+  cells.push(cur);
+  return cells;
+}
+
+describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
+  const renderDyn = (file, rows, register) => {
+    const hb = Handlebars.create();
+    register(hb);
+    return hb.compile(readFileSync(resolve(ARTIFACT_DIR, file), 'utf8'))({ css: '', meta: { ...META_BASE, labels: ES_LABELS, taxes: { kpis: [], rows } }, rows: {} });
+  };
+  const htmlHelpers = (hb) => registerReportHelpers(hb, HELPERS_CODE);
+  const csvHelpers = (hb) => {
+    const built = buildJsreportHelpersString(HELPERS_CODE);
+    const names = [...built.matchAll(/^function\s+(\w+)\s*\(/gm)].map((m) => m[1]);
+    const helpers = new Function(`${built}\nreturn { ${names.join(', ')} };`)();
+    for (const [name, fn] of Object.entries(helpers)) hb.registerHelper(name, fn);
+  };
+
+  for (const [groupBy, rows] of Object.entries(DYN_ROWS)) {
+    it(`${groupBy}: Excel keeps 15 cells per row, no empty numeric cell, rate 0 numeric and a missing rate blank`, () => {
+      const body = renderDyn('template-excel.hbs', rows, htmlHelpers).split('<tbody>')[1].split('</tbody>')[0];
+      const trs = body.split('<tr>').slice(1);
+      assert.equal(trs.length, rows.length);
+      assert.doesNotMatch(body, /data-cell-type="number">\s*</);
+      trs.forEach((tr, i) => {
+        const tds = [...tr.matchAll(/<td([^>]*)>([^<]*)<\/td>/g)];
+        assert.equal(tds.length, 15, tr);
+        const rateCell = tds[11];
+        if (rows[i].rate == null) assert.deepEqual([rateCell[1], rateCell[2]], ['', ''], tr);
+        else assert.deepEqual([rateCell[1].trim(), rateCell[2]], ['data-cell-type="number"', String(rows[i].rate)], tr);
+      });
+    });
+
+    it(`${groupBy}: CSV keeps 15 fields per line, quotes via csvField, prints the doc type name and rate 0`, () => {
+      const csv = renderDyn('template-csv.hbs', rows, csvHelpers);
+      assert.doesNotMatch(csv, /&quot;/);
+      const lines = csv.split('\n').filter((l) => l.trim() !== '');
+      assert.equal(lines.length, rows.length + 1);
+      const [header, ...data] = lines.map(csvCells);
+      assert.equal(header[4], 'Tipo Doc.');
+      data.forEach((cells, i) => {
+        assert.equal(cells.length, 15, lines[i + 1]);
+        assert.equal(cells[11], rows[i].rate == null ? '' : String(rows[i].rate), lines[i + 1]);
+        if (rows[i].kind === 'invoice') assert.deepEqual([cells[4], cells[7]], ['Factura (Cliente)', 'Cliente "Uno", SL']);
+        else assert.deepEqual([cells[4], cells[7]], ['', '']);
+      });
+    });
+  }
+
+  it('PDF (template.hbs) prints rate 0 on an Exento invoice and group, and leaves a mixed-rate group blank', () => {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb, HELPERS_CODE);
+    const html = hb.compile(expandBrandingPartial(readFileSync(resolve(ARTIFACT_DIR, 'template.hbs'), 'utf8')))({
+      css: '', meta: { ...META_BASE, ui: { ...META_BASE.ui, printedOn: 'Impreso' }, labels: ES_LABELS, filters: [], params: {}, taxes: { kpis: [], rows: DYN_ROWS.category } }, rows: {},
+    });
+    const rateOf = (cls, needle) => {
+      const tr = html.split('<tr class="').find((t) => t.startsWith(cls) && t.includes(needle));
+      assert.ok(tr, `${cls} row with ${needle}`);
+      return [...tr.matchAll(/<td class="cell-amount">([^<]*)<\/td>/g)][0][1];
+    };
+    assert.equal(rateOf('tax-invoice', 'F-0'), '0,00'); // formatNumber: instance separators, 2 decimals
+    assert.equal(rateOf('tax-group-sub', 'Exento'), '0,00');
+    assert.equal(rateOf('tax-invoice', 'F-21'), '21,00');
+    assert.equal(rateOf('tax-group"', 'General'), '');
   });
 });

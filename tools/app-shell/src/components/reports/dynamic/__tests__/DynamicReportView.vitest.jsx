@@ -33,7 +33,7 @@ vi.mock('@/components/ui/date-field', () => ({
 vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
   PopupMultiSelector: ({ label, onChange, displayNames, displayValue, items, 'data-testid': testId }) => (
     <>
-      <button type="button" data-testid={testId} onClick={() => onChange('B1', 'Acme', ['Acme'])}>{label}</button>
+      <button type="button" data-testid={testId} onClick={() => onChange('B1', 'Acme', ['Acme'], [{ id: 'B1', name: 'Acme', active: 'N' }])}>{label}</button>
       {(displayNames ?? (displayValue ? displayValue.split(', ') : [])).map((n) => <span key={n} data-testid="PickerChip">{n}</span>)}
       {(items ?? []).filter((i) => i.active === 'N').map((i) => <span key={i.id} data-testid="PickerInactive">{i.id}</span>)}
     </>
@@ -298,9 +298,11 @@ describe('DynamicReportView — comparison and chips', () => {
     fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
     await waitFor(() => expect(queries().at(-1).bPartnerId).toBe('B1'));
     expect(screen.getByTestId('DynamicReportView__chip-bp')).toHaveTextContent('Acme');
+    expect(screen.getAllByTestId('PickerInactive').map((c) => c.textContent)).toEqual(['B1']); // the picked rows reach the picker
     fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-bp'));
     await waitFor(() => expect(queries().at(-1).bPartnerId).toBe(''));
     expect(screen.queryByTestId('DynamicReportView__chip-bp')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('PickerInactive')).toBeNull(); // the chip clears the picked rows with the ids
   });
 
   it('wraps each picker in DynamicReportPanel__picker-<name>, the hook the report-adjust benchmark uses', async () => {
@@ -328,6 +330,7 @@ describe('DynamicReportView — comparison and chips', () => {
     await waitFor(() => expect(queries().at(-1)).toMatchObject({ dateFrom: '2026-11-01', bPartnerId: 'B1' }));
     fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
     await waitFor(() => expect(queries().at(-1)).toMatchObject({ dateFrom: '2026-07-01', dateTo: '2026-11-03', bPartnerId: '' }));
+    expect(screen.queryByTestId('PickerInactive')).toBeNull();
   });
 });
 
@@ -2342,5 +2345,14 @@ describe('filterTypeOf — the General Ledger filters (ETP-6512)', () => {
   it('maps the closing-entries toggle to closing_entries and "show dimensions" to show_dimensions', () => {
     expect(filterTypeOf({ includeClosingEntries: true })).toBe('closing_entries');
     expect(filterTypeOf({ showDimensions: true })).toBe('show_dimensions');
+  });
+});
+
+describe('filterTypeOf — the Tax Report filters', () => {
+  it.each([
+    ['taxIds', 'tax'], ['taxCategoryIds', 'tax_category'], ['taxType', 'tax_type'],
+    ['transactionType', 'transaction_type'], ['dateType', 'date_type'], ['currencyId', 'currency'],
+  ])('maps %s to %s', (key, type) => {
+    expect(filterTypeOf({ [key]: 'x' })).toBe(type);
   });
 });

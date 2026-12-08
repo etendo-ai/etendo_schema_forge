@@ -545,6 +545,35 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
     });
   });
 
+  // The picker remounts when its accordion section is folded and reopened, seeded from names only: the page hands
+  // back the rows `onChange` gave it (`items`), so the pinned committed inactive row keeps its marker.
+  it('keeps the inactive marker of a committed row after its section is folded and reopened', async () => {
+    const user = userEvent.setup();
+    let firstPage = [{ id: 'bp1', name: 'Acme', active: 'N' }];
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      if (url === '/api/reports') return Promise.resolve(makeReportsListResponse({ ...MULTI_REPORT, sections: [{ id: 'primary', label: { en_US: 'Primary' } }] }));
+      if (typeof url === 'string' && url.includes('businessPartner')) return Promise.resolve(makeSelectorResponse(firstPage));
+      return Promise.resolve(makeSelectorResponse([]));
+    });
+
+    render(<ReportViewerPage />);
+    await user.click(await screen.findByTestId('PopupMultiSelector__open'));
+    await user.click(await screen.findByRole('checkbox', { name: /Acme/ }));
+    await user.click(screen.getByTestId('PopupMultiSelector__confirm'));
+
+    await user.click(screen.getByTestId('ReportSidebar__section-primary'));
+    expect(screen.queryByTestId('PopupMultiSelector__open')).toBeNull();
+    await user.click(screen.getByTestId('ReportSidebar__section-primary'));
+
+    firstPage = [{ id: 'bp2', name: 'Globex', active: 'Y' }]; // the committed row is not on the first page any more
+    await user.click(await screen.findByTestId('PopupMultiSelector__open'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    const [pinned, other] = screen.getAllByTestId('PopupMultiSelector__option');
+    expect(within(pinned).getByRole('checkbox', { name: /Acme/ })).toBeChecked();
+    expect(within(pinned).getByTestId('PopupMultiSelector__inactive')).toBeInTheDocument();
+    expect(within(other).queryByTestId('PopupMultiSelector__inactive')).toBeNull();
+  });
+
   it('shows "N more" indicator when more than 3 partners are confirmed', async () => {
     const user = userEvent.setup();
     const manyPartners = Array.from({ length: 5 }, (_, i) => ({ id: `bp${i}`, name: `Partner ${i}` }));
@@ -1929,5 +1958,4 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
     expect(screen.queryByTestId('PopupMultiSelector__inactive')).toBeNull();
   });
-});
 });
