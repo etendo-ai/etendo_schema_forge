@@ -46,10 +46,11 @@ vi.mock('../useFiscalMonitor.js', () => ({
   SII_RECIBIDAS_ANT_ENTITY: 'receivedInvoices(previousPeriod)',
   buildCutoverCriteria,
   SII_DATE_FIELD,
+  SII_RECEIVED_DATE_FIELD,
 }));
 
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
-import { buildCutoverCriteria, SII_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
+import { buildCutoverCriteria, SII_DATE_FIELD, SII_RECEIVED_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
 import SiiMonitorSection from '../SiiMonitorSection.jsx';
 import { makeFakeNeoList } from './testHelpers/fakeNeoList.js';
 
@@ -238,5 +239,27 @@ describe('SiiMonitorSection — scroll paging against the inclusive NEO range', 
 
     expect(screen.queryByTestId('load-more')).toBeNull();
     for (const row of ALL) expect(screen.getAllByText(row.documentNo)).toHaveLength(1);
+  });
+
+  // Review W1: rows leave the set between two reads, so the next `_startRow` is past the end and
+  // Classic answers with the rows from 0 — all already shown, peek row included. The list must
+  // stop asking instead of firing the sentinel forever.
+  it('stops paging when the next page only repeats rows already shown', async () => {
+    let current = ALL;
+    const list = makeFakeNeoList(() => current);
+    stableApiFetch.mockImplementation((url) => (String(url).includes('SiiData')
+      ? Promise.resolve({ ok: true, json: async () => ({ response: { data: [] } }) })
+      : list(url)));
+    render(<SiiMonitorSection {...baseProps} mockRows={null} />);
+    await waitFor(() => expect(screen.getByText('EV-019')).toBeInTheDocument());
+    fireEvent.click(screen.getByTestId('load-more'));
+    await waitFor(() => expect(screen.getByText('EV-039')).toBeInTheDocument());
+
+    current = ALL.slice(0, 30);
+    const callsBefore = list.mock.calls.length;
+    fireEvent.click(screen.getByTestId('load-more'));
+    await waitFor(() => expect(screen.queryByTestId('load-more')).toBeNull());
+    expect(list.mock.calls.length).toBe(callsBefore + 1);
+    expect(screen.getAllByText('EV-000')).toHaveLength(1);
   });
 });

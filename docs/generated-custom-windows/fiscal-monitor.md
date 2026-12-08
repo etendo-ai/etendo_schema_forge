@@ -118,7 +118,7 @@ The tab × period combination maps to one of 4 NEO entities:
 | Recibidas | Actual | `receivedInvoices` |
 | Recibidas | Anterior | `receivedInvoices(previousPeriod)` |
 
-All entities live under spec `sii-monitor`. Rows are loaded 20 at a time (`PAGE_SIZE`) as the user scrolls (`ScrollSentinel`).
+All entities live under spec `sii-monitor`. Rows are loaded 20 at a time (`PAGE_SIZE`) as the user scrolls (`ScrollSentinel`). Paging lives in `fmPaging.js`, shared by the SII, TBAI and Verifactu sections: `pageRange()`/`splitPage()` read one peek row past the inclusive NEO range to know whether more rows exist, and `usePagedList()`/`mergePage()` append each page without duplicates and **end the list when a later page brings no new row** (Classic answers a `_startRow` past the end with the rows from 0, all already loaded, so the peek row alone would keep the sentinel firing forever — ETP-6598). CSV exports and the Verifactu problems tab read every row through `fetchAllListRows()`.
 
 **Columns:** Date · Invoice number · Cliente/Proveedor · Type (`aeatsiiClaveTipo` / `aeatsiiClaveTipoFc`) · Total · Status pill · Error reason · CSV AEAT
 
@@ -168,6 +168,13 @@ rows, active or deactivated):
   `SiiMonitorSection`'s own `fetchSubtab()` and `handleExport()` apply the same
   `buildCutoverCriteria()` call, so the on-screen list, its pill counts, and the exported CSV all
   agree — mirroring TBAI's/Verifactu's own prop wiring exactly.
+- **ETP-6598 — each direction is gated on its own date.** The cutover is compared against the same
+  reference date as `getSiiReferenceDate()` (`shared/fiscalTargets.js`): **issued** invoices by
+  invoice date (`SII_DATE_FIELD = 'invoiceDate'`), **received** invoices by accounting date
+  (`SII_RECEIVED_DATE_FIELD = 'accountingDate'`, AD column `DateAcct`, declared on
+  `receivedInvoices` in `artifacts/sii-monitor/contract.json`). This applies to the received count
+  in `fetchSiiMonitorData()` and to `SiiMonitorSection`'s list and CSV export (`siiDateFieldFor()`),
+  so the monitor agrees with the purchase-invoice list badge and the SIF tab.
 
 #### CSV export replicates the same fallback (ETP-4784 correction #3)
 

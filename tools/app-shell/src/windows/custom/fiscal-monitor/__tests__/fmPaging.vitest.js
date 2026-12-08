@@ -3,7 +3,7 @@
 // (ETP-6598: duplicated boundary rows, lists stopping early, exports capped at 101 rows).
 import { describe, it, expect } from 'vitest';
 import {
-  PAGE_SIZE, pageRange, splitPage, appendUniqueById, fetchAllRows,
+  PAGE_SIZE, pageRange, splitPage, appendUniqueById, mergePage, fetchAllListRows,
 } from '../fmPaging.js';
 import { makeFakeNeoList, makeRows } from './testHelpers/fakeNeoList.js';
 
@@ -35,6 +35,27 @@ describe('pageRange / splitPage', () => {
   });
 });
 
+describe('mergePage', () => {
+  const prev = { rows: [{ id: 'a' }, { id: 'b' }], hasMore: true };
+
+  it('replaces on page 1 and appends new rows on later pages', () => {
+    expect(mergePage(prev, 1, { data: [{ id: 'z' }], hasMore: false })).toEqual({ rows: [{ id: 'z' }], hasMore: false });
+    expect(mergePage(prev, 2, { data: [{ id: 'c' }], hasMore: true }))
+      .toEqual({ rows: [{ id: 'a' }, { id: 'b' }, { id: 'c' }], hasMore: true });
+  });
+
+  it('returns the same state when page 1 repeats the rows already held (no re-render loop)', () => {
+    expect(mergePage(prev, 1, { data: prev.rows, hasMore: true })).toBe(prev);
+  });
+
+  // ETP-6598 review W1: Classic answers a start past the end with the rows from 0, all already
+  // loaded, and its peek row still says "more" — the list must end instead of looping.
+  it('ends the list when a later page brings no new row, whatever the peek row says', () => {
+    expect(mergePage(prev, 3, { data: [{ id: 'a' }, { id: 'b' }], hasMore: true }))
+      .toEqual({ rows: prev.rows, hasMore: false });
+  });
+});
+
 describe('appendUniqueById', () => {
   it('skips ids already present and keeps rows without an id', () => {
     const out = appendUniqueById([{ id: 'a' }, { x: 1 }], [{ id: 'a' }, { id: 'b' }, { x: 2 }]);
@@ -42,10 +63,10 @@ describe('appendUniqueById', () => {
   });
 });
 
-describe('fetchAllRows', () => {
+describe('fetchAllListRows', () => {
   it('reads every row past the default 0..100 cap, chunk by chunk', async () => {
     const apiFetch = makeFakeNeoList(makeRows(109));
-    const rows = await fetchAllRows(apiFetch, '/spec/entity', { parentId: 'P', _endRow: '9' }, 50);
+    const rows = await fetchAllListRows(apiFetch, '/spec/entity', { parentId: 'P', _endRow: '9' }, 50);
     expect(rows).toHaveLength(109);
     expect(new Set(rows.map(r => r.id)).size).toBe(109);
     // Caller ranges are replaced; other params are kept.
@@ -57,7 +78,7 @@ describe('fetchAllRows', () => {
     const apiFetch = vi.fn().mockResolvedValue({
       ok: true, json: async () => ({ response: { data: makeRows(3) } }),
     });
-    const rows = await fetchAllRows(apiFetch, '/spec/entity', {}, 2);
+    const rows = await fetchAllListRows(apiFetch, '/spec/entity', {}, 2);
     // Each chunk keeps 2 rows (the 3rd is the peek); the 2nd chunk repeats them, so it stops.
     expect(rows.map(r => r.id)).toEqual(['r-0', 'r-1']);
     expect(apiFetch).toHaveBeenCalledTimes(2);
@@ -65,7 +86,7 @@ describe('fetchAllRows', () => {
 
   it('throws on an HTTP error', async () => {
     const apiFetch = vi.fn().mockResolvedValue({ ok: false, status: 500 });
-    await expect(fetchAllRows(apiFetch, '/spec/entity', {})).rejects.toThrow('HTTP 500');
+    await expect(fetchAllListRows(apiFetch, '/spec/entity', {})).rejects.toThrow('HTTP 500');
   });
 });
 

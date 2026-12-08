@@ -47,7 +47,7 @@ export function selectInvoiceFiscalQr(header) {
   const tbaiUrl = text(header?.tbaiUrl);
   if (tbaiUrl) return { mode: 'ticketbai', url: tbaiUrl, id: text(header?.tbaiIdtbai) || null };
   const vfUrl = text(header?.etvfacQRURL);
-  if (vfUrl) return { mode: 'verifactu', url: header.etvfacQRURL, id: null };
+  if (vfUrl) return { mode: 'verifactu', url: vfUrl, id: null };
   return null;
 }
 

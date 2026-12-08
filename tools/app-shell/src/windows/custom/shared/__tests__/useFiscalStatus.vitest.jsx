@@ -436,7 +436,6 @@ describe('useFiscalStatus', () => {
         eTGOTbaiStatus: 'Recibido',
         etvfacInvoiceStatus: 'AC',
         invoiceDate: '2026-03-15',
-        invoiceDate: '2026-03-15',
         created: '2026-03-15T00:00:00.000Z',
       };
 
@@ -501,7 +500,6 @@ describe('useFiscalStatus', () => {
     it('shows a dash for SII (before its only-ever cutover) while showing the real TBAI status (DB-decided)', () => {
       getInvoiceFiscalTargets.mockReturnValue({ showSii: true, showTbai: true, showVerifactu: false });
       const invoice = {
-        invoiceDate: '2026-09-09',
         invoiceDate: '2026-09-09',
         aeatsiiEstado: 'PE',
         eTGOTbaiStatus: 'Recibido',

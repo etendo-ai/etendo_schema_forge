@@ -77,6 +77,11 @@ const TBAI_DATE_FIELD = 'invoiceDate';
 // needed — this constant only documents the field name for reuse alongside
 // TBAI_DATE_FIELD/VF_DATE_FIELD.
 const SII_DATE_FIELD = 'invoiceDate';
+// ETP-6598 — the SII cutover is compared against the same reference date as
+// getSiiReferenceDate (shared/fiscalTargets.js): the invoice date for sales (issued, the
+// field above) and the accounting date for purchases (received). receivedInvoices declares
+// apiKey `accountingDate` (AD column `DateAcct`) in artifacts/sii-monitor/contract.json.
+const SII_RECEIVED_DATE_FIELD = 'accountingDate';
 
 // ETP-5229 #17 — the ETVFAC_INV_SENT_STATUS_V view (backing monitor-verifactu's
 // entities) previously projected NO date column at all. Fixed on the
@@ -139,15 +144,16 @@ async function fetchSiiMonitorData(apiFetch, orgId, cutoverDate) {
   if (!parentId) {
     return { counts: { issued: { totalCount: 0 }, received: { totalCount: 0 } }, parentId: null };
   }
-  const cutoverCriteria = buildCutoverCriteria(cutoverDate, SII_DATE_FIELD);
-  const siiParams = { parentId };
-  if (cutoverCriteria.length) siiParams.criteria = JSON.stringify(cutoverCriteria);
+  const paramsFor = (dateField) => {
+    const cutoverCriteria = buildCutoverCriteria(cutoverDate, dateField);
+    return cutoverCriteria.length ? { parentId, criteria: JSON.stringify(cutoverCriteria) } : { parentId };
+  };
   // Current period only: the list is fixed to the current period (the period toggle is hidden
   // since ETP-5432), so the (previousPeriod) entities are not counted — counting them made the
   // badges disagree with the rows the list can show (ETP-6598).
   const [issued, received] = await Promise.all([
-    fetchCount(apiFetch, SII_SPEC, SII_EMITIDAS_ENTITY,  siiParams),
-    fetchCount(apiFetch, SII_SPEC, SII_RECIBIDAS_ENTITY, siiParams),
+    fetchCount(apiFetch, SII_SPEC, SII_EMITIDAS_ENTITY,  paramsFor(SII_DATE_FIELD)),
+    fetchCount(apiFetch, SII_SPEC, SII_RECIBIDAS_ENTITY, paramsFor(SII_RECEIVED_DATE_FIELD)),
   ]);
   return {
     counts: { issued, received },
@@ -335,4 +341,4 @@ export {
 // earliest-cutover lower bound as the KPI counts above (#13/#17/#9).
 // SII_DATE_FIELD/VF_DATE_FIELD are exported so callers don't need to hardcode
 // 'invoiceDate' a second time.
-export { buildCutoverCriteria, SII_DATE_FIELD, VF_DATE_FIELD };
+export { buildCutoverCriteria, SII_DATE_FIELD, SII_RECEIVED_DATE_FIELD, VF_DATE_FIELD };

@@ -8,7 +8,7 @@ import { neoBase } from '@/components/related-documents/helpers.js';
 import { Checkbox } from '@/components/ui/checkbox';
 import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { TBAI_SPEC, TBAI_ENTITY, buildCutoverCriteria } from './useFiscalMonitor.js';
-import { pageRange, splitPage, appendUniqueById } from './fmPaging.js';
+import { pageRange, splitPage, usePagedList } from './fmPaging.js';
 
 // ETP-5229 #14 (ETP-5432 items #6/#7 fix) — a sales and a purchase invoice have
 // INDEPENDENT documentno sequences, so they can share the same number. The
@@ -195,8 +195,7 @@ export default function TbaiMonitorSection({
   const validationMap = useMemo(() => buildValidationMap(validationResults), [validationResults]);
   const [filter, setFilter]       = useState(FILTER_ALL);
   const [page, setPage]           = useState(1);
-  const [rows, setRows]           = useState([]);
-  const [hasMore, setHasMore]     = useState(false);
+  const { rows, hasMore, setList, applyPage } = usePagedList();
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const { selectedIds, setSelectedIds, allSelected, someSelected, handleToggleAll, handleToggleRow } = useFmSelection(rows);
@@ -217,8 +216,7 @@ export default function TbaiMonitorSection({
       } else {
         filtered = mockRows;
       }
-      setRows(filtered);
-      setHasMore(false);
+      setList(filtered);
       setLoading(false);
       setError(null);
       return;
@@ -228,15 +226,14 @@ export default function TbaiMonitorSection({
     setError(null);
     fetchTbaiList(apiFetch, orgId, page, filter, earliestCutoverDate)
       .then(({ data, hasMore: more }) => {
-        setRows(prev => page === 1 ? data : appendUniqueById(prev, data));
-        setHasMore(more);
+        applyPage(page, { data, hasMore: more });
       })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
-  }, [orgId, filter, page, apiFetch, mockRows, refreshKey, earliestCutoverDate]);
+  }, [orgId, filter, page, apiFetch, mockRows, refreshKey, earliestCutoverDate, setList, applyPage]);
 
   // Reset to first page, rows and selection when filter changes
-  useEffect(() => { setPage(1); setRows([]); setSelectedIds(new Set()); }, [filter, setSelectedIds]);
+  useEffect(() => { setPage(1); setList([]); setSelectedIds(new Set()); }, [filter, setList, setSelectedIds]);
 
   async function handleExport() {
     if (exporting) return;

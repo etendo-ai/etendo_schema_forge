@@ -10,7 +10,7 @@ import { UploadSimpleIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 import { Checkbox } from '@/components/ui/checkbox';
 import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, isPendingStatus, fmtDate, ExportIcon, useFmSelection, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { pickMostRecentMotivo } from './fiscalMonitor.utils.js';
-import { pageRange, splitPage, appendUniqueById } from './fmPaging.js';
+import { pageRange, splitPage, usePagedList } from './fmPaging.js';
 import {
   SII_SPEC,
   SII_EMITIDAS_ENTITY,
@@ -19,7 +19,11 @@ import {
   SII_RECIBIDAS_ANT_ENTITY,
   buildCutoverCriteria,
   SII_DATE_FIELD,
+  SII_RECEIVED_DATE_FIELD,
 } from './useFiscalMonitor.js';
+
+// Cutover field per direction (ETP-6598): issued by invoice date, received by accounting date.
+const siiDateFieldFor = (entityKey) => (entityKey.startsWith('issued') ? SII_DATE_FIELD : SII_RECEIVED_DATE_FIELD);
 
 // Reference list: SII invoice type keys (from AD_Ref_List) → i18n keys
 // `fiscalMonitor.sii.tipo.<code>`. Unknown codes are shown raw.
@@ -112,7 +116,7 @@ async function fetchSubtab(apiFetch, entityKey, parentId, orgId, page, earliestC
   // Inclusive range + one peek row (fmPaging.pageRange): the old `page*PAGE_SIZE` end repeated
   // the boundary row on the next page and trusted an estimated totalRows (ETP-6598).
   const params = new URLSearchParams({ parentId, ...pageRange(page) });
-  const criteria = buildCutoverCriteria(earliestCutoverDate, SII_DATE_FIELD);
+  const criteria = buildCutoverCriteria(earliestCutoverDate, siiDateFieldFor(entityKey));
   if (criteria.length) params.set('criteria', JSON.stringify(criteria));
   const siiDataParams = new URLSearchParams({ organization: orgId, _startRow: '0', _endRow: '9999' });
 
@@ -288,8 +292,7 @@ export default function SiiMonitorSection({
   const [period, setPeriod] = useState('current');
 
   const [page, setPage]           = useState(1);
-  const [rows, setRows]           = useState([]);
-  const [hasMore, setHasMore]     = useState(false);
+  const { rows, hasMore, setList, applyPage } = usePagedList();
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const [csvMap, setCsvMap]       = useState({});
@@ -324,8 +327,7 @@ export default function SiiMonitorSection({
       // Build csvMap from mock data (cdigoCSV is already on the row)
       const map = {};
       filtered.forEach(r => { if (r.id) map[r.id] = r.cdigoCSV ?? null; });
-      setRows(filtered);
-      setHasMore(false);
+      setList(filtered);
       setCsvMap(map);
       setMotivoMap({});
       setLoading(false);
@@ -334,25 +336,23 @@ export default function SiiMonitorSection({
     }
     if (!parentId) {
       setLoading(false);
-      setRows([]);
-      setHasMore(false);
+      setList([]);
       return;
     }
     setLoading(true);
     setError(null);
     fetchSubtab(apiFetch, entityKey, parentId, orgId, page, earliestCutoverDate)
       .then(({ data, hasMore: more, csvMap: newCsvMap, motivoMap: newMotivoMap }) => {
-        setRows(prev => page === 1 ? data : appendUniqueById(prev, data));
-        setHasMore(more);
+        applyPage(page, { data, hasMore: more });
         setCsvMap(prev => page === 1 ? newCsvMap : { ...prev, ...newCsvMap });
         setMotivoMap(prev => page === 1 ? newMotivoMap : { ...prev, ...newMotivoMap });
       })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
-  }, [parentId, orgId, entityKey, page, apiFetch, mockRows, refreshKey, earliestCutoverDate]);
+  }, [parentId, orgId, entityKey, page, apiFetch, mockRows, refreshKey, earliestCutoverDate, setList, applyPage]);
 
   // Reset to first page, rows and selection when tab/period changes
-  useEffect(() => { setPage(1); setRows([]); setCsvMap({}); setMotivoMap({}); setSelectedIds(new Set()); }, [tab, period, setSelectedIds]);
+  useEffect(() => { setPage(1); setList([]); setCsvMap({}); setMotivoMap({}); setSelectedIds(new Set()); }, [tab, period, setList, setSelectedIds]);
 
   async function handleExport() {
     if (exporting) return;
@@ -375,7 +375,7 @@ export default function SiiMonitorSection({
       } catch {
         // Non-fatal: export proceeds with the header-only Error column.
       }
-      const criteria = buildCutoverCriteria(earliestCutoverDate, SII_DATE_FIELD);
+      const criteria = buildCutoverCriteria(earliestCutoverDate, siiDateFieldFor(entityKey));
       const exportParams = criteria.length ? { parentId, criteria: JSON.stringify(criteria) } : { parentId };
       await fetchCsvAndDownload(
         apiFetch,

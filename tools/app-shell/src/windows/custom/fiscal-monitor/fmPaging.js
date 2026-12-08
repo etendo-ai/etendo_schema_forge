@@ -10,9 +10,9 @@
  *  - `_limit` is not a NEO parameter, and a read without `_startRow`/`_endRow` is silently
  *    capped at NEO's default `0..100` (101 rows).
  *
- * Plain module (no JSX) so it is usable from hooks and plain tests, and so tests that mock
- * FmPrimitives.jsx keep the real paging.
+ * No JSX, so tests that mock FmPrimitives.jsx keep the real paging.
  */
+import { useCallback, useState } from 'react';
 
 export const PAGE_SIZE = 20;
 
@@ -56,11 +56,42 @@ export function appendUniqueById(prev, next) {
 }
 
 /**
+ * Merges page `page` into `prev` ({ rows, hasMore }). Page 1 replaces the rows. A later page
+ * is appended without duplicates, and ENDS the list when it brought no new row: Classic answers
+ * a `_startRow` past the end (a row left the set between two reads) with the rows from 0, all
+ * already loaded, while its peek row would still say "more" — the scroll sentinel would then
+ * fire forever (ETP-6598 review).
+ */
+export function mergePage(prev, page, { data, hasMore }) {
+  if (page === 1) return prev.rows === data && prev.hasMore === hasMore ? prev : { rows: data, hasMore };
+  const rows = appendUniqueById(prev.rows, data);
+  return { rows, hasMore: hasMore && rows.length > prev.rows.length };
+}
+
+const EMPTY_LIST = Object.freeze({ rows: [], hasMore: false });
+
+/**
+ * The paged list state of a monitor section: `rows`, `hasMore`, `setList(rows)` (a complete,
+ * non-paged set — mock rows, reset) and `applyPage(page, { data, hasMore })` (see mergePage).
+ */
+export function usePagedList() {
+  const [list, setListState] = useState(EMPTY_LIST);
+  // Keeps the same state object when nothing changed, so React bails out of the re-render the
+  // way the former `setRows(sameArray)` + `setHasMore(false)` pair did: an effect that re-sets
+  // the same mock rows must not loop.
+  const setList = useCallback((rows) => setListState(prev => (
+    prev.rows === rows && !prev.hasMore ? prev : { rows, hasMore: false }
+  )), []);
+  const applyPage = useCallback((page, result) => setListState(prev => mergePage(prev, page, result)), []);
+  return { rows: list.rows, hasMore: list.hasMore, setList, applyPage };
+}
+
+/**
  * Reads EVERY row of `path` for `params`, chunk by chunk, de-duplicated by id. Any
  * `_startRow`/`_endRow`/`_noCount` in `params` is replaced. Stops on a short chunk, or when a
  * chunk brings no new row (guards against a backend that ignores the range).
  */
-export async function fetchAllRows(apiFetch, path, params, chunkSize = FETCH_ALL_CHUNK) {
+export async function fetchAllListRows(apiFetch, path, params, chunkSize = FETCH_ALL_CHUNK) {
   const base = {};
   Object.entries(params || {}).forEach(([k, v]) => {
     if (v !== undefined && v !== null && v !== '' && !['_startRow', '_endRow', '_noCount'].includes(k)) {

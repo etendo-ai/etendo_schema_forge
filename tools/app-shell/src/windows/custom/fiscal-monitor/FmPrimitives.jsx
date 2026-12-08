@@ -4,7 +4,7 @@ import { useUI } from '@/i18n';
 import { WarningIcon, ArrowUpRightIcon, UploadSimpleIcon } from '@phosphor-icons/react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { neutralizeSpreadsheetCell } from '../../../../../../templates/reports/helpers/report-html-helpers.js';
-import { fetchAllRows, PAGE_SIZE } from './fmPaging.js';
+import { fetchAllListRows, PAGE_SIZE } from './fmPaging.js';
 
 export const ERROR_STATUSES = new Set([
   'IN', 'EE', 'AE',                            // SII
@@ -161,10 +161,10 @@ export function useFmSelection(rows) {
  * columnDefs: Array<{ label: string, get: (row) => string }>
  *
  * A read without a range is capped at NEO's default 0..100, so the rows are read chunk by
- * chunk with fetchAllRows (ETP-6598: an export of 109 invoices used to carry 101).
+ * chunk with fetchAllListRows (ETP-6598: an export of 109 invoices used to carry 101).
  */
 export async function fetchCsvAndDownload(apiFetch, path, params, filename, columnDefs) {
-  const rows = await fetchAllRows(apiFetch, path, params);
+  const rows = await fetchAllListRows(apiFetch, path, params);
   buildCsvAndDownload(filename, columnDefs, rows);
 }
 

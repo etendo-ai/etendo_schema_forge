@@ -71,11 +71,12 @@ vi.mock('../useFiscalMonitor.js', () => ({
   SII_RECIBIDAS_ANT_ENTITY: 'receivedInvoices(previousPeriod)',
   buildCutoverCriteria,
   SII_DATE_FIELD,
+  SII_RECEIVED_DATE_FIELD,
 }));
 
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { buildCutoverCriteria, SII_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
+import { buildCutoverCriteria, SII_DATE_FIELD, SII_RECEIVED_DATE_FIELD } from './testHelpers/siiCutoverStub.js';
 import SiiMonitorSection from '../SiiMonitorSection.jsx';
 
 const baseProps = {
@@ -250,5 +251,43 @@ describe('SiiMonitorSection — CSV export is translated', () => {
     expect(dataLine).toContain('"fiscalMonitor.status.sii.EE"');
     expect(dataLine).not.toContain('"EE"');
     expect(dataLine).toContain('"fiscalMonitor.sii.tipo.F2"');
+  });
+});
+
+// ETP-6598 review W4 — SII scope date per direction (getSiiReferenceDate in
+// shared/fiscalTargets.js): issued invoices by invoice date, received invoices by
+// accounting date. Both the on-screen list and the export re-fetch must use it.
+describe('SiiMonitorSection — cutover criteria uses the direction date', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  const criteriaFields = (entity) => currentApiFetch.mock.calls
+    .map(([url]) => String(url))
+    .filter((url) => url.includes(`/${entity}?`))
+    .map((url) => JSON.parse(new URLSearchParams(url.split('?')[1]).get('criteria')).map((c) => c.fieldName));
+
+  it('filters issued invoices by invoiceDate in the list and the export', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow()], []);
+    captureDownloadedCsv();
+    render(<SiiMonitorSection {...baseProps} earliestCutoverDate="2025-07-01" />);
+    await userEvent.click(await screen.findByRole('button', { name: /fiscalMonitor\.export/ }));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+
+    const calls = criteriaFields('issuedInvoices');
+    expect(calls.length).toBeGreaterThanOrEqual(2); // list + export
+    for (const fields of calls) expect(fields).toEqual(['invoiceDate']);
+  });
+
+  it('filters received invoices by accountingDate in the list and the export', async () => {
+    currentApiFetch = mockApiFetch([invoiceRow()], []);
+    captureDownloadedCsv();
+    render(<SiiMonitorSection {...baseProps} earliestCutoverDate="2025-07-01" />);
+    await userEvent.click(screen.getByText('fiscalMonitor.sii.tab.received'));
+    await waitFor(() => expect(criteriaFields('receivedInvoices').length).toBeGreaterThanOrEqual(1));
+    await userEvent.click(await screen.findByRole('button', { name: /fiscalMonitor\.export/ }));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+
+    const calls = criteriaFields('receivedInvoices');
+    expect(calls.length).toBeGreaterThanOrEqual(2); // list + export
+    for (const fields of calls) expect(fields).toEqual(['accountingDate']);
   });
 });

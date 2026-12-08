@@ -19,7 +19,7 @@ import { neoBase } from '@/components/related-documents/helpers.js';
 import { Checkbox } from '@/components/ui/checkbox';
 import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, ExportIcon, useFmSelection, buildCsvAndDownload, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { mapVfStatus } from '../shared/useFiscalStatus.js';
-import { pageRange, splitPage, appendUniqueById, fetchAllRows } from './fmPaging.js';
+import { pageRange, splitPage, usePagedList, fetchAllListRows } from './fmPaging.js';
 import {
   VF_SPEC,
   VF_ACEPTADAS_ENTITY,
@@ -88,9 +88,9 @@ async function fetchProblems(apiFetch, orgId, earliestCutoverDate) {
   // All rows of each problem entity: a read without a range is capped at NEO's default
   // 0..100, so they are read chunk by chunk (ETP-6598).
   const [partial, rejected, invalid] = await Promise.all([
-    fetchAllRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_PARCIAL_ENTITY)}`, base),
-    fetchAllRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_RECHAZADAS_ENTITY)}`, base),
-    fetchAllRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_INVALIDAS_ENTITY)}`, base),
+    fetchAllListRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_PARCIAL_ENTITY)}`, base),
+    fetchAllListRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_RECHAZADAS_ENTITY)}`, base),
+    fetchAllListRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_INVALIDAS_ENTITY)}`, base),
   ]);
   return { data: [...partial, ...rejected, ...invalid], hasMore: false };
 }
@@ -106,8 +106,7 @@ export default function VerifactuMonitorSection({
   const apiFetch = useApiFetch(neoBase(apiBaseUrl));
   const [activeTab, setActiveTab] = useState(FILTER_CORRECT);
   const [page, setPage]           = useState(1);
-  const [rows, setRows]           = useState([]);
-  const [hasMore, setHasMore]     = useState(false);
+  const { rows, hasMore, setList, applyPage } = usePagedList();
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const { selectedIds, setSelectedIds, allSelected, someSelected, handleToggleAll, handleToggleRow } = useFmSelection(rows);
@@ -123,8 +122,7 @@ export default function VerifactuMonitorSection({
       const filtered = activeTab === FILTER_PROBLEMS
         ? mockRows.filter(r => mapVfStatus(r.verifactuSendingStatus) !== 'accepted')
         : mockRows.filter(r => mapVfStatus(r.verifactuSendingStatus) === 'accepted');
-      setRows(filtered);
-      setHasMore(false);
+      setList(filtered);
       setLoading(false);
       setError(null);
       return;
@@ -138,15 +136,14 @@ export default function VerifactuMonitorSection({
     fetcher
       .then(({ data, hasMore: more }) => {
         // Problems tab loads all at once; correct tab accumulates on scroll
-        setRows(prev => (activeTab === FILTER_PROBLEMS || page === 1) ? data : appendUniqueById(prev, data));
-        setHasMore(more);
+        applyPage(activeTab === FILTER_PROBLEMS ? 1 : page, { data, hasMore: more });
       })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
-  }, [orgId, activeTab, page, apiFetch, mockRows, refreshKey, earliestCutoverDate]);
+  }, [orgId, activeTab, page, apiFetch, mockRows, refreshKey, earliestCutoverDate, setList, applyPage]);
 
   // Reset to first page, rows and selection when tab changes
-  useEffect(() => { setPage(1); setRows([]); setSelectedIds(new Set()); }, [activeTab, setSelectedIds]);
+  useEffect(() => { setPage(1); setList([]); setSelectedIds(new Set()); }, [activeTab, setList, setSelectedIds]);
 
   async function handleExport() {
     if (exporting) return;

@@ -243,6 +243,11 @@ describe('selectInvoiceFiscalQr — TicketBAI or Verifactu, never both (ETP-6598
     expect(selectInvoiceFiscalQr({ etvfacQRURL: AEAT_URL }).mode).toBe('verifactu');
   });
 
+  it('trims the Verifactu URL like the TicketBAI one', () => {
+    expect(selectInvoiceFiscalQr({ etvfacQRURL: `  ${AEAT_URL}\n` }))
+      .toEqual({ mode: 'verifactu', url: AEAT_URL, id: null });
+  });
+
   it('returns null when neither URL is filled', () => {
     expect(selectInvoiceFiscalQr({ tbaiUrl: null, etvfacQRURL: '' })).toBeNull();
     expect(selectInvoiceFiscalQr(undefined)).toBeNull();
