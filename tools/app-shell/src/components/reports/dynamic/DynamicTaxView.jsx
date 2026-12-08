@@ -63,7 +63,7 @@ const defaultOf = (param) => param?.default ?? param?.options?.[0]?.value ?? '';
 /** Filters the view starts on, and goes back to with "Limpiar filtros": the current natural quarter, up to today. */
 function initialState(defaultOrgId, today, pickers, params) {
   const state = { orgId: defaultOrgId || '', ...shortcutPeriod('quarter', today), groupBy: 'tax', sort: 'date:asc', currencyId: '' };
-  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null });
+  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   for (const name of SELECT_NAMES) state[name] = defaultOf(params.find((p) => p.name === name));
   return state;
 }

@@ -20,25 +20,15 @@ function getEtendoBase() {
 }
 export const ETENDO_BASE = getEtendoBase();
 
-// The `active` flag ('Y' / 'N') each selector last answered for a row, by selector and id. The committed chips are seeded
-// from names only (and the picker remounts when they land), so a committed row pinned on reopen takes its flag from here
-// and shows the inactive marker as a search result does. Unknown = no marker, as before.
-const KNOWN_ACTIVE = new Map();
-const activeKey = (selector, id) => `${selector}\u0000${id}`;
-function rememberActive(selector, items) {
-  for (const item of items) if (item?.active !== undefined) KNOWN_ACTIVE.set(activeKey(selector, item.id), item.active);
-}
-function withKnownActive(selector, item) {
-  if (item.active !== undefined) return item;
-  const active = KNOWN_ACTIVE.get(activeKey(selector, item.id));
-  return active === undefined ? item : { ...item, active };
-}
+// What `onChange` hands back as its 4th argument and the host passes back as `items`: `{ id, name }`, plus
+// `active` ('Y' / 'N') only when the selector answered it. Callers that ignore it keep working.
+const toItem = ({ id, name, active }) => (active === undefined ? { id, name } : { id, name, active });
 
 // ETP-6417: moved out of ReportViewerPage so the interactive reports' panels stop importing a page
 // (the page re-exports it). `extraQuery` (ETP-6417, optional, e.g. `&categoryIds=a,b`) narrows the list the selector offers.
 // Multi-select popup: shows selected tags + a "+" button that opens a modal with
 // a searchable list and checkboxes. Used for Business Partner, Product, Project.
-export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, maxItems = Infinity, extraQuery = '' }) {
+export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, items = null, maxItems = Infinity, extraQuery = '' }) {
   const ui = useUI();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -78,9 +68,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
       apiFetch(`/sws/report-selectors/${selector}?q=${encodeURIComponent(query)}${extraQuery}`)
         .then(r => r.json())
         .then(data => {
-          const items = Array.isArray(data) ? data : (data?.items ?? []);
-          rememberActive(selector, items);
-          setOptions(items);
+          setOptions(Array.isArray(data) ? data : (data?.items ?? []));
         })
         .catch(() => setOptions([]))
         .finally(() => setLoading(false));
@@ -88,9 +76,19 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
     return () => clearTimeout(t);
   }, [query, open, selector, apiFetch, extraQuery]);
 
+  // The chips are seeded from names only (and the picker remounts when they land), so a committed row takes its
+  // `active` flag from the host's `items` (what an earlier pick or a link lookup answered): pinned on reopen it shows
+  // the inactive marker as a search result does, and the next `onChange` hands the flag back for a row kept as it was.
+  // No `items`, or no flag for that id: no marker, as before.
+  const withActive = (list) => {
+    const activeById = new Map((items ?? []).filter(i => i?.active !== undefined).map(i => [i.id, i.active]));
+    return list.map(s => (s.active === undefined && activeById.has(s.id) ? { ...s, active: activeById.get(s.id) } : s));
+  };
+
   const openModal = () => {
-    setPending([...confirmed]);
-    setOpenSnapshot(confirmed.map(s => withKnownActive(selector, s)));
+    const committed = withActive(confirmed);
+    setPending(committed);
+    setOpenSnapshot(committed);
     setQuery('');
     setOpen(true);
   };
@@ -114,19 +112,19 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
 
   const confirm = () => {
     setConfirmed(pending);
-    onChange(pending.map(s => s.id).join(','), pending.map(s => s.name).join(', '), pending.map(s => s.name));
+    onChange(pending.map(s => s.id).join(','), pending.map(s => s.name).join(', '), pending.map(s => s.name), pending.map(toItem));
     setOpen(false);
   };
 
   const removeConfirmed = (id) => {
-    const next = confirmed.filter(s => s.id !== id);
+    const next = withActive(confirmed.filter(s => s.id !== id));
     setConfirmed(next);
-    onChange(next.map(s => s.id).join(','), next.map(s => s.name).join(', '), next.map(s => s.name));
+    onChange(next.map(s => s.id).join(','), next.map(s => s.name).join(', '), next.map(s => s.name), next.map(toItem));
   };
 
   const clearAll = () => {
     setConfirmed([]);
-    onChange('', '', []);
+    onChange('', '', [], []);
   };
 
   const MAX_VISIBLE_TAGS = 3;

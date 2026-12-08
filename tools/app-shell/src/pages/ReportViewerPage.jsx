@@ -616,6 +616,9 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [displayValues, setDisplayValues] = useState({});
+  // What each multi-select picker's `onChange` last handed back (`{ id, name, active? }`), passed back as `items` so a
+  // committed inactive row keeps its marker. Kept out of `params`: it never reaches the URL, the request or an export.
+  const [pickerItems, setPickerItems] = useState({});
   const [popup, setPopup] = useState(null); // { name, selector, label } for popup-single
   const useAccordion = Array.isArray(report.sections) && report.sections.length > 0;
   // Independent open/closed state per section — several can be expanded at once,
@@ -669,7 +672,12 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
         label={label}
         value={params[p.name] || ''}
         displayValue={params['_display_' + p.name] || ''}
-        onChange={(id, name) => { handleChange(p.name, id); handleChange('_display_' + p.name, name); }}
+        items={pickerItems[p.name]}
+        onChange={(id, name, _names, items) => {
+          handleChange(p.name, id);
+          handleChange('_display_' + p.name, name);
+          setPickerItems(prev => ({ ...prev, [p.name]: items ?? null }));
+        }}
         data-testid="PopupMultiSelector__3c998a" />
     </div>
   );

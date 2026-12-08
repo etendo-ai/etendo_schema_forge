@@ -38,7 +38,7 @@ const COLUMNS = LEDGER_COLUMNS.length + 1; // + the caret column
 /** Filters the view starts on, and goes back to with "Limpiar filtros". */
 function initialState(defaultOrgId, period, pickers, toggles) {
   const state = { orgId: defaultOrgId || '', dateFrom: period?.dateFrom || '', dateTo: period?.dateTo || '', groupBy: '' };
-  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null });
+  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   for (const t of toggles) state[t.name] = t.default;
   return state;
 }
