@@ -448,8 +448,8 @@ Each tab maps to a dedicated NEO entity under spec `monitor-verifactu`:
 ### Error resolution (`VfSolveErrorModal`)
 
 Clicking the resolve button on a selected `IN` (Inválida) or `AE` (Parcialmente aceptada) row opens
-`VfSolveErrorModal.jsx`, which resolves the two Verifactu error states through **two different backend
-paths** — each depends on the underlying AD_Column type:
+`VfSolveErrorModal.jsx`, which resolves those two Verifactu error states through **two different backend
+paths** (`ER` rows open the same modal in an informational-only mode, see below) — each depends on the underlying AD_Column type:
 
 | Row status | Frontend call | Underlying column | Backend handler | Sets |
 |---|---|---|---|---|
@@ -471,6 +471,20 @@ handler you MUST: (1) declare `entities.<name>.javaQualifier` in `artifacts/moni
 (2) run `node cli/src/resolve-curated.js --window monitor-verifactu --write` to refresh `contract.json`,
 (3) run `node cli/src/push-to-neo.js monitor-verifactu` to write it to the live DB, then (4) run
 `./gradlew export.database` in Etendo root to sync the XML sourcedata back to match.
+
+#### Rejected invoices (`ER`) are never resent (ETP-6598)
+
+A VERI*FACTU invoice rejected by AEAT (`ER`) was not registered and is **never resent**: the user
+corrects it by issuing a corrective invoice (factura rectificativa) from the invoice itself. The
+backend already refuses to resend it; the UI matches that:
+
+- The **Resolver Error** button is enabled for a selection whose rows all share one error status —
+  `IN`, `AE` **or `ER`** (`getSelectedErrorType` in `VerifactuMonitorSection.jsx`). Only a mix of
+  statuses disables it, with the tooltip `vfSolveError.mixedTypes` ("same error type").
+- For `ER` rows `VfSolveErrorModal` is **informational only**: title `vfSolveError.rejected.title`
+  (single) or `vfSolveError.rejected.titleMulti` (several), the description
+  `vfSolveError.rejected.description` pointing to the corrective invoice, no action button — only
+  Close. There is no backend call for `ER`.
 
 ## Status-pill click routing
 

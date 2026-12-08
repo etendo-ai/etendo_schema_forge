@@ -1,9 +1,16 @@
 import { useState, useEffect } from 'react';
 
+// Each error status opens its own Resolve Error modal flow: IN (invalid) and AE (partially
+// accepted) carry an action; ER (rejected) is informational only, because a rejected invoice is
+// never resent — it is corrected with a corrective invoice. Only a mix of statuses is refused.
+const RESOLVABLE_ERROR_STATUSES = ['IN', 'AE', 'ER'];
+
 function getSelectedErrorType(rows) {
   if (!rows.length) return null;
-  if (rows.every(r => r.verifactuSendingStatus === 'IN')) return 'IN';
-  if (rows.every(r => r.verifactuSendingStatus === 'AE')) return 'AE';
+  const status = rows[0].verifactuSendingStatus;
+  if (RESOLVABLE_ERROR_STATUSES.includes(status) && rows.every(r => r.verifactuSendingStatus === status)) {
+    return status;
+  }
   return 'mixed';
 }
 import { useUI } from '@/i18n';
