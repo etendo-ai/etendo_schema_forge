@@ -41,7 +41,7 @@ roles. The developer debug panel remains outside this UI-theme scope.
 ```
 useFiscalMonitor(orgId, apiBaseUrl)
   ├── detectProfile()           ← fetches 3 config records in parallel
-  ├── fetchSiiMonitorData()     ← 4 parallel fetchCount calls (emitidas, recibidas, × 2 periods)
+  ├── fetchSiiMonitorData()     ← 2 parallel fetchCount calls (emitidas, recibidas — current period only, ETP-6598)
   ├── fetchTbaiData()           ← 5 parallel calls (total + 4 per-estado criteria filters: Recibido, Rechazado, Error, Pendiente)
   └── fetchVerifactuMonitorData() ← 4 parallel fetchCount calls (1 per status entity)
         ↓
@@ -58,6 +58,26 @@ The `kpis` object only feeds counters (the page's record-count badge, the system
 cards)").
 
 Each section component fetches its own paginated rows independently, on tab/page/filter change.
+
+### Paging and counting against NEO lists (ETP-6598)
+
+The three sections and `useFiscalMonitor` read NEO list endpoints through `fmPaging.js`, which
+encodes three facts of the NEO/Classic list contract the monitor used to get wrong:
+
+| Fact | Consequence before ETP-6598 | How `fmPaging.js` handles it |
+|---|---|---|
+| `_startRow`/`_endRow` is an **inclusive** range: `0..20` returns 21 rows | each page repeated the last row of the previous one | `pageRange(page)` asks for `start..start+PAGE_SIZE`, i.e. one **peek row** past the page; `splitPage()` shows `PAGE_SIZE` rows and uses the extra one only as `hasMore`, so it is never shown twice |
+| Without `_noCount=false` the backend does not count: `totalRows` is an estimate (`startRow + rows + 1` when the page came back full) | badges showed estimates, and "has more" was guessed from them | counts use `EXACT_COUNT_PARAMS` (`_startRow=0`, `_endRow=0`, `_noCount=false`): one row read at most, a real `COUNT(*)` in `totalRows` (`fetchCount()` for SII and VERI*FACTU, the TBAI total and `fetchCountByCriteria()` in `useFiscalMonitor.js`) |
+| `_limit` is **not** a NEO parameter; a read without a range is silently capped at NEO's default `0..100` (101 rows) | the former `_limit: '1'` counts read 101 rows, and a CSV export of 109 invoices carried 101 | `fetchAllListRows()` reads every row in chunks of `FETCH_ALL_CHUNK` (500), de-duplicated by id, stopping on a short chunk or on a chunk that brings no new row. Every CSV export goes through it (`fetchCsvAndDownload()` in `FmPrimitives.jsx`), and so does the VERI*FACTU "Con problemas" tab |
+
+Infinite scroll appends pages with `usePagedList()` / `mergePage()`: a later page is appended
+without duplicate ids and **ends the list when it brings no new row** — Classic answers a
+`_startRow` past the end with the rows from 0 (all already loaded), so the peek row alone would
+keep the scroll sentinel firing forever.
+
+`fetchSiiParentId()` (below) still sends `_limit: '10'`; NEO ignores it and returns up to its
+default 101 `aeatsii_config` rows, which is harmless for that lookup (an organization has a
+handful of config rows at most).
 
 ### SII parentId resolution — active-row preference (ETP-5229)
 
@@ -118,9 +138,16 @@ The tab × period combination maps to one of 4 NEO entities:
 | Recibidas | Actual | `receivedInvoices` |
 | Recibidas | Anterior | `receivedInvoices(previousPeriod)` |
 
-All entities live under spec `sii-monitor`. Rows are loaded 20 at a time (`PAGE_SIZE`) as the user scrolls (`ScrollSentinel`). Paging lives in `fmPaging.js`, shared by the SII, TBAI and Verifactu sections: `pageRange()`/`splitPage()` read one peek row past the inclusive NEO range to know whether more rows exist, and `usePagedList()`/`mergePage()` append each page without duplicates and **end the list when a later page brings no new row** (Classic answers a `_startRow` past the end with the rows from 0, all already loaded, so the peek row alone would keep the sentinel firing forever — ETP-6598). CSV exports and the Verifactu problems tab read every row through `fetchAllListRows()`.
+All entities live under spec `sii-monitor`. Rows are loaded 20 at a time (`PAGE_SIZE`) as the user scrolls (`ScrollSentinel`). Paging lives in `fmPaging.js`, shared by the SII, TBAI and Verifactu sections (NEO contract it follows: "Paging and counting against NEO lists" above): `pageRange()`/`splitPage()` read one peek row past the inclusive NEO range to know whether more rows exist, and `usePagedList()`/`mergePage()` append each page without duplicates and **end the list when a later page brings no new row** (Classic answers a `_startRow` past the end with the rows from 0, all already loaded, so the peek row alone would keep the sentinel firing forever — ETP-6598). CSV exports and the Verifactu problems tab read every row through `fetchAllListRows()`.
 
-**Columns:** Date · Invoice number · Cliente/Proveedor · Type (`aeatsiiClaveTipo` / `aeatsiiClaveTipoFc`) · Total · Status pill · Error reason · CSV AEAT
+**Counts are current period only (ETP-6598).** `fetchSiiMonitorData()` counts `issuedInvoices` and
+`receivedInvoices` only; the two `(previousPeriod)` entities are no longer counted. Since the period
+toggle went away (ETP-5432) the list can only show the current period, so adding the previous
+period's rows made the Emitidas / Recibidas badges, the `sii+tbai` SII system-tab count and the
+page's record-count badge larger than the list the user could scroll. `kpis.sii` now carries
+`issued` and `received` only (no `issuedPrevious` / `receivedPrevious`).
+
+**Columns:** Date · Invoice number · Cliente/Proveedor · Type (`aeatsiiClaveTipo` / `aeatsiiClaveTipoFc`, shown through the `fiscalMonitor.sii.tipo.<code>` keys — `F1`, `F2`, `F4`, `R`, `F5`, `F6`, `LC`; an unknown code is shown raw) · Total · Status pill · Error reason · CSV AEAT
 
 The Cliente/Proveedor column renders `businessPartnerIdentifier ?? businessPartner` — the Etendo FK identifier field when present, falling back to the raw FK id.
 
@@ -498,10 +525,42 @@ backend already refuses to resend it; the UI matches that:
 - The **Resolver Error** button is enabled for a selection whose rows all share one error status —
   `IN`, `AE` **or `ER`** (`getSelectedErrorType` in `VerifactuMonitorSection.jsx`). Only a mix of
   statuses disables it, with the tooltip `vfSolveError.mixedTypes` ("same error type").
+- For `IN` rows the description (`vfSolveError.invalid.description`) now says what really
+  happens: the user fixes the indicated error and presses the button, and **the same invoice** is
+  marked as corrected (`Correct_Invoice`, `em_etvfac_corrected_inv = 'Y'`) and resubmitted
+  automatically to VERI*FACTU. The previous text promised that "a corrected invoice will be
+  generated", which is the rectificativa flow of `ER`, not what `Correct_Invoice` does.
 - For `ER` rows `VfSolveErrorModal` is **informational only**: title `vfSolveError.rejected.title`
   (single) or `vfSolveError.rejected.titleMulti` (several), the description
   `vfSolveError.rejected.description` pointing to the corrective invoice, no action button — only
   Close. There is no backend call for `ER`.
+
+## CSV exports are translated (ETP-6598)
+
+Each section's export button writes a CSV whose headers and values read like the grid, in the UI
+language — the file used to carry hardcoded English headers (`Date`, `Invoice No.`, `Status`, …)
+and raw status codes (`CO`, `Recibido`, `accepted`).
+
+| Section | Column builder | Headers |
+|---|---|---|
+| SII | `buildSiiExportCols(motivoMap, ui, partyLabelKey)` | `fiscalMonitor.col.date`, `.invoiceNumber`, the tab's party key (`fiscalMonitor.sii.party.cliente` on Emitidas, `.proveedor` on Recibidas), `.type`, `.total`, `currency`, `.status`, `.csv`, `.errorCode`, `.errorReason` |
+| TBAI | `buildTbaiExportCols(validationMap, ui)` | `fiscalMonitor.col.date`, `.invoiceNumber`, `.direction`, `.description`, `.signature`, `.status`, `.errorReason` |
+| VERI*FACTU | `buildVfExportCols(ui)` — one definition for both pills (Correctas: server fetch; Con problemas: the loaded rows) | `fiscalMonitor.col.invoiceNumber`, `.operationType`, `.csv`, `.status`, `.errorCode`, `.errorReason` |
+
+Values:
+
+- **Status** goes through `statusLabel(ui, code)` (`FmPrimitives.jsx`), the same function
+  `StatusPill` renders with, so the file carries exactly the text of the pill (VERI*FACTU first
+  maps the raw code with `mapVfStatus`). An unknown code is written as-is.
+- **SII type** uses the `fiscalMonitor.sii.tipo.<code>` keys, like the grid column.
+- **TBAI direction** uses `fiscalMonitor.direction.sales` / `.purchase`, and **signature** the
+  generic `yes` / `no` labels.
+- Every cell still goes through the CSV neutralization of `buildCsvAndDownload` (ETP-5032), and
+  every export reads the whole set in chunks (see "Paging and counting against NEO lists").
+
+New keys (in `en_US.json`, `es_ES.json` and `es_AR.json`): `fiscalMonitor.col.errorCode` and the
+seven `fiscalMonitor.sii.tipo.*`. The former hardcoded Spanish `SII_TIPO_NAMES` map in
+`SiiMonitorSection.jsx` is gone.
 
 ## Status-pill click routing
 
@@ -605,7 +664,7 @@ i18n keys: `invoicePreview.fiscalStatus.sii`, `invoicePreview.fiscalStatus.tbai`
 - Entry point: `FiscalMonitorPage.jsx` — fetches profile + KPIs, renders OrgLead header, delegates to section components.
 - Breadcrumb: `Impuestos / Monitor Fiscal` (`` `${ui('taxes')} / ${ui('fiscalMonitor.title')}` ``, `FiscalMonitorPage.jsx`; the window moved from Finanzas to the Impuestos menu group in ETP-6380, which also switched the window-name segment from the lowercase `fiscal.monitor.nav` key — now removed — to `fiscalMonitor.title`, so it matches the menu's "Monitor Fiscal"). ETP-4945 replaced the previous 4-segment string (`Configuración / Monitor de facturas / Sistema fiscal activo / {profile}`), which put the window under the wrong section and used a third, disagreeing translation for the window name.
 - Page title: always the plain window name `ui('fiscalMonitor.title')` ("Monitor Fiscal" / "Fiscal Monitor", same as the menu), whatever the profile (ETP-6380). The active system (SII, TBAI, VERI*FACTU, ...) is shown in the page body, not in the title; the title used to be the system's label, and was empty with no fiscal system configured, still loading, on a load error or a conflict — and since TopBar renders the title and the breadcrumb only for a non-empty title, an organization with no fiscal system saw neither.
-- Record count badge (next to the title): the profile's total — SII: issued + received, current and previous period; TBAI: total; SII + TBAI: both; VERI*FACTU: accepted + partially accepted + rejected + invalid, i.e. the "Correctas" + "Con problemas" pills. It is passed to `useSetPageMeta` as a dependency, because that hook re-publishes only on title/breadcrumb changes and its explicit deps: once the title stopped changing after loading (ETP-6380), the 0 published while the KPIs loaded stuck on screen.
+- Record count badge (next to the title): the profile's total — SII: issued + received, current period only (ETP-6598, the period the list shows); TBAI: total; SII + TBAI: both; VERI*FACTU: accepted + partially accepted + rejected + invalid, i.e. the "Correctas" + "Con problemas" pills. It is passed to `useSetPageMeta` as a dependency, because that hook re-publishes only on title/breadcrumb changes and its explicit deps: once the title stopped changing after loading (ETP-6380), the 0 published while the KPIs loaded stuck on screen.
 - The page container uses `overflow-y: auto` so long multi-section views (e.g. `sii+tbai`) are scrollable within the fixed app shell container.
 
 ## Window-access gate (ETP-5395 Fix 3 follow-up)
@@ -661,20 +720,22 @@ A role that has the SII Monitor gate but lacks one of these opens the page and t
 - `tools/app-shell/src/windows/custom/fiscal-config/FiscalConfigDebugPanel.jsx` — config record deletion panel (shared debug mode).
 - `tools/app-shell/src/windows/custom/fiscal-monitor/fiscalMonitorMockData.js` — realistic multi-system mock rows + matching KPI counts; `MOCK_TBAI_VALIDATION_RESULTS` — mock error reasons joined to `MOCK_TBAI_ROWS` by `tbaiSyncinvoiceID`.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/fiscal-monitor.css` — `.fm-*` design-system CSS; `overflow-y: auto` on `.fm-page` for scroll in fixed shell.
-- `cli/test/fiscal-monitor.utils.test.js` — 18 tests covering `buildMonitorFetchPlan` and `computeKpis` for all profiles and edge cases.
-- `cli/test/fiscal-monitor.mockdata.test.js` — mock data integrity tests: KPI counts match actual row arrays; all rows have required fields.
-- `cli/test/useFiscalMonitor.test.js` — 22 tests covering source guards (named export, Promise.all × ≥2, computeKpis/detectProfile wiring, entity constant exports), `get` helper (URL encoding, `useApiFetch` usage instead of manual Authorization headers, response parsing, error handling), `fetchCount` (totalRows extraction, zero fallback), `fetchSiiMonitorData` (4 parallel calls, correct entity names), `fetchVerifactuMonitorData` (4 parallel calls), and `fetchTbaiData` (5 calls: total + Recibido + Rechazado + Error + Pendiente, criteria filter with `estado` fieldName).
-- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/SiiMonitorSection.test.js` — component source-guard tests: tab/period state, `initialTab` derivation, `mockRows` bypass, data fetching, pending-pill → `onInvoiceOpen` wiring, CSV export wiring. Correction #4 adds source-guard assertions that both the exported and on-screen `errorMsg`/Error-column expressions are gated by `isErrorStatus(...aeatsiiEstado)`.
+- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/useFiscalMonitor.vitest.js` (+ `.activeRow`, `.cutoverDate`, `.verifactuCutoverDate` siblings) — the hook per profile: config detection, counts, active-row preference for the SII `parentId`, the per-system cutover criteria (SII received count on `accountingDate`, ETP-6598) and the exact-count parameters (`_noCount=false`).
+- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/SiiMonitorSection.vitest.jsx` (+ `.export`, `.formatAmount`, `.selectedRow` siblings) — tabs, compact mode, `mockRows` bypass, export button; the Emitidas / Recibidas badges count the current period only (ETP-6598); paging through a fake NEO list with no duplicate and no gap.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/SiiMonitorSection.errorReason.vitest.jsx` — render tests for the ETP-4784 correction #2 fallback: header `aeatsiiErrorMsg` wins over SiiData `motivo` when present; falls back to SiiData `motivo` when the header is empty and there is one row; picks the most-recent `motivo` when there are 2+ SiiData rows for the invoice; shows a dash when the header is empty and there are no SiiData rows. Correction #4 adds: hides the SiiData motivo when the invoice's CURRENT status is Aceptado/`CO` (the reported purchase-invoice-10000009 repro), and confirms the fallback still shows when the current status IS an error (`EE`). `isErrorStatus` is mocked with real IN/EE/AE matching (no longer a stub returning `false`) so the new gate is actually exercised.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/fiscalMonitor.utils.vitest.js` — `pickMostRecentMotivo` tests: single row, most-recent-by-date across 2+ rows, `updated`/`created` fallback when `fechaltimaModificacinSII` is blank (mirrors the real ETP-4784 sample), no-invoice-FK skip, null/undefined/empty input, multi-invoice isolation. Correction #4 adds: skips a row whose own `estadoRegistro` is not an error status (`CO`); still picks a row whose `estadoRegistro` IS an error status; picks the most-recent ERROR row while skipping a later successful (`CO`) row for the same invoice; treats a missing `estadoRegistro` as unknown (back-compat).
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/SiiMonitorSection.export.errorReason.vitest.jsx` — ETP-4784 correction #3: exercises `handleExport()` end to end (real `fetchCsvAndDownload`/`buildCsvAndDownload`, mocked `apiFetch`) and asserts the downloaded CSV blob contains the SiiData `motivo` when the header `aeatsiiErrorMsg` is empty, and prefers the header message over `motivo` when both are present. Correction #4 adds: excludes the SiiData motivo from the export when the invoice's CURRENT status is Aceptado (`CO`); `isErrorStatus` is now real (`vi.importActual`), not stubbed to `false`, since the export gate depends on it.
-- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/TbaiMonitorSection.test.js` — expanded with pending-pill → `onInvoiceOpen` wiring tests (TBAI sales-only); `buildValidationMap`/`buildTbaiExportCols` source guards for the error-reason join; dedicated Error Reason column source guards (header key, `join(' | ')`, empty-cell dash).
+- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/TbaiMonitorSection.vitest.jsx` (+ `.direction`, `.export`, `.selectedRow` siblings) — filter pills ("Todas" only standalone), column headers, export; `.direction` also covers the translated Direction / Signature / Status CSV values (ETP-6598).
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/TbaiMonitorSection.errorReason.vitest.jsx` — 6 render tests: dash in the Error Reason column for accepted rows, `[codigo] descripcion` for a single reason, all N reasons joined for a multi-reason row, dash for an error row with no matching result, the reason renders in its own `<td>` separate from the status-pill cell, no crash when `validationResults` is undefined.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/FiscalMonitorPage.tbaiValidation.vitest.jsx` — verifies `FiscalMonitorPage` threads `tbaiValidationResults` from `useFiscalMonitor` to `TbaiMonitorSection`'s `validationResults` prop (standalone `tbai` profile).
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/fiscalMonitorMockData.test.js` — `MOCK_TBAI_VALIDATION_RESULTS` integrity: every `tbaiSyncinvoiceID` resolves to an existing `MOCK_TBAI_ROWS` row in `Rechazado`/`Error` state, every entry has `codigo`+`descripcion`, at least one row has >1 result.
 - `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/fmtDateUtils.test.js` — 12 tests: exports guard, null/falsy → `'—'`, ISO→DD/MM/YYYY conversion, already-formatted pass-through, invalid/non-date inputs. Imports `fmtDate` from the real module (no local copy).
-- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/FmPrimitives.test.js` — 41 source-guard tests: `isErrorStatus` (SII/TBAI/Verifactu/edge), `isPendingStatus`/`PENDING_STATUSES` export + status coverage, `StatusPill` onClick/title-prop guards, `fmtDate` re-export guard (matches `export.*fmtDate`), `PAGE_SIZE`, `WipBadge` i18n keys.
-- `tools/app-shell/src/windows/custom/shared/__tests__/SifSendingModal.test.js` — 22 component source-guard tests: props contract (no `headers` — auth via `useApiFetch`), three-phase state machine, progress bar formula/cap/snap, `callProcess` action columns, results display, `onAfterSend` callback.
+- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/FmPrimitives.components.vitest.jsx` — `RowActionBtn`, `ExportIcon`, `StatusPill` and `statusLabel` (the translated pill text the CSV exports reuse, ETP-6598).
+- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/fmPaging.vitest.js` — the NEO paging contract of "Paging and counting against NEO lists": peek row on an inclusive range, 109 rows paged with no duplicate and no gap whatever the estimated `totalRows` says, `mergePage` ending the list on a page with no new row, `fetchAllListRows` reading every chunk (ETP-6598). Runs against `testHelpers/fakeNeoList.js`, a fake NEO list endpoint that reproduces `DefaultJsonDataService`'s paging, estimate and restart-from-0 behaviour.
+- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/fetchCsvAndDownload.vitest.js` and `buildCsvAndDownload.vitest.js` — the export path: request shape, HTTP error handling, every row exported (more than NEO's default 101), cell neutralization.
+- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/VerifactuMonitorSection.vitest.jsx` (+ `.cutoverDate`, `.export`, `.pendingStatus`, `.selectedRow` siblings) — pills, columns, the Resolver Error button enabled for a same-status `ER` selection (ETP-6598), exports with translated headers and statuses.
+- `tools/app-shell/src/windows/custom/fiscal-monitor/__tests__/VfSolveErrorModal.vitest.jsx` (+ `.serialization`) — the three modes: `IN` (correct the same invoice), `AE` (mark as subsanación), `ER` (informational only, single and multi title, ETP-6598).
+- `tools/app-shell/src/windows/custom/shared/__tests__/SifSendingModal.batuzResultCopy.i18n.vitest.jsx` and `SifSendingModal.saveBeforeSend.vitest.jsx` — the shared send modal's result copy and its save-before-send step.
 - `e2e/tests/flows/fiscal/fiscal-monitor.mocked.spec.js` — 4 Playwright mocked E2E tests: the SII section renders with no current/previous period toggle, the Verifactu tab empty state, an error-status pill opens the Contact Detail popup, and the Contact Detail Tax ID Key dropdown lists the selector options; all assertions use `t()` i18n helper.
 - i18n: 40+ `fiscalMonitor.*` keys in `en_US.json` / `es_ES.json`; all user-visible strings go through `useUI()`. E2E tests resolved via `e2e/tests/helpers/i18n.js` (locale-switchable).
 
