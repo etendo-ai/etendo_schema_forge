@@ -20,6 +20,20 @@ function getEtendoBase() {
 }
 export const ETENDO_BASE = getEtendoBase();
 
+// The `active` flag ('Y' / 'N') each selector last answered for a row, by selector and id. The committed chips are seeded
+// from names only (and the picker remounts when they land), so a committed row pinned on reopen takes its flag from here
+// and shows the inactive marker as a search result does. Unknown = no marker, as before.
+const KNOWN_ACTIVE = new Map();
+const activeKey = (selector, id) => `${selector}\u0000${id}`;
+function rememberActive(selector, items) {
+  for (const item of items) if (item?.active !== undefined) KNOWN_ACTIVE.set(activeKey(selector, item.id), item.active);
+}
+function withKnownActive(selector, item) {
+  if (item.active !== undefined) return item;
+  const active = KNOWN_ACTIVE.get(activeKey(selector, item.id));
+  return active === undefined ? item : { ...item, active };
+}
+
 // ETP-6417: moved out of ReportViewerPage so the interactive reports' panels stop importing a page
 // (the page re-exports it). `extraQuery` (ETP-6417, optional, e.g. `&categoryIds=a,b`) narrows the list the selector offers.
 // Multi-select popup: shows selected tags + a "+" button that opens a modal with
@@ -63,7 +77,11 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
     const t = setTimeout(() => {
       apiFetch(`/sws/report-selectors/${selector}?q=${encodeURIComponent(query)}${extraQuery}`)
         .then(r => r.json())
-        .then(data => setOptions(Array.isArray(data) ? data : (data?.items ?? [])))
+        .then(data => {
+          const items = Array.isArray(data) ? data : (data?.items ?? []);
+          rememberActive(selector, items);
+          setOptions(items);
+        })
         .catch(() => setOptions([]))
         .finally(() => setLoading(false));
     }, query ? 300 : 0);
@@ -72,7 +90,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
 
   const openModal = () => {
     setPending([...confirmed]);
-    setOpenSnapshot([...confirmed]);
+    setOpenSnapshot(confirmed.map(s => withKnownActive(selector, s)));
     setQuery('');
     setOpen(true);
   };

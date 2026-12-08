@@ -1895,4 +1895,22 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     expect(within(rows[1]).getByRole('checkbox', { name: 'Entregas IVA 21%' })).toBeChecked();
     expect(within(rows[2]).getByRole('checkbox', { name: 'Another tax' })).not.toBeChecked();
   });
+
+  it('marks a pinned committed row inactive when the selector already answered its flag', async () => {
+    const user = userEvent.setup();
+    // The selector answers the inactive tax once (it was picked from a search) ...
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'n1', name: 'IVA Normal', active: 'N' }]));
+    const first = render(<PopupMultiSelector selector="tax-pin-flag" label="Taxes" onChange={vi.fn()} />);
+    await user.click(screen.getByText('Taxes'));
+    await waitFor(() => expect(screen.getByTestId('PopupMultiSelector__inactive')).toBeInTheDocument());
+    first.unmount();
+    // ... and the remounted picker, seeded from names only, pins it with its marker when the first page no longer lists it.
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'x', name: 'Another tax', active: 'Y' }]));
+    render(<PopupMultiSelector selector="tax-pin-flag" label="Taxes" value="n1" displayNames={['IVA Normal']} onChange={vi.fn()} />);
+    await user.click(screen.getByText('editSelection'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    const [pinned, other] = screen.getAllByTestId('PopupMultiSelector__option');
+    expect(within(pinned).getByTestId('PopupMultiSelector__inactive')).toBeInTheDocument();
+    expect(within(other).queryByTestId('PopupMultiSelector__inactive')).toBeNull();
+  });
 });

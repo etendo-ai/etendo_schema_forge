@@ -70,7 +70,9 @@
         <td>{{bpTaxId}}</td>
         <td>{{bpCountry}}</td>
         <td>{{bpRegion}}</td>
-        <td data-cell-type="number">{{rate}}</td>
+        {{!-- A row with no rate (a section total, a group mixing rates, a contact) gets a plain empty cell: an empty
+              numeric cell becomes NaN in the xlsx. 0 (Exento) is a rate and stays numeric. --}}
+        {{#if (eq rate null)}}<td></td>{{else if (eq rate undefined)}}<td></td>{{else}}<td data-cell-type="number">{{rate}}</td>{{/if}}
         <td data-cell-type="number">{{taxBaseAmt}}</td>
         <td data-cell-type="number">{{taxAmt}}</td>
         <td data-cell-type="number">{{totalAmt}}</td>

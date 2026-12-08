@@ -339,3 +339,31 @@ describe('tax-report — template-csv.hbs', () => {
     assert.match(csv, /^Transaction Type,Tax Name,Doc No\.,Doc Type,Doc Date,Acct Date,Contact,Country,Region,Tax Base,Tax Amount,Total/m);
   });
 });
+
+// ETP-6618 (QA pass 3): the dynamic view's sheet (`meta.taxes`). A row with no rate (a section total, a group mixing rates, a
+// contact) must not emit an empty numeric cell, which the xlsx turns into NaN; 0 (Exento) stays a numeric rate.
+describe('tax-report — template-excel.hbs — dynamic view rows (meta.taxes)', () => {
+  it('emits a plain empty rate cell on rows without a rate and a numeric one otherwise, 15 cells per row', () => {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb, HELPERS_CODE);
+    const template = hb.compile(readFileSync(resolve(ARTIFACT_DIR, 'template-excel.hbs'), 'utf8'));
+    const amounts = { taxBaseAmt: 100, taxAmt: 21, totalAmt: 121 };
+    const html = template({
+      css: '',
+      meta: { ...META_BASE, labels: LABELS.es_ES, taxes: { kpis: [], rows: [
+        { kind: 'side', side: 'sales', sideLabel: 'Ventas', pathText: '', ...amounts },
+        { kind: 'group', level: 'rate', rate: 21, sideLabel: 'Ventas', pathText: '21 %', ...amounts },
+        { kind: 'group', level: 'contact', rate: null, sideLabel: 'Ventas', pathText: '21 % › Acme', ...amounts },
+        { kind: 'invoice', rate: 0, docNo: 'F1', sideLabel: 'Ventas', pathText: '21 % › Acme', ...amounts },
+      ] } },
+      rows: {},
+    });
+    const body = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
+    const rows = body.split('<tr>').slice(1);
+    assert.equal(rows.length, 4);
+    for (const row of rows) assert.equal((row.match(/<td/g) || []).length, 15, row);
+    assert.doesNotMatch(body, /data-cell-type="number">\s*</);
+    assert.match(rows[1], /data-cell-type="number">21</);
+    assert.match(rows[3], /data-cell-type="number">0</);
+  });
+});
