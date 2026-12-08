@@ -46,6 +46,9 @@ function useSelectorOptions({ open, selector, query, extraQuery, paged, apiFetch
   const [hasMore, setHasMore] = useState(false);
   const [loadingMore, setLoadingMore] = useState(false);
   const [moreError, setMoreError] = useState(null);
+  // Paged only: the first page failed (unpaged keeps its old behaviour, an empty list). Retried by `reload()`.
+  const [firstError, setFirstError] = useState(null);
+  const [reloadKey, setReloadKey] = useState(0);
   const listIdRef = useRef(0);
   const offsetRef = useRef(0);
   const loadingMoreRef = useRef(false);
@@ -65,10 +68,14 @@ function useSelectorOptions({ open, selector, query, extraQuery, paged, apiFetch
     setHasMore(false);
     setLoadingMore(false);
     setMoreError(null);
+    setFirstError(null);
     setLoading(true);
     const t = setTimeout(() => {
       apiFetch(urlFor(0))
-        .then(r => r.json())
+        .then(r => {
+          if (paged && !r.ok) throw new Error(`Report selector request failed: ${r.status}`);
+          return r.json();
+        })
         .then(data => {
           if (listId !== listIdRef.current) return;
           const items = optionsOf(data);
@@ -77,11 +84,17 @@ function useSelectorOptions({ open, selector, query, extraQuery, paged, apiFetch
           offsetRef.current = items.length;
           setHasMore(paged && data?.hasMore === true);
         })
-        .catch(() => { if (listId === listIdRef.current) setOptions([]); })
+        .catch(err => {
+          if (listId !== listIdRef.current) return;
+          setOptions([]);
+          if (paged) setFirstError(err ?? new Error('load failed'));
+        })
         .finally(() => { if (listId === listIdRef.current) setLoading(false); });
     }, query ? 300 : 0);
     return () => clearTimeout(t);
-  }, [open, query, apiFetch, urlFor, paged]);
+  }, [open, query, apiFetch, urlFor, paged, reloadKey]);
+
+  const reload = useCallback(() => setReloadKey(k => k + 1), []);
 
   const loadMore = useCallback(() => {
     if (!paged || loadingMoreRef.current) return;
@@ -112,7 +125,10 @@ function useSelectorOptions({ open, selector, query, extraQuery, paged, apiFetch
       });
   }, [paged, apiFetch, urlFor]);
 
-  return { options, loading, hasMore, loadingMore, moreError, loadMore };
+  // One error line for the list: a failed first page retries the first page, a failed later page that page.
+  const error = firstError ?? moreError;
+  const retry = firstError ? reload : loadMore;
+  return { options, loading, hasMore, loadingMore, moreError, error, retry, loadMore };
 }
 
 // Fires `onVisible` when the element at the end of the list scrolls into view (the list's own scroll box as root).
@@ -162,7 +178,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
   const openSnapshotIds = useMemo(() => new Set(openSnapshot.map(s => s.id)), [openSnapshot]);
   const inputRef = useRef(null);
   const apiFetch = useApiFetch(ETENDO_BASE);
-  const { options, loading, hasMore, loadingMore, moreError, loadMore } =
+  const { options, loading, hasMore, loadingMore, moreError, error: listError, retry, loadMore } =
     useSelectorOptions({ open, selector, query, extraQuery, paged, apiFetch });
   const { rootRef: listRef, sentinelRef } =
     useEndOfList({ active: open && !loading && hasMore && !loadingMore && !moreError, onVisible: loadMore });
@@ -227,7 +243,8 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
   if (loading) {
     optionsListContent = <p className="px-4 py-6 text-sm text-muted-foreground text-center">{ui('loading')}</p>;
   } else if (orderedOptions.length === 0) {
-    optionsListContent = <p className="px-4 py-6 text-sm text-muted-foreground text-center">{ui('noResults')}</p>;
+    // A failed paged first page says so below (with a retry), not "no results".
+    optionsListContent = listError ? null : <p className="px-4 py-6 text-sm text-muted-foreground text-center">{ui('noResults')}</p>;
   } else {
     optionsListContent = orderedOptions.map(o => {
       const isSelected = pending.some(s => s.id === o.id);
@@ -317,13 +334,13 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
           </div>
           <div ref={listRef} className="flex-1 overflow-auto">
             {optionsListContent}
-            {paged && !loading && moreError && (
+            {paged && !loading && listError && (
               <div className="flex justify-center gap-2 py-2 text-xs" data-testid="PopupMultiSelector__loadMoreError">
-                <span>{isNetworkError(moreError) ? moreError.message : ui('searchPopupError')}</span>
-                <button type="button" className="text-primary hover:underline" onClick={loadMore}>{ui('retry')}</button>
+                <span>{isNetworkError(listError) ? listError.message : ui('searchPopupError')}</span>
+                <button type="button" className="text-primary hover:underline" onClick={retry}>{ui('retry')}</button>
               </div>
             )}
-            {paged && !loading && hasMore && (
+            {paged && !loading && hasMore && !moreError && (
               <div ref={sentinelRef} className="py-1 flex justify-center" data-testid="PopupMultiSelector__more">
                 {loadingMore && <span className="text-xs text-muted-foreground">{ui('loadingMore')}</span>}
               </div>

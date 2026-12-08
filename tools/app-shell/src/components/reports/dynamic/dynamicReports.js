@@ -11,6 +11,7 @@
  */
 import { DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS } from '@/lib/flags/flag-keys.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY } from '@/lib/capabilityVisibility.js';
+import { TAX_EXPAND_DEFAULT } from '@etendo-ai/schema-forge-cli/src/report-grouping.js';
 
 /** Each interactive report and the flag that opens it: the P&L on `dynamic-reports`, the two balances on their own. */
 const REPORT_FLAG = Object.freeze({
@@ -47,3 +48,17 @@ export function opensDynamicView(reportId, flags, report = null) {
 
 /** Result reports, whose tree adds up to income − expenses: they get the KPI strip on top. */
 export const RESULT_REPORT_IDS = Object.freeze(new Set(['profit-loss']));
+
+/**
+ * ETP-6618 — the classic viewer's render params for a report whose handler may answer only the dynamic body. With
+ * `dynamic-tax-report` on, the Tax Report handler answers `data.view` alone (no classic `purchase` / `sales`), and the
+ * flag is the backend's: if the screen still opened the classic viewer (the capability map failed, which reads off, or
+ * the flag answered differently), its preview and exports would print an empty classic layout without an error. Sending
+ * `expandedGroups` (the view's default fold) makes the render print the view whenever the answer carries one (core
+ * `buildRenderTaxes`); an answer without `view` (flag off) still prints the classic layout, so nothing changes there.
+ * Any other report, or a caller that already chose a fold, gets its params back as they were.
+ */
+export function classicRenderParams(report, params) {
+  if (report?.body !== 'taxes' || params?.expandedGroups) return params;
+  return { ...params, expandedGroups: TAX_EXPAND_DEFAULT };
+}
