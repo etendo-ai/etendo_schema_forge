@@ -139,6 +139,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | [user.md](user.md) | Generated user window — multi-role template composition with a live permission-preview matrix (ETP-4906) and defaults dependencies |
 | [not-posted-documents.md](not-posted-documents.md) | Custom cross-document posting window — aggregates all unposted documents, single-row and bulk Post actions |
 | [acct-process-monitor.md](acct-process-monitor.md) | Synthetic admin-only page (ETP-5269; GA since ETP-6425, no feature flag) — gated only by `capability: isAdminOrClientAdmin` in the menu (visual) and by `NeoAccessHelper.isAdminOrClientAdmin` server-side (the real boundary). Status, next automatic run and execution history of the accounting server process, plus a manual run scoped to the caller's own company. No logs, by design |
+| [custom-fields.md](custom-fields.md) | Synthetic admin page (ETP-6589) — Settings › Campos personalizables: pick a window (named and grouped like the sidebar) and manage its custom fields: create, edit, order, deactivate/reactivate and delete (warning that its values go with it) fields of type text, number, date or list with inline options. Gated by `capability: [customFields, isAdminOrClientAdmin]` (flag `custom-fields`) in the menu and the page; the backend refuses everything while the flag is off |
 | [conversion-rate-downloader-log.md](conversion-rate-downloader-log.md) | API-only window (ETP-5068) — read-only audit log of automated conversion-rate downloader runs, retired from the Settings menu |
 
 ## Scope
