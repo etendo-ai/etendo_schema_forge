@@ -55,8 +55,14 @@
     "sendDocument": {
       "enabled": false
     },
+    "hideDeleteWhenComplete": true,
+    "_hideDeleteWhenCompleteNote": "ETP-6247 (CP-30 follow-up) — the trash icon is hidden on a processed remittance in the form (DetailView: hideDeleteWhenComplete + the record's processed flag; the remittance route passes deletableStatuses=['PE'] to DetailView, since PE, Pending, is the one unprocessed status and the shared DELETABLE_DOC_STATUSES must not treat PE as deletable: elsewhere it means Accounting Error) and in the list row via rowQuickActions.actions.delete.visibleWhen below (the generator does not forward this flag to the list).",
     "rowQuickActions": {
       "actions": {
+        "delete": {
+          "show": true,
+          "visibleWhen": "@RemittanceStatus@='PE'"
+        },
         "duplicate": {
           "show": false
         },
@@ -279,7 +285,7 @@
         "etgoLineCount": {
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 7,
+          "gridOrder": 8,
           "columnWidth": 110,
           "form": false,
           "label": "Documents",
@@ -294,7 +300,7 @@
         "etgoTotalAmt": {
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 8,
+          "gridOrder": 9,
           "columnWidth": 120,
           "form": false,
           "columnType": "amount",
@@ -311,7 +317,7 @@
         "remittanceStatus": {
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 9,
+          "gridOrder": 7,
           "columnWidth": 170,
           "form": false,
           "section": "principal",
@@ -484,15 +490,14 @@
           "column": "OutstandingAmt",
           "currencyField": "currency",
           "visibility": "readOnly",
-          "grid": true,
-          "gridOrder": 7,
+          "grid": false,
           "form": false,
           "labels": {
             "es_ES": "Pendiente",
             "es_AR": "Pendiente",
             "en_US": "Outstanding"
           },
-          "reason": "ETP-6148 — 'Pendiente': the invoice's outstanding amount (C_Invoice.OutstandingAmt, DAL outstandingAmount), read through a property path; formatted with the line currency."
+          "reason": "ETP-6148 — the invoice's outstanding amount (C_Invoice.OutstandingAmt, DAL outstandingAmount), read through a property path; formatted with the line currency. ETP-6247: no longer a grid column — the lines grid's «Pendiente» is dueOutstanding (the due's free amount, the same value as the picker dialog's maximum); the whole invoice's outstanding is wrong for an invoice with several dues."
         },
         "invoiceDocumentNo": {
           "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice.documentNo",
@@ -594,12 +599,19 @@
         "dueOutstanding": {
           "propertyPath": "paymentScheduleDetail.amount",
           "type": "amount",
-          "label": "Due Outstanding",
+          "label": "Outstanding",
           "column": "Amount",
+          "currencyField": "currency",
           "visibility": "readOnly",
-          "grid": false,
+          "grid": true,
+          "gridOrder": 7,
           "form": false,
-          "reason": "ETP-6148 round 3 — decisions-only path field: the amount of the payment schedule detail the line points to, i.e. the due's outstanding (the bound REM itself checks, REM_OutOfRangeAmount). It is the reset value and the maximum of «A remesar» (amount.editInPlace). Not invoiceOutstanding, which is the whole invoice's outstanding and is wrong for an invoice with several dues. Not a column."
+          "labels": {
+            "es_ES": "Pendiente",
+            "es_AR": "Pendiente",
+            "en_US": "Outstanding"
+          },
+          "reason": "ETP-6148 round 3 — decisions-only path field: the amount of the payment schedule detail the line points to, i.e. the due's outstanding (the bound REM itself checks, REM_OutOfRangeAmount). It is the reset value and the maximum of «A remesar» (amount.editInPlace). ETP-6247: also the lines grid's «Pendiente» column (grid, order 7, line currency) — what is still free on THIS due, the value the dialog caps «A remesar» at. Not invoiceOutstanding, which is the whole invoice's outstanding and is wrong for an invoice with several dues. Not a column in the Classic sense (a path field)."
         },
         "invoice": {
           "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice",

@@ -715,6 +715,35 @@ describe('useInvoiceWindow', () => {
       assert.match(result, /FR-0001, FR-0002/);
     });
 
+    // ETP-6247 CP-43: a remittance block reads as the status sentence, per row, with no link.
+    it('returns the remittance sentence for a remittance-blocked record, naming every remittance', async () => {
+      stubFetch(() => jsonResponse({
+        response: {
+          data: [{
+            id: 'inv-1',
+            reactivationBlocked: true,
+            reactivationBlockedReason: 'remittance',
+            reactivationBlockedRemittances: [
+              { id: 'R1', documentNo: '1000028', status: 'PR' },
+              { id: 'R2', documentNo: '1000029', status: 'PR' },
+            ],
+          }],
+        },
+      }));
+      const rowFilter = makeInvoiceReactivateRowFilter({ apiBaseUrl: '/api', token: 'tok' });
+      const result = await rowFilter({ id: 'inv-1' }, 'RE', paramUi);
+      assert.match(result, /^backendError\.invoiceReactivateInRemittance\.multiple:/);
+      assert.match(result, /1000028 \(PR\) listConjunctionAnd 1000029 \(PR\)/);
+    });
+
+    it('falls back to a generic failure text when the remittance list is missing', async () => {
+      stubFetch(() => jsonResponse({
+        response: { data: [{ id: 'inv-1', reactivationBlocked: true, reactivationBlockedReason: 'remittance' }] },
+      }));
+      const rowFilter = makeInvoiceReactivateRowFilter({ apiBaseUrl: '/api', token: 'tok' });
+      assert.equal(await rowFilter({ id: 'inv-1' }, 'RE', paramUi), 'actionFailed');
+    });
+
     it('passes a non-array (bare) reactivationBlockedRectificativas value through unchanged', async () => {
       stubFetch(() => jsonResponse({
         response: {

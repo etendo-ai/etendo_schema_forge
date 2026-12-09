@@ -83,9 +83,9 @@ Wiring:
 | 4 | `financialAccount` | `FIN_Financial_Account_ID` | Cuenta | `grow: true`, absorbs the leftover width (product-owner decision 2026-12-01; it replaces the 2026-11-06 choice of Nombre, so the account identifier stays on one line), `display: "singleLine"` |
 | 5 | `transactionDate` | `Datetrx` | Fecha | `columnWidth: 120` (minWidth); default order `transactionDate desc` |
 | 6 | `dueDate` | `Duedate` | Fecha esperada | `columnWidth: 120` (minWidth) |
-| 7 | `etgoLineCount` | `EM_Etgo_Line_Count` | Documentos | ETP-6148 CP-8: stored computed column of com.etendoerp.go (`Computation_Mode` S, `Refresh_Mode` S), the number of lines; 0 when none; `columnWidth: 110` (minWidth) |
-| 8 | `etgoTotalAmt` | `EM_Etgo_Total_Amt` | Total | ETP-6148 CP-8: stored computed column, the sum of the lines' `Amount`; 0 when none. `columnType: "amount"` (the grid's amount cell, `formatCurrency`), `columnWidth: 120` (minWidth), `summable: false` (a total of remittances that mix collections and payments means nothing). No currency column on `REM_Remittance`: the cell falls back to the session currency (`resolveRowCurrency`, step 4); the account currency is part of the currency decision on hold |
-| 9 | `remittanceStatus` | `Remittance_Status` | Estado | `columnType: "status"`, `columnWidth: 170` (minWidth) |
+| 7 | `remittanceStatus` | `Remittance_Status` | Estado | `columnType: "status"`, `columnWidth: 170` (minWidth) |
+| 8 | `etgoLineCount` | `EM_Etgo_Line_Count` | Documentos | ETP-6148 CP-8: stored computed column of com.etendoerp.go (`Computation_Mode` S, `Refresh_Mode` S), the number of lines; 0 when none; `columnWidth: 110` (minWidth) |
+| 9 | `etgoTotalAmt` | `EM_Etgo_Total_Amt` | Total | ETP-6148 CP-8: stored computed column, the sum of the lines' `Amount`; 0 when none. `columnType: "amount"` (the grid's amount cell, `formatCurrency`), `columnWidth: 120` (minWidth), `summable: false` (a total of remittances that mix collections and payments means nothing). No currency column on `REM_Remittance`: the cell falls back to the session currency (`resolveRowCurrency`, step 4); the account currency is part of the currency decision on hold |
 
 **CP-8 columns in the AD cache.** After `update.database` the two columns were added to the AD cache by
 hand (no re-extract): their rows, read from the DB, in the three remittance-window queries of
@@ -94,11 +94,11 @@ version checksums recomputed by the CLI's `ad-cache.js` (`upsertVersion`). Then
 `make regen ONLY=remittance FROM_CACHE=1` and `npx sf-push-neo remittance`; `./gradlew export.database` makes the
 new `ETGO_SF_FIELD` rows and the agent prompt durable.
 
-Column order and widths are a user decision (2026-11-06, Holded-inspired).
+Column order and widths are a user decision (2026-11-06, Holded-inspired). Order reviewed 2026-12-09: Estado sits before Documentos and Total.
 - A plain list gives exactly one column the leftover width (`withImplicitGrowColumn`,
   `lib/linesColumnWidth.js`). Undeclared, that was the first descriptive non-code column,
   `remittanceType`: it grew to about 520px while the account was cut at its 192px selector default.
-- `grow` on `financialAccount` (Cuenta) makes it the absorber. `columnWidth` is emitted as the column's `minWidth` in `RemittanceTable.jsx`: Fecha 120, Fecha esperada 120, Documentos 110, Total 120, Nombre 200, Tipo 240, Estado 170; Nº documento declares none (224px string basis).
+- `grow` on `financialAccount` (Cuenta) makes it the absorber. `columnWidth` is emitted as the column's `minWidth` in `RemittanceTable.jsx`: Fecha 120, Fecha esperada 120, Estado 170, Documentos 110, Total 120, Nombre 200, Tipo 240; Nº documento declares none (224px string basis).
 - **Single-line cells (ETP-6516).** Nombre, Tipo de remesa and Cuenta declare `display: "singleLine"` in `decisions.json`: the cell stays on one line with an ellipsis, and the tooltip shows only when the text is actually clipped. The default cell (the 30-character wrap and the 200px cap of non-`grow` columns in `renderDefaultCell`, `DataTable.cellRenderers.jsx`) applies only to columns without it.
 
 Every column is a real AD column, so it sorts and filters on the server. Labels come from
@@ -183,8 +183,10 @@ its action. `processOverrides` also excludes those buttons from the detail view,
 | 4 | `businessPartner` | path `paymentScheduleDetail.businessPartner` (FK, shown as its identifier) | Cliente |
 | 5 | `status` | Classic path `payment.status` | Estado del recibo (status badge) |
 | 6 | `invoiceGrandTotal` | path `….invoice.grandTotalAmount` | Total factura (line currency) |
-| 7 | `invoiceOutstanding` | path `….invoice.outstandingAmount` | Pendiente (line currency) |
+| 7 | `dueOutstanding` | path `paymentScheduleDetail.amount` | Pendiente: what is still free on THIS due, the same value as the picker dialog's maximum (line currency). ETP-6247: it replaced `invoiceOutstanding` (the whole invoice's outstanding, wrong for an invoice with several dues), which is no longer a grid column |
 | 8 | `amount` | `Amount` | A remesar (line currency) |
+
+**Dates (ETP-6247).** Every `type: 'date'` cell of an inline lines grid (this one and every other window's) renders as dd/mm/yyyy (2-digit day and month, locale-aware) through `formatCalendarDate` in `InlineLinesPanel.renderDateCell`, so the day never shifts with the timezone.
 
 ETP-6516: the order above is the current one (`gridOrder` in `decisions.json`): «Estado del recibo» sits before the money columns. **Deviation from Figma, product-owner decision (2026-12-02):** Figma keeps «Total factura» last, but the lines footer «Total» row sums «A remesar» (not the invoice total), so «A remesar» is the LAST column and the footer amount sits under it. `RemittanceBottomPanel` insets that amount to the «A remesar» number: 12px cell padding + 48px grid spacer when read-only (the trailing amount takes the action slot's place), and 36px input chrome (3px cell padding + 1px border + `pr-8` clearing the reset icon) + 158px action slot + 48px spacer while editable.
 
@@ -254,7 +256,7 @@ The column set is a user decision (2026-11-06).
   Without it the editable `amount` lands in `addLineFields.entry`, and DetailView's add-line area
   (gated by «has entry fields» and `canAddLines`) showed an «+ Añadir línea» that could only fail
   (lines have no POST).
-- **`dueOutstanding`** is a hidden decisions-only path field, `paymentScheduleDetail.amount`: the
+- **`dueOutstanding`** is a decisions-only path field (since ETP-6247 also the lines grid's «Pendiente» column), `paymentScheduleDetail.amount`: the
   amount of the payment schedule detail the line points to, i.e. the due's outstanding. It is the
   bound REM itself checks (`REM_OutOfRangeAmount`), and the reset value and maximum of «A
   remesar». It is not `invoiceOutstanding`, which is the whole invoice's outstanding and is wrong
@@ -336,7 +338,7 @@ order only, not `saveBeforeProcesses`.
 |---|---|---|---|---|
 | `confirm` (ETP-6247, was `process`) | «Confirmar», primary (`positive`) | `@Processed@='N'` and `requiresLines` | `confirmModal: true` routes it to `customComponents.processConfirmModal` → `RemittanceProcessConfirmModal` → `RemittanceConfirmDialog` (see «Confirmar y fichero SEPA» below). The dialog reads the grouping from the entry's `params` (default `P` «Sin agrupar», `GGP` «Agrupar por cliente» or `GGPD` «Agrupar por cliente y vencimiento») | `confirm`, posted by the dialog itself → `{ status, fileName }` (nothing attached; the file is downloaded with `downloadFile`) |
 | `markSent` (ETP-6247) | none: not a header button. The step is chosen from the status chip (`RemittanceStatusSelector`) or the grid's row menu | `@RemittanceStatus@='PR'` in `decisions.json` (`exclude: true` + `add: true`: declared, not emitted) | `RemittanceSentDialog` (the chips «Pendiente de envío → Enviada al banco» and what it does), which posts the action itself | `markSent` → `{ status: 'SB' }` |
-| `markPendingSend` (ETP-6247) | none: same as `markSent` | `@RemittanceStatus@='SB'` | `RemittancePendingSendDialog` (the chips «Enviada al banco → Pendiente de envío» and what it does: only the status changes), which posts the action itself | `markPendingSend` → `{ status: 'PR' }`; any other status 422 `ETGO_RemittanceMarkPendingSendNotAllowed` |
+| `markPendingSend` (ETP-6247) | none: same as `markSent` | `@RemittanceStatus@='SB'` | `RemittancePendingSendDialog` (the chips «Enviada al banco → Pendiente de envío», titled «¿Volver a Pendiente de envío?», and the note «…Podrás marcarla como «Cobrada» cuando el banco realice el cobro» — «Pagada» / «las transferencias» on a payment remittance, key `remittancePendingSendEffectPayment`; only the status changes), which posts the action itself | `markPendingSend` → `{ status: 'PR' }`; any other status 422 `ETGO_RemittanceMarkPendingSendNotAllowed` |
 | `markCollected` (ETP-6247) | none: same as `markSent` | PR or SB, written «not PE/CT/PT/CP/PP/AN» (the evaluator has no OR) | `RemittanceCollectDialog` (the chips «<current status> → Cobrada/Pagada» and the settlement warning, worded by direction), which posts the action itself | `markCollected` → `{ status: 'CT'\|'PT', settledOn }` |
 | `reactivate` | «Reactivar», `primary-danger` | PR or SB (same clause as `markCollected`): once collected, partial or voided it is refused (422 `ETGO_RemittanceReactivateNotAllowed`) | a confirmation, because it deletes the payments the process created: `customComponents.processConfirmModal` → `RemittanceProcessConfirmModal` | `reactivate` → `{ status: 'PE' }` |
 
@@ -373,7 +375,7 @@ the banner renders as the first child of the detail content, under the top bar. 
 
 The `PR` / `SB` direction is read by `useRemittanceDirection` (see «Collection or payment» below); the banner
 only receives the record, so it reads the remittance spec on its own (`${getApiBase()}/sws/neo/remittance`).
-| `CT` / `PT` | success | `remittanceBannerCollected` / `remittanceBannerPaid`; on a remittance settled by GO's «Cobrada» (`eTARAutomaticprocess` Y, set by `markCollected`, ETP-6247), `remittanceBannerCollectedFile` / `remittanceBannerPaidFile`: the payments are settled and the SEPA file is generated, download it from «Fichero SEPA» |
+| `CT` / `PT` | success | `remittanceBannerCollected` / `remittanceBannerPaid`; on a remittance settled by GO's «Cobrada» (`eTARAutomaticprocess` Y, set by `markCollected`, ETP-6247), `remittanceBannerCollectedFile` / `remittanceBannerPaidFile`: the payments are settled and the SEPA file is generated, download it with the «Descargar fichero SEPA» button (ETP-6247: the text names the real button) |
 | `CP` / `PP` | warning (banner; the status chip/badge uses `caution`, see ETP-6516) | `remittanceBannerPartiallyCollected` / `remittanceBannerPartiallyPaid` |
 | `AN` | danger | `remittanceBannerVoided` |
 
@@ -439,6 +441,7 @@ are out of scope. The SPA pieces live in `artifacts/remittance/custom/`. The con
 «Datos para el fichero SEPA»). It is deliberately light: no card or title strip. A warning strip (the app's notice tokens: left accent, warning colors) with the problems and «Volver a comprobar», only when there are
 problems; nothing otherwise. On a saved remittance that is not
 processed, it shows the result of `fileReadiness`:
+- **Header «Confirmar» follows this card.** While the card lists problems, the header «Confirmar» (the route's draftMode button) is DISABLED with the tooltip «Resuelve los problemas indicados abajo para poder confirmar.» (`remittanceConfirmBlockedByReadiness`), so the confirm dialog is not opened just to repeat the same list. The card publishes its state to `dueSettledLinesStore` (`setConfirmBlockedByReadiness`) and the route reads it through `REMITTANCE_DRAFT_MODE.useConfirmBlock` (`useConfirmBlockedByReadiness`); it re-enables as soon as «Volver a comprobar» or a record refresh clears the problems. While the check has never answered, or when it failed to load, the button stays enabled (the dialog's own check remains the safety net). During a re-check the previous result is kept, so the button does not flicker.
 - nothing at all when there is nothing to fix (no «Todo listo» line: with no lines it would mislead, and the server refuses «Confirmar» then); or
 - the problems, grouped: the organization's, the bank account's, then one group per contact. Each
   group is titled with a ↗ link to where it is fixed: the contact (`/contacts/{id}`, for its IBAN,
@@ -458,7 +461,7 @@ confirming).
 - **Shows:** a summary strip with the number of invoices (`summary.invoiceCount`; without a summary,
   the lines count labelled «Recibos»), the total (`formatCurrency`) and the fecha esperada
   (`formatCalendarDate`); «Agrupación» as three choice cards (radio group, arrow keys), in this
-  order: «Sin agrupar» (`P`), «Agrupar por cliente» (`GGP`, ETP-6247: one payment per business
+  order: «Sin agrupar» (`P`), «Agrupar por cliente» (`GGP`, ETP-6247: «Un único cobro por cliente con todas las facturas, aunque venzan en fechas distintas.», «Un único pago por proveedor…» for transfers; one payment per business
   partner with all its invoices whatever their due dates, icon `UserIcon`) and «Agrupar por cliente y
   vencimiento» (`GGPD`, icon `UsersIcon`). Each has a one-line description
   (`remittanceGroupingNoneDescription`, `remittanceGroupingByBpDescription`,
@@ -652,6 +655,10 @@ GO requires REM 5.2.1 or later. In the SPA the refusal is translated through `ba
 `{0}` with no `messageParams`, so the key route yields and the backend's own sentence, already localized
 and carrying the numbers, is shown.
 
+**Empty list (ETP-6247).** The picker only offers dues expiring on or before the remittance's expected date (Fecha esperada). When nothing is offered, the empty state says so instead of the bare «No hay facturas pendientes para esta remesa.»: `remittanceNoDueItemsLater` («Solo se muestran las facturas que vencen hasta el dd/mm/aaaa (Fecha esperada). Hay N que vencen después: cambia la Fecha esperada.») when `availableDueItems` answers `laterDues` > 0, otherwise `remittanceNoDueItemsUntil`. The date is the remittance's `dueDate` (passed by `RemittanceBottomPanel` as `expectedDate`, formatted with `formatCalendarDate`). A search with no match keeps the generic sentence. `DocumentPickerModal` takes an optional `emptyMessage` for this.
+
+**Delete visibility (ETP-6247, CP-30).** The trash icon, in the form and in the list row, shows only while the remittance is Pending (PE): `hideDeleteWhenComplete` in `decisions.json` (form: the route `tools/app-shell/src/windows/custom/remittance/index.jsx` passes `deletableStatuses={['PE']}` (`REMITTANCE_DELETABLE_STATUSES`) to DetailView, which adds it to the shared `DELETABLE_DOC_STATUSES`; `PE` is not in that shared list because it means «Accounting Error» in every other window's document status, and the `processed` flag also hides the form trash) plus `rowQuickActions.actions.delete.visibleWhen = "@RemittanceStatus@='PE'"` for the list row. It stays hidden on PR, SB, CT, PT, CP, PP and AN.
+
 **Removing a line** uses the generic lines delete, the same as other windows: a trash icon on the row,
 or row selection plus the delete bar. `entities.lines.methods` is `["GET","GETBYID","PATCH","DELETE"]`, so
 the contract has `delete: true` and `ETGO_SF_ENTITY.ISDELETE = 'Y'`. DetailView hides it on a
@@ -718,7 +725,7 @@ open remittance) is decided by the backend, following Classic's `REMSelectInvoic
 
 **Messages.** On success a toast shows `remittanceDueItemsSyncedTitle` + `remittanceDueItemsSyncedContent` (`{created}`, `{updated}`,
 `{removed}`); a refusal falls back to `remittanceDueItemsSyncError`. Round 3 keys: the column
-labels `invoice` and `remittanceCol*`, `remittanceDueStatus*`, `remittanceDueItemsNoticeTitle/Body`,
+labels `invoice` and `remittanceCol*`, `remittanceDueStatus*`, `remittanceDueItemsNoticeTitle/Body` (the note shows only when a listed row is already included in the remittance — never with an empty list or when none is),
 `remittanceDueItemsFooter`, `remittanceDueItemsConfirm`, and the generic `boundedAmount*` /
 `resetAmountTo`. A refusal is translated through `backendErrors.js`, using `messageKeys` first
 and falling back to `remittanceDueItemsSyncError` / `remittanceDueItemsLoadError`. The three
@@ -984,7 +991,7 @@ Visual restyle of the list, header and popups to the Figma design (file «Etendo
 - **Lines empty state** (`RemittanceBottomPanel.jsx`): passes `title={ui('remittanceLinesEmptyTitle')}` and `appearance="figma"` to `LinesEmptyState` (optional props, the defaults keep every other window unchanged): no grey card and no file icon, a centred Plus Jakarta Sans 600 20/28 title, a 12/20 description (`#282833`) in a 340px column (two lines), and the primary button 16px below it (`BUTTON_PRIMARY`: `bg-primary` blue, white text 14/24 medium, `h-8`, `px-3`, `rounded-lg`, plus icon; label «Añadir facturas», a deliberate deviation from Figma's «Añadir vencimientos»), on the plain white tab area.
 - **Status chips without the tone icon** (as Figma): the remittance route passes `statusShowIcon={false}` to `DetailView` (header pill) and `RemittanceStatusChip` renders `DocumentStatusPill` with `showIcon={false}`; tones are kept. In the step dialogs `RemittanceStatusChange` draws its chips larger (`text-sm`, `LARGE_CHIP`).
 - **`RemittanceStatusChange`** is the shared «Estado actual → Nuevo estado» panel of the step dialogs (Sent, Collect, PendingSend). The Reactivate dialog does not use it. `RemittanceBannerText` (title + description) also lives in that file and is shared by the banners and the dialogs' info/warning banners.
-- **Confirm dialog** (`RemittanceConfirmDialog.jsx`): `width={828}` (the confirmed step 700); the info banner goes through `ActionChoiceModal`'s `aboveOptions` slot, before «Agrupación»; `optionTone="primary"` paints the selected grouping card blue. The success step is a «Resumen de remesa» summary grid (`ConfirmedCell`). It keeps the 3 grouping cards (`P`, `GGP`, `GGPD`) although Figma shows only `P` and `GGPD`.
+- **Confirm dialog** (`RemittanceConfirmDialog.jsx`): `width={920}` (wide enough for the «Agrupar por cliente y vencimiento» title on one line, as in Figma; capped at `100vw - 32px`) (the confirmed step 700); the info banner goes through `ActionChoiceModal`'s `aboveOptions` slot, before «Agrupación»; `optionTone="primary"` paints the selected grouping card blue. The success step is a «Resumen de remesa» summary grid (`ConfirmedCell`). It keeps the 3 grouping cards (`P`, `GGP`, `GGPD`) although Figma shows only `P` and `GGPD`.
 - **Collect dialog:** the warning banner is blue info. **Return dialog** (`RemittanceReturnDialog.jsx`): a table (checkbox, Recibo, Cliente, Importe) with a select-all; its «Facturas» KPI counts the selected invoice lines (display only, the payload is unchanged).
 - **Shared `ActionChoiceModal`** gained three optional props, defaults unchanged: `primaryTone` (`'danger'` = destructive token), `primaryIcon` (`'check'` or a node, shown instead of the arrow) and `width` (px, replaces the 720px width, still capped at `100vw - 32px`). Reactivate uses `primaryTone` and `width` (600); Return uses `primaryTone` and `width` (632).
 - **Lines tab type scale (Figma, remittance-only).** `windows/custom/remittance/remittance-lines.css`, imported by `index.jsx` and scoped under `.remittance-lines-figma` (a `display: contents` wrapper the route puts around the window), sets the generic grid's missing metrics: header cells `line-height: 16px` + `letter-spacing: -0.005em` (12px / 600 come from the panel), body rows `line-height: 20px` (14px / 400 from the panel), and the invoice link underline in the text colour with a gray ↗ (`--sf-icon-outline-secondary`). Before, the page's 24px line-height leaked into both. Row and header heights (41px) are fixed by the panel, so only the text changes. Opt-in by scope: no shared component changed, every other window renders as before. A generic `decisions.json` option would need the core generator and a new DetailView prop (DetailView may not grow), so the window owns it.
