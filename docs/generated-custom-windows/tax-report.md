@@ -17,7 +17,7 @@ Click a linked document number in the detail rows to open its invoice in a new t
 With the backend-only flag `dynamic-tax-report` on for the account, the report opens in the interactive view instead of the classic viewer. Every control applies on change; there is no "Generar informe".
 
 - **Period.** Desde / Hasta (the PDF filter header too), opening on the current quarter up to today. Mes, Trimestre and Año shortcuts, the fiscal year and the date type (accounting or operation date).
-- **Filters.** Contact, Impuesto and Categoría de impuesto (several of each). Impuesto and Categoría de impuesto list the client's own and the System (shared) ones; inactive ones are listed after the active ones and marked "(inactivo)", so an invoice that carries a since-deactivated tax can still be filtered.
+- **Filters.** Contact, Impuesto and Categoría de impuesto (several of each). Impuesto and Categoría de impuesto list the client's own and the System (shared) ones; inactive ones are listed after the active ones and marked "(inactivo)", so an invoice that carries a since-deactivated tax can still be filtered. Both lists load more rows as you scroll to the end, so every tax is reachable without typing; the selected ones always appear first and checked.
 - **Scope.** Ventas / Cobros (default), Compras / Pagos or Ambos; Impuesto or Retención; currency (blank = the organization's currency).
 - **Grouping.** By tax, by tax category (then tax) or by rate and contact (then tax); expand all, collapse all and a caret per group. The invoices start collapsed.
 - **Cards.** Ventas: base, IVA repercutido, Nº facturas, Nº contactos. Compras: base, IVA soportado, Nº facturas, Nº contactos. Ambos: repercutido, soportado, Diferencia (repercutido − soportado, an indicative figure that does not replace form 303) and Nº facturas. Each card has an info hint.
@@ -26,13 +26,11 @@ With the backend-only flag `dynamic-tax-report` on for the account, the report o
 - **Search and order.** Search by document number, contact, NIF or amount; order by date or tax base, either direction. Both are applied by the server.
 - **Opening an invoice.** Click Nº Doc. to open the sales or purchase invoice in a new tab.
 - **Exports.** PDF, Excel and CSV print the cards and the tree as shown (open groups only). Excel and CSV add, per row, its section, its group path and whether it is a total or an invoice.
-- **MCP.** `generate_tax_report` offers the same grouping, filters, search and order under the same flag, and answers the same tree in `view`. Date type takes the same values as the screen (`acct` / `operation`; the older `invoiced` still works), and an unknown grouping, order, direction or date type is refused with the accepted values.
+- **MCP.** `generate_tax_report` offers the same grouping, filters, search and order under the same flag, and answers only that tree, in `view` (with `meta`): the classic `purchase` / `sales` sections and their inputs (`taxId`, `showDetails`, `groupByBp`, `bpNameType`) are not offered, and are ignored if sent. Date type takes the same values as the screen (`acct` / `operation`; the older `invoiced` still works), and an unknown grouping, order, direction or date type is refused with the accepted values.
 
 **Known limits** (open items of `dynamic-tax-report` in `flags-registry.json`):
 
 - **Not kept in the link.** The URL keeps the organization, the period and the Contact / Impuesto / Categoría de impuesto selections. Grouping, order, date type, Ventas / Compras / Ambos, Impuesto / Retención and currency are not kept: F5 or a shared link reopens on the defaults (Ventas / Cobros, by tax, by date ascending). (`tax-view-url-state`)
-- **The tax pickers list the first 20 rows.** Impuesto and Categoría de impuesto have no paging. Type in the search box to reach any other tax; the selected ones always appear first. (`tax-pickers-first-page`)
-- **The MCP answer still carries the classic report.** With the flag on, `generate_tax_report` still declares `taxId`, `showDetails` and `groupByBp`, and still answers the classic `purchase` / `sales` sections next to `view`. `groupByBp` and `showDetails` change only those classic sections, never `view`. (`mcp-legacy-sections`)
 - **Retención** filters the non-deductible taxes, as the classic report always did, not the withholding taxes (IRPF). This is pending a functional decision. (`withholding-predicate`)
 
 Flag off: the classic viewer and exports, unchanged. Technical reference: [`docs/dynamic-reports.md`](../dynamic-reports.md) (*the tax tree*).

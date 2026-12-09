@@ -703,4 +703,4 @@ How the step itself works — the backend `sifDefaults` preview, when it appears
 At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
 ⋮, above the existing menu items. Overflowable secondaries: utility icons, save, return wizard (`createReturn`). Primaries: confirm, create invoice (`createInvoice`).
 Left badges (status pill, billing badge (`GoodsShipmentBillingBadge`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
-panel is "Otros estados". Above 1280 px the actions are unchanged.
+panel is "Otros estados". Above 1280 px at most 5 buttons stay.

@@ -15,7 +15,7 @@ vi.mock('@/components/ui/date-field', () => ({
   DateField: ({ value, onChange, 'data-testid': testId }) => <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
 vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
-  PopupMultiSelector: ({ label, 'data-testid': testId }) => <button type="button" data-testid={testId}>{label}</button>,
+  PopupMultiSelector: ({ label, paged, 'data-testid': testId }) => <button type="button" data-testid={testId} data-paged={String(paged)}>{label}</button>,
 }));
 // Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
 vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
@@ -66,5 +66,15 @@ describe('DynamicTaxView export', () => {
     expect(await screen.findByTestId('DynamicTaxView__invoice')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));
     await waitFor(() => expect(renderBody().params.expandedGroups).toBe('sales|tax:t21'));
+  });
+});
+
+describe('DynamicTaxView pickers', () => {
+  // ETP-6618: a System tax list runs to hundreds of rows, so only Impuesto and Categoria de impuesto page.
+  it('pages the tax and tax-category pickers only', async () => {
+    render(<DynamicTaxView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" />);
+    await screen.findByTestId('DynamicTaxView__table');
+    const paged = (name) => screen.getByTestId(`DynamicReportPanel__${name}`).dataset.paged;
+    expect([paged('taxIds'), paged('taxCategoryIds'), paged('bPartnerId')]).toEqual(['true', 'true', 'false']);
   });
 });
