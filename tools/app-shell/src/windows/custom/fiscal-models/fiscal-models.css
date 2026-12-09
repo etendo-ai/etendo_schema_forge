@@ -1284,6 +1284,7 @@
 .fm-aeat-cell--empty { border-color: hsl(var(--border-subtle)); background: hsl(var(--muted)); box-shadow: none; width: 260px; height: 52px; flex-shrink: 0; }
 .fm-aeat-cell--fixed { color: inherit; }
 .fm-aeat-cell--editable { background: hsl(var(--card)); }
+.fm-aeat-cell--disabled { background: hsl(var(--muted)); cursor: not-allowed; }
 .fm-aeat-required-mark { color: hsl(var(--destructive)); margin-left: 2px; font-weight: 500; }
 .fm-aeat-cell__unit {
   font: 400 13px/20px var(--fm-font-sans, system-ui); color: hsl(var(--muted-foreground));

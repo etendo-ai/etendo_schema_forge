@@ -7,7 +7,7 @@ import { toast } from 'sonner';
 // fm303Layouts.js (like every other `derivedValue`); `recomputeDerivedBoxes` below is its single
 // authoritative consumer. One-directional dependency only (fm303Layouts.js imports nothing from
 // this file), so no import cycle.
-import { computeBox111 } from './models/303/fm303Layouts.js';
+import { computeBox111, isBox112Unavailable303 } from './models/303/fm303Layouts.js';
 import { getModelOrDefault, DEFAULT_MODEL_ID } from './modelRegistry.js';
 import { isAnnualPeriod } from './fiscalPeriods.js';
 
@@ -588,10 +588,16 @@ export function applyIdentParams(params, identChecks) {
 // them). Interactive unchecking already drops them from `manualOverrides` (FmModel303Page's
 // `handleIdentChange`); this is the defence at the one place both file generation and the AEAT
 // submission build their params.
-export function applyBoxParams(params, manualOverrides, identChecks) {
+//
+// ETP-5716 — `period` (optional) drops casilla 112 in a monthly January (`isBox112Unavailable303`):
+// the screen locks it there, but a declaration saved before the rule may still carry it, and the
+// backend answers 400 INVALID_BOX_INPUT for an amount in that period.
+export function applyBoxParams(params, manualOverrides, identChecks, { period } = {}) {
   const skipRectificationBoxes = identChecks != null && !isRectificationAdjustmentActive(identChecks);
+  const skipBox112 = isBox112Unavailable303(period);
   for (const [boxNum, paramName] of Object.entries(BOX_PARAM_MAP)) {
     if (skipRectificationBoxes && RECTIFICATION_ONLY_BOXES.includes(Number(boxNum))) continue;
+    if (skipBox112 && Number(boxNum) === 112) continue;
     const v = manualOverrides[Number(boxNum)];
     if (v != null) params.set(paramName, String(v));
   }
@@ -659,7 +665,7 @@ export async function generate303File(decl, { token, apiBaseUrl, identChecks, ma
     const params = new URLSearchParams({ year: decl.year, period: decl.period, tipo });
 
     if (identChecks) applyIdentParams(params, identChecks);
-    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks);
+    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks, { period: decl.period });
 
     const url = `${base}/fiscal303/generate?${params}`;
     const res = await apiFetch(url, { baseUrl: '', token });
@@ -1043,8 +1049,12 @@ export function applyOverrides(boxes, overrides) {
 // to `computeBox111`'s explicit `isRectificativa` guard — the formula's own spec requires it
 // ("SI es autoliquidación rectificativa Y..."), same convention as `isBankIbanRequired` elsewhere
 // in this file. A caller that omits it gets box 111 forced blank, never a false positive.
-export function recomputeDerivedBoxes(boxArrRaw, identChecks) {
-  const boxArr = clampNegativeBoxes(toBoxArray(boxArrRaw));
+// ETP-5716 — `period` (optional) drops casilla 112 in a monthly January (`isBox112Unavailable303`,
+// DR303e26v101 Nota 2): a value stored before the rule must neither move casilla 71 nor stay on
+// screen, since it is never sent. A caller that omits it keeps 112 (the pre-rule behaviour).
+export function recomputeDerivedBoxes(boxArrRaw, identChecks, { period } = {}) {
+  const clamped = clampNegativeBoxes(toBoxArray(boxArrRaw));
+  const boxArr = isBox112Unavailable303(period) ? clamped.filter(b => b.num !== 112) : clamped;
   const r2 = v => Math.round(v * 100) / 100;
   // ETP-5456 — `e.value` can be a STRING for a box whose typed value is precise but past
   // float64's exact-decimal range (see `buildValidatedBoxValue`/`buildExactDecimalValue` in this

@@ -173,6 +173,17 @@ describe('recomputeDerivedBoxes', () => {
     expect(result.find(b => b.num === 71).value).toBe(1000);
   });
 
+  // DR303e26v101 Nota 2 — casilla 112 is available from period 02: in a monthly January a stored
+  // value (a declaration saved before the rule) neither reaches box71 nor stays on screen.
+  it('ignores and drops box112 in a monthly January, keeps it in a quarterly 1T', () => {
+    const boxes = [{ num: 27, value: 1000 }, { num: 112, value: 123.45 }];
+    const january = recomputeDerivedBoxes(boxes, {}, { period: '01' });
+    expect(january.find(b => b.num === 71).value).toBe(1000);
+    expect(january.find(b => b.num === 112)).toBeUndefined();
+    const t1 = recomputeDerivedBoxes(boxes, {}, { period: 'T1' });
+    expect(t1.find(b => b.num === 71).value).toBe(876.55);
+  });
+
   it('a box112 above box69 turns box71 negative (to compensate / refund)', () => {
     const result = recomputeDerivedBoxes([{ num: 27, value: 100 }, { num: 112, value: 123.45 }]);
     expect(result.find(b => b.num === 71).value).toBe(-23.45);

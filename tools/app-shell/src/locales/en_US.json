@@ -23864,6 +23864,7 @@
     "fm.box.row.resultado_declaracion": "Result (69 - 70 + 109 - 112)",
     "fm.box.row.resultado_declaracion_pre2026": "Result (69 - 70 + 109)",
     "fm.box.row.pago_cuenta_hidrocarburos": "Advance payment for supplies of petrol, diesel and biofuels after the end of the non-customs warehouse regime attributable to the State Administration (sum of box 36 of the period's Form 319 returns)",
+    "fm.box.row.pago_cuenta_hidrocarburos_disabled_january": "Available from period 02 (February): a monthly January return cannot report box 112.",
     "fm.box.row.resultado_declaracion_pre2023": "Result (69 - 70)",
     "fm.box.row.importe_devolucion": "Refund/offset amount",
     "fm.unit.euros": "euros",

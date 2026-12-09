@@ -1601,6 +1601,17 @@ the period's modelos 319. Etendo does not keep the modelo 319, so it is a **manu
   position 130 to `1` when it is greater than zero (`aeat-303-submit-endpoint.md`, "Box [112]").
 - **Modelo 390:** the 390 preloads the year's Σ [112] into its own [112] and block 9 carries each
   303 after its [112], so both sides of PAR016 match (see `fiscal-models-390.md`).
+- **Not in a monthly January:** the record design makes [112] available from period 02 only
+  (DR303e26v101, Nota 2). For a monthly declaration of period `01` (quarterly `T1` is not
+  affected) one rule, `isBox112Unavailable303(period)` in `fm303Layouts.js`, drives every layer:
+  `getLayout303` keeps the row but locks it (`editable: false`, no pencil, muted cell) with the
+  reason as its tooltip (`disabledTitleKey` →
+  `fm.box.row.pago_cuenta_hidrocarburos_disabled_january`, es_ES/en_US/es_AR);
+  `recomputeDerivedBoxes(boxes, identChecks, { period })` drops a stored [112] so it neither moves
+  casilla 71 nor stays on screen; `applyBoxParams(..., { period })` does not send it. Behind that,
+  the backend answers 400 `INVALID_BOX_INPUT` for an amount (a zero is dropped) and classic
+  `AEAT303Report2026` throws and keeps the page 1 flag at `0`. The 390 is unaffected: a monthly
+  January contributes 0 to Σ [112].
 
 
 **Bug 1 — mount-time hydration never applied saved overrides.** The mount `useEffect` that seeds

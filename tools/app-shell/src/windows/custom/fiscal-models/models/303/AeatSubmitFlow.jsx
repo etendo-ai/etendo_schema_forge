@@ -299,7 +299,7 @@ export const AEAT_SUBMIT_303 = Object.freeze({
     // manually-overridden box (111, 70, 108, 109, ...) reached "Generar fichero 303" but
     // never the actual AEAT telematic submission, so the file the user reviewed and the
     // file AEAT actually received could silently diverge.
-    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks);
+    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks, { period: decl.period });
     return `/fiscal303/submit?${params}`;
   },
   pdfName: (decl, kind) => `303_${kind}_${decl.year}_${decl.period}.pdf`,

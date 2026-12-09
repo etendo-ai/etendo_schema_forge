@@ -1066,6 +1066,24 @@ describe('generate303File — box 112 (ETP-5716)', () => {
     );
     assert.match(capturedUrl, /303FUEL_ADVANCE_PAYMENT=123\.45/);
   });
+
+  // DR303e26v101 Nota 2: [112] is available from period 02, and the backend rejects it in a
+  // monthly January, so a value stored before the rule is not sent there.
+  it('does not send casilla 112 for a monthly January, but does for a quarterly 1T', async () => {
+    const urls = [];
+    globalThis.fetch = async (url) => {
+      urls.push(url);
+      return { ok: true, blob: async () => new Blob(['x']) };
+    };
+    for (const period of ['01', 'T1']) {
+      await generate303File(
+        { year: 2026, period },
+        { token: 'tok', apiBaseUrl: '/x', identChecks: { tipo_declaracion: 'I' }, manualOverrides: { 112: 123.45 } }
+      );
+    }
+    assert.doesNotMatch(urls[0], /303FUEL_ADVANCE_PAYMENT/);
+    assert.match(urls[1], /303FUEL_ADVANCE_PAYMENT=123\.45/);
+  });
 });
 
 // ═══════════════════════════════════════════════════════════════════════════

@@ -1,6 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/fiscal-models/models/303/fm303Layouts.js
 import { describe, it, expect } from 'vitest';
-import { getLayout303, applyPatch, SUPPORTED_YEARS, SELECTABLE_YEARS, isOptionDisabled, resolveOptionDisabledReasonKey } from '../fm303Layouts.js';
+import { getLayout303, applyPatch, SUPPORTED_YEARS, SELECTABLE_YEARS, isOptionDisabled, resolveOptionDisabledReasonKey, isBox112Unavailable303 } from '../fm303Layouts.js';
+import esAR from '@/locales/es_AR.json';
 import enUS from '@/locales/en_US.json';
 import esES from '@/locales/es_ES.json';
 
@@ -828,6 +829,28 @@ describe('getLayout303 — casilla 112 (ETP-5716)', () => {
       expect(labels['fm.box.row.pago_cuenta_hidrocarburos']).toMatch(/319/);
     }
   });
+
+  // DR303e26v101 Nota 2: casilla 112 is available from period 02 only, so a monthly January
+  // shows it locked, with the reason; a quarterly 1T keeps it.
+  it('2026 monthly 01: 112 is shown but locked, with the reason as its tooltip', () => {
+    const row = findRowByCell(getLayout303(2026, '01').sections, 112);
+    expect(row.id).toBe('pago_cuenta_hidrocarburos');
+    expect(row.editable).toBe(false);
+    expect(row.disabledTitleKey).toBe('fm.box.row.pago_cuenta_hidrocarburos_disabled_january');
+    expect(findRowByCell(getLayout303(2026, 'T1').sections, 112).disabledTitleKey).toBeUndefined();
+  });
+
+  it('the January tooltip exists in every locale (es_AR in voseo)', () => {
+    for (const dict of [esES, enUS, esAR]) {
+      const labels = dict.genericLabels ?? dict;
+      expect(labels['fm.box.row.pago_cuenta_hidrocarburos_disabled_january']).toMatch(/02/);
+    }
+  });
+
+  it.each([['01', true], [1, false], ['T1', false], ['02', false], ['12', false], [null, false], ['0A', false]])(
+    'isBox112Unavailable303(%s) is %s', (period, expected) => {
+      expect(isBox112Unavailable303(period)).toBe(expected);
+    });
 });
 
 // ── ETP-5431 — bank_sepa as a select ──────────────────────────────────────────

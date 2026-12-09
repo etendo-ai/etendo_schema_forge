@@ -1126,6 +1126,35 @@ export function getMissingRequiredFields(year, period, identification) {
   return missing;
 }
 
+/** Period code of a monthly January declaration (`fiscalPeriods.js`: '01'..'12' are months). */
+const MONTHLY_JANUARY = '01';
+
+/**
+ * ETP-5716 — casilla 112 is available from period 02 only (DR303e26v101, Nota 2), so a MONTHLY
+ * January cannot carry it; a quarterly 1T can. Single rule read by the layout (locks the cell),
+ * `recomputeDerivedBoxes` (keeps a stored value off casilla 71) and `applyBoxParams` (does not
+ * send it; the backend answers 400 INVALID_BOX_INPUT for an amount there, classic throws).
+ * Only the canonical period code counts: a bare number is ambiguous between month and quarter.
+ */
+export function isBox112Unavailable303(period) {
+  return period === MONTHLY_JANUARY;
+}
+
+// Locks casilla 112 (shown, no pencil, reason on hover) wherever the layout carries it.
+function lockBox112(section) {
+  if (!section.rows) return section;
+  const rows = section.rows.map(row => {
+    if (row.type !== 'bicolumn') return row;
+    return {
+      ...row,
+      rows: row.rows.map(r => (r.cells?.includes(112)
+        ? { ...r, editable: false, disabledTitleKey: 'fm.box.row.pago_cuenta_hidrocarburos_disabled_january' }
+        : r)),
+    };
+  });
+  return { ...section, rows };
+}
+
 export function getLayout303(year, period) {
   const ops =
     PATCHES[`${year}_${period}`] ??
@@ -1145,7 +1174,8 @@ export function getLayout303(year, period) {
     .map(sec => {
       if (isLastPeriod || sec.id !== 'iva_deducible' || !sec.rows) return sec;
       return { ...sec, rows: sec.rows.filter(r => r.id !== 'prorrata_definitiva') };
-    });
+    })
+    .map(sec => (isBox112Unavailable303(period) ? lockBox112(sec) : sec));
 
   return { sections: filteredSections };
 }
