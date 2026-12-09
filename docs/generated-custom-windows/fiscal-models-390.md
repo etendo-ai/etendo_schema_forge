@@ -156,10 +156,10 @@ notices stay inside it, under the data.
 | 4 | Representante | Natural person: `information.aeat390RepNif/RepName`; otherwise the first 3 active `representanteLegal` rows by line, as classic reads them (OBCriteria filters on active) (NIF, name, power date, notary) | Organization, read-only + "Editar en Organización" |
 | 5 | IVA devengado | Régimen ordinario and intra-EU goods/services by rate (0, 2, 4, 5, 7.5, 10, 21 %), [27]/[28], [29]/[30], [31]/[32], totals [33]/[34] and [47] | calculated |
 | 6 | IVA deducible | Interior corrientes / bienes de inversión, importaciones, intra-EU (per rate + group totals [48]…[59], [597]/[598]), [639]/[62]; manual [63] (preloaded with Σ 303 [43]) and [660]/[661]; total [64] (deductible cuotas + [63] + [661], as the classic file writes it) | calculated; [63]/[660]/[661] manual |
-| 7 | Resultado liquidación anual | [65] total (= [47] − [64]), [658] manual, [84] total (= [65] + [658]), [659] manual, [85] manual (disabled AND cleared in territory mode; refused while [93] has a value), [86] total | |
-| 8 | Tributación por territorio | Toggle "Tributo a varias Administraciones"; % [87]–[91] (each 0–99), [92] total, [93] manual (refused while [85] has a value), [94] total; inline error when the percentages do not add up to 100 % | turning the toggle off clears the territory inputs |
+| 7 | Resultado liquidación anual | [65] total (= [47] − [64]), [658] manual, [84] total (= [65] + [658]), [659] manual, [85] manual (disabled AND cleared in territory mode; refused while [93] has a value), 2026 design only: [112] manual (non-negative, disabled and shown blank in territory mode), [86] total (= [84] + [659] − [85], − [112] from 2026) | |
+| 8 | Tributación por territorio | Toggle "Tributo a varias Administraciones"; % [87]–[91] (each 0–99), [92] total, [93] manual (refused while [85] has a value), 2026 design only: [112] manual (same input as block 7, editable only in territory mode), [94] total (= [92] + [659] − [93], − [112] from 2026); inline error when the percentages do not add up to 100 % | turning the toggle off clears the territory inputs |
 | 9 | Resultado de las liquidaciones | Per month "A ingresar" / "A devolver" (`INGRESAR_xx` / `DEVOLVER_xx`; the "A devolver" column is disabled unless `ISMONTHLYRETURN = 'Y'`), totals [95] / [96], [97], [98], [662] manual; inline error when DEVOLVER_12 and [97] are both filled, amber warning when [98] is filled with [96] or [97] | preloaded from the 303s (see "Preload from the 303s and cuadre"); the year's 303s are listed under the block |
-| 10 | Volumen de operaciones | [99] [103] [104] [105] [110] [125] [126] calculated, [127] [128] manual, [106] [107] (subtracted), total [108] | [112] is not shown: it is not in the 2025 model (AEAT DR390e2025) and classic never writes it from 2021 on; an old draft's `390OTHER_UEMENBER` is dropped on save |
+| 10 | Volumen de operaciones | [99] [103] [104] [105] [110] [125] [126] calculated, [127] [128] manual, [106] [107] (subtracted), total [108] | The old [112] (*entregas ... en otros Estados miembros*) is not shown: it is not in the 2025 model (AEAT DR390e2025) and classic never writes it from 2021 on; an old draft's `390OTHER_UEMENBER` is dropped on save. The 2026 [112] is a different box, in blocks 7/8 |
 | 11 | Operaciones específicas | [230] [109] [231] [523] calculated, [111] manual; [232] [113] have no source (always 0, blank cell — see below) | |
 
 Out of scope and not shown (the backend may still return them): criterio de caja, recargo de
@@ -222,8 +222,23 @@ carries 0 for them.
   design), the same code for the 2025 and 2026 reports. The classic launcher still has no parameter
   for it (no `TaxReportParameter` in the reference data), so Classic keeps writing 0; [522]
   (prorrata) stays out of scope.
+- **[112] (pago a cuenta deducido por entregas de gasolinas, gasóleos y biocarburantes) is a
+  manual input of the 2026 design** (`390FUEL_ADVANCE_PAYMENT`, ETP-5716 QA CAL-12). It comes from
+  the hydrocarbon advance payments (modelo 319), which Etendo does not keep, so it is never
+  calculated; it cannot be negative. It is shown only when the boxes payload's
+  `taxReport.layoutYear` is 2026 or later (`getLayout390` → the 2026 blocks; a 2026 exercise that
+  falls back to the 2025 tax report does not show it, and the backend drops the input there, so
+  screen = file). One input, two cells: block 7 (before [86], `liquidationOnly`) and block 8
+  (before [94], `territoryOnly`, test ids suffixed `_territory`); the cell of the inactive mode is
+  locked and blank, because classic prints 0 there. It is taken off the active result:
+  [86] = [84] + [659] − [85] − [112], or [94] = [92] + [659] − [93] − [112]; [84] and [92] are
+  not touched. The file (`AEAT390Report2026`) writes it on page 6 at position 81 (liquidation) or
+  225 (territory), and the page 1 flag at position 133 is "1" when [112] > 0, "2" otherwise. Since
+  [86]/[94] are the annual result, the Resultado card, the list and the block-9 cuadre (PAR016)
+  compare against the result after [112], as the AEAT does. The Classic launcher has no parameter
+  for it, so Classic keeps writing 0 and "2".
 - **Rates without operations** are folded behind "Sin operaciones (N tipos) · Mostrar".
-- **Live derivation:** the input-dependent boxes ([64]/[65] through [63] and [661], [84]–[86], [92]–[94],
+- **Live derivation:** the input-dependent boxes ([64]/[65] through [63] and [661], [84]–[86], [92]–[94] (with [112] from the 2026 design),
   [95]/[96], echoed inputs, [108]) are recomputed on screen by `deriveInputBoxes`, a mirror of the
   backend's `Fiscal390DerivedBoxes` (same formulas, cents arithmetic). The backend stays
   authoritative: Calcular and the generated file recompute server-side.

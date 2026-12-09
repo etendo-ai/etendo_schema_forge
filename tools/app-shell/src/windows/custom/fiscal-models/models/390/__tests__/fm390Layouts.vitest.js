@@ -190,6 +190,72 @@ describe('deriveInputBoxes — mirror of Fiscal390DerivedBoxes', () => {
     expect(deriveInputBoxes({}, {}, { '390OTHER_UEMENBER': '999' }).boxes[112]).toBeUndefined();
   });
 
+  it('2026 design: [112] is an input of blocks 7 (before [86]) and 8 (before [94]), each in its mode', () => {
+    const layout = getLayout390(2026);
+    const liqRows = layout.find(b => b.id === 'resultado_liquidacion').items;
+    const terrRows = layout.find(b => b.id === 'territorio').items;
+    const liqIds = liqRows.map(r => r.id);
+    const terrIds = terrRows.map(r => r.id);
+    expect(liqIds.indexOf('box112')).toBe(liqIds.indexOf('box86') - 1);
+    expect(terrIds.indexOf('box112_territory')).toBe(terrIds.indexOf('box94') - 1);
+    expect(liqRows.find(r => r.id === 'box112').cells[0]).toMatchObject({
+      input: INPUT.FUEL_ADVANCE_PAYMENT, box: 112, nonNegative: true, liquidationOnly: true,
+    });
+    expect(terrRows.find(r => r.id === 'box112_territory').cells[0]).toMatchObject({
+      input: INPUT.FUEL_ADVANCE_PAYMENT, box: 112, nonNegative: true, territoryOnly: true, variant: 'territory',
+    });
+    expect(liqRows.find(r => r.id === 'box86').formula).toBe('(84 + 659 − 85 − 112)');
+    expect(terrRows.find(r => r.id === 'box94').formula).toBe('(92 + 659 − 93 − 112)');
+    // only [112] is shown twice; the search finds the first one
+    const boxes = layout.filter(b => b.kind === 'boxes')
+      .flatMap(b => blockRows(b).flatMap(r => r.cells.map(cellBox))).filter(n => n != null);
+    expect(boxes.filter(n => n === 112)).toHaveLength(2);
+    expect(new Set(boxes).size).toBe(boxes.length - 1);
+    expect(findBox('112', buildBoxIndex(layout))).toMatchObject({ box: 112, blockId: 'resultado_liquidacion' });
+  });
+
+  it('before the 2026 design (and with no payload yet) there is no [112] row', () => {
+    for (const year of [2025, undefined, null]) {
+      const rows = getLayout390(year).filter(b => b.kind === 'boxes').flatMap(blockRows);
+      expect(rows.some(r => r.cells.some(c => cellBox(c) === 112)), String(year)).toBe(false);
+      expect(rows.find(r => r.id === 'box86').formula).toBe('(84 + 659 − 85)');
+    }
+  });
+
+  it('[112] is echoed and taken off [86] in liquidation and off [94] in territory (2026 design)', () => {
+    const fuel = { [INPUT.FUEL_ADVANCE_PAYMENT]: '123.45' };
+    const liq = deriveInputBoxes(computed, {}, {
+      ...fuel, [INPUT.VAT_IMPORT]: '20.00', [INPUT.COMPENSATION]: '15.00',
+    }, { layoutYear: 2026 }).boxes;
+    expect(liq[112]).toBe(123.45);
+    expect(liq[84]).toBe(300);
+    expect(liq[86]).toBe(181.55); // 300 + 20 − 15 − 123.45
+
+    const terr = deriveInputBoxes(computed, {}, {
+      ...fuel, [INPUT.COMMON_TERRITORY]: '99', [INPUT.NAVARRA]: '1',
+      [INPUT.VAT_IMPORT]: '2.00', [INPUT.COMMON_TERRITORY_COMPENSATION]: '3.00',
+    }, { layoutYear: 2026 });
+    expect(terr.boxes[112]).toBe(123.45);
+    expect(terr.boxes[92]).toBe(297);    // 300 × 99 %
+    expect(terr.boxes[94]).toBe(172.55); // 297 + 2 − 3 − 123.45
+    expect(annualResultOf(terr.boxes, terr.mode)).toBe(172.55);
+
+    // the boxes the server computed already carry the [112] they were computed with: [86] is
+    // rebuilt from [84], so clearing it gives the result back
+    const cleared = deriveInputBoxes({ ...computed, 86: '176.55', 112: '123.45' }, fuel, {},
+      { layoutYear: 2026 }).boxes;
+    expect(cleared[112]).toBeUndefined();
+    expect(cleared[86]).toBe(300);
+  });
+
+  it('[112] is ignored before the 2026 design, as the backend and classic do', () => {
+    for (const options of [{ layoutYear: 2025 }, undefined]) {
+      const { boxes } = deriveInputBoxes(computed, {}, { [INPUT.FUEL_ADVANCE_PAYMENT]: '50.00' }, options);
+      expect(boxes[112]).toBeUndefined();
+      expect(boxes[86]).toBe(300);
+    }
+  });
+
   it('[95] / [96] sum the monthly INGRESAR / DEVOLVER inputs', () => {
     const { boxes } = deriveInputBoxes(computed, {}, { INGRESAR_03: '100.10', INGRESAR_06: '50.20', DEVOLVER_12: '7.00' });
     expect(boxes[95]).toBe(150.3);

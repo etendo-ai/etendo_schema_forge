@@ -580,6 +580,33 @@ describe('FmModel390Page — classic consistency checks (ETP-5716 verification a
     expect(inputs).toMatchObject({ COMMON_TERRITORY: '60.00', ALAVA: '40.00' });
   });
 
+  it('2026 design: [112] is typed in its mode\'s block and taken off [86]; the other cell is blank and locked', () => {
+    const payload2026 = { ...PAYLOAD, taxReport: { searchKey: 'AEAT390_2026_Y', layoutYear: 2026, fallback: false } };
+    fetchBoxes390.mockResolvedValue(payload2026);
+    render(<FmModel390Page decl={makeDecl({ _precomputed: payload2026 })} {...props()} />);
+    goToBlock('resultado_liquidacion');
+    typeInput('390FUEL_ADVANCE_PAYMENT', '60');
+    expect(screen.getByTestId('FmBoxes390__box_86').textContent).toContain('300');
+    expect(shownValue('390FUEL_ADVANCE_PAYMENT')).toBe('60');
+
+    goToBlock('territorio');
+    fireEvent.click(screen.getByTestId('FmBoxes390__territoryToggle'));
+    typeInput('COMMON_TERRITORY', '60');
+    typeInput('ALAVA', '40');
+    // territory mode: the block-8 cell carries the amount, the block-7 one is locked and blank
+    expect(isEditable('390FUEL_ADVANCE_PAYMENT_territory')).toBe(true);
+    expect(shownValue('390FUEL_ADVANCE_PAYMENT_territory')).toBe('60');
+    goToBlock('resultado_liquidacion');
+    expect(isEditable('390FUEL_ADVANCE_PAYMENT')).toBe(false);
+    expect(shownValue('390FUEL_ADVANCE_PAYMENT')).toBe('');
+  });
+
+  it('2025 design: there is no [112] cell', () => {
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidacion');
+    expect(screen.queryByTestId('FmBoxes390__input_390FUEL_ADVANCE_PAYMENT')).toBeNull();
+  });
+
   it('[85] and [93] cannot coexist: the second one is refused', () => {
     render(<FmModel390Page decl={makeDecl({ manualData: { aeatInputs: { COMMON_TERRITORY_COMPENSATION: '10.00' } } })} {...props()} />);
     goToBlock('resultado_liquidacion');

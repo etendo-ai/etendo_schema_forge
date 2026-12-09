@@ -532,7 +532,8 @@ export default function FmModel390Page({
   const display = useMemo(() => {
     if (!payload?.boxes) return { boxes: {}, mode: 'liquidation' };
     if (isSubmitted) return { boxes: toBoxMap(payload.boxes), mode: payload.mode ?? 'liquidation' };
-    return deriveInputBoxes(payload.boxes, payload.inputs ?? {}, aeatInputs);
+    return deriveInputBoxes(payload.boxes, payload.inputs ?? {}, aeatInputs,
+      { layoutYear: payload.taxReport?.layoutYear });
   }, [payload, aeatInputs, isSubmitted]);
   const summary = summaryOf(display.boxes, display.mode);
   const { resultColors, resultLabel, reconciliation } = resultView390(payload, summary, preload, t);
