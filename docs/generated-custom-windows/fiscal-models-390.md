@@ -395,7 +395,11 @@ gasóleos y biocarburantes). The period figure is [69] − [112] (the 303's resu
   the territory note, the non-blocking "Faltan Modelos 303 de <año> (…)" (same key as the
   Nueva declaración notice's full sentence, `fm.m390.new_decl.missing_303`) and the preload warnings (draft 303s,
   draft 303s ignored because a submitted 303 covers their period — `DRAFT_303_IGNORED`,
-  `fm.m390.preload.warning.draft_ignored` —, unknown [110] carry, refund without monthly register, compute failed, last period missing).
+  `fm.m390.preload.warning.draft_ignored` —, unknown [110] carry, refund without monthly register, compute failed, last period missing). The warnings name
+  their periods (`periodsLabel` in `Settlements303Table390`): a month by its name in the UI locale
+  (`Intl.DateTimeFormat`, as `formatDeclPeriod`), a quarter as `fm.period.quarter_short` ("1T" /
+  "Q1"), joined with `fm.period.list_and` ("enero y febrero", "enero, febrero y marzo"). A bare
+  "1, 2" read like a count. The Faltan 303 notice keeps `missingPeriodsLabel`.
 - **Cuadre** (`Reconciliation390`, a full-width banner between the KPI cards and the tabs, with
   the cards' 20px gutter — the system notice banner `InfoBanner`, see "Notices of the 390 screen"):
   `reconcile390(result on screen,

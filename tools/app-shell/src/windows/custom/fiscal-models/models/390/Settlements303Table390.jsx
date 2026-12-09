@@ -30,8 +30,23 @@ const WARNING_KEY = Object.freeze({
 
 const MUTED = { fontSize: 12, color: 'hsl(var(--muted-foreground))' };
 
-const periodsLabel = (periods) => String(periods ?? '').split(',').filter(Boolean)
-  .map(p => (/^\d{2}$/.test(p) ? String(Number(p)) : p)).join(', ');
+// ETP-5716 (live QA) — a warning names its 303 periods: a month by its name (same
+// Intl.DateTimeFormat rule as `formatDeclPeriod`), a quarter as "1T" / "Q1"
+// (`fm.period.quarter_short`), joined naturally ("enero y febrero", "enero, febrero y marzo").
+// "1, 2" read like a count.
+const periodName = (p, bcpLocale, t) => {
+  if (/^\d{2}$/.test(p)) {
+    return new Intl.DateTimeFormat(bcpLocale, { month: 'long' }).format(new Date(2000, Number(p) - 1, 1));
+  }
+  const quarter = /^T([1-4])$/.exec(p);
+  return quarter ? t('fm.period.quarter_short', { n: quarter[1] }) : p;
+};
+
+const periodsLabel = (periods, bcpLocale, t) => {
+  const names = String(periods ?? '').split(',').filter(Boolean).map(p => periodName(p, bcpLocale, t));
+  if (names.length < 2) return names.join('');
+  return `${names.slice(0, -1).join(', ')} ${t('fm.period.list_and')} ${names[names.length - 1]}`;
+};
 
 /**
  * @param {object}   [props.preload]   `GET /fiscal390/preload` payload, `null` while not loaded
@@ -138,7 +153,7 @@ export default function Settlements303Table390({ preload, loading, error, year, 
               role="status"
               data-testid={`Settlements303Table390__warning_${w.code}`}
             >
-              {t(WARNING_KEY[w.code], { periods: periodsLabel(w.periods) })}
+              {t(WARNING_KEY[w.code], { periods: periodsLabel(w.periods, bcpLocale, t) })}
             </InfoBanner>
           ))}
         </div>

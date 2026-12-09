@@ -1223,6 +1223,38 @@ describe('FmModel390Page — TopBar breadcrumb', () => {
   });
 });
 
+// ETP-5716 (live QA) — the ignored-draft banner named the periods "1, 2", which read like a count.
+// Months are month names joined naturally, quarters "1T" / "Q1".
+describe('FmModel390Page — period names in the preload warnings', () => {
+  afterEach(() => {
+    i18nState.ui = null;
+    i18nState.locale = 'es_ES';
+  });
+
+  const bannerText = async (periods) => {
+    fetchPreload390.mockResolvedValue({ ...PRELOAD, warnings: [{ code: 'DRAFT_303_IGNORED', periods }] });
+    const view = render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidaciones');
+    const text = (await screen.findByTestId('Settlements303Table390__warning_DRAFT_303_IGNORED')).textContent;
+    view.unmount();
+    return text;
+  };
+
+  it('es_ES: month names joined with "y", quarters as 1T', async () => {
+    i18nState.ui = makeRealUI(loadLocaleDictionary('es_ES'));
+    expect(await bannerText('01,02')).toBe('Los 303 en borrador (enero y febrero) no se tienen en cuenta: un 303 presentado ya cubre esos periodos.');
+    expect(await bannerText('01,02,03')).toContain('(enero, febrero y marzo)');
+    expect(await bannerText('T1')).toContain('(1T)');
+  });
+
+  it('en_US: month names joined with "and", quarters as Q1', async () => {
+    i18nState.ui = makeRealUI(loadLocaleDictionary('en_US'));
+    i18nState.locale = 'en_US';
+    expect(await bannerText('01,02')).toBe('The draft 303 returns (January and February) are left out: a submitted 303 already covers those periods.');
+    expect(await bannerText('T1,T2')).toContain('(Q1 and Q2)');
+  });
+});
+
 // OBS-17 (ETP-5716) — the leave guard: only the USER's unsaved edits register in the app's
 // unsaved-changes registry (the real one, `@/lib/unsavedChanges.js`); the 303 preload is saved
 // with the next save but never asks before leaving.
