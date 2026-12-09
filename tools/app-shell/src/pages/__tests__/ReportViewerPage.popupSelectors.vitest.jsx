@@ -1959,3 +1959,148 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     expect(screen.queryByTestId('PopupMultiSelector__inactive')).toBeNull();
   });
 });
+
+// ETP-6618: opt-in `paged` — limit/offset requests, an end-of-list sentinel, id dedupe, stale-answer drop and retry.
+describe('PopupMultiSelector — paged list (ETP-6618)', () => {
+  const RealIntersectionObserver = globalThis.IntersectionObserver;
+  let observers;
+  const row = (id) => ({ id, name: `Row ${id}` });
+  const page = (ids, hasMore) => makeSelectorResponse(ids.map(row), { hasMore });
+  const failed = () => ({ ok: false, status: 500, json: () => Promise.resolve({}) });
+  const selectorUrls = () => globalThis.fetch.mock.calls.map(([url]) => url).filter((url) => url.includes('/sws/report-selectors/'));
+  const paramsOf = (url) => new URL(url, 'http://localhost').searchParams;
+  const rowNames = () => screen.queryAllByTestId('PopupMultiSelector__option').map((r) => r.textContent);
+  // Fires the live end-of-list observer, as the browser does when the sentinel scrolls into view.
+  const scrollToEnd = () => act(() => { observers.filter((o) => o.live).at(-1).callback([{ isIntersecting: true }]); });
+  // Answers each request by its offset (and query): `byOffset[offset]` is a response or a function returning one.
+  const serve = (byOffset, byQuery = {}) => {
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      const p = paramsOf(url);
+      const answer = p.get('q') ? byQuery[p.get('q')] : byOffset[p.get('offset') ?? '0'];
+      return Promise.resolve(typeof answer === 'function' ? answer() : answer);
+    });
+  };
+  const open = async (user, props = {}) => {
+    render(<PopupMultiSelector selector="tax" label="Taxes" onChange={vi.fn()} paged {...props} />);
+    await user.click(screen.getByText(props.value ? 'editSelection' : 'Taxes'));
+  };
+
+  beforeEach(() => {
+    observers = [];
+    globalThis.IntersectionObserver = class {
+      constructor(callback) { this.callback = callback; this.live = true; observers.push(this); }
+      observe() {}
+      unobserve() {}
+      disconnect() { this.live = false; }
+    };
+  });
+  afterEach(() => {
+    globalThis.IntersectionObserver = RealIntersectionObserver;
+    vi.restoreAllMocks();
+  });
+
+  it('asks for limit/offset and appends the next page at the end of the list, listing a repeated id once', async () => {
+    const user = userEvent.setup();
+    serve({ 0: page(['a', 'b'], true), 2: page(['b', 'c'], true) });
+    await open(user);
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b']));
+    expect(paramsOf(selectorUrls()[0]).get('limit')).toBe('20');
+    expect(paramsOf(selectorUrls()[0]).get('offset')).toBe('0');
+    expect(screen.getByTestId('PopupMultiSelector__more')).toBeInTheDocument();
+    scrollToEnd();
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b', 'Row c']));
+    expect(paramsOf(selectorUrls()[1]).get('offset')).toBe('2');
+    expect(screen.getByTestId('PopupMultiSelector__more')).toBeInTheDocument(); // the page added a row and hasMore holds
+  });
+
+  it.each([
+    ['the server answers hasMore:false', page(['c'], false), ['Row a', 'Row b', 'Row c']],
+    ['the page adds no new row, even with hasMore:true', page(['a', 'b'], true), ['Row a', 'Row b']],
+  ])('stops paging when %s', async (_name, second, expected) => {
+    const user = userEvent.setup();
+    serve({ 0: page(['a', 'b'], true), 2: second });
+    await open(user);
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b']));
+    scrollToEnd();
+    await waitFor(() => expect(selectorUrls()).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('PopupMultiSelector__more')).toBeNull());
+    expect(rowNames()).toEqual(expected);
+  });
+
+  it('restarts a new search from offset 0 and drops the answer of the page still in flight', async () => {
+    const user = userEvent.setup();
+    let answerLatePage;
+    const latePage = new Promise((resolve) => { answerLatePage = resolve; });
+    serve({ 0: page(['a', 'b'], true), 2: () => latePage }, { z: page(['z'], false) });
+    await open(user);
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b']));
+    scrollToEnd();
+    await waitFor(() => expect(selectorUrls()).toHaveLength(2));
+    await user.type(screen.getByLabelText('search'), 'z');
+    await waitFor(() => expect(rowNames()).toEqual(['Row z']));
+    const searchUrl = paramsOf(selectorUrls().at(-1));
+    expect([searchUrl.get('q'), searchUrl.get('offset')]).toEqual(['z', '0']);
+    await act(async () => { answerLatePage(page(['late'], true)); await latePage; });
+    expect(rowNames()).toEqual(['Row z']);
+  });
+
+  it('shows the error and a retry when a later page fails, with no sentinel; retry loads that page', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    serve({ 0: page(['a'], true), 1: () => (++attempts === 1 ? failed() : page(['b'], false)) });
+    await open(user);
+    await waitFor(() => expect(rowNames()).toEqual(['Row a']));
+    scrollToEnd();
+    expect(await screen.findByTestId('PopupMultiSelector__loadMoreError')).toHaveTextContent('searchPopupError');
+    expect(screen.queryByTestId('PopupMultiSelector__more')).toBeNull();
+    expect(rowNames()).toEqual(['Row a']);
+    await user.click(screen.getByRole('button', { name: 'retry' }));
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b']));
+    expect(screen.queryByTestId('PopupMultiSelector__loadMoreError')).toBeNull();
+    expect(selectorUrls().map((url) => paramsOf(url).get('offset'))).toEqual(['0', '1', '1']);
+  });
+
+  it('shows the error and a retry (not "no results") when the first page fails; retry asks offset 0 again', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    serve({ 0: () => (++attempts === 1 ? failed() : page(['a'], false)) });
+    await open(user);
+    expect(await screen.findByTestId('PopupMultiSelector__loadMoreError')).toHaveTextContent('searchPopupError');
+    expect(screen.queryByText('noResults')).toBeNull();
+    expect(screen.queryByTestId('PopupMultiSelector__more')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'retry' }));
+    await waitFor(() => expect(rowNames()).toEqual(['Row a']));
+    expect(screen.queryByTestId('PopupMultiSelector__loadMoreError')).toBeNull();
+    expect(selectorUrls().map((url) => paramsOf(url).get('offset'))).toEqual(['0', '0']);
+  });
+
+  it('lists a pinned committed row once when a later page returns it', async () => {
+    const user = userEvent.setup();
+    serve({ 0: page(['x'], true), 1: makeSelectorResponse([{ id: 't1', name: 'IVA Normal' }, row('y')], { hasMore: false }) });
+    await open(user, { value: 't1', displayNames: ['IVA Normal'] });
+    await waitFor(() => expect(rowNames()).toEqual(['IVA Normal', 'Row x']));
+    scrollToEnd();
+    await waitFor(() => expect(rowNames()).toEqual(['IVA Normal', 'Row x', 'Row y']));
+    expect(screen.getByRole('checkbox', { name: 'IVA Normal' })).toBeChecked();
+  });
+
+  describe('unpaged (default)', () => {
+    it('asks without limit/offset and offers no sentinel even when the server says hasMore', async () => {
+      const user = userEvent.setup();
+      serve({ 0: page(['a'], true) });
+      await open(user, { paged: false });
+      await waitFor(() => expect(rowNames()).toEqual(['Row a']));
+      const first = paramsOf(selectorUrls()[0]);
+      expect([first.has('limit'), first.has('offset')]).toEqual([false, false]);
+      expect(screen.queryByTestId('PopupMultiSelector__more')).toBeNull();
+    });
+
+    it('still shows "no results" and no retry when the first page fails', async () => {
+      const user = userEvent.setup();
+      serve({ 0: failed() });
+      await open(user, { paged: false });
+      expect(await screen.findByText('noResults')).toBeInTheDocument();
+      expect(screen.queryByTestId('PopupMultiSelector__loadMoreError')).toBeNull();
+    });
+  });
+});

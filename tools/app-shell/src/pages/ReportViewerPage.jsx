@@ -35,7 +35,7 @@ import { fetchMyReportAccess } from '@/lib/rolesApi.js';
 import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS } from '@/lib/flags';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
-import { opensDynamicView } from '@/components/reports/dynamic/dynamicReports.js';
+import { opensDynamicView, classicRenderParams } from '@/components/reports/dynamic/dynamicReports.js';
 import { CATEGORY_LABELS } from '@/components/reports/reportCategories.js';
 import { cn } from '@/lib/utils';
 import DynamicReportBadge, { DYNAMIC_REPORT_CARD_CLASS } from '@/components/reports/dynamic/DynamicReportBadge.jsx';
@@ -1326,8 +1326,9 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
       if (isParamVisible(p, params)) continue;
       next[p.name] = '';
     }
-    return next;
-  }, [params, report.parameters]);
+    // ETP-6618: a Tax Report answered with the dynamic view alone still prints (see classicRenderParams).
+    return classicRenderParams(report, next);
+  }, [params, report]);
 
   // Lifted from ReportSidebar (ETP-4899): the top bar's PDF/Excel/CSV buttons call
   // renderReport() directly, bypassing ReportSidebar's own "Generate Report" button —
