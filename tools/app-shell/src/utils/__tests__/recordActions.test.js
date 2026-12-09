@@ -142,7 +142,7 @@ describe('isDeleteVisibleForRecord', () => {
   });
 
   it('exposes the deletable status whitelist', () => {
-    assert.deepEqual(DELETABLE_DOC_STATUSES, ['DR', 'RPAP', 'N']);
+    assert.deepEqual(DELETABLE_DOC_STATUSES, ['DR', 'RPAP', 'N', 'PE']);
   });
 
   describe('boolean-typed statusField (e.g. physical-inventory / goods-movements "processed")', () => {
@@ -361,5 +361,17 @@ describe('evalRowVisibleWhen', () => {
 
   it('hides gracefully — fails closed — when row is null', () => {
     assert.equal(evalRowVisibleWhen("@Field@='X'", null), false);
+  });
+});
+
+// ETP-6247 CP-30: a remittance (statusField remittanceStatus) is deletable only while Pending (PE);
+// every processed status hides the trash icon in the form and in the list row.
+describe('isDeleteVisibleForRecord — remittance statuses (ETP-6247)', () => {
+  const visible = (remittanceStatus) => isDeleteVisibleForRecord({
+    record: { remittanceStatus }, statusField: 'remittanceStatus', hideDeleteWhenComplete: true,
+  });
+  it('shows delete on a Pending remittance', () => assert.equal(visible('PE'), true));
+  it('hides delete on every processed or settled remittance status', () => {
+    for (const status of ['PR', 'SB', 'CT', 'PT', 'CP', 'PP', 'AN']) assert.equal(visible(status), false, status);
   });
 });

@@ -20,7 +20,7 @@ import {
 } from '@generated/remittance/custom/remittanceStatusFlow.js';
 import { FILE_STATUSES, downloadRemittanceFileNotifying } from '@generated/remittance/custom/remittanceFileApi.js';
 import { refreshLineAndUpdate } from '@generated/remittance/custom/RemittanceFileCard.jsx';
-import { useDueSettledLines } from '@generated/remittance/custom/dueSettledLinesStore.js';
+import { useConfirmBlockedByReadiness, useDueSettledLines } from '@generated/remittance/custom/dueSettledLinesStore.js';
 import RemittanceDownloadButton from '@generated/remittance/custom/RemittanceDownloadButton.jsx';
 import { REMITTANCE_CONFIRM_EVENT } from '@generated/remittance/custom/RemittanceStatusSelector.jsx';
 import RemittanceApp from '@generated/remittance/generated/web/remittance/index.jsx';
@@ -53,6 +53,9 @@ export const REMITTANCE_DRAFT_MODE = {
   disableWhenEmpty: true,
   disabledEmptyTitleKey: 'remittanceConfirmNeedsLines',
   onConfirm: () => window.dispatchEvent(new CustomEvent(REMITTANCE_CONFIRM_EVENT)),
+  // Disabled, with a tooltip pointing at «Resuelve esto para poder confirmar», while the readiness card reports
+  // problems; enabled while it loads or failed (the dialog's own check is the safety net).
+  useConfirmBlock: (record, ui) => (useConfirmBlockedByReadiness(record?.id) ? ui('remittanceConfirmBlockedByReadiness') : null),
 };
 
 /**

@@ -21,6 +21,7 @@ import {
   isImportRefusalCode,
   translateQuotaRefusalBody,
   quotaRefusalFields,
+  formatReactivateInRemittance,
 } from '../backendErrors.js';
 import { QUOTA_REFUSED_EVENT } from '../planQuotas.js';
 
@@ -5309,5 +5310,79 @@ describe('hasMappedMessageKey', () => {
     assert.equal(hasMappedMessageKey(undefined), false);
     assert.equal(hasMappedMessageKey(null), false);
     assert.equal(hasMappedMessageKey('ETGO_RemittanceProvisioningConflict'), false);
+  });
+});
+
+// ETP-6247 CP-43 — an invoice in a remittance cannot be reactivated: the sentence depends on the
+// remittance status (PE / PR-SB / collected / paid), is the same in the live 422 and in the
+// form-view and bulk-bar previews (formatReactivateInRemittance), and names every remittance.
+describe('translateBackendError — invoice reactivate blocked by a remittance (ETP-6247 CP-43)', () => {
+  const es = localeTranslator('es_ES');
+  const ar = localeTranslator('es_AR');
+  const en = localeTranslator('en_US');
+  const KEY = 'ETGO_InvoiceReactivateInRemittance';
+  const render = (t, status, remittances = ['1000028']) => translateBackendError('backend prose', t, {
+    messageKeys: [KEY], messageParams: { remittances, remittanceStatus: status, remittanceId: 'R1' },
+  });
+
+  it('Pending (PE): says to remove it from the remittance', () => {
+    assert.equal(render(es, 'PE'),
+      'La factura está en la remesa 1000028 (Pendiente). Quítala de la remesa para poder editarla.');
+    assert.match(render(ar, 'PE'), /Quitala de la remesa/);
+    assert.match(render(en, 'PE'), /Remove it from the remittance/);
+  });
+
+  it('Pending send / sent (PR, SB): says to reactivate the remittance first', () => {
+    assert.equal(render(es, 'PR'),
+      'La factura está en la remesa 1000028 (Pendiente de envío). Reactiva la remesa y quítala para poder editar la factura.');
+    assert.match(render(es, 'SB'), /\(Enviada al banco\)\. Reactiva la remesa/);
+    assert.match(render(ar, 'PR'), /Reactivá la remesa y quitala/);
+  });
+
+  it('collected (CT, CP) and paid (PT, PP) use their own wording and the status label', () => {
+    assert.equal(render(es, 'CT'), 'La factura está cobrada en la remesa 1000028 (Cobrada).');
+    assert.match(render(es, 'CP'), /cobrada en la remesa 1000028 \(Cobrada parcialmente\)/);
+    assert.equal(render(es, 'PT'), 'La factura está pagada en la remesa 1000028 (Pagada).');
+    assert.match(render(es, 'PP'), /pagada en la remesa/);
+    assert.match(render(en, 'CT'), /collected in remittance 1000028 \(Collected\)/i);
+  });
+
+  it('several remittances from the live 422 (numbers only): no status label, "review each" sentence', () => {
+    assert.equal(render(es, 'PE', ['1000028', '1000029']),
+      'La factura está en las remesas 1000028 y 1000029. Revisa cada remesa para poder editarla.');
+    assert.match(render(en, 'PE', ['1000028', '1000029']), /remittances 1000028 and 1000029\. Review each remittance/);
+    assert.match(render(ar, 'PE', ['1', '2']), /Revisá cada remesa/);
+  });
+
+  it('several remittances from the GET: each one with its own status label', () => {
+    const list = [{ documentNo: '1000047', status: 'CP' }, { documentNo: '1000050', status: 'PR' }];
+    assert.equal(formatReactivateInRemittance(list, 'CP', es),
+      'La factura está en las remesas 1000047 (Cobrada parcialmente) y 1000050 (Pendiente de envío). Revisa cada remesa para poder editarla.');
+    assert.match(formatReactivateInRemittance(list, 'CP', en), /1000047 \(Partially collected\) and 1000050 \(Pending to send\)/);
+  });
+
+  it('a single GET remittance object keeps the single-remittance sentence', () => {
+    assert.equal(formatReactivateInRemittance([{ documentNo: '1000028', status: 'PE' }], 'PE', es), render(es, 'PE'));
+  });
+
+  it('keeps the backend prose when there is no remittance number or no locale entry', () => {
+    assert.equal(translateBackendError('backend prose', es, {
+      messageKeys: [KEY], messageParams: { remittances: [], remittanceStatus: 'PE' },
+    }), 'backend prose');
+    assert.equal(translateBackendError('backend prose', (k) => k, {
+      messageKeys: [KEY], messageParams: { remittances: ['1'], remittanceStatus: 'PE' },
+    }), 'backend prose');
+  });
+
+  it('formatReactivateInRemittance (previews) yields the same sentence as the 422 and null without a number', () => {
+    assert.equal(formatReactivateInRemittance(['1000028'], 'PE', es), render(es, 'PE'));
+    assert.equal(formatReactivateInRemittance([], 'PE', es), null);
+  });
+
+  it('es_AR has the keys it used to lack for the fiscal refusal and the conjunction', () => {
+    assert.match(translateBackendError('x', ar, {
+      messageKeys: ['ETGO_InvoiceReactivateFiscalRectified'],
+      messageParams: { fiscalSystem: ['SII', 'TicketBAI'], rectificativas: ['FR-1'] },
+    }), /SII y TicketBAI/);
   });
 });

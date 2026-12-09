@@ -15,8 +15,10 @@ import { DOC_STATUS } from '../lib/docStatus.js';
  * - 'DR'   = Draft
  * - 'RPAP' = Pending payment approval (transient pre-completion state used by
  *            some Etendo flows; treated as draft-like for delete purposes).
+ * - 'PE'   = Pending remittance (REM_RemittanceStatus): not yet processed, still editable and
+ *            deletable; every later remittance status is processed (ETP-6247 CP-30).
  */
-export const DELETABLE_DOC_STATUSES = [DOC_STATUS.DRAFT, 'RPAP', 'N'];
+export const DELETABLE_DOC_STATUSES = [DOC_STATUS.DRAFT, 'RPAP', 'N', 'PE'];
 
 /**
  * Returns true when the Delete action should be visible for a record.
