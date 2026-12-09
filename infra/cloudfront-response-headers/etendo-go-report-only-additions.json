@@ -1,10 +1,11 @@
 {
-  "ticket": "ETP-6544, ETP-6543",
+  "ticket": "ETP-6544, ETP-6543, ETP-6636",
   "script-src": [
     "https://js.hs-scripts.com",
     "https://js.hs-analytics.net",
     "https://js.hs-banner.com",
-    "https://js.hscollectedforms.net"
+    "https://js.hscollectedforms.net",
+    "'wasm-unsafe-eval'"
   ],
   "connect-src": ["https://pagead2.googlesyndication.com"],
   "attachments": [
