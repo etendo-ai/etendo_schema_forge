@@ -248,6 +248,36 @@ describe('deriveInputBoxes — mirror of Fiscal390DerivedBoxes', () => {
     expect(cleared[86]).toBe(300);
   });
 
+  it('[112] larger than the result gives a signed, unclamped negative [86] / [94] (2026 design)', () => {
+    const fuel = { [INPUT.FUEL_ADVANCE_PAYMENT]: '1000.00' };
+    const liq = deriveInputBoxes(computed, {}, fuel, { layoutYear: 2026 });
+    expect(liq.boxes[112]).toBe(1000);
+    expect(liq.boxes[86]).toBe(-700); // 300 + 0 − 0 − 1000
+    expect(annualResultOf(liq.boxes, liq.mode)).toBe(-700);
+
+    const terr = deriveInputBoxes(computed, {}, {
+      ...fuel, [INPUT.COMMON_TERRITORY]: '99', [INPUT.NAVARRA]: '1',
+    }, { layoutYear: 2026 });
+    expect(terr.boxes[112]).toBe(1000);
+    expect(terr.boxes[94]).toBe(-703); // 297 + 0 − 0 − 1000
+    expect(annualResultOf(terr.boxes, terr.mode)).toBe(-703);
+  });
+
+  it('[112] blank or 0 leaves [86] / [94] unchanged and is not echoed (2026 design)', () => {
+    for (const value of ['', '0', '0.00', undefined]) {
+      const liq = deriveInputBoxes(computed, {}, { [INPUT.FUEL_ADVANCE_PAYMENT]: value },
+        { layoutYear: 2026 }).boxes;
+      expect(liq[112], String(value)).toBeUndefined();
+      expect(liq[86], String(value)).toBe(300);
+
+      const terr = deriveInputBoxes(computed, {}, {
+        [INPUT.FUEL_ADVANCE_PAYMENT]: value, [INPUT.COMMON_TERRITORY]: '99', [INPUT.NAVARRA]: '1',
+      }, { layoutYear: 2026 }).boxes;
+      expect(terr[112], String(value)).toBeUndefined();
+      expect(terr[94], String(value)).toBe(297);
+    }
+  });
+
   it('[112] is ignored before the 2026 design, as the backend and classic do', () => {
     for (const options of [{ layoutYear: 2025 }, undefined]) {
       const { boxes } = deriveInputBoxes(computed, {}, { [INPUT.FUEL_ADVANCE_PAYMENT]: '50.00' }, options);

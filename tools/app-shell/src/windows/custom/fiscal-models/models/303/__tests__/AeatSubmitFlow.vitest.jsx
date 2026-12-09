@@ -242,6 +242,27 @@ describe('AeatSubmitFlow — confirm screen', () => {
     expect(screen.queryByTestId(`AeatSubmitFlow__${field}Error`)).toBeNull();
   });
 
+  it.each([
+    ['real mode', false],
+    ['test mode', true],
+  ])('in %s, a whitespace-only NIF and name keep submit disabled with both inline errors and send nothing', (_label, testMode) => {
+    renderFlow();
+    if (testMode) fireEvent.click(screen.getByTestId('AeatSubmitFlow__testMode'));
+    const submit = screen.getByTestId('AeatSubmitFlow__submit');
+    expect(submit).not.toBeDisabled();
+
+    fireEvent.change(screen.getByTestId('AeatSubmitFlow__presenterNif'), { target: { value: '   ' } });
+    fireEvent.change(screen.getByTestId('AeatSubmitFlow__presenterName'), { target: { value: ' \t ' } });
+
+    expect(submit).toBeDisabled();
+    expect(submit.getAttribute('title')).toBe('fm.aeat.submit_hint.presenter');
+    expect(screen.getByTestId('AeatSubmitFlow__presenterNifError')).toHaveTextContent('fm.aeat.presenter.nif_required');
+    expect(screen.getByTestId('AeatSubmitFlow__presenterNameError')).toHaveTextContent('fm.aeat.presenter.name_required');
+
+    fireEvent.click(submit);
+    expect(stableApiFetch).not.toHaveBeenCalled();
+  });
+
   // ETP-5584 P7 — the warning is always laid out (so the modal never changes height)
   // and only its visibility toggles. "Shown" therefore means: the slot carries the
   // visible modifier and is exposed to assistive tech.
