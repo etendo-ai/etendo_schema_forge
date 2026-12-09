@@ -903,7 +903,7 @@ page opens, alongside the existing `_precomputed` field.
 - A warning banner (`TriangleAlert`, warning colors, positioned like the `genError` banner) tells
   the user another declaration already exists for this period and that "Autoliquidación
   rectificativa" must be checked — `fm.duplicate_period.warning` in all 3 locale files.
-- Clicking **"Marcar como 'Presentado'"** does not open `PresentModal` — instead it shows the same
+- Clicking **"Registrar/Presentar"** does not open `PresentModal` — instead it shows the same
   message as a toast (`sonner`) and returns early. This is the only gate: the checkbox itself is
   never auto-checked for the user, and once it's genuinely checked (or the declaration reaches a
   submitted status), the banner disappears and the button opens `PresentModal` as normal.
@@ -1264,7 +1264,7 @@ the cause — surface it":
 `sectionVisibleWhen` matches — tipo `U`/`D`/`X`, or `rectificativa` checked). Before this fix
 `required` was purely decorative — it only drove the red asterisk in `FmBoxes303.jsx` (3 call
 sites: `{f.required && <span className="fm-aeat-required-mark">`) — nothing checked whether a
-required field was actually filled before "Generar fichero 303"/"Marcar como 'Presentado'" hit the
+required field was actually filled before "Generar fichero 303"/"Registrar/Presentar" hit the
 backend. You could leave "Tipo de declaración" on the placeholder and still generate + present.
 
 **Generic gate, not a hardcoded field check:** `fm303Layouts.js` exports `matchesVisibility(svw,
@@ -1289,7 +1289,7 @@ a computed array + inline warning + toast-and-return-early on the actions:
   opens) and again at the top of `handleGenerate` (so a future direct call is still covered) —
   `fm.validation.missing_required_generate`: *"Completá {fields} antes de generar el fichero."*
   ("Complete {fields} before generating the file." in `en_US`).
-- **"Marcar como 'Presentado'"** — same double-check pattern on the button `onClick` (before the
+- **"Registrar/Presentar"** — same double-check pattern on the button `onClick` (before the
   existing `requiresRectificativa` check) and at the top of `handlePresent`, which also covers the
   `'aeat_telematic'` sentinel path (opens `AeatSubmitFlow` instead of changing status directly) —
   `fm.validation.missing_required_present`: *"Completá {fields} antes de marcar la declaración como
@@ -1743,7 +1743,7 @@ EDID065) — that part was correct and is unchanged. But for a rectificativa fil
 tipo (e.g. `I`), Classic's `checkBox111MandatoryParams` only requires the bank fields
 (IBAN/BIC/bank/address/city/country/SEPA) when box 111 (Rectificación – Importe) is non-zero — a
 rectificativa with box 111 == 0 does not need bank data at all. The static flag ignored box 111
-entirely, blocking "Generar fichero"/"Marcar como Presentado" on IBAN even when AEAT itself
+entirely, blocking "Generar fichero"/"Registrar/Presentar" on IBAN even when AEAT itself
 wouldn't require it.
 
 Fixed by making `required` conditional:
@@ -3208,6 +3208,11 @@ presentado"/"Marcar como presentada" to **"Registrar/Presentar"** ("Register/Sub
 short-lived standalone-button key `fm.action.aeat_telematic` (added, then removed, in the same
 item's split-and-revert) was deleted from both locale files rather than left dangling.
 
+The `es_AR` locale had kept the old values ("Marcar presentado" / "Marcar como presentada") for
+`fm.action.submit` and `fm.present.title`; ETP-5716 aligned both with `es_ES`
+(**"Registrar/Presentar"**), so the amber "Presentación sin confirmar" hint pointing to the
+"Registrar presentación" section reads consistently in every Spanish locale.
+
 ### "Justificante" tab — AEAT receipt storage (ETP-4456)
 
 A tab (`receipt`, labeled via `fm.tab.receipt`) is the last tab on both models and shows a
@@ -4529,7 +4534,7 @@ confuse that 349 `genError` with the 303 hard guard, they belong to different pa
 guards; the 303 guard's own `genError`/`missingIaeGuard` React state, in particular, was **removed
 outright** by ETP-5432 pt.10 (see below), so it no longer exists to be confused with anything. The
 ETP-4975 guard is authoritative: it runs a real `GET /sws/neo/organization/actividadesDelIae` check
-right before "Generar fichero"/"Marcar como Presentado"/the two manual "Registrar/Presentar" paths
+right before "Generar fichero", the AEAT path and the two manual paths of "Registrar/Presentar"
 for the actual last-period declaration, and blocks the action when nothing qualifies. This reminder
 never blocks anything and never checks the backend — it is purely an earlier, informational nudge so
 the user isn't surprised later by the hard guard.
