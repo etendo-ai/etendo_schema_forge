@@ -1503,8 +1503,10 @@ real Classic source (evidence retained below for the historical record):
   biocarburantes…") — no reference to this concept (`gasolina`/`gasoleo`/`biocarburante`/
   `deposito`) exists anywhere in the AEAT303 Java source across any year override as a checkbox
   input. It corresponds conceptually to the real AEAT record position **box 112**, which Classic
-  hardcodes to `0` unconditionally (see "Manual box overrides" above) — there was never a live
-  input to wire this checkbox to.
+  hardcoded to `0` unconditionally at the time — there was no live input to wire this checkbox
+  to. Superseded since ETP-5716: the 2026 design reads box 112 as a manual amount (monthly
+  periods 02–12 only) and derives the page 1 position 130 flag from it, so the checkbox stays
+  removed — see "Casilla 112" below.
 - **`dep_foral`** ("tributa exclusivamente a una Administración tributaria Foral…") — a real
   param, `IVA_IMPORT_ADUANA_HFORAL`, existed and was read from input params in
   `AEAT303Report2018`. Starting with `AEAT303Report2019` (and unchanged through
