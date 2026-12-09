@@ -23149,7 +23149,7 @@
     "fm.aeat.action.validating_submitting": "Validating and submitting to AEAT…",
     "fm.aeat.result.validation_rejected.title": "Declaration not submitted: the AEAT found errors when validating it",
     "fm.aeat.error.validationUnavailable": "The declaration was not submitted: the AEAT validation service did not answer. Please try again.",
-    "fm.aeat.error.notValidated": "The AEAT could not validate the file: its validation service does not support this model and exercise yet. This does not mean the file is wrong; no incident has been recorded.",
+    "fm.aeat.error.notValidated": "The AEAT could not validate the file: its validation service failed or does not support this model and exercise yet. This does not mean the file is wrong; no incident has been recorded. Try again later.",
     "fm.aeat.action.download_pdf": "Download receipt (PDF)",
     "fm.aeat.action.go_to_cert_config": "Go to Fiscal Configuration",
     "fm.aeat.result.success.title": "Declaration submitted successfully",

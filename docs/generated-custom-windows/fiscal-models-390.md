@@ -438,10 +438,15 @@ certificate) and downloads it in every case. The validation is a warning, never 
 | errors (`rejected`) | the file; result step with the red banner of the direct presentation listing each error with its AEAT code, a line saying the file was downloaded anyway and the errors are in Incidencias, any AEAT warning below, "Ver incidencias" and "Cerrar". The errors are stored as blocking-severity AEAT incidents (`AEAT-<code>`), like after a direct presentation, and the page re-reads them |
 | no answer (`connection_failure` / `not_validated`) | the file; result step with an amber banner saying it could not be validated and was downloaded without validation; the stored incidents are left as they were |
 
-The AEAT validator answering `EV0 … No existe información del modelo: 390, <year>` (it has not
-loaded that exercise yet) is shown as **not validated** too, never as "La AEAT ha detectado errores":
-no incident is stored. Only an answer whose errors are ALL that `EV0` counts: an `EV0` with another
-text, or that `EV0` next to any other error, stays a rejection (red banner, incidents stored). In the direct presentation popup, a "Validar sin presentar" with that answer
+An AEAT validator failing on its side is shown as **not validated** too, never as "La AEAT ha
+detectado errores": the file downloads, the amber banner says it could not be validated, no AEAT
+incident is stored (the previous ones stay) and the attempt log records `not_validated`. That is an
+`EV0` whose text names an AEAT-side cause — `No existe información del modelo: 390, <year>` (it has
+not loaded that exercise yet), `impresión OSGI`, `jdbc/… no disponible` / `Conexión … no disponible`
+(its own database down, seen live on prewww2), `Error al generar el PDF`, `error interno`. Only an
+answer whose errors are ALL such an `EV0` counts: an `EV0` naming none of those causes, the same
+text under another code, or any other error next to it stays a rejection (red banner, incidents
+stored). In the direct presentation popup, a "Validar sin presentar" with that answer
 (`errorCode: NOT_VALIDATED`, 303 and 390) shows an amber banner with `fm.aeat.error.notValidated`;
 any result of a test-mode submit is titled `fm.aeat.result.test_error.title` ("No se pudo completar la
 validación") instead of "…la presentación" (`submitErrorTitle` in `AeatSubmitFlow.jsx`). The presenter
@@ -452,7 +457,8 @@ either is blank and the backend answers `MISSING_PRESENTER` (`400`) in both mode
 An accepted validation (with or without warnings) also attaches the validator's draft PDF to the
 declaration as `VALIDACION-390-<año>-0A.pdf`: it shows in the Justificante tab (the
 page announces it on the shared attachments bus, so the counter and the tab's list both reload) as proof that the file was validated, and each accepted
-validation replaces the previous one. It is not a filing receipt: the declaration stays a draft
+validation replaces the previous one — exactly one `VALIDACION-390-<año>-0A.pdf`, with the newest
+content (a second accepted run used to delete it, ETP-5716). It is not a filing receipt: the declaration stays a draft
 and nothing reads attachments to decide a status.
 
 The result step reuses the banner of the direct presentation's result (`models/303/AeatResultBanner.jsx`,
@@ -488,14 +494,15 @@ send, in the same request (`FiscalAeatSubmissionSupport.validateBeforeSubmission
 guard): no errors (warnings allowed) → the presentation goes ahead as before; errors → nothing is
 presented, the declaration stays a draft, the errors go to Incidencias and `AeatSubmitFlow` shows its
 error result titled "Declaración no presentada: la AEAT ha detectado errores al validarla"
-(`stage: "validation"` in the answer); no answer from the validator — or only the `EV0` "No existe
-información del modelo" (mixed with any other error it is still a rejection) → the presentation goes ahead
+(`stage: "validation"` in the answer); no answer from the validator — or only an `EV0` service
+failure such as "No existe información del modelo" or "… no disponible" (mixed with any other error it
+is still a rejection) → the presentation goes ahead
 (server constant `PRESENT_WHEN_VALIDATOR_UNANSWERED`; when false, `VALIDATION_UNAVAILABLE`). While it
 runs the button reads "Validando y presentando en la AEAT…" (one request, so one text). The check
 "Validar sin presentar" itself is unchanged. No PDF is attached for this implicit validation.
 
 **Presented without that validation (ETP-5716).** When the validation got no verdict — no answer,
-or EV0 "No existe información del modelo" — and the presentation went ahead anyway, the server's
+or an EV0 service failure of the validator — and the presentation went ahead anyway, the server's
 answer carries `preValidation: "NOT_VALIDATED"` (success and failure alike; an accepted validation
 leaves it out). `AeatSubmitFlow` (303 and 390, the same component) then adds an info note under the
 result (`AeatResultBanner` tone `info`, `data-testid="Banner__aeatPreValidationSkipped"`):

@@ -23385,7 +23385,7 @@
     "fm.aeat.action.validating_submitting": "Validando y presentando en la AEAT…",
     "fm.aeat.result.validation_rejected.title": "Declaración no presentada: la AEAT ha detectado errores al validarla",
     "fm.aeat.error.validationUnavailable": "La declaración no se ha presentado: el servicio de validación de la AEAT no ha respondido. Inténtalo de nuevo.",
-    "fm.aeat.error.notValidated": "La AEAT no ha podido validar el fichero: su servicio de validación todavía no admite este modelo y ejercicio. No significa que el fichero sea incorrecto; no se ha registrado ninguna incidencia.",
+    "fm.aeat.error.notValidated": "La AEAT no ha podido validar el fichero: su servicio de validación ha fallado o todavía no admite este modelo y ejercicio. No significa que el fichero sea incorrecto; no se ha registrado ninguna incidencia. Vuelve a intentarlo más tarde.",
     "fm.aeat.action.download_pdf": "Descargar justificante (PDF)",
     "fm.aeat.action.go_to_cert_config": "Ir a Configuración Fiscal",
     "fm.aeat.result.success.title": "Declaración presentada correctamente",
