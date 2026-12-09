@@ -52,7 +52,7 @@
       "title": "goodsMovementsLockedTitle",
       "message": "goodsMovementsLockedMessage",
       "actionLabel": "goodsMovementsLockedAction",
-      "navigateTo": "/physical-inventory/new"
+      "navigateTo": "/goods-movements/new"
     },
     "whiteFormBackground": true,
     "tablePaddingX": "px-2",
@@ -70,6 +70,13 @@
         "C_UOM_ID": "Unit"
       },
       "es_ES": {
+        "Processed": "Estado",
+        "M_Locator_ID": "Almacén origen",
+        "M_LocatorTo_ID": "Almacén destino",
+        "MovementQty": "Cantidad",
+        "C_UOM_ID": "Unidad"
+      },
+      "es_AR": {
         "Processed": "Estado",
         "M_Locator_ID": "Almacén origen",
         "M_LocatorTo_ID": "Almacén destino",

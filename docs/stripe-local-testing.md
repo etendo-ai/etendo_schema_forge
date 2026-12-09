@@ -202,9 +202,8 @@ enforcement" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md`.
   row: with it OFF — every environment's starting state — a tenant with no row yet that pays writes
   the `ETGO_TenantPlan` marker and opens no row, while a tenant that already has any row, open or
   closed, is always recorded on a row, whatever the switch), and every
-  older one once the R37 backfill has run (R37 is opt-in: an environment runs it with
-  `make data-fixes FIX=R37-tenant-subscription-backfill` when it switches to the subscription
-  model — a plain `make data-fixes` never does): the event writes the row. `CURRENT` → `STATUS = active`,
+  older one once the subscription backfill has run (`R60-tenant-subscription-backfill`, a chain
+  fix that a plain `make data-fixes` applies; it superseded the opt-in R37 in ETP-6515): the event writes the row. `CURRENT` → `STATUS = active`,
   `PAST_DUE` → `past_due`, `EXPIRED` → `canceled`, and the due date goes to `GRACE_ANCHOR`
   (cleared → null; before ETP-5047 it was `CURRENT_PERIOD_END`, and a `past_due` row still in
   that shape is read through a fallback). Since ETP-5047 `CURRENT_PERIOD_START/END` hold Stripe's
@@ -235,7 +234,7 @@ enforcement" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md`.
   environment that has not switched `ETGO_SubscriptionModel` ON yet that is every paying tenant —
   the pre-ETP-5046 ones and every tenant paid since ETP-5046 alike, because with the switch OFF a
   first purchase writes the marker and opens no row. On a switched environment it is only a tenant
-  R37 has not reached.
+  the backfill (R60) has not reached.
 
 The out-of-order-delivery watermark (see below) is `LAST_EVENT_AT` on the row for a tenant with a
 row (ETP-5047), and the `ETGO_SubscriptionEventAt` `AD_Preference` only for a tenant without one —
@@ -974,7 +973,7 @@ lifecycle actually moved.
 
 **Which store the script reads (ETP-5046).** The webhook writes the lifecycle outcome to the
 tenant's **open `etgo_subscription` row** when it has one — every purchase made with the system
-preference `ETGO_SubscriptionModel` ON, and every tenant backfilled by R37 — and to the `ETGO_SubscriptionStatus` / `ETGO_SubscriptionDueAt`
+preference `ETGO_SubscriptionModel` ON, and every tenant backfilled by R37/R60 — and to the `ETGO_SubscriptionStatus` / `ETGO_SubscriptionDueAt`
 preferences only when it has none (§1, "Where the outcome is stored"). The script reads the same
 store, re-checked on every poll: the row's `STATUS` (reported as `CURRENT` / `PAST_DUE` / `EXPIRED`
 for `active` / `past_due` / `canceled`, so both stores compare alike) and `GRACE_ANCHOR` as the

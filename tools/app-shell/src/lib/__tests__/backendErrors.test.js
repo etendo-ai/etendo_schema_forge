@@ -710,12 +710,18 @@ describe('translateBackendError — exchange-rate refusals rendered from their i
 
   const rendered = [
     ['save / order date / es_ES', es, onSave('ETGO_RateRefDateOrder'),
-      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento o agregue el rango de conversión en Finanzas → Rangos de conversión.'],
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento o agregue la tasa de conversión en Sistema → Configuración → Conversión de divisas.'],
     ['save / accounting date / en_US', en, onSave('ETGO_RateRefDateAccounting'),
-      'There is no exchange rate from EUR to USD for 15/01/2026 (Accounting date). Enter the Exchange rate on the document or add the conversion rate range in Finance → Conversion Rates.'],
+      'There is no exchange rate from EUR to USD for 15/01/2026 (Accounting date). Enter the Exchange rate on the document or add the conversion rate in System → Settings → Currency Conversion.'],
     ['save / unknown referenceDate param falls back to the key list (quotation date)', es,
       onSave('ETGO_RateRefDateQuotation', { referenceDate: 'ETGO_RateRefDateFuture' }),
-      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de presupuesto). Indique la Tasa de cambio en el documento o agregue el rango de conversión en Finanzas → Rangos de conversión.'],
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de presupuesto). Indique la Tasa de cambio en el documento o agregue la tasa de conversión en Sistema → Configuración → Conversión de divisas.'],
+    ['save / flag on (manualRates true) / es_ES', es, onSave('ETGO_RateRefDateOrder', { manualRates: true }),
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento o agregue la tasa de conversión en Sistema → Configuración → Conversión de divisas.'],
+    ['save / flag off (manualRates false): no window named / es_ES', es, onSave('ETGO_RateRefDateOrder', { manualRates: false }),
+      'No hay tipo de cambio de EUR a USD para el 15/01/2026 (Fecha de pedido). Indique la Tasa de cambio en el documento.'],
+    ['save / flag off (manualRates false): no window named / en_US', en, onSave('ETGO_RateRefDateAccounting', { manualRates: false }),
+      'There is no exchange rate from EUR to USD for 15/01/2026 (Accounting date). Enter the Exchange rate on the document.'],
     ['complete / es_ES', es, onComplete,
       'No se puede confirmar el documento: falta la Tasa de cambio de EUR a USD.'],
     ['complete / en_US', en, onComplete,
@@ -1586,6 +1592,8 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
   const KEYED = [
     ['ETGO_SepaRemittancesDisabled', 'backendError.sepaRemittancesDisabled'],
     ['ETGO_RemittanceAccountNotBank', 'backendError.remittanceAccountNotBank'],
+    // ETP-6247 — SEPA remittances are EUR only.
+    ['ETGO_RemittanceAccountNotEur', 'backendError.remittanceAccountNotEur'],
     ['ETGO_RemittanceAccountIbanRequired', 'backendError.remittanceAccountIbanRequired'],
     ['ETGO_RemittanceIbanInvalid', 'backendError.remittanceIbanInvalid'],
     ['ETGO_RemittanceSchemeInvalid', 'backendError.remittanceSchemeInvalid'],
@@ -1606,6 +1614,9 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
     // RemittanceHeaderHandler: a new or changed due date earlier than today (422), the safety
     // net behind the dueDate field's `minDate`.
     ['ETGO_RemittanceDueDatePast', 'backendError.remittanceDueDatePast'],
+    // ETP-6516: a create without the account / the type (422).
+    ['ETGO_RemittanceAccountRequired', 'backendError.remittanceAccountRequired'],
+    ['ETGO_RemittanceTypeRequired', 'backendError.remittanceTypeRequired'],
     // RemittanceHeaderHandler: a write on a processed remittance, and the «Seleccionar desde
     // factura» refusals (availableDueItems / selectDueItems, 422).
     ['ETGO_RemittanceProcessedNotEditable', 'backendError.remittanceProcessedNotEditable'],
@@ -1624,6 +1635,10 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
     ['ETGO_RemittanceLineAmountInvalid', 'backendError.remittanceLineAmountInvalid'],
     ['ETGO_RemittanceLineAmountNotEditable', 'backendError.remittanceLineAmountNotEditable'],
     ['ETGO_RemittanceDueItemNotIncluded', 'backendError.remittanceDueItemNotIncluded'],
+    // ETP-6516: a line whose detail received a payment, and «Actualizar línea» (refreshLine) refusals.
+    ['ETGO_RemittanceLineDueSettled', 'backendError.remittanceLineDueSettled'],
+    ['ETGO_RemittanceLineRefreshNotFound', 'backendError.remittanceLineRefreshNotFound'],
+    ['ETGO_RemittanceLineRefreshNoDue', 'backendError.remittanceLineRefreshNoDue'],
   ];
   // The *Failed refusals embed the cause (REM's own text) as `{0}` and the backend sends no
   // messageParams, so their sentences take `{detail}`: without it the key route yields and the
@@ -3380,6 +3395,25 @@ describe('translateBackendError — "cannot change business partner" terminology
 // NeoCrudHandler.buildValidationErrorResponse now translates/sanitizes this server-side, so
 // this branch is a defense-in-depth fallback for any deployment where that Java fix hasn't
 // shipped yet (or for a JsonDataService write that bypasses NeoCrudHandler entirely).
+describe('parseBackendErrorMessage — flat refusal detail (ETP-6284)', () => {
+  function jsonResponse(body) {
+    return { json: async () => body };
+  }
+
+  it('reads detail of a flat {error:"validation_error", detail} refusal', async () => {
+    const detail = 'Solo se pueden cargar impuestos de importación en una factura con Importación con DUA marcado.';
+    const raw = await parseBackendErrorMessage(jsonResponse({
+      status: 422, error: 'validation_error', field: 'tax', detail, hint: 'x',
+    }));
+    assert.equal(raw, detail);
+  });
+
+  it('still prefers a nested error.message, and ignores detail without a flat error code', async () => {
+    assert.equal(await parseBackendErrorMessage(jsonResponse({ error: { message: 'm' }, detail: 'd' })), 'm');
+    assert.equal(await parseBackendErrorMessage(jsonResponse({ detail: 'd' })), undefined);
+  });
+});
+
 describe('parseBackendErrorMessage — response.errors MAP fallback (ETP-5323)', () => {
   function jsonResponse(body) {
     return { json: async () => body };

@@ -1,10 +1,18 @@
 // @covers scripts/public-api-e2e-ci.mjs
+// @covers scripts/lib/e2e-results-reporter.mjs
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
+  effectiveStatus, failingFiles, junitXml, redactPaths, summarize, testKey, mergeAttempts, parseResultLines, redactSecrets, REDACTED, retryCount, withUnexplainedExit,
   childEnv, CookieJar, FULL_CAPABILITIES, READONLY_CAPABILITIES, keyName, leftoverKeys, runTimeoutMinutes, pickEnvironment, pinnedCoreVersion, reporterNodeOptions, resolveCredentials,
   resolveNeoBaseUrl, setCookiePairs,
 } from '../public-api-e2e-ci.mjs';
+
+const REPORTER = new URL('../lib/e2e-results-reporter.mjs', import.meta.url).pathname;
 
 const headersWith = (cookies) => {
   const headers = new Headers();
@@ -225,6 +233,247 @@ describe('public-api-e2e-ci helpers', () => {
       for (const raw of ['0', '-3', 'soon']) {
         assert.throws(() => runTimeoutMinutes({ PUBLIC_API_E2E_TIMEOUT_MINUTES: raw }), /positive number/);
       }
+    });
+  });
+
+  // ETP-6471 review B1/B2: the retry must never turn a failure into a green run.
+  describe('retry verdict', () => {
+    const rec = (name, status, extra = {}) => ({ file: '/g/e2e/a.e2e.ts', path: ['flow'], name, status, durationMs: 0, ...extra });
+
+    it('a failure is flaky only when the retry passes it', () => {
+      const final = mergeAttempts([rec('t1', 'fail', { message: '412' })], [rec('t1', 'pass')], ['/g/e2e/a.e2e.ts']);
+      assert.equal(final[0].status, 'flaky');
+      assert.equal(final[0].message, '412');
+    });
+
+    it('a failure the retry skips stays failed (B1)', () => {
+      const final = mergeAttempts([rec('t1', 'fail', { message: '412' })], [rec('t1', 'skip')], ['/g/e2e/a.e2e.ts']);
+      assert.deepEqual(final.map((r) => r.status), ['fail']);
+      assert.match(final[0].message, /^412 .*skip/);
+    });
+
+    it('a failure the retry marks todo stays failed', () => {
+      const final = mergeAttempts([rec('t1', 'fail')], [rec('t1', 'todo')], ['/g/e2e/a.e2e.ts']);
+      assert.deepEqual(final.map((r) => r.status), ['fail']);
+    });
+
+    it('a failure missing from the retry stays failed (B1)', () => {
+      const final = mergeAttempts([rec('t1', 'fail'), rec('t2', 'pass')], [rec('t2', 'pass')], ['/g/e2e/a.e2e.ts']);
+      assert.deepEqual(final.map((r) => `${r.name}:${r.status}`).sort(), ['t1:fail', 't2:pass']);
+    });
+
+    it('a file node failed with no failing line gets one, so it is retried', () => {
+      const lines = [
+        JSON.stringify(rec('ok', 'pass')),
+        JSON.stringify({ file: '/g/e2e/a.e2e.ts', summary: true, success: false }),
+        JSON.stringify({ file: '/g/e2e/b.e2e.ts', summary: true, success: true }),
+      ].join('\n');
+      const records = parseResultLines(lines);
+      assert.deepEqual(failingFiles(records), ['/g/e2e/a.e2e.ts']);
+    });
+
+    it('a non-zero exit with no failure on record adds one, so junit agrees with the exit code', () => {
+      const final = withUnexplainedExit([rec('ok', 'pass')], 1);
+      assert.equal(final.filter((r) => r.status === 'fail').length, 1);
+      assert.equal(withUnexplainedExit([rec('ok', 'pass')], 0).length, 1);
+    });
+
+    it('an exit 0 with a recorded failure (a describe after hook) is a failure (W1)', () => {
+      assert.equal(effectiveStatus(0, [rec('document rules', 'fail', { suite: true })]), 1);
+      assert.equal(effectiveStatus(0, [rec('ok', 'pass'), rec('sk', 'skip')]), 0);
+      assert.equal(effectiveStatus(3, [rec('ok', 'pass')]), 3);
+    });
+
+    it('retryCount: 1 by default, 0 or 1 only', () => {
+      assert.equal(retryCount({}), 1);
+      assert.equal(retryCount({ PUBLIC_API_E2E_RETRIES: '0' }), 0);
+      assert.throws(() => retryCount({ PUBLIC_API_E2E_RETRIES: '2' }), /0 or 1/);
+    });
+
+    it('the reporter records nested describe paths, skip, todo, and an import failure with its file', () => {
+      // realpath: on macOS tmpdir() is /var, a symlink node also reports as /private/var.
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'e2e-reporter-')));
+      try {
+        const good = join(dir, 'nested.test.mjs');
+        writeFileSync(good, [
+          "import { describe, it } from 'node:test';",
+          "describe('outer', () => { describe('inner', () => {",
+          "  it('passes', () => {}); it('skipped one', { skip: true }, () => {}); it('todo one', { todo: true }, () => {});",
+          "  it('fails', () => { throw new Error('inner boom'); });",
+          "}); });",
+        ].join('\n'));
+        const broken = join(dir, 'broken.test.mjs');
+        writeFileSync(broken, "throw new Error('import boom');\n");
+        const out = join(dir, 'out.jsonl');
+        spawnSync(process.execPath, ['--test', `--test-reporter=${REPORTER}`, `--test-reporter-destination=${out}`, good, broken], {
+          cwd: dir,
+          env: Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_TEST_CONTEXT')),
+        });
+        const records = parseResultLines(readFileSync(out, 'utf8'));
+        const byName = Object.fromEntries(records.filter((r) => r.file === good).map((r) => [r.name, r]));
+        assert.deepEqual(byName.passes.path, ['outer', 'inner']);
+        assert.equal(byName.passes.status, 'pass');
+        assert.equal(byName['skipped one'].status, 'skip');
+        assert.equal(byName['todo one'].status, 'todo');
+        assert.equal(byName.fails.status, 'fail');
+        assert.match(byName.fails.message, /inner boom/);
+        assert.ok(!records.some((r) => r.suite && r.file === good), 'a suite failing only through its tests is not a line of its own');
+        const importFailure = records.find((r) => r.file === broken && r.status === 'fail');
+        assert.ok(importFailure, JSON.stringify(records));
+        assert.equal(importFailure.name, broken);
+        assert.deepEqual(failingFiles(records), [broken, good].sort());
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('the reporter records a failing hook inside a describe as a failure of its file (B2)', () => {
+      // realpath: on macOS tmpdir() is /var, a symlink node also reports as /private/var.
+      const dir = realpathSync(mkdtempSync(join(tmpdir(), 'e2e-reporter-')));
+      try {
+        const file = join(dir, 'hook.test.mjs');
+        writeFileSync(file, [
+          "import { describe, it, after } from 'node:test';",
+          "describe('document rules', () => { after(() => { throw new Error('cleanup boom'); }); it('ok', () => {}); });",
+          "describe('body', () => { it('x', () => {}); throw new Error('body boom'); });",
+        ].join('\n'));
+        const out = join(dir, 'out.jsonl');
+        spawnSync(process.execPath, ['--test', `--test-reporter=${REPORTER}`, `--test-reporter-destination=${out}`, file], {
+          cwd: dir,
+          // Without this, the child sees it runs under this test runner and reports to it instead.
+          env: Object.fromEntries(Object.entries(process.env).filter(([name]) => name !== 'NODE_TEST_CONTEXT')),
+        });
+        const records = parseResultLines(readFileSync(out, 'utf8'));
+        const failures = records.filter((r) => r.status === 'fail');
+        assert.ok(failures.some((r) => r.name === 'document rules' && r.suite && /cleanup boom/.test(r.message)), JSON.stringify(failures));
+        assert.ok(failures.some((r) => r.name === 'body' && /body boom/.test(r.message)), JSON.stringify(failures));
+        assert.deepEqual(failingFiles(records), [file]);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('redactSecrets', () => {
+    it('replaces every credential in the files under the paths and reports counts, not values', () => {
+      const dir = mkdtempSync(join(tmpdir(), 'e2e-redact-'));
+      try {
+        writeFileSync(join(dir, 'gateway.log'), 'auth s3cr3t-key and again s3cr3t-key; pw=hunter22 ñ\n');
+        writeFileSync(join(dir, 'clean.log'), 'nothing here\n');
+        const hits = redactSecrets([dir, join(dir, 'missing')], ['s3cr3t-key', 'hunter22', 'short', undefined]);
+        assert.deepEqual(hits.map((h) => [h.file.endsWith('gateway.log'), h.count]), [[true, 3]]);
+        assert.equal(readFileSync(join(dir, 'gateway.log'), 'utf8'), `auth ${REDACTED} and again ${REDACTED}; pw=${REDACTED} ñ\n`);
+        assert.equal(readFileSync(join(dir, 'clean.log'), 'utf8'), 'nothing here\n');
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    });
+
+    it('ignores values too short to redact safely', () => {
+      assert.deepEqual(redactSecrets([tmpdir()], ['abc']), []);
+    });
+
+    it('rewrites only the listed paths, leaves a clean file untouched and reports nothing but file and count', () => {
+      const listed = mkdtempSync(join(tmpdir(), 'e2e-redact-in-'));
+      const unlisted = mkdtempSync(join(tmpdir(), 'e2e-redact-out-'));
+      try {
+        writeFileSync(join(listed, 'a.log'), 'token=topsecret-value\n');
+        writeFileSync(join(listed, 'clean.log'), 'nothing here\n');
+        writeFileSync(join(unlisted, 'b.log'), 'token=topsecret-value\n');
+        const cleanBefore = statSync(join(listed, 'clean.log')).mtimeMs;
+        const hits = redactSecrets([listed], ['topsecret-value']);
+        assert.equal(hits.length, 1);
+        assert.deepEqual(Object.keys(hits[0]).sort(), ['count', 'file']);
+        assert.equal(hits[0].file, join(listed, 'a.log'));
+        assert.equal(hits[0].count, 1);
+        assert.ok(!JSON.stringify(hits).includes('topsecret-value'));
+        assert.equal(readFileSync(join(unlisted, 'b.log'), 'utf8'), 'token=topsecret-value\n');
+        assert.equal(readFileSync(join(listed, 'clean.log'), 'utf8'), 'nothing here\n');
+        assert.equal(statSync(join(listed, 'clean.log')).mtimeMs, cleanBefore);
+      } finally {
+        rmSync(listed, { recursive: true, force: true });
+        rmSync(unlisted, { recursive: true, force: true });
+      }
+    });
+  });
+
+  describe('redactPaths', () => {
+    it('is the results dir plus the colon-separated extra paths, blanks dropped', () => {
+      assert.deepEqual(redactPaths({}, '/r'), ['/r']);
+      assert.deepEqual(redactPaths({ PUBLIC_API_E2E_REDACT_PATHS: ' /a/x : :/b/y ' }, '/r'), ['/r', '/a/x', '/b/y']);
+    });
+  });
+
+  describe('testKey', () => {
+    const base = { file: '/g/a.ts', path: ['flow', 'step'], name: 't1' };
+    it('is stable for the same file, describe path and name', () => {
+      assert.equal(testKey(base), testKey({ ...base, status: 'pass', durationMs: 5 }));
+    });
+    it('differs when the file, the describe path or the name differs', () => {
+      const keys = new Set([
+        testKey(base), testKey({ ...base, file: '/g/b.ts' }), testKey({ ...base, path: ['flow'] }),
+        testKey({ ...base, path: [] }), testKey({ ...base, name: 't2' }),
+      ]);
+      assert.equal(keys.size, 5);
+    });
+    it('tolerates a record without a path', () => {
+      assert.equal(testKey({ file: '/g/a.ts', name: 't1' }), '/g/a.ts › t1');
+    });
+  });
+
+  describe('summarize', () => {
+    const rec = (name, status, extra = {}) => ({ file: '/g/e2e/a.e2e.ts', path: ['flow'], name, status, ...extra });
+
+    it('counts each status and lists failing and flaky tests by relative file', () => {
+      const out = summarize([
+        rec('p', 'pass'), rec('f', 'fail', { message: 'boom' }), rec('fl', 'flaky', { message: 'first' }),
+        rec('s', 'skip'), rec('t', 'todo'),
+      ], '/g');
+      assert.deepEqual([out.tests, out.passed, out.failed, out.flaky, out.skipped], [5, 1, 1, 1, 2]);
+      assert.deepEqual(out.failures, [{ test: 'e2e/a.e2e.ts › flow › f', message: 'boom' }]);
+      assert.deepEqual(out.flakyTests, [{ test: 'e2e/a.e2e.ts › flow › fl', firstFailure: 'first' }]);
+    });
+
+    it('maps a top-level hook failure named by absolute path to its relative file', () => {
+      const file = '/g/e2e/hook.e2e.ts';
+      const out = summarize([{ file, path: [], name: file, status: 'fail', message: 'import boom' }], '/g');
+      assert.equal(out.failures[0].test, 'e2e/hook.e2e.ts › e2e/hook.e2e.ts');
+      assert.ok(!out.failures[0].test.includes('/g/'));
+    });
+  });
+
+  describe('junitXml', () => {
+    const rec = (file, name, status, extra = {}) => ({ file, path: ['flow'], name, status, durationMs: 1500, ...extra });
+
+    it('writes one testsuite per file with failure, flakyFailure and skipped children', () => {
+      const out = junitXml([
+        rec('/g/e2e/a.ts', 'ok', 'pass'), rec('/g/e2e/a.ts', 'bad', 'fail', { message: 'm', details: 'stack' }),
+        rec('/g/e2e/b.ts', 'wobbly', 'flaky', { message: 'first try' }),
+        rec('/g/e2e/b.ts', 'later', 'todo'), rec('/g/e2e/b.ts', 'off', 'skip'),
+      ], '/g');
+      assert.equal((out.match(/<testsuite /g) ?? []).length, 2);
+      assert.match(out, /<testsuite name="e2e\/a.ts" tests="2" failures="1" errors="0" skipped="0" time="3">/);
+      assert.match(out, /<testsuite name="e2e\/b.ts" tests="3" failures="0" errors="0" skipped="2"/);
+      assert.match(out, /name="wobbly" time="1.5"><flakyFailure message="first try"/);
+      assert.match(out, /<failure message="m" type="testCodeFailure">stack<\/failure>/);
+      assert.match(out, /<skipped message="todo"\/>/);
+      assert.match(out, /<skipped message="skip"\/>/);
+      assert.match(out, /<testcase classname="e2e\/a.ts › flow" name="ok" time="1.5"\/>/);
+    });
+
+    it('escapes & < > " and \' in attributes and bodies', () => {
+      const out = junitXml([rec('/g/a.ts', `n&<>"'`, 'fail', { message: `m&<>"'`, details: `d&<>"'` })], '/g');
+      const escaped = '&amp;&lt;&gt;&quot;&apos;';
+      assert.ok(out.includes(`name="n${escaped}"`));
+      assert.ok(out.includes(`message="m${escaped}"`));
+      assert.ok(out.includes(`>d${escaped}</failure>`));
+    });
+
+    it('removes characters XML 1.0 forbids (NUL, U+0001, a lone surrogate) and keeps the rest', () => {
+      const out = junitXml([rec('/g/a.ts', 'a\u0000b\u0001c\ud800d\te\u00f1\u{1F600}', 'fail', { message: 'x' })], '/g');
+      assert.ok(out.includes('name="abcd\te\u00f1\u{1F600}"'));
+      // eslint-disable-next-line no-control-regex
+      assert.doesNotMatch(out, /[\u0000-\u0008\u000B\u000C\u000E-\u001F\ud800-\udfff]/u);
     });
   });
 });

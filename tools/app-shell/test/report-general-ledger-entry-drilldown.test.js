@@ -113,21 +113,22 @@ describe('report-general-ledger — date cell drill-down link (ETP-5013)', () =>
     assert.equal(DATE_LINK_LINES.length, 2, `expected 2 gl-entry-drilldown cells, found ${DATE_LINK_LINES.length}`);
   });
 
-  it('posts the message to window.parent (the report renders inside an iframe)', () => {
+  it('uses a data-report-action attribute, never an inline on* handler (CSP script-src-attr)', () => {
     for (const line of DATE_LINK_LINES) {
-      assert.match(line, /window\.parent\.postMessage\(/);
+      assert.match(line, /data-report-action=/);
+      assert.doesNotMatch(line, /\son[a-z]+\s*=/i);
     }
   });
 
   it('uses the gl-entry-drilldown message type the shell listens for', () => {
     for (const line of DATE_LINK_LINES) {
-      assert.match(line, /type:'gl-entry-drilldown'/);
+      assert.match(line, /data-report-action="gl-entry-drilldown"/);
     }
   });
 
   it('carries the row\'s fact_acct_group_id as the entry identifier', () => {
     for (const line of DATE_LINK_LINES) {
-      assert.match(line, /factAcctGroupId:'\{\{lookup this 'fact_acct_group_id'\}\}'/);
+      assert.match(line, /data-fact-acct-group-id="\{\{lookup this 'fact_acct_group_id'\}\}"/);
     }
   });
 
@@ -139,8 +140,8 @@ describe('report-general-ledger — date cell drill-down link (ETP-5013)', () =>
   // shared formatDate helper first.
   it('sends a pre-formatted dateDisplay, never the raw dateacct column', () => {
     for (const line of DATE_LINK_LINES) {
-      assert.match(line, /dateDisplay:'\{\{formatDate \(lookup this 'dateacct'\)\}\}'/);
-      assert.doesNotMatch(line, /dateacct:'\{\{lookup this 'dateacct'\}\}'/);
+      assert.match(line, /data-date-display="\{\{formatDate \(lookup this 'dateacct'\)\}\}"/);
+      assert.doesNotMatch(line, /data-date-display="\{\{lookup this 'dateacct'\}\}"/);
     }
   });
 
@@ -188,18 +189,18 @@ describe('report-general-ledger — rendered date link output (ETP-5013)', () =>
     }
   });
 
-  it('renders the entry id verbatim into the postMessage payload', () => {
+  it('renders the entry id verbatim into the data attribute', () => {
     for (const line of DATE_LINK_LINES) {
-      assert.match(renderCell(line), /factAcctGroupId:'FAG0123456789ABCDEF0123456789ABCD'/);
+      assert.match(renderCell(line), /data-fact-acct-group-id="FAG0123456789ABCDEF0123456789ABCD"/);
     }
   });
 
-  it('renders dateDisplay as a dd/MM/yyyy string safe to embed in a JS literal', () => {
+  it('renders dateDisplay as a dd/MM/yyyy string safe to embed in an attribute', () => {
     for (const line of DATE_LINK_LINES) {
       const html = renderCell(line);
-      assert.match(html, /dateDisplay:'26\/08\/2026'/);
-      // No apostrophe/quote/newline could have escaped the single-quoted literal.
-      const payload = html.match(/dateDisplay:'([^']*)'/)[1];
+      assert.match(html, /data-date-display="26\/08\/2026"/);
+      // No apostrophe/quote/newline could have escaped the double-quoted attribute.
+      const payload = html.match(/data-date-display="([^"]*)"/)[1];
       assert.doesNotMatch(payload, /['"\\\n]/);
     }
   });
@@ -212,7 +213,7 @@ describe('report-general-ledger — rendered date link output (ETP-5013)', () =>
 
   it('degrades gracefully when the row has no dateacct', () => {
     const html = Handlebars.compile(DATE_LINK_LINES[0].trim())({ ...ROW, dateacct: null });
-    assert.match(html, /dateDisplay:''/);
+    assert.match(html, /data-date-display=""/);
     assert.doesNotMatch(html, /Invalid Date/);
   });
 });
@@ -258,5 +259,79 @@ describe('report-general-ledger openingEntryAmount', () => {
 
   it('keeps R/C entries in the opening (no factaccttype exclusion there)', () => {
     assert.doesNotMatch(contract.sql.openingQuery, /NOT IN \('R', 'C'\)/);
+  });
+});
+
+// ETP-6512 — the interactive General Ledger: contract surface the view and the engine rely on.
+describe('report-general-ledger — interactive ledger contract (ETP-6512)', () => {
+  const frag = (sql) => {
+    const m = sql.match(/\/\* entry-number:begin \*\/[\s\S]*?\/\* entry-number:end \*\//);
+    assert.ok(m, 'entry-number fragment markers');
+    return m[0];
+  };
+  const param = (name) => GL_CONTRACT.parameters.find((p) => p.name === name);
+
+  it('declares the ledger body, which the engine keys the meta.ledger render on', () => {
+    assert.equal(GL_CONTRACT.body, 'ledger');
+  });
+
+  it('the entry-number fragment is byte-identical to the Journal contract (parity guard)', () => {
+    assert.equal(frag(GL_CONTRACT.sql.query), frag(JE_CONTRACT.sql.query));
+  });
+
+  it('the entry-number fragment is bounded by the schema and by the dates of the entry years', () => {
+    for (const c of [GL_CONTRACT, JE_CONTRACT]) {
+      const f = frag(c.sql.query);
+      assert.ok(f.includes("fa.c_acctschema_id = '__ACCTSCHEMAID__' AND fa.dateacct BETWEEN (SELECT min(p2.startdate) FROM c_period p2 WHERE p2.c_year_id IN (SELECT ey.c_year_id FROM entry_years ey)) AND (SELECT max(p2.enddate) FROM c_period p2 WHERE p2.c_year_id IN (SELECT ey.c_year_id FROM entry_years ey))"));
+    }
+  });
+
+  it('the document_type fallback chain is the Journal\'s, step for step (entry type, then window name, then Journal)', () => {
+    const chain = (sql) => sql.match(/COALESCE\(([^()]*(?:\([^()]*\)[^()]*)*)\) AS document_type/)[1].replace(/MAX\(([^)]*)\)/g, '$1');
+    assert.equal(chain(GL_CONTRACT.sql.query), "rlt.name, rl.name, dt.name, fatlt.name, fatl.name, adwt.name, adw.name, 'Journal'");
+    assert.equal(chain(JE_CONTRACT.sql.query), chain(GL_CONTRACT.sql.query));
+  });
+
+  it('accountIds filters ev.value in both queries', () => {
+    const clause = "('__ACCOUNTIDS__' = '' OR ev.value = '__ACCOUNTIDS__')";
+    assert.ok(GL_CONTRACT.sql.query.includes(clause));
+    assert.ok(GL_CONTRACT.sql.openingQuery.includes(clause));
+  });
+
+  it('selects the columns the ledger lines need', () => {
+    const select = GL_CONTRACT.sql.query.slice(GL_CONTRACT.sql.query.lastIndexOf('SELECT je.value'));
+    for (const c of ['entry_no', 'documentno', 'document_type', 'docbasetype', 'isreturn', 'description', 'account_id', 'ad_table_id', 'record_id', 'bpartner_id']) {
+      assert.match(select, new RegExp(`\\b${c}\\b`), c);
+    }
+  });
+
+  it('opening rows carry the account id', () => {
+    assert.match(GL_CONTRACT.sql.openingQuery, /ev\.c_elementvalue_id AS account_id/);
+  });
+
+  it('accountIds is a multi account picker, dynamic only', () => {
+    const p = param('accountIds');
+    assert.equal(p.selector, 'account');
+    assert.equal(p.multi, true);
+    assert.equal(p.dynamicOnly, true);
+  });
+
+  it('includeClosingEntries is a toggle off by default; includeZero is a dynamic-only toggle off by default', () => {
+    assert.deepEqual([param('includeClosingEntries').type, param('includeClosingEntries').default], ['toggle', false]);
+    assert.deepEqual([param('includeZero').type, param('includeZero').default, param('includeZero').dynamicOnly], ['toggle', false, true]);
+  });
+
+  it('the view state params are hidden and translated', () => {
+    for (const name of ['expandedAccounts', 'ledgerSearch', 'ledgerSort', 'ledgerGroupBy']) {
+      const p = param(name);
+      assert.equal(p.hidden, true, name);
+      assert.ok(p.label.en_US && p.label.es_ES, name);
+    }
+  });
+
+  it('the labels the templates read exist in both locales', () => {
+    for (const k of ['ledgerNoValue', 'ledgerEntryNo', 'ledgerDocument']) {
+      assert.ok(GL_CONTRACT.labels[k].en_US && GL_CONTRACT.labels[k].es_ES, k);
+    }
   });
 });

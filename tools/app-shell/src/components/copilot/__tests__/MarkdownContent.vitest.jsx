@@ -1,3 +1,6 @@
+/**
+ * @covers tools/app-shell/src/components/copilot/MarkdownContent.jsx
+ */
 import { render } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 
@@ -443,5 +446,33 @@ describe('MarkdownContent — unsupported constructs pinned as-is', () => {
 
     expect(container.querySelector('h3')).not.toBeInTheDocument();
     expect(container.querySelector('p')).toHaveTextContent('#### Cuatro');
+  });
+});
+
+describe('MarkdownContent — help.etendo.ai links shown short', () => {
+  it('a bare manual URL becomes "openInManual" + icon, opening in a new tab; trailing dot is left out', () => {
+    const { container } = renderMarkdown('Mira https://help.etendo.ai/es/guia/facturas/?q=1#x.');
+    const link = container.querySelector('[data-testid="ManualLink"]');
+    expect(link).toHaveTextContent('openInManual');
+    expect(link.getAttribute('href')).toBe('https://help.etendo.ai/es/guia/facturas/?q=1#x');
+    expect(link.getAttribute('target')).toBe('_blank');
+    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    expect(link.querySelector('svg')).not.toBeNull();
+    expect(container.textContent).not.toContain('help.etendo.ai');
+    expect(container.textContent.trim().endsWith('.')).toBe(true);
+  });
+
+  it('a markdown link whose text is the URL is shortened; a real label is kept', () => {
+    const { container } = renderMarkdown('[https://help.etendo.ai/a](https://help.etendo.ai/a) y [la guia](https://help.etendo.ai/a)');
+    const manual = container.querySelectorAll('[data-testid="ManualLink"]');
+    expect(manual).toHaveLength(1);
+    expect(container.textContent).toContain('la guia');
+  });
+
+  it('other domains stay as they are (bare text, labelled link untouched)', () => {
+    const { container } = renderMarkdown('Ver https://example.com/x y [ej](https://example.com)');
+    expect(container.querySelector('[data-testid="ManualLink"]')).toBeNull();
+    expect(container.textContent).toContain('https://example.com/x');
+    expect(container.querySelector('a[href="https://example.com"]')).toHaveTextContent('ej');
   });
 });

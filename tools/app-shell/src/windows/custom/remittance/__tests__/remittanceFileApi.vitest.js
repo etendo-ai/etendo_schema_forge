@@ -18,6 +18,8 @@ import {
   fetchReturnState,
   downloadRemittanceFileNotifying,
   fileActionErrorMessage,
+  isDueSettledProblem,
+  refreshRemittanceLine,
   groupReadinessProblems,
   normalizeDownloadedFile,
   normalizeFileReadiness,
@@ -393,5 +395,31 @@ describe('fileActionErrorMessage — return and file refusals', () => {
 
   it('shows the fallback when the refusal carries no text at all', () => {
     expect(fileActionErrorMessage(refusal('ETGO_RemittanceReturnFailed', ''), ui, 'remittanceReturnError')).toBe('T:remittanceReturnError');
+  });
+});
+
+// ETP-6516 — «Actualizar línea».
+describe('refreshRemittanceLine / isDueSettledProblem', () => {
+  it('posts the line id to refreshLine and reads the answer', async () => {
+    const apiFetch = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ response: { data: { refreshed: true, amount: '9.52' } } }) });
+    await expect(refreshRemittanceLine(apiFetch, 'rem 1', 'line-1')).resolves.toEqual({ refreshed: true, amount: 9.52 });
+    expect(apiFetch).toHaveBeenCalledWith('/remittance/rem%201/action/refreshLine', { method: 'POST', body: JSON.stringify({ lineId: 'line-1' }) });
+  });
+
+  it('keeps an absent amount as null and throws the refusal with its status and body', async () => {
+    const ok = vi.fn().mockResolvedValue({ ok: true, status: 200, json: async () => ({ data: {} }) });
+    await expect(refreshRemittanceLine(ok, 'r', 'l')).resolves.toEqual({ refreshed: false, amount: null });
+    const body = { error: { message: 'x', messageKeys: ['ETGO_RemittanceLineRefreshNothingFree'] } };
+    const refused = vi.fn().mockResolvedValue({ ok: false, status: 422, json: async () => body });
+    await expect(refreshRemittanceLine(refused, 'r', 'l')).rejects.toMatchObject({ status: 422, body });
+  });
+
+  it('recognises only a line problem with the due-settled code and a line id', () => {
+    const base = { scope: 'line', lineId: 'l1', code: 'ETGO_RemittanceFileLineDueSettled' };
+    expect(isDueSettledProblem(base)).toBe(true);
+    expect(isDueSettledProblem({ ...base, lineId: null })).toBe(false);
+    expect(isDueSettledProblem({ ...base, code: 'ETGO_RemittanceFileLineAmountInvalid' })).toBe(false);
+    expect(isDueSettledProblem({ ...base, scope: 'account' })).toBe(false);
+    expect(isDueSettledProblem(null)).toBe(false);
   });
 });

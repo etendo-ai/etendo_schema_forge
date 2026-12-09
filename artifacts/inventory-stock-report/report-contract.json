@@ -4,6 +4,7 @@
   "category": "inventory",
   "type": "grouped-listing",
   "source": "neo",
+  "tree": "groups",
   "title": {
     "en_US": "Inventory Stock Report",
     "es_ES": "Reporte de Stock"
@@ -15,6 +16,9 @@
     "body": {},
     "dataPath": "response.data",
     "handler": "inventoryStockReportHandler"
+  },
+  "sql": {
+    "query": "WITH bounds AS ( SELECT '__DATETO__'::date AS d_to, to_date(NULLIF(regexp_replace('__COMPAREDATE__', '[^0-9-]', '', 'g'), ''), 'YYYY-MM-DD') AS d_ref ), cut AS ( SELECT d_to, d_ref, d_to + 1 AS lim_to, d_ref + 1 AS lim_ref, GREATEST(d_to, COALESCE(d_ref, d_to)) + 1 AS lim_max, (SELECT cur.iso_code FROM ad_client cl JOIN c_currency cur ON cur.c_currency_id = cl.c_currency_id WHERE cl.ad_client_id IN ('__CLIENT_ID__') LIMIT 1) AS currency FROM bounds ), tx AS ( SELECT l.m_warehouse_id, t.m_product_id, COALESCE(SUM(t.movementqty) FILTER (WHERE t.movementdate < c.lim_to), 0) AS qty, SUM(t.movementqty) FILTER (WHERE c.d_ref IS NOT NULL AND t.movementdate < c.lim_ref) AS qty_ref FROM m_transaction t JOIN m_locator l ON l.m_locator_id = t.m_locator_id CROSS JOIN cut c WHERE t.ad_client_id IN ('__CLIENT_ID__') AND t.movementdate < c.lim_max AND ('__ORGID__' = '' OR t.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND (ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1 OR ad_isorgincluded('__ORGID__', o.ad_org_id, '__CLIENT_ID__') <> -1))) AND ('__M_PRODUCT_ID__' = '' OR t.m_product_id = '__M_PRODUCT_ID__') AND ('__M_WAREHOUSE_ID__' = '' OR l.m_warehouse_id = '__M_WAREHOUSE_ID__') GROUP BY l.m_warehouse_id, t.m_product_id ), scoped AS ( SELECT x.*, (x.qty <> 0 OR COALESCE(x.qty_ref, 0) <> 0 OR '__INCLUDEZEROSTOCK__' = 'true') AS in_report FROM tx x ), costs AS MATERIALIZED ( SELECT pr.m_product_id, etgo_product_cost_at(pr.m_product_id, c.d_to::timestamp) AS cost, CASE WHEN c.d_ref IS NOT NULL THEN etgo_product_cost_at(pr.m_product_id, c.d_ref::timestamp) END AS cost_ref FROM (SELECT DISTINCT s.m_product_id FROM scoped s WHERE s.in_report) pr CROSS JOIN cut c ) SELECT wh.m_warehouse_id AS warehouse_id, wh.name AS warehouse_name, COALESCE(pc.m_product_category_id, '') AS category_id, COALESCE(pc.name, '') AS category_name, p.m_product_id AS product_id, p.value AS product_value, p.name AS product_name, COALESCE(uomt.name, uom.name, '') AS uom, x.qty, cs.cost AS unit_cost, x.qty * cs.cost AS value, x.qty_ref, cs.cost_ref AS unit_cost_ref, x.qty_ref * cs.cost_ref AS value_ref, x.in_report, c.currency FROM scoped x CROSS JOIN cut c LEFT JOIN costs cs ON cs.m_product_id = x.m_product_id JOIN m_warehouse wh ON wh.m_warehouse_id = x.m_warehouse_id JOIN m_product p ON p.m_product_id = x.m_product_id LEFT JOIN m_product_category pc ON pc.m_product_category_id = p.m_product_category_id LEFT JOIN c_uom uom ON uom.c_uom_id = p.c_uom_id LEFT JOIN c_uom_trl uomt ON uomt.c_uom_id = uom.c_uom_id AND uomt.ad_language = '__REPORT_LOCALE__' WHERE wh.ad_client_id IN ('__CLIENT_ID__') AND wh.isactive = 'Y' AND p.ad_client_id IN ('__CLIENT_ID__') AND p.isactive = 'Y' AND ('__ORGID__' = '' OR wh.ad_org_id = '0' OR wh.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND (ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1 OR ad_isorgincluded('__ORGID__', o.ad_org_id, '__CLIENT_ID__') <> -1))) AND ('__ORGID__' = '' OR p.ad_org_id = '0' OR p.ad_org_id IN (SELECT o.ad_org_id FROM ad_org o WHERE o.ad_client_id IN ('__CLIENT_ID__', '0') AND (ad_isorgincluded(o.ad_org_id, '__ORGID__', '__CLIENT_ID__') <> -1 OR ad_isorgincluded('__ORGID__', o.ad_org_id, '__CLIENT_ID__') <> -1))) AND COALESCE(pc.em_etgo_issystemcategory, 'N') <> 'Y' AND ('__M_PRODUCT_CATEGORY_ID__' = '' OR p.m_product_category_id = '__M_PRODUCT_CATEGORY_ID__') ORDER BY wh.name, pc.name, p.value"
   },
   "columns": [
     {
@@ -110,6 +114,14 @@
   "filters": [],
   "sections": [
     {
+      "id": "fecha",
+      "label": {
+        "en_US": "Date",
+        "es_ES": "Fecha"
+      },
+      "dynamicOnly": true
+    },
+    {
       "id": "alcance",
       "label": {
         "en_US": "Scope",
@@ -122,6 +134,14 @@
         "en_US": "Grouping",
         "es_ES": "Agrupación"
       }
+    },
+    {
+      "id": "comparacion",
+      "label": {
+        "en_US": "Comparison",
+        "es_ES": "Comparación"
+      },
+      "dynamicOnly": true
     }
   ],
   "parameters": [
@@ -137,7 +157,11 @@
       "inputStyle": "popup",
       "section": "alcance",
       "groupByValue": "product",
-      "groupByField": "product"
+      "groupByField": "product",
+      "dynamicLabel": {
+        "en_US": "Products",
+        "es_ES": "Productos"
+      }
     },
     {
       "name": "M_Warehouse_ID",
@@ -151,7 +175,11 @@
       "inputStyle": "popup",
       "section": "alcance",
       "groupByValue": "warehouse",
-      "groupByField": "warehouse"
+      "groupByField": "warehouse",
+      "dynamicLabel": {
+        "en_US": "Warehouses",
+        "es_ES": "Almacenes"
+      }
     },
     {
       "name": "M_Product_Category_ID",
@@ -165,7 +193,11 @@
       "inputStyle": "popup",
       "section": "alcance",
       "groupByValue": "category",
-      "groupByField": "category"
+      "groupByField": "category",
+      "dynamicLabel": {
+        "en_US": "Categories",
+        "es_ES": "Categorías"
+      }
     },
     {
       "name": "includeZeroStock",
@@ -185,7 +217,149 @@
       },
       "type": "select",
       "default": "warehouse",
-      "section": "agrupacion"
+      "section": "agrupacion",
+      "noneLabel": {
+        "en_US": "No grouping",
+        "es_ES": "Sin agrupar"
+      }
+    },
+    {
+      "name": "orgId",
+      "label": {
+        "en_US": "Organization",
+        "es_ES": "Organización"
+      },
+      "type": "search",
+      "selector": "org",
+      "inputStyle": "popup-single",
+      "required": true,
+      "hidden": true,
+      "dynamicOnly": true
+    },
+    {
+      "name": "dateTo",
+      "label": {
+        "en_US": "Stock as of",
+        "es_ES": "Stock a fecha"
+      },
+      "type": "date",
+      "required": true,
+      "dynamicOnly": true,
+      "section": "fecha",
+      "shortcuts": [
+        "today",
+        "lastMonthEnd",
+        "lastQuarterEnd",
+        "lastFiscalYearEnd"
+      ],
+      "noFuture": true
+    },
+    {
+      "name": "compareDate",
+      "label": {
+        "en_US": "Compare with",
+        "es_ES": "Comparar con"
+      },
+      "type": "date",
+      "hidden": true,
+      "dynamicOnly": true,
+      "section": "comparacion",
+      "noFuture": true,
+      "compareModes": [
+        "previous-month",
+        "same-last-year",
+        "custom"
+      ],
+      "showInSummary": true,
+      "summaryLabel": {
+        "en_US": "Compared with",
+        "es_ES": "Comparado con"
+      }
+    },
+    {
+      "name": "thenBy",
+      "label": {
+        "en_US": "Then by",
+        "es_ES": "Y después por"
+      },
+      "type": "select",
+      "default": "none",
+      "dynamicOnly": true,
+      "section": "agrupacion",
+      "options": [
+        {
+          "value": "none",
+          "label": {
+            "en_US": "None",
+            "es_ES": "Nada"
+          }
+        },
+        {
+          "value": "warehouse",
+          "label": {
+            "en_US": "Warehouse",
+            "es_ES": "Almacén"
+          }
+        },
+        {
+          "value": "category",
+          "label": {
+            "en_US": "Category",
+            "es_ES": "Categoría"
+          }
+        },
+        {
+          "value": "product",
+          "label": {
+            "en_US": "Product",
+            "es_ES": "Producto"
+          }
+        }
+      ]
+    },
+    {
+      "name": "measure",
+      "label": {
+        "en_US": "Show",
+        "es_ES": "Mostrar"
+      },
+      "type": "select",
+      "default": "both",
+      "dynamicOnly": true,
+      "section": "agrupacion",
+      "options": [
+        {
+          "value": "both",
+          "label": {
+            "en_US": "Units and value",
+            "es_ES": "Uds. y valor"
+          }
+        },
+        {
+          "value": "units",
+          "label": {
+            "en_US": "Units",
+            "es_ES": "Unidades"
+          }
+        },
+        {
+          "value": "value",
+          "label": {
+            "en_US": "Value",
+            "es_ES": "Valor"
+          }
+        }
+      ]
+    },
+    {
+      "name": "expandedNodeIds",
+      "label": {
+        "en_US": "Expanded rows",
+        "es_ES": "Filas desplegadas"
+      },
+      "type": "string",
+      "hidden": true,
+      "dynamicOnly": true
     }
   ],
   "defaultSort": {
@@ -201,5 +375,140 @@
   "summary": {
     "totalRows": true
   },
-  "mockDataFile": "mock-data.json"
+  "mockDataFile": "mock-data.json",
+  "labels": {
+    "groupsConcept": {
+      "en_US": "Concept",
+      "es_ES": "Concepto"
+    },
+    "groupsUnits": {
+      "en_US": "Units",
+      "es_ES": "Unidades"
+    },
+    "groupsAvgCost": {
+      "en_US": "Average cost",
+      "es_ES": "Coste medio"
+    },
+    "groupsValue": {
+      "en_US": "Value",
+      "es_ES": "Valor"
+    },
+    "groupsUnitsRef": {
+      "en_US": "Units compared",
+      "es_ES": "Unidades comparadas"
+    },
+    "groupsUnitsVar": {
+      "en_US": "Var. units",
+      "es_ES": "Var. unidades"
+    },
+    "groupsUnitsVarPct": {
+      "en_US": "Var. % units",
+      "es_ES": "Var. % unidades"
+    },
+    "groupsValueRef": {
+      "en_US": "Value compared",
+      "es_ES": "Valor comparado"
+    },
+    "groupsValueVar": {
+      "en_US": "Var. value",
+      "es_ES": "Var. valor"
+    },
+    "groupsValueVarPct": {
+      "en_US": "Var. % value",
+      "es_ES": "Var. % valor"
+    },
+    "groupsAvgCostRef": {
+      "en_US": "Average cost compared",
+      "es_ES": "Coste medio comparado"
+    },
+    "groupsTotal": {
+      "en_US": "Total",
+      "es_ES": "Total"
+    },
+    "groupsSoldOut": {
+      "en_US": "Sold out",
+      "es_ES": "Agotado"
+    },
+    "groupsNoCategory": {
+      "en_US": "No category",
+      "es_ES": "Sin categoría"
+    },
+    "groupsStockAsOf": {
+      "en_US": "Stock as of",
+      "es_ES": "Stock a fecha"
+    },
+    "groupsComparedWith": {
+      "en_US": "Compared with",
+      "es_ES": "Comparado con"
+    },
+    "groupsVar": {
+      "en_US": "Var.",
+      "es_ES": "Var."
+    },
+    "groupsVarPct": {
+      "en_US": "Var. %",
+      "es_ES": "Var. %"
+    },
+    "hdrGroup": {
+      "en_US": "Group",
+      "es_ES": "Grupo"
+    },
+    "hdrDepth": {
+      "en_US": "Depth",
+      "es_ES": "Profundidad"
+    },
+    "hdrType": {
+      "en_US": "Type",
+      "es_ES": "Tipo"
+    },
+    "hdrCode": {
+      "en_US": "Code",
+      "es_ES": "Código"
+    },
+    "hdrName": {
+      "en_US": "Name",
+      "es_ES": "Nombre"
+    },
+    "groupsTypeGroup": {
+      "en_US": "Group",
+      "es_ES": "Grupo"
+    },
+    "groupsTypeProduct": {
+      "en_US": "Product",
+      "es_ES": "Producto"
+    },
+    "groupsKpiValue": {
+      "en_US": "Stock value",
+      "es_ES": "Valor del stock"
+    },
+    "groupsKpiUnits": {
+      "en_US": "Units",
+      "es_ES": "Unidades"
+    },
+    "groupsKpiWithStock": {
+      "en_US": "Products with stock",
+      "es_ES": "Productos con stock"
+    },
+    "groupsKpiWithoutStock": {
+      "en_US": "Products without stock",
+      "es_ES": "Productos sin stock"
+    },
+    "groupsKpiOf": {
+      "en_US": "of",
+      "es_ES": "de"
+    },
+    "groupsKpiVs": {
+      "en_US": "vs",
+      "es_ES": "vs"
+    },
+    "groupsValuationNote": {
+      "en_US": "Valued at weighted average cost at the stock date",
+      "es_ES": "Valoración a coste medio ponderado a la fecha del stock"
+    },
+    "groupsValuationNoteCompared": {
+      "en_US": " (and at the comparison date for the compared columns)",
+      "es_ES": " (y a la fecha de comparación para las columnas comparadas)"
+    }
+  },
+  "localeDates": true
 }

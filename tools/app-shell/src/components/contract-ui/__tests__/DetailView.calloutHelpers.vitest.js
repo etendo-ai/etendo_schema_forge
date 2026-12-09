@@ -544,6 +544,19 @@ describe('applyCalloutFieldUpdates — suggested vs forced values', () => {
     };
   }
 
+  // ETP-6516: the remittance name is no longer filled (the field stays empty); its suggestion is
+  // a `<field>$_placeholder` update written like any other key, even after the user touched the
+  // name (it never changes the name's value).
+  it('applies a <field>$_placeholder update without touching the field value', () => {
+    const a = makeArgs({
+      data: { name: '' },
+      userTouchedRef: { current: new Set(['name']) },
+    });
+    applyCalloutFieldUpdates({ 'name$_placeholder': { value: 'Cobros diciembre 2026' } }, a);
+    expect(a.hook.handleChange).toHaveBeenCalledTimes(1);
+    expect(a.hook.handleChange).toHaveBeenCalledWith('name$_placeholder', 'Cobros diciembre 2026', { origin: 'callout' });
+  });
+
   describe('suggested values', () => {
     it('fills a pristine empty field', () => {
       const a = makeArgs({ data: { name: '' } });

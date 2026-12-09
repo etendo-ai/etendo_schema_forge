@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { translateBackendError, translateQuotaRefusalBody } from '@/lib/backendErrors.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
+import { readPendingInvoiceAmount } from '@/windows/custom/shared/orderPendingDocs.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUI, useMenuLabel } from '@/i18n';
 import ReturnWizard from './ReturnWizard';
@@ -13,6 +14,7 @@ import { ConfirmResultModal } from '@/components/contract-ui';
 import { useShipmentPdf } from '@/windows/custom/goods-shipment/useShipmentPdf';
 import CreateInvoiceConfirmModal from '@/components/contract-ui/CreateInvoiceConfirmModal';
 import { useDocumentAction } from '@/hooks/useDocumentAction';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 
 export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl, api, onRefresh }) {
   const ui = useUI();
@@ -32,13 +34,13 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
   const resultNavigatedRef = useRef(false);
 
   // Quote inputs — mirrors BulkInvoiceFromShipment.jsx's own quote exactly (see that file for
-  // the full rationale). Only meaningful here when the shipment has NO linked sales order:
-  // createFromShipments' single-shipment-with-order short-circuit into createFromOrder bills
-  // the WHOLE order's pending lines when no line overrides are sent (which this button never
-  // sends), so a quote computed from just this shipment's own lines would UNDER-report the real
-  // invoice total in that case. `hasLinkedOrder` (from the same single-record enrichment this
-  // component already receives via `data`) is what gates that off — the modal's existing
-  // linkedOrder.grandTotalAmount fallback stays in charge when a linked order exists.
+  // the full rationale). Only used when the shipment has NO linked sales order: with one,
+  // createFromShipments routes through the order but scoped to THIS shipment's own lines
+  // (ETP-5709, buildShipmentScopedOrderSelection), priced at their order lines with the order's
+  // taxes and global discount — which this net-only quote does not reproduce. `hasLinkedOrder`
+  // (from the same single-record enrichment this component already receives via `data`) gates it
+  // off; ETP-6323: in that case the backend's `pendingInvoiceAmount` (see cardAmountLabel below)
+  // is shown instead.
   const [selectedPriceListId, setSelectedPriceListId] = useState('');
   const [lineDetails, setLineDetails] = useState(null);
   const [pendingByLine, setPendingByLine] = useState(null);
@@ -297,12 +299,30 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
     return resolvedAny ? sum : null;
   }, [lineDetails, pendingByLine, orderLinePrices, tariffPrices]);
 
-  // Only overrides the modal's own default (linkedOrder.grandTotalAmount, or the documentNo
-  // fallback) once a real quote has resolved — while it hasn't, the modal keeps showing
-  // whatever it already showed before this feature existed.
-  const cardAmountLabel = quoteAmount != null
-    ? formatCurrency(data?.['etgoCurrency$_identifier'] || data?.['currency$_identifier'] || '', quoteAmount)
-    : undefined;
+  // ETP-6323 — with a linked order, the amount "Generar factura" would invoice for THIS shipment
+  // (its own pending lines, net of drafts, priced like the invoice, summary taxes through their
+  // children) comes from the backend: `pendingInvoiceAmount` on the single-record GET
+  // (GoodsShipmentHeaderHandler, the sales order's same key and arithmetic). It replaces the
+  // modal's linkedOrder.grandTotalAmount, which was the WHOLE order's total whatever the shipment
+  // carried. Absent (the computation failed, a legacy backend, or a shipment whose lines come from
+  // several orders with no header order) → the shipment's documentNo, the modal's own non-amount
+  // fallback: never the order total again, which is the wrong figure this ticket removed.
+  const backendPendingAmount = hasLinkedOrder ? readPendingInvoiceAmount(data) : undefined;
+
+  // Without a linked order, the client-side quote overrides the modal's own default (the
+  // documentNo fallback) once it has resolved — while it hasn't, the modal keeps that default.
+  let cardAmountLabel;
+  if (quoteAmount != null) {
+    cardAmountLabel = formatCurrency(data?.['etgoCurrency$_identifier'] || data?.['currency$_identifier'] || '', quoteAmount);
+  } else if (backendPendingAmount !== undefined) {
+    cardAmountLabel = formatCurrency(
+      data?.['etgoCurrency$_identifier'] || data?.['currency$_identifier']
+        || data?.linkedOrders?.[0]?.['currency$_identifier'] || '',
+      backendPendingAmount,
+    );
+  } else if (hasLinkedOrder) {
+    cardAmountLabel = data?.documentNo || '';
+  }
 
   // Whether any pending line still needs a Tarifa-sourced price we haven't fetched yet.
   const needsTariffPricing = !!(lineDetails && pendingByLine
@@ -363,6 +383,8 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
   return (
     <>
       {isCompleted && canCreateReturn && (
+        // ETP-5612 — overflowable secondary of the responsive record toolbar.
+        <ToolbarAction id="createReturn" label={ui('createReturn')} onSelect={() => setWizardOpen(true)} data-testid="ToolbarAction__createReturn">
         <button
           type="button"
           onClick={() => setWizardOpen(true)}
@@ -377,9 +399,12 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
           </svg>
           {ui('createReturn')}
         </button>
+        </ToolbarAction>
       )}
 
       {isCompleted && !isFullyInvoiced && (
+        // ETP-5612 — the primary action of a responsive record toolbar (never moves into the kebab menu).
+        <ToolbarAction id="createInvoice" kind="primary" label={ui('createInvoiceBtn')} onSelect={() => setShowInvoiceConfirm(true)} disabled={creatingInvoice} data-testid="ToolbarAction__createInvoice">
         <button
           type="button"
           onClick={() => setShowInvoiceConfirm(true)}
@@ -397,6 +422,7 @@ export default function GoodsShipmentActions({ data, recordId, token, apiBaseUrl
           </svg>
           {ui('createInvoiceBtn')}
         </button>
+        </ToolbarAction>
       )}
 
       {/* ETP-5260 — Clone/Copy-link/Send moved to the topbarSecondary slot

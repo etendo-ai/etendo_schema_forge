@@ -38,7 +38,7 @@ authorization boundary; backend access checks are independent.
 
 | Variable | Meaning |
 |---|---|
-| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"proof-of-concept-menu":true,"import-batch-size":10}` |
+| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"page-help-suggestions":true,"import-batch-size":10}` |
 | `VITE_FLAGS_PROVIDER` | `datadog` or `configcat`; preference between configured remote providers, default `datadog`. CI sets it from the `VITE_FLAGS_PROVIDER` Actions variable, which is the rollback lever to ConfigCat |
 | `VITE_DATADOG_APPLICATION_ID`, `VITE_DATADOG_CLIENT_TOKEN`, `VITE_DATADOG_SITE` | Shared with RUM; enable Datadog Feature Flags |
 | `VITE_APP_ENV` | Datadog flag environment (`production`, `experimental`, `staging`, `development`) |
@@ -100,48 +100,22 @@ backend rolls back independently, by removing `DD_FEATURE_FLAGS_ENABLED` from it
 
 ### Flags panel CLI
 
-The rollout panel (`https://flags.jc.proxy.vpn.etendo.cloud`, VPN + Google login) manages each
+The rollout panel (`https://flags.jc.proxy.vpn.etendo.cloud`, Google login) manages each
 flag's stage (`off`/`alpha`/`beta`/`ga`), its alpha/beta rings (emails and `@groups`) and pushes
-them to Datadog. `cli/src/flags-panel.js` calls the same JSON API from the terminal:
+them to Datadog. `cli/src/flags-panel.js` calls the same JSON API from the terminal. The bot monitor
+CLI (`make bots`) reuses its login. Full guide (login flow, session, every command, environment
+variables, exit codes, troubleshooting): [flags-cli.md](flags-cli.md).
 
 ```bash
-make flags ARGS=login                        # once: browser sign-in, cookie in ~/.config/etendo-flags/
-make flags ARGS="list --mine"                # flags I own (GitHub login) or whose audience includes me
-make flags ARGS="show grid-column-views"
-make flags ARGS="ring grid-column-views alpha add someone@etendo.ai"
+make flags ARGS=login                        # approve in the browser; the session renews itself
+make flags ARGS="list --mine"                # flags I own or whose audience includes me
 make flags ARGS="stage grid-column-views beta"
 make flags ARGS="apply grid-column-views"    # dry run: prints the plan
 make flags ARGS="apply grid-column-views --yes"
 ```
 
 `stage`, `ring` and `env` only change the panel's desired state; nothing reaches Datadog until
-`apply --yes`. `apply` refuses, unless `--force` is passed, when the plan removes someone's access
-or deletes a targeting rule the panel does not manage. `make flags ARGS=help` lists every command.
-
-`apply --yes` then verifies the result outside the panel: `check <key>` asks Datadog's flag CDN
-(`precompute-assignments`, the call the SPA makes, with the SPA's public client token read from
-the GitHub Actions variables) what each ring member gets, and exits 2 when someone the panel puts
-in the current stage does not get the flag. `extra rule` rows are people who get it through a rule
-the panel does not manage; `not applied` rows belong to a flag still pending in the panel. Flags the
-panel marks backend only (Datadog channel `SERVER`) are never served by that CDN, so `check` skips
-them instead of reporting a false mismatch.
-
-Tester communication uses the panel's Communication tab through the same API. A flag has
-versioned messages (`email` to the testers of its stage, or `release-notes` for Novedades at GA);
-the panel sends one email per tester from its Gmail and remembers who was notified:
-
-```bash
-make flags ARGS="comms grid-column-views"                     # versions, sends, testers not notified yet
-make flags ARGS="comms grid-column-views save --subject 'Prueba …' --body-file /tmp/mail.md"
-make flags ARGS="comms grid-column-views preview"             # HTML file, as testers will see it
-make flags ARGS="notify grid-column-views --test"             # a copy to you, like the panel's test button
-make flags ARGS="notify grid-column-views"                    # dry run: lists the recipients
-make flags ARGS="notify grid-column-views --yes"
-```
-
-`notify` refuses while the flag is pending in the panel (`--force` overrides it): testers would get
-an email for something they cannot open yet. The rollout process and the email templates live in
-the `feature-flag-rollout` skill.
+`apply --yes`, and `apply` is a dry run by default. `make flags ARGS=help` lists every command.
 
 ### ConfigCat (fallback)
 
@@ -153,11 +127,15 @@ complete; remove them, this section and the CI key together.
 
 ### Readiness
 
-Network configuration fetches have a four-second timeout (Datadog through the
+Network configuration fetches have an eight-second timeout (Datadog through the
 SDK's `withTimeout`, ConfigCat through `maxInitWaitTimeSeconds`). The bootstrap
-bounds provider readiness to five seconds, never rejects to application startup
+bounds provider readiness to ten seconds, never rejects to application startup
 and never blocks rendering. A provider that fails to load or initialize leaves
-the declared defaults in place. Synchronous hook reads use shipped defaults
+the declared defaults in place. A timed-out or aborted request of the flag SDK
+(for example in a context change) is logged as a warning through the OpenFeature
+logger installed by `initFeatureFlags` and reported as a `feature_flags_diagnostic`
+event (`reason: timeout`), not as a `console.error`; other SDK errors still reach
+the error log. Synchronous hook reads use shipped defaults
 before readiness and when evaluation fails. Provider/context/configuration
 events cause subscribers to reread; the readiness notification also rereads on
 the next microtask to account for OpenFeature provider installation ordering.
@@ -274,14 +252,20 @@ Its behaviour is documented in its topic doc and in `com.etendoerp.go`
 | `bank-bounce-suggestions` | `bank-bounce-suggestions` | ETP-5581 (TTL placeholder 2026-12-31). Backend-only, per account: gates the automatic bounce-pair suggestions of the bank reconciliation for PSD2-synced accounts (the "Rechazos bancarios" section of the auto-match modal, the pair review in the reconciliation panel, accepting a pair). ETP-6359 adds an AI second layer under this same flag plus a configured Decisions API key — no flag of its own, by product decision (the ticket asked for a separate `bank-bounce-ai` flag; it was deliberately not created): the auto-match answer may carry `bounceAiAssessments`, rendered as percentages, an ordered and, when clear, preselected list of outflows in the panel, the outflow an ambiguous pair shows and excludes in the modal, and discards (panel and modal) that send `choiceSource`; absent, an ambiguous pair is resolved in the panel as in ETP-5581. The SPA only renders what the auto-match answer carries. Honouring already-discarded lines is gated too: with the flag off they are plain pending lines, as before ETP-5581; only the stored account counter *Por conciliar* keeps leaving them out (known limitation in the registry entry). Registered on day one, before any code; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `billing-reconciliation-schedule` | `billing-reconciliation-schedule` | Go-live (flag plus production Process Request): "2.10 Billing reconciliation go-live" in `com.etendoerp.go` `docs/open-and-notable-topics.md`; behaviour: "`billing-reconciliation-schedule` (ETP-5048)" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `bp-portal-link` | `bp-self-service-portal` | [BP self-service portal](plans/2026-09-10-bp-self-service-portal.md), extended to every sales document email with 48 h links and renewal by [ETP-6209](plans/2026-11-11-customer-portal-sales-documents.md) — with the flag on, the portal link replaces the email's download button; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `currency-conversion-v2` | `currency-conversion-v2` | ETP-6365 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `CurrencyConversionV2Flag` gates the manual conversion rate writes of `conversion-rates` (`createManualCurrency`, `createManualRate`, `updateManualRate`, `previewManualRate`, DELETE: `403 feature_disabled` when off, every channel; the MCP only sees the read actions). The browser reads `capabilities.currencyConversionV2` off `SFWindowAccessMap` (`CURRENCY_CONVERSION_V2_CAPABILITY`, `CurrencyConversionRoute`): on, the redesigned Currency Conversion page; off, the generated window read-only under its old name. No web key. The menu has two alternate entries on the `conversion-rates` route: on, *Currency Conversion* in System › Settings (`capability: "currencyConversionV2"`); off or capabilities not loaded yet, the pre-ETP-6365 *Conversion Rates* / *Rangos de conversión* in Finance (`conversion-rates-legacy`, `hideWhenCapability: "currencyConversionV2"`, see *Menu entries gated by a capability* below); window guide: [`conversion-rates.md`](generated-custom-windows/conversion-rates.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `demo-data-transfer` | `demo-data-transfer` | Retired in `com.etendoerp.go` by ETP-5480 (`docs/feature-flags-and-tenant-upgrade.md`, "`demo-data-transfer` — retired"); the registry entry still awaits its retirement |
 | `environment-access-enforcement-off` | `environment-access-enforcement-kill-switch` | [Paid tenant infrastructure](paid-tenant-infrastructure.md) §3.7; local testing: [`stripe-local-testing.md`](stripe-local-testing.md) "The 402 body and the kill switch"; operating it: "Operating environment-access enforcement" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `fiscal-model-390` | `fiscal-model-390` | ETP-5716 (TTL 2027-01-01): hides the whole Modelo 390 — the catalog answer drops it and marks it `_unavailable`, and every surface (catalog drawer, declarations list, Organization's Modelo 390 section) reacts to that answer; [fiscal models guide](generated-custom-windows/fiscal-models.md) "Modelo 390 behind the backend-only flag `fiscal-model-390`"; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `dynamic-tax-report` | `dynamic-tax-report` | ETP-6618 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `TaxReportFlag` makes `TaxReportHandler` answer the interactive view (`response.data.view`: grouping, filters, search, sort, KPIs) and `generate_tax_report` advertise its parameters; off, the handler and the MCP schema are byte for byte as before. The browser reads `capabilities.dynamicTaxReport` off `SFWindowAccessMap` (`DYNAMIC_TAX_REPORT_CAPABILITY`, `useDynamicReportFlags`) to open `DynamicTaxView`; independent of `dynamic-reports`. No web key. Exports print `meta.taxes` (core `buildRenderTaxes`) only for the dynamic view. Not gated: the `@NeoExtension` migration of `TaxReportHandler` changes the MCP resource attribute `reportHandler` from `taxReportHandler` to `TaxReportHandler` whatever the flag says (as ETP-5581), so "byte for byte when off" covers the report answer and the tool schema, not that attribute; window guide: [`tax-report.md`](generated-custom-windows/tax-report.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `invoice-inbox` | `invoice-inbox` | ETP-6047 (TTL 2027-01-31, provisional). Backend-only, per account (lowercase `email` rules): gates the Invoice Inbox upload endpoint (evaluated at request entry, never in the OCR worker) and, through `capabilities.invoiceInbox` off `SFWindowAccessMap` (ETP-6049), the inbox menu entry and page. No web key: the browser only reads the capability. The page's Discard (batch bar and row trash, ETP-6049) calls the NEO action `POST /sws/neo/invoice-inbox/header/{id}/action/discard`, behind the same backend gate; with the flag off it answers `403 feature_disabled` and the SPA stops the batch. The table, window and read-only NEO spec ship unconditionally; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `sepa-remittances` | `sepa-remittances` | ETP-6148 (TTL 2027-03-31, provisional). Backend-only, per account (lowercase `email` rules): gates the automatic linking of the two SEPA remittance payment methods when a **Bank** financial account is created (manual create and bank-connection `createAndLink`, with lazy per-client provisioning; 409 `ETGO_RemittanceProvisioningConflict` on a race), the default SEPA mandate of a customer and the `remittance` spec (`403 feature_disabled` when off). There is no per-account «Admite remesas» switch and no `EM_ETGO_Allow_Remittance` column (removed in ETP-6148). The browser reads `capabilities.sepaRemittances` off `SFWindowAccessMap` (`SEPA_REMITTANCES_CAPABILITY`) for the menu entry, the page guard and the contact mandate section. The SPA shows no creditor identifier and no schemes. No web key. The remittance status is REM's own `REM_REMITTANCE.REMITTANCE_STATUS`, added in ETP-6148 on `feature/ETP-6148` and set by REM's processes; the remittance PR must be merged and its module built before this `com.etendoerp.go` change is deployed; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `sii-import-dua` | `sii-import-dua` | ETP-6284 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `SiiImportDuaFlag` gates turning the purchase-invoice "Importación con DUA" check (`etgoImportDua`) on, the tax-line writes and the `siiDeferredVat` action (`403 feature_disabled` when off, every channel); the browser reads `capabilities.siiImportDua` off `SFWindowAccessMap` (`SII_IMPORT_DUA_CAPABILITY`, `useSiiImportDuaEnabled`) for the Lines-tab check with its DUA and import-taxes cards, the SIF tab's F5 auto-switch and the Confirm of an import invoice without lines. No web key. Reads, the header DUA fields, `hasManualTaxLines` and `aeatsiiFacturaIds` are not gated; window guide: [`purchase-invoice.md`](generated-custom-windows/purchase-invoice.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `structured-address-for-sepa` | `structured-address-for-sepa` | ETP-5806 relaunch (TTL 2026-11-15, driven by [etendosoftware/etendo-ai#24](https://github.com/etendosoftware/etendo-ai/issues/24) — SEPA 2025 rulebooks ban unstructured addresses in remittance files from that date); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `product-movements-tab` | `product-movements-tab` | ETP-5889 (TTL placeholder 2027-01-31). Backend-only, per account: the browser reads `capabilities.productMovements` off `SFWindowAccessMap`; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `unified-support-copilot` | `unified-support-copilot` | Epic ETP-3504, ETP-6521 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): the Copilot (AI agent chat) becomes the one help & support window (support answered by ValerIA through the BFF's `consult_support`, one case per chat, survey in the chat, "Ayuda y soporte" opens it, no floating bubbles), plus the app context of support messages and ValerIA's diagnostics (server log, GitHub, known errors). The browser reads `capabilities.unifiedSupportCopilot` off `SFWindowAccessMap` (`UNIFIED_SUPPORT_CAPABILITY`, `isUnifiedSupportEnabled`; the agent chat itself is GA, no other gate); the AI BFF reads `GET /sws/support/capabilities` with the user's credential and never trusts the browser. No web key. Off: everything as before; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `copilot-native-support` | `copilot-native-support` | Epic ETP-3504, ETP-6521 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules), only meaningful with `unified-support-copilot` on (the core publishes unified AND native): the Copilot answers support itself (manual, escalation to a person through the core, diagnostics, files for the support person, product suggestions sent to the team with `etendo_feedback`) without ValerIA. The AI BFF reads `copilotNativeSupport` from `GET /sws/support/capabilities` with the user's credential; the browser reads `capabilities.copilotNativeSupport` off `SFWindowAccessMap` (`COPILOT_NATIVE_SUPPORT_CAPABILITY`) only to offer attaching support files to the agent chat. No web key. Off: the Copilot keeps consulting ValerIA; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `support-ticket-on-escalation-only` | `support-ticket-on-escalation-only` | Epic ETP-3504, ETP-6521 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): ValerIA opens the EGS ticket only when a person is needed. No capability and no browser end; ValerIA receives the core's verdict in the ADK session state (`flags`). No web key; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `support-direct-escalation` | `support-direct-escalation` | Epic ETP-3504, ETP-6521 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): on a system failure ValerIA escalates directly and answers discreetly. Same channel as `support-ticket-on-escalation-only` (no capability, no browser end, no web key); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `usage-aggregation-schedule` | `usage-aggregation-schedule` | [Usage measurement](usage-measurement.md) §7.1; go-live (flag plus production Process Request): "5.1 Turning the usage schedule on" in `com.etendoerp.go` `docs/plan-quotas.md`; behaviour: "`usage-aggregation-schedule` (ETP-5051)" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 
 ### Backend flags that also have a web key
@@ -315,6 +299,29 @@ then widen. Details: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.m
 fallback), **default `false`**, in each environment (production, experimental, staging, development),
 then add per-account targeting rules on the lowercase `email` attribute for the accounts to enable. Until
 the key exists it resolves to `false` and nobody is targeted.
+
+### Menu entries gated by a capability
+
+A backend-only flag reaches the sidebar through `SFWindowAccessMap`'s `capabilities`, read by two
+`menu.json` item keys. Both go through one function, `isHiddenByCapability`
+(`tools/app-shell/src/lib/capabilityVisibility.js`), used by `filterMenuGroupsByAccess`
+(`windows/registry.js`), the command palette and SideMenu's favorite labels:
+
+| Key | Item shown when | While the map is null / loading |
+|---|---|---|
+| `"capability": "<key>"` | `capabilities[key] === true` | hidden (fails closed) |
+| `"hideWhenCapability": "<key>"` (ETP-6365) | `capabilities[key] !== true` | shown (the default) |
+
+A pair — one entry with `capability: K`, its alternate with `hideWhenCapability: K` — is exactly one
+visible at a time, the alternate by default, so nobody sees both. When both open the same route,
+the alternate gets its own `name` and declares the shared route as a plain `path` (no query
+string): name-keyed lookups (React keys, test ids, `windowMap`, the command palette) never collide,
+links and the Copilot's window index (`windowRoutes.js`) go to `path`, the favorite label of the
+route follows the member visible now, and the roles matrix (`useMenuWindowIndex` →
+`buildMenuWindowIndex(capabilities)`, ETP-6388) places the shared window id under the member visible
+now; before the capabilities load it falls back to the non-alternate entry. The only pair today is `conversion-rates` /
+`conversion-rates-legacy` (`currency-conversion-v2`). Like every flag gate it hides an entry point,
+it is not an access boundary: the route and the backend decide on their own.
 
 ## Personal business-grid views
 

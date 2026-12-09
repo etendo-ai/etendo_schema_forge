@@ -288,6 +288,17 @@ describe('buildEntity — API-only input fields declared in decisions.json', () 
     }
   });
 
+  it('publishes the description of an input field and rejects an empty one', () => {
+    const build = (description) => buildEntity({
+      specName: 'contacts', entityName: 'header', contract: contractFor('contacts', curatedFields),
+      functional, parent: null, rawEntity: null,
+      inputFields: [{ name: 'is_manual', internalPath: 'manual', dataType: 'boolean', writable: false, description }],
+    });
+    assert.equal(build(' Entered by hand. ').fields.is_manual.description, 'Entered by hand.');
+    assert.equal('description' in build(undefined).fields.is_manual, false);
+    assert.throws(() => build(''), /header\.is_manual: publicApi\.description must be a non-empty string/);
+  });
+
   it('rejects a name that collides with a published field', () => {
     assert.throws(() => buildEntity({
       specName: 'contacts', entityName: 'header', contract: contractFor('contacts', curatedFields),
@@ -956,7 +967,7 @@ describe('committed manifest — queryable flags', () => {
       .filter(([, field]) => field.queryable === false).map(([name]) => name).sort();
     const expected = inputFieldsOf(decisions, 'locationAddress').map((input) => input.name).sort();
     assert.deepEqual(flagged, expected);
-    assert.equal(expected.length, 7);
+    assert.equal(expected.length, 10);
     for (const [entityName, entity] of Object.entries(manifest.entities)) {
       if (entityName === 'contacts-locationAddress') continue;
       assert.deepEqual(Object.entries(entity.fields).filter(([, field]) => field.queryable === false), [], entityName);

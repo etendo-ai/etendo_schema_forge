@@ -70,6 +70,81 @@
   {{/if}}
 
 
+  {{#if meta.ledger}}
+  {{!-- ETP-6512: the interactive view's export (meta.ledger): one card per account shown, in the screen's
+        order; an open account prints its lines (grouped within the account when the view groups them), a
+        closed one only its opening and totals. Under the amount order the running balance is left blank. --}}
+  <div class="acct-cards">
+    {{#each meta.ledger.accounts}}
+    <div class="acct-card">
+      <div class="acct-card-head">
+        {{#if this.value}}<span class="code">{{this.value}}</span>{{/if}}
+        <span class="name">{{this.name}}</span>
+      </div>
+      <table class="report-table">
+        <thead><tr>
+          <th style="width: 9%">{{@root.meta.labels.dateacct}}</th>
+          <th style="width: 7%">{{@root.meta.labels.ledgerEntryNo}}</th>
+          <th style="width: 16%">{{@root.meta.labels.ledgerDocument}}</th>
+          <th>{{@root.meta.descriptionLabel}}</th>
+          <th class="cell-amount" style="width: 12%">{{@root.meta.labels.amtacctdr}}</th>
+          <th class="cell-amount" style="width: 12%">{{@root.meta.labels.amtacctcr}}</th>
+          <th class="cell-amount" style="width: 12%">{{@root.meta.labels.total}}</th>
+        </tr></thead>
+        <tbody>
+          <tr class="acct-open">
+            <td colspan="4">{{@root.meta.ui.initialBalance}}</td>
+            <td class="cell-amount">{{formatCurrency this.opening.amtacctdr}}</td>
+            <td class="cell-amount">{{formatCurrency this.opening.amtacctcr}}</td>
+            <td class="cell-amount">{{formatCurrency this.opening.total}}</td>
+          </tr>
+          {{#if this.expanded}}
+          {{#each this.groups}}
+          {{#if @root.meta.ledger.by}}
+          <tr class="acct-open">
+            <td colspan="6">{{this.label}} · {{@root.meta.ui.initialBalance}}</td>
+            <td class="cell-amount">{{formatCurrency this.opening.total}}</td>
+          </tr>
+          {{/if}}
+          {{#each this.lines}}
+          <tr>
+            <td>{{formatDate this.date}}</td>
+            <td>{{this.entryNo}}</td>
+            <td>{{this.document}}</td>
+            <td>{{this.detail}}{{#ifCond @root.meta.params.showDimensions '===' 'true'}}{{#if this.productName}} · {{this.productName}}{{/if}}{{#if this.projectName}} · {{this.projectName}}{{/if}}{{#if this.costCenterName}} · {{this.costCenterName}}{{/if}}{{/ifCond}}</td>
+            <td class="cell-amount">{{#if this.debit}}{{formatCurrency this.debit}}{{/if}}</td>
+            <td class="cell-amount">{{#if this.credit}}{{formatCurrency this.credit}}{{/if}}</td>
+            <td class="cell-amount">{{#ifCond @root.meta.ledger.sort '!==' 'amount'}}{{formatCurrency this.runningBalance}}{{/ifCond}}</td>
+          </tr>
+          {{/each}}
+          {{#if @root.meta.ledger.by}}
+          <tr class="acct-total">
+            <td colspan="4">{{this.label}}</td>
+            <td class="cell-amount">{{formatCurrency this.debit}}</td>
+            <td class="cell-amount">{{formatCurrency this.credit}}</td>
+            <td class="cell-amount">{{formatCurrency this.closing.total}}</td>
+          </tr>
+          {{/if}}
+          {{/each}}
+          {{/if}}
+          <tr class="acct-total">
+            <td colspan="4">{{@root.meta.ui.subtotal}}</td>
+            <td class="cell-amount">{{formatCurrency this.debit}}</td>
+            <td class="cell-amount">{{formatCurrency this.credit}}</td>
+            <td class="cell-amount">{{formatCurrency this.movement}}</td>
+          </tr>
+          <tr class="acct-total acct-grand-total">
+            <td colspan="4">{{@root.meta.ui.total}}</td>
+            <td class="cell-amount">{{formatCurrency this.closing.amtacctdr}}</td>
+            <td class="cell-amount">{{formatCurrency this.closing.amtacctcr}}</td>
+            <td class="cell-amount">{{formatCurrency this.closing.total}}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    {{/each}}
+  </div>
+  {{else}}
   {{#ifCond meta.params.groupBy '!==' ''}}
   <div class="dim-groups">
     {{#each meta.groups}}
@@ -106,7 +181,7 @@
               </tr>
               {{#each this.rows}}
               <tr>
-                <td><span class="gl-date-link" onclick="window.parent.postMessage({type:'gl-entry-drilldown',factAcctGroupId:'{{lookup this 'fact_acct_group_id'}}',dateDisplay:'{{formatDate (lookup this 'dateacct')}}'},'*')">{{formatDate (lookup this 'dateacct')}}</span></td>
+                <td><span class="gl-date-link" data-report-action="gl-entry-drilldown" data-fact-acct-group-id="{{lookup this 'fact_acct_group_id'}}" data-date-display="{{formatDate (lookup this 'dateacct')}}">{{formatDate (lookup this 'dateacct')}}</span></td>
                 <td class="cell-amount">{{formatCurrency (lookup this 'amtacctdr')}}</td>
                 <td class="cell-amount">{{formatCurrency (lookup this 'amtacctcr')}}</td>
                 <td class="cell-amount">{{formatCurrency (lookup this 'runningBalance')}}</td>
@@ -185,7 +260,7 @@
             </tr>
             {{#each this.rows}}
             <tr>
-              <td><span class="gl-date-link" onclick="window.parent.postMessage({type:'gl-entry-drilldown',factAcctGroupId:'{{lookup this 'fact_acct_group_id'}}',dateDisplay:'{{formatDate (lookup this 'dateacct')}}'},'*')">{{formatDate (lookup this 'dateacct')}}</span></td>
+              <td><span class="gl-date-link" data-report-action="gl-entry-drilldown" data-fact-acct-group-id="{{lookup this 'fact_acct_group_id'}}" data-date-display="{{formatDate (lookup this 'dateacct')}}">{{formatDate (lookup this 'dateacct')}}</span></td>
               <td class="cell-amount">{{formatCurrency (lookup this 'amtacctdr')}}</td>
               <td class="cell-amount">{{formatCurrency (lookup this 'amtacctcr')}}</td>
               <td class="cell-amount">{{formatCurrency (lookup this 'runningBalance')}}</td>
@@ -219,6 +294,7 @@
     {{/each}}
   </div>
   {{/ifCond}}
+  {{/if}}
 
   {{#if meta.isInteractive}}
   <div class="print-only-footer-note">{{meta.ui.printedOn}} {{formatDate meta.generatedAt}}</div>

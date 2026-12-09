@@ -4,7 +4,7 @@ import { login, installNonAdminCapabilities } from '../../helpers/auth.js';
 // @covers tools/app-shell/src/pages/AcctProcessMonitorPage.jsx
 
 /**
- * Accounting process monitor — Configuración > Accounting Process (ETP-5269, mocked).
+ * Accounting process monitor — Finanzas > Proceso contable (ETP-5269, moved by ETP-6388, mocked).
  *
  * Covers the three things that only show up end to end:
  *
@@ -285,8 +285,8 @@ test.describe('Accounting process monitor — route', () => {
     await expect(page.getByTestId('AcctProcessMonitorPage__statusCard')).toBeVisible();
   });
 
-  test('an admin finds the menu entry in Settings and opens the page, with no overrides', async ({ page }) => {
-    await page.getByRole('button', { name: /configuraci[oó]n|settings/i }).hover();
+  test('an admin finds the menu entry in Finance and opens the page, with no overrides', async ({ page }) => {
+    await page.getByTestId('menu-group-finance').hover();
     const entry = page.getByTestId('menu-item-acct-process-monitor');
     await expect(entry).toBeVisible();
     await entry.click();
@@ -305,7 +305,7 @@ test.describe('Accounting process monitor — non-admin', () => {
   });
 
   test('does NOT see the menu entry', async ({ page }) => {
-    await page.getByRole('button', { name: /configuraci[oó]n|settings/i }).hover();
+    await page.getByTestId('menu-group-finance').hover();
     await expect(page.getByTestId('menu-item-acct-process-monitor')).toHaveCount(0);
   });
 });

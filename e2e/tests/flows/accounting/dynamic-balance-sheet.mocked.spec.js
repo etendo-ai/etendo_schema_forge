@@ -2,6 +2,7 @@ import { test, expect } from '../../helpers/test.js';
 import { readFileSync } from 'node:fs';
 import { login } from '../../helpers/auth.js';
 import { t } from '../../helpers/i18n.js';
+import { chooseReportOption } from '../../helpers/selectors.js';
 
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
@@ -134,19 +135,18 @@ test.describe('Balance Sheet — interactive view (ETP-6083)', () => {
 
     // Comparing with the previous fiscal-year close is a display choice: the header names the date, no request.
     const sent = queries.sheet.length;
-    await page.getByTestId('DynamicReportPanel__compare').selectOption('previous');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous');
     await expect(page.getByTestId('DynamicReportTable__comparedLabel')).toBeVisible();
     await expect(rowOf(page, '213').getByTestId('DynamicReportTable__cellLedger')).toHaveCount(2); // current + compared
     await expect(rowOf(page, '213')).toContainText('800');
     await page.waitForTimeout(600); // longer than the query debounce
     expect(queries.sheet).toHaveLength(sent);
-    await page.getByTestId('DynamicReportPanel__compare').selectOption('');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', '');
 
-    // Folding by Grupo leaves the two roots; Cuenta brings every row back. Neither asks again.
-    const level = page.getByTestId('DynamicReportPanel__level');
-    await level.selectOption('G');
+    // Folding by Masa leaves the two roots (ACTIVO / PN y PASIVO); Cuenta brings every row back. Neither asks again.
+    await chooseReportOption(page, 'DynamicReportPanel__level', 'M');
     await expect(rows(page)).toHaveCount(2);
-    await level.selectOption('C');
+    await chooseReportOption(page, 'DynamicReportPanel__level', 'C');
     await expect(rows(page)).toHaveCount(7);
     expect(queries.sheet).toHaveLength(sent);
 

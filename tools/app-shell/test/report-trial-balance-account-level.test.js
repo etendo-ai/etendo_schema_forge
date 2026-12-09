@@ -1,3 +1,4 @@
+// @covers artifacts/report-trial-balance/template.hbs
 // @covers artifacts/report-trial-balance/report-contract.json
 // @covers tools/app-shell/vite-plugins/report-api.js
 // @covers artifacts/report-general-ledger/report-contract.json
@@ -241,7 +242,9 @@ describe('report-trial-balance — accountLevel SQL wiring (ETP-4898)', () => {
     let m;
     while ((m = re.exec(base))) byAlias[m[2]] = m[1];
     assert.ok(byAlias.closing_balance, 'expected a closing_balance CASE in the base CTE');
-    assert.doesNotMatch(byAlias.closing_balance, /__OPENINGENTRYAMOUNT__/);
+    // ETP-6065: closing = opening + debit - credit, so it is the union of the opening and activity conditions.
+    assert.match(byAlias.closing_balance, /__OPENINGENTRYAMOUNT__/);
+    assert.match(byAlias.closing_balance, /__INCLUDECLOSINGENTRIES__/);
   });
 });
 
@@ -294,16 +297,16 @@ describe('report-trial-balance — template drill-down link vs accountLevel (ETP
     it(`renders the clickable account-link span at level 'S' — ${branch.name} branch`, () => {
       const html = renderTemplate({ accountLevel: 'S', groupBy: branch.groupBy });
       assert.match(html, /<span class="account-link"/);
-      assert.match(html, /trial-balance-drilldown/);
-      assert.match(html, /accountId:'ACC-1'/);
-      assert.match(html, /accountValue:'4300'/);
+      assert.match(html, /data-report-action="trial-balance-drilldown"/);
+      assert.match(html, /data-account-id="ACC-1"/);
+      assert.match(html, /data-account-value="4300"/);
     });
 
     for (const level of ['D', 'C', 'E']) {
       it(`renders the account code as plain text at level '${level}' — ${branch.name} branch`, () => {
         const html = renderTemplate({ accountLevel: level, groupBy: branch.groupBy });
         assert.doesNotMatch(html, /<span class="account-link"/);
-        assert.doesNotMatch(html, /trial-balance-drilldown/);
+        assert.doesNotMatch(html, /data-report-action="trial-balance-drilldown"/);
         // The code itself is still shown.
         assert.match(html, /<td>4300<\/td>/);
       });
@@ -327,8 +330,8 @@ describe('report-trial-balance — template drill-down link vs accountLevel (ETP
     assert.notEqual(start, -1, 'expected an acct-total closing row per account block');
     const totalRow = html.slice(start, html.indexOf('</tr>', start));
     assert.match(totalRow, /<span class="account-link"/, 'the drill-down link must live on the account total row');
-    assert.match(totalRow, /accountId:'ACC-1'/);
-    assert.match(totalRow, /accountValue:'4300'/);
+    assert.match(totalRow, /data-account-id="ACC-1"/);
+    assert.match(totalRow, /data-account-value="4300"/);
     assert.match(totalRow, /<td>Clientes<\/td>/, 'the total row also carries the account name');
     // ...and nowhere else: exactly one link per account block.
     assert.equal((html.match(/<span class="account-link"/g) || []).length, 1);
@@ -502,6 +505,21 @@ describe('report-trial-balance chart tree queries', () => {
     assert.doesNotMatch(query, /__PERIODS__/);
   });
 
+  it('keeps sql.query scoped to the schema account element on both elementvalue joins', () => {
+    const scope = "(SELECT ase.c_element_id FROM c_acctschema_element ase WHERE ase.c_acctschema_id = '__ACCTSCHEMAID__' AND ase.elementtype = 'AC' LIMIT 1)";
+    const count = (hay, needle) => hay.split(needle).length - 1;
+    const evJoin = `JOIN c_elementvalue ev ON ev.c_elementvalue_id = a.anc_id AND ev.c_element_id = ${scope}`;
+    const ancJoin = `JOIN c_elementvalue anc_ev ON anc_ev.c_elementvalue_id = eu.anc_id AND anc_ev.c_element_id = ${scope}`;
+    assert.equal(count(query, evJoin), 1);
+    assert.equal(count(query, ancJoin), 1);
+  });
+
+  it('leaves treeQuery and periodQuery elementvalue joins unscoped by the schema account element', () => {
+    for (const sql of [treeQuery, periodQuery]) {
+      assert.doesNotMatch(sql, /JOIN c_elementvalue ev ON ev\.c_elementvalue_id = [^\n]*?AND ev\.c_element_id = \(SELECT ase\./);
+    }
+  });
+
   it('treeQuery returns chart nodes plus leaf x dimension rows, not filtered by account level', () => {
     for (const col of ['node_id', 'parent_id', 'elementlevel', 'sort_path', 'dimension_id', 'dimension_name']) {
       assert.match(treeQuery, new RegExp(`AS ${col}\\b`), col);
@@ -511,9 +529,12 @@ describe('report-trial-balance chart tree queries', () => {
   });
 
   for (const [name, sql] of [['treeQuery', treeQuery], ['periodQuery', periodQuery]]) {
-    it(`${name}: child-org inclusion, R/C exclusion and the opening-entry rule`, () => {
+    it(`${name}: child-org inclusion, Classic R/C handling and the opening-entry rule`, () => {
       assert.match(sql, /ad_isorgincluded\(o\.ad_org_id, '__ORGID__', '__CLIENT_ID__'\) <> -1/);
-      assert.match(sql, /fa\.factaccttype NOT IN \('R', 'C'\)/);
+      // ETP-6065: R/C are no longer dropped in the WHERE (the opening needs every type); the activity
+      // excludes O/R/C unless the include-closing-entries parameter is on.
+      assert.doesNotMatch(sql, /AND fa\.factaccttype NOT IN \('R', 'C'\) AND/);
+      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true'/);
       assert.match(sql, OPENING_RULE);
       assert.match(sql, /fa\.dateacct <= '__DATETO__'::date/);
       for (const ph of ['__ACCTSCHEMAID__', '__FROMACCOUNTID__', '__TOACCOUNTID__', '__BPARTNERID__', '__PRODUCTID__', '__PROJECTID__', '__COSTCENTERID__', '__GROUPBY__']) {
@@ -691,5 +712,81 @@ describe('general ledger parity with the trial-balance drill (ETP-6084 QA gap 6)
     const pred = "fa.dateacct = '__DATEFROM__'::date AND fa.factaccttype = 'O' AND '__OPENINGENTRYAMOUNT__' = 'true'";
     assert.ok(CONTRACT.sql.treeQuery.includes(pred));
     assert.ok(GL.sql.openingQuery.includes(pred));
+  });
+});
+
+describe('trial balance — Classic semantics and the include-closing-entries parameter (ETP-6065)', () => {
+  const { query, treeQuery, periodQuery } = CONTRACT.sql;
+
+  it('general ledger lists every entry type, as Classic does (no R/C exclusion on the movements)', () => {
+    const GL = JSON.parse(readFileSync(join(ROOT, 'artifacts', 'report-general-ledger', 'report-contract.json'), 'utf8'));
+    // ETP-6512: the GL opt-in toggle replaced the old no-filter rule; the default still hides R/C (see the next block).
+    assert.match(GL.sql.query, /'__INCLUDECLOSINGENTRIES__' = 'true'/);
+  });
+
+  it('declares includeClosingEntries as an option toggle, off by default, translated', () => {
+    const p = CONTRACT.parameters.find((x) => x.name === 'includeClosingEntries');
+    assert.ok(p);
+    assert.equal(p.type, 'toggle');
+    assert.equal(p.default, false);
+    assert.equal(p.section, 'opciones');
+    assert.ok(p.label.en_US && p.label.es_ES);
+  });
+
+  for (const [name, sql] of [['query', query], ['treeQuery', treeQuery], ['periodQuery', periodQuery]]) {
+    it(`${name}: R/C count as movements only when the parameter is on and they precede the end date`, () => {
+      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true' AND \(NOT (fa\.factaccttype IN \('R', 'C'\)|d\.is_rc) OR (fa|d)\.dateacct < /);
+    });
+  }
+
+  it('closing_balance is never a separate cumulative sum to the end date (it would not add up)', () => {
+    for (const sql of [query, treeQuery]) assert.doesNotMatch(sql, /CASE WHEN fa\.dateacct <= '__DATETO__'::date THEN fa\.amtacctdr - fa\.amtacctcr/);
+    assert.doesNotMatch(periodQuery, /d\.dateacct <= b\.[a-z]+ THEN d\.dr - d\.cr/);
+  });
+});
+
+// ETP-6065 — closing-entry semantics, asserted on EVERY query variant so an edit to one query alone fails.
+describe('trial balance + general ledger — closing-entry predicates in every query variant (ETP-6065)', () => {
+  const { query, treeQuery, periodQuery } = CONTRACT.sql;
+  const GL = JSON.parse(readFileSync(join(ROOT, 'artifacts', 'report-general-ledger', 'report-contract.json'), 'utf8'));
+  // [fa|d] alias differs between the row queries and the period query's pre-aggregated CTE.
+  const alias = (sql) => (/d\.is_rc/.test(sql) ? 'd' : 'fa');
+  const typ = (sql, kind) => (alias(sql) === 'd' ? `d.is_${kind}` : `fa.factaccttype ${kind === 'o' ? '= \'O\'' : 'IN (\'R\', \'C\')'}`);
+  const variants = [['query', query], ['treeQuery', treeQuery], ['periodQuery', periodQuery]];
+
+  for (const [name, sql] of variants) {
+    it(`${name}: opening sums every entry type dated before dateFrom (no O/R/C exclusion)`, () => {
+      const a = alias(sql);
+      // CASE form (query, periodQuery) or FILTER form (treeQuery)
+      const m = sql.match(new RegExp(`(?:CASE WHEN|FILTER \\(WHERE) ${a}\\.dateacct < (?:'__DATEFROM__'::date|b\\.f) OR [^]*?AS opening_balance\\b`));
+      assert.ok(m, 'opening_balance expression');
+      assert.doesNotMatch(m[0], /is_rc|is_o\)|IN \('R', 'C'\)|NOT \(fa\.factaccttype/);
+    });
+
+    it(`${name}: default movements exclude O/R/C, keeping only the O of dateFrom`, () => {
+      assert.ok(sql.includes(`NOT (${typ(sql, 'o')} OR ${typ(sql, 'rc')})`), 'NOT (O OR R/C)');
+      const a = alias(sql);
+      assert.match(sql, new RegExp(`OR \\(${a}\\.dateacct = (?:'__DATEFROM__'::date|b\\.f) AND ${typ(sql, 'o').replace(/[()]/g, '\\$&')}\\)`));
+    });
+
+    it(`${name}: closing_balance is the opening predicate OR the movements predicate (final = opening + Dr - Cr)`, () => {
+      const m = sql.match(/AS closing_balance\b/);
+      assert.ok(m);
+      const expr = sql.slice(Math.max(sql.lastIndexOf('SUM(CASE WHEN', m.index), sql.lastIndexOf('FILTER (WHERE', m.index)), m.index);
+      assert.match(expr, /OR \(?\w+\.dateacct >= /, 'opening OR activity');
+      assert.ok(expr.includes('__INCLUDECLOSINGENTRIES__'), 'same movement rule as activity');
+    });
+
+    it(`${name}: the include-closing-entries branch keeps R/C dated ON the end date out`, () => {
+      assert.match(sql, /'__INCLUDECLOSINGENTRIES__' = 'true' AND \(NOT (fa\.factaccttype IN \('R', 'C'\)|d\.is_rc) OR (fa|d)\.dateacct < (?:'__DATETO__'::date|b\.t)\)/);
+    });
+  }
+
+  it('general ledger period filter is the Trial Balance clause (includeClosingEntries); the opening is unfiltered (ETP-6512)', () => {
+    const CLAUSE = "(NOT fa.factaccttype IN ('O', 'R', 'C') OR (fa.dateacct = '__DATEFROM__'::date AND fa.factaccttype = 'O') OR ('__INCLUDECLOSINGENTRIES__' = 'true' AND (NOT fa.factaccttype IN ('R', 'C') OR fa.dateacct < '__DATETO__'::date)))";
+    assert.ok(GL.sql.query.includes(CLAUSE), 'GL query carries the TB closing-entries clause');
+    assert.doesNotMatch(GL.sql.openingQuery, /factaccttype\s+(NOT\s+)?IN/);
+    assert.doesNotMatch(GL.sql.openingQuery, /'[RC]'/);
+    assert.doesNotMatch(GL.sql.openingQuery, /INCLUDECLOSINGENTRIES/);
   });
 });

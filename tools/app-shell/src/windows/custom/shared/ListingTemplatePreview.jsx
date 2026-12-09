@@ -48,7 +48,7 @@ export default function ListingTemplatePreview({ settings }) {
     let cancelled = false;
     setError(null);
     const wantsLogo = settings?.showLogo === 'on';
-    (wantsLogo ? Promise.resolve(settings.logo || loadCompanyLogo(NEO_BASE)) : Promise.resolve(null))
+    (wantsLogo ? loadCompanyLogo(NEO_BASE) : Promise.resolve(null))
       .then((logo) => renderViaJsreport('html', ui('documentTemplatesSampleListTitle'), columns, SAMPLE_ROWS, [], labels,
         { config: settings, logo }))
       .then((res) => res.text())

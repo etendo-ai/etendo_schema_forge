@@ -380,6 +380,12 @@
           "windowId": "125"
         },
         {
+          "name": "acct-process-monitor",
+          "label": "Accounting Process",
+          "favname": "Accounting Process",
+          "capability": "isAdminOrClientAdmin"
+        },
+        {
           "name": "calendar",
           "label": "Calendar",
           "favname": "Calendar",
@@ -446,6 +452,14 @@
           "favname": "Recurring Invoice",
           "hidden": true,
           "routeOnly": true
+        },
+        {
+          "name": "conversion-rates-legacy",
+          "label": "Conversion Rates",
+          "favname": "Conversion Rates",
+          "path": "conversion-rates",
+          "windowId": "116",
+          "hideWhenCapability": "currencyConversionV2"
         },
         {
           "name": "report-viewer-finance",
@@ -597,13 +611,6 @@
           "capability": "isAdminOrClientAdmin"
         },
         {
-          "name": "acct-process-monitor",
-          "label": "Accounting Process",
-          "favname": "Accounting Process",
-          "icon": "Cog",
-          "capability": "isAdminOrClientAdmin"
-        },
-        {
           "name": "smart-scan",
           "label": "Smart Scan",
           "favname": "Smart Scan",
@@ -637,26 +644,8 @@
           "name": "conversion-rates",
           "label": "Currency Conversion",
           "favname": "Currency Conversion",
-          "windowId": "116"
-        }
-      ]
-    },
-    {
-      "group": "Proof of Concept",
-      "icon": "FlaskConical",
-      "section": "System",
-      "items": [
-        {
-          "name": "quick-sales-order",
-          "label": "Quick Sales Order",
-          "favname": "Quick Sales Order",
-          "featureFlag": "proof-of-concept-menu"
-        },
-        {
-          "name": "quick-purchase-order",
-          "label": "Quick Purchase Order",
-          "favname": "Quick Purchase Order",
-          "featureFlag": "proof-of-concept-menu"
+          "windowId": "116",
+          "capability": "currencyConversionV2"
         }
       ]
     },

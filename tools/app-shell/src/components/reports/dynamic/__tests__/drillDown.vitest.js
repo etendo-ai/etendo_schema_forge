@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/components/reports/dynamic/drillDown.js
 // @covers tools/app-shell/src/components/reports/reportDocumentUrl.js
-import { canDrill, drillRowOf, entryDocument, entryParams, filterLedgerRows, ledgerParams, ledgerSummary, sqlDateDay } from '../drillDown.js';
+import { ledgerReportUrl, canDrill, drillRowOf, entryDocument, entryParams, isManualEntry, filterLedgerRows, ledgerParams, ledgerSummary, sqlDateDay } from '../drillDown.js';
 import { reportDocumentUrl } from '../../reportDocumentUrl.js';
 
 const VIEW = {
@@ -67,6 +67,12 @@ describe('drillDown', () => {
       .toEqual({ docWindow: 'financial-account', recordId: 'FA1', docQueryKey: 'txn', docQueryValue: 'T1' });
     expect(entryDocument([{ doc_window: null, doc_record_id: 'X' }])).toBeNull();
   });
+
+  it('a manual journal entry is the end of the path: only the Manual Journals window counts', () => {
+    expect(isManualEntry({ docWindow: 'manual-journals', recordId: 'GLJ1' })).toBe(true);
+    expect(isManualEntry({ docWindow: 'sales-invoice', recordId: 'INV1' })).toBe(false);
+    expect(isManualEntry(null)).toBe(false);
+  });
 });
 
 describe('reportDocumentUrl', () => {
@@ -76,6 +82,22 @@ describe('reportDocumentUrl', () => {
     expect(reportDocumentUrl({ docWindow: 'financial-account', recordId: 'FA1', docQueryKey: 'txn', docQueryValue: 'a b' }, location))
       .toBe('https://go.example/app/financial-account/FA1?txn=a%20b');
     expect(reportDocumentUrl({ docWindow: 'x', recordId: '1', docQueryKey: '', docQueryValue: 'v' }, location)).toBe('https://go.example/app/x/1');
+  });
+
+  // ETP-4561 (sink inventory row 12): hostile ids from report SQL stay on the app origin.
+  it.each(['javascript:alert(1)', '//evil.example', '../../evil', 'JaVaScRiPt:alert(1)'])('a hostile id %s cannot leave the app origin', (hostile) => {
+    for (const url of [
+      reportDocumentUrl({ docWindow: 'sales-invoice', recordId: hostile }, location),
+      reportDocumentUrl({ docWindow: hostile, recordId: 'INV1' }, location),
+    ]) {
+      expect(url.startsWith('https://go.example/')).toBe(true);
+      expect(new URL(url).origin).toBe('https://go.example');
+    }
+  });
+
+  it('encodes a hostile query key and value', () => {
+    const url = reportDocumentUrl({ docWindow: 'w', recordId: '1', docQueryKey: 'a=b&c', docQueryValue: 'javascript:x#' }, location);
+    expect(url).toBe('https://go.example/app/w/1?a%3Db%26c=javascript%3Ax%23');
   });
 });
 
@@ -112,5 +134,64 @@ describe('drillDown — chart-tree rows (ETP-6084)', () => {
     expect(canDrill({ account_value: '430', isDimension: true, dimension_id: '' })).toBe(false);
     expect(canDrill({ name: 'x' })).toBe(false);
     expect(canDrill({ value: '70', hasChildren: true, foldedRange: { from: '700', to: '709' } })).toBe(true);
+  });
+});
+
+describe('ledgerParams — closing entries (ETP-6512)', () => {
+  const ROW = { node_id: 'N700', value: '700' };
+  it('carries includeClosingEntries from the view when it has one, and omits it otherwise', () => {
+    expect(ledgerParams({ ...VIEW, includeClosingEntries: 'false' }, ROW).includeClosingEntries).toBe('false');
+    expect(ledgerParams({ ...VIEW, includeClosingEntries: 'true' }, ROW).includeClosingEntries).toBe('true');
+    expect(ledgerParams(VIEW, ROW)).not.toHaveProperty('includeClosingEntries');
+  });
+
+  it('a balance at a date forces includeClosingEntries true, whatever the view says', () => {
+    expect(ledgerParams({ ...VIEW, includeClosingEntries: 'false' }, ROW, null, { atDate: true }).includeClosingEntries).toBe('true');
+    expect(ledgerParams(VIEW, ROW, null, { atDate: true }).includeClosingEntries).toBe('true');
+  });
+});
+
+describe('ledgerReportUrl (ETP-6512)', () => {
+  const BASE = { acctSchemaId: 'S1', orgId: 'O1', dateFrom: '2026-01-01', dateTo: '2026-03-31', bPartnerId: 'B1', productId: '', projectId: 'P1', costCenterId: '' };
+  const query = (url) => new URLSearchParams(url.split('?')[1]);
+
+  it('a single account becomes accountIds, with the report, category and src=drilldown', () => {
+    const url = ledgerReportUrl({ basePath: '/app', params: { ...BASE, fromAccountId: '700', toAccountId: '700' } });
+    expect(url.startsWith('/app/report-viewer?')).toBe(true);
+    const q = query(url);
+    expect(q.get('report')).toBe('report-general-ledger');
+    expect(q.get('category')).toBe('finance');
+    expect(q.get('src')).toBe('drilldown');
+    expect(q.get('accountIds')).toBe('700');
+    expect(q.has('fromAccountId')).toBe(false);
+    expect(q.has('toAccountId')).toBe(false);
+  });
+
+  it('a range becomes fromAccountId / toAccountId', () => {
+    const q = query(ledgerReportUrl({ basePath: '', params: { ...BASE, fromAccountId: '430', toAccountId: '439' } }));
+    expect(q.get('fromAccountId')).toBe('430');
+    expect(q.get('toAccountId')).toBe('439');
+    expect(q.has('accountIds')).toBe(false);
+  });
+
+  it('carries period, org and dimensions, and skips empty values', () => {
+    const q = query(ledgerReportUrl({ basePath: '', params: { ...BASE, fromAccountId: '700', toAccountId: '700' } }));
+    expect(Object.fromEntries(q)).toMatchObject({ dateFrom: '2026-01-01', dateTo: '2026-03-31', orgId: 'O1', bPartnerId: 'B1', projectId: 'P1' });
+    expect(q.has('productId')).toBe(false);
+    expect(q.has('costCenterId')).toBe(false);
+  });
+
+  it('sets includeClosingEntries only when it is "true"', () => {
+    const url = (v) => ledgerReportUrl({ basePath: '', params: { ...BASE, fromAccountId: '7', toAccountId: '7', includeClosingEntries: v } });
+    expect(query(url('true')).get('includeClosingEntries')).toBe('true');
+    expect(query(url('false')).has('includeClosingEntries')).toBe(false);
+    expect(query(url(undefined)).has('includeClosingEntries')).toBe(false);
+  });
+
+  it('sets openingEntryAmount only when it is "true"', () => {
+    const url = (v) => ledgerReportUrl({ basePath: '', params: { ...BASE, fromAccountId: '7', toAccountId: '7', openingEntryAmount: v } });
+    expect(query(url('true')).get('openingEntryAmount')).toBe('true');
+    expect(query(url('false')).has('openingEntryAmount')).toBe(false);
+    expect(query(url(undefined)).has('openingEntryAmount')).toBe(false);
   });
 });

@@ -50,6 +50,8 @@ import {
   ArrowSquareOutIcon,
   CircleNotchIcon,
   CheckIcon,
+  SparkleIcon,
+  BookOpenIcon,
   ClipboardText as ClipboardCheck,
   House,
   Star,
@@ -74,7 +76,7 @@ import {
 import { cn } from '@/lib/utils.js';
 import { useMenuLabel, useUI, useLocaleSwitch } from '@/i18n';
 import { useFavorites } from '@/components/layout/FavoritesContext';
-import { useFeatureFlag, PROOF_OF_CONCEPT_MENU, PUBLIC_API_KEYS, DOC_TEMPLATE_SELECTION } from '@/lib/flags';
+import { useFeatureFlag, PUBLIC_API_KEYS, DOC_TEMPLATE_SELECTION } from '@/lib/flags';
 import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
 import { useSupportSession } from '@/hooks/useSupportSession.js';
 import { isSupportRestrictedMenuItem } from '@/lib/supportSession.js';
@@ -84,7 +86,9 @@ import {
   environmentRelationshipLabel,
   isProductiveEnvironment,
 } from '@/lib/environmentPresentation.js';
+import { DOCS_BASE_URL } from '@/components/support/helpDocs.js';
 import menuConfig from '@/menu.json';
+import { isHiddenByCapability } from '@/lib/capabilityVisibility.js';
 import { useFirstStepsProgressOptional } from '@/pages/first-steps/FirstStepsContext.jsx';
 
 // Thin-line stroke for every rail icon, active or not (Figma Navigation Rail).
@@ -124,6 +128,11 @@ const ICON_MAP = {
   Store:          Storefront,
 };
 
+/** Capabilities some menu item is the `hideWhenCapability` alternate of (ETP-6365). */
+const ALTERNATE_CAPABILITIES = new Set(
+  menuConfig.menu.flatMap(group => group.items || []).map(item => item.hideWhenCapability).filter(Boolean),
+);
+
 /** `menu.json` group that carries the onboarding checklist. */
 const FIRST_STEPS_GROUP = 'First Steps';
 
@@ -137,6 +146,9 @@ const MENU_ITEM_FEATURE_FLAGS = Object.freeze(
       .map(item => [item.name, item.featureFlag])
   )
 );
+
+// Saved favorites can outlive the retired menu entries. Keep those links hidden.
+const RETIRED_FAVORITE_NAMES = new Set(['quick-sales-order', 'quick-purchase-order']);
 
 function CollapsedGroupPopover({
   group,
@@ -506,14 +518,16 @@ function FirstStepsCountBadge({ groupName, collapsed = false }) {
   );
 }
 
+// Unread support messages. Brand lime + ink (the skin's highlight pair), not the action blue:
+// blue with dark text read as a loud, low-contrast blob next to the muted menu items.
 function UnreadBadge({ unreadCount, expanded }) {
   if (unreadCount <= 0) return null;
   const label = unreadCount > 9 ? '9+' : unreadCount;
   if (expanded) {
     return (
       <span
-        className="flex h-6 min-w-6 items-center justify-center rounded-full px-1.5 text-xs font-bold leading-none"
-        style={{ background: 'hsl(var(--primary))', color: 'hsl(var(--foreground))' }}
+        className="flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold leading-none tabular-nums"
+        style={{ background: 'hsl(var(--accent-highlight))', color: 'hsl(var(--accent-highlight-foreground))' }}
       >
         {label}
       </span>
@@ -521,8 +535,8 @@ function UnreadBadge({ unreadCount, expanded }) {
   }
   return (
     <span
-      className="absolute top-1 right-1 flex h-4 w-4 items-center justify-center rounded-full text-[10px] font-bold leading-none ring-2 ring-background"
-      style={{ background: 'hsl(var(--primary))', color: 'hsl(var(--foreground))' }}
+      className="absolute top-1 right-1 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] font-semibold leading-none tabular-nums ring-2 ring-background"
+      style={{ background: 'hsl(var(--accent-highlight))', color: 'hsl(var(--accent-highlight-foreground))' }}
     >
       {label}
     </span>
@@ -533,7 +547,10 @@ function UnreadBadge({ unreadCount, expanded }) {
 // a separate, more formal channel from the conversational support flow.
 const REPORT_BUG_URL = 'https://etendoproject.atlassian.net/servicedesk/customer/portals';
 
-function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui }) {
+// Epic ETP-3504 (11-30): with the unified help & support flag ON (`direct`), "Ayuda y soporte" opens
+// a menu with three options: ValerIA (opens the Copilot), the Support panel and the Documentation.
+// With the flag OFF the legacy menu (report bug + open chat) is kept.
+function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui, direct = false }) {
   const trigger = !expanded ? (
     <button
       type="button"
@@ -564,6 +581,45 @@ function HelpEntryPoint({ expanded, onOpenChat, unreadCount, ui }) {
       )}
     </button>
   );
+
+  if (direct) {
+    return (
+      <DropdownMenu data-testid="HelpMenu__247c75">
+        <DropdownMenuTrigger asChild data-testid="HelpMenuTrigger__247c75">
+          {expanded ? <div className="w-full">{trigger}</div> : trigger}
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          side="right"
+          align="end"
+          sideOffset={12}
+          className="w-80"
+          data-testid="HelpMenuContent__247c75"
+        >
+          <DropdownMenuItem onClick={onOpenChat} className="py-2.5 px-3 text-[15px] whitespace-nowrap" data-testid="help-open-copilot">
+            <SparkleIcon className="h-[18px] w-[18px] mr-2" data-testid="Sparkles__247c75" />
+            {ui('helpValeria')}
+            <span className="ml-auto flex items-center">
+              <UnreadBadge unreadCount={unreadCount} expanded data-testid="UnreadBadge__247c75" />
+            </span>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="py-2.5 px-3 text-[15px] whitespace-nowrap" data-testid="help-menu-report-bug">
+            <a href={REPORT_BUG_URL} target="_blank" rel="noopener noreferrer">
+              <QuestionIcon className="h-[18px] w-[18px] mr-2" data-testid="HelpCircle__247c75" />
+              {ui('helpSupportPanel')}
+              <ArrowSquareOutIcon className="h-3.5 w-3.5 ml-auto text-muted-foreground" data-testid="ExternalLink__247c75" />
+            </a>
+          </DropdownMenuItem>
+          <DropdownMenuItem asChild className="py-2.5 px-3 text-[15px] whitespace-nowrap" data-testid="help-menu-docs">
+            <a href={DOCS_BASE_URL} target="_blank" rel="noopener noreferrer">
+              <BookOpenIcon className="h-[18px] w-[18px] mr-2" data-testid="BookOpen__247c75" />
+              {ui('helpDocs')}
+              <ArrowSquareOutIcon className="h-3.5 w-3.5 ml-auto text-muted-foreground" data-testid="ExternalLink__247c75" />
+            </a>
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    );
+  }
 
   return (
     <DropdownMenu data-testid="HelpMenu__247c75">
@@ -626,7 +682,7 @@ function ArtifactsLink({ expanded, isActive, tMenu }) {
   );
 }
 
-function SideMenuFooter({ expanded, onHelpClick, unreadCount, ui, isArtifactsActive, tMenu, showHelp = true }) {
+function SideMenuFooter({ expanded, onHelpClick, unreadCount, ui, isArtifactsActive, tMenu, showHelp = true, helpOpensDirectly = false }) {
   return (
     <div className={cn(
       'flex flex-col shrink-0 pb-2',
@@ -639,6 +695,7 @@ function SideMenuFooter({ expanded, onHelpClick, unreadCount, ui, isArtifactsAct
           onOpenChat={onHelpClick}
           unreadCount={unreadCount}
           ui={ui}
+          direct={helpOpensDirectly}
           data-testid="HelpEntryPoint__247c75" />
       )}
       <div className={cn('flex items-center', expanded ? '' : 'justify-center')}>
@@ -662,14 +719,12 @@ export default function SideMenu({
   onHelpClick,
   unreadCount = 0,
   logoSrc = '/logo-etendo-ai.png',
+  helpOpensDirectly = false,
 }) {
-  const { selectedOrg } = useAuth();
+  const { selectedOrg, capabilities } = useAuth();
   const location = useLocation();
   const currentPath = location.pathname.replace(/^\//, '');
   const { favorites } = useFavorites();
-  // This is visual gating only. The windows remain protected by normal AD role
-  // filtering; the flag merely stops offering this internal menu section.
-  const showProofOfConceptMenu = useFeatureFlag(PROOF_OF_CONCEPT_MENU);
   const showPublicApiKeys = useFeatureFlag(PUBLIC_API_KEYS);
   const showDocTemplateSelection = useFeatureFlag(DOC_TEMPLATE_SELECTION);
   // Unconditional since ETP-4966: owning more than one environment is a shipped
@@ -683,27 +738,26 @@ export default function SideMenu({
   // hides the help entry point (see SideMenuFooter below).
   const { isSupportMode } = useSupportSession();
 
+  // ETP-6365 — two entries can share one route when they are alternates of a capability
+  // (`capability: K` / `hideWhenCapability: K`, e.g. Currency Conversion / Conversion Rates): a
+  // favorite of that route takes the label of the member visible now, never the other's.
   const favNameMap = useMemo(() => {
     const map = {};
     for (const g of menuConfig.menu) {
       if (g.group === 'Favorites') continue;
       for (const item of g.items || []) {
+        const alternate = item.hideWhenCapability || ALTERNATE_CAPABILITIES.has(item.capability);
+        if (alternate && isHiddenByCapability(item, capabilities)) continue;
         map[item.path || item.name] = item.favname || item.label;
       }
     }
     return map;
-  }, []);
+  }, [capabilities]);
 
   const featureFlagValues = useMemo(() => ({
     [PUBLIC_API_KEYS]: showPublicApiKeys,
     [DOC_TEMPLATE_SELECTION]: showDocTemplateSelection,
-    // ETP-5436 — an item can now ALSO declare featureFlag: PROOF_OF_CONCEPT_MENU (e.g.
-    // quick-sales-order/quick-purchase-order in menu.json), so CommandPalette's generic
-    // item-level filter hides them from search when the flag is off. This map must agree
-    // with showProofOfConceptMenu's group-level gate above, or an item inside an unlocked
-    // group would still be filtered out here as if the flag were unset.
-    [PROOF_OF_CONCEPT_MENU]: showProofOfConceptMenu,
-  }), [showPublicApiKeys, showDocTemplateSelection, showProofOfConceptMenu]);
+  }), [showPublicApiKeys, showDocTemplateSelection]);
 
   // Applied to Favorites TOO. Favorites are rebuilt from the user's own saved list rather than
   // from menuGroups, so returning early for that group let a favourited flag-gated item stay
@@ -711,7 +765,6 @@ export default function SideMenu({
   // An explicitly declared but unknown flag fails closed; ordinary entries with no featureFlag
   // remain visible.
   const resolvedMenuGroups = useMemo(() => menuGroups
-    .filter(g => g.group !== 'Proof of Concept' || showProofOfConceptMenu)
     .map((g) => {
       const items = g.group === 'Favorites' ? favorites : (g.items || []);
       return {
@@ -720,11 +773,12 @@ export default function SideMenu({
           // ETP-5351 — Favorites again: AppLayout drops these entries from menuGroups, not from
           // the saved favorites list.
           if (isSupportMode && isSupportRestrictedMenuItem(item)) return false;
+          if (g.group === 'Favorites' && RETIRED_FAVORITE_NAMES.has(item.name)) return false;
           const flag = item.featureFlag || MENU_ITEM_FEATURE_FLAGS[item.name];
           return flag == null || featureFlagValues[flag] === true;
         }),
       };
-    }), [menuGroups, favorites, showProofOfConceptMenu, featureFlagValues, isSupportMode]);
+    }), [menuGroups, favorites, featureFlagValues, isSupportMode]);
 
   const activeGroup = findActiveGroup(resolvedMenuGroups, location.pathname, location.search);
   const tMenu = useMenuLabel();
@@ -1063,6 +1117,7 @@ export default function SideMenu({
           onHelpClick={handleHelpClick}
           unreadCount={unreadCount}
           ui={ui}
+          helpOpensDirectly={helpOpensDirectly}
           isArtifactsActive={location.pathname.startsWith('/artifacts')}
           tMenu={tMenu}
           // ETP-5351 — the operator in a support session IS support: no help chat, no

@@ -406,12 +406,20 @@ test.describe('Customer portal — mocked', () => {
     await expect(page.getByTestId('portal-mobile-tenant-name')).toHaveText('Acme SA');
     await expectTokenOutOfAddressBar(page, `/portal/${CLIENT}`);
 
-    // A quotation card's ⋮ → Aceptar re-reads the detail and opens the detail's own popup.
+    // A quotation card's ⋮ offers only "Descargar PDF" (user decision 2026-12-03); the decision is
+    // taken from the detail: the card opens it, and its fixed bottom bar opens the accept popup.
     await page.getByTestId('portal-bottom-nav-quotation').click();
     const card = page.getByTestId('portal-document-card').filter({ hasText: 'PR/0001' });
     await expect(card).toBeVisible();
     await card.getByTestId('portal-card-menu').click();
-    await page.getByTestId('portal-card-menu-accept').click();
+    const menu = page.getByRole('menu');
+    await expect(menu.getByRole('menuitem')).toHaveCount(1);
+    await expect(menu.getByTestId('portal-card-menu-pdf')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await card.getByTestId('portal-document-card-open').click();
+    const bar = page.getByTestId('portal-decision-bar');
+    await expect(bar).toBeVisible();
+    await bar.getByTestId('portal-decision-accept').click();
     const accept = page.getByTestId('portal-accept-modal');
     await expect(accept).toBeVisible();
     await expect(accept).toContainText('compras@cliente.es');
@@ -419,6 +427,9 @@ test.describe('Customer portal — mocked', () => {
     await accept.getByTestId('portal-accept-cancel').click();
     await expect(accept).toHaveCount(0);
     expect(requests.decisionBodies).toBeUndefined();
+    // Back to the list: the fixed decision bar covers the bottom navigation while it is shown.
+    await page.getByTestId('portal-back-mobile').click();
+    await expect(bar).toHaveCount(0);
 
     // The funnel: document type and date range, as on desktop — the app toolbar's selector button
     // and the range picker's compact layout, none of it wider than the phone (ETP-6209).
@@ -447,16 +458,24 @@ test.describe('Customer portal — mocked', () => {
     await byGroup;
     await expect(page.getByTestId('portal-status-tab-pending-mobile')).toHaveAttribute('aria-selected', 'true');
 
-    // "Más" → the customer's entry → the language. Spanish first, so the switch to English is a
-    // real change whatever language the browser starts in.
+    // "Más" bottom sheet → the account card → "Idioma" → pick → "Aplicar idioma". Spanish first, so
+    // the switch to English is a real change whatever language the browser starts in.
     const more = page.getByTestId('portal-bottom-nav-more');
-    const user = page.getByTestId('portal-more-user');
+    const sheet = page.getByTestId('portal-more-menu');
+    const chooseLanguage = async (short) => {
+      if (!(await sheet.isVisible())) await more.click();
+      await sheet.getByTestId('portal-more-language').click();
+      await sheet.getByTestId(`portal-language-${short}`).click();
+      const apply = sheet.getByTestId('portal-language-apply');
+      // Already the active language: nothing to apply, close the sheet.
+      if (await apply.isEnabled()) await apply.click();
+      await page.keyboard.press('Escape');
+    };
     await more.click();
-    await expect(user).toContainText('Cliente Uno');
-    await user.getByTestId('portal-language-es').click();
+    await expect(sheet.getByTestId('portal-more-user')).toContainText('Cliente Uno');
+    await chooseLanguage('es');
     await expect(page.getByTestId('portal-bottom-nav-home')).toContainText('Inicio');
-    if (!(await user.isVisible())) await more.click();
-    await user.getByTestId('portal-language-en').click();
+    await chooseLanguage('en');
     await expect(page.getByTestId('portal-bottom-nav-home')).toContainText('Home');
 
     await expect(page.getByTestId('portal-invalid-link')).toHaveCount(0);

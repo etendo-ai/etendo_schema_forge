@@ -8,6 +8,10 @@
 .entry-date { font-weight: 700; color: #0f172a; font-size: 9pt; }
 .entry-detail { color: #475569; font-size: 8.5pt; }
 .entry-line td { border-top: none; border-bottom: 1px solid #f1f5f9 !important; }
+/* ETP-6513: the interactive view's export (meta.journal). */
+.journal-group td { font-weight: 700; background: #f8fafc; border-top: 2px solid #cbd5e1; }
+.journal-total td { font-weight: 700; border-top: 2px solid #0f172a; }
+.journal-unbalanced { color: #b91c1c; font-weight: 700; }
 /* ETP-5013 follow-up (re-added): the grayscale unification made screen and
    PDF colors match everywhere ELSE, but a drill-down link is a genuine
    exception — it's real-clickable in the interactive preview (isInteractive)
@@ -39,7 +43,58 @@
   </div>
   {{/if}}
 
-
+  {{#if meta.journal}}
+  {{!-- ETP-6513: what the interactive view shows: its order, search, open entries and grouping. --}}
+  <table class="report-table">
+    <thead><tr>
+      <th style="width: 6%">{{meta.labels.fact_acct_group_id}}</th>
+      <th style="width: 9%">{{meta.labels.dateacct}}</th>
+      <th style="width: 20%">{{meta.labels.document_type}}</th>
+      <th style="width: 16%">{{meta.labels.bPartnerId}} / {{meta.labels.account_no}}</th>
+      <th style="width: 25%">{{meta.labels.entry_description}} / {{meta.labels.account_name}}</th>
+      <th class="cell-amount" style="width: 12%">{{meta.labels.amtacctdr}}</th>
+      <th class="cell-amount" style="width: 12%">{{meta.labels.amtacctcr}}</th>
+    </tr></thead>
+    <tbody>
+      {{#each meta.journal.groups}}
+        {{#if this.label}}
+        <tr class="journal-group">
+          <td colspan="5">{{this.label}}</td>
+          <td class="cell-amount">{{formatCurrency this.debit}}</td>
+          <td class="cell-amount">{{formatCurrency this.credit}}</td>
+        </tr>
+        {{/if}}
+        {{#each this.entries}}
+        <tr class="entry-header">
+          <td class="entry-no">{{this.entryNo}}</td>
+          <td class="entry-date">{{formatDate this.date}}</td>
+          <td class="entry-detail">{{translateDocType this.docBaseType this.isReturn this.documentType @root.meta.locale}}{{#if this.documentNo}} {{this.documentNo}}{{/if}}</td>
+          <td>{{this.bpName}}</td>
+          <td>{{this.description}}{{#unless this.balanced}} <span class="journal-unbalanced">{{@root.meta.ui.unbalanced}}</span>{{/unless}}</td>
+          <td class="cell-amount">{{formatCurrency this.debit}}</td>
+          <td class="cell-amount">{{formatCurrency this.credit}}</td>
+        </tr>
+        {{#if this.expanded}}
+        {{#each this.lines}}
+        <tr class="entry-line">
+          <td></td><td></td><td></td>
+          <td>{{lookup this 'account_no'}}</td>
+          <td>{{lookup this 'account_name'}}</td>
+          <td class="cell-amount">{{#ifCond (formatCurrency (lookup this 'amtacctdr')) '!==' (formatCurrency 0)}}{{formatCurrency (lookup this 'amtacctdr')}}{{/ifCond}}</td>
+          <td class="cell-amount">{{#ifCond (formatCurrency (lookup this 'amtacctcr')) '!==' (formatCurrency 0)}}{{formatCurrency (lookup this 'amtacctcr')}}{{/ifCond}}</td>
+        </tr>
+        {{/each}}
+        {{/if}}
+        {{/each}}
+      {{/each}}
+      <tr class="journal-total">
+        <td colspan="5">{{meta.ui.total}}{{#if meta.journal.totals.unbalanced}} <span class="journal-unbalanced">{{meta.ui.unbalanced}}: {{meta.journal.totals.unbalanced}}</span>{{/if}}</td>
+        <td class="cell-amount">{{formatCurrency meta.journal.totals.debit}}</td>
+        <td class="cell-amount">{{formatCurrency meta.journal.totals.credit}}</td>
+      </tr>
+    </tbody>
+  </table>
+  {{else}}
   <table class="report-table">
     <thead><tr>
       <th style="width: 6%">{{meta.labels.fact_acct_group_id}}</th>
@@ -63,7 +118,7 @@
       {{#each rows}}
         {{#if (isGroupBreak 'fact_acct_group_id' (lookup this 'fact_acct_group_id'))}}
         <tr class="entry-header">
-          <td class="entry-no">{{#if (lookup this 'doc_window')}}<span class="entry-link" onclick="window.parent.postMessage({type:'navigate-invoice',invoiceId:'{{lookup this 'doc_record_id'}}',docWindow:'{{lookup this 'doc_window'}}',docQueryKey:'{{lookup this 'doc_query_key'}}',docQueryValue:'{{lookup this 'doc_query_value'}}'},'*')">{{lookup this 'entry_no'}}</span>{{else}}{{lookup this 'entry_no'}}{{/if}}</td>
+          <td class="entry-no">{{#if (lookup this 'doc_window')}}<span class="entry-link" data-report-action="navigate-invoice" data-invoice-id="{{lookup this 'doc_record_id'}}" data-doc-window="{{lookup this 'doc_window'}}" data-doc-query-key="{{lookup this 'doc_query_key'}}" data-doc-query-value="{{lookup this 'doc_query_value'}}">{{lookup this 'entry_no'}}</span>{{else}}{{lookup this 'entry_no'}}{{/if}}</td>
           <td class="entry-date">{{formatDate (lookup this 'dateacct')}}</td>
           <td class="entry-detail">{{translateDocType (lookup this 'docbasetype') (lookup this 'isreturn') (lookup this 'document_type') @root.meta.locale}}</td>
           <td>{{lookup this 'account_no'}}</td>
@@ -103,6 +158,7 @@
       {{/each}}
     </tbody>
   </table>
+  {{/if}}
 
   {{#if meta.isInteractive}}
   <div class="print-only-footer-note">{{meta.ui.printedOn}} {{formatDate meta.generatedAt}}</div>

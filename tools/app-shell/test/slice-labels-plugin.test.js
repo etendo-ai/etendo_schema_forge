@@ -1,7 +1,8 @@
+// @covers tools/app-shell/vite-plugins/slice-labels.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import sliceLabelsPlugin, { sliceAllLabels } from '../vite-plugins/slice-labels.js';
+import sliceLabelsPlugin, { invalidateSlicedModules, sliceAllLabels } from '../vite-plugins/slice-labels.js';
 
 // ETP-4300: the plugin is a thin adapter — it wires the pure `sliceAll()` slicer
 // into Vite's `buildStart`. These smoke tests assert the plugin contract without
@@ -49,8 +50,28 @@ describe('sliceLabelsPlugin', () => {
     };
     plugin.configureServer(fakeServer);
 
-    assert.ok(watched.some((p) => p.endsWith('*.json')), 'should watch a *.json glob under the locales dir');
+    // ETP-6247: Vite's watcher runs with `disableGlobbing: true`, so a `*.json` glob is watched as a
+    // literal file and never fires; the plugin must watch the locales DIRECTORY itself.
+    assert.ok(watched.length > 0, 'should watch something');
+    assert.ok(watched.every((p) => !/[*?[\]{}]/.test(p)), `no glob patterns (Vite disables globbing): ${watched}`);
+    assert.ok(watched.some((p) => /[\\/]src[\\/]locales$/.test(p)), 'should watch the locales directory');
     assert.equal(typeof listeners.change, 'function');
+  });
+
+  it('invalidates the cached transforms of the sliced dictionaries and only those', () => {
+    const invalidated = [];
+    const mods = [
+      { file: '/app/src/locales/generated/core.es_ES.json' },
+      { file: '/repo/artifacts/remittance/generated/web/remittance/labels.js' },
+      { file: '/app/src/locales/es_ES.json' },
+      { file: '/app/src/locales/generated-old/core.es_ES.json' },
+      { file: '/repo/artifacts/remittance/custom/RemittanceSepaFileData.jsx' },
+      { file: null },
+    ];
+    const server = { moduleGraph: { idToModuleMap: new Map(mods.map((m, i) => [String(i), m])), invalidateModule: (m) => invalidated.push(m.file) } };
+    assert.equal(invalidateSlicedModules(server, '/app/src/locales/generated'), 2);
+    assert.deepEqual(invalidated, ['/app/src/locales/generated/core.es_ES.json', '/repo/artifacts/remittance/generated/web/remittance/labels.js']);
+    assert.equal(invalidateSlicedModules({}), 0);
   });
 
   it('is a fresh object per invocation (no shared mutable state)', () => {

@@ -16,7 +16,7 @@ Use this scale for all z-index decisions. Do not use arbitrary values outside th
 | **Sticky** | `z-30` | Sticky table headers, fixed section bars | Table headers in scroll containers |
 | **Navigation** | `z-40` | App-level navigation chrome | **Sidebar**, bottom navigation bar |
 | **Overlay** | `z-50` | Full-screen blocking overlays and modals | **Modals** (`NewPaymentModal`, `SearchPopup` — the shared report / account search popup), **Drawers** (`ProductSearchDrawer`, `ReportDrawer`) |
-| **Dropdown-in-modal** | `z-60` | Dropdowns or menus that appear inside a modal | `Select`, `Combobox`, popovers rendered inside a `z-50` modal |
+| **Dropdown-in-modal** | `z-60` | Dropdowns or menus that appear inside a modal | `Select`, `Combobox`, popovers rendered inside a `z-50` modal; the reports' `ReportSelect` list (always `z-[60]`, it also opens in the drill `Sheet`) and `PopupMultiSelector`'s dialog content (it can open over a `Sheet`) |
 | **Global tools** | `z-70` | App-wide tools always accessible — one level above the max modal tier | `CommandPalette`, **Toasts (Sonner)**, `CopilotWidget` |
 
 ### Rules

@@ -246,6 +246,27 @@ tab (`artifacts/goods-shipment/custom/RelatedDocuments.jsx`) needs no separate r
 derives its chips straight from `data.linkedOrders` / `linkedInvoices` / `returnReceipts`, so
 refreshing the header via `onRefresh` is sufficient to update it — no manual reload required.
 
+## "Crear Factura" amount is the shipment's, not the order's — ETP-6323
+
+On a completed shipment with a linked sales order, the card of the «Generar factura» modal
+(`CreateInvoiceConfirmModal`, opened by `GoodsShipmentActions.jsx`) used to show the linked
+order's `grandTotalAmount`: the whole order, whatever lines this shipment carried. Shipment 1000100
+of PV1000118 (the service line removed) showed 2.562,32 € and generated FV1000292 for 2.431,37 €.
+
+Now the shipment's single-record GET carries `pendingInvoiceAmount` (`GoodsShipmentHeaderHandler`,
+only on a completed shipment with `invoiceStatus` < 100 and an order): this shipment's own lines at
+the action's draft-aware pending quantity (the rule behind `pendingInvoiceLines`), priced like the
+invoice with the sales order's same arithmetic (`OrderInvoicePendingAmount`: order line unit price,
+the order's global discount % per tax, summary taxes through their children). `GoodsShipmentActions`
+reads it with `readPendingInvoiceAmount` and passes it formatted (`formatCurrency`) as
+`cardAmountLabel`; a partly invoiced shipment shows only what is still pending. MCP reads the same key
+on `etendo_get` of the shipment. A shipment without an order keeps the existing client-side quote.
+When the shipment has a linked order but the key is absent (the computation failed, a legacy
+backend, or a shipment whose lines come from several orders and whose header has no order), the card
+shows the shipment's document number — the modal's own non-amount fallback — instead of an amount:
+never the linked order's total, which is the wrong figure this fix removed. The shared
+modal is unchanged, so goods receipt, the return windows and the bulk «Crear Factura» behave as before.
+
 ## "Crear Factura" modal closed with no loading feedback — ETP-5333
 
 Same defect and same fix as `goods-receipt.md`'s equivalent note. On a **completed** shipment
@@ -675,3 +696,11 @@ Documentos and the button is back.
 
 How the step itself works — the backend `sifDefaults` preview, when it appears, the
 `sifFields` it sends and the fail-open rule — is described once in [sales-order.md → Fiscal data step before the invoice is created](sales-order.md#fiscal-data-step-before-the-invoice-is-created--etp-6179).
+
+## Responsive record toolbar — ETP-5612
+
+`window.recordToolbarOverflow: true` (see `docs/ui-customization.md` §9g and `docs/decisions-reference.md`).
+At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
+⋮, above the existing menu items. Overflowable secondaries: utility icons, save, return wizard (`createReturn`). Primaries: confirm, create invoice (`createInvoice`).
+Left badges (status pill, billing badge (`GoodsShipmentBillingBadge`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
+panel is "Otros estados". Above 1280 px the actions are unchanged.

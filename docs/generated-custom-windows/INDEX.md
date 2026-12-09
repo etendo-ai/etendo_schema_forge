@@ -43,7 +43,7 @@ This folder is the entry point for documentation that describes how generated an
 | [purchase-invoice.md](purchase-invoice.md) | Custom purchase-invoice flow |
 | [return-to-vendor-shipment.md](return-to-vendor-shipment.md) | Generated return-to-vendor-shipment flow |
 | [matched-purchase-invoices.md](matched-purchase-invoices.md) | Read-only receipt-invoice link consultation window |
-| [invoice-inbox.md](invoice-inbox.md) | Custom Invoice Inbox ("Bandeja de facturas", ETP-6049, capability `invoiceInbox`) — upload supplier invoices (drop or pick, one request per file, progress tray) and follow them in a status-filtered list with counters; rows still being read refresh themselves. Review panel (ETP-6050) and Confirm/Discard (ETP-6051) not included |
+| [invoice-inbox.md](invoice-inbox.md) | Custom Invoice Inbox ("Bandeja de facturas", ETP-6049, capability `invoiceInbox`) — upload supplier invoices (drop or pick, one request per file, progress tray) and follow them in a status-filtered list with counters; rows still being read refresh themselves. Review panel (ETP-6050), Confirm/Discard (ETP-6051) and payment terms / due date (ETP-6360) included |
 
 ## Inventory
 
@@ -83,11 +83,11 @@ Menu group "Tesorería" (ETP-6389): Cobro, Pago, Remesas (moved from Finanzas in
 | [chart-of-accounts.md](chart-of-accounts.md) | Generated chart-of-accounts maintenance window |
 | [cost-center.md](cost-center.md) | Generated cost-center master window (ETP-4892) — flat accounting-dimension catalog, no hierarchy |
 | [service-project.md](service-project.md) | Generated Project master window (ETP-4892) — minimal Search Key/Name/Description/Active view of AD window "Service Project" (`C_Project`), sub-tabs and ~65 other header columns excluded |
-| [calendar.md](calendar.md) | Custom unified Calendar window (ETP-4478) — merges the retired Fiscal Calendar + Periods windows into one: Create Periods (January-December, April-March, July-June or October-September, ETP-4948, ETP-5407), Periods/Accounting secondary tabs with inline period→document expand (filtered to accounting-relevant document types, ETP-4948), and Close Year/Undo Close Year via a server-guarded legacy-servlet reflection handler. Year creation resolves the org's fiscal calendar org-tree-aware (`AccDefUtility`) instead of the first readable one (ETP-4948). No spec of its own — aggregates `fiscal-calendar`, `open-close-period-control` (unchanged), and a new backend-only `end-year-close` spec (same no-menu/no-route shape as `transaction-type.md`). ETP-5577: Create Periods presets the calendar's fiscal-year start and refuses an overlapping year (409); productive-only guided tour; landing page of the First Steps calendar review |
+| [calendar.md](calendar.md) | Custom unified Calendar window (ETP-4478) — merges the retired Fiscal Calendar + Periods windows into one: Create Periods (January-December, April-March, July-June or October-September, ETP-4948, ETP-5407), Periods/Accounting secondary tabs with inline period→document expand (filtered to accounting-relevant document types, ETP-4948), and Close Year/Undo Close Year via a legacy-servlet reflection handler (closes the year's open periods itself, restores them if Classic fails, ETP-6065). Year creation resolves the org's fiscal calendar org-tree-aware (`AccDefUtility`) instead of the first readable one (ETP-4948). No spec of its own — aggregates `fiscal-calendar`, `open-close-period-control` (unchanged), and a new backend-only `end-year-close` spec (same no-menu/no-route shape as `transaction-type.md`). ETP-5577: Create Periods presets the calendar's fiscal-year start and refuses an overlapping year (409); productive-only guided tour; landing page of the First Steps calendar review |
 | [assets.md](assets.md) | Generated assets flow with custom setup, sidebar, and amortization surfaces |
 | [asset-group.md](asset-group.md) | Generated asset-category master/detail flow — header with conditional depreciation-policy fields (`displayLogicJs`), inline-editable accounting accounts subtab |
 | [amortization.md](amortization.md) | Generated amortization master/detail flow (MVP read+draft, sidebar metrics, linked assets) |
-| [manual-journals.md](manual-journals.md) | Generated manual-journal (Asientos Manuales) master/detail flow with a debit/credit balance footer that blocks save until Σ debit = Σ credit (posting deferred) |
+| [manual-journals.md](manual-journals.md) | Generated manual-journal (Asientos manuales) master/detail flow with a debit/credit balance footer that blocks save until Σ debit = Σ credit (posting deferred) |
 | [recurring-invoice.md](recurring-invoice.md) | Hidden route-only recurring-invoice template window |
 | [conversion-rates.md](conversion-rates.md) | Currency Conversion (Conversión de divisas): rates in force per currency, grouped history, manual rates (new currency, new rate, edit, delete); USD/GBP downloaded automatically; feeds the invoice completion guard |
 | [general-ledger-configuration.md](general-ledger-configuration.md) | Custom 4-tab accounting schema setup window aligned to the Figma-first ETP-4246 scope |
@@ -100,6 +100,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 |------|-------------|
 | [tax.md](tax.md) | Generated tax-rate maintenance window |
 | [tax-category.md](tax-category.md) | Generated tax-category catalog window (groups tax rates; ETP-4249) |
+| [tax-report.md](tax-report.md) | Tax and withholding summaries and invoice navigation from the report preview; interactive view (groupings, tax filters, KPIs, tree exports) behind the backend flag `dynamic-tax-report` (ETP-6618) |
 | [fiscal-monitor.md](fiscal-monitor.md) | Custom fiscal monitor window — real-time invoice submission status for SII, TBAI, and Verifactu |
 | [fiscal-config.md](fiscal-config.md) | Custom fiscal configuration window — onboarding wizard (SII/TBAI/Verifactu) and ongoing config maintenance; SIF activation through the backend `fiscalSystemCatalog` / `configureFiscalSystem` actions on `sii-config` (ETP-6053) |
 | [fiscal-models.md](fiscal-models.md) | Custom fiscal models window — declaration list and per-model detail pages (303, 349, 390) with auto-compute, file generation (390: validated by the AEAT before download) and direct presentation to the AEAT |
@@ -121,10 +122,11 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | File | Description |
 |------|-------------|
 | [balance-sheet.md](balance-sheet.md) | Contract-driven financial report — Classic account-report tree (Activo / Patrimonio Neto y Pasivo); behind `dynamic-reports`, an interactive balance at a date with end-date shortcuts, one-day comparisons, Grupo/Epígrafe fold, balance check, ledger drill and the 129 result panel (ETP-6083) |
-| [report-journal-entries.md](report-journal-entries.md) | Contract-driven journal book — entries grouped with debit/credit lines for a date range with dimension filters |
-| [report-general-ledger.md](report-general-ledger.md) | Contract-driven General Ledger — per-account movements with opening balance, dimension filters (Product lists every active product) and optional grouping |
+| [report-journal-entries.md](report-journal-entries.md) | Contract-driven journal book — entries grouped with debit/credit lines for a date range with dimension filters; behind `dynamic-reports`, an interactive entry list (live filters, type and entry-range filters, search, sort, day/month/type grouping, expand in place, entry → ledger drill, exports as shown) (ETP-6513) |
+| [report-general-ledger.md](report-general-ledger.md) | Contract-driven General Ledger — per-account movements with opening balance, dimension filters (Product lists every active product) and optional grouping; closing entries follow the Trial Balance toggle; behind `dynamic-reports`, interactive account blocks (live filters, account list, running balance, search, date/amount sort, grouping within the account, entry drill, "Abrir mayor completo" from other drills, exports as shown) (ETP-6512) |
 | [profit-loss.md](profit-loss.md) | Contract-driven financial report — the period result as Classic's account-report tree, with contact/product filters and comparison; behind `dynamic-reports`, an interactive view with live filters, columns by month/quarter, a collapsible panel, splits and a ledger/entry/document drill-down; landscape PDF |
 | [report-trial-balance.md](report-trial-balance.md) | Contract-driven trial balance — opening/period/closing balances per account with General Ledger drill-down; dynamic view with level fold, dimensions, comparison and exports (ETP-6084) |
+| [report-inventory-stock.md](report-inventory-stock.md) | Contract-driven Stock report — units and value per warehouse x product; dynamic view with stock at a date, grouping, comparison, KPIs, movements/document drill and exports (ETP-6417) |
 
 ## Settings
 
@@ -136,7 +138,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | [business-partner-category.md](business-partner-category.md) | Generated business-partner-category master/detail flow behind a thin wrapper; contact type + accounts by type (Accounting tab), list type columns and contact-type quick filter behind the `contact-category-type` flag (ETP-5791) |
 | [user.md](user.md) | Generated user window — multi-role template composition with a live permission-preview matrix (ETP-4906) and defaults dependencies |
 | [not-posted-documents.md](not-posted-documents.md) | Custom cross-document posting window — aggregates all unposted documents, single-row and bulk Post actions |
-| [acct-process-monitor.md](acct-process-monitor.md) | Synthetic admin-only page (ETP-5269, flag `acct-process-monitor`) — status, next automatic run and execution history of the accounting server process, plus a manual run scoped to the caller's own company. No logs, by design |
+| [acct-process-monitor.md](acct-process-monitor.md) | Synthetic admin-only page (ETP-5269; GA since ETP-6425, no feature flag) — gated only by `capability: isAdminOrClientAdmin` in the menu (visual) and by `NeoAccessHelper.isAdminOrClientAdmin` server-side (the real boundary). Status, next automatic run and execution history of the accounting server process, plus a manual run scoped to the caller's own company. No logs, by design |
 | [conversion-rate-downloader-log.md](conversion-rate-downloader-log.md) | API-only window (ETP-5068) — read-only audit log of automated conversion-rate downloader runs, retired from the Settings menu |
 
 ## Scope

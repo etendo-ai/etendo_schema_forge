@@ -2,6 +2,7 @@ import { test, expect } from '../../helpers/test.js';
 import { readFileSync } from 'node:fs';
 import { login } from '../../helpers/auth.js';
 import { t } from '../../helpers/i18n.js';
+import { chooseReportOption } from '../../helpers/selectors.js';
 
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportTable.jsx
@@ -19,8 +20,7 @@ import { t } from '../../helpers/i18n.js';
  * account → ledger → entry → document. With the flag off the old viewer still opens.
  *
  * The flag is fixed when Vite starts (`VITE_FEATURE_FLAGS`, no runtime override), so the flag-on
- * tests skip themselves unless the server was started with it, as in
- * `acct-process-monitor.mocked.spec.js`:
+ * tests skip themselves unless the server was started with it:
  *
  *   npx vite --port 3105        # flag off (default): only the flag-off test runs
  *   VITE_FEATURE_FLAGS='{"dynamic-reports":true}' npx vite --port 3105
@@ -154,7 +154,7 @@ test.describe('Profit & Loss — interactive view (ETP-6080)', () => {
     expect(queries['profit-loss']).toHaveLength(sent);
 
     // Last year, not Mes: in January "this month" equals the opening period and sends nothing.
-    await page.getByTestId('DynamicReportPanel__year').selectOption('Y0');
+    await chooseReportOption(page, 'DynamicReportPanel__year', 'Y0');
     await expect.poll(() => queries['profit-loss'].length).toBeGreaterThan(sent);
     expect(queries['profit-loss'].at(-1).dateFrom.slice(0, 4)).toBe(String(new Date().getFullYear() - 1));
   });
@@ -209,9 +209,9 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
     const queries = await installMocks(page);
     await page.goto(REPORT);
     await expect(page.getByTestId('DynamicReportTable__row')).toHaveCount(2);
-    await page.getByTestId('DynamicReportPanel__year').selectOption('Y0');
+    await chooseReportOption(page, 'DynamicReportPanel__year', 'Y0');
     await expect.poll(() => queries['profit-loss'].at(-1).dateFrom.slice(0, 4)).toBe(String(new Date().getFullYear() - 1));
-    await page.getByTestId('DynamicReportPanel__columns').selectOption('month');
+    await chooseReportOption(page, 'DynamicReportPanel__columns', 'month');
     await expect.poll(() => queries['profit-loss'].at(-1).columns).toBe('month');
     await expect(groups(page)).toHaveCount(13);
     return queries;
@@ -230,7 +230,7 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
     // Mes hid the panel: the select is reached by showing it again.
     await page.getByTestId('DynamicReportPanel__expand').click();
     const sent = queries['profit-loss'].length;
-    await page.getByTestId('DynamicReportPanel__compare').selectOption('previous');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous');
     // 2 rows x 7 groups of Importe / Comparado / Var. EUR / Var. %
     await expect(page.getByTestId('DynamicReportTable__variation')).toHaveCount(2 * 7);
     await expect(page.getByTestId('DynamicReportTable__variationPct')).toHaveCount(2 * 7);
@@ -245,16 +245,15 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
     await expect(note).toHaveCount(0);
     await page.getByTestId('DynamicReportPanel__expand').click();
     const sent = queries['profit-loss'].length;
-    const compare = page.getByTestId('DynamicReportPanel__compare');
     // Comparing halves the periods shown: 6 months + Total, and 6 months hidden.
-    await compare.selectOption('same-last-year');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', 'same-last-year');
     await expect(groups(page)).toHaveCount(7);
     await expect(variation).toHaveCount(2 * 7);
     await expect(note).toHaveText(t('dynamicReportHiddenPeriods', { count: 6 }));
-    await compare.selectOption('previous');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous');
     await expect(groups(page)).toHaveCount(7);
     await expect(note).toHaveText(t('dynamicReportHiddenPeriods', { count: 6 }));
-    await compare.selectOption('');
+    await chooseReportOption(page, 'DynamicReportPanel__compare', '');
     await expect(groups(page)).toHaveCount(13);
     await expect(variation).toHaveCount(0);
     await expect(note).toHaveCount(0);
@@ -288,7 +287,7 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
 
     // Expand (saved as expanded), then Mes hides the panel for the session only.
     await page.getByTestId('DynamicReportPanel__expand').click();
-    await page.getByTestId('DynamicReportPanel__columns').selectOption('month');
+    await chooseReportOption(page, 'DynamicReportPanel__columns', 'month');
     await expect(page.getByTestId('DynamicReportPanel__strip')).toBeVisible();
     await expect(page.getByTestId('DynamicReportPanel__expand')).toBeFocused();
     // ETP-6239: Mes is in the URL, so a reload restores it and hides the panel again for the session...
@@ -300,25 +299,30 @@ test.describe('Profit & Loss — period columns and the filter panel (ETP-6239)'
     await expect(page.getByTestId('DynamicReportPanel')).toBeVisible();
   });
 
-  test('at mobile width the panel is the bar on top of the table', async ({ page }) => {
+  test('at mobile width the panel opens collapsed as a bar, and expands on top of the table (ETP-6511)', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 800 });
     await installMocks(page);
     await page.goto(REPORT);
-    const panel = page.getByTestId('DynamicReportPanel');
-    await expect(panel).toBeVisible();
+    // Nothing saved: a phone-width screen starts with the panel collapsed, so the report gets the screen.
+    const stripEl = page.getByTestId('DynamicReportPanel__strip');
+    await expect(stripEl).toBeVisible();
     await expect(page.getByTestId('DynamicReportTable')).toBeVisible();
     // The shell keeps a rail beside the page, so "full width" is the view's width, not the viewport's.
-    const [p, tbl, view] = await Promise.all([panel.boundingBox(), page.getByTestId('DynamicReportTable').boundingBox(), page.getByTestId('DynamicReportView').boundingBox()]);
-    expect(p.width).toBeGreaterThanOrEqual(view.width - 2);
-    expect(p.y + p.height).toBeLessThanOrEqual(tbl.y + 1);
-    await page.getByTestId('DynamicReportPanel__collapse').click();
-    const strip = await page.getByTestId('DynamicReportPanel__strip').boundingBox();
+    const view = await page.getByTestId('DynamicReportView').boundingBox();
+    const strip = await stripEl.boundingBox();
     expect(strip.width).toBeGreaterThanOrEqual(view.width - 2);
     expect(strip.height).toBeLessThan(80);
     // The "Personalizar informe" text sits inside the button, so a tap on the text opens the panel too.
     await expect(page.getByTestId('DynamicReportPanel__expand')).not.toHaveAttribute('aria-controls');
-    await page.getByTestId('DynamicReportPanel__strip').getByText(t('customizeReport')).click();
+    await stripEl.getByText(t('customizeReport')).click();
+    const panel = page.getByTestId('DynamicReportPanel');
     await expect(panel).toBeVisible();
-    await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0);
+    await expect(stripEl).toHaveCount(0);
+    const [p, tbl] = await Promise.all([panel.boundingBox(), page.getByTestId('DynamicReportTable').boundingBox()]);
+    expect(p.width).toBeGreaterThanOrEqual(view.width - 2);
+    expect(p.y + p.height).toBeLessThanOrEqual(tbl.y + 1);
+    // The user's choice is saved: a reload keeps it open.
+    await page.reload();
+    await expect(panel).toBeVisible();
   });
 });

@@ -88,7 +88,7 @@ This window should let a user create, review, confirm, and manage sales orders f
 
 ## MCP agent actions — ETP-5709
 
-**Generar factura with draft invoices — ETP-5828.** What "Generar factura" (detail button, the manage-documents modal, the bulk kebab and the MCP `createDraftInvoice`) invoices is ordered − invoiced − what the lines of DRAFT sales invoices already hold for each order line: the same pending the sales invoice's «Importar desde pedido» popup and `availableOrderLines` show (one shared computation, `OrderInvoicePending`). Consequences: (1) an order with a draft invoice holding only part of it shows the button again (`needsInvoiceDoc` is `true` while something is left net of the drafts) and the new invoice carries only that rest, with the order's global discount carried as the same % (CP28). The quantities follow the same rule as without a draft, minus what the drafts hold: a line with completed, not-yet-invoiced shipments is invoiced only for the shipped quantity those shipments still have (never its unshipped remainder), a line without shipments — or whose shipped quantity the drafts already hold entirely — for its net pending (the unshipped rest); the draft-covers reason below only answers when nothing is pending net of the drafts, so the button never leads to it; (2) when the drafts hold everything left the button stays hidden and the MCP advice says "A draft invoice (FV…) already covers what is left to invoice; complete or delete it instead of creating another one." — a direct call answers that sentence as a 400 (translated in the app as `backendError.draftInvoiceCoversPending`); (3) nothing pending at all keeps "No hay líneas a facturar en este pedido". `allowDuplicate` is gone from this action's contract (no 409 `draftInvoiceExists` for a sales order any more). An order with no draft invoice holding any of its lines is invoiced exactly as before. The detail form's local fallback (used only when the record carries no `needsInvoiceDoc` annotation) still hides the button on any draft: it cannot see what a draft's lines hold. **The modal's «X € pendientes de facturar» is what will be invoiced (ETP-5828):** the backend annotates the order's single-record GET with `pendingInvoiceAmount`, computed with the action's own quantities (net of draft invoices, shipment-scoped) priced like the generated invoice (line nets, the global discount % per tax, tax on the discounted base), and `CreateDocsModal` shows it, read through `readPendingInvoiceAmount` in `tools/app-shell/src/windows/custom/shared/orderPendingDocs.js`. So a partial draft (PV1000056-like) and a shipped-only line show the amount of the invoice that is about to be created. From the list kebab, whose rows are not annotated (performance), `ManageDocsLauncher` reads it off the order's single-record GET, in parallel with its other three requests. Only when the figure is not available — a legacy backend, or that GET failing — does the modal fall back to order total − completed invoices. Possible differences of a few cents: tax-included price lists, summary/cascading taxes (see `neo-headless.md`). Purchase order is unchanged (one draft blocks, `allowDuplicate` still declared).
+**Generar factura with draft invoices — ETP-5828.** What "Generar factura" (detail button, the manage-documents modal, the bulk kebab and the MCP `createDraftInvoice`) invoices is ordered − invoiced − what the lines of DRAFT sales invoices already hold for each order line: the same pending the sales invoice's «Importar desde pedido» popup and `availableOrderLines` show (one shared computation, `OrderInvoicePending`). Consequences: (1) an order with a draft invoice holding only part of it shows the button again (`needsInvoiceDoc` is `true` while something is left net of the drafts) and the new invoice carries only that rest, with the order's global discount carried as the same % (CP28). The quantities follow the same rule as without a draft, minus what the drafts hold: a line with completed, not-yet-invoiced shipments is invoiced only for the shipped quantity those shipments still have (never its unshipped remainder), a line without shipments — or whose shipped quantity the drafts already hold entirely — for its net pending (the unshipped rest); the draft-covers reason below only answers when nothing is pending net of the drafts, so the button never leads to it; (2) when the drafts hold everything left the button stays hidden and the MCP advice says "A draft invoice (FV…) already covers what is left to invoice; complete or delete it instead of creating another one." — a direct call answers that sentence as a 400 (translated in the app as `backendError.draftInvoiceCoversPending`); (3) nothing pending at all keeps "No hay líneas a facturar en este pedido". `allowDuplicate` is gone from this action's contract (no 409 `draftInvoiceExists` for a sales order any more). An order with no draft invoice holding any of its lines is invoiced exactly as before. The detail form's local fallback (used only when the record carries no `needsInvoiceDoc` annotation) still hides the button on any draft: it cannot see what a draft's lines hold. **The modal's «X € pendientes de facturar» is what will be invoiced (ETP-5828):** the backend annotates the order's single-record GET with `pendingInvoiceAmount`, computed with the action's own quantities (net of draft invoices, shipment-scoped) priced like the generated invoice (line nets, the global discount % per tax, tax on the discounted base), and `CreateDocsModal` shows it, read through `readPendingInvoiceAmount` in `tools/app-shell/src/windows/custom/shared/orderPendingDocs.js`. So a partial draft (PV1000056-like) and a shipped-only line show the amount of the invoice that is about to be created. From the list kebab, whose rows are not annotated (performance), `ManageDocsLauncher` reads it off the order's single-record GET, in parallel with its other three requests. Only when the figure is not available — a legacy backend, or that GET failing — does the modal fall back to order total − completed invoices. Possible differences of a few cents: tax-included price lists, taxes on an alternate base (see `neo-headless.md`). **Summary taxes (ETP-6323):** a line under a summary tax such as «Servicios prestados nacional 21%-24%R» is taxed through its child taxes (+21 %, −24 %, each rounded as its own invoice tax line, cascading children on base + previous taxes), never through the parent's own rate, so PV1000118 shows its total 2.562,32 € instead of 2.566,37 €. Purchase order is unchanged (one draft blocks, `allowDuplicate` still declared).
 
 The MCP publishes `createShipment`, `createDraftInvoice` and `cloneRecord` for this window (declared by `SalesOrderHeaderHandler`). `createShipment` has no parameters (any body key is a 422) and creates a DRAFT shipment using the draft-aware pending quantity (`ordered - delivered - quantities already in DRAFT shipments`). `createDraftInvoice` takes an optional `lines[{orderLineId, quantity}]` and, despite its name, creates AND completes the invoice in the same call; a second call answers 400 (`No hay líneas a facturar en este pedido`) because only lines whose pending quantity (ordered minus invoiced) has the same sign as the ordered quantity are invoiced, so an already-invoiced or over-invoiced line is never invoiced again; since ETP-5828 the quantities held by DRAFT sales invoices count too (see above). An explicit `lines` quantity above what is pending for that line (or for a line with nothing pending) is a 400 naming the line and its pending quantity, never a silent cap. The two are independent. Source-document preconditions: the source must be completed (`CO`), otherwise the call answers 400 naming the document and its status and creates nothing. A closed (`CL`) source is refused on purpose, not by omission: a closed order has nothing pending (closing sets ordered = delivered) and a closed receipt/shipment is not a supported source; the 400 names the number and the status. `cloneRecord` clones into a NEW DRAFT with a new document number and none of the source's related documents (declared, no parameters; calling it twice creates two copies). Reference: `modules/com.etendoerp.go/docs/neo-headless.md` (ETP-5709 paragraphs of §4.12.9).
 
@@ -148,6 +148,7 @@ See [Shared validation & UX changes — ETP-4005](app-shell-functional-flows.md#
 
 ## Automated evidence
 
+- **ETP-6528 — mocked Playwright coverage:** `e2e/tests/flows/sales/sales-order-pricelist-change.mocked.spec.js` covers price-list changes and currency editability on drafts with saved lines. The sale cases in `e2e/tests/flows/sales/sales-order-totals-rounding.mocked.spec.js` cover displayed totals and confirm-modal rounding.
 - `tools/app-shell/src/windows/custom/sales-order/index.jsx` proves the custom list/detail wrapper, clone modal, inline contact creation wiring, and `pendingDelivery` quick filter.
 - `origin/develop:artifacts/sales-order/generated/web/sales-order/HeaderForm.jsx` at merge commit `36f10538` proves that `paymentTerms` is now a visible principal-section selector in the generated header form.
 - `artifacts/sales-order/generated/web/sales-order/HeaderPage.jsx`, `LinesForm.jsx`, and `LinesTable.jsx` prove the master-child structure, visible header fields, visible line fields, and related-documents tab. The header totals (`grandTotalAmount`, `summedLineAmount`) are not header form or summary fields since ETP-5771 (`readOnly`, `form: false` in `decisions.json`); they are shown by `DocumentTotalsPanel` in the bottom section and in the list grid.
@@ -564,6 +565,26 @@ draft the flow no longer produces.
 - `AbstractInvoiceHeaderHandlerTest.java`'s 131 tests pass unmodified — `completeInvoiceIfNeeded` keeps its guard and delegates to the new service.
 - `artifacts/sales-order/custom/__tests__/OrderCreateInvoice.test.js` was adapted rather than extended: the Step-3 error-path test now stubs `translateBackendError` as identity, proving the raw backend message still survives end to end through the new wrapping (the mapping table itself is covered by `backendErrors.test.js`). Nothing asserts the resulting document status — the confirmed-not-draft outcome has no frontend coverage on this window.
 
+### Confirm and "Gestionar" popups on the shared `ActionChoiceModal` (ETP-6575)
+
+`ConfirmModal` («Confirmar pedido #…») and `CreateDocsModal` («Gestionar envío y factura» /
+«Gestionar envío» / «Gestionar factura») are built with the shared `ActionChoiceModal` in its
+multiple-selection mode — the same shell as the quotation confirm popup (Figma «Confirmar»): title,
+close ×, a 5-column summary (Pedido, Contacto, Líneas, Subtotal, Total — the amounts keep the
+ETP-4006/ETP-5132 rules, now in `orderSummaryAmounts`), the label «Generar documentos (opcional)»,
+two side-by-side cards (Phosphor package = albarán, receipt = factura) with a square checkbox at the
+top-right, Cancel and a black check-icon primary. Only `ConfirmModal` shows the yellow warning
+banner «Una vez confirmado no podrá editar el pedido» (`soConfirmLockWarning`, via `aboveOptions`);
+its primary reads «Confirmar pedido» / «Confirmar + albarán» / «Confirmar + factura» / «Confirmar +
+albarán + factura» (`soConfirmOrderAction*`, Sales-only keys — the `soConfirmAction*` ones stay with
+purchase-order). A document already created on a partially failed confirm is a `locked` card
+(checked, «Ya creado», cannot be unticked). `CreateDocsModal` shows a card per pending action only:
+one → the single-option mode (static card, «Crear» live on open), both → checkboxes with «Crear»
+disabled until one is ticked; its «Líneas» count comes from the same `/lines` fetch the caller already
+did (`derived.lineCount`). The «Datos fiscales» step (ETP-6179) is a separate `InvoiceSifStepModal`
+in both popups; «Atrás» returns to the choice popup with the ticks kept. Requests, their order, error
+accumulation, retry and close routing are unchanged.
+
 ### "Gestionar documentos" — the sole pending action is implied (ETP-5381)
 
 On a COMPLETED order, `CreateDocsModal` offers a card per still-pending action (create
@@ -920,8 +941,8 @@ The step is shared (`tools/app-shell/src/windows/custom/shared/InvoiceSifStep.js
 from the backend's `sifDefaults` action, which answers which fiscal systems are active for the
 invoice's organization (SII, TicketBAI, VERI*FACTU), which SIF-tab fields are editable and what each
 would get. It is fetched when the primary button is pressed: when no system is active the flow is
-exactly as before; otherwise the modal turns into the "Datos fiscales" step (Back / the same
-primary button) and only then confirms anything, so no source document is left confirmed without
+exactly as before; otherwise the "Datos fiscales" step opens as its own dialog
+(`InvoiceSifStepModal` since ETP-6575: Cancel / Atrás / the same primary label) and only then confirms anything, so no source document is left confirmed without
 its invoice because of a fiscal problem. The values travel as `sifFields` in the invoice action's
 body; the backend validates them with the same per-system rule as the invoice's own completion
 (`RectificationFiscalCodeGuard`, 422 `ETGO_InvoiceRectificationCodeRequired`). If the preview cannot
@@ -944,3 +965,44 @@ for the shared rate rules, completed-document lock, line conversion and pricing 
 ## Rate and cost fields are numeric — ETP-6342
 
 Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The header `eTGOCurrencyRate` (`EM_ETGO_Currency_Rate`) is now `decimal` in the contract (`tsType: number`).
+
+## Responsive record toolbar — ETP-5612
+
+`window.recordToolbarOverflow: true` (see `docs/ui-customization.md` §9g and `docs/decisions-reference.md`).
+At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
+⋮, above the existing menu items. Overflowable secondaries: print/send icon, delete, copy link, clone, send, save. Primaries: confirm, "Gestionar documentos" (`sales-order-manage-docs`).
+Left badges (status pill, delivered %, invoiced % (`OrderDraftChips`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
+panel is "Otros estados". Above 1280 px the actions are unchanged.
+
+## Accounting dimensions: project and cost center — ETP-6413
+
+Until ETP-6413 the order's `project` and `costcenter` (header and lines) were `discarded` in
+`decisions.json` (since ETP-3570), so neither the UI nor NEO (REST / MCP) could store them — an agent
+could not keep a sales order's cost center as data. They are now exposed exactly like in
+`sales-invoice`:
+
+| entity | where it shows | config |
+|---|---|---|
+| header | main form section (`section: "principal"`) | `visibility: editable` |
+| lines | the "Dimensiones contables" expand-row of each line (not a grid column), plus the add-line form | `visibility: editable`, `grid: false`, `dimensionsPanel: true` |
+
+- **Visible only when the client has the dimension configured**: both keep the AD display logic
+  `@ACCT_DIMENSION_DISPLAY@`, a server macro, so a tenant without project / cost center accounting
+  dimensions sees nothing new.
+- **Locked once the order is processed**: `readOnlyLogic` `@Posted@='Y' | @Processed@='Y'` (the AD
+  logic is only `@Posted@='Y'`). Unlike the invoice (ETP-5692) there is no "correct while
+  completed" exception and no `editableLineFieldsWhenCompleted`: to change them, reactivate the
+  order. On the lines the processed-order lock of the grid already makes the whole row read-only.
+- **Same lock on REST and MCP**: the core triggers do not lock them (`C_ORDER_CHK_RESTRINCTIONS_TRG`
+  guards `C_Project_ID` only while posted, never `C_Costcenter_ID`; the line trigger guards neither),
+  so `com.etendoerp.go` `ProcessedOrderDimensionFence` refuses an update that changes either one on a
+  processed order with 422 `processed_order_dimensions_locked` (`ETGO_ProcessedOrderDimensionsLocked`,
+  mapped in `backendErrors.js` for the stale-screen case).
+- **Inherited by the invoice**: "Generar factura" (`createDraftInvoice`) copies the order header's
+  project and cost center onto the invoice header (`NeoCommercialDocumentFactory.createInvoiceFromOrderHeader`);
+  each invoice line gets the order line's, falling back to the order header's (core
+  `UpdateInvoiceLineInformation`). The header copy also applies to a goods shipment invoiced alone
+  with a linked order (same factory), but not to several shipments invoiced together:
+  `CreateDraftInvoiceHandler.createInvoiceHeaderFromShipment` builds that header without them.
+
+Backend reference: `com.etendoerp.go` `docs/neo-headless.md` §4.12.29 ("Processed sales orders").

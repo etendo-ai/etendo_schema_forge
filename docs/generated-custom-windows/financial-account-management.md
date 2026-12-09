@@ -69,6 +69,40 @@ information, neutral and destructive roles for business state. This keeps the
 window consistent when the active theme changes.
 - Submit calls `createAccount(payload)` from `useAccountMutations`. On 409 the duplicate-name error shows as an inline validation message (not a toast).
 
+## Edit modal layout (Figma «Editar Cuenta», ETP-6516)
+
+Visual restyle of `EditAccountModal.jsx` to the Figma frames «Editar Cuenta Ventana Contactos» (no bank
+connection) and «Editar Cuenta» (with connection). **No functional change**: same saves, same
+bank-connection flows, same validation, same `data-testid`s. The bank block, the footer and the tolerance
+steppers moved out of the 2,200-line file into `EditAccountBankConnection.jsx`, `EditAccountFooter.jsx`
+and `ToleranceStepper.jsx`.
+
+- **Header:** the title is followed by two small neutral chips, Type («Banco») and Currency («EUR»), once
+  the account is locked (`edit-account-status-chips`; while still editable they stay form fields).
+- **Tabs:** «General | Contabilidad» is a full-width segmented pill switch (gray track, active segment
+  raised on white, no icons) built from the same `Tabs` primitives (role/`aria-selected` unchanged).
+- **IBAN:** the copy button (`edit-account-iban-copy`) sits inside the input, on the right.
+- **Conexión bancaria** (`edit-account-connection-header`): title row with the status chip («✓ Conectada»,
+  «Desactivada», «Sin conectar») and the action on the right, all outline buttons. Without a link the row is a
+  gray card with «Conectar banco» (disabled plus the Spain-only hint when ineligible). With a link the sub line
+  reads «<banco> · Última sincronización: hace X» (`financeAccountsEditLastSyncAgo`) and the
+  «Sincronizar movimientos bancarios» button (same label, icon, syncing animation and disabled rule of ETP-6154)
+  is on the right; the gray card (`bank-connection-panel`) below holds only the import settings and the
+  re-authorization notice.
+- **Conciliación | Remesas:** one two-column row (`reconciliation-remittances-row`), «Configuración de
+  conciliación» left and «Remesas» («Identificador del acreedor») right; when Remesas is hidden conciliación
+  takes the row alone. The two tolerances are small steppers (`ToleranceStepper`: input − +, unit in muted text,
+  same min/max/step, raw-string state and validation as before; the −/+ buttons are `<testId>-decrease/-increase`).
+- **Footer:** blue primary «Guardar» (was «Guardar cambios», key `financeAccountsEditSave`, `bg-primary`) with a
+  save icon, plain «Cancelar». The left side is ONE outline «Más acciones ▾» menu (`edit-account-more-actions`,
+  opens upward) in every state; the old «Archivar cuenta ▾» split button and the standalone red button are gone.
+  Items, each only where it applied before: «Desconectar banco» (`bank-connection-disconnect`, live connection),
+  «Eliminar conexión» (`bank-connection-delete-only`, live or deactivated link), a divider (only if the connection
+  group is not empty), then archive / «Desarchivar» (`edit-account-more-actions-archive|unarchive`) and «Eliminar
+  cuenta» for a deletable, non-archived account (`edit-account-more-actions-delete`). Destructive items are red.
+  Same handlers and confirm dialogs.
+- Modal width is unchanged (1080px: the Contabilidad tab needs the 3-column grid; Figma's frame is ~680px).
+
 ## Edit Account Modal (unified, ETP-4097 / T3; tabs added ETP-4530)
 
 `EditAccountModal.jsx` — rendered from the row kebab "Edit account" action, the row-hover pencil,
@@ -879,34 +913,65 @@ native app-shell UI; only the bank login is an external popup.
   (another sync running, the lock unavailable, a failed duplicate check) arrive with the bridge's own
   translated wording and a stable `code`, and every entry point toasts through one notifier,
   `bankSyncNotify.js` (see *Bank sync* below).
-- **An empty account list explains itself with a CODE, not a sentence (ETP-5179).** Connecting a USD
+- **An empty account list explains itself with a CODE, not a sentence (ETP-5179, reshaped by ETP-6517).** Connecting a USD
   Financial Account to a bank that only exposes EUR accounts used to raise the very same generic
   toast ("No se encontraron cuentas bancarias compatibles para esta conexión") as a wrong account
-  type or an account already linked elsewhere, so the user had no way to learn that the currency was
-  the cause. The connection *was* correctly refused — what was missing was the why.
-  `handleAccounts` had chained its three filters (`filterAccountsByFAType` →
-  `filterUnlinkedAccounts` → `filterAccountsByCurrency`) by reassigning one variable, so by the time
-  the list came out empty the stage that emptied it was unrecoverable. Each stage now keeps its own
-  array (`fromBank` → `typeFiltered` → `unlinked` → the currency-filtered result), and when the
-  final list is empty `putEmptyDiagnosis` adds a machine-readable `emptyReason` to the payload —
-  plus `accountCurrency` for the one reason that carries a parameter:
+  type, so the user had no way to learn that the currency was the cause. The connection *was*
+  correctly refused — what was missing was the why. `handleAccounts` keeps each filter stage in its
+  own array (`fromBank` → `typeFiltered` → the currency-filtered result), and when the final list is
+  empty `putEmptyDiagnosis` adds a machine-readable `emptyReason` to the payload — plus
+  `accountCurrency` for the one reason that carries a parameter:
 
   | The list was emptied by | `emptyReason` | `accountCurrency` |
   |---|---|---|
   | the bank returned nothing at all | `noAccounts` | absent |
   | the Financial Account **type** filter | `typeMismatch` | absent |
-  | the **already-linked** filter | `allLinked` | absent |
   | the **currency** filter | `currencyMismatch` | the FA's ISO code, e.g. `USD` |
 
   **Cascade rule:** the FIRST stage that emptied the list wins — `emptyReasonOf` tests
-  `fromBank` → `typeFiltered` → `unlinked` in that order and falls through to `currencyMismatch`
-  as the last resort (the currency filter only runs in case 1, where the FA already exists and
-  therefore already has a currency). Note the bridge's order is type → already-linked → currency,
-  which is *not* Classic's order (type → currency → already-linked), so a list that both the
-  currency and the already-linked filter would have emptied is reported here as `allLinked`.
-  Neither key appears when the list is non-empty — that branch resolves `providerName` /
-  `providerLogoUrl` instead. The status code is unchanged in every case: still **HTTP 200 with
-  `{accounts: []}`**, never an error.
+  `fromBank` → `typeFiltered` and falls through to `currencyMismatch` as the last resort (the
+  currency filter only runs in case 1, where the FA already exists and therefore already has a
+  currency). The type filter runs first, then the currency filter. Neither key appears when the
+  list is non-empty — that branch resolves `providerName` / `providerLogoUrl` instead. The status
+  code is unchanged in every case: still **HTTP 200 with `{accounts: []}`**, never an error.
+
+  **Already-linked accounts are listed, not hidden (ETP-6517).** The former `unlinked` filter stage
+  and the `allLinked` reason are gone: `accounts` is empty only when nothing is offered
+  (`noAccounts` | `typeMismatch` | `currencyMismatch`). Every row is
+  `{saltEdgeAccountId, name, currency, nature, iban, linked}`, and `linkedAccountName` is present
+  only when `linked` is `true` (it can be `""` when that financial account has no name). An account
+  counts as **already linked** when either holds:
+  - the same Salt Edge account id sits on another financial account (any organization); or
+  - the same IBAN, compared normalized on both sides (trimmed, spaces removed, upper-case), sits on
+    another **active** financial account of the **same organization** that is actually linked to the
+    bank (it has a Salt Edge account id). A **soft-disconnected** account (the default disconnect,
+    `permanentDeletion=false`) keeps its Salt Edge id so it can be reconnected, so it STILL blocks, by
+    id and by IBAN. Only a **permanent** disconnect (which clears the PSD2 fields) or an account that
+    never was linked (e.g. created by hand with that IBAN) does not block.
+
+  The financial account being linked is excluded from both checks. The organization is the FA's own
+  for `link` and the current organization for `createAndLink`. The lookup fails closed: a lookup
+  error refuses the link.
+
+  **Known limitations.** The IBAN check compares the IBAN stored on the financial account
+  (`FIN_FinancialAccount.iban`), which is filled at link time only when the bank IBAN passes MOD-97
+  and its country matches the account's. An account linked without a stored IBAN (validation failed,
+  or the IBAN was edited by hand afterwards), a Card-type account (no IBAN), or one whose bank
+  returns no `extra.iban` is protected only by the Salt Edge account id; if the bank is reconnected
+  (new Salt Edge ids) such an account is not detected as a duplicate. There is no database
+  uniqueness constraint, so two simultaneous links can both pass the check.
+
+  **`link` / `createAndLink` refuse an already-linked account** with **HTTP 400** and the message key
+  `psd2BankAccountAlreadyLinked` (`{0}` = name of the financial account that holds it). The text tells the user to remove the connection of that account; it no longer says "disconnect first".
+  `createAndLink` checks BEFORE creating the account, so a refusal creates no financial account. The
+  classic `AisConnectionCallback` flow now also hides IBAN duplicates in its selection page.
+
+  **Popup behavior ("Cuentas de {banco}", `BankConnectionFlowUI.jsx`).** Linked rows are shown
+  **disabled** with an "Ya vinculada" badge (`financeAccountsBankConnectionAlreadyLinked`) and the
+  name of the financial account that holds them. When every row is linked, the hint
+  `financeAccountsBankConnectionAllLinked` is shown (`data-testid="bank-connection-all-linked-hint"`)
+  and "Vincular cuenta" stays disabled. The option title is the IBAN grouped by 4 (the account name
+  as a secondary line when it does not contain the IBAN), with the currency shown separately.
 
   **Why a code and not an English message.** The obvious alternative was an `AD_MESSAGE` from
   `com.etendoerp.psd2.bank.integration`, which is what Etendo Classic does — `AisConnectionCallback`
@@ -928,7 +993,7 @@ native app-shell UI; only the bank login is an external popup.
   `fetchAccounts` also passes `maxFetchInterval` through (ETP-6151; `undefined` unless it is a finite
   number, so the advisory stays silent when the bridge omits it; `useBankConnectionFlow` forwards it to the modal only with the flag ON). `useBankConnectionFlow` maps them in `NO_ACCOUNTS_REASON_KEYS` /
   `noAccountsMessage(emptyReason, accountCurrency, ui)` to
-  `financeAccountsBankConnectionNoAccountsCurrency` / `…Type` / `…AllLinked`, added to `en_US.json`,
+  `financeAccountsBankConnectionNoAccountsCurrency` / `…Type`, added to `en_US.json`,
   `es_ES.json` and `es_AR.json`. Two deliberate fall-backs to the generic
   `financeAccountsBankConnectionNoAccounts` label: `noAccounts` is **not** in the table (the generic
   wording already says exactly that), and a `currencyMismatch` that arrives without an
@@ -1119,8 +1184,8 @@ Disconnecting mirrors Etendo Classic's "Permanent deletion" checkbox, as two dis
 | **Desconectar** | `false` | Deactivates the connection on Salt Edge and locally. The account keeps its Salt Edge link, so it stays reconnectable and no history is lost. | `ConfirmDialog` with an explanatory body |
 | **Borrar conexión** | `true` | Deletes the connection at the provider and unlinks the account. Irreversible. | `BankConnectionDeleteConfirmModal` — the full warning cartel (consequence list + yellow warning box), carrying Classic's irreversibility text |
 
-Both are reachable from the Edit modal footer (a split button: primary "Desconectar" plus a
-chevron revealing "Borrar conexión") and from the row kebab.
+Both are reachable from the Edit modal footer — since ETP-6516 inside the «Más acciones» menu
+(«Desconectar banco» and «Eliminar conexión»; see "Edit modal layout (Figma, ETP-6516)") — and from the row kebab.
 
 **Three connection states.** A soft disconnect leaves the account neither connected nor
 unconnected, so `bankConnected` alone is no longer enough. The backend also emits
@@ -1284,16 +1349,10 @@ and is independent of Archive/Unarchive — a deletable, still-active account ca
 *instead of* deleted, so both menu items can appear together. Confirm calls `deleteAccount(id)`
 (`DELETE`); a 409 (a dependency appeared after the row was loaded) surfaces the backend's
 human-readable message verbatim as a toast, same defense-in-depth shape as the archive dialog's
-open-reconciliations guard. `EditAccountModal`'s destructive footer slot renders one of three
-shapes depending on `isDeleteMode(account)` (exported from `EditAccountModal.jsx`, alongside
-`isUnarchiveMode`): **archived** → a plain button, *Desarchivar* (no chevron — nothing to
-reveal); **not archived and deletable** → a `FooterSplitButton`, mirroring the bank-connection
-"Desconectar banco ▾" pattern in the row below — *Archivar cuenta* stays the always-visible
-primary action, with a chevron revealing *Eliminar cuenta* as the one item in its dropdown, so
-both actions stay reachable from this single slot instead of one hiding the other; **not
-archived and not deletable** → a plain button, *Archivar cuenta* (no chevron, nothing else to
-offer). The split-button chevron therefore only appears when the account genuinely has both
-options available.
+open-reconciliations guard. Since ETP-6516 `EditAccountModal` offers these actions as items of the single
+«Más acciones» footer menu, chosen by `isDeleteMode(account)` (exported from `EditAccountModal.jsx`, alongside
+`isUnarchiveMode`): **archived** → *Desarchivar*; **not archived** → *Archivar cuenta*, plus *Eliminar cuenta*
+when the account is deletable.
 
 ## Backend endpoint — `financial-account` spec (W, generic CRUD + hook)
 

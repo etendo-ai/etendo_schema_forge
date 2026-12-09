@@ -11,11 +11,13 @@ import { getCurrencyFormatConfig, isCurrencySymbolRightSide } from '@/lib/curren
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
 import { parseAmountInput } from '@/lib/parseAmountInput.js';
 
-export function Field({ label, required, className = '', children }) {
+// `htmlFor` names the control the label sits on (give that control the same `id`).
+export function Field({ label, required, className = '', htmlFor, children }) {
   return (
     <div className={`space-y-1.5 ${className}`}>
       {label ? (
         <UiLabel
+          htmlFor={htmlFor}
           className="text-sm font-medium text-foreground"
           data-testid="UiLabel__7183e9">
           {label}{required ? <span className="ml-0.5 text-destructive">*</span> : null}
@@ -233,6 +235,7 @@ function toIdleDisplay(value, grouping) {
  * @param {import('react').RefObject} [inputRef] - optional external ref to the underlying input (e.g. for a caller-managed autoFocus)
  * @param {(raw: string) => boolean} [isRawAllowed] - optional veto on the RAW text (the DOM value a keystroke produced, or the text a paste would leave), run BEFORE the mask strips anything: returning false refuses the edit like `isAllowed`. `isAllowed` only sees the masked value, so it cannot tell a refused letter from no edit at all — the integer stepper uses this to say why (ETP-5978). Absent → unchanged behavior
  * @param {(clean: string) => boolean} [isAllowed] - optional keystroke/paste veto on the CLEAN candidate value: returning false refuses the edit outright (the field keeps showing what it had, `onChange` does not fire) — for a hard length/precision ceiling the caller owns, e.g. an AEAT record width (ETP-5597)
+ * @param {number|null} [pasteMaxDecimals=null] - ETP-6247 CP-20: round a full-value paste half away from zero to this many decimals. Only for a column that is money with that precision (the remittance «A remesar» amount); `null` keeps every pasted decimal (price fields accept 4)
  * @param {boolean} [clearZeroOnFocus=false] - ETP-5611: when the committed value is exactly 0, focus shows an empty field so the user types straight in; blurring it still blank without a keystroke commits nothing and the 0 comes back (line-grid amount cells)
  * @param {string} [aria-label] - accessible name for the underlying input, for a `bare` cell that has no visible label
  * @param {string} [id] - id for the underlying input, so an external `<label htmlFor>` (e.g. EntityForm's) associates with it. Omit in repeated cells (line grids) to avoid duplicate ids
@@ -240,7 +243,7 @@ function toIdleDisplay(value, grouping) {
 export function MaskedAmountInput({
   label, required, value, onChange, onCommit, onBlur, onFocus, onKeyDown, placeholder, disabled,
   className = '', id, name, currency, bare = false, grouping = true, autoFocus, inputRef,
-  inputMode = 'decimal', isAllowed, isRawAllowed, clearZeroOnFocus = false, 'data-testid': dataTestId,
+  inputMode = 'decimal', isAllowed, isRawAllowed, clearZeroOnFocus = false, pasteMaxDecimals = null, 'data-testid': dataTestId,
   'aria-label': ariaLabel, 'aria-describedby': ariaDescribedBy, 'aria-invalid': ariaInvalid,
 }) {
   const internalRef = useRef(null);
@@ -330,7 +333,9 @@ export function MaskedAmountInput({
    * Only a paste that REPLACES the whole value is treated as an import. Pasting into the middle of
    * an existing number is editing, not importing, so it falls through to the normal keystroke path.
    * The genuinely ambiguous shape (`1.500` — one separator, exactly 3 digits) stays with the
-   * grouping reading, which is also what typing it produces.
+   * grouping reading when that separator is NOT the configured decimal one, which is also what
+   * typing it produces; when it IS (`1,500` on a comma-decimal instance) it reads as a decimal
+   * (ETP-6247 CP-20).
    */
   const handlePaste = (e) => {
     const el = e.currentTarget;
@@ -347,11 +352,16 @@ export function MaskedAmountInput({
     const selectsAll = el.selectionStart === 0 && el.selectionEnd === el.value.length;
     if (!pasted.trim() || !(el.value === '' || selectsAll)) return;
 
-    const parsed = parseAmountInput(pasted);
+    // ETP-6247 CP-20 — a paste is text a user of THIS instance chose: its lone configured decimal
+    // separator is the decimal point («10,555» on a comma-decimal instance is 10.555, not 10555).
+    // Rounding is opt-in per field (`pasteMaxDecimals`): only a caller that knows its column is
+    // money with 2 decimals passes it. `grouping` alone does not say that: price fields are grouped
+    // and accept 4 decimals when typed.
+    const { thousandsSeparator, decimalSeparator } = getCurrencyFormatConfig();
+    const parsed = parseAmountInput(pasted, { decimalSeparator, maxDecimals: pasteMaxDecimals });
     if (parsed == null || !Number.isFinite(parsed)) return;
 
     e.preventDefault();
-    const { thousandsSeparator, decimalSeparator } = getCurrencyFormatConfig();
     // The clean value is derived exactly as the typing path derives it (filter → toCleanValue),
     // from a plain-digit rendering of the number, so `isAllowed` and `onChange` see the same shape
     // whether the value was typed or pasted (never `String(n)`'s exponent form for huge numbers).

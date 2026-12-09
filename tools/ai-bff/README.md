@@ -89,8 +89,61 @@ MCP endpoint uses the legacy `initialize` handshake and does not implement the
 optional `server/discover` probe introduced by newer MCP clients.
 
 Each browser conversation sends a stable `x-opencode-session` value to the BFF,
-which forwards it to OpenCode Go for request routing and prompt caching. The
-BFF generates a fallback session ID for older clients that omit the header.
+which forwards it to OpenCode Go for request routing and prompt caching, and to
+Etendo Go's MCP endpoint as `X-Etendo-Conversation` (see below). The BFF
+generates a fallback session ID for older clients that omit the header.
+
+## MCP client identity and conversation (ETP-6557)
+
+The copilot names itself to Etendo Go's MCP endpoint, so its calls can be told
+apart from external agents (Claude, ChatGPT…) that use the same `/sws/mcp`:
+
+| What | Value | Where Etendo Go keeps it |
+|---|---|---|
+| `initialize` → `clientInfo` | `{name: "etendo-copilot", version: <package.json version>}` (`MCP_CLIENT_NAME`, `BFF_VERSION` in `src/server.js`) | `ETGO_MCP_USAGE.CLIENT_NAME` |
+| `X-Etendo-Conversation` header on **every** MCP request of a chat turn (initialize, `tools/list`, each `tools/call`) | the `x-opencode-session` value the browser sent, which is the conversation's `ETCOP_CONVERSATION.EXTERNAL_ID` | `ETGO_MCP_USAGE.CONVERSATION_KEY` |
+
+The header is omitted when the browser sent no usable `x-opencode-session`: the
+fallback id the BFF generates then names no stored conversation. Page-help
+requests open no MCP connection at all, so they never send it. Etendo Go accepts
+only `[A-Za-z0-9_-]{1,60}` and stores anything else as null; the browser's ids
+(a UUID, or `etendo-<time>-<n>` without `crypto`) fit.
+
+With both, a turn's `ai.agent.message` row (`session_key` = the conversation)
+joins the MCP calls it made (`conversation_key`), and copilot usage is
+`client_name = 'etendo-copilot'` (etendo-kpis `docs/agentic-usage-plan.md`).
+`test/mcpIdentity.test.js` runs a chat turn against a fake MCP server and checks
+both on the wire.
+
+## Rating replies and the copilot funnel (app-shell, ETP-6557)
+
+Every **stored** assistant reply of the agent chat shows thumbs up/down
+(`app-shell/src/components/copilot/MessageRating.jsx`, rendered by `ChatView`
+under the reply bubble). Stored means saved through
+`POST /sws/agent-chat/conversations/{id}/messages` with `external_id` = the
+UIMessage id, which the chat already did for every finished turn; a reply
+becomes rateable once that save succeeds, and a reply of a reopened conversation
+is rateable when the history endpoint returns its `external_id`. A reply saved
+without one (older rows) shows no thumbs: the endpoint addresses it by external
+id only.
+
+- A thumb is saved as soon as it is clicked:
+  `POST /sws/agent-chat/conversations/{conversationId}/messages/{messageId}/rating`
+  with `{"rating": "up"|"down", "comment": string|null, "target": "agent-chat"}`
+  (`rateAgentMessage` in `agentChatApi.js`). Both ids are external ids.
+- After a thumbs down an optional comment box opens (max 1000 characters,
+  `RATING_COMMENT_MAX`); sending it saves the thumbs down again with the
+  comment, which replaces the previous rating. A comment is never sent with a
+  thumbs up; a blank one is sent as null.
+- Etendo Go stores the rating (and the comment) in `ETCOP_MESSAGE.METADATA` and
+  writes an `ai.agent.feedback` usage event with only up/down — never the comment.
+
+The chat sends the copilot Mixpanel funnel (`components/copilot/copilotTelemetry.js`;
+catalog in `docs/ops/app-shell-observability.md`), all with `target` and
+`conversationId` and never any message text: `copilot_panel_opened`,
+`copilot_session_started`, `copilot_task_resolved` (thumbs up) and
+`copilot_correction_needed` (thumbs down). Thumbs appear only under the agent's
+stored replies, never under a message from a person of the support team.
 
 ## Token usage recording
 
@@ -199,6 +252,16 @@ file is readable and non-empty, its content replaces the default for both modes.
 It is read on every request, so edits apply without a restart; an unreadable or
 empty file falls back to the default.
 
+## Spreadsheet attachments (CSV, TSV, TXT, XLSX)
+
+The agent chat accepts tabular files (paperclip in the copilot panel), e.g. a contact list to import.
+
+- **Client** (`useAiCopilotChat`): queues files locally (`uploadFile` / `removeFile`) and sends them as AI SDK `file` parts with the next message. Limits: 512 KB per file and in total, plus a whole-request budget (`AGENT_REQUEST_MAX_CHARS`, 900 KB of serialized `chat.messages` + base64 files, under the BFF's 1 MB `BFF_MAX_BODY_BYTES`): a send over it is refused with `copilotRequestTooLarge` and the files stay queued; other formats are rejected with a translated error (`copilotFile*` keys). A file error is not retryable (`errorRetryable: false`): the panel shows only Dismiss, because Retry regenerates the last turn and the agent would run its tools again.
+- **BFF** (`src/attachments.js`): `tabularAttachmentsToText` replaces each file part with a text part holding the table as CSV, so the model never receives a binary part. It never trusts the client: it re-checks `maxBytes` (512 KB), caps the *uncompressed* size of an XLSX at 8 MB (decompression-bomb guard: `fflate` inflates the entries in 1 KB input steps and counts the bytes really produced, stopping at the cap, so a zip whose headers lie about its sizes is caught too; only then does `read-excel-file` parse it), reads at most 3 sheets, 500 rows per sheet and 100,000 characters per file (shared across its sheets), and appends a note when it truncates so the agent tells the user. The content is marked as DATA, not instructions.
+- **History**: the file part is resent with every request of the turn (client-tool round-trips included), so each one carries the converted CSV; when the whole send ends, the client rewrites it to the note `[Archivo adjunto "<name>"]` (the data URL is not resent on later turns). The history cache fingerprints that notes form (`attachmentNotes`), and the cached/uncached paths both go through `buildModelMessages`. Saved conversation text leaves the notes out. The rewrite also happens when the send fails, so a retry or regenerate of that turn sends only the note: the agent will ask for the file again and the user must re-attach it.
+- **Dependencies**: `read-excel-file` (XLSX parsing) and `fflate` (size check).
+- **Native support files** (backend flag `copilot-native-support`, ETP-6521): for those accounts the paperclip takes the types support can use (images, PDF, Word, Excel, CSV, text, Markdown; up to 10 MB each) with `attachFiles` instead. `src/supportAttachments.js` keeps the bytes for the support person (they go to the ticket on escalation) and `src/attachmentContent.js` shows the model images, PDF and text; a table (CSV, TSV, TXT, XLSX) of the same turn is still read by `src/attachments.js`, so contact import works the same. Every other account is unchanged.
+
 ## Conversation history cache
 
 The browser already sends every UIMessage (tool calls and results included)
@@ -218,8 +281,17 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   oversized history is simply not stored.
 - **Tool output growth:** results of previous turns larger than
   `AI_BFF_HISTORY_TOOL_RESULT_BUDGET` chars (default 4000) are replaced by
-  `[elided N chars]`. The call/result pair is always kept, and the latest turn
-  is never elided.
+  a marker that says the result was really read and trimmed, keeps its first 600
+  chars and tells the model to call the tool again if it needs it. The
+  call/result pair is always kept, and the latest turn is never elided.
+- **Native support:** the fingerprint of the assistant turn also accepts the
+  cleaned text the user saw (answerSanitizer), and the extracted text of attached
+  files is remembered per chat (24000 chars) and re-sent only when the cache
+  misses. `AI_BFF_REASONING_EFFORT` (none|minimal|low|medium|high, unset by
+  default) sets the reasoning effort of chat turns; each step logs `step-timing`
+  (ms since the previous step, tokens, reasoning tokens, tool result chars).
+  Not every value is accepted by every model through LiteLLM: `minimal` (and
+  others) may return a 400, so try it on one replica first.
 - **Consistency rule:** the cache is used only when the incoming messages are
   exactly the cached turns (same roles and whitespace-normalized text; ids are
   not compared because the client generates its own) followed by one or more new
@@ -233,6 +305,32 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   replicas, so behind a load balancer use session affinity or accept the
   fallback to the DB history on a cache miss.
 
+## Logs (request and error lines)
+
+The BFF writes **one JSON object per line** (no ANSI, no multi-line output) so CloudWatch keeps each
+event whole. Info and below go to stdout; `error` goes to stderr. Fields common to every line:
+`time`, `level`, `service:"ai-bff"`, `msg`.
+
+| `msg` | Level | Extra fields |
+|---|---|---|
+| `request` | `info`, or `error` when `status >= 500` | `method`, `route` (`/api/ai/chat` or `unmatched`, never the raw URL or query), `status`, `duration_ms`, `request_id`; `aborted:true` if the client left; `stream_error:true` if the model stream failed after the headers were sent (the status is then 200) |
+| `chat request failed` | `error` | `request_id`, `error` `{name,message,stack,statusCode?,url?}` |
+| `model stream error` | `error` | same as above |
+| `bad request` | `warn` | `request_id`, `error` `{name,message}` |
+| `trace` | `info` | `stage`, `payload` (see *Tracing a conversation*) |
+| `listening` | `info` | `port` |
+
+- `GET /health` writes no line (it is the target group's health check).
+- Every response carries `X-Request-Id`: a valid incoming `x-request-id` or ALB `x-amzn-trace-id`
+  (`^[\w.:=;-]{1,128}$`) is reused, otherwise a UUID is generated. The error lines and the request
+  line of the same call share it.
+- Never logged: bodies, `Authorization`, `Cookie`, API keys or the model provider's `responseBody`
+  (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`; after the SDK's retries those two come from the
+  `AI_RetryError`'s `lastError`).
+- `LOG_LEVEL` (`debug`, `info` default, `warn`, `error`) sets the minimum level.
+- This replaces the old text lines, such as `[ai-bff] model stream error:`. Any CloudWatch filter or
+  Datadog rule that matched that text must match `"msg":"model stream error"` instead.
+
 ## Tracing a conversation
 
 Both halves of the loop are traced, and both are needed: MCP tools (`etendo_list`,
@@ -242,9 +340,10 @@ never reach this process.
 
 | Where | Output | Shows |
 |---|---|---|
-| BFF stdout | `[ai-bff:tools]`, `[ai-bff:step]` | which tools were offered, and every tool call + result the model made |
+| BFF stdout | JSON lines `msg:"trace"` with `stage` `tools` / `step` | which tools were offered, and every tool call + result the model made |
 | Browser console (DEV only) | `[copilot:tool] call/result/error/turn` | the args the browser received, what it answered, and the assistant turn's parts |
 
+Each trace is one single-line JSON object whose `payload` is a string, so CloudWatch keeps it as one event.
 Silence them with `AI_BFF_TRACE=off` (server) or
 `window.__ETENDO_COPILOT_TRACE__ = false` (browser). Server payloads are
 truncated to `AI_BFF_TRACE_MAX` characters (default 1500) because a single

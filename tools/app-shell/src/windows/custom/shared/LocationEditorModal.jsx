@@ -1460,8 +1460,17 @@ export default function LocationEditorModal({
                 '16px 20px', both sides) − 24 (preview box padding '8px 12px', both sides).
                 Solving 810 <= maxWidth − 64 → maxWidth >= 874; 900 clears it with margin
                 without making the modal absurdly wide — this is `modalMaxWidth`'s own
-                `PILL_CHROME`/`MODAL_CHROME`/`MODAL_MAX_WIDTH` above, same numbers. */}
-            <div style={{ background: 'hsl(var(--card))', borderRadius: 16, boxShadow: '0 8px 40px hsl(var(--foreground) / .18)', width: '100%', maxWidth: modalMaxWidth, margin: 16, display: 'flex', flexDirection: 'column', maxHeight: 'calc(100vh - 64px)', animation: 'fm-modal-in .2s cubic-bezier(.4,0,.2,1)' }}>
+                `PILL_CHROME`/`MODAL_CHROME`/`MODAL_MAX_WIDTH` above, same numbers.
+
+                maxHeight is capped by the viewport AND by the overlay's own box (`100%` minus the
+                16px margins). This overlay is not portaled, so inside a transformed ancestor — the
+                "Nuevo contacto" RecordCreateModal, whose Radix DialogContent is centred with a
+                translate — `position: fixed` resolves against that dialog, not the viewport. A
+                viewport-only cap then made the box taller than the dialog and the dialog clipped
+                its title, X and Calle (ETP-6474). At page level `100%` IS the viewport, so the cap
+                is unchanged there; nested, the box fits and only the Body below scrolls — Header
+                and Footer are its siblings, so title, X and Cancelar/Guardar stay visible. */}
+            <div style={{ background: 'hsl(var(--card))', borderRadius: 16, boxShadow: '0 8px 40px hsl(var(--foreground) / .18)', width: '100%', maxWidth: modalMaxWidth, margin: 16, display: 'flex', flexDirection: 'column', maxHeight: 'min(calc(100vh - 64px), calc(100% - 32px))', animation: 'fm-modal-in .2s cubic-bezier(.4,0,.2,1)' }}>
 
                 {/* Header */}
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', padding: '20px 20px 0', gap: 12 }}>

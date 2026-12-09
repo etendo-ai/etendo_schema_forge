@@ -17,7 +17,8 @@
 //         missing: ["iban" | "orgTaxId" | "country" | "creditorBusinessCode"] (in that order;
 //         creditorBusinessCode when the CORE type's Creditor_Business_Code is not 3 letters/digits) }
 //     Refusals: 404 plain text (account / organization not found), 422 ETGO_RemittanceAccountNotBank
-//     / ETGO_RemittanceAccountNotAllowed, 403 feature_disabled.
+//     / ETGO_RemittanceAccountNotEur (ETP-6247: EUR only) / ETGO_RemittanceAccountNotAllowed,
+//     403 feature_disabled.
 //   IBAN  the remittance's OWN IBAN (REM_REMITTANCE.IBAN, property `iBAN`) is written by the header's CRUD
 //         (create body or update) with the rest of the header, never to the account: the block hands
 //         it to the form (`onChange('iBAN', value)`) and the header's «Guardar» sends it. The server
@@ -97,6 +98,35 @@ export async function fetchSepaFileData(apiFetch, remittanceId, accountId, organ
   });
   if (!res.ok) throw await httpError(res, 'sepaFileData');
   return normalizeSepaFileData(unwrap(await res.json()));
+}
+
+/**
+ * ETP-6148 CP-16 — `prepareRemittanceAccount`: sets an older Bank account (and the client, if it had
+ * none) up for SEPA remittances, so the remittance type selector offers its types. Idempotent and cheap
+ * when there is nothing to do, so the header calls it on every account pick.
+ *
+ *   POST <spec>/remittance/{id|new}/action/prepareRemittanceAccount  { accountId }   (top level, like sepaFileData)
+ *     → { status: 'NOT_NEEDED' | 'PROVISIONED', accountId }
+ *     Refusals: 404 (not the tenant's account), 422 ETGO_RemittanceAccountNotBank (Cash / Card),
+ *     422 ETGO_RemittanceAccountNotEur (not in euros, ETP-6247; nothing is set up),
+ *     422 ETGO_RemittanceAccountNotAllowed (it cannot be set up; nothing is kept), 403 feature_disabled.
+ *
+ * @param {Function} apiFetch - `useApiFetch(apiBaseUrl)` of the remittance spec
+ * @param {string|null} remittanceId - the record id, or null for an unsaved remittance (`new` is sent)
+ * @param {string} accountId - FIN_Financial_Account_ID
+ * @returns {Promise<{ status: 'NOT_NEEDED'|'PROVISIONED'|null, accountId: string|null }>}
+ * @throws {Error} with `status` and `body` when the backend refuses
+ */
+export async function prepareRemittanceAccount(apiFetch, remittanceId, accountId) {
+  const segment = encodeURIComponent(remittanceId || NEW_RECORD_SEGMENT);
+  const res = await apiFetch(`/remittance/${segment}/action/prepareRemittanceAccount`, {
+    method: 'POST',
+    body: JSON.stringify({ accountId }),
+  });
+  if (!res.ok) throw await httpError(res, 'prepareRemittanceAccount');
+  const data = unwrap(await res.json());
+  const status = data.status === 'NOT_NEEDED' || data.status === 'PROVISIONED' ? data.status : null;
+  return { status, accountId: data.accountId ?? null };
 }
 
 /**

@@ -1,15 +1,15 @@
 {
-  "version": "0.38.0",
+  "version": "0.55.0",
   "generatedAt": "2026-11-05T18:53:39.346Z",
-  "updatedAt": "2026-11-25T17:55:42.873Z",
-  "checksum": "7b419b27d3c7dbe2",
+  "updatedAt": "2026-12-04T18:23:55.421Z",
+  "checksum": "7d8349bcb343d4ea",
   "frontendContract": {
     "window": {
       "id": "FF8080812E71F7C7012E71FD0499001B",
       "name": "Remittance",
       "primaryEntity": "remittance",
       "category": "finance",
-      "agentPrompt": "SEPA remittances (Etendo table REM_Remittance): a batch of customer collections (SEPA CORE direct debit) or vendor payments (SEPA credit transfer) that the company sends to its bank in one file. Only available when the account has the sepa-remittances feature enabled; otherwise every call answers 403 feature_disabled. The `remittance` entity is the header: create it with name (max 60 characters), financialAccount (only a Bank account with a valid IBAN that has the SEPA remittance payment methods, which Bank accounts get automatically when they are created with the feature on), remittanceType (its name says whether it is a collection or a payment remittance; only the types linked to the chosen account are accepted) and dueDate (the date the bank charges or credits the remittance, never in the past). documentNo, transactionDate and the document type are assigned by the server, and remittanceStatus (PE Pending, PR Processed i.e. pending dispatch, SB Sent to bank, CT/PT Collected/Paid, CP/PP partially, AN Voided) is set by the remittance processes and never written. A confirmed remittance cannot be edited. To add lines, use the header actions (etendo_action): `availableDueItems` (body `{ search, page, pageSize }`) lists the open due items the remittance can take (the ones already in it come back marked alreadyInRemittance, with their lineAmount and lineIds), and `syncDueItems` (body `{ items: [{ id, amount }], remove: [id] }`, ids are due-item ids) adds or updates and removes them in one transaction; an amount must be greater than 0 and at most the due item's outstanding amount. To remit a given invoice, set the remittance dueDate on or after that invoice's due date (its paymentPlan dueDate): availableDueItems only offers dues expected on or before the remittance due date. If the invoice the user named is not offered, say why and fix the date; never select another customer's due instead. The `lines` entity cannot be created directly (POST answers 405): each line is one due item (paymentScheduleDetail) of the remittance, with read-only invoice, business partner and due date fields; while the remittance is pending, a line's `amount` can be updated (same limit) and a line can be deleted. The Classic remittance processes (select payments, process remittance, create remittance file) are not exposed; use these remittance actions instead (etendo_action): `fileReadiness` (read) lists what still prevents generating the SEPA file (`problems`, each with a localized `message`, grouped by organization, bank account and line) and summarizes the remittance (invoices, total, due date); `confirm` (body `{ fieldValues: { grouping: 'P' | 'GGPD' | 'GGP' } }`, P no grouping (one payment per line, the default), GGPD one payment per business partner and due date, GGP one payment per business partner with all their invoices even with different due dates, dated on the latest due date of the group) is atomic: it processes the remittance and creates its payments as Remitted WITHOUT settling them (the invoices stay unpaid and the remittance ends PR, pending dispatch), and generates its SEPA file (pain.008 for collections, pain.001 for payments) only to check it: nothing is stored, it returns `status` and `fileName`, and if anything fails nothing is kept. To get the file, call `downloadFile` (read, no parameters, any confirmed remittance): it generates the XML now from the current data, as Classic's Create File does, and returns `fileName`, `contentType`, `content` (the XML itself) and `returnedCount`; every download carries the same MsgId (the remittance documentNo), only the creation time changes, and returned receipts are still listed (`returnedCount` says how many). It answers 422 when the remittance is not confirmed or the file is not ready (with the `problems`). After confirming, `reactivate` (no parameters) undoes it while the remittance is PR or SB. `markSent` (no parameters) records that the file was sent to the bank (PR to SB): informational only, nothing is settled. `markCollected` (no parameters, from PR or SB) settles every payment on the remittance due date (the bank transaction and the paid invoices; the remittance ends Collected, or Paid for a payment remittance); it is all or nothing and afterwards the remittance cannot be reactivated and the only way back for a collection is to register returns, below. Ask the user before marking a remittance collected. When the bank did not collect an invoice of a collected remittance (only after `markCollected`), register a return by hand with `returnState` (read: per line `state`, `returnable`, `reasonCode`, `returnDate`, and `paymentLineIds`, the lines that share a payment) and `returnLines` (body `{ fieldValues: { lineIds: [lineId], returnDate: 'yyyy-MM-dd' } }`, date optional, default today, never in the future; a payment shared by several lines must be returned with all of them): it reverses the settlement and its bank transaction, voids the line's payment so the invoice due is pending again, and moves the remittance to partially collected (CP); it is all or nothing, only for a collection remittance, and refused for lines whose settlement is posted or reconciled (the refusal lists `problems` per line). Ask the user before returning. A collection needs a SEPA creditor identifier. The remittance's `creditorIdentifier` can be sent when creating or updating an unconfirmed collection (normalized and validated); when none exists anywhere, confirmation uses the one computed from the organization and keeps it as the remittance's copy, never on the account. The account holds the default and the remittance holds its copy. `sepaFileData` (body `{ accountId, remittanceId }`) returns `remittanceCreditorId`, `accountCreditorId`, the organization suggestion `suggestedCreditorId`, which one applies (`creditorIdSource`: remittance, account, suggested or missing) and the effective `creditorId`. If readiness reports a missing or invalid identifier, ask whether to use the proposed value or the one supplied by the bank. On the saved, unconfirmed collection call `saveCreditorId` with `{ accountId, creditorId, remittanceId }` (normalized and validated: country, two check digits, 3-character business code, national id, at most 35 characters). Include `saveToAccount: true` only if the user requests changing the account default. Confirmation and every download use the collection's saved identifier; changing the account later does not change the file. An older collection without a copy takes its first value from the account. Payment remittances do not need it. The remittance also keeps its own IBAN (`iBAN`), copied from its bank account when it is created or its account changes; it can be sent when creating or updating an unconfirmed remittance (normalized and validated, never written to the account) and its SEPA file always carries it. `sepaFileData` returns `remittanceIban`, `accountIban` and `ibanSource` (remittance, account or missing). A collection remittance also has `directDebitScheme` (`CORE` default, or `B2B`), editable while it is not confirmed; it does not apply to payment remittances (B2B there is refused), and the SEPA file carries it. Ask the user before choosing B2B. Run `fileReadiness` before `confirm`, fix or report its problems, and ask the user before confirming.",
+      "agentPrompt": "SEPA remittances (Etendo table REM_Remittance): a batch of customer collections (SEPA CORE direct debit) or vendor payments (SEPA credit transfer) that the company sends to its bank in one file. Only available when the account has the sepa-remittances feature enabled; otherwise every call answers 403 feature_disabled. The `remittance` entity is the header: create it with name (max 60 characters), financialAccount (only a Bank account in euros (EUR; SEPA remittances are EUR only, any other currency answers 422 ETGO_RemittanceAccountNotEur, also on prepareRemittanceAccount, process and confirm) with a valid IBAN that has the SEPA remittance payment methods; Bank accounts get them automatically when they are created with the feature on, and an older Bank account without them is still offered by the account selector: when the remittanceType selector offers no type for the chosen account, call the header action `prepareRemittanceAccount` (body `{ accountId }`, record id new or the remittance) first; it sets the account up and answers status PROVISIONED or NOT_NEEDED, and the type selector then offers the types), remittanceType (its name says whether it is a collection or a payment remittance; only the types linked to the chosen account are accepted) and dueDate (the date the bank charges or credits the remittance, never in the past). documentNo, transactionDate and the document type are assigned by the server, and remittanceStatus (PE Pending, PR Processed i.e. pending dispatch, SB Sent to bank, CT/PT Collected/Paid, CP/PP partially, AN Voided) is set by the remittance processes and never written. A confirmed remittance cannot be edited. To add lines, use the header actions (etendo_action): `availableDueItems` (body `{ search, page, pageSize }`) lists the open due items the remittance can take (the ones already in it come back marked alreadyInRemittance, with their lineAmount and lineIds), and `syncDueItems` (body `{ items: [{ id, amount }], remove: [id] }`, ids are due-item ids) adds or updates and removes them in one transaction; an amount must be greater than 0 and at most the due item's outstanding amount. To remit a given invoice, set the remittance dueDate on or after that invoice's due date (its paymentPlan dueDate): availableDueItems only offers dues expected on or before the remittance due date. If the invoice the user named is not offered, say why and fix the date; never select another customer's due instead. The `lines` entity cannot be created directly (POST answers 405): each line is one due item (paymentScheduleDetail) of the remittance, with read-only invoice, business partner and due date fields; while the remittance is pending, a line's `amount` can be updated (same limit) and a line can be deleted. The Classic remittance processes (select payments, process remittance, create remittance file) are not exposed; use these remittance actions instead (etendo_action): `fileReadiness` (read) lists what still prevents generating the SEPA file (`problems`, each with a localized `message`, grouped by organization, bank account and line) and summarizes the remittance (invoices, total, due date); `confirm` (body `{ fieldValues: { grouping: 'P' | 'GGPD' | 'GGP' } }`, P no grouping (one payment per line, the default), GGPD one payment per business partner and due date, GGP one payment per business partner with all their invoices even with different due dates, dated on the latest due date of the group) is atomic: it processes the remittance and creates its payments as Remitted WITHOUT settling them (the invoices stay unpaid and the remittance ends PR, pending dispatch), and generates its SEPA file (pain.008 for collections, pain.001 for payments) only to check it: nothing is stored, it returns `status` and `fileName`, and if anything fails nothing is kept. To get the file, call `downloadFile` (read, no parameters, any confirmed remittance): it generates the XML now from the current data, as Classic's Create File does, and returns `fileName`, `contentType`, `content` (the XML itself) and `returnedCount`; every download carries the same MsgId (the remittance documentNo), only the creation time changes, and returned receipts are still listed (`returnedCount` says how many). It answers 422 when the remittance is not confirmed or the file is not ready (with the `problems`). After confirming, `reactivate` (no parameters) undoes it while the remittance is PR or SB. `markSent` (no parameters) records that the file was sent to the bank (PR to SB): informational only, nothing is settled. `markPendingSend` (no parameters, only from SB) undoes it (SB back to PR), for instance when the file was not actually delivered; it changes nothing else, and from PR the remittance can be sent again or collected. `markCollected` (no parameters, from PR or SB) settles every payment on the remittance due date (the bank transaction and the paid invoices; the remittance ends Collected, or Paid for a payment remittance); it is all or nothing and afterwards the remittance cannot be reactivated and the only way back for a collection is to register returns, below. Ask the user before marking a remittance collected. When the bank did not collect an invoice of a collected remittance (only after `markCollected`), register a return by hand with `returnState` (read: per line `state`, `returnable`, `reasonCode`, `returnDate`, and `paymentLineIds`, the lines that share a payment) and `returnLines` (body `{ fieldValues: { lineIds: [lineId], returnDate: 'yyyy-MM-dd' } }`, date optional, default today, never in the future; a payment shared by several lines must be returned with all of them): it reverses the settlement and its bank transaction, voids the line's payment so the invoice due is pending again, and moves the remittance to partially collected (CP); it is all or nothing, only for a collection remittance, and refused for lines whose settlement is posted or reconciled (the refusal lists `problems` per line). Ask the user before returning. A collection needs a SEPA creditor identifier. The remittance's `creditorIdentifier` can be sent when creating or updating an unconfirmed collection (normalized and validated); when none exists anywhere, confirmation uses the one computed from the organization and keeps it as the remittance's copy, never on the account. The account holds the default and the remittance holds its copy. `sepaFileData` (body `{ accountId, remittanceId }`) returns `remittanceCreditorId`, `accountCreditorId`, the organization suggestion `suggestedCreditorId`, which one applies (`creditorIdSource`: remittance, account, suggested or missing) and the effective `creditorId`. If readiness reports a missing or invalid identifier, ask whether to use the proposed value or the one supplied by the bank. On the saved, unconfirmed collection call `saveCreditorId` with `{ accountId, creditorId, remittanceId }` (normalized and validated: country, two check digits, 3-character business code, national id, at most 35 characters). Include `saveToAccount: true` only if the user requests changing the account default. Confirmation and every download use the collection's saved identifier; changing the account later does not change the file. An older collection without a copy takes its first value from the account. Payment remittances do not need it. The remittance also keeps its own IBAN (`iBAN`), copied from its bank account when it is created or its account changes; it can be sent when creating or updating an unconfirmed remittance (normalized and validated, never written to the account) and its SEPA file always carries it. `sepaFileData` returns `remittanceIban`, `accountIban` and `ibanSource` (remittance, account or missing). A collection remittance also has `directDebitScheme` (`CORE` default, or `B2B`), editable while it is not confirmed; it does not apply to payment remittances (B2B there is refused), and the SEPA file carries it. Ask the user before choosing B2B. Run `fileReadiness` before `confirm`, fix or report its problems, and ask the user before confirming.",
       "hidePrint": true,
       "hideDetailForm": true,
       "breadcrumb": "Treasury / Remittance",
@@ -75,15 +75,25 @@
           "confirmModal": true,
           "_note": "ETP-6247 — NOT a header button any more (`exclude`: the generator emits no process for it): the step is chosen from the header status chip (RemittanceStatusSelector, window.customComponents.topbarExtra) and from the grid's row menu. The entry stays declared because the route and the selector read its label and displayLogicRaw as the single source of the step's visibility. «Pasar a Enviada al banco». RemittanceHeaderHandler action `markSent` (PR -> SB, informational: nothing is created or settled). Data key remittanceStatus (evalDisplayLogicRaw lower-cases the first letter). confirmModal routes it to RemittanceProcessConfirmModal -> RemittanceSentDialog (the two chips «Pendiente de envío -> Enviada al banco» and what it does), which posts the action itself."
         },
+        "markPendingSend": {
+          "add": true,
+          "exclude": true,
+          "label": "remittanceBackToPendingSend",
+          "style": "positive",
+          "displayLogicRaw": "@RemittanceStatus@='SB'",
+          "requiresLines": true,
+          "confirmModal": true,
+          "_note": "ETP-6247 — «Volver a pendiente de envío», the way back of markSent: NOT a header button (`exclude`, see markSent), chosen from the status chip selector and the row menu (remittanceStatusFlow.js). RemittanceHeaderHandler action `markPendingSend` (SB -> PR, informational: only the status changes; 422 ETGO_RemittanceMarkPendingSendNotAllowed on any other status). Only on Enviada al banco (SB). confirmModal routes it to RemittanceProcessConfirmModal -> RemittancePendingSendDialog (the chips «Enviada al banco -> Pendiente de envío» and what it does), which posts the action itself."
+        },
         "markCollected": {
           "add": true,
           "exclude": true,
           "label": "remittanceAdvanceToCollected",
           "style": "positive",
-          "displayLogicRaw": "@RemittanceStatus@='SB'",
+          "displayLogicRaw": "@RemittanceStatus@!='PE' & @RemittanceStatus@!='CT' & @RemittanceStatus@!='PT' & @RemittanceStatus@!='CP' & @RemittanceStatus@!='PP' & @RemittanceStatus@!='AN'",
           "requiresLines": true,
           "confirmModal": true,
-          "_note": "ETP-6247 — NOT a header button any more (`exclude`, see markSent): chosen from the status chip selector and the row menu. «Pasar a Cobrada». RemittanceHeaderHandler action `markCollected` (SB -> CT/PT: settles every payment at the remittance's due date and the invoices become collected). The UI no longer offers it straight from PR (the backend still allows it). confirmModal routes it to RemittanceProcessConfirmModal -> RemittanceCollectDialog (the chips «Enviada al banco -> Cobrada» and the settlement warning), which posts the action itself. The label stays «Cobrada» for a payment remittance too: the process label is static."
+          "_note": "ETP-6247 — NOT a header button any more (`exclude`, see markSent): chosen from the status chip selector and the row menu (both read remittanceStatusFlow.js). «Pasar a Cobrada» / «Pasar a Pagada». RemittanceHeaderHandler action `markCollected` (PR or SB -> CT/PT: settles every payment at the remittance's due date and the invoices become collected or paid). Offered from Pendiente de envío (PR) and Enviada al banco (SB), written as «not PE/CT/PT/CP/PP/AN» on the data key remittanceStatus (evalDisplayLogicRaw lower-cases the first letter and has no OR). confirmModal routes it to RemittanceProcessConfirmModal -> RemittanceCollectDialog (the chips «<current status> -> Cobrada/Pagada» and the settlement warning, worded by the remittance's direction, remittanceDirection.js), which posts the action itself."
         },
         "reactivate": {
           "add": true,
@@ -118,7 +128,7 @@
           "REM_Remittance_Type_ID": "Tipo de remesa",
           "Name": "Nombre",
           "FIN_Financial_Account_ID": "Cuenta",
-          "Duedate": "Fecha de cargo/abono",
+          "Duedate": "Fecha esperada",
           "Remittance_Status": "Estado",
           "DocumentNo": "Nº documento",
           "Line": "Línea",
@@ -132,7 +142,7 @@
           "REM_Remittance_Type_ID": "Tipo de remesa",
           "Name": "Nombre",
           "FIN_Financial_Account_ID": "Cuenta",
-          "Duedate": "Fecha de cargo/abono",
+          "Duedate": "Fecha esperada",
           "Remittance_Status": "Estado",
           "DocumentNo": "Nº documento",
           "Line": "Línea",
@@ -146,7 +156,7 @@
           "REM_Remittance_Type_ID": "Remittance Type",
           "Name": "Name",
           "FIN_Financial_Account_ID": "Account",
-          "Duedate": "Charge / Credit Date",
+          "Duedate": "Expected date",
           "Remittance_Status": "Status",
           "DocumentNo": "Document No.",
           "Line": "Line",
@@ -157,6 +167,9 @@
         }
       },
       "titleField": "documentNo",
+      "listViewOptions": {
+        "filterButtonVariant": "icon"
+      },
       "subsetFilters": [
         {
           "label": "remittanceTabAll"
@@ -222,6 +235,13 @@
             "section": "principal",
             "seq": 5,
             "gridOrder": 1,
+            "multiField": {
+              "parts": [
+                {
+                  "field": "documentNo"
+                }
+              ]
+            },
             "validation": {
               "maxLength": 30
             },
@@ -251,8 +271,9 @@
             },
             "section": "principal",
             "seq": 20,
+            "display": "singleLine",
             "gridOrder": 3,
-            "columnWidth": 260,
+            "columnWidth": 240,
             "validation": {
               "required": true,
               "maxLength": 32
@@ -286,6 +307,7 @@
             "section": "principal",
             "seq": 50,
             "gridOrder": 5,
+            "columnWidth": 120,
             "dot": false,
             "validation": {
               "required": true,
@@ -313,10 +335,12 @@
               "type": "computed",
               "source": "@#Date@"
             },
+            "customRenderer": "RemittanceDueDateInfo",
             "defaultValue": "@#Date@",
             "section": "principal",
             "seq": 30,
             "gridOrder": 6,
+            "columnWidth": 120,
             "dot": false,
             "minDate": "today",
             "validation": {
@@ -343,8 +367,9 @@
             "sourceRequired": true,
             "section": "principal",
             "seq": 40,
+            "display": "singleLine",
             "gridOrder": 2,
-            "grow": true,
+            "columnWidth": 200,
             "validation": {
               "required": true,
               "maxLength": 60
@@ -371,8 +396,9 @@
             "inputMode": "selector",
             "section": "principal",
             "seq": 10,
+            "display": "singleLine",
             "gridOrder": 4,
-            "columnWidth": 290,
+            "grow": true,
             "optionBadge": {
               "field": "ibanValid",
               "equals": false,
@@ -517,14 +543,15 @@
             "enumVariants": {
               "PE": "neutral",
               "PR": "warning",
-              "SB": "info",
+              "SB": "blue",
               "CT": "success",
               "PT": "success",
-              "CP": "warning",
-              "PP": "warning",
+              "CP": "caution",
+              "PP": "caution",
               "AN": "destructive"
             },
-            "gridOrder": 7,
+            "gridOrder": 9,
+            "columnWidth": 170,
             "validation": {
               "required": true,
               "maxLength": 60
@@ -585,9 +612,75 @@
               "evaluable": true,
               "js": "(record['processed'] === true || record['processed'] === 'Y')"
             }
+          },
+          {
+            "name": "etgoLineCount",
+            "apiKey": "etgoLineCount",
+            "column": "EM_Etgo_Line_Count",
+            "label": "Documents",
+            "type": "integer",
+            "tsType": "number",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": true,
+            "form": false,
+            "derivation": {
+              "type": "computed",
+              "source": "0"
+            },
+            "defaultValue": "0",
+            "labels": {
+              "es_ES": "Documentos",
+              "es_AR": "Documentos",
+              "en_US": "Documents"
+            },
+            "gridOrder": 7,
+            "columnWidth": 110,
+            "computed": {
+              "mode": "stored",
+              "refresh": "synchronous"
+            },
+            "validation": {
+              "maxLength": 10
+            }
+          },
+          {
+            "name": "etgoTotalAmt",
+            "apiKey": "etgoTotalAmt",
+            "column": "EM_Etgo_Total_Amt",
+            "label": "Total",
+            "type": "amount",
+            "tsType": "number",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": true,
+            "form": false,
+            "derivation": {
+              "type": "computed",
+              "source": "0"
+            },
+            "columnType": "amount",
+            "defaultValue": "0",
+            "labels": {
+              "es_ES": "Total",
+              "es_AR": "Total",
+              "en_US": "Total"
+            },
+            "summable": false,
+            "gridOrder": 8,
+            "columnWidth": 120,
+            "computed": {
+              "mode": "stored",
+              "refresh": "synchronous"
+            },
+            "validation": {
+              "maxLength": 22
+            }
           }
         ],
-        "searchableFields": [],
+        "searchableFields": [
+          "documentNo"
+        ],
         "computedFields": [
           {
             "name": "documentNo",
@@ -629,6 +722,20 @@
             "derivation": {
               "type": "computed",
               "source": "PE"
+            }
+          },
+          {
+            "name": "etgoLineCount",
+            "derivation": {
+              "type": "computed",
+              "source": "0"
+            }
+          },
+          {
+            "name": "etgoTotalAmt",
+            "derivation": {
+              "type": "computed",
+              "source": "0"
             }
           }
         ]
@@ -732,7 +839,7 @@
               "es_AR": "A remesar",
               "en_US": "To remit"
             },
-            "gridOrder": 7,
+            "gridOrder": 8,
             "currencyField": "currency",
             "editInPlace": {
               "resetToField": "dueOutstanding",
@@ -820,7 +927,7 @@
               "es_AR": "Estado del recibo",
               "en_US": "Receipt status"
             },
-            "gridOrder": 8,
+            "gridOrder": 5,
             "validation": {
               "maxLength": 40
             },
@@ -836,7 +943,7 @@
             "name": "businessPartner",
             "apiKey": "businessPartner",
             "column": "C_BPartner_ID",
-            "label": "Customer",
+            "label": "Customer/Supplier",
             "type": "foreignKey",
             "tsType": "string",
             "visibility": "readOnly",
@@ -846,9 +953,9 @@
             "inputMode": "selector",
             "explicitType": true,
             "labels": {
-              "es_ES": "Cliente",
-              "es_AR": "Cliente",
-              "en_US": "Customer"
+              "es_ES": "Cliente/Proveedor",
+              "es_AR": "Cliente/Proveedor",
+              "en_US": "Customer/Supplier"
             },
             "gridOrder": 4
           },
@@ -939,7 +1046,7 @@
               "es_AR": "Total factura",
               "en_US": "Invoice total"
             },
-            "gridOrder": 5,
+            "gridOrder": 6,
             "currencyField": "currency"
           },
           {
@@ -959,7 +1066,7 @@
               "es_AR": "Pendiente",
               "en_US": "Outstanding"
             },
-            "gridOrder": 6,
+            "gridOrder": 7,
             "currencyField": "currency"
           },
           {
@@ -1016,7 +1123,7 @@
       "name": "Remittance",
       "primaryEntity": "remittance",
       "category": "finance",
-      "agentPrompt": "SEPA remittances (Etendo table REM_Remittance): a batch of customer collections (SEPA CORE direct debit) or vendor payments (SEPA credit transfer) that the company sends to its bank in one file. Only available when the account has the sepa-remittances feature enabled; otherwise every call answers 403 feature_disabled. The `remittance` entity is the header: create it with name (max 60 characters), financialAccount (only a Bank account with a valid IBAN that has the SEPA remittance payment methods, which Bank accounts get automatically when they are created with the feature on), remittanceType (its name says whether it is a collection or a payment remittance; only the types linked to the chosen account are accepted) and dueDate (the date the bank charges or credits the remittance, never in the past). documentNo, transactionDate and the document type are assigned by the server, and remittanceStatus (PE Pending, PR Processed i.e. pending dispatch, SB Sent to bank, CT/PT Collected/Paid, CP/PP partially, AN Voided) is set by the remittance processes and never written. A confirmed remittance cannot be edited. To add lines, use the header actions (etendo_action): `availableDueItems` (body `{ search, page, pageSize }`) lists the open due items the remittance can take (the ones already in it come back marked alreadyInRemittance, with their lineAmount and lineIds), and `syncDueItems` (body `{ items: [{ id, amount }], remove: [id] }`, ids are due-item ids) adds or updates and removes them in one transaction; an amount must be greater than 0 and at most the due item's outstanding amount. To remit a given invoice, set the remittance dueDate on or after that invoice's due date (its paymentPlan dueDate): availableDueItems only offers dues expected on or before the remittance due date. If the invoice the user named is not offered, say why and fix the date; never select another customer's due instead. The `lines` entity cannot be created directly (POST answers 405): each line is one due item (paymentScheduleDetail) of the remittance, with read-only invoice, business partner and due date fields; while the remittance is pending, a line's `amount` can be updated (same limit) and a line can be deleted. The Classic remittance processes (select payments, process remittance, create remittance file) are not exposed; use these remittance actions instead (etendo_action): `fileReadiness` (read) lists what still prevents generating the SEPA file (`problems`, each with a localized `message`, grouped by organization, bank account and line) and summarizes the remittance (invoices, total, due date); `confirm` (body `{ fieldValues: { grouping: 'P' | 'GGPD' | 'GGP' } }`, P no grouping (one payment per line, the default), GGPD one payment per business partner and due date, GGP one payment per business partner with all their invoices even with different due dates, dated on the latest due date of the group) is atomic: it processes the remittance and creates its payments as Remitted WITHOUT settling them (the invoices stay unpaid and the remittance ends PR, pending dispatch), and generates its SEPA file (pain.008 for collections, pain.001 for payments) only to check it: nothing is stored, it returns `status` and `fileName`, and if anything fails nothing is kept. To get the file, call `downloadFile` (read, no parameters, any confirmed remittance): it generates the XML now from the current data, as Classic's Create File does, and returns `fileName`, `contentType`, `content` (the XML itself) and `returnedCount`; every download carries the same MsgId (the remittance documentNo), only the creation time changes, and returned receipts are still listed (`returnedCount` says how many). It answers 422 when the remittance is not confirmed or the file is not ready (with the `problems`). After confirming, `reactivate` (no parameters) undoes it while the remittance is PR or SB. `markSent` (no parameters) records that the file was sent to the bank (PR to SB): informational only, nothing is settled. `markCollected` (no parameters, from PR or SB) settles every payment on the remittance due date (the bank transaction and the paid invoices; the remittance ends Collected, or Paid for a payment remittance); it is all or nothing and afterwards the remittance cannot be reactivated and the only way back for a collection is to register returns, below. Ask the user before marking a remittance collected. When the bank did not collect an invoice of a collected remittance (only after `markCollected`), register a return by hand with `returnState` (read: per line `state`, `returnable`, `reasonCode`, `returnDate`, and `paymentLineIds`, the lines that share a payment) and `returnLines` (body `{ fieldValues: { lineIds: [lineId], returnDate: 'yyyy-MM-dd' } }`, date optional, default today, never in the future; a payment shared by several lines must be returned with all of them): it reverses the settlement and its bank transaction, voids the line's payment so the invoice due is pending again, and moves the remittance to partially collected (CP); it is all or nothing, only for a collection remittance, and refused for lines whose settlement is posted or reconciled (the refusal lists `problems` per line). Ask the user before returning. A collection needs a SEPA creditor identifier. The remittance's `creditorIdentifier` can be sent when creating or updating an unconfirmed collection (normalized and validated); when none exists anywhere, confirmation uses the one computed from the organization and keeps it as the remittance's copy, never on the account. The account holds the default and the remittance holds its copy. `sepaFileData` (body `{ accountId, remittanceId }`) returns `remittanceCreditorId`, `accountCreditorId`, the organization suggestion `suggestedCreditorId`, which one applies (`creditorIdSource`: remittance, account, suggested or missing) and the effective `creditorId`. If readiness reports a missing or invalid identifier, ask whether to use the proposed value or the one supplied by the bank. On the saved, unconfirmed collection call `saveCreditorId` with `{ accountId, creditorId, remittanceId }` (normalized and validated: country, two check digits, 3-character business code, national id, at most 35 characters). Include `saveToAccount: true` only if the user requests changing the account default. Confirmation and every download use the collection's saved identifier; changing the account later does not change the file. An older collection without a copy takes its first value from the account. Payment remittances do not need it. The remittance also keeps its own IBAN (`iBAN`), copied from its bank account when it is created or its account changes; it can be sent when creating or updating an unconfirmed remittance (normalized and validated, never written to the account) and its SEPA file always carries it. `sepaFileData` returns `remittanceIban`, `accountIban` and `ibanSource` (remittance, account or missing). A collection remittance also has `directDebitScheme` (`CORE` default, or `B2B`), editable while it is not confirmed; it does not apply to payment remittances (B2B there is refused), and the SEPA file carries it. Ask the user before choosing B2B. Run `fileReadiness` before `confirm`, fix or report its problems, and ask the user before confirming.",
+      "agentPrompt": "SEPA remittances (Etendo table REM_Remittance): a batch of customer collections (SEPA CORE direct debit) or vendor payments (SEPA credit transfer) that the company sends to its bank in one file. Only available when the account has the sepa-remittances feature enabled; otherwise every call answers 403 feature_disabled. The `remittance` entity is the header: create it with name (max 60 characters), financialAccount (only a Bank account in euros (EUR; SEPA remittances are EUR only, any other currency answers 422 ETGO_RemittanceAccountNotEur, also on prepareRemittanceAccount, process and confirm) with a valid IBAN that has the SEPA remittance payment methods; Bank accounts get them automatically when they are created with the feature on, and an older Bank account without them is still offered by the account selector: when the remittanceType selector offers no type for the chosen account, call the header action `prepareRemittanceAccount` (body `{ accountId }`, record id new or the remittance) first; it sets the account up and answers status PROVISIONED or NOT_NEEDED, and the type selector then offers the types), remittanceType (its name says whether it is a collection or a payment remittance; only the types linked to the chosen account are accepted) and dueDate (the date the bank charges or credits the remittance, never in the past). documentNo, transactionDate and the document type are assigned by the server, and remittanceStatus (PE Pending, PR Processed i.e. pending dispatch, SB Sent to bank, CT/PT Collected/Paid, CP/PP partially, AN Voided) is set by the remittance processes and never written. A confirmed remittance cannot be edited. To add lines, use the header actions (etendo_action): `availableDueItems` (body `{ search, page, pageSize }`) lists the open due items the remittance can take (the ones already in it come back marked alreadyInRemittance, with their lineAmount and lineIds), and `syncDueItems` (body `{ items: [{ id, amount }], remove: [id] }`, ids are due-item ids) adds or updates and removes them in one transaction; an amount must be greater than 0 and at most the due item's outstanding amount. To remit a given invoice, set the remittance dueDate on or after that invoice's due date (its paymentPlan dueDate): availableDueItems only offers dues expected on or before the remittance due date. If the invoice the user named is not offered, say why and fix the date; never select another customer's due instead. The `lines` entity cannot be created directly (POST answers 405): each line is one due item (paymentScheduleDetail) of the remittance, with read-only invoice, business partner and due date fields; while the remittance is pending, a line's `amount` can be updated (same limit) and a line can be deleted. The Classic remittance processes (select payments, process remittance, create remittance file) are not exposed; use these remittance actions instead (etendo_action): `fileReadiness` (read) lists what still prevents generating the SEPA file (`problems`, each with a localized `message`, grouped by organization, bank account and line) and summarizes the remittance (invoices, total, due date); `confirm` (body `{ fieldValues: { grouping: 'P' | 'GGPD' | 'GGP' } }`, P no grouping (one payment per line, the default), GGPD one payment per business partner and due date, GGP one payment per business partner with all their invoices even with different due dates, dated on the latest due date of the group) is atomic: it processes the remittance and creates its payments as Remitted WITHOUT settling them (the invoices stay unpaid and the remittance ends PR, pending dispatch), and generates its SEPA file (pain.008 for collections, pain.001 for payments) only to check it: nothing is stored, it returns `status` and `fileName`, and if anything fails nothing is kept. To get the file, call `downloadFile` (read, no parameters, any confirmed remittance): it generates the XML now from the current data, as Classic's Create File does, and returns `fileName`, `contentType`, `content` (the XML itself) and `returnedCount`; every download carries the same MsgId (the remittance documentNo), only the creation time changes, and returned receipts are still listed (`returnedCount` says how many). It answers 422 when the remittance is not confirmed or the file is not ready (with the `problems`). After confirming, `reactivate` (no parameters) undoes it while the remittance is PR or SB. `markSent` (no parameters) records that the file was sent to the bank (PR to SB): informational only, nothing is settled. `markPendingSend` (no parameters, only from SB) undoes it (SB back to PR), for instance when the file was not actually delivered; it changes nothing else, and from PR the remittance can be sent again or collected. `markCollected` (no parameters, from PR or SB) settles every payment on the remittance due date (the bank transaction and the paid invoices; the remittance ends Collected, or Paid for a payment remittance); it is all or nothing and afterwards the remittance cannot be reactivated and the only way back for a collection is to register returns, below. Ask the user before marking a remittance collected. When the bank did not collect an invoice of a collected remittance (only after `markCollected`), register a return by hand with `returnState` (read: per line `state`, `returnable`, `reasonCode`, `returnDate`, and `paymentLineIds`, the lines that share a payment) and `returnLines` (body `{ fieldValues: { lineIds: [lineId], returnDate: 'yyyy-MM-dd' } }`, date optional, default today, never in the future; a payment shared by several lines must be returned with all of them): it reverses the settlement and its bank transaction, voids the line's payment so the invoice due is pending again, and moves the remittance to partially collected (CP); it is all or nothing, only for a collection remittance, and refused for lines whose settlement is posted or reconciled (the refusal lists `problems` per line). Ask the user before returning. A collection needs a SEPA creditor identifier. The remittance's `creditorIdentifier` can be sent when creating or updating an unconfirmed collection (normalized and validated); when none exists anywhere, confirmation uses the one computed from the organization and keeps it as the remittance's copy, never on the account. The account holds the default and the remittance holds its copy. `sepaFileData` (body `{ accountId, remittanceId }`) returns `remittanceCreditorId`, `accountCreditorId`, the organization suggestion `suggestedCreditorId`, which one applies (`creditorIdSource`: remittance, account, suggested or missing) and the effective `creditorId`. If readiness reports a missing or invalid identifier, ask whether to use the proposed value or the one supplied by the bank. On the saved, unconfirmed collection call `saveCreditorId` with `{ accountId, creditorId, remittanceId }` (normalized and validated: country, two check digits, 3-character business code, national id, at most 35 characters). Include `saveToAccount: true` only if the user requests changing the account default. Confirmation and every download use the collection's saved identifier; changing the account later does not change the file. An older collection without a copy takes its first value from the account. Payment remittances do not need it. The remittance also keeps its own IBAN (`iBAN`), copied from its bank account when it is created or its account changes; it can be sent when creating or updating an unconfirmed remittance (normalized and validated, never written to the account) and its SEPA file always carries it. `sepaFileData` returns `remittanceIban`, `accountIban` and `ibanSource` (remittance, account or missing). A collection remittance also has `directDebitScheme` (`CORE` default, or `B2B`), editable while it is not confirmed; it does not apply to payment remittances (B2B there is refused), and the SEPA file carries it. Ask the user before choosing B2B. Run `fileReadiness` before `confirm`, fix or report its problems, and ask the user before confirming.",
       "hidePrint": true,
       "hideDetailForm": true,
       "breadcrumb": "Treasury / Remittance",
@@ -1082,15 +1189,25 @@
           "confirmModal": true,
           "_note": "ETP-6247 — NOT a header button any more (`exclude`: the generator emits no process for it): the step is chosen from the header status chip (RemittanceStatusSelector, window.customComponents.topbarExtra) and from the grid's row menu. The entry stays declared because the route and the selector read its label and displayLogicRaw as the single source of the step's visibility. «Pasar a Enviada al banco». RemittanceHeaderHandler action `markSent` (PR -> SB, informational: nothing is created or settled). Data key remittanceStatus (evalDisplayLogicRaw lower-cases the first letter). confirmModal routes it to RemittanceProcessConfirmModal -> RemittanceSentDialog (the two chips «Pendiente de envío -> Enviada al banco» and what it does), which posts the action itself."
         },
+        "markPendingSend": {
+          "add": true,
+          "exclude": true,
+          "label": "remittanceBackToPendingSend",
+          "style": "positive",
+          "displayLogicRaw": "@RemittanceStatus@='SB'",
+          "requiresLines": true,
+          "confirmModal": true,
+          "_note": "ETP-6247 — «Volver a pendiente de envío», the way back of markSent: NOT a header button (`exclude`, see markSent), chosen from the status chip selector and the row menu (remittanceStatusFlow.js). RemittanceHeaderHandler action `markPendingSend` (SB -> PR, informational: only the status changes; 422 ETGO_RemittanceMarkPendingSendNotAllowed on any other status). Only on Enviada al banco (SB). confirmModal routes it to RemittanceProcessConfirmModal -> RemittancePendingSendDialog (the chips «Enviada al banco -> Pendiente de envío» and what it does), which posts the action itself."
+        },
         "markCollected": {
           "add": true,
           "exclude": true,
           "label": "remittanceAdvanceToCollected",
           "style": "positive",
-          "displayLogicRaw": "@RemittanceStatus@='SB'",
+          "displayLogicRaw": "@RemittanceStatus@!='PE' & @RemittanceStatus@!='CT' & @RemittanceStatus@!='PT' & @RemittanceStatus@!='CP' & @RemittanceStatus@!='PP' & @RemittanceStatus@!='AN'",
           "requiresLines": true,
           "confirmModal": true,
-          "_note": "ETP-6247 — NOT a header button any more (`exclude`, see markSent): chosen from the status chip selector and the row menu. «Pasar a Cobrada». RemittanceHeaderHandler action `markCollected` (SB -> CT/PT: settles every payment at the remittance's due date and the invoices become collected). The UI no longer offers it straight from PR (the backend still allows it). confirmModal routes it to RemittanceProcessConfirmModal -> RemittanceCollectDialog (the chips «Enviada al banco -> Cobrada» and the settlement warning), which posts the action itself. The label stays «Cobrada» for a payment remittance too: the process label is static."
+          "_note": "ETP-6247 — NOT a header button any more (`exclude`, see markSent): chosen from the status chip selector and the row menu (both read remittanceStatusFlow.js). «Pasar a Cobrada» / «Pasar a Pagada». RemittanceHeaderHandler action `markCollected` (PR or SB -> CT/PT: settles every payment at the remittance's due date and the invoices become collected or paid). Offered from Pendiente de envío (PR) and Enviada al banco (SB), written as «not PE/CT/PT/CP/PP/AN» on the data key remittanceStatus (evalDisplayLogicRaw lower-cases the first letter and has no OR). confirmModal routes it to RemittanceProcessConfirmModal -> RemittanceCollectDialog (the chips «<current status> -> Cobrada/Pagada» and the settlement warning, worded by the remittance's direction, remittanceDirection.js), which posts the action itself."
         },
         "reactivate": {
           "add": true,
@@ -1125,7 +1242,7 @@
           "REM_Remittance_Type_ID": "Tipo de remesa",
           "Name": "Nombre",
           "FIN_Financial_Account_ID": "Cuenta",
-          "Duedate": "Fecha de cargo/abono",
+          "Duedate": "Fecha esperada",
           "Remittance_Status": "Estado",
           "DocumentNo": "Nº documento",
           "Line": "Línea",
@@ -1139,7 +1256,7 @@
           "REM_Remittance_Type_ID": "Tipo de remesa",
           "Name": "Nombre",
           "FIN_Financial_Account_ID": "Cuenta",
-          "Duedate": "Fecha de cargo/abono",
+          "Duedate": "Fecha esperada",
           "Remittance_Status": "Estado",
           "DocumentNo": "Nº documento",
           "Line": "Línea",
@@ -1153,7 +1270,7 @@
           "REM_Remittance_Type_ID": "Remittance Type",
           "Name": "Name",
           "FIN_Financial_Account_ID": "Account",
-          "Duedate": "Charge / Credit Date",
+          "Duedate": "Expected date",
           "Remittance_Status": "Status",
           "DocumentNo": "Document No.",
           "Line": "Line",
@@ -1164,6 +1281,9 @@
         }
       },
       "titleField": "documentNo",
+      "listViewOptions": {
+        "filterButtonVariant": "icon"
+      },
       "subsetFilters": [
         {
           "label": "remittanceTabAll"
@@ -1215,7 +1335,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "documentType",
@@ -1223,7 +1347,11 @@
             "column": "C_Doctype_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "documentNo",
@@ -1231,7 +1359,10 @@
             "column": "DocumentNo",
             "type": "string",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 30
+            }
           },
           {
             "name": "remittanceType",
@@ -1239,7 +1370,11 @@
             "column": "REM_Remittance_Type_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "transactionDate",
@@ -1247,7 +1382,11 @@
             "column": "Datetrx",
             "type": "date",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "dueDate",
@@ -1255,7 +1394,11 @@
             "column": "Duedate",
             "type": "date",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "chargedate",
@@ -1263,7 +1406,10 @@
             "column": "Chargedate",
             "type": "date",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 19
+            }
           },
           {
             "name": "name",
@@ -1271,7 +1417,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "financialAccount",
@@ -1279,7 +1429,11 @@
             "column": "FIN_Financial_Account_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "singlePayment",
@@ -1287,7 +1441,11 @@
             "column": "SinglePayment",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "payment",
@@ -1295,7 +1453,10 @@
             "column": "FIN_Payment_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "selectpayments",
@@ -1303,7 +1464,11 @@
             "column": "Selectpayments",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "createLinesFrom",
@@ -1311,7 +1476,11 @@
             "column": "Createfrom",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "getFile",
@@ -1319,7 +1488,11 @@
             "column": "Getfile",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "processRemittance",
@@ -1327,7 +1500,11 @@
             "column": "Process_Remittance",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "posted",
@@ -1335,7 +1512,11 @@
             "column": "Posted",
             "type": "button",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "selectInvoicesAndOrders",
@@ -1343,7 +1524,10 @@
             "column": "selectInvoicesAndOrders",
             "type": "button",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "eTARAutomaticprocess",
@@ -1351,7 +1535,11 @@
             "column": "EM_Etar_Automaticprocess",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "creditorIdentifier",
@@ -1359,7 +1547,10 @@
             "column": "Creditor_Identifier",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 35
+            }
           },
           {
             "name": "client",
@@ -1367,7 +1558,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "processed",
@@ -1375,7 +1570,11 @@
             "column": "Processed",
             "type": "boolean",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "processNow",
@@ -1383,7 +1582,11 @@
             "column": "Processing",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "active",
@@ -1391,7 +1594,11 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "id",
@@ -1399,7 +1606,11 @@
             "column": "REM_Remittance_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -1407,7 +1618,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1415,7 +1630,11 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "updated",
@@ -1423,7 +1642,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1431,7 +1654,11 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "remittanceStatus",
@@ -1439,7 +1666,11 @@
             "column": "Remittance_Status",
             "type": "enum",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "directDebitScheme",
@@ -1447,7 +1678,10 @@
             "column": "DD_Scheme",
             "type": "enum",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "iBAN",
@@ -1455,7 +1689,32 @@
             "column": "Iban",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 34
+            }
+          },
+          {
+            "name": "etgoLineCount",
+            "apiKey": "etgoLineCount",
+            "column": "EM_Etgo_Line_Count",
+            "type": "integer",
+            "visibility": "readOnly",
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
+          },
+          {
+            "name": "etgoTotalAmt",
+            "apiKey": "etgoTotalAmt",
+            "column": "EM_Etgo_Total_Amt",
+            "type": "amount",
+            "visibility": "readOnly",
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           }
         ]
       },
@@ -1470,7 +1729,10 @@
             "column": "Line",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "organization",
@@ -1478,7 +1740,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "invoice",
@@ -1487,6 +1753,9 @@
             "type": "foreignKey",
             "visibility": "readOnly",
             "required": false,
+            "validation": {
+              "maxLength": 32
+            },
             "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice"
           },
           {
@@ -1495,7 +1764,10 @@
             "column": "FIN_Payment_Schedule_Invoice",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "active",
@@ -1503,7 +1775,11 @@
             "column": "Isactive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "remittance",
@@ -1511,7 +1787,11 @@
             "column": "REM_Remittance_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "order",
@@ -1519,7 +1799,10 @@
             "column": "C_Order_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "orderPaymentInPlan",
@@ -1527,7 +1810,10 @@
             "column": "fin_payment_sched_ord_v_id",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "payment",
@@ -1535,7 +1821,10 @@
             "column": "FIN_Payment_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "paymentScheduleDetail",
@@ -1543,7 +1832,10 @@
             "column": "FIN_Payment_Scheduledetail_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "amount",
@@ -1551,7 +1843,11 @@
             "column": "Amount",
             "type": "amount",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 10
+            }
           },
           {
             "name": "currency",
@@ -1559,7 +1855,10 @@
             "column": "Currency",
             "type": "string",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "origstatus",
@@ -1567,7 +1866,10 @@
             "column": "Origstatus",
             "type": "enum",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "status",
@@ -1576,6 +1878,9 @@
             "type": "enum",
             "visibility": "readOnly",
             "required": false,
+            "validation": {
+              "maxLength": 40
+            },
             "propertyPath": "payment.status"
           },
           {
@@ -1584,7 +1889,10 @@
             "column": "Displayedaccount",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 120
+            }
           },
           {
             "name": "displayedAccount2",
@@ -1592,7 +1900,10 @@
             "column": "Displayedaccount",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 120
+            }
           },
           {
             "name": "client",
@@ -1600,7 +1911,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "id",
@@ -1608,7 +1923,11 @@
             "column": "REM_Remittanceline_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -1616,7 +1935,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1624,7 +1947,11 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "updated",
@@ -1632,7 +1959,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1640,7 +1971,11 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "businessPartner",
@@ -1722,7 +2057,9 @@
         "method": "GET",
         "path": "/remittance",
         "entity": "remittance",
-        "supportedFilters": []
+        "supportedFilters": [
+          "documentNo"
+        ]
       },
       {
         "method": "GET",
@@ -1794,7 +2131,9 @@
         "delete": true,
         "listUrl": "/sws/neo/remittance/remittance",
         "detailUrl": "/sws/neo/remittance/remittance/{id}",
-        "supportedFilters": []
+        "supportedFilters": [
+          "documentNo"
+        ]
       },
       "lines": {
         "get": true,
@@ -1942,7 +2281,7 @@
         "REM_Remittance_Type_ID": "Tipo de remesa",
         "Name": "Nombre",
         "FIN_Financial_Account_ID": "Cuenta",
-        "Duedate": "Fecha de cargo/abono",
+        "Duedate": "Fecha esperada",
         "Remittance_Status": "Estado",
         "DocumentNo": "Nº documento",
         "Line": "Línea",
@@ -1956,7 +2295,7 @@
         "REM_Remittance_Type_ID": "Tipo de remesa",
         "Name": "Nombre",
         "FIN_Financial_Account_ID": "Cuenta",
-        "Duedate": "Fecha de cargo/abono",
+        "Duedate": "Fecha esperada",
         "Remittance_Status": "Estado",
         "DocumentNo": "Nº documento",
         "Line": "Línea",
@@ -1970,7 +2309,7 @@
         "REM_Remittance_Type_ID": "Remittance Type",
         "Name": "Name",
         "FIN_Financial_Account_ID": "Account",
-        "Duedate": "Charge / Credit Date",
+        "Duedate": "Expected date",
         "Remittance_Status": "Status",
         "DocumentNo": "Document No.",
         "Line": "Line",
@@ -2076,6 +2415,22 @@
         "field": "eTARAutomaticprocess",
         "runner": "node",
         "description": "Default value for 'eTARAutomaticprocess' in remittance should be a string"
+      },
+      {
+        "id": "t-default-value-type-remittance-etgoLineCount",
+        "category": "default-value-type",
+        "entity": "remittance",
+        "field": "etgoLineCount",
+        "runner": "node",
+        "description": "Default value for 'etgoLineCount' in remittance should be a string"
+      },
+      {
+        "id": "t-default-value-type-remittance-etgoTotalAmt",
+        "category": "default-value-type",
+        "entity": "remittance",
+        "field": "etgoTotalAmt",
+        "runner": "node",
+        "description": "Default value for 'etgoTotalAmt' in remittance should be a string"
       },
       {
         "id": "t-default-value-type-remittance-processed",
@@ -2260,6 +2615,22 @@
         "field": "eTARAutomaticprocess",
         "runner": "node",
         "description": "Field 'eTARAutomaticprocess' should be present in remittance"
+      },
+      {
+        "id": "t-field-presence-remittance-etgoLineCount",
+        "category": "field-presence",
+        "entity": "remittance",
+        "field": "etgoLineCount",
+        "runner": "node",
+        "description": "Field 'etgoLineCount' should be present in remittance"
+      },
+      {
+        "id": "t-field-presence-remittance-etgoTotalAmt",
+        "category": "field-presence",
+        "entity": "remittance",
+        "field": "etgoTotalAmt",
+        "runner": "node",
+        "description": "Field 'etgoTotalAmt' should be present in remittance"
       },
       {
         "id": "t-field-presence-remittance-financialAccount",
@@ -2476,6 +2847,22 @@
         "field": "eTARAutomaticprocess",
         "runner": "node",
         "description": "Field 'eTARAutomaticprocess' should have type 'boolean' in remittance"
+      },
+      {
+        "id": "t-field-type-remittance-etgoLineCount",
+        "category": "field-type",
+        "entity": "remittance",
+        "field": "etgoLineCount",
+        "runner": "node",
+        "description": "Field 'etgoLineCount' should have type 'number' in remittance"
+      },
+      {
+        "id": "t-field-type-remittance-etgoTotalAmt",
+        "category": "field-type",
+        "entity": "remittance",
+        "field": "etgoTotalAmt",
+        "runner": "node",
+        "description": "Field 'etgoTotalAmt' should have type 'number' in remittance"
       },
       {
         "id": "t-field-type-remittance-financialAccount",
@@ -3023,6 +3410,14 @@
         "description": "Rule 'Settle Undo' (process) should be declared"
       },
       {
+        "id": "t-searchable-filters-remittance-documentNo",
+        "category": "searchable-filters",
+        "entity": "remittance",
+        "field": "documentNo",
+        "runner": "node",
+        "description": "Field 'documentNo' should be a supported filter for remittance"
+      },
+      {
         "id": "t-selector-endpoint-lines-businessPartner",
         "category": "selector-endpoint",
         "entity": "lines",
@@ -3358,22 +3753,23 @@
       }
     ],
     "summary": {
-      "total": 178,
+      "total": 185,
       "byCategory": {
         "action-endpoint": 6,
         "crud-flags": 2,
-        "default-value-type": 7,
-        "field-presence": 27,
-        "field-type": 27,
+        "default-value-type": 9,
+        "field-presence": 29,
+        "field-type": 29,
         "readonlylogic-evaluable": 10,
         "readonlylogic-valid": 10,
         "rule-declared": 47,
+        "searchable-filters": 1,
         "selector-endpoint": 6,
         "system-field": 34,
         "visibility": 2
       },
       "byRunner": {
-        "node": 178,
+        "node": 185,
         "junit": 0
       }
     }

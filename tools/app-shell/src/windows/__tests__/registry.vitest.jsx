@@ -1,11 +1,13 @@
 // @covers tools/app-shell/src/windows/registry.js
 // @covers tools/app-shell/src/windows/RedirectWindow.jsx
 // @covers tools/app-shell/src/menu.json
+// @covers tools/app-shell/src/lib/capabilityVisibility.js
 // The remittance loader test below resolves the route guard, not the generated window behind it:
 // stubbing the generated module keeps that import light (the full window timed out under suite load).
 vi.mock('@generated/remittance/generated/web/remittance/index.jsx', () => ({ default: () => null }));
 import { buildMenuGroups, getAllWindowNames, apiOnlyWindows, buildWindowMap, filterMenuGroupsByAccess, hasAccessibleReportInGroup } from '../registry';
 import menuConfig from '../../menu.json';
+import { isHiddenByCapability } from '../../lib/capabilityVisibility.js';
 import { filterMenuGroups, isSearchableMenuItem } from '../../lib/globalSearchMenu.js';
 import { defaultNavigation, optionalNavigation, hiddenNavigation, navigationProfiles, expectedNavigation, navigationPermissions, expectNavigation } from './navigationExpectations.js';
 
@@ -686,7 +688,6 @@ describe('registry', () => {
     const NOT_DISMISSED = false;
     const gated = defaultNavigation.filter(entry => entry.windowId || entry.processId || entry.obuiappProcessId || entry.accessWindowId || entry.capability);
     const ungated = defaultNavigation.filter(entry => !gated.includes(entry));
-    const proof = optionalNavigation.filter(entry => entry.proof);
 
     it('requires review of every default, optional and hidden catalog entry', () => {
       expect(menuConfig.menu.flatMap(group => group.items.map(item => item.name)).sort()).toEqual([
@@ -701,7 +702,7 @@ describe('registry', () => {
 
     it('keeps permission namespaces and identities aligned with independent sources', () => {
       const items = menuConfig.menu.flatMap(group => group.items);
-      const keys = ['windowId', 'processId', 'obuiappProcessId', 'accessWindowId', 'capability'];
+      const keys = ['windowId', 'processId', 'obuiappProcessId', 'accessWindowId', 'capability', 'hideWhenCapability'];
       for (const expected of [...defaultNavigation, ...optionalNavigation.filter(entry => !entry.app)]) {
         const actual = items.find(item => item.name === expected.name);
         expect(actual, expected.name).toBeDefined();
@@ -723,16 +724,14 @@ describe('registry', () => {
       const groups = filterMenuGroupsByAccess(
         buildMenuGroups(profile.apps, { appStoreUnlocked: profile.marketplace }), allowedIds, capabilities, windowAccess, NOT_DISMISSED,
       );
-      // Proof visibility belongs to SideMenu, not the registry. Its real flag
-      // behavior is exercised in SideMenu.vitest.jsx using these same profiles.
-      expectNavigation(groups, expectedNavigation({ ...profile, proof: true }));
+      expectNavigation(groups, expectedNavigation(profile));
     });
 
     it.each(navigationProfiles)('ungated optional navigation without role grants: $label', profile => {
       const groups = filterMenuGroupsByAccess(
         buildMenuGroups(profile.apps, { appStoreUnlocked: profile.marketplace }), new Set(), {}, {}, NOT_DISMISSED,
       );
-      expectNavigation(groups, expectedNavigation({ ...profile, proof: true }).filter(entry => !gated.includes(entry)));
+      expectNavigation(groups, expectedNavigation(profile).filter(entry => !gated.includes(entry)));
     });
 
     it.each(gated)('single grant: $name', entry => {
@@ -750,7 +749,7 @@ describe('registry', () => {
       const capabilitySiblings = entry.capability
         ? defaultNavigation.filter(candidate => candidate !== entry && candidate.capability === entry.capability)
         : [];
-      const expected = [...new Set([...ungated, ...proof, entry, ...bypassedAnchors, ...capabilitySiblings])];
+      const expected = [...new Set([...ungated, entry, ...bypassedAnchors, ...capabilitySiblings])];
       expectNavigation(groups, expected);
     });
 
@@ -758,7 +757,7 @@ describe('registry', () => {
       // Non-admin exercises anchor denial rather than its admin bypass.
       const remaining = defaultNavigation.filter(candidate => candidate !== entry && !candidate.capability);
       const { allowedIds, capabilities, windowAccess, reportAccess } = navigationPermissions(remaining);
-      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED, reportAccess), [...remaining, ...proof]);
+      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED, reportAccess), remaining);
     });
 
     // ETP-5395 — `isOwner` is a distinct capability name from
@@ -778,25 +777,66 @@ describe('registry', () => {
 
     it.each(defaultNavigation.filter(entry => entry.accessWindowId))('read-only anchor grant: $name', entry => {
       const { allowedIds, capabilities, windowAccess, reportAccess } = navigationPermissions([entry], 'read-only');
-      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED, reportAccess), [...ungated, ...proof, entry]);
+      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED, reportAccess), [...ungated, entry]);
     });
 
     it.each([{}, null])('admin bypass with window map %j preserves the entire catalog', windowAccess => {
       const { allowedIds, capabilities } = navigationPermissions();
-      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED), [...defaultNavigation, ...proof]);
+      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED), defaultNavigation);
     });
 
     it.each([
       { label: 'denied', allowedIds: new Set(), capabilities: {}, windowAccess: {} },
       { label: 'maps loading', allowedIds: new Set(), capabilities: null, windowAccess: null },
     ])('$label exposes only ungated entries', ({ allowedIds, capabilities, windowAccess }) => {
-      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED), [...ungated, ...proof]);
+      expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED), ungated);
     });
 
     it('null role-menu fallback opens only the membership axis, not capabilities or anchors', () => {
       expectNavigation(filterMenuGroupsByAccess(buildMenuGroups(), null, {}, {}, NOT_DISMISSED), [
-        ...defaultNavigation.filter(entry => !entry.accessWindowId && !entry.capability), ...proof,
+        ...defaultNavigation.filter(entry => !entry.accessWindowId && !entry.capability),
       ]);
+    });
+  });
+
+  // ETP-6365 — `hideWhenCapability`, the negation of `capability`: the Currency Conversion
+  // redesign (Settings, `capability: currencyConversionV2`) and its legacy entry (Finance, the
+  // pre-ETP-6365 "Conversion Rates", `hideWhenCapability: currencyConversionV2`) share the
+  // `conversion-rates` route; exactly one is visible, the legacy one by default.
+  describe('capability alternates — conversion-rates (ETP-6365)', () => {
+    const entriesFor = (capabilities) => filterMenuGroupsByAccess(buildMenuGroups(), new Set(['116']), capabilities, {}, false)
+      .flatMap(group => group.items.map(item => ({ group: group.group, ...item })))
+      .filter(item => (item.path || item.name) === 'conversion-rates');
+
+    it('flag on: only the redesign, in Settings', () => {
+      expect(entriesFor({ currencyConversionV2: true })).toEqual([
+        expect.objectContaining({ name: 'conversion-rates', group: 'Settings', label: 'Currency Conversion' }),
+      ]);
+    });
+
+    it.each([
+      ['flag off', { currencyConversionV2: false }],
+      ['capability not published', {}],
+      ['capabilities still loading (null)', null],
+    ])('%s: only the legacy entry, in Finance with its old label', (_label, capabilities) => {
+      expect(entriesFor(capabilities)).toEqual([
+        expect.objectContaining({
+          name: 'conversion-rates-legacy', group: 'Finance', label: 'Conversion Rates', favname: 'Conversion Rates',
+          path: 'conversion-rates', windowId: '116',
+        }),
+      ]);
+    });
+
+    it('isHiddenByCapability: capability fails closed, hideWhenCapability fails open', () => {
+      const gated = { capability: 'k' };
+      const alternate = { hideWhenCapability: 'k' };
+      for (const capabilities of [null, undefined, {}, { k: false }]) {
+        expect(isHiddenByCapability(gated, capabilities)).toBe(true);
+        expect(isHiddenByCapability(alternate, capabilities)).toBe(false);
+      }
+      expect(isHiddenByCapability(gated, { k: true })).toBe(false);
+      expect(isHiddenByCapability(alternate, { k: true })).toBe(true);
+      expect(isHiddenByCapability({}, null)).toBe(false);
     });
   });
 
