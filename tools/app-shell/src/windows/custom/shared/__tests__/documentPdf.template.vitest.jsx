@@ -203,3 +203,44 @@ describe('DOCUMENT_TEMPLATE — reject reason in the observations', () => {
     expect(html).not.toContain('Motivo');
   });
 });
+
+// ETP-6598 — the fiscal QR block: TicketBAI (QR + identifier above it) or Verifactu (legal label
+// and caption), never both. The builders fill at most one data URL; the template's else-chain keeps
+// it one block even if both were ever handed in.
+describe('DOCUMENT_TEMPLATE — fiscal QR block (TicketBAI / Verifactu)', () => {
+  const QR = 'data:image/png;base64,AAAA';
+
+  it('prints the TicketBAI QR with its identifier above it', () => {
+    const html = renderTemplate({ ticketbaiQrDataUrl: QR, ticketbaiId: 'TBAI-B123-301026-abc-123' });
+    const body = html.slice(html.indexOf('<body>'));
+
+    expect(body).toContain('<div class="inv-tbai-qr">');
+    expect(body.indexOf('TBAI-B123-301026-abc-123')).toBeLessThan(body.indexOf('class="inv-tbai-qr-img"'));
+    expect(body).not.toContain('QR Tributario');
+  });
+
+  it('prints only the TicketBAI block when both data URLs are present', () => {
+    const html = renderTemplate({ ticketbaiQrDataUrl: QR, ticketbaiId: 'TBAI-1', verifactuQrDataUrl: QR });
+    const body = html.slice(html.indexOf('<body>'));
+
+    expect(body.match(/data:image\/png;base64,AAAA/g)).toHaveLength(1);
+    expect(body).not.toContain('<div class="inv-verifactu-qr">');
+  });
+
+  it('keeps the Verifactu block when there is no TicketBAI QR', () => {
+    const html = renderTemplate({ verifactuQrDataUrl: QR });
+    const body = html.slice(html.indexOf('<body>'));
+
+    expect(body).toContain('<div class="inv-verifactu-qr">');
+    expect(body).toContain('QR Tributario:');
+    expect(body).not.toContain('<div class="inv-tbai-qr">');
+  });
+
+  it('prints no fiscal block at all without a QR', () => {
+    const body = renderTemplate({ ticketbaiId: 'TBAI-1' });
+
+    expect(body).not.toContain('<div class="inv-tbai-qr">');
+    expect(body).not.toContain('<div class="inv-verifactu-qr">');
+    expect(body).not.toContain('TBAI-1');
+  });
+});

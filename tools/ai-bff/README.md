@@ -305,6 +305,32 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   replicas, so behind a load balancer use session affinity or accept the
   fallback to the DB history on a cache miss.
 
+## Logs (request and error lines)
+
+The BFF writes **one JSON object per line** (no ANSI, no multi-line output) so CloudWatch keeps each
+event whole. Info and below go to stdout; `error` goes to stderr. Fields common to every line:
+`time`, `level`, `service:"ai-bff"`, `msg`.
+
+| `msg` | Level | Extra fields |
+|---|---|---|
+| `request` | `info`, or `error` when `status >= 500` | `method`, `route` (`/api/ai/chat` or `unmatched`, never the raw URL or query), `status`, `duration_ms`, `request_id`; `aborted:true` if the client left; `stream_error:true` if the model stream failed after the headers were sent (the status is then 200) |
+| `chat request failed` | `error` | `request_id`, `error` `{name,message,stack,statusCode?,url?}` |
+| `model stream error` | `error` | same as above |
+| `bad request` | `warn` | `request_id`, `error` `{name,message}` |
+| `trace` | `info` | `stage`, `payload` (see *Tracing a conversation*) |
+| `listening` | `info` | `port` |
+
+- `GET /health` writes no line (it is the target group's health check).
+- Every response carries `X-Request-Id`: a valid incoming `x-request-id` or ALB `x-amzn-trace-id`
+  (`^[\w.:=;-]{1,128}$`) is reused, otherwise a UUID is generated. The error lines and the request
+  line of the same call share it.
+- Never logged: bodies, `Authorization`, `Cookie`, API keys or the model provider's `responseBody`
+  (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`; after the SDK's retries those two come from the
+  `AI_RetryError`'s `lastError`).
+- `LOG_LEVEL` (`debug`, `info` default, `warn`, `error`) sets the minimum level.
+- This replaces the old text lines, such as `[ai-bff] model stream error:`. Any CloudWatch filter or
+  Datadog rule that matched that text must match `"msg":"model stream error"` instead.
+
 ## Tracing a conversation
 
 Both halves of the loop are traced, and both are needed: MCP tools (`etendo_list`,
@@ -314,9 +340,10 @@ never reach this process.
 
 | Where | Output | Shows |
 |---|---|---|
-| BFF stdout | `[ai-bff:tools]`, `[ai-bff:step]` | which tools were offered, and every tool call + result the model made |
+| BFF stdout | JSON lines `msg:"trace"` with `stage` `tools` / `step` | which tools were offered, and every tool call + result the model made |
 | Browser console (DEV only) | `[copilot:tool] call/result/error/turn` | the args the browser received, what it answered, and the assistant turn's parts |
 
+Each trace is one single-line JSON object whose `payload` is a string, so CloudWatch keeps it as one event.
 Silence them with `AI_BFF_TRACE=off` (server) or
 `window.__ETENDO_COPILOT_TRACE__ = false` (browser). Server payloads are
 truncated to `AI_BFF_TRACE_MAX` characters (default 1500) because a single

@@ -857,6 +857,15 @@ correctly LEFT date-gated (`sifSending.js`'s new-send eligibility) live in
 [`sales-invoice.md` — "Config-independent fiscal status badge in invoice preview —
 ETP-5229"](sales-invoice.md#config-independent-fiscal-status-badge-in-invoice-preview--etp-5229).
 
+**SII scope by date (ETP-6598).** A purchase invoice is in SII scope when its **accounting
+date** (`accountingDate`, `DateAcct`) is on or after the org's SII adoption date; a sales invoice
+uses its invoice date instead. The SII column of `PurchaseInvoiceHeaderTable.jsx` (and of
+`artifacts/purchase-invoice/custom/InvoiceHeaderTable.jsx`) calls
+`isSiiInvoiceEligibleByDate(row, false, earliestSiiCutoverDate)` from `shared/fiscalTargets.js`,
+the single helper every SII date gate uses (send action, preview, SIF tab, lists, fiscal monitor),
+rather than `isSifEligibleByDate` with a hand-picked field. Full rule and the list of consumers:
+`sales-invoice.md`, "SII scope by date: sales by invoice date, purchases by accounting date".
+
 **Correction (ETP-5229, item #16) — "no date gate at all" was itself wrong.** Live
 testing found that removing the gate entirely made SII/TBAI status badges show for
 invoices dated before the org ever configured that system at all — e.g. an invoice dated

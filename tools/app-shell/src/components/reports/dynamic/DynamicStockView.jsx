@@ -62,7 +62,7 @@ function initialState(orgId, today, report, pickers) {
     groupBy: defaultOf('groupBy', 'warehouse'), thenBy: defaultOf('thenBy', 'none'), measure: defaultOf('measure', 'both'),
     sortBy: '', sortDir: 'asc',
   };
-  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null });
+  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   return state;
 }
 
@@ -94,7 +94,7 @@ function buildStockChips({ state, ui, label, fmt, orgName, multiOrg, pickers, co
   return [
     { key: 'stockDate', label: ui('stockReportStockAsOf'), value: fmt(state.dateTo) },
     multiOrg && orgName && { key: 'org', label: label('orgId'), value: orgName },
-    ...pickers.map(({ name }) => state[name] && { key: name, label: label(name), value: state[`_display_${name}`] || state[name], clear: { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null } }),
+    ...pickers.map(({ name }) => state[name] && { key: name, label: label(name), value: state[`_display_${name}`] || state[name], clear: { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null } }),
     compareDate && { key: 'compare', label: ui('dynamicReportComparedWith'), value: fmt(compareDate), clear: { compare: '' } },
   ].filter(Boolean);
 }

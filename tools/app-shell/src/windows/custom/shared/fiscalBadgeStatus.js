@@ -1,4 +1,4 @@
-import { isSifEligibleByDate, isVerifactuEligibleByDate, isTbaiStatusNotApplicable } from './fiscalTargets.js';
+import { isSiiInvoiceEligibleByDate, isVerifactuEligibleByDate, isTbaiStatusNotApplicable } from './fiscalTargets.js';
 import { normalizeVerifactuStatus } from './FiscalStatusBadge.jsx';
 
 /**
@@ -11,9 +11,12 @@ import { normalizeVerifactuStatus } from './FiscalStatusBadge.jsx';
  * code (SII / Verifactu `'PE'`, TicketBAI `'Pendiente'`) — ETP-5229 item #17.
  */
 
-/** SII books by accounting date against the earliest SII cutover of the org. */
+/**
+ * SII gates a SALES invoice on its invoice date against the earliest SII cutover of the org
+ * (ETP-6598 — see `getSiiReferenceDate`; this module only serves sales rows).
+ */
 export function siiBadgeStatus(row, earliestSiiCutoverDate) {
-  return isSifEligibleByDate(row?.accountingDate, earliestSiiCutoverDate) ? (row?.aeatsiiEstado ?? 'PE') : null;
+  return isSiiInvoiceEligibleByDate(row, true, earliestSiiCutoverDate) ? (row?.aeatsiiEstado ?? 'PE') : null;
 }
 
 /** TicketBAI: the adoption-date gate already lives in the stored column; `NoAplica` is a dash. */

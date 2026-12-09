@@ -38,6 +38,18 @@
 
 tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
 .report-empty { padding: 48px 0; text-align: center; color: #888; font-size: 14px; }
+/* ETP-6618: the dynamic view's export */
+.tax-kpis { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0 16px; }
+.tax-kpi { flex: 1 1 0; min-width: 120px; border: 1px solid #ccd; border-radius: 6px; padding: 6px 10px; }
+.tax-kpi span { display: block; font-size: 10px; color: #555; }
+.tax-kpi strong { font-size: 14px; }
+.tax-kpi em { display: block; font-size: 9px; color: #777; font-style: normal; }
+.tax-side td { font-weight: bold; font-size: 13px; background: var(--color-accent-highlight-muted); color: var(--color-accent-highlight-foreground); border-top: 2px solid var(--color-primary); }
+.tax-group td { font-weight: 600; font-size: 12px; background: #f5f7fa; }
+.tax-group-sub td { font-weight: 500; font-size: 11px; }
+.tax-invoice td { border: none; font-size: 11px; }
+.tax-count { font-weight: normal; color: #666; font-size: 10px; margin-left: 6px; }
+.tax-invoice td.tax-date { white-space: nowrap; }
 .region-title { font-size: 13px; font-weight: bold; margin: 28px 0 0; color: #1e3a5f; border-bottom: 2px solid #1e3a5f; padding-bottom: 3px; }
 </style></head>
 <body><div class="report-container">
@@ -54,6 +66,13 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     {{/each}}
   </div>
   {{/if}}
+
+  {{!-- ETP-6618: the dynamic view's export (flag `dynamic-tax-report`). `meta.taxes` comes from core's buildRenderTaxes,
+        only when the view sent `expandedGroups` and the handler answered its `view`: the KPIs and the tree as the screen
+        shows it (open groups only). Without it, the classic three regions below render exactly as before. --}}
+  {{#if meta.taxes}}
+  {{> taxesView taxes=meta.taxes}}
+  {{else}}
 
   {{!-- ================================================================ --}}
   {{!-- REGION 1: DETAIL                                                 --}}
@@ -110,6 +129,8 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
   {{#if (eq meta.params.transactionType 'B')}}
     {{#if rows.purchase.summaryByRate.length}}{{> rateSection groups=rows.purchase.summaryByRate label=meta.labels.purchasesPayments}}{{/if}}
     {{#if rows.sales.summaryByRate.length}}{{> rateSection groups=rows.sales.summaryByRate label=meta.labels.salesReceipts}}{{/if}}
+  {{/if}}
+
   {{/if}}
 
   {{#if meta.isInteractive}}
@@ -281,6 +302,81 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     {{/each}}
   </tbody>
 </table>
+{{/inline}}
+
+{{!-- ================================================================ --}}
+{{!-- PARTIAL (ETP-6618): the dynamic view's KPIs and tree              --}}
+{{!-- ================================================================ --}}
+{{#*inline "taxesView"}}
+{{#if taxes.kpis.length}}
+<div class="tax-kpis">
+  {{#each taxes.kpis}}
+  <div class="tax-kpi">
+    <span>{{label}}</span>
+    <strong>{{#if (eq type 'count')}}{{value}}{{else}}{{formatCurrency value}}{{/if}}</strong>
+    {{#if (eq id 'difference')}}<em>{{@root.meta.labels.differenceDisclaimer}}</em>{{/if}}
+  </div>
+  {{/each}}
+</div>
+{{/if}}
+{{#if taxes.rows.length}}
+<table class="report-table">
+  <thead><tr>
+    {{!-- The screen's columns (story scope 8): both dates, contact, NIF, country and region. The bands span the first 8. --}}
+    <th style="width:16%">{{@root.meta.labels.docNo}}</th>
+    <th style="width:9%">{{@root.meta.labels.docType}}</th>
+    <th style="width:7%">{{@root.meta.labels.docDate}}</th>
+    <th style="width:7%">{{@root.meta.labels.acctDate}}</th>
+    <th style="width:13%">{{@root.meta.labels.contact}}</th>
+    <th style="width:8%">{{@root.meta.labels.bpTaxId}}</th>
+    <th style="width:6%">{{@root.meta.labels.country}}</th>
+    <th style="width:6%">{{@root.meta.labels.region}}</th>
+    <th style="width:5%" class="cell-amount">{{@root.meta.labels.rate}}</th>
+    <th style="width:8%" class="cell-amount">{{@root.meta.labels.taxBaseAmt}}</th>
+    <th style="width:7%" class="cell-amount">{{@root.meta.labels.taxAmt}}</th>
+    <th style="width:8%" class="cell-amount">{{@root.meta.labels.totalAmt}}</th>
+  </tr></thead>
+  <tbody>
+    {{#each taxes.rows}}
+    {{#if (eq kind 'side')}}
+    <tr class="tax-side">
+      <td colspan="8">{{label}}<span class="tax-count">{{invoiceCount}} {{@root.meta.labels.invoices}}</span></td>
+      <td></td>
+      <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
+      <td class="cell-amount">{{formatCurrency taxAmt}}</td>
+      <td class="cell-amount">{{formatCurrency totalAmt}}</td>
+    </tr>
+    {{else if (eq kind 'group')}}
+    <tr class="{{#if (eq depth 1)}}tax-group{{else}}tax-group-sub{{/if}}">
+      <td colspan="8" style="padding-left: {{depth}}0px">{{title}}{{#if bpTaxId}} · {{bpTaxId}}{{/if}}<span class="tax-count">{{#if (eq level 'rate')}}{{contactCount}} {{@root.meta.labels.contacts}}{{else}}{{invoiceCount}} {{@root.meta.labels.invoices}}{{/if}}</span></td>
+      {{!-- A null rate (a group mixing rates, a contact) prints blank; 0 (Exento) prints, as on screen. --}}
+      <td class="cell-amount">{{#if (eq rate null)}}{{else if (eq rate undefined)}}{{else}}{{formatNumber rate}}{{/if}}</td>
+      <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
+      <td class="cell-amount">{{formatCurrency taxAmt}}</td>
+      <td class="cell-amount">{{formatCurrency totalAmt}}</td>
+    </tr>
+    {{else}}
+    <tr class="tax-invoice">
+      <td style="padding-left: {{depth}}0px"><span class="doc-link" data-report-action="navigate-invoice" data-invoice-id="{{invoiceId}}">{{docNo}}</span></td>
+      <td>{{docType}}</td>
+      <td class="tax-date">{{formatDateDisplay docDate}}</td>
+      <td class="tax-date">{{formatDateDisplay acctDate}}</td>
+      <td>{{bPartner}}</td>
+      <td>{{bpTaxId}}</td>
+      <td>{{bpCountry}}</td>
+      <td>{{bpRegion}}</td>
+      <td class="cell-amount">{{#if (eq rate null)}}{{else if (eq rate undefined)}}{{else}}{{formatNumber rate}}{{/if}}</td>
+      <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
+      <td class="cell-amount">{{formatCurrency taxAmt}}</td>
+      <td class="cell-amount">{{formatCurrency totalAmt}}</td>
+    </tr>
+    {{/if}}
+    {{/each}}
+  </tbody>
+</table>
+{{else}}
+<div class="report-empty">{{@root.meta.labels.noData}}</div>
+{{/if}}
 {{/inline}}
 
 </body></html>
