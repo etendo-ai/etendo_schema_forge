@@ -20,6 +20,8 @@ import { SETTLEMENT_KIND_KEY_390, missingPeriodsLabel } from './preload390.js';
 // system notice banner (`@/components/InfoBanner.jsx`); only the intro hint stays muted text.
 const WARNING_KEY = Object.freeze({
   DRAFT_303: 'fm.m390.preload.warning.draft',
+  // ETP-5716 — a draft left out because a submitted 303 already covers its months.
+  DRAFT_303_IGNORED: 'fm.m390.preload.warning.draft_ignored',
   PRIOR_CARRY_UNKNOWN: 'fm.m390.preload.warning.prior_carry_unknown',
   REFUND_WITHOUT_MONTHLY_REGISTER: 'fm.m390.preload.warning.refund_without_register',
   COMPUTE_FAILED: 'fm.m390.preload.warning.compute_failed',

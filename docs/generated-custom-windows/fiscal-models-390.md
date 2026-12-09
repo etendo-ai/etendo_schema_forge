@@ -342,7 +342,9 @@ filtered and paged):
 ### Preload from the 303s and cuadre (`preload390.js`, ETP-5716)
 
 Data: `GET /fiscal390/preload` (`fetchPreload390`, hook `usePreload390`). The backend contract —
-which 303 counts per period (latest submitted, else latest draft), the boxes it uses (snapshot or
+which 303 counts per period (latest submitted, else latest draft; a draft whose months a
+submitted 303 already covers, e.g. a monthly `01` under a submitted `T1`, is ignored and never
+changes the year's periodicity — `DRAFT_303_IGNORED`), the boxes it uses (snapshot or
 live + `manualOverrides`, period figure = [69] − [112]) and the full **303 → 390 mapping table with its
 AEAT justification** — is in `com.etendoerp.go/docs/aeat-390-endpoints.md`, "GET
 /fiscal390/preload". In short: [69] > 0 → `INGRESAR_<closing month>` ([95]); refunds →
@@ -392,7 +394,8 @@ gasóleos y biocarburantes). The period figure is [69] − [112] (the 303's resu
   (`fetchDeclaration` → `onOpenDeclaration` → FiscalModelsPage's one-shot `declAdded`). Below it:
   the territory note, the non-blocking "Faltan Modelos 303 de <año> (…)" (same key as the
   Nueva declaración notice's full sentence, `fm.m390.new_decl.missing_303`) and the preload warnings (draft 303s,
-  unknown [110] carry, refund without monthly register, compute failed, last period missing).
+  draft 303s ignored because a submitted 303 covers their period — `DRAFT_303_IGNORED`,
+  `fm.m390.preload.warning.draft_ignored` —, unknown [110] carry, refund without monthly register, compute failed, last period missing).
 - **Cuadre** (`Reconciliation390`, a full-width banner between the KPI cards and the tabs, with
   the cards' 20px gutter — the system notice banner `InfoBanner`, see "Notices of the 390 screen"):
   `reconcile390(result on screen,

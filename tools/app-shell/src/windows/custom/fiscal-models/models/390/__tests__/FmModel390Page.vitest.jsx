@@ -895,6 +895,17 @@ describe('FmModel390Page — preload from the 303s and cuadre (ETP-5716)', () =>
     await waitFor(() => expect(onOpenDeclaration).toHaveBeenCalledWith(target));
   });
 
+  // ETP-5716 — a draft 303 whose months a submitted 303 already covers (a monthly 01 under a
+  // submitted T1) is left out by the backend and reported as DRAFT_303_IGNORED: it must be shown.
+  it('shows the warning for a draft 303 ignored because a submitted 303 covers its period', async () => {
+    fetchPreload390.mockResolvedValue({ ...PRELOAD, warnings: [{ code: 'DRAFT_303_IGNORED', periods: '01,02' }] });
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidaciones');
+    const banner = await screen.findByTestId('Settlements303Table390__warning_DRAFT_303_IGNORED');
+    expect(banner.className).toContain('bg-status-warning');
+    expect(banner.textContent).toContain('fm.m390.preload.warning.draft_ignored');
+  });
+
   it('the cuadre is OK only when equal at cents (no tolerance) and a warning otherwise', async () => {
     fetchPreload390.mockResolvedValue({ ...PRELOAD, expectedResult: '360.00', missingPeriods: [] });
     const { unmount } = render(<FmModel390Page decl={makeDecl({ manualData: { aeatPreloaded: {} } })} {...props()} />);
