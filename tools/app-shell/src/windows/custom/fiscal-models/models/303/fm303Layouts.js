@@ -1128,16 +1128,20 @@ export function getMissingRequiredFields(year, period, identification) {
 
 /** Period code of a monthly January declaration (`fiscalPeriods.js`: '01'..'12' are months). */
 const MONTHLY_JANUARY = '01';
+/** Quarterly period codes ('T1'..'T4'). */
+const QUARTER_PERIOD = /^T[1-4]$/;
 
 /**
- * ETP-5716 — casilla 112 is available from period 02 only (DR303e26v101, Nota 2), so a MONTHLY
- * January cannot carry it; a quarterly 1T can. Single rule read by the layout (locks the cell),
- * `recomputeDerivedBoxes` (keeps a stored value off casilla 71) and `applyBoxParams` (does not
- * send it; the backend answers 400 INVALID_BOX_INPUT for an amount there, classic throws).
- * Only the canonical period code counts: a bare number is ambiguous between month and quarter.
+ * ETP-5716 — casilla 112 only exists for a MONTHLY declaration of periods 02-12 (DR303e26v101
+ * page 3 [112] Nota 2 "Sólo para periodo 02 y siguientes"; page 1 position 130 Nota 8 "0 = Para los
+ * periodos 1T, 2T, 3T, 4T y 01"), so a quarter or a monthly January cannot carry it. Single rule
+ * read by the layout (locks the cell), `recomputeDerivedBoxes` (keeps a stored value off casilla
+ * 71) and `applyBoxParams` (does not send it; the backend answers 400 INVALID_BOX_INPUT for an
+ * amount there, classic throws, and the 390 preload drops it too). Only canonical period codes
+ * count: a bare number is ambiguous between month and quarter.
  */
 export function isBox112Unavailable303(period) {
-  return period === MONTHLY_JANUARY;
+  return period === MONTHLY_JANUARY || QUARTER_PERIOD.test(String(period ?? ''));
 }
 
 // Locks casilla 112 (shown, no pencil, reason on hover) wherever the layout carries it.
@@ -1148,7 +1152,7 @@ function lockBox112(section) {
     return {
       ...row,
       rows: row.rows.map(r => (r.cells?.includes(112)
-        ? { ...r, editable: false, disabledTitleKey: 'fm.box.row.pago_cuenta_hidrocarburos_disabled_january' }
+        ? { ...r, editable: false, disabledTitleKey: 'fm.box.row.pago_cuenta_hidrocarburos_disabled_period' }
         : r)),
     };
   });

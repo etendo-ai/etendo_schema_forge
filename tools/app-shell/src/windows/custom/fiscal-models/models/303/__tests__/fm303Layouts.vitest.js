@@ -798,7 +798,7 @@ function bicolumnRowIds(layout) {
 }
 
 describe('getLayout303 — casilla 112 (ETP-5716)', () => {
-  it.each([[2026, 'T1'], [2026, '02'], [2027, 'T4']])('%s %s: 112 is an editable row right before 71', (year, period) => {
+  it.each([[2026, '02'], [2026, '12'], [2027, '07']])('%s %s: 112 is an editable row right before 71', (year, period) => {
     const layout = getLayout303(year, period);
     const row = findRowByCell(layout.sections, 112);
     expect(row.id).toBe('pago_cuenta_hidrocarburos');
@@ -830,24 +830,30 @@ describe('getLayout303 — casilla 112 (ETP-5716)', () => {
     }
   });
 
-  // DR303e26v101 Nota 2: casilla 112 is available from period 02 only, so a monthly January
-  // shows it locked, with the reason; a quarterly 1T keeps it.
-  it('2026 monthly 01: 112 is shown but locked, with the reason as its tooltip', () => {
-    const row = findRowByCell(getLayout303(2026, '01').sections, 112);
+  // DR303e26v101 page 3 [112] Nota 2 ("Sólo para periodo 02 y siguientes") and page 1 position
+  // 130 Nota 8 ("0 = Para los periodos 1T, 2T, 3T, 4T y 01"): only a monthly 02-12 carries 112.
+  // Quarters and the monthly January show it locked, with the reason.
+  it.each(['01', 'T1', 'T2', 'T3', 'T4'])('2026 %s: 112 is shown but locked, with the reason as its tooltip', (period) => {
+    const row = findRowByCell(getLayout303(2026, period).sections, 112);
     expect(row.id).toBe('pago_cuenta_hidrocarburos');
     expect(row.editable).toBe(false);
-    expect(row.disabledTitleKey).toBe('fm.box.row.pago_cuenta_hidrocarburos_disabled_january');
-    expect(findRowByCell(getLayout303(2026, 'T1').sections, 112).disabledTitleKey).toBeUndefined();
+    expect(row.disabledTitleKey).toBe('fm.box.row.pago_cuenta_hidrocarburos_disabled_period');
   });
 
-  it('the January tooltip exists in every locale (es_AR in voseo)', () => {
+  it('the lock tooltip exists in every locale and says "periodo" without an accent', () => {
     for (const dict of [esES, enUS, esAR]) {
       const labels = dict.genericLabels ?? dict;
-      expect(labels['fm.box.row.pago_cuenta_hidrocarburos_disabled_january']).toMatch(/02/);
+      expect(labels['fm.box.row.pago_cuenta_hidrocarburos_disabled_period']).toMatch(/02/);
+      expect(labels['fm.box.row.pago_cuenta_hidrocarburos_disabled_january']).toBeUndefined();
+    }
+    for (const dict of [esES, esAR]) {
+      const labels = dict.genericLabels ?? dict;
+      expect(labels['fm.box.row.pago_cuenta_hidrocarburos_disabled_period']).toMatch(/^Solo en declaraciones mensuales a partir del periodo 02/);
+      expect(labels['fm.box.row.pago_cuenta_hidrocarburos']).not.toMatch(/período/);
     }
   });
 
-  it.each([['01', true], [1, false], ['T1', false], ['02', false], ['12', false], [null, false], ['0A', false]])(
+  it.each([['01', true], ['T1', true], ['T4', true], [1, false], ['02', false], ['12', false], [null, false], ['0A', false]])(
     'isBox112Unavailable303(%s) is %s', (period, expected) => {
       expect(isBox112Unavailable303(period)).toBe(expected);
     });

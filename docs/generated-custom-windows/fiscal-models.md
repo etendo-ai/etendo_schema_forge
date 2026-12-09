@@ -1601,17 +1601,19 @@ the period's modelos 319. Etendo does not keep the modelo 319, so it is a **manu
   position 130 to `1` when it is greater than zero (`aeat-303-submit-endpoint.md`, "Box [112]").
 - **Modelo 390:** the 390 preloads the year's Σ [112] into its own [112] and block 9 carries each
   303 after its [112], so both sides of PAR016 match (see `fiscal-models-390.md`).
-- **Not in a monthly January:** the record design makes [112] available from period 02 only
-  (DR303e26v101, Nota 2). For a monthly declaration of period `01` (quarterly `T1` is not
-  affected) one rule, `isBox112Unavailable303(period)` in `fm303Layouts.js`, drives every layer:
-  `getLayout303` keeps the row but locks it (`editable: false`, no pencil, muted cell) with the
-  reason as its tooltip (`disabledTitleKey` →
-  `fm.box.row.pago_cuenta_hidrocarburos_disabled_january`, es_ES/en_US/es_AR);
-  `recomputeDerivedBoxes(boxes, identChecks, { period })` drops a stored [112] so it neither moves
-  casilla 71 nor stays on screen; `applyBoxParams(..., { period })` does not send it. Behind that,
-  the backend answers 400 `INVALID_BOX_INPUT` for an amount (a zero is dropped) and classic
-  `AEAT303Report2026` throws and keeps the page 1 flag at `0`. The 390 is unaffected: a monthly
-  January contributes 0 to Σ [112].
+- **Only monthly 02–12:** the record design makes [112] available only to MONTHLY declarations
+  from period 02 on (DR303e26v101 page 3 [112] Nota 2 "Sólo para periodo 02 y siguientes"; page 1
+  position 130 Nota 8 "0 = Para los periodos 1T, 2T, 3T, 4T y 01"). For a quarter (`T1`–`T4`) or a
+  monthly `01`, one rule, `isBox112Unavailable303(period)` in `fm303Layouts.js`, drives every
+  layer: `getLayout303` keeps the row but locks it (`editable: false`, no pencil, muted cell) with
+  the reason as its tooltip (`disabledTitleKey` →
+  `fm.box.row.pago_cuenta_hidrocarburos_disabled_period`, "Solo en declaraciones mensuales a partir
+  del periodo 02 (febrero)", es_ES/en_US/es_AR); `recomputeDerivedBoxes(boxes, identChecks,
+  { period })` drops a stored [112] so it neither moves casilla 71 nor stays on screen;
+  `applyBoxParams(..., { period })` does not send it. Behind that, the backend answers 400
+  `INVALID_BOX_INPUT` for an amount (a zero is dropped), classic `AEAT303Report2026` throws and
+  writes the page 1 flag as `0`, and the 390 preload (`effectiveBoxes`) drops a [112] stored on
+  those periods, so it adds nothing to Σ [112].
 
 
 **Bug 1 — mount-time hydration never applied saved overrides.** The mount `useEffect` that seeds
@@ -1656,19 +1658,13 @@ source directly and that suite was out of scope for this consolidated fix. If `R
 reactivated, it must receive the identical override-merge treatment described here — it currently
 does not.
 
-**Boxes 111 and 112 — investigated and confirmed correct, not touched.** Both were suspected of a
+**Boxes 111 and 112 — investigated (box 112 since superseded, see below).** Both were suspected of a
 similar wiring gap during this audit; neither needed a fix, but the investigation is recorded here
 so it is not silently reopened later:
 - **Box 112** ("Pago a cuenta de entregas de gasolinas… régimen de depósito distinto del
-  aduanero") IS a real position in the AEAT `.303` record — confirmed directly in
-  `AEAT303Report2026.java` (`org.openbravo.module.aeat303.es`) — but Classic hardcodes it to
-  `NumericAmount303(BigDecimal.ZERO)` unconditionally; there is no regime implementation behind it
-  in Classic at all, for any year. `recomputeDerivedBoxes` above already treats it as `get(112)`
-  (defaults to 0 when absent, exactly matching Classic's own hardcoded zero) in the box 71 formula
-  — there is nothing more to wire, because there is no real computation on the other end to wire
-  it TO. This is the same underlying AEAT concept the removed `dep_aduanero` checkbox referred to
-  (see "Identification checkboxes" above, ETP-5272 pt.7) — both trace back to the same
-  never-implemented Classic regime.
+  aduanero") — superseded by ETP-5716: it is no longer a hardcoded zero. Classic
+  `AEAT303Report2026` now reads it as a manual input, and the screen, the file, the backend and
+  the 390 preload all handle it; see "Casilla 112" above for the full contract.
 - **Box 111** ("Rectificación de cuotas" — used on a rectificativa) is filed **independently** of
   the ordinary box 71 chain — confirmed against `AEAT303Report2014.java`'s
   `checkBox111MandatoryParams`/`checkIsDeclarationRMandatoryParams`, unchanged through the override

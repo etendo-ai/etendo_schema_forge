@@ -57,7 +57,7 @@ export function groupIncidents390(items) {
 /** Params of an incident formatted for its text (amounts, percentages, the truncated field). */
 function displayParams(item, t) {
   const p = { ...(item?.params ?? {}) };
-  ['difference', 'expected', 'result', 'block9', 'fuelAdvancePayment'].forEach((k) => {
+  ['difference', 'expected', 'result', 'block9', 'fuelAdvancePayment', 'fuel303'].forEach((k) => {
     if (p[k] != null) p[k] = formatAmount(parseAmount(p[k]) ?? 0);
   });
   if (p.rate != null && p.rate !== '') p.rate = formatPercent(parseAmount(p.rate));
@@ -86,14 +86,16 @@ export function incidentText390(item, t) {
 }
 
 /**
- * ETP-5716 — PAR016 (`BLOCK9_MISMATCH`) with a non-zero 390 [112] (`params.fuelAdvancePayment`,
- * sent by the backend only then): block 9 carries each 303 after its own [112], so the text adds
- * "check that [112] matches the [112] deducted in the 303s". Any other incident is unchanged.
+ * ETP-5716 — PAR016 (`BLOCK9_MISMATCH`) with a non-zero 390 [112] (`params.fuelAdvancePayment`)
+ * or a non-zero Σ[112] of the year's 303s (`params.fuel303`, the preload); the backend sends both
+ * only then. Block 9 carries each 303 after its own [112], so the text adds "check that [112]
+ * matches the sum of the 303s' [112]". Any other incident is unchanged.
  */
 function withFuelAdvancePaymentHint(text, item, params, t) {
   if (item?.origin !== BLOCK9_MISMATCH_390) return text;
-  const fuel = parseAmount(item?.params?.fuelAdvancePayment);
-  if (fuel == null || fuel === 0) return text;
+  const fuel = parseAmount(item?.params?.fuelAdvancePayment) ?? 0;
+  const fuel303 = parseAmount(item?.params?.fuel303) ?? 0;
+  if (fuel === 0 && fuel303 === 0) return text;
   const hintKey = `${INCIDENT_KEY_PREFIX_390}${BLOCK9_MISMATCH_390}_FUEL_HINT`;
   const hint = t(hintKey, params);
   return hint && hint !== hintKey ? `${text} ${hint}` : text;

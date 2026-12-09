@@ -383,10 +383,12 @@ gasóleos y biocarburantes). The period figure is [69] − [112] (the 303's resu
   incident `BLOCK9_MISMATCH`, and an empty block 9 while the year has 303s is `BLOCK9_NOT_PRELOADED`
   ("pulsa Calcular para precargar los 303"); both offer **Ver detalle por trimestre** (block 9 and
   the year's 303s, `onViewSettlements`) and stop Generar / Presentar before the AEAT does.
-  When the 390 carries a non-zero [112], `BLOCK9_MISMATCH` also says "Revisa también que la
-  casilla [112] (…) coincida con la casilla 112 deducida en los 303 del ejercicio"
-  (`params.fuelAdvancePayment`, `fm.m390.incident.BLOCK9_MISMATCH_FUEL_HINT`, appended by
-  `incidentText390`): a [112] typed on the 390 that the 303s never deducted is the usual cause.
+  When the 390 [112] or the 303s' Σ[112] is not zero, `BLOCK9_MISMATCH` also says "Revisa
+  también que la casilla [112] (…) coincida con la suma de la casilla 112 de los 303 del ejercicio
+  (…)" (`params.fuelAdvancePayment` = the 390's, `params.fuel303` = the 303s',
+  `fm.m390.incident.BLOCK9_MISMATCH_FUEL_HINT`, appended by `incidentText390`): a [112] typed on
+  the 390 that the 303s never deducted, or one the 303s deducted and the 390 left out, is the
+  usual cause.
 - **303 table** (`Settlements303Table390`, under block 9 through the `blockExtras` slot of
   `FmBoxes390`): period, status chip, result [71], result type (A ingresar / A compensar / A
   devolver / Sin resultado), "calculado ahora" for a draft computed live, "sustituye a N" when a
