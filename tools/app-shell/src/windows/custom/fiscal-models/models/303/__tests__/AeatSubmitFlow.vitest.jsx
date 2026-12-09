@@ -143,6 +143,11 @@ describe('resolveErrorCodeKey', () => {
   it('maps AEAT_UNAVAILABLE to its own message', () => {
     expect(resolveErrorCodeKey('AEAT_UNAVAILABLE')).toBe('fm.aeat.error.aeatUnavailable');
   });
+
+  // ETP-5716 review W1: the real filing was sent but the AEAT did not answer — it may have it.
+  it('maps AEAT_UNCONFIRMED to its own message', () => {
+    expect(resolveErrorCodeKey('AEAT_UNCONFIRMED')).toBe('fm.aeat.error.aeatUnconfirmed');
+  });
 });
 
 describe('submitErrorTitle (ETP-5716 OBS-15)', () => {
@@ -152,6 +157,11 @@ describe('submitErrorTitle (ETP-5716 OBS-15)', () => {
     expect(submitErrorTitle({ testMode: false }, null, t)).toBe('fm.aeat.result.error.title');
     expect(submitErrorTitle({ testMode: false, stage: 'validation' }, null, t))
       .toBe('fm.aeat.result.validation_rejected.title');
+  });
+
+  it('titles a sent-but-unanswered filing as "not confirmed", never "not submitted"', () => {
+    expect(submitErrorTitle({ testMode: false, errorCode: 'AEAT_UNCONFIRMED' },
+      'fm.aeat.error.aeatUnconfirmed', t)).toBe('fm.aeat.result.unconfirmed.title');
   });
 });
 
@@ -826,6 +836,20 @@ describe('AeatSubmitFlow — presented without pre-validation (ETP-5716)', () =>
     expect(screen.queryByText('EV0 - Conexión a jdbc/Conexion_Oracle no disponible')).not.toBeInTheDocument();
     expect(screen.getByTestId('Banner__aeatPreValidationSkipped'))
       .toHaveTextContent('fm.aeat.result.pre_validation_skipped.failure');
+  });
+
+  // Review W1: sent but unanswered. Amber "Presentación sin confirmar"; the text names the real
+  // "Registrar presentación" action through its own label key.
+  it('a sent-but-unanswered filing is an amber "not confirmed" pointing to the register action', async () => {
+    stableApiFetch.mockReturnValueOnce(jsonResponse({
+      status: 'ERROR', testMode: false, errorCode: 'AEAT_UNCONFIRMED', errors: [],
+    }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.unconfirmed.title')).toBeInTheDocument());
+    expect(screen.queryByText('fm.aeat.result.error.title')).not.toBeInTheDocument();
+    expect(screen.getByText('fm.aeat.error.aeatUnconfirmed')).toBeInTheDocument();
+    expect(screen.getByTestId('Banner__aeatError').style.color).toBe('var(--fm-warning-fg)');
   });
 
   it('an unexpected status reads as "could not be confirmed", never as "not presented"', async () => {

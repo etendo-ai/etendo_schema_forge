@@ -504,13 +504,24 @@ runs the button reads "Validando y presentando en la AEAT…" (one request, so o
 **AEAT filing service unavailable (ETP-5716).** When the real presentation itself reaches an AEAT
 filing service that fails on its side — it answers only `EV0` errors with a service-failure marker
 (same rule as the validator: "jdbc/… no disponible", "Error al generar el PDF", "error interno"…), or
-it does not answer (timeout, refused) — nothing was presented and nothing was judged: the server
+it cannot be connected to (refused, unknown host, no route, TLS handshake, "Connect timed out") —
+nothing was presented and nothing was judged: the server
 answers `errorCode: AEAT_UNAVAILABLE`, the declaration stays a draft, no AEAT incident is stored (the
 previous ones are kept) and the attempt log row is `not_validated` (code `EV0`) or
 `connection_failure`. `AeatSubmitFlow` shows it in an amber banner with `fm.aeat.error.aeatUnavailable`
 ("…el servicio de la AEAT no está disponible en este momento… Vuelve a intentarlo más tarde."),
 titled "La declaración no se ha presentado", never the red AEAT error list. A genuine rejection
 (real error codes) keeps the red list and the stored incidents.
+
+**Presentation sent but not confirmed (ETP-5716 review W1).** When the request was sent but no answer
+came back — a read timeout, a reset after sending, or any transport failure that cannot be placed in
+the connect phase — the AEAT may have registered it, so the user is never told to simply retry: the
+server answers `errorCode: AEAT_UNCONFIRMED` (`502`), the declaration stays a draft, no AEAT incident
+is stored and the attempt log row is `connection_failure`. `AeatSubmitFlow` shows an amber banner
+titled `fm.aeat.result.unconfirmed.title` ("Presentación sin confirmar") with
+`fm.aeat.error.aeatUnconfirmed`: check in the AEAT Sede whether it appears as filed; if so, record it
+with «Registrar presentación» (interpolated from `fm.present.register_section.title`, the real label of
+that section of the Registrar/Presentar popup); if not, send it again.
 
 **Presented without that validation (ETP-5716).** When the validation got no verdict — no answer,
 or an EV0 service failure of the validator — and the presentation went ahead anyway, the server's

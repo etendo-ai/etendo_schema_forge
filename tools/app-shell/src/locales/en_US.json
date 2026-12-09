@@ -23151,6 +23151,8 @@
     "fm.aeat.error.validationUnavailable": "The declaration was not submitted: the AEAT validation service did not answer. Please try again.",
     "fm.aeat.error.notValidated": "The AEAT could not validate the file: its validation service failed or does not support this model and exercise yet. This does not mean the file is wrong; no incident has been recorded. Try again later.",
     "fm.aeat.error.aeatUnavailable": "The declaration was not submitted: the AEAT service is not available right now. This does not mean the declaration has errors; it is still a draft and no incident has been recorded. Try again later.",
+    "fm.aeat.result.unconfirmed.title": "Submission not confirmed",
+    "fm.aeat.error.aeatUnconfirmed": "The declaration was sent, but the AEAT did not answer. Check in the AEAT Sede whether it appears as filed; if it does, record it with “{action}”. If it doesn’t, you can send it again.",
     "fm.aeat.action.download_pdf": "Download receipt (PDF)",
     "fm.aeat.action.go_to_cert_config": "Go to Fiscal Configuration",
     "fm.aeat.result.success.title": "Declaration submitted successfully",

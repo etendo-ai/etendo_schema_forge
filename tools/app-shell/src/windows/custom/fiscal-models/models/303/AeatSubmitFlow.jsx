@@ -144,6 +144,10 @@ export function resolveErrorCodeKey(errorCode) {
   // own outage (EV0 + a service-failure marker) or did not answer. Nothing was presented and
   // nothing was judged: draft, no incident stored, "try again later" (amber, not "errors").
   if (errorCode === 'AEAT_UNAVAILABLE') return 'fm.aeat.error.aeatUnavailable';
+  // ETP-5716 review W1: the real filing was SENT but the AEAT did not answer (read timeout, reset
+  // after sending). It may have been filed, so never "try again": check the AEAT Sede and register
+  // it if it appears as filed. Draft, no incident stored (amber).
+  if (errorCode === 'AEAT_UNCONFIRMED') return 'fm.aeat.error.aeatUnconfirmed';
   if (errorCode === 'ALREADY_SUBMITTED') return 'fm.aeat.error.alreadySubmitted';
   // Modelo 390 only (ETP-5716): the backend refuses a filing with blocking incidents.
   if (errorCode === 'BLOCKING_INCIDENTS') return 'fm.aeat.error.blockingIncidents';
@@ -158,6 +162,10 @@ export function resolveErrorCodeKey(errorCode) {
  * validation, never a presentation — ETP-5716 OBS-15), or a presentation that failed.
  */
 export function submitErrorTitle(response, specificKey, t) {
+  if (response?.errorCode === 'AEAT_UNCONFIRMED') {
+    // ETP-5716 review W1: sent, unanswered — it may have been filed, so not "not submitted".
+    return t('fm.aeat.result.unconfirmed.title') ?? 'Submission not confirmed';
+  }
   if (response?.stage === 'validation' && !specificKey) {
     // ETP-5716: the server validates before a real presentation; the validator's errors stopped
     // it — nothing was presented.
@@ -709,7 +717,11 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
             const isNoCertificate = response?.errorCode === 'NO_CERTIFICATE';
             let errorBody;
             if (specificKey) {
-              errorBody = <div style={{ marginTop: 4 }}>{t(specificKey) ?? specificKey}</div>;
+              // The "not confirmed" text names the real register action by its own label key.
+              const params = specificKey === 'fm.aeat.error.aeatUnconfirmed'
+                ? { action: t('fm.present.register_section.title') }
+                : undefined;
+              errorBody = <div style={{ marginTop: 4 }}>{t(specificKey, params) ?? specificKey}</div>;
             } else if (response?.errors?.length > 0) {
               errorBody = (
                 <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
@@ -720,7 +732,8 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
               errorBody = <div style={{ marginTop: 4 }}>{t('fm.aeat.error.generic') ?? 'Unknown error. Please try again.'}</div>;
             }
             const notValidated = response?.errorCode === 'NOT_VALIDATED';
-            const aeatUnavailable = response?.errorCode === 'AEAT_UNAVAILABLE';
+            const aeatUnavailable = response?.errorCode === 'AEAT_UNAVAILABLE'
+              || response?.errorCode === 'AEAT_UNCONFIRMED';
             let bannerIcon = <WarningOctagonIcon size={18} data-testid="OctagonAlert__aeatError" />;
             if (notValidated) bannerIcon = <WarningIcon size={18} data-testid="TriangleAlert__aeatNotValidated" />;
             if (aeatUnavailable) bannerIcon = <WarningIcon size={18} data-testid="TriangleAlert__aeatUnavailable" />;
