@@ -43,7 +43,7 @@ export function buildMenuEntryBySpec(menu) {
  * @param {Array<object>} targets rows of `?attributeTargets=true`
  * @param {Map<string, {group: string, label: string}>} menuEntryBySpec from {@link buildMenuEntryBySpec}
  * @param {(label: string) => string} [translate] the menu label translator (`useMenuLabel`)
- * @returns {Array<{group: string, label: string, windows: Array<{spec: string, specId: string, label: string}>}>}
+ * @returns {Array<{group: string, label: string, windows: Array<{spec: string, specId: string, label: string, fullLabel: string}>}>}
  */
 export function groupTargets(targets, menuEntryBySpec, translate = (label) => label) {
   const groups = new Map();
@@ -55,7 +55,10 @@ export function groupTargets(targets, menuEntryBySpec, translate = (label) => la
     if (!groups.has(group)) {
       groups.set(group, { group, label: group ? (translate(group) || group) : '', windows: [] });
     }
-    groups.get(group).windows.push({ spec: target.spec, specId: target.specId, label });
+    const groupLabel = groups.get(group).label;
+    // `fullLabel` tells apart windows the sidebar names alike in two groups (Sales › Order, Purchases › Order).
+    const fullLabel = groupLabel ? `${groupLabel} › ${label}` : label;
+    groups.get(group).windows.push({ spec: target.spec, specId: target.specId, label, fullLabel });
   }
   const rank = (group) => (group === OTHER_GROUP ? Number.MAX_SAFE_INTEGER : groupOrder.indexOf(group));
   return [...groups.values()].sort((a, b) => rank(a.group) - rank(b.group));

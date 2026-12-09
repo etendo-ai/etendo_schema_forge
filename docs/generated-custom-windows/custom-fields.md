@@ -47,7 +47,8 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   role can read. Each one is named and grouped **as the sidebar names and groups it** (`menu.json` label and
   group, translated with `useMenuLabel`), so the list reads *Ventas › Pedido*, never an AD window or table
   name. A window the sidebar does not list keeps the backend's AD window name under *Otras ventanas*. A
-  badge shows how many **active** fields each window has.
+  badge shows how many **active** fields each window has. The panel header and the dialog name the window
+  with its group (*Compras › Pedido*), since the sidebar names some windows alike in two groups.
 - **Create a field** (*Nuevo campo*): a dialog with the name and the type chosen up front as four cards —
   Texto, Número, Fecha, Lista. A list edits its options inline (add with the button or Enter, rename,
   reorder with up/down, remove); it needs at least one option. The option key is derived from the label

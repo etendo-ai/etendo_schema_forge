@@ -241,7 +241,7 @@ export default function CustomFieldsSettingsPage() {
     fieldsContent = (
       <div className="px-6 py-16 text-center" data-testid="CustomFieldsSettingsPage__empty">
         <TextboxIcon className="mx-auto mb-4 h-12 w-12 text-muted-foreground/40" data-testid="TextboxIcon__cf6589" />
-        <h3 className="text-lg font-medium">{ui('customFieldsEmptyTitle', { window: selectedWindow?.label ?? '' })}</h3>
+        <h3 className="text-lg font-medium">{ui('customFieldsEmptyTitle', { window: selectedWindow?.fullLabel ?? '' })}</h3>
         <p className="mx-auto mb-4 max-w-md text-sm text-muted-foreground">{ui('customFieldsEmptyDescription')}</p>
         <Button onClick={openCreate} disabled={busy || !selectedWindow} data-testid="CustomFieldsSettingsPage__createFirst">
           <PlusIcon className="mr-2 h-4 w-4" data-testid="PlusIcon__cf6589" />{ui('customFieldsCreateFirst')}
@@ -385,7 +385,7 @@ export default function CustomFieldsSettingsPage() {
           <Card className="self-start" data-testid="CustomFieldsSettingsPage__panel">
             <div className="flex items-center justify-between gap-4 border-b px-4 py-3">
               <div className="min-w-0">
-                <h3 className="truncate text-lg font-semibold">{selectedWindow?.label ?? ''}</h3>
+                <h3 className="truncate text-lg font-semibold">{selectedWindow?.fullLabel ?? ''}</h3>
                 <p className="text-sm text-muted-foreground">{ui('customFieldsPanelDescription')}</p>
               </div>
               {windowFields.length > 0 && (
@@ -404,7 +404,7 @@ export default function CustomFieldsSettingsPage() {
         field={dialog.field}
         initialOptions={dialogOptions}
         optionsLoading={optionsLoading}
-        windowLabel={selectedWindow?.label ?? ''}
+        windowLabel={selectedWindow?.fullLabel ?? ''}
         saving={busy}
         error={dialogError}
         onCancel={closeDialog}
