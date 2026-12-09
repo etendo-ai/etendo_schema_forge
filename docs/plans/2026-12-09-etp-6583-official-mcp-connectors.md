@@ -224,7 +224,7 @@ CLI profile `go`.
 Requested for IAM user `Valentin.Vivaldi` (account `278186107973`), scoped to the two GO web ACLs
 in `eu-west-3`. `UpdateWebACL` and `CheckCapacity` also need the AWS managed rule groups the ACLs
 reference (the denial named `regional/managedruleset/*/*`). Policy as sent: `etp-6583-waf/iam-request.json`.
-Status: **requested, pending**.
+Status: **sent by Valentin Vivaldi on 2026-12-09 — waiting for infra.**
 
 ## 9. Listing material
 
@@ -232,3 +232,46 @@ Drafts for the listing, the connector section of the privacy policy, the help-ce
 the review test cases: [`etp-6583-listing-drafts.md`](etp-6583-listing-drafts.md). Pending product
 and legal review; open items are marked `[[…]]` there.
 
+## 10. Reviewer account (plan step 9)
+
+Both reviews sign in with a username and password and cannot receive a second factor; OpenAI
+rejects accounts that need MFA, SMS/email codes or magic links. Etendo GO's local login has no
+second factor, and email verification does not block login for local accounts
+(`com.etendoerp.go/docs/onboarding-flow.md`, "Email verification is intentionally out of scope").
+
+- **Identity.** Alias `mcp@etendo.ai` forwarding to Valentin Vivaldi's mailbox, so password resets
+  and system emails reach a person without using a personal account. Alias requested on
+  2026-12-09 — **waiting**.
+- **Sign-in.** Local password, never Google SSO (a reviewer cannot pass Google sign-in).
+- **The trial must not expire.** A demo lasts 14 days (`etendo.go.demo.trial.days`), and both
+  directories come back later: OpenAI re-checks the tools daily and on every change. Set the
+  client preference **`ETGO_DemoTrialFrozenDays`** on the demo's client, by hand in Classic
+  (`com.etendoerp.go/docs/feature-flags-and-tenant-upgrade.md`, "Frozen demo trial (ETP-5847)").
+  Its value is the number of days left the demo always shows (`14`). A frozen demo gets no trial
+  notices; its fiscal periods are opened through the end the trial shows only while the *Demo
+  Trial Notices* process is scheduled. Do not associate it with a productive environment
+  (`ETGO_AssociatedProductiveClientId`): that blocks it regardless of the freeze. Owner: Valentin
+  Vivaldi, once the alias exists.
+- **KPIs.** An owner on an internal e-mail domain is flagged `internal` and left out of the
+  product KPIs (`backend-observability.md`, `etendo.go.kpi.internal.email.domains`), so the
+  reviewer tenant does not skew usage figures — confirm `etendo.ai` is in that list.
+- **Data.** Sample data only: contacts whose email is `mcp@etendo.ai` (test case P5 sends a real
+  email), products, an overdue sales invoice (P1), a supplier invoice (N1).
+- **Credentials.** Only in the portals' private reviewer fields, never in this repository.
+
+## 11. Status board
+
+| Step | State |
+|---|---|
+| 1 PIS hidden from the MCP | Done (`com.etendoerp.go` `3587d18c3`); live check with a purchasing role pending |
+| 2 Single discovery documents | Done (`schema_forge` `85627302d`); check after the next deploy |
+| 3 Loopback redirect on any port | Done (`7b828b344`) |
+| 4 DCR validation, sweep, consent screen | Done (`ccbd46d8c`, core `b89915ee0`, `67c0df438`) |
+| 5 Tool descriptions and annotations | Done (`5c45ea81e`) |
+| 6 Internal ids in results | Done (`173d7ca76`) |
+| 7 WAF | Logs reviewed (no blocks on MCP/OAuth, Anthropic allowed). Rate rule prepared (§8.1) — **waiting for infra permissions** (§8.2) |
+| 8 Listing material | Drafts written (§9) — waiting for product and legal |
+| 9 Reviewer account | **Waiting for the `mcp@etendo.ai` alias** (§10) |
+| Java verification of steps 1–6 | Pending: needs an isolated `local-env` with `feature/ETP-6583` |
+| 10 Submit to Claude | After 7–9 and the Java run |
+| 11–14 ChatGPT | After 10 |
