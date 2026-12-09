@@ -159,3 +159,63 @@ OpenAI → T15 only on rejection.
 
 The DCR probe on 2026-12-09 registered one public client on production: `client_id`
 `etgo-91ea320780405814`, name `probe-ETP-6583`. It has no tokens and can be deactivated.
+
+## 8. Infrastructure change log (reversible)
+
+Every change made outside the repositories, newest last, with how to undo it. Snapshots and
+payloads live in `docs/plans/etp-6583-waf/`. AWS account `278186107973`, region `eu-west-3`,
+CLI profile `go`.
+
+### 8.1 Rate rule for dynamic client registration — `etendo-waf-non-prod` (2026-12-09)
+
+- **Why.** `AllowOAuth2Endpoints` (an Allow on `/etendo/oauth2/`) ends evaluation, so nothing
+  limits `POST /etendo/oauth2/register`. A rule must sit before it to count or block.
+- **What.** New rule `RateLimitOAuth2Register`, priority 1, action **Count** (blocks nothing):
+  rate-based, 100 requests / 300 s per `X-Forwarded-For` IP (fallback NO_MATCH), scoped to
+  `UriPath STARTS_WITH /etendo/oauth2/register` AND method `POST`; metric
+  `etendo-nonprod-oauth2-register-rate`. Every existing rule moves down one priority and is
+  otherwise byte-identical (checked with a `jq` diff before applying). ACL-level fields
+  (default action, description, visibility, `OnSourceDDoSProtectionConfig`) are copied from
+  the snapshot.
+- **Files.** `non-prod-before.json` (snapshot, `get-web-acl` output), `new-rule.json`,
+  `non-prod-update.json` (the exact `update-web-acl` input).
+- **Evidence that motivated the limit.** WAF logs, 30 days on production: peak 3 registrations
+  per IP per 5 min (2 from Anthropic's egress `160.79.104.0/21`), 145 in total, 110 of them
+  from claude.ai.
+- **Rollback.** Re-apply the snapshot's rules with the current lock token:
+
+  ```bash
+  export AWS_PROFILE=go AWS_REGION=eu-west-3; cd docs/plans/etp-6583-waf
+  TOKEN=$(aws wafv2 get-web-acl --scope REGIONAL --name etendo-waf-non-prod \
+    --id 30be4ff1-38cd-48c4-bcbd-92b9791a306d --query LockToken --output text)
+  jq --arg t "$TOKEN" '{Name: .WebACL.Name, Id: .WebACL.Id, Scope: "REGIONAL", LockToken: $t,
+    DefaultAction: .WebACL.DefaultAction, Description: .WebACL.Description,
+    VisibilityConfig: .WebACL.VisibilityConfig,
+    OnSourceDDoSProtectionConfig: .WebACL.OnSourceDDoSProtectionConfig, Rules: .WebACL.Rules}
+    | if .Description == "" then del(.Description) else . end' \
+    non-prod-before.json > non-prod-rollback.json
+  aws wafv2 update-web-acl --cli-input-json file://non-prod-rollback.json
+  ```
+
+  An empty `Description` must be dropped: `update-web-acl` rejects a zero-length one.
+- **Apply.**
+
+  ```bash
+  export AWS_PROFILE=go AWS_REGION=eu-west-3; cd docs/plans/etp-6583-waf
+  aws wafv2 update-web-acl --cli-input-json file://non-prod-update.json
+  ```
+
+  `non-prod-update.json` carries the lock token of the snapshot: if anyone changed the ACL since
+  then, the call fails with `WAFOptimisticLockException` and nothing is applied. Take a new
+  snapshot and rebuild the payload in that case. Rule `SearchString` values are base64 in CLI
+  JSON.
+- **Status (2026-12-09).** **Not applied.** Two attempts:
+  1. `ParamValidation`: empty `Description`. Fixed in the payload (field dropped).
+  2. `AccessDeniedException`: user `Valentin.Vivaldi` lacks `wafv2:UpdateWebACL` (and
+     `wafv2:CheckCapacity`, `ListResourcesForWebACL`, `GetLoggingConfiguration`).
+
+  Verified afterwards: the ACL is byte-identical to the snapshot and the lock token unchanged
+  (`9ca41992-…`), so there is nothing to roll back. Needs someone with WAF write access to run the
+  Apply command above, or that permission granted. Capacity is unchecked for the same reason:
+  929 WCU today plus a rate rule with two byte matches (single digits), far below the limit.
+
