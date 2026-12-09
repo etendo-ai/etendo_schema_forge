@@ -11,10 +11,10 @@ import { MAX_NAME_LENGTH } from './customFieldsApi.js';
 
 /** The four types, in the order the dialog offers them, with their icon and copy keys. */
 export const TYPE_CHOICES = Object.freeze([
-  { type: 'T', Icon: TextTIcon, label: 'customFieldsTypeText', hint: 'customFieldsTypeTextHint' },
-  { type: 'N', Icon: HashIcon, label: 'customFieldsTypeNumber', hint: 'customFieldsTypeNumberHint' },
-  { type: 'D', Icon: CalendarBlankIcon, label: 'customFieldsTypeDate', hint: 'customFieldsTypeDateHint' },
-  { type: 'L', Icon: ListBulletsIcon, label: 'customFieldsTypeList', hint: 'customFieldsTypeListHint' },
+  { type: 'T', Icon: TextTIcon, labelKey: 'customFieldsTypeText', hintKey: 'customFieldsTypeTextHint' },
+  { type: 'N', Icon: HashIcon, labelKey: 'customFieldsTypeNumber', hintKey: 'customFieldsTypeNumberHint' },
+  { type: 'D', Icon: CalendarBlankIcon, labelKey: 'customFieldsTypeDate', hintKey: 'customFieldsTypeDateHint' },
+  { type: 'L', Icon: ListBulletsIcon, labelKey: 'customFieldsTypeList', hintKey: 'customFieldsTypeListHint' },
 ]);
 
 let draftSequence = 0;
@@ -123,7 +123,7 @@ export default function CustomFieldDialog({
             <fieldset className="grid gap-2">
               <legend className="mb-2 text-sm font-medium">{ui('customFieldsType')}</legend>
               <div role="radiogroup" aria-label={ui('customFieldsType')} className="grid grid-cols-2 gap-2">
-                {TYPE_CHOICES.map(({ type, Icon, label, hint }) => {
+                {TYPE_CHOICES.map(({ type, Icon, labelKey, hintKey }) => {
                   const selected = dataType === type;
                   return (
                     <button
@@ -136,8 +136,8 @@ export default function CustomFieldDialog({
                       data-testid={`CustomFieldDialog__type-${type}`}>
                       <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${selected ? 'text-primary' : 'text-muted-foreground'}`} data-testid="Icon__cf6589" />
                       <span>
-                        <span className="block text-sm font-medium">{ui(label)}</span>
-                        <span className="block text-xs text-muted-foreground">{ui(hint)}</span>
+                        <span className="block text-sm font-medium">{ui(labelKey)}</span>
+                        <span className="block text-xs text-muted-foreground">{ui(hintKey)}</span>
                       </span>
                     </button>
                   );

@@ -283,7 +283,7 @@ export default function CustomFieldsSettingsPage() {
                 {TypeIcon && <TypeIcon className="h-5 w-5 shrink-0 text-muted-foreground" data-testid="TypeIcon__cf6589" />}
                 <div className="min-w-0">
                   <p className="truncate font-medium">{field.name}</p>
-                  <p className="text-xs text-muted-foreground">{choice ? ui(choice.label) : field.dataType}</p>
+                  <p className="text-xs text-muted-foreground">{choice ? ui(choice.labelKey) : field.dataType}</p>
                 </div>
                 {!field.active && <Badge variant="outline" data-testid="CustomFieldsSettingsPage__inactive">{ui('inactive')}</Badge>}
               </div>
