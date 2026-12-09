@@ -633,6 +633,12 @@
           "capability": "isAdminOrClientAdmin"
         },
         {
+          "name": "custom-fields",
+          "label": "Custom Fields",
+          "favname": "Custom Fields",
+          "capability": ["customFields", "isAdminOrClientAdmin"]
+        },
+        {
           "name": "document-templates",
           "label": "Document Templates",
           "favname": "Document Templates",
