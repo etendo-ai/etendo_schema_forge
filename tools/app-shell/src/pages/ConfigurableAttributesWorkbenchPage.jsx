@@ -445,15 +445,36 @@ export default function ConfigurableAttributesWorkbenchPage() {
       <section className="mb-6 rounded-2xl border bg-card p-5 shadow-sm">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2 text-sm">
-            {token && <><Database className="h-4 w-4 text-emerald-600" /><span className="font-medium">{ui('configurableAttributesLiveMode')}</span><span className="text-xs text-muted-foreground">{ui('configurableAttributesRequestCount', { count: requestCount })}</span></>}
+            {token && <><Database className="h-4 w-4 text-emerald-600" data-testid="Database__fb76b0" /><span className="font-medium">{ui('configurableAttributesLiveMode')}</span><span className="text-xs text-muted-foreground">{ui('configurableAttributesRequestCount', { count: requestCount })}</span></>}
             {lastRequest && <span className="text-xs text-muted-foreground">{ui('configurableAttributesLastRequest')}: <code>{lastRequest}</code></span>}
           </div>
-          {token ? <Button type="button" variant="outline" size="sm" onClick={clearSession}>{ui('configurableAttributesLogout')}</Button> : null}
+          {token ? <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={clearSession}
+            data-testid="Button__fb76b0">{ui('configurableAttributesLogout')}</Button> : null}
         </div>
         {!token && <form onSubmit={connect} className="mt-4 grid gap-3 md:grid-cols-[1fr_1fr_auto] md:items-end">
-          <div className="space-y-1.5"><Label htmlFor="neo-username">{ui('configurableAttributesUsername')}</Label><Input id="neo-username" autoComplete="username" value={username} onChange={event => setUsername(event.target.value)} required /></div>
-          <div className="space-y-1.5"><Label htmlFor="neo-password">{ui('configurableAttributesPassword')}</Label><Input id="neo-password" type="password" autoComplete="current-password" value={password} onChange={event => setPassword(event.target.value)} required /></div>
-          <Button type="submit" disabled={connectionStatus === 'connecting'}>{connectionStatus === 'connecting' ? ui('configurableAttributesConnecting') : ui('configurableAttributesConnect')}</Button>
+          <div className="space-y-1.5"><Label htmlFor="neo-username" data-testid="Label__fb76b0">{ui('configurableAttributesUsername')}</Label><Input
+            id="neo-username"
+            autoComplete="username"
+            value={username}
+            onChange={event => setUsername(event.target.value)}
+            required
+            data-testid="Input__fb76b0" /></div>
+          <div className="space-y-1.5"><Label htmlFor="neo-password" data-testid="Label__fb76b0">{ui('configurableAttributesPassword')}</Label><Input
+            id="neo-password"
+            type="password"
+            autoComplete="current-password"
+            value={password}
+            onChange={event => setPassword(event.target.value)}
+            required
+            data-testid="Input__fb76b0" /></div>
+          <Button
+            type="submit"
+            disabled={connectionStatus === 'connecting'}
+            data-testid="Button__fb76b0">{connectionStatus === 'connecting' ? ui('configurableAttributesConnecting') : ui('configurableAttributesConnect')}</Button>
         </form>}
         {!token && error && <p className="mt-3 text-sm text-destructive" role="alert">{error}</p>}
       </section>
@@ -461,7 +482,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
       {token && <>
       <section className="mb-6 rounded-2xl border bg-card p-5 shadow-sm">
         <div className="max-w-xl space-y-1.5">
-          <Label htmlFor="attribute-target-table">{ui('configurableAttributesTargetEntity')}</Label>
+          <Label htmlFor="attribute-target-table" data-testid="Label__fb76b0">{ui('configurableAttributesTargetEntity')}</Label>
           <select id="attribute-target-table" className="h-10 w-full rounded-md border bg-background px-3 text-sm"
             value={selectedTarget?.spec ?? ''} onChange={event => changeTarget(event.target.value)} disabled={loading || !targets.length}>
             {targets.map(target => <option key={target.spec} value={target.spec}>{configurableAttributeTargetLabel(target)}</option>)}
@@ -475,17 +496,31 @@ export default function ConfigurableAttributesWorkbenchPage() {
             <h2 className="font-semibold">{ui('configurableAttributesFieldsTitle')}</h2>
             <p className="mt-1 text-sm text-muted-foreground">{ui('configurableAttributesFieldsDescription')}</p>
           </div>
-          <Button type="button" disabled={!selectedTarget} onClick={() => setShowNewField(value => !value)}>
-            <Plus className="mr-2 h-4 w-4" />{ui('configurableAttributesAddField')}
+          <Button
+            type="button"
+            disabled={!selectedTarget}
+            onClick={() => setShowNewField(value => !value)}
+            data-testid="Button__fb76b0">
+            <Plus className="mr-2 h-4 w-4" data-testid="Plus__fb76b0" />{ui('configurableAttributesAddField')}
           </Button>
         </div>
 
         {showNewField && (
         <form onSubmit={addField} className="grid gap-3 rounded-xl border bg-muted/30 p-4 md:grid-cols-[1.3fr_0.7fr_1fr_auto] md:items-end">
-            <div className="space-y-1.5"><Label htmlFor="attribute-name">{ui('configurableAttributesFieldName')}</Label><Input id="attribute-name" maxLength={60} value={fieldName} onChange={event => setFieldName(event.target.value)} placeholder={ui('configurableAttributesFieldNamePlaceholder')} required /></div>
-            <div className="space-y-1.5"><Label htmlFor="attribute-type">{ui('configurableAttributesFieldType')}</Label><select id="attribute-type" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={fieldType} onChange={event => setFieldType(event.target.value)}><option value="T">{ui('configurableAttributesText')}</option><option value="N">{ui('configurableAttributesNumber')}</option><option value="D">{ui('configurableAttributesDate')}</option><option value="L">{ui('configurableAttributesEnum')}</option></select></div>
-            {fieldType === 'L' && <div className="space-y-1.5 md:col-span-full"><Label htmlFor="attribute-enum-options">{ui('configurableAttributesEnumOptions')}</Label><textarea id="attribute-enum-options" className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm" value={enumOptionText} onChange={event => setEnumOptionText(event.target.value)} placeholder={ui('configurableAttributesEnumOptionsPlaceholder')} required /><p className="text-xs text-muted-foreground">{ui('configurableAttributesEnumOptionsHelp')}</p></div>}
-            <Button type="submit" disabled={saving || !fieldName.trim() || (fieldType === 'L' && !enumOptionText.trim())}>{ui('configurableAttributesCreateField')}</Button>
+            <div className="space-y-1.5"><Label htmlFor="attribute-name" data-testid="Label__fb76b0">{ui('configurableAttributesFieldName')}</Label><Input
+              id="attribute-name"
+              maxLength={60}
+              value={fieldName}
+              onChange={event => setFieldName(event.target.value)}
+              placeholder={ui('configurableAttributesFieldNamePlaceholder')}
+              required
+              data-testid="Input__fb76b0" /></div>
+            <div className="space-y-1.5"><Label htmlFor="attribute-type" data-testid="Label__fb76b0">{ui('configurableAttributesFieldType')}</Label><select id="attribute-type" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={fieldType} onChange={event => setFieldType(event.target.value)}><option value="T">{ui('configurableAttributesText')}</option><option value="N">{ui('configurableAttributesNumber')}</option><option value="D">{ui('configurableAttributesDate')}</option><option value="L">{ui('configurableAttributesEnum')}</option></select></div>
+            {fieldType === 'L' && <div className="space-y-1.5 md:col-span-full"><Label htmlFor="attribute-enum-options" data-testid="Label__fb76b0">{ui('configurableAttributesEnumOptions')}</Label><textarea id="attribute-enum-options" className="min-h-24 w-full rounded-md border bg-background px-3 py-2 text-sm" value={enumOptionText} onChange={event => setEnumOptionText(event.target.value)} placeholder={ui('configurableAttributesEnumOptionsPlaceholder')} required /><p className="text-xs text-muted-foreground">{ui('configurableAttributesEnumOptionsHelp')}</p></div>}
+            <Button
+              type="submit"
+              disabled={saving || !fieldName.trim() || (fieldType === 'L' && !enumOptionText.trim())}
+              data-testid="Button__fb76b0">{ui('configurableAttributesCreateField')}</Button>
           </form>
         )}
 
@@ -494,7 +529,16 @@ export default function ConfigurableAttributesWorkbenchPage() {
               <span key={definition.id} className="inline-flex items-center gap-2 rounded-full bg-muted px-3 py-1.5 text-xs">
               <span className="font-medium">{definition.name}</span>
               <span className="text-muted-foreground">{({ T: ui('configurableAttributesText'), N: ui('configurableAttributesNumber'), D: ui('configurableAttributesDate'), L: ui('configurableAttributesEnum') })[definition.dataType] || definition.dataType}</span>
-                <Button type="button" size="icon" variant="ghost" className="h-6 w-6 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDeleteDefinition', { name: definition.name })} title={ui('configurableAttributesDeleteDefinition', { name: definition.name })} onClick={() => deleteDefinition(definition)}><Trash className="h-3.5 w-3.5" /></Button>
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  className="h-6 w-6 text-muted-foreground hover:text-destructive"
+                  disabled={saving}
+                  aria-label={ui('configurableAttributesDeleteDefinition', { name: definition.name })}
+                  title={ui('configurableAttributesDeleteDefinition', { name: definition.name })}
+                  onClick={() => deleteDefinition(definition)}
+                  data-testid="Button__fb76b0"><Trash className="h-3.5 w-3.5" data-testid="Trash__fb76b0" /></Button>
             </span>
           ))}
           {!definitions.length && <span className="text-sm text-muted-foreground">{ui('configurableAttributesNoFields')}</span>}
@@ -506,7 +550,12 @@ export default function ConfigurableAttributesWorkbenchPage() {
           <div className="space-y-2">
             <div className="flex items-center justify-between gap-3">
               <span className="text-sm font-medium">{ui('configurableAttributesFilterBy')}</span>
-              <Button type="button" size="sm" variant="outline" onClick={addFilter}><Plus className="mr-1.5 h-4 w-4" />{ui('configurableAttributesAddFilter')}</Button>
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={addFilter}
+                data-testid="Button__fb76b0"><Plus className="mr-1.5 h-4 w-4" data-testid="Plus__fb76b0" />{ui('configurableAttributesAddFilter')}</Button>
             </div>
             {!filters.length && <p className="text-sm text-muted-foreground">{ui('configurableAttributesNoFilter')}</p>}
             {filters.map((filter, index) => {
@@ -514,26 +563,58 @@ export default function ConfigurableAttributesWorkbenchPage() {
               const filterId = `attribute-filter-${index}`;
               return (
                 <div key={filter.id} className="grid gap-2 rounded-lg border bg-muted/20 p-3 md:grid-cols-[1fr_2fr_auto] md:items-end">
-                  <div className="space-y-1.5"><Label htmlFor={`${filterId}-definition`}>{ui('configurableAttributesFilterBy')}</Label><select id={`${filterId}-definition`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.definitionId} onChange={event => updateFilter(filter.id, 'definitionId', event.target.value)}><option value="">{ui('configurableAttributesChooseField')}</option>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+                  <div className="space-y-1.5"><Label htmlFor={`${filterId}-definition`} data-testid="Label__fb76b0">{ui('configurableAttributesFilterBy')}</Label><select id={`${filterId}-definition`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.definitionId} onChange={event => updateFilter(filter.id, 'definitionId', event.target.value)}><option value="">{ui('configurableAttributesChooseField')}</option>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
                   <div className="grid grid-cols-2 gap-2">
                     {definition?.dataType === 'N' || definition?.dataType === 'D' ? <>
-                      <div className="space-y-1.5"><Label htmlFor={`${filterId}-min`}>{ui(definition.dataType === 'D' ? 'configurableAttributesFromDate' : 'configurableAttributesMinimum')}</Label><Input id={`${filterId}-min`} type={definition.dataType === 'D' ? 'date' : 'number'} step={definition.dataType === 'N' ? 'any' : undefined} value={filter.min} onChange={event => updateFilter(filter.id, 'min', event.target.value)} /></div>
-                      <div className="space-y-1.5"><Label htmlFor={`${filterId}-max`}>{ui(definition.dataType === 'D' ? 'configurableAttributesToDate' : 'configurableAttributesMaximum')}</Label><Input id={`${filterId}-max`} type={definition.dataType === 'D' ? 'date' : 'number'} step={definition.dataType === 'N' ? 'any' : undefined} value={filter.max} onChange={event => updateFilter(filter.id, 'max', event.target.value)} /></div>
-                    </> : definition?.dataType === 'L' ? <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-equals`}>{ui('configurableAttributesSelectValue')}</Label><select id={`${filterId}-equals`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.equals} onChange={event => updateFilter(filter.id, 'equals', event.target.value)}><option value="">{ui('configurableAttributesChooseValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
-                      : <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-prefix`}>{ui('configurableAttributesStartsWith')}</Label><Input id={`${filterId}-prefix`} value={filter.prefix} onChange={event => updateFilter(filter.id, 'prefix', event.target.value)} placeholder={ui('configurableAttributesFilterTextPlaceholder')} /></div>}
+                      <div className="space-y-1.5"><Label htmlFor={`${filterId}-min`} data-testid="Label__fb76b0">{ui(definition.dataType === 'D' ? 'configurableAttributesFromDate' : 'configurableAttributesMinimum')}</Label><Input
+                        id={`${filterId}-min`}
+                        type={definition.dataType === 'D' ? 'date' : 'number'}
+                        step={definition.dataType === 'N' ? 'any' : undefined}
+                        value={filter.min}
+                        onChange={event => updateFilter(filter.id, 'min', event.target.value)}
+                        data-testid="Input__fb76b0" /></div>
+                      <div className="space-y-1.5"><Label htmlFor={`${filterId}-max`} data-testid="Label__fb76b0">{ui(definition.dataType === 'D' ? 'configurableAttributesToDate' : 'configurableAttributesMaximum')}</Label><Input
+                        id={`${filterId}-max`}
+                        type={definition.dataType === 'D' ? 'date' : 'number'}
+                        step={definition.dataType === 'N' ? 'any' : undefined}
+                        value={filter.max}
+                        onChange={event => updateFilter(filter.id, 'max', event.target.value)}
+                        data-testid="Input__fb76b0" /></div>
+                    </> : definition?.dataType === 'L' ? <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-equals`} data-testid="Label__fb76b0">{ui('configurableAttributesSelectValue')}</Label><select id={`${filterId}-equals`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.equals} onChange={event => updateFilter(filter.id, 'equals', event.target.value)}><option value="">{ui('configurableAttributesChooseValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
+                      : <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-prefix`} data-testid="Label__fb76b0">{ui('configurableAttributesStartsWith')}</Label><Input
+                      id={`${filterId}-prefix`}
+                      value={filter.prefix}
+                      onChange={event => updateFilter(filter.id, 'prefix', event.target.value)}
+                      placeholder={ui('configurableAttributesFilterTextPlaceholder')}
+                      data-testid="Input__fb76b0" /></div>}
                   </div>
-                  <Button type="button" size="icon" variant="ghost" className="text-muted-foreground hover:text-destructive" aria-label={ui('configurableAttributesRemoveFilter')} onClick={() => setFilters(current => current.filter(item => item.id !== filter.id))}><Trash className="h-4 w-4" /></Button>
+                  <Button
+                    type="button"
+                    size="icon"
+                    variant="ghost"
+                    className="text-muted-foreground hover:text-destructive"
+                    aria-label={ui('configurableAttributesRemoveFilter')}
+                    onClick={() => setFilters(current => current.filter(item => item.id !== filter.id))}
+                    data-testid="Button__fb76b0"><Trash className="h-4 w-4" data-testid="Trash__fb76b0" /></Button>
                 </div>
               );
             })}
           </div>
           <div className="grid gap-4 xl:grid-cols-[1fr_auto_auto] xl:items-end">
           <div className="grid grid-cols-[1fr_0.8fr] gap-2">
-            <div className="space-y-1.5"><Label htmlFor="sort-definition">{ui('configurableAttributesSortBy')}</Label><select id="sort-definition" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={sortDef} onChange={event => setSortDef(event.target.value)}><option value="">{ui('configurableAttributesDefaultOrder')}</option>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
-            <div className="space-y-1.5"><Label htmlFor="sort-direction">{ui('configurableAttributesDirection')}</Label><select id="sort-direction" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={sortDir} onChange={event => setSortDir(event.target.value)}><option value="asc">{ui('configurableAttributesAscending')}</option><option value="desc">{ui('configurableAttributesDescending')}</option></select></div>
+            <div className="space-y-1.5"><Label htmlFor="sort-definition" data-testid="Label__fb76b0">{ui('configurableAttributesSortBy')}</Label><select id="sort-definition" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={sortDef} onChange={event => setSortDef(event.target.value)}><option value="">{ui('configurableAttributesDefaultOrder')}</option>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
+            <div className="space-y-1.5"><Label htmlFor="sort-direction" data-testid="Label__fb76b0">{ui('configurableAttributesDirection')}</Label><select id="sort-direction" className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={sortDir} onChange={event => setSortDir(event.target.value)}><option value="asc">{ui('configurableAttributesAscending')}</option><option value="desc">{ui('configurableAttributesDescending')}</option></select></div>
           </div>
-          <Button type="submit" disabled={loading || !filtersReady}><SlidersHorizontal className="mr-2 h-4 w-4" />{ui('configurableAttributesApply')}</Button>
-          <Button type="button" variant="outline" disabled={loading} onClick={resetQuery}><ArrowClockwise className="mr-2 h-4 w-4" />{ui('configurableAttributesReset')}</Button>
+          <Button
+            type="submit"
+            disabled={loading || !filtersReady}
+            data-testid="Button__fb76b0"><SlidersHorizontal className="mr-2 h-4 w-4" data-testid="SlidersHorizontal__fb76b0" />{ui('configurableAttributesApply')}</Button>
+          <Button
+            type="button"
+            variant="outline"
+            disabled={loading}
+            onClick={resetQuery}
+            data-testid="Button__fb76b0"><ArrowClockwise className="mr-2 h-4 w-4" data-testid="ArrowClockwise__fb76b0" />{ui('configurableAttributesReset')}</Button>
           </div>
         </form>
       </section>
@@ -558,40 +639,58 @@ export default function ConfigurableAttributesWorkbenchPage() {
               {records.map(record => {
                 const identifier = selectedTarget?.identifier;
                 const label = identifier ? record[identifier] : record.id;
-                return <tr key={record.id} className="border-t transition-colors hover:bg-muted/30">
-                  <td className="sticky left-0 z-[1] bg-card px-4 py-3 font-mono text-xs">{label ?? record.id}</td>
-                  <td className="px-4 py-3 font-medium">{record.id}</td>
-                  {definitions.map(definition => {
-                    const key = rowKey(record.id, definition.id);
-                    const current = record._attributes?.[definition.id];
-                    const saved = current?.value ?? '';
-                    const draft = Object.hasOwn(drafts, key) ? drafts[key] : (saved ?? '');
-                    const dirty = String(draft) !== String(saved ?? '');
-                    return (
-                      <td key={definition.id} className="border-l px-3 py-2">
-                        <div className="flex min-w-44 items-center gap-1.5">
-                          {definition.dataType === 'L' ? <select
-                            aria-label={`${definition.name} · ${label ?? record.id}`}
-                            className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
-                            value={draft}
-                            onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
-                          ><option value="">{ui('configurableAttributesEmptyValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <Input
-                            aria-label={`${definition.name} · ${label ?? record.id}`}
-                            type={definition.dataType === 'N' ? 'number' : definition.dataType === 'D' ? 'date' : 'text'}
-                            step={definition.dataType === 'N' ? 'any' : undefined}
-                            value={draft}
-                            onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
-                            onKeyDown={event => { if (event.key === 'Enter' && dirty) saveValue(record, definition); }}
-                            placeholder={ui('configurableAttributesEmptyValue')}
-                            className="h-9 min-w-0"
-                          />}
-                          {dirty && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0" disabled={saving} aria-label={ui('configurableAttributesSave')} onClick={() => saveValue(record, definition)}><Check className="h-4 w-4" /></Button>}
-                          {current && <Button type="button" size="icon" variant="ghost" className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive" disabled={saving} aria-label={ui('configurableAttributesDelete')} onClick={() => deleteValue(record, definition)}><Trash className="h-4 w-4" /></Button>}
-                        </div>
-                      </td>
-                    );
-                  })}
-                </tr>
+                return (
+                  <tr key={record.id} className="border-t transition-colors hover:bg-muted/30">
+                    <td className="sticky left-0 z-[1] bg-card px-4 py-3 font-mono text-xs">{label ?? record.id}</td>
+                    <td className="px-4 py-3 font-medium">{record.id}</td>
+                    {definitions.map(definition => {
+                      const key = rowKey(record.id, definition.id);
+                      const current = record._attributes?.[definition.id];
+                      const saved = current?.value ?? '';
+                      const draft = Object.hasOwn(drafts, key) ? drafts[key] : (saved ?? '');
+                      const dirty = String(draft) !== String(saved ?? '');
+                      return (
+                        <td key={definition.id} className="border-l px-3 py-2">
+                          <div className="flex min-w-44 items-center gap-1.5">
+                            {definition.dataType === 'L' ? <select
+                              aria-label={`${definition.name} · ${label ?? record.id}`}
+                              className="h-9 min-w-0 flex-1 rounded-md border bg-background px-2 text-sm"
+                              value={draft}
+                              onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
+                            ><option value="">{ui('configurableAttributesEmptyValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <Input
+                              aria-label={`${definition.name} · ${label ?? record.id}`}
+                              type={definition.dataType === 'N' ? 'number' : definition.dataType === 'D' ? 'date' : 'text'}
+                              step={definition.dataType === 'N' ? 'any' : undefined}
+                              value={draft}
+                              onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
+                              onKeyDown={event => { if (event.key === 'Enter' && dirty) saveValue(record, definition); }}
+                              placeholder={ui('configurableAttributesEmptyValue')}
+                              className="h-9 min-w-0"
+                              data-testid="Input__fb76b0" />}
+                            {dirty && <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 shrink-0"
+                              disabled={saving}
+                              aria-label={ui('configurableAttributesSave')}
+                              onClick={() => saveValue(record, definition)}
+                              data-testid="Button__fb76b0"><Check className="h-4 w-4" data-testid="Check__fb76b0" /></Button>}
+                            {current && <Button
+                              type="button"
+                              size="icon"
+                              variant="ghost"
+                              className="h-8 w-8 shrink-0 text-muted-foreground hover:text-destructive"
+                              disabled={saving}
+                              aria-label={ui('configurableAttributesDelete')}
+                              onClick={() => deleteValue(record, definition)}
+                              data-testid="Button__fb76b0"><Trash className="h-4 w-4" data-testid="Trash__fb76b0" /></Button>}
+                          </div>
+                        </td>
+                      );
+                    })}
+                  </tr>
+                );
               })}
               {!loading && records.length === 0 && <tr><td colSpan={2 + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesEmptyGrid')}</td></tr>}
               {loading && <tr><td colSpan={2 + definitions.length} className="px-4 py-12 text-center text-sm text-muted-foreground">{ui('configurableAttributesLoading')}</td></tr>}
@@ -601,8 +700,20 @@ export default function ConfigurableAttributesWorkbenchPage() {
         <div className="flex items-center justify-between border-t px-5 py-3">
           <span className="text-xs text-muted-foreground">{ui('configurableAttributesPage', { current: Math.floor(startRow / PAGE_SIZE) + 1, total: Math.max(1, Math.ceil(totalRows / PAGE_SIZE)) })}</span>
           <div className="flex gap-2">
-            <Button type="button" size="sm" variant="outline" disabled={loading || startRow === 0} onClick={() => { const offset = Math.max(0, startRow - PAGE_SIZE); setStartRow(offset); load(offset); }}><CaretLeft className="mr-1 h-4 w-4" />{ui('configurableAttributesPrevious')}</Button>
-            <Button type="button" size="sm" variant="outline" disabled={loading || !hasMore} onClick={() => { const offset = startRow + PAGE_SIZE; setStartRow(offset); load(offset); }}>{ui('configurableAttributesNext')}<CaretRight className="ml-1 h-4 w-4" /></Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loading || startRow === 0}
+              onClick={() => { const offset = Math.max(0, startRow - PAGE_SIZE); setStartRow(offset); load(offset); }}
+              data-testid="Button__fb76b0"><CaretLeft className="mr-1 h-4 w-4" data-testid="CaretLeft__fb76b0" />{ui('configurableAttributesPrevious')}</Button>
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={loading || !hasMore}
+              onClick={() => { const offset = startRow + PAGE_SIZE; setStartRow(offset); load(offset); }}
+              data-testid="Button__fb76b0">{ui('configurableAttributesNext')}<CaretRight className="ml-1 h-4 w-4" data-testid="CaretRight__fb76b0" /></Button>
           </div>
         </div>
       </section>
