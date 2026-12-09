@@ -136,10 +136,14 @@ export function resolveErrorCodeKey(errorCode) {
   // answer included — goes ahead to the presentation and this code is never sent. Kept for the
   // day the policy flips.
   if (errorCode === 'VALIDATION_UNAVAILABLE') return 'fm.aeat.error.validationUnavailable';
-  // ETP-5716: "Validar sin presentar" (test mode) answered by a validator that has not loaded
-  // this model / exercise yet (AEAT EV0 "No existe información del modelo"): no verdict about
-  // the file. Test mode only — in production the same answer proceeds to the presentation.
+  // ETP-5716: "Validar sin presentar" (test mode) answered by a validator that failed on its side
+  // (AEAT EV0: model / exercise not loaded yet, or its own service down): no verdict about the
+  // file. Test mode only — in production the same answer proceeds to the presentation.
   if (errorCode === 'NOT_VALIDATED') return 'fm.aeat.error.notValidated';
+  // ETP-5716: a REAL presentation the AEAT filing service could not take — it answered with its
+  // own outage (EV0 + a service-failure marker) or did not answer. Nothing was presented and
+  // nothing was judged: draft, no incident stored, "try again later" (amber, not "errors").
+  if (errorCode === 'AEAT_UNAVAILABLE') return 'fm.aeat.error.aeatUnavailable';
   if (errorCode === 'ALREADY_SUBMITTED') return 'fm.aeat.error.alreadySubmitted';
   // Modelo 390 only (ETP-5716): the backend refuses a filing with blocking incidents.
   if (errorCode === 'BLOCKING_INCIDENTS') return 'fm.aeat.error.blockingIncidents';
@@ -716,13 +720,15 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
               errorBody = <div style={{ marginTop: 4 }}>{t('fm.aeat.error.generic') ?? 'Unknown error. Please try again.'}</div>;
             }
             const notValidated = response?.errorCode === 'NOT_VALIDATED';
+            const aeatUnavailable = response?.errorCode === 'AEAT_UNAVAILABLE';
+            let bannerIcon = <WarningOctagonIcon size={18} data-testid="OctagonAlert__aeatError" />;
+            if (notValidated) bannerIcon = <WarningIcon size={18} data-testid="TriangleAlert__aeatNotValidated" />;
+            if (aeatUnavailable) bannerIcon = <WarningIcon size={18} data-testid="TriangleAlert__aeatUnavailable" />;
             return (
               <>
                 <Banner
-                  tone={notValidated ? 'warning' : 'danger'}
-                  icon={notValidated
-                    ? <WarningIcon size={18} data-testid="TriangleAlert__aeatNotValidated" />
-                    : <WarningOctagonIcon size={18} data-testid="OctagonAlert__aeatError" />}
+                  tone={notValidated || aeatUnavailable ? 'warning' : 'danger'}
+                  icon={bannerIcon}
                   title={submitErrorTitle(response, specificKey, t)}
                   data-testid="Banner__aeatError">
                   {errorBody}

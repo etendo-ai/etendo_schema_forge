@@ -501,6 +501,17 @@ is still a rejection) → the presentation goes ahead
 runs the button reads "Validando y presentando en la AEAT…" (one request, so one text). The check
 "Validar sin presentar" itself is unchanged. No PDF is attached for this implicit validation.
 
+**AEAT filing service unavailable (ETP-5716).** When the real presentation itself reaches an AEAT
+filing service that fails on its side — it answers only `EV0` errors with a service-failure marker
+(same rule as the validator: "jdbc/… no disponible", "Error al generar el PDF", "error interno"…), or
+it does not answer (timeout, refused) — nothing was presented and nothing was judged: the server
+answers `errorCode: AEAT_UNAVAILABLE`, the declaration stays a draft, no AEAT incident is stored (the
+previous ones are kept) and the attempt log row is `not_validated` (code `EV0`) or
+`connection_failure`. `AeatSubmitFlow` shows it in an amber banner with `fm.aeat.error.aeatUnavailable`
+("…el servicio de la AEAT no está disponible en este momento… Vuelve a intentarlo más tarde."),
+titled "La declaración no se ha presentado", never the red AEAT error list. A genuine rejection
+(real error codes) keeps the red list and the stored incidents.
+
 **Presented without that validation (ETP-5716).** When the validation got no verdict — no answer,
 or an EV0 service failure of the validator — and the presentation went ahead anyway, the server's
 answer carries `preValidation: "NOT_VALIDATED"` (success and failure alike; an accepted validation

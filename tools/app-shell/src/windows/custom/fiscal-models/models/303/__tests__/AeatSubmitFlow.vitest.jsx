@@ -138,6 +138,11 @@ describe('resolveErrorCodeKey', () => {
   it('maps NOT_VALIDATED to its own message', () => {
     expect(resolveErrorCodeKey('NOT_VALIDATED')).toBe('fm.aeat.error.notValidated');
   });
+
+  // ETP-5716: the REAL filing service is down (AEAT EV0 outage, or no answer) — not a rejection.
+  it('maps AEAT_UNAVAILABLE to its own message', () => {
+    expect(resolveErrorCodeKey('AEAT_UNAVAILABLE')).toBe('fm.aeat.error.aeatUnavailable');
+  });
 });
 
 describe('submitErrorTitle (ETP-5716 OBS-15)', () => {
@@ -804,6 +809,23 @@ describe('AeatSubmitFlow — presented without pre-validation (ETP-5716)', () =>
     fireEvent.click(screen.getByText('fm.aeat.action.submit'));
     await waitFor(() => expect(screen.getByText('fm.aeat.result.error.title')).toBeInTheDocument());
     expect(screen.queryByTestId('Banner__aeatPreValidationSkipped')).not.toBeInTheDocument();
+  });
+
+  // ETP-5716: the AEAT filing service is down. Amber "try again later", never the red "errors"
+  // banner nor the raw AEAT outage text; the pre-validation note still shows.
+  it('an AEAT outage is an amber "service unavailable", not a list of AEAT errors', async () => {
+    stableApiFetch.mockReturnValueOnce(jsonResponse({
+      status: 'ERROR', testMode: false, errorCode: 'AEAT_UNAVAILABLE', preValidation: 'NOT_VALIDATED',
+      errors: ['EV0 - Conexión a jdbc/Conexion_Oracle no disponible'],
+    }));
+    renderFlow();
+    fireEvent.click(screen.getByText('fm.aeat.action.submit'));
+    await waitFor(() => expect(screen.getByText('fm.aeat.result.error.title')).toBeInTheDocument());
+    expect(screen.getByText('fm.aeat.error.aeatUnavailable')).toBeInTheDocument();
+    expect(screen.getByTestId('Banner__aeatError').style.color).toBe('var(--fm-warning-fg)');
+    expect(screen.queryByText('EV0 - Conexión a jdbc/Conexion_Oracle no disponible')).not.toBeInTheDocument();
+    expect(screen.getByTestId('Banner__aeatPreValidationSkipped'))
+      .toHaveTextContent('fm.aeat.result.pre_validation_skipped.failure');
   });
 
   it('an unexpected status reads as "could not be confirmed", never as "not presented"', async () => {
