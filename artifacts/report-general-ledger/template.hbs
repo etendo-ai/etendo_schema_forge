@@ -38,6 +38,8 @@
 .acct-open td { font-style: italic; font-weight: 700; color: #64748b; background: #f8fafc; border-bottom: 1px solid #e2e8f0 !important; }
 .acct-total td { font-weight: 700; background: #f1f5f9; border-top: 1px solid #cbd5e1 !important; }
 .acct-grand-total td { border-top: 1px solid #1a1a2e !important; }
+.ledger-totals { margin-top: 3mm; }
+.ledger-note { margin-top: 2mm; font-size: 8pt; color: #64748b; }
 /* ETP-5013 follow-up (re-added): the grayscale unification made screen and
    PDF colors match everywhere ELSE, but a drill-down link is a genuine
    exception — it's real-clickable in the interactive preview (isInteractive)
@@ -92,10 +94,9 @@
           <th class="cell-amount" style="width: 12%">{{@root.meta.labels.total}}</th>
         </tr></thead>
         <tbody>
+          {{!-- ETP-6512 CP-17: as the screen, the opening is a balance only (no gross debit / credit of the opening entry). --}}
           <tr class="acct-open">
-            <td colspan="4">{{@root.meta.ui.initialBalance}}</td>
-            <td class="cell-amount">{{formatCurrency this.opening.amtacctdr}}</td>
-            <td class="cell-amount">{{formatCurrency this.opening.amtacctcr}}</td>
+            <td colspan="6">{{@root.meta.ui.initialBalance}}</td>
             <td class="cell-amount">{{formatCurrency this.opening.total}}</td>
           </tr>
           {{#if this.expanded}}
@@ -127,16 +128,11 @@
           {{/if}}
           {{/each}}
           {{/if}}
-          <tr class="acct-total">
-            <td colspan="4">{{@root.meta.ui.subtotal}}</td>
-            <td class="cell-amount">{{formatCurrency this.debit}}</td>
-            <td class="cell-amount">{{formatCurrency this.credit}}</td>
-            <td class="cell-amount">{{formatCurrency this.movement}}</td>
-          </tr>
+          {{!-- ETP-6512 CP-17: one total per account, the screen's account row: period debit and credit, closing balance. --}}
           <tr class="acct-total acct-grand-total">
             <td colspan="4">{{@root.meta.ui.total}}</td>
-            <td class="cell-amount">{{formatCurrency this.closing.amtacctdr}}</td>
-            <td class="cell-amount">{{formatCurrency this.closing.amtacctcr}}</td>
+            <td class="cell-amount">{{formatCurrency this.debit}}</td>
+            <td class="cell-amount">{{formatCurrency this.credit}}</td>
             <td class="cell-amount">{{formatCurrency this.closing.total}}</td>
           </tr>
         </tbody>
@@ -144,6 +140,20 @@
     </div>
     {{/each}}
   </div>
+  {{!-- The screen's footer: the accounts shown, their period sums and closing balance. --}}
+  <table class="report-table ledger-totals">
+    <tbody>
+      <tr class="acct-total acct-grand-total">
+        <td>{{@root.meta.ui.total}} · {{meta.ledger.totals.accounts}} {{@root.meta.labels.ledgerAccounts}}</td>
+        <td class="cell-amount" style="width: 12%">{{formatCurrency meta.ledger.totals.debit}}</td>
+        <td class="cell-amount" style="width: 12%">{{formatCurrency meta.ledger.totals.credit}}</td>
+        <td class="cell-amount" style="width: 12%">{{formatCurrency meta.ledger.totals.closing}}</td>
+      </tr>
+    </tbody>
+  </table>
+  {{#ifCond meta.ledger.sort '===' 'amount'}}
+  <p class="ledger-note">{{@root.meta.labels.ledgerBalanceHidden}}</p>
+  {{/ifCond}}
   {{else}}
   {{#ifCond meta.params.groupBy '!==' ''}}
   <div class="dim-groups">
