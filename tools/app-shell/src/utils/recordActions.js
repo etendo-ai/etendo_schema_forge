@@ -15,10 +15,12 @@ import { DOC_STATUS } from '../lib/docStatus.js';
  * - 'DR'   = Draft
  * - 'RPAP' = Pending payment approval (transient pre-completion state used by
  *            some Etendo flows; treated as draft-like for delete purposes).
- * - 'PE'   = Pending remittance (REM_RemittanceStatus): not yet processed, still editable and
- *            deletable; every later remittance status is processed (ETP-6247 CP-30).
+ *
+ * 'PE' is deliberately NOT here: it means "Accounting Error" in All_Document Status / Order_Document
+ * Status (invoices, orders, shipments, journals...). A window whose own status list makes it
+ * deletable (the remittance's Pending) opts in through `deletableStatuses`.
  */
-export const DELETABLE_DOC_STATUSES = [DOC_STATUS.DRAFT, 'RPAP', 'N', 'PE'];
+export const DELETABLE_DOC_STATUSES = [DOC_STATUS.DRAFT, 'RPAP', 'N'];
 
 /**
  * Returns true when the Delete action should be visible for a record.
@@ -34,9 +36,12 @@ export const DELETABLE_DOC_STATUSES = [DOC_STATUS.DRAFT, 'RPAP', 'N', 'PE'];
  *                                              record state or status. Unconditional per-window
  *                                              opt-out (decisions.json → window.hideDeleteButton).
  *                                              Defaults to false → zero behavior change when unset.
+ * @param {?string[]} opts.deletableStatuses    Per-window extra status codes that allow Delete on top of
+ *                                              DELETABLE_DOC_STATUSES (e.g. ['PE'], the remittance's
+ *                                              Pending status). Absent/empty → no change.
  * @returns {boolean}
  */
-export function isDeleteVisibleForRecord({ record, statusField, hideDeleteWhenComplete, hideDeleteButton = false }) {
+export function isDeleteVisibleForRecord({ record, statusField, hideDeleteWhenComplete, hideDeleteButton = false, deletableStatuses }) {
   if (hideDeleteButton) return false;
   // The backend can declare that a record's lifecycle is not the user's to end — a payment whose
   // bank transfer is live, for instance: deleting it would leave Salt Edge holding an order for a
@@ -54,7 +59,7 @@ export function isDeleteVisibleForRecord({ record, statusField, hideDeleteWhenCo
   // (processed) is not. Handled ahead of the string-code check below so the
   // existing DR/RPAP/N behavior for code-based windows stays untouched.
   if (typeof status === 'boolean') return status === false;
-  return DELETABLE_DOC_STATUSES.includes(status);
+  return DELETABLE_DOC_STATUSES.includes(status) || (Array.isArray(deletableStatuses) && deletableStatuses.includes(status));
 }
 
 /**

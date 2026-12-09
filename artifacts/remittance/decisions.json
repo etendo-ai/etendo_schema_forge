@@ -56,7 +56,7 @@
       "enabled": false
     },
     "hideDeleteWhenComplete": true,
-    "_hideDeleteWhenCompleteNote": "ETP-6247 (CP-30 follow-up) — the trash icon is hidden on a processed remittance in the form (DetailView: hideDeleteWhenComplete + the record's processed flag; DELETABLE_DOC_STATUSES treats PE, Pending, as draft-like) and in the list row via rowQuickActions.actions.delete.visibleWhen below (the generator does not forward this flag to the list).",
+    "_hideDeleteWhenCompleteNote": "ETP-6247 (CP-30 follow-up) — the trash icon is hidden on a processed remittance in the form (DetailView: hideDeleteWhenComplete + the record's processed flag; the remittance route passes deletableStatuses=['PE'] to DetailView, since PE, Pending, is the one unprocessed status and the shared DELETABLE_DOC_STATUSES must not treat PE as deletable: elsewhere it means Accounting Error) and in the list row via rowQuickActions.actions.delete.visibleWhen below (the generator does not forward this flag to the list).",
     "rowQuickActions": {
       "actions": {
         "delete": {

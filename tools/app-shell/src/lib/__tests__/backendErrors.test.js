@@ -5361,6 +5361,21 @@ describe('translateBackendError — invoice reactivate blocked by a remittance (
     assert.match(formatReactivateInRemittance(list, 'CP', en), /1000047 \(Partially collected\) and 1000050 \(Pending to send\)/);
   });
 
+  it('several remittances from the live 422 with remittanceStatuses: each one with its own status label', () => {
+    const body = (messageParams) => translateBackendError('backend prose', es, { messageKeys: [KEY], messageParams });
+    assert.equal(body({ remittances: ['1000047', '1000050'], remittanceStatuses: ['CP', 'PR'], remittanceStatus: 'CP' }),
+      'La factura está en las remesas 1000047 (Cobrada parcialmente) y 1000050 (Pendiente de envío). Revisa cada remesa para poder editarla.');
+    assert.match(translateBackendError('x', en, {
+      messageKeys: [KEY], messageParams: { remittances: ['1000047', '1000050'], remittanceStatuses: ['CP', 'PR'] },
+    }), /1000047 \(Partially collected\) and 1000050 \(Pending to send\)/);
+    // a length mismatch (or a missing array) falls back to the numbers alone
+    const bare = 'La factura está en las remesas 1000047 y 1000050. Revisa cada remesa para poder editarla.';
+    assert.equal(body({ remittances: ['1000047', '1000050'], remittanceStatuses: ['CP'], remittanceStatus: 'CP' }), bare);
+    assert.equal(body({ remittances: ['1000047', '1000050'], remittanceStatus: 'CP' }), bare);
+    // a single remittance with its statuses array keeps the single-remittance sentence
+    assert.equal(body({ remittances: ['1000028'], remittanceStatuses: ['PE'], remittanceStatus: 'PE' }), render(es, 'PE'));
+  });
+
   it('a single GET remittance object keeps the single-remittance sentence', () => {
     assert.equal(formatReactivateInRemittance([{ documentNo: '1000028', status: 'PE' }], 'PE', es), render(es, 'PE'));
   });

@@ -1024,12 +1024,20 @@ export function formatReactivateInRemittance(remittances, status, t) {
 /**
  * `ETGO_InvoiceReactivateInRemittance` (InvoiceReactivationGuard, ETP-6247 CP-43): special-cased
  * ahead of the generic key route, which would use a single sentence for every remittance status.
- * `messageParams`: `remittances` (document numbers), `remittanceStatus`, `remittanceId`.
+ * `messageParams`: `remittances` (document numbers), `remittanceStatuses` (the status code of each, same
+ * order), `remittanceStatus` (the first one's), `remittanceId`. With 2+ remittances the numbers and
+ * statuses are zipped so each is named with its own status; a missing or length-mismatched
+ * `remittanceStatuses` falls back to the numbers alone plus the single `remittanceStatus`.
  */
 function translateInvoiceReactivateInRemittance(messageKeys, messageParams, t) {
   if (!Array.isArray(messageKeys) || !messageKeys.includes(INVOICE_REACTIVATE_REMITTANCE_KEY)) return null;
   if (!messageParams || typeof messageParams !== 'object') return null;
-  return formatReactivateInRemittance(messageParams.remittances, messageParams.remittanceStatus, t);
+  const { remittances, remittanceStatuses, remittanceStatus } = messageParams;
+  const zipped = Array.isArray(remittances) && Array.isArray(remittanceStatuses)
+    && remittances.length === remittanceStatuses.length
+    ? remittances.map((documentNo, i) => ({ documentNo, status: remittanceStatuses[i] }))
+    : remittances;
+  return formatReactivateInRemittance(zipped, remittanceStatus, t);
 }
 
 const RECTIFICATION_CODE_REQUIRED_KEY = 'ETGO_InvoiceRectificationCodeRequired';

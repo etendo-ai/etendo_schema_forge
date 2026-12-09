@@ -142,7 +142,7 @@ describe('isDeleteVisibleForRecord', () => {
   });
 
   it('exposes the deletable status whitelist', () => {
-    assert.deepEqual(DELETABLE_DOC_STATUSES, ['DR', 'RPAP', 'N', 'PE']);
+    assert.deepEqual(DELETABLE_DOC_STATUSES, ['DR', 'RPAP', 'N']);
   });
 
   describe('boolean-typed statusField (e.g. physical-inventory / goods-movements "processed")', () => {
@@ -364,14 +364,26 @@ describe('evalRowVisibleWhen', () => {
   });
 });
 
-// ETP-6247 CP-30: a remittance (statusField remittanceStatus) is deletable only while Pending (PE);
-// every processed status hides the trash icon in the form and in the list row.
+// ETP-6247 CP-30: a remittance (statusField remittanceStatus) is deletable only while Pending (PE); every
+// processed status hides the trash icon. PE is opted in per window (`deletableStatuses`), because in every
+// other window's document-status list 'PE' means «Accounting Error».
 describe('isDeleteVisibleForRecord — remittance statuses (ETP-6247)', () => {
-  const visible = (remittanceStatus) => isDeleteVisibleForRecord({
+  const visible = (remittanceStatus, extra = {}) => isDeleteVisibleForRecord({
     record: { remittanceStatus }, statusField: 'remittanceStatus', hideDeleteWhenComplete: true,
+    deletableStatuses: ['PE'], ...extra,
   });
   it('shows delete on a Pending remittance', () => assert.equal(visible('PE'), true));
   it('hides delete on every processed or settled remittance status', () => {
     for (const status of ['PR', 'SB', 'CT', 'PT', 'CP', 'PP', 'AN']) assert.equal(visible(status), false, status);
+  });
+  it('does not show delete on a PE (Accounting Error) record of a window that did not opt in', () => {
+    assert.equal(visible('PE', { deletableStatuses: undefined }), false);
+    assert.equal(visible('PE', { deletableStatuses: [] }), false);
+    assert.equal(isDeleteVisibleForRecord({
+      record: { documentStatus: 'PE' }, statusField: 'documentStatus', hideDeleteWhenComplete: true,
+    }), false);
+  });
+  it('keeps the draft statuses deletable when a window adds its own', () => {
+    assert.equal(visible('DR'), true);
   });
 });

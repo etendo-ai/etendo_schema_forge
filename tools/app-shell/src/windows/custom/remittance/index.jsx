@@ -66,6 +66,14 @@ export const REMITTANCE_DRAFT_MODE = {
  */
 export const REMITTANCE_STATUS_VARIANTS = decisions.entities.remittance.fields.remittanceStatus.enumVariants;
 
+/**
+ * The form's trash icon (DetailView `deletableStatuses`, on top of hideDeleteWhenComplete): PE, Pending,
+ * is the one remittance status that is not processed yet. It is declared here, per window, and not in
+ * the shared DELETABLE_DOC_STATUSES because 'PE' means «Accounting Error» in every other window's
+ * document-status list. The list row's trash follows `rowQuickActions.actions.delete.visibleWhen`.
+ */
+export const REMITTANCE_DELETABLE_STATUSES = ['PE'];
+
 // ETP-6247 — the grid's row menu (⋮): one «Cambiar estado» entry with a submenu that lists the flow's
 // statuses as chips (Pendiente de envío, Enviada al banco, Cobrada/Pagada), as Holded does. The steps are
 // the header selector's own (remittanceStatusFlow.js): same order, same dialogs and the same visibility
@@ -206,6 +214,7 @@ export default function RemittanceRoute(props) {
           <RemittanceApp
             statusEnumVariants={REMITTANCE_STATUS_VARIANTS}
             statusShowIcon={false}
+            deletableStatuses={REMITTANCE_DELETABLE_STATUSES}
             draftMode={REMITTANCE_DRAFT_MODE}
             rowQuickActions={rowQuickActions}
             topbarSecondary={RemittanceDownloadButton}
