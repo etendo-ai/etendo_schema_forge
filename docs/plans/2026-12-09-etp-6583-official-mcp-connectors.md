@@ -219,3 +219,16 @@ CLI profile `go`.
   Apply command above, or that permission granted. Capacity is unchecked for the same reason:
   929 WCU today plus a rate rule with two byte matches (single digits), far below the limit.
 
+### 8.2 Permission request to infra (2026-12-09)
+
+Requested for IAM user `Valentin.Vivaldi` (account `278186107973`), scoped to the two GO web ACLs
+in `eu-west-3`. `UpdateWebACL` and `CheckCapacity` also need the AWS managed rule groups the ACLs
+reference (the denial named `regional/managedruleset/*/*`). Policy as sent: `etp-6583-waf/iam-request.json`.
+Status: **requested, pending**.
+
+## 9. Listing material
+
+Drafts for the listing, the connector section of the privacy policy, the help-center article and
+the review test cases: [`etp-6583-listing-drafts.md`](etp-6583-listing-drafts.md). Pending product
+and legal review; open items are marked `[[…]]` there.
+
