@@ -200,10 +200,11 @@ describe('SifSendMenuItem — form kebab entry (ETP-5700)', () => {
     expect(screen.queryByTestId('menu-action-sendToSif')).not.toBeInTheDocument();
   });
 
+  // ETP-6598: a sale is in SII scope by its INVOICE date (Classic's SendInvoicesGroupsToAEAT).
   it('renders nothing for a completed invoice dated before the adoption date', () => {
     render(
       <SifSendMenuItem
-        data={{ ...COMPLETED_INVOICE, accountingDate: '2026-10-08' }}
+        data={{ ...COMPLETED_INVOICE, invoiceDate: '2026-10-08' }}
         recordId="INV_85"
         apiBaseUrl="/sws/neo/sales-invoice"
         onClose={() => {}}

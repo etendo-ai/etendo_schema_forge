@@ -1,3 +1,4 @@
+// @covers artifacts/sales-order/custom/OrderCreateInvoice.jsx
 /**
  * Confirm-modal lifecycle of the sales-order topbar actions (ETP-5255).
  *
@@ -49,7 +50,7 @@
  * leaves the rest live, which is what happened twice on the twin.
  */
 
-import { render, screen, act } from '@testing-library/react';
+import { render, screen, act, fireEvent, waitFor, within } from '@testing-library/react';
 
 // ── Mocks (before the import under test) ─────────────────────────────────────────────────
 
@@ -102,7 +103,7 @@ vi.mock('@/lib/formatCurrency.js', () => ({
   formatCurrency: (_currency, value) => `${Number(value || 0).toFixed(2)} €`,
 }));
 
-import OrderCreateInvoice from '@generated/sales-order/custom/OrderCreateInvoice';
+import OrderCreateInvoice, { ConfirmModal } from '@generated/sales-order/custom/OrderCreateInvoice';
 
 // ── Helpers ──────────────────────────────────────────────────────────────────────────────
 
@@ -224,7 +225,7 @@ describe('OrderCreateInvoice — confirm modal lifecycle', () => {
     await act(async () => {
       screen.getByTestId('sales-order-confirm-shipment-card').click();
     });
-    expect(screen.getByText('soConfirmActionShipment')).toBeInTheDocument();
+    expect(screen.getByText('soConfirmOrderActionShipment')).toBeInTheDocument();
 
     globalThis.fetch = vi.fn(() => new Promise(() => {}));
     await act(async () => {
@@ -234,7 +235,7 @@ describe('OrderCreateInvoice — confirm modal lifecycle', () => {
     // A preserved instance still reads "confirm + shipment"; a remounted one reverts to the
     // nothing-selected label because `createShipment` is false again.
     expect(
-      screen.queryByText('soConfirmActionShipment'),
+      screen.queryByText('soConfirmOrderActionShipment'),
       'ConfirmModal was REMOUNTED across the DR→CO transition, so it lost `error`, '
       + '`orderConfirmed`, `shipmentResult` and `invoiceResult`. The retry then re-confirms an '
       + 'already-confirmed order and never retries the step that failed.',
@@ -254,5 +255,112 @@ describe('OrderCreateInvoice — confirm modal lifecycle', () => {
     });
 
     expect(confirmModal()).not.toBeInTheDocument();
+  });
+});
+
+// ETP-6575 — ConfirmModal is the shared ActionChoiceModal in multiple-selection mode: the ticked
+// cards decide the primary label and which documents are created after `documentAction=CO`.
+describe('ConfirmModal — document choice, partial failure and the fiscal step', () => {
+  const SHIP = 'sales-order-confirm-shipment-card';
+  const INV = 'sales-order-confirm-invoice-card';
+  const SUBMIT = 'sales-order-confirm-submit';
+  const SIF_PREVIEW = {
+    systems: ['SII'],
+    fields: { aeatsiiDescripcionSii: 'Venta' },
+    fieldSpecs: [{ name: 'aeatsiiDescripcionSii', system: 'SII', type: 'text' }],
+  };
+  let failInvoice;
+  let sifPreview;
+
+  const ok = (data) => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve({ response: { data } }) });
+  const actions = () => globalThis.fetch.mock.calls
+    .filter(([, init]) => init?.method === 'POST')
+    .map(([url]) => String(url).split('/action/')[1]);
+
+  beforeEach(() => {
+    failInvoice = false;
+    sifPreview = { systems: [], fields: {}, fieldSpecs: [] };
+    globalThis.fetch = vi.fn((url, init = {}) => {
+      const u = String(url);
+      if (u.includes('/action/sifDefaults')) return ok(sifPreview);
+      if (u.includes('/action/createDraftInvoice') && failInvoice) {
+        return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({ error: { message: 'invoice boom' } }) });
+      }
+      if (init.method === 'POST') return ok({ id: 'doc-1', documentNo: 'DOC-1', documentStatus: 'CO' });
+      return ok([]);
+    });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  async function renderConfirm() {
+    const props = { onClose: vi.fn(), onConfirmed: vi.fn(), onRefresh: vi.fn() };
+    await act(async () => {
+      render(<ConfirmModal orderId="so-1" data={ORDER('DR')} apiBaseUrl="/sws/neo/sales-order" {...props} />);
+    });
+    return props;
+  }
+
+  it.each([
+    ['nothing', [], 'soConfirmOrderActionOnly', ['documentAction']],
+    ['the shipment', [SHIP], 'soConfirmOrderActionShipment', ['documentAction', 'createShipment']],
+    ['the invoice', [INV], 'soConfirmOrderActionInvoice', ['sifDefaults', 'documentAction', 'createDraftInvoice']],
+    ['both', [SHIP, INV], 'soConfirmOrderActionBoth', ['sifDefaults', 'documentAction', 'createShipment', 'createDraftInvoice']],
+  ])('with %s ticked, labels the primary and sends exactly that sequence', async (_, ticks, label, sequence) => {
+    const { onConfirmed } = await renderConfirm();
+    for (const testId of ticks) fireEvent.click(screen.getByTestId(testId));
+    expect(screen.getByTestId(SUBMIT)).toHaveTextContent(label);
+
+    fireEvent.click(screen.getByTestId(SUBMIT));
+
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
+    expect(actions()).toEqual(sequence);
+  });
+
+  it('after a failed invoice step, locks the created shipment and retries only the invoice', async () => {
+    failInvoice = true;
+    const { onConfirmed, onRefresh } = await renderConfirm();
+    fireEvent.click(screen.getByTestId(SHIP));
+    fireEvent.click(screen.getByTestId(INV));
+    fireEvent.click(screen.getByTestId(SUBMIT));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('soOrderConfirmedInvoiceError');
+    expect(onConfirmed).not.toHaveBeenCalled();
+    expect(onRefresh).toHaveBeenCalled();
+    const ship = screen.getByTestId(SHIP);
+    expect(ship).toHaveAttribute('aria-checked', 'true');
+    expect(ship).toBeDisabled();
+    expect(within(ship).getByText('soAlreadyCreated')).toBeInTheDocument();
+    expect(screen.getByTestId(INV)).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId(INV)).toBeEnabled();
+
+    failInvoice = false;
+    fireEvent.click(screen.getByTestId(SUBMIT));
+
+    await waitFor(() => expect(onConfirmed).toHaveBeenCalledTimes(1));
+    const sent = actions();
+    expect(sent.filter(a => a === 'documentAction')).toHaveLength(1);
+    expect(sent.filter(a => a === 'createShipment')).toHaveLength(1);
+    expect(sent.filter(a => a === 'createDraftInvoice')).toHaveLength(2);
+    expect(onConfirmed.mock.calls[0][0].shipment).toMatchObject({ id: 'doc-1' });
+  });
+
+  it('«Atrás» on the fiscal step returns to the choice popup with both ticks kept', async () => {
+    sifPreview = SIF_PREVIEW;
+    await renderConfirm();
+    fireEvent.click(screen.getByTestId(SHIP));
+    fireEvent.click(screen.getByTestId(INV));
+    fireEvent.click(screen.getByTestId(SUBMIT));
+    await screen.findByTestId('invoice-sif-step');
+
+    fireEvent.click(screen.getByTestId('invoice-sif-step-modal-back'));
+
+    expect(screen.getByTestId(SHIP)).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId(INV)).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByTestId(SUBMIT)).toHaveTextContent('soConfirmOrderActionBoth');
+    expect(actions()).toEqual(['sifDefaults']);
   });
 });

@@ -11,7 +11,7 @@ import DynamicStockPanel, { measureOptionsOf } from './DynamicStockPanel.jsx';
 import DynamicStockTable from './DynamicStockTable.jsx';
 import DynamicStockKpis from './DynamicStockKpis.jsx';
 import DynamicStockDrillPanel from './DynamicStockDrillPanel.jsx';
-import { ExportButtons, ReportChips, downloadRender, ERROR_KEYS, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
+import { ExportButtons, ReportChips, ReportError, downloadRender, ERROR_KEYS, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
 import { useReportQuery } from './useReportQuery.js';
 import { useReportPanelCollapsed } from './useReportPanelCollapsed.js';
 import { useReportDefaults } from './useReportDefaults.js';
@@ -62,7 +62,7 @@ function initialState(orgId, today, report, pickers) {
     groupBy: defaultOf('groupBy', 'warehouse'), thenBy: defaultOf('thenBy', 'none'), measure: defaultOf('measure', 'both'),
     sortBy: '', sortDir: 'asc',
   };
-  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null });
+  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   return state;
 }
 
@@ -94,7 +94,7 @@ function buildStockChips({ state, ui, label, fmt, orgName, multiOrg, pickers, co
   return [
     { key: 'stockDate', label: ui('stockReportStockAsOf'), value: fmt(state.dateTo) },
     multiOrg && orgName && { key: 'org', label: label('orgId'), value: orgName },
-    ...pickers.map(({ name }) => state[name] && { key: name, label: label(name), value: state[`_display_${name}`] || state[name], clear: { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null } }),
+    ...pickers.map(({ name }) => state[name] && { key: name, label: label(name), value: state[`_display_${name}`] || state[name], clear: { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null } }),
     compareDate && { key: 'compare', label: ui('dynamicReportComparedWith'), value: fmt(compareDate), clear: { compare: '' } },
   ].filter(Boolean);
 }
@@ -342,7 +342,10 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
               onClear={userChange}
               data-testid="ReportChips__stock" />
 
-            {shownError && <p role="alert" className="text-sm text-destructive mb-3" data-testid="DynamicReportView__error">{shownError}</p>}
+            {shownError && <ReportError
+              className="mb-3"
+              testId="DynamicReportView__error"
+              data-testid="ReportError__be351d">{shownError}</ReportError>}
             {noRows && <p className="text-sm text-muted-foreground" data-testid="DynamicReportView__empty">{ui('noResults')}</p>}
 
             {rows.length > 0 && (

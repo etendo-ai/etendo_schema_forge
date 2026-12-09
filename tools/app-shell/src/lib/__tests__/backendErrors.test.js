@@ -3395,6 +3395,25 @@ describe('translateBackendError — "cannot change business partner" terminology
 // NeoCrudHandler.buildValidationErrorResponse now translates/sanitizes this server-side, so
 // this branch is a defense-in-depth fallback for any deployment where that Java fix hasn't
 // shipped yet (or for a JsonDataService write that bypasses NeoCrudHandler entirely).
+describe('parseBackendErrorMessage — flat refusal detail (ETP-6284)', () => {
+  function jsonResponse(body) {
+    return { json: async () => body };
+  }
+
+  it('reads detail of a flat {error:"validation_error", detail} refusal', async () => {
+    const detail = 'Solo se pueden cargar impuestos de importación en una factura con Importación con DUA marcado.';
+    const raw = await parseBackendErrorMessage(jsonResponse({
+      status: 422, error: 'validation_error', field: 'tax', detail, hint: 'x',
+    }));
+    assert.equal(raw, detail);
+  });
+
+  it('still prefers a nested error.message, and ignores detail without a flat error code', async () => {
+    assert.equal(await parseBackendErrorMessage(jsonResponse({ error: { message: 'm' }, detail: 'd' })), 'm');
+    assert.equal(await parseBackendErrorMessage(jsonResponse({ detail: 'd' })), undefined);
+  });
+});
+
 describe('parseBackendErrorMessage — response.errors MAP fallback (ETP-5323)', () => {
   function jsonResponse(body) {
     return { json: async () => body };

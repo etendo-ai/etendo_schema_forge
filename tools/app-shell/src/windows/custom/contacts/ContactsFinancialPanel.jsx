@@ -281,6 +281,7 @@ export default function ContactsFinancialPanel({ data, token, apiBaseUrl, catalo
       <ContactsSummaryWidget
         data={data}
         optionalProvider={true}
+        sticky
         data-testid="ContactsSummaryWidget__d55d36" />
       {/* Crédito — layout fila: texto izquierda + stepper derecha */}
       <div className="flex flex-row items-start px-5 pt-2 pb-3 gap-5">

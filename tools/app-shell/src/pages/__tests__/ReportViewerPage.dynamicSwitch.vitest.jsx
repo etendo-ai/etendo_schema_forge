@@ -2,7 +2,7 @@
 // @covers tools/app-shell/src/components/reports/dynamic/dynamicReports.js
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportBadge.jsx
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { DYNAMIC_REPORT_IDS, opensDynamicView } from '@/components/reports/dynamic/dynamicReports.js';
+import { DYNAMIC_REPORT_IDS, classicRenderParams, opensDynamicView } from '@/components/reports/dynamic/dynamicReports.js';
 
 let mockSearchParams = new URLSearchParams();
 let lastView = null;
@@ -292,7 +292,7 @@ describe('ReportViewerPage — URL selections do not leak between reports (ETP-6
 
 describe('opensDynamicView', () => {
   it('needs both the flag and a listed report', () => {
-    expect([...DYNAMIC_REPORT_IDS]).toEqual(['profit-loss', 'report-trial-balance', 'balance-sheet', 'inventory-stock-report', 'report-journal-entries', 'report-general-ledger']);
+    expect([...DYNAMIC_REPORT_IDS]).toEqual(['profit-loss', 'report-trial-balance', 'balance-sheet', 'inventory-stock-report', 'report-journal-entries', 'report-general-ledger', 'tax-report']);
     expect(opensDynamicView('report-general-ledger', { 'dynamic-reports': true })).toBe(false); // needs body 'ledger'
     expect(opensDynamicView('report-general-ledger', { 'dynamic-reports': true }, { body: 'entries' })).toBe(false);
     expect(opensDynamicView('report-general-ledger', { 'dynamic-reports': true }, { body: 'ledger' })).toBe(true);
@@ -323,5 +323,21 @@ describe('opensDynamicView', () => {
     expect(opensDynamicView('balance-sheet', balancesOnly)).toBe(true);
     expect(opensDynamicView('report-trial-balance', pnlOnly, { tree: 'chart' })).toBe(false);
     expect(opensDynamicView('report-trial-balance', balancesOnly, { tree: 'chart' })).toBe(true);
+  });
+});
+
+// ETP-6618: the classic viewer's render params carry the Tax view's default fold, so a Tax Report answered with the
+// dynamic view alone still prints; a fold already chosen and every other report pass through untouched.
+describe('classicRenderParams', () => {
+  it.each([
+    ['a body "taxes" report gets the default fold', { body: 'taxes' }, { dateFrom: '2026-01-01' }, { dateFrom: '2026-01-01', expandedGroups: 'default' }],
+    ['a fold already chosen is kept', { body: 'taxes' }, { expandedGroups: 'all' }, { expandedGroups: 'all' }],
+    ['a report with another body is unchanged', { body: 'ledger' }, { dateFrom: '2026-01-01' }, { dateFrom: '2026-01-01' }],
+    ['a report without body is unchanged', { id: 'report-trial-balance' }, { groupBy: '' }, { groupBy: '' }],
+    ['no report descriptor is unchanged', undefined, { groupBy: '' }, { groupBy: '' }],
+  ])('%s', (_name, report, params, expected) => {
+    const before = { ...params };
+    expect(classicRenderParams(report, params)).toEqual(expected);
+    expect(params).toEqual(before); // never mutates the caller's params
   });
 });

@@ -12,7 +12,7 @@ import {
   getDueDateTextStyle,
 } from '@/lib/invoiceDueDate';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
-import { getInvoiceFiscalTargets, isSifEligibleByDate, isTbaiStatusNotApplicable } from '@/windows/custom/shared/fiscalTargets.js';
+import { getInvoiceFiscalTargets, isSiiInvoiceEligibleByDate, isTbaiStatusNotApplicable } from '@/windows/custom/shared/fiscalTargets.js';
 import { FiscalStatusBadge } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import InvoicePaymentHistoryModal from '@/windows/custom/shared/InvoicePaymentHistoryModal.jsx';
@@ -105,7 +105,7 @@ export default function PurchaseInvoiceHeaderTable(props) {
     // But live user testing found that removing ALL date gating was wrong: a
     // row dated BEFORE the system's earliest-ever cutover for this org (e.g. an
     // invoice from before SII was ever configured) must show a dash. SII is
-    // gated per-row here, client-side, on isSifEligibleByDate against the
+    // gated per-row here, client-side, on isSiiInvoiceEligibleByDate (accounting date) against the
     // EARLIEST cutover across ALL of the org's config rows (active or
     // deactivated) — never the currently active config's own (possibly later)
     // cutover date, which would incorrectly blank a real historical status.
@@ -123,7 +123,7 @@ export default function PurchaseInvoiceHeaderTable(props) {
         key: '_siiStatus', type: 'custom', label: siiColLabel,
         render: (row) => (
           <FiscalStatusBadge
-            status={isSifEligibleByDate(row.accountingDate, earliestSiiCutoverDate) ? (row.aeatsiiEstado ?? 'PE') : null}
+            status={isSiiInvoiceEligibleByDate(row, false, earliestSiiCutoverDate) ? (row.aeatsiiEstado ?? 'PE') : null}
             data-testid="FiscalStatusBadge__6b7cdb" />
         ),
       });

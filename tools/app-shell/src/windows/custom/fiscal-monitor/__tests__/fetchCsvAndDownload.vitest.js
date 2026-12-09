@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-monitor/FmPrimitives.jsx
 // Mock heavy FmPrimitives dependencies before importing the module.
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
@@ -19,6 +20,7 @@ vi.mock('@/components/ui/tooltip', () => ({
 
 import { describe, it, expect, beforeEach, afterEach } from 'vitest';
 import { fetchCsvAndDownload } from '../FmPrimitives.jsx';
+import { makeFakeNeoList, makeRows } from './testHelpers/fakeNeoList.js';
 
 // ------------------------------------------------------------------
 // Helpers
@@ -205,5 +207,22 @@ describe('fetchCsvAndDownload — params filtering', () => {
     await expect(
       fetchCsvAndDownload(apiFetch, '/spec/entity', null, 'export', COLS)
     ).resolves.toBeUndefined();
+  });
+});
+
+// ETP-6598 — a read without a range is capped at NEO's default 0..100, so an export of 109
+// invoices used to carry 101. The export must read every row.
+describe('fetchCsvAndDownload — exports every row past the default page cap', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('exports all 109 rows once each', async () => {
+    let csv = null;
+    vi.spyOn(URL, 'createObjectURL').mockImplementation((blob) => { csv = blob; return 'blob:mock'; });
+    vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    const apiFetch = makeFakeNeoList(makeRows(109));
+    await fetchCsvAndDownload(apiFetch, '/spec/entity', { parentId: 'P' }, 'export', COLS);
+    const lines = (await csv.text()).replace(/^\uFEFF/, '').split('\n');
+    expect(lines).toHaveLength(110); // header + 109
+    expect(new Set(lines.slice(1)).size).toBe(109);
   });
 });

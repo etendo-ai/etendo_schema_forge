@@ -15,6 +15,7 @@ import {
 import { normalizeDateInputValue } from '@/windows/custom/fiscal-config/fiscalConfig.utils.js';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import RequiredMark from '@/components/ui/required-mark.jsx';
+import { isOwnEscape, useDialogFocusTrap } from '@/components/contract-ui/ActionChoiceModal.jsx';
 import {
   isRectificationCodeField,
   isSifFieldRequired,
@@ -666,12 +667,29 @@ export function InvoiceSifStepPanel({ sif, readOnly = false, notice, 'data-testi
  * {@link BulkInvoiceSifStepModal}): the notice replaces the description and there is no Back (no
  * earlier screen). `readOnly` disables every control. The × and Cancelar always close without
  * creating anything (`onClose`, or `onCancel` when given).
+ *
+ * ETP-6575 — keyboard: focus moves into the dialog on open (the first field, else the dialog
+ * itself), Tab stays inside it (`useDialogFocusTrap`), Esc closes through `onClose` unless
+ * `loading` (and never an Esc a layer on top — an open select — already handled), and on unmount
+ * focus goes back to the element focused when it opened. On «Atrás» the choice popup that
+ * remounts then applies its own initial-focus rule.
  */
 export function InvoiceSifStepModal({
   sif, confirmLabel, loading = false, error, onConfirm, onClose, readOnly = false, notice, onCancel,
 }) {
   const ui = useUI();
   const disabled = loading || !sif.valid;
+  const dialogRef = useRef(null);
+  const bodyRef = useRef(null);
+  useDialogFocusTrap(dialogRef);
+  useEffect(() => {
+    const opener = typeof document === 'undefined' ? null : document.activeElement;
+    const firstField = bodyRef.current?.querySelector?.(SIF_FIRST_FIELD_SELECTOR);
+    (firstField ?? dialogRef.current)?.focus?.();
+    return () => {
+      if (opener && opener !== document.body && document.contains(opener)) opener.focus?.();
+    };
+  }, []);
   return (
     <div
       role="dialog"
@@ -681,9 +699,16 @@ export function InvoiceSifStepModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-foreground/30"
     >
       <div
+        ref={dialogRef}
+        tabIndex={-1}
         onClick={e => e.stopPropagation()}
+        onKeyDown={(e) => {
+          if (!isOwnEscape(e, dialogRef.current)) return;
+          e.stopPropagation();
+          if (!loading) onClose?.();
+        }}
         style={{ width: SIF_STEP_DIALOG_WIDTH }}
-        className="max-w-[calc(100vw-32px)] max-h-[85vh] flex flex-col overflow-hidden rounded-xl bg-card border border-border/40 shadow-lg"
+        className="max-w-[calc(100vw-32px)] max-h-[85vh] flex flex-col overflow-hidden rounded-xl bg-card border border-border/40 shadow-lg outline-none"
       >
         <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-3 border-b border-border/40">
           <span className="text-[15px] font-semibold text-foreground">{ui('invoiceSifStep.title')}</span>
@@ -698,7 +723,7 @@ export function InvoiceSifStepModal({
             &times;
           </button>
         </div>
-        <div className="px-5 py-4 overflow-y-auto">
+        <div ref={bodyRef} className="px-5 py-4 overflow-y-auto">
           <InvoiceSifStepPanel
             sif={sif}
             readOnly={readOnly}
@@ -746,6 +771,12 @@ export function InvoiceSifStepModal({
     </div>
   );
 }
+
+// The step's first editable control (an input, or a Radix select trigger), for the initial focus.
+const SIF_FIRST_FIELD_SELECTOR = [
+  'input:not([disabled]):not([type="hidden"])', 'textarea:not([disabled])',
+  'select:not([disabled])', 'button[role="combobox"]:not([disabled])', '[role="checkbox"]:not([disabled])',
+].join(', ');
 
 /**
  * ETP-6179 — the bulk "one invoice per selected order" step: ONE editable set of fiscal values

@@ -71,6 +71,8 @@ docker push "$ECR:$TAG"
 
 The task definition family is `etendo-public-api-production`. Its only container is `public-api-gateway` (port 4300, no sidecars), on Fargate with 0.5 vCPU / 1 GB, logging to the CloudWatch group `/ecs/etendo-public-api-production` (stream prefix `gateway`). The service runs one task (`desiredCount` 1).
 
+The gateway writes **one JSON line per event** (no ANSI, stacks escaped inside the line): a `msg:"request"` line per request (`method`, `route` pattern such as `/api/v1/:entityName`, `status`, `duration_ms`, `request_id`; level `error` for 5xx) and a `level:"error"` line with `error.message` and `error.stack` for an unhandled exception, plus Nest's own startup lines in the same format. `/healthz` is not logged. Every response carries `X-Request-Id`, which matches the `request_id` of its lines. URLs, query strings, headers, bodies and API keys are never logged. `LOG_LEVEL` (default `info`) sets the minimum level. An unhandled exception on the OpenAPI/docs routes is logged by Nest's own handler (still one JSON line, with the stack) but without `request_id`; the matching `request` line has it. The code is in `gateway/src/logging/`.
+
 Register a new task definition revision that points the gateway container at the new tag, keeping everything else from the current revision:
 
 ```bash

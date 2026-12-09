@@ -18,3 +18,7 @@ Show treasury users how much the company owes each contact and how overdue it is
 ## Automated evidence
 - `artifacts/aging-payable/report-contract.json` and its templates, `helpers.js` and `mock-data.json`.
 - The shared tests listed in `aging-receivable.md` → *Automated evidence* run against both reports.
+
+## Template links and the CSP (ETP-6558)
+
+The classic (template) preview of this report renders in an iframe that inherits the app CSP, so its drill/document links carry no inline `on*` handler: each link is a `data-report-action` attribute plus kebab-case `data-*` values, turned into the viewer's message by `tools/app-shell/src/components/reports/reportActionBridge.js`.

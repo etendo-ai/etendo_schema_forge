@@ -590,6 +590,16 @@ never copied from another tenant. `session_started` is not sent if the session c
 the group calls were in flight. Policy: the three keys are in the allowlist of `payload.js`;
 names and emails are dropped.
 
+**Context written before telemetry starts (ETP-6578).** `initBrowserObservability` waits up to
+`FLAGS_READY_WAIT_MS` for the flags before `initObservability`, and with a restored session the
+shell mounts first: these hooks, `useTenantTypeContext` and `useAccountIdentity`
+(`internal_user`) have already written the context by then and do not write it again.
+`initObservability` therefore merges its page config (`app`, `environment`, `hostname`,
+`mockMode`, which win their own keys) over the context already written, instead of replacing
+it. Before ETP-6578 it replaced it, and every event of such a page load went out without
+`ad_user_id`, `role_groups` and `internal_user` (~40 % of the Movimientos tab opens of the
+productive client in 2026-11). A key cleared before init stays cleared.
+
 **Sources.** `ad_user_id` is `useAuth().userId` and `etgo_account_id` is
 `useAuth().etgoAccountId`, both mapped by `schema_forge_core` from the session payload
 (`environment.userId`, `environment.etgoAccountId`). Until the core release and the backend

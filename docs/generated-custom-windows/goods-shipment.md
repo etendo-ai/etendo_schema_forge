@@ -696,3 +696,11 @@ Documentos and the button is back.
 
 How the step itself works — the backend `sifDefaults` preview, when it appears, the
 `sifFields` it sends and the fail-open rule — is described once in [sales-order.md → Fiscal data step before the invoice is created](sales-order.md#fiscal-data-step-before-the-invoice-is-created--etp-6179).
+
+## Responsive record toolbar — ETP-5612
+
+`window.recordToolbarOverflow: true` (see `docs/ui-customization.md` §9g and `docs/decisions-reference.md`).
+At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
+⋮, above the existing menu items. Overflowable secondaries: utility icons, save, return wizard (`createReturn`). Primaries: confirm, create invoice (`createInvoice`).
+Left badges (status pill, billing badge (`GoodsShipmentBillingBadge`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
+panel is "Otros estados". Above 1280 px at most 5 buttons stay.

@@ -76,11 +76,14 @@ export function createHistoryStore({
 }
 
 const digest = text => createHash('sha1').update(text).digest('hex');
-const normalize = text => text.replace(/\s+/g, ' ').trim();
+// Whitespace is dropped altogether: the parts of one message are glued with '' (older clients), ' ' or '\n\n'
+// (the front joins the texts of different steps that way, and a reloaded saved message is ONE part with the
+// blank lines inside), and none of that may make the same conversation look different.
+const normalize = text => text.replace(/\s+/g, '');
 
 function uiText(message) {
   if (Array.isArray(message?.parts)) {
-    return message.parts.filter(p => p?.type === 'text').map(p => p.text ?? '').join('');
+    return message.parts.filter(p => p?.type === 'text').map(p => p.text ?? '').join(' ');
   }
   return typeof message?.content === 'string' ? message.content : '';
 }
@@ -90,15 +93,23 @@ export function fingerprintUiMessages(messages = []) {
   return messages.map(m => `${m?.role}:${digest(normalize(uiText(m)))}`);
 }
 
-/** Fingerprint of the single assistant UIMessage the client builds from a turn's response messages. */
-export function fingerprintResponse(responseMessages = []) {
+/**
+ * Fingerprint of the single assistant UIMessage the client builds from a turn's response messages.
+ * `transform` maps each text part to what the USER actually receives (native support cleans the answer
+ * before it is streamed, see answerSanitizer.js): the client sends that cleaned text back next turn, so a
+ * raw-text fingerprint would never match and the cache (tool results, attached files) would be lost.
+ */
+export function fingerprintResponse(responseMessages = [], transform = text => text) {
   const assistant = responseMessages.filter(m => m?.role === 'assistant');
   if (assistant.length === 0) return undefined;
   const text = assistant.map(m => (typeof m.content === 'string'
-    ? m.content
-    : (m.content || []).filter(p => p?.type === 'text').map(p => p.text ?? '').join(''))).join('');
+    ? transform(m.content)
+    : (m.content || []).filter(p => p?.type === 'text').map(p => transform(p.text ?? '')).join(' '))).join(' ');
   return `assistant:${digest(normalize(text))}`;
 }
+
+/** A stored fingerprint is one string, or a list of accepted alternatives (what the model said / what the user saw). */
+const sameFingerprint = (stored, incoming) => (Array.isArray(stored) ? stored.includes(incoming) : stored === incoming);
 
 /**
  * Decide whether the cached history may stand in for the client's prior turns.
@@ -112,16 +123,31 @@ export function resolveHistory(entry, uiMessages = []) {
   if (uiMessages.length <= prefix.length) return { hit: false, reason: 'no-new-message' };
   const incoming = fingerprintUiMessages(uiMessages);
   for (let i = 0; i < prefix.length; i++) {
-    if (incoming[i] !== prefix[i]) return { hit: false, reason: 'diverged' };
+    if (!sameFingerprint(prefix[i], incoming[i])) return { hit: false, reason: 'diverged' };
   }
   const trailing = uiMessages.slice(prefix.length);
   if (!trailing.every(m => m?.role === 'user')) return { hit: false, reason: 'trailing-not-user' };
   return { hit: true, reason: 'hit', trailing };
 }
 
+/** Start of every marker that replaces a trimmed result (so trimming twice never nests markers). */
+export const ELIDED_MARKER = '[Earlier tool result';
+const PREVIEW_CHARS = 600;
+
+/**
+ * The text that stands in for a trimmed tool result. It says plainly that the result WAS read and is only
+ * shortened here (a bare "[elided N chars]" made the model conclude it had invented what it said about it),
+ * keeps the start of it, and tells the model how to get it back.
+ */
+export function elisionMarker(output, size) {
+  const raw = typeof output?.value === 'string' ? output.value : JSON.stringify(output?.value ?? output ?? null);
+  const head = raw.slice(0, PREVIEW_CHARS);
+  return `${ELIDED_MARKER} read earlier in this conversation and trimmed to save space (${size} chars). It was really read, not invented; if you need the data again, call the tool again. Start of it: ${head}…]`;
+}
+
 /**
  * Replace the payload of OLD tool results larger than `budget` chars with a
- * short marker. Only the results before the last user message are touched, so
+ * marker (see {@link elisionMarker}). Only the results before the last user message are touched, so
  * the most recent turn stays intact; the tool-result part itself (toolCallId,
  * toolName) is always kept, so a call is never separated from its result.
  */
@@ -133,10 +159,11 @@ export function elideOldToolResults(messages, budget = DEFAULT_TOOL_RESULT_BUDGE
     let changed = false;
     const content = message.content.map(part => {
       if (part?.type !== 'tool-result') return part;
+      if (typeof part.output?.value === 'string' && part.output.value.startsWith(ELIDED_MARKER)) return part;
       const size = JSON.stringify(part.output ?? null).length;
       if (size <= budget) return part;
       changed = true;
-      return { ...part, output: { type: 'text', value: `[elided ${size} chars]` } };
+      return { ...part, output: { type: 'text', value: elisionMarker(part.output, size) } };
     });
     return changed ? { ...message, content } : message;
   });
