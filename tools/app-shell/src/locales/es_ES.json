@@ -27914,7 +27914,12 @@
     "customFieldsOptionsRequired": "Una lista necesita al menos una opción.",
     "customFieldsCreate": "Crear campo",
     "customFieldsDeactivateInstead": "Desactivar en su lugar",
-    "customFieldsDeactivateInsteadHint": "Para dejar de mostrarlo y conservar sus valores, desactívalo en su lugar."
+    "customFieldsDeactivateInsteadHint": "Para dejar de mostrarlo y conservar sus valores, desactívalo en su lugar.",
+    "customFieldsValueCount": "· Con valor en {count} registros",
+    "customFieldsDeleteEmptyDescription": "Ningún registro tiene un valor en este campo. Se eliminará de forma definitiva.",
+    "customFieldsTypeLockedHint": "{count} registros ya tienen un valor en este campo, así que su tipo no se puede cambiar.",
+    "customFieldsValueCountOne": "· Con valor en 1 registro",
+    "customFieldsTypeLockedHintOne": "1 registro ya tiene un valor en este campo, así que su tipo no se puede cambiar."
   },
   "menus": {
     "Public API Keys": {

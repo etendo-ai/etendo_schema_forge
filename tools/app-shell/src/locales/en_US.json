@@ -27676,7 +27676,12 @@
     "customFieldsOptionsRequired": "A list needs at least one option.",
     "customFieldsCreate": "Create field",
     "customFieldsDeactivateInstead": "Deactivate instead",
-    "customFieldsDeactivateInsteadHint": "To stop showing it and keep its values, deactivate it instead."
+    "customFieldsDeactivateInsteadHint": "To stop showing it and keep its values, deactivate it instead.",
+    "customFieldsValueCount": "· Values in {count} records",
+    "customFieldsDeleteEmptyDescription": "No record has a value for this field. It will be deleted for good.",
+    "customFieldsTypeLockedHint": "{count} records already have a value for this field, so its type cannot change.",
+    "customFieldsValueCountOne": "· Value in 1 record",
+    "customFieldsTypeLockedHintOne": "1 record already has a value for this field, so its type cannot change."
   },
   "menus": {
     "Public API Keys": {

@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
-import { MAX_NAME_LENGTH } from './customFieldsApi.js';
+import { MAX_NAME_LENGTH, hasValues } from './customFieldsApi.js';
 
 /** The four types, in the order the dialog offers them, with their icon and copy keys. */
 export const TYPE_CHOICES = Object.freeze([
@@ -95,6 +95,9 @@ export default function CustomFieldDialog({
     });
   };
 
+  // ETP-6588 `valueCount`: the backend refuses a type change once records hold values, so the cards lock and
+  // say why. Without the count (older backend) they stay open and the backend's 422 is shown on save.
+  const typeLocked = hasValues(field);
   const title = field ? ui('customFieldsEditTitle') : ui('customFieldsCreateTitle');
   const description = windowLabel ? ui('customFieldsDialogDescription', { window: windowLabel }) : '';
 
@@ -131,8 +134,9 @@ export default function CustomFieldDialog({
                       type="button"
                       role="radio"
                       aria-checked={selected}
+                      disabled={typeLocked && !selected}
                       onClick={() => setDataType(type)}
-                      className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? 'border-primary bg-primary/5' : 'hover:bg-muted/50'}`}
+                      className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${selected ? 'border-primary bg-primary/5' : 'hover:bg-muted/50 disabled:hover:bg-transparent'}`}
                       data-testid={`CustomFieldDialog__type-${type}`}>
                       <Icon className={`mt-0.5 h-5 w-5 shrink-0 ${selected ? 'text-primary' : 'text-muted-foreground'}`} data-testid="Icon__cf6589" />
                       <span>
@@ -143,7 +147,12 @@ export default function CustomFieldDialog({
                   );
                 })}
               </div>
-              {field && <p className="text-xs text-muted-foreground">{ui('customFieldsTypeChangeHint')}</p>}
+              {typeLocked && (
+                <p className="text-xs text-muted-foreground" data-testid="CustomFieldDialog__typeLocked">
+                  {ui(field.valueCount === 1 ? 'customFieldsTypeLockedHintOne' : 'customFieldsTypeLockedHint', { count: field.valueCount })}
+                </p>
+              )}
+              {field && !typeLocked && <p className="text-xs text-muted-foreground">{ui('customFieldsTypeChangeHint')}</p>}
             </fieldset>
             {dataType === 'L' && (
               <div className="grid gap-2" data-testid="CustomFieldDialog__options">

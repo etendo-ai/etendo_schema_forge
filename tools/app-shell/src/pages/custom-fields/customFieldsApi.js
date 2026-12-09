@@ -52,6 +52,18 @@ async function ensureOk(res, ui) {
 
 const idOf = (reference) => (reference && typeof reference === 'object' ? reference.id : reference) ?? null;
 
+/**
+ * How many records hold a value of the field: `definition.valueCount` (ETP-6588), or `null` while the backend
+ * does not send it. The page then falls back to warning on delete instead of deciding for the user.
+ */
+export function valueCountOf(raw) {
+  const count = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
+  return typeof count === 'number' && Number.isFinite(count) && count >= 0 ? count : null;
+}
+
+/** Whether the field is known to have values (`false` when it has none or the count is unknown). */
+export const hasValues = field => (field?.valueCount ?? 0) > 0;
+
 /** A definition row reduced to what the page uses. */
 export function toField(row) {
   return {
@@ -63,6 +75,7 @@ export function toField(row) {
     sequenceNumber: Number(row.sequenceNumber ?? 0),
     specId: idOf(row.spec),
     updated: row.updated,
+    valueCount: valueCountOf(row.valueCount),
   };
 }
 
@@ -175,7 +188,10 @@ export function updateField(apiFetch, ui, field, changes) {
   });
 }
 
-/** Deletes a field. The backend deletes its values with it; the page says so before confirming. */
+/**
+ * Deletes a field. Before ETP-6588 the backend deletes the values with it (the page warns); with ETP-6588 it
+ * refuses a field that has values (422), and the page only offers deleting a field with `valueCount === 0`.
+ */
 export function deleteField(apiFetch, ui, field) {
   return write(apiFetch, ui, `${DEFINITIONS}/${field.id}`, 'DELETE');
 }

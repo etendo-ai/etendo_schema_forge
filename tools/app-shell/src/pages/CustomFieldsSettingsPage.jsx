@@ -22,7 +22,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import CustomFieldDialog, { TYPE_CHOICES } from './custom-fields/CustomFieldDialog.jsx';
 import {
-  createField, deleteField, listFields, listOptions, listTargets, nextSequence, saveOptions, sortFields,
+  createField, deleteField, hasValues, listFields, listOptions, listTargets, nextSequence, saveOptions, sortFields,
   swapOrder, updateField,
 } from './custom-fields/customFieldsApi.js';
 import { buildMenuEntryBySpec, groupTargets } from './custom-fields/customFieldTargets.js';
@@ -190,22 +190,26 @@ export default function CustomFieldsSettingsPage() {
   const reactivate = field => run(() => updateField(apiFetch, ui, field, { active: true }), 'customFieldsReactivated');
 
   /**
-   * The page cannot tell whether a field has values (the spec serves no value list), and the backend deletes
-   * the values with the field. So the delete dialog says so and offers deactivation, which keeps them, first.
+   * Deleting. With `valueCount` (ETP-6588) the page knows: a field with values is never offered for deletion
+   * (only deactivation), one with none gets a plain confirmation. Without it (backend before ETP-6588) the page
+   * cannot tell, and the backend deletes the values with the field: the dialog says so and offers deactivation.
    */
-  const askDelete = field => setConfirm({
-    title: ui('customFieldsDeleteTitle', { name: field.name }),
-    description: ui('customFieldsDeleteDescription'),
-    label: ui('delete'),
-    variant: 'destructive',
-    action: () => deleteField(apiFetch, ui, field),
-    successKey: 'customFieldsDeleted',
-    alternative: field.active ? {
-      label: ui('customFieldsDeactivateInstead'),
-      action: () => updateField(apiFetch, ui, field, { active: false }),
-      successKey: 'customFieldsDeactivated',
-    } : null,
-  });
+  const askDelete = field => {
+    const known = field.valueCount !== null && field.valueCount !== undefined;
+    setConfirm({
+      title: ui('customFieldsDeleteTitle', { name: field.name }),
+      description: ui(known ? 'customFieldsDeleteEmptyDescription' : 'customFieldsDeleteDescription'),
+      label: ui('delete'),
+      variant: 'destructive',
+      action: () => deleteField(apiFetch, ui, field),
+      successKey: 'customFieldsDeleted',
+      alternative: !known && field.active ? {
+        label: ui('customFieldsDeactivateInstead'),
+        action: () => updateField(apiFetch, ui, field, { active: false }),
+        successKey: 'customFieldsDeactivated',
+      } : null,
+    });
+  };
 
   const confirmAction = async (choice = confirm) => {
     const ok = await run(choice.action, choice.successKey);
@@ -283,7 +287,10 @@ export default function CustomFieldsSettingsPage() {
                 {TypeIcon && <TypeIcon className="h-5 w-5 shrink-0 text-muted-foreground" data-testid="TypeIcon__cf6589" />}
                 <div className="min-w-0">
                   <p className="truncate font-medium">{field.name}</p>
-                  <p className="text-xs text-muted-foreground">{choice ? ui(choice.labelKey) : field.dataType}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {choice ? ui(choice.labelKey) : field.dataType}
+                    {hasValues(field) && <span className="ml-1" data-testid="CustomFieldsSettingsPage__valueCount">{ui(field.valueCount === 1 ? 'customFieldsValueCountOne' : 'customFieldsValueCount', { count: field.valueCount })}</span>}
+                  </p>
                 </div>
                 {!field.active && <Badge variant="outline" data-testid="CustomFieldsSettingsPage__inactive">{ui('inactive')}</Badge>}
               </div>
@@ -314,10 +321,14 @@ export default function CustomFieldsSettingsPage() {
                       <EyeIcon className="mr-2 h-4 w-4" data-testid="EyeIcon__cf6589" />{ui('customFieldsReactivate')}
                     </DropdownMenuItem>
                   )}
-                  <DropdownMenuSeparator data-testid="DropdownMenuSeparator__cf6589" />
-                  <DropdownMenuItem className="text-destructive" onClick={() => askDelete(field)} data-testid="CustomFieldsSettingsPage__delete">
-                    <TrashIcon className="mr-2 h-4 w-4" data-testid="TrashIcon__cf6589" />{ui('delete')}
-                  </DropdownMenuItem>
+                  {!hasValues(field) && (
+                    <>
+                      <DropdownMenuSeparator data-testid="DropdownMenuSeparator__cf6589" />
+                      <DropdownMenuItem className="text-destructive" onClick={() => askDelete(field)} data-testid="CustomFieldsSettingsPage__delete">
+                        <TrashIcon className="mr-2 h-4 w-4" data-testid="TrashIcon__cf6589" />{ui('delete')}
+                      </DropdownMenuItem>
+                    </>
+                  )}
                 </DropdownMenuContent>
               </DropdownMenu>
             </li>

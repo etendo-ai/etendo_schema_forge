@@ -59,11 +59,19 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   No drag and drop: the app has no house drag pattern for lists like this one.
 - **Deactivate / reactivate**: a deactivated field stays in the list, dimmed, with an *Inactiva* badge and
   a *Reactivar* button; its values are kept.
-- **Delete**: the confirmation says the field is deleted for good **together with every value saved in it**
-  (the backend deletes the values with the definition) and, for an active field, offers *Desactivar en su
-  lugar* inside the same dialog, which keeps the values. The page cannot tell beforehand whether a field
-  has values: the `attribute-definition` spec does not serve `attributeValue` as a list
-  (`GET … 405 GET not enabled for attributeValue`). See *Open gaps*.
+- **Delete / deactivate, driven by `valueCount`** (per definition on the `attributeDefinition` read, added
+  by **ETP-6588**; the page reads it through `valueCountOf`/`hasValues` in `customFieldsApi.js`):
+
+  | `valueCount` | Row | Menu | Delete dialog | Edit dialog |
+  |---|---|---|---|---|
+  | `> 0` | "· Con valor en N registros" | Editar, Desactivar/Reactivar — **no Eliminar** | — | type cards locked, hint "N registros ya tienen un valor…" |
+  | `0` | — | Editar, Desactivar/Reactivar, Eliminar | plain: "Ningún registro tiene un valor…" | type cards open |
+  | absent (backend before ETP-6588) | — | Editar, Desactivar/Reactivar, Eliminar | warns the values are deleted with the field and offers *Desactivar en su lugar* | type cards open; the backend's 422 is shown on save |
+
+  **Dependency:** the first two rows need ETP-6588 merged. Until then the third row applies, so this page does
+  not depend on the merge order. With ETP-6588 the backend also refuses deleting a definition with values
+  (422, keyed), which the page shows as it comes if a stale count lets the user try.
+- **Mandatory** is out of V1: the page always sends `mandatory: false` and does not show the option.
 
 Explicitly **not** on this page (V1 scope):
 
@@ -113,10 +121,9 @@ duplicate.
 
 ## Open gaps
 
-- **No value count.** `attributeValue` is not readable as a list, so the page cannot hide *Eliminar* for a
-  field with values or say how many records hold one; the delete dialog warns instead and offers
-  deactivation. A `valueCount` (or `hasValues`) on the `attributeDefinition` read would let the page offer
-  only *Desactivar* for a field in use.
+- **Value count before ETP-6588.** Without `valueCount` (`attributeValue` is not readable as a list: `405 GET
+  not enabled for attributeValue`) the page cannot tell a field in use; it falls back to the warning dialog
+  described above. Closed by ETP-6588.
 
 ---
 
