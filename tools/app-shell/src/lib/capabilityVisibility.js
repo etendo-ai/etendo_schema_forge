@@ -94,6 +94,14 @@ export const SII_IMPORT_DUA_CAPABILITY = 'siiImportDua';
 export const CURRENCY_CONVERSION_V2_CAPABILITY = 'currencyConversionV2';
 
 /**
+ * ETP-6618 — the capability that opens the Tax Report's interactive view (`DynamicTaxView`). Served by
+ * `SFWindowAccessMap` as `capabilities.dynamicTaxReport`: the backend evaluates the per-account feature flag
+ * `dynamic-tax-report` (the same evaluator that makes the handler answer the view and the MCP advertise its
+ * parameters), and the browser never does. Fails closed: off, the Tax Report opens in the classic viewer.
+ */
+export const DYNAMIC_TAX_REPORT_CAPABILITY = 'dynamicTaxReport';
+
+/**
  * The capability axes of one menu.json item (ETP-4513 + ETP-6365):
  * - `"capability": "<key>"` shows the item only when `capabilities[key] === true` (fails CLOSED:
  *   a null / not-yet-loaded map hides it);

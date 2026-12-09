@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-monitor/fiscalMonitor.utils.js
 import { describe, it, expect } from 'vitest';
 import { buildMonitorFetchPlan, computeKpis, pickMostRecentMotivo } from '../fiscalMonitor.utils.js';
 
@@ -60,14 +61,16 @@ describe('computeKpis — sii profile', () => {
       },
     };
     const kpis = computeKpis('sii', data);
-    expect(kpis.sii).toEqual({ issued: 10, received: 5, issuedPrevious: 3, receivedPrevious: 2 });
+    // ETP-6598: current period only — previous-period counts are not part of the badges,
+    // because the SII list only ever shows the current period.
+    expect(kpis.sii).toEqual({ issued: 10, received: 5 });
     expect(kpis.tbai).toBeUndefined();
     expect(kpis.verifactu).toBeUndefined();
   });
 
   it('defaults missing counts to 0', () => {
     const kpis = computeKpis('sii', {});
-    expect(kpis.sii).toEqual({ issued: 0, received: 0, issuedPrevious: 0, receivedPrevious: 0 });
+    expect(kpis.sii).toEqual({ issued: 0, received: 0 });
   });
 });
 
@@ -145,7 +148,7 @@ describe('computeKpis — null / unknown profile', () => {
 
   it('handles null monitorData gracefully', () => {
     expect(computeKpis('sii', null)).toEqual({
-      sii: { issued: 0, received: 0, issuedPrevious: 0, receivedPrevious: 0 },
+      sii: { issued: 0, received: 0 },
     });
   });
 });

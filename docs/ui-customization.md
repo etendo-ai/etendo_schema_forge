@@ -1877,6 +1877,7 @@ Default: `"classic"`. Validator F12 enforces the enum (`"classic"` | `"inlineEdi
     - `CurrencyRatePicker` (Moneda on invoices, orders, quotations) — a non-paged list, so there is no walk. If the committed currency is not in the loaded list, it is pinned on top from `value` + `displayValue`. Picking the committed row again only closes the panel.
     - `SearchPopup` (the account/lookup popup behind `AccountSelect`, `AccountLookupPopup` and the report filters in `ReportViewerPage`) — callers pass `value` and `valueLabel`. It walks and pins like `InlineSearchCombo`, through an id-strict `loadPage(term, 0)`. The selector search matches each identifier column on its own, so a `"<code> - <name>"` label finds nothing as a whole. When the full label returns no row with that id, the pin retries with each ` - ` segment in turn, up to three, and stops at the first one that returns the id (`pinSearchTerms` in `selectorSelection.js`). For an account the code segment is the one that matches. For a tax label (`"21% - <name> - <category>"`) it is the name.
     - `ProductSearchDrawer` / `ProductStockSearchDrawer` (through `ProductDrawerShell`), opened from `LookupTrigger` (lines), `LookupFormField` and `PopupSearchInput` (forms). They take `value`, `valueLabel` and, for the stock drawer, `committedItem`. Pages are 30 rows (`PRODUCT_SELECTOR_PAGE_SIZE`). The walk cap counts raw backend rows, because the drawers deduplicate. A failed page ends the walk, and a page that arrives after the drawer was closed or the query changed is dropped (generation guard).
+    - `PopupMultiSelector` (the report multi-pickers: Contacto, Producto, Impuesto, Categoría de impuesto…) — a multi-select, so the marker is the checked checkbox and "on top". Reopened with no typed search, the committed rows open checked and first; a committed row the first page does not hold (a selector of hundreds of rows, such as the System taxes) is pinned in front from the names the chips already carry, through the shared `prependCurrentSelection` (ETP-6618). A typed search shows only what the server matched. With the optional `paged` prop (the Tax Report's Impuesto / Categoría de impuesto), later pages are appended as the list scrolls; a pinned row that a later page lists is not repeated (`prependCurrentSelection` only prepends ids the loaded pages lack). A pinned row keeps the inactive marker (`active: "N"`) through state the host carries: `onChange(ids, displayText, names, items)` hands back a 4th argument `items = [{ id, name, active? }]` (`active` only when the selector answered it), the host stores it next to `_names_<name>` as `_items_<name>` (the classic `ReportViewerPage` in a local `pickerItems` state) and passes it back as the optional `items` prop. `useRestoredPickerNames` writes `_items_<name>` from the `?ids=` lookup, so a selection restored from a link is marked too. No `items`, or no flag for that id: no marker, as before; a caller that ignores the 4th argument keeps working. `_items_*` is view state only: the URL, the request params and the export are built from whitelists that never include it.
     - The stock drawer lists one row per location, so the product id alone does not identify the saved row. `committedItemFromRow(field, row, value)` (`contract-ui/selectorSelection.js`) rebuilds the committed item by reversing the field's `onSelectMappings`, with no entity named in shared code. Generated grid columns carry no `onSelectMappings`: the inline commit applies them from the entry fields (`addRow.fields`), so `InlineLinesPanel` takes them from the same place for a column that lacks its own. While the add-row form is open the wrapper strips `addRow`, so in that state the drawer marks the product group instead. When the saved location row is loaded, it is marked. Otherwise the product group is expanded, its header gets the check, and its first row is centred.
     - Known limit: the stock walk stops as soon as the product appears. A saved location on a later page therefore falls back to the group mark.
     - **Big pages and a hold while it locates (ETP-6103).** A value that is not on the first page used to show the list from the top, stretch the scrollbar page by page and then jump, and a value among the last loaded rows jumped twice. Two rules in `useLocateCommittedValue` fix it for all four paged pickers (`SearchPopup`, `InlineSearchCombo`, `CreatableSearchSelect`, `ProductDrawerShell`):
@@ -3222,6 +3223,21 @@ Options take an optional `badgeTone` (`'success'` default, `'info'`), mapped to 
 `--status-success-*` / `--status-info-*` tokens. sales-quotation always passes two options, no
 `badgeTone`, and is unaffected (green «Recomendado», arrow on the primary).
 
+**Multiple selection (ETP-6575).** `selectionMode: 'multiple'` (default `'single'`) turns the choice
+cards into a checkbox group, used by the sales-order «Confirmar pedido» and «Gestionar envío y
+factura» popups (`ConfirmModal` / `CreateDocsModal` in `artifacts/sales-order/custom/OrderCreateInvoice.jsx`).
+Zero, one or every option may be checked; the selection is controlled (`selectedIds` +
+`onSelectionChange(ids)`, called on every toggle) or internal (`defaultSelectedIds`). `onContinue`,
+`primaryDisabled` and `children` receive the checked ids (option order). A per-option `locked: true`
+renders the card checked and disabled (e.g. «Ya creado» on a retry after a partial failure). The
+indicator is a square in the radio's slot: filled foreground + white check on the selected card
+variant, an empty bordered square on the idle one. Keyboard: `role="group"` labelled by `question`,
+each card is `role="checkbox"` with its own Tab stop, Space toggles, Enter does nothing on a card (it
+never submits), Esc closes. Focus, on open and when loading ends, goes to the first toggleable card
+(the primary only when every card is locked), so Enter never confirms by accident. With ONE option the single-option mode above applies (and `onContinue`
+receives `[id]`). Also added: `primaryTestId` (default `action-confirm-modal`) and a `pre-line`
+error, so several errors joined with `\n` show one per line.
+
 ### 21. Generated-documents popup — `ConfirmResultModal` (ETP-5674)
 
 `tools/app-shell/src/components/contract-ui/ConfirmResultModal.jsx` is THE result popup every flow
@@ -3322,10 +3338,15 @@ every current flow:
 
 | Flow | Where the step is wired |
 |---|---|
-| Confirm with invoice (orders, shipments, receipts, returns) | `ConfirmInOutModal` (also behind `ConfirmWithCreditButtonBase`), the order `ConfirmModal`s in `OrderCreateInvoice.jsx` / `PurchaseOrderActions.jsx` |
-| Create the invoice of a confirmed document (single and bulk ONE-invoice) | `CreateInvoiceConfirmModal` via its `sifDefaultsUrl` / `sifDefaultsBody` props; the orders' `CreateDocsModal` |
+| Confirm with invoice (orders, shipments, receipts, returns) | `ConfirmInOutModal` (also behind `ConfirmWithCreditButtonBase`), the order `ConfirmModal`s in `OrderCreateInvoice.jsx` (→ `InvoiceSifStepModal`, ETP-6575) / `PurchaseOrderActions.jsx` |
+| Create the invoice of a confirmed document (single and bulk ONE-invoice) | `CreateInvoiceConfirmModal` via its `sifDefaultsUrl` / `sifDefaultsBody` props; the orders' `CreateDocsModal` (sales-order: → `InvoiceSifStepModal`, ETP-6575) |
 | Quotation «Facturar directamente» | `QuotationConfirmModal` → `InvoiceSifStepModal` (its own dialog, because `ActionChoiceModal` cannot host it) |
 | Bulk "one invoice per selected order" | `BulkOrderMoreMenu` / `BulkPurchaseOrderMoreMenu` → `resolveBulkSifPreview` + `BulkInvoiceSifStepModal` (editable, one set of values for every invoice) |
+
+`InvoiceSifStepModal` keyboard (ETP-6575): focus moves to the step's first field on open (the dialog
+itself when there is none), Tab is trapped inside (`useDialogFocusTrap`), Esc closes through
+`onClose` unless loading, and on unmount focus returns to the element focused when it opened — on
+«Atrás» the remounted choice popup then applies its own initial-focus rule.
 
 **The backend is the source of truth.** The step is built from the source record's
 `POST …/action/sifDefaults` (`InvoiceSifPreset` in `com.etendoerp.go`, `neo-headless.md` §4.12.36b):
@@ -3616,6 +3637,38 @@ and `getSelectionHint` (the footer follows the design). Stable test ids: `import
 The invoice order import is the reference consumer: `windows/custom/shared/InvoiceOrderImportModal.jsx`
 (one component, `direction="sales"|"purchase"`), with the global-discount notice from
 `useOrderGlobalDiscountImport.jsx`. See `docs/generated-custom-windows/sales-invoice.md`.
+
+### 9g. `window.recordToolbarOverflow` — responsive record toolbar (ETP-5612)
+
+Opt-in (`"recordToolbarOverflow": true`), used by `sales-quotation`, `sales-order`, `goods-shipment`,
+`sales-invoice` and `return-material-receipt`. Windows without it render the toolbar exactly as before:
+`ToolbarAction`, `ToolbarBadge` and `DocumentStatusPill` are pass-throughs outside the provider
+(`record-toolbar/RecordToolbarRow.jsx`), so shared components stay identical for every other window.
+
+- **Actions (right group).** At a viewport ≤ 1280 px at most 4 buttons (primary + secondary) stay; the
+  ⋮ kebab and `indicator` items do not count. Extra secondaries move into ⋮ (first those left of ⋮,
+  right to left; then the rest). A width safety net moves more if 4 still do not fit. Above 1280 px
+  at most 5 buttons stay, with the same overflow order and no width safety net. Pure rules: `record-toolbar/recordToolbarLayout.js`.
+- **Badges (left group), any width.** When they do not fit, 2 stay and the rest collapse into a `+N`
+  pill; hovering/focusing it opens the "Otros estados" panel (Radix Tooltip, not selectable).
+- **Making a slot button overflowable.** Wrap only the *trigger* (never the modal host, which must stay
+  mounted) in `ToolbarAction` from `record-toolbar/ToolbarItem.jsx`:
+
+  ```jsx
+  <ToolbarAction id="clone" kind="secondary" label={ui('cloneOrderBtn')} icon={CopyIcon} onSelect={openClone}>
+    <CloneButton onClick={openClone} />
+  </ToolbarAction>
+  ```
+
+  `kind`: `primary` (pinned, counts), `secondary` (default, overflowable), `indicator` (pinned, does not
+  count — e.g. the sales-invoice payment status). `onSelect` must be the same handler the button uses,
+  so ⋮ runs the same code path. `disabled` / `title` / `destructive` carry over to the ⋮ item.
+- **Badges.** Every `DocumentStatusPill` rendered in the left group registers itself automatically
+  (this includes `ProgressFieldBadge`); anything else can opt in with `ToolbarBadge`.
+- **Fiscal badges (sales-invoice).** `InvoiceFiscalBadges` shows one pill per applicable system
+  ("SII · …", "TicketBAI · …", "Verifactu · …"). Which systems apply, eligibility, the `PE`/`Pendiente`
+  default and label/tone are shared with the list grid through `shared/fiscalBadgeStatus.js` and
+  `FiscalStatusBadge.jsx` — change them there, not in the pill.
 
 ## Decision tree: which option to use?
 

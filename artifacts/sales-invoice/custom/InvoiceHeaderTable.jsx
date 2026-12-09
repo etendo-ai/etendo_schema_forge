@@ -13,8 +13,9 @@ import {
   getDueDateTextStyle,
 } from '@/lib/invoiceDueDate';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
-import { getInvoiceFiscalTargets, isSifEligibleByDate, isVerifactuEligibleByDate, isTbaiStatusNotApplicable } from '@/windows/custom/shared/fiscalTargets.js';
-import { FiscalStatusBadge, normalizeVerifactuStatus } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
+import { getInvoiceFiscalTargets } from '@/windows/custom/shared/fiscalTargets.js';
+import { FiscalStatusBadge } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
+import { siiBadgeStatus, tbaiBadgeStatus, verifactuBadgeStatus } from '@/windows/custom/shared/fiscalBadgeStatus.js';
 import InvoicePaymentHistoryModal from '@/windows/custom/shared/InvoicePaymentHistoryModal.jsx';
 import { resolveInvoicePaymentBadge } from '@/windows/custom/shared/invoicePaymentBadge.js';
 import { renderPercentCell } from '@/components/contract-ui/DataTable.cellRenderers.jsx';
@@ -107,9 +108,7 @@ export default function InvoiceHeaderTable(props) {
       fiscalCols.push({
         key: '_siiStatus', type: 'custom', label: siiColLabel,
         render: (row) => (
-          <FiscalStatusBadge
-            status={isSifEligibleByDate(row.accountingDate, earliestSiiCutoverDate) ? (row.aeatsiiEstado ?? 'PE') : null}
-          />
+          <FiscalStatusBadge status={siiBadgeStatus(row, earliestSiiCutoverDate)} />
         ),
       });
     }
@@ -156,20 +155,18 @@ export default function InvoiceHeaderTable(props) {
         // TBAI adoption date (or the organization never joined): it is not
         // pending anything and never will be, so it gets a dash instead of a
         // badge.
-        render: (row) => (
-          isTbaiStatusNotApplicable(row.eTGOTbaiStatus)
+        render: (row) => {
+          const status = tbaiBadgeStatus(row);
+          return status == null
             ? <span className="text-muted-foreground">—</span>
-            : <FiscalStatusBadge status={row.eTGOTbaiStatus ?? 'Pendiente'} />
-        ),
+            : <FiscalStatusBadge status={status} />;
+        },
       });
     }
     if (targets.showVerifactu) {
       fiscalCols.push({
         key: '_vfStatus', type: 'custom', label: vfColLabel,
-        render: (row) => {
-          const eligible = isVerifactuEligibleByDate(row.created, earliestVerifactuCutoverDate);
-          return <FiscalStatusBadge status={eligible ? normalizeVerifactuStatus(row.etvfacInvoiceStatus ?? 'PE') : null} />;
-        },
+        render: (row) => <FiscalStatusBadge status={verifactuBadgeStatus(row, earliestVerifactuCutoverDate)} />,
       });
     }
 

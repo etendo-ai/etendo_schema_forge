@@ -1,8 +1,8 @@
 {
   "version": "0.97.0",
   "generatedAt": "2026-10-19T17:29:21.531Z",
-  "updatedAt": "2026-12-04T18:23:53.096Z",
-  "checksum": "a6a8e4808c362220",
+  "updatedAt": "2026-12-04T21:24:40.067Z",
+  "checksum": "dde87c233e3b73e6",
   "frontendContract": {
     "window": {
       "id": "167",
@@ -19,7 +19,7 @@
         }
       },
       "customComponents": {
-        "topbarExtra": "InvoiceDeliveryBadge",
+        "topbarExtra": "InvoiceTopbarBadges",
         "headerTable": "InvoiceHeaderTable",
         "bottomSection": "InvoiceBottomPanel",
         "topbarRight": "InvoiceTopbarExtra",
@@ -109,6 +109,7 @@
       ],
       "dateFilterKey": "invoiceDate",
       "noHeaderBorder": true,
+      "recordToolbarOverflow": true,
       "lineEntityConfig": "invoice",
       "extraTabs": [
         {
@@ -3222,7 +3223,7 @@
         }
       },
       "customComponents": {
-        "topbarExtra": "InvoiceDeliveryBadge",
+        "topbarExtra": "InvoiceTopbarBadges",
         "headerTable": "InvoiceHeaderTable",
         "bottomSection": "InvoiceBottomPanel",
         "topbarRight": "InvoiceTopbarExtra",
@@ -3312,6 +3313,7 @@
       ],
       "dateFilterKey": "invoiceDate",
       "noHeaderBorder": true,
+      "recordToolbarOverflow": true,
       "lineEntityConfig": "invoice",
       "extraTabs": [
         {

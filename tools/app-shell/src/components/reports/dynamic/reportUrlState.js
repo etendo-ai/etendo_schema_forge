@@ -26,7 +26,8 @@ import { stockCompareModes } from './stockReport.js';
  * shown as a label and printed in the export header): the view resolves them by id.
  */
 
-export const PICKER_SELECTORS = Object.freeze(['bpartner', 'product', 'product-all', 'project', 'costcenter', 'account', 'warehouse', 'product-category']);
+// ETP-6618: `tax` and `tax-category` (the Tax Report's filters; ReportSelectorsServlet resolves both by `ids`).
+export const PICKER_SELECTORS = Object.freeze(['bpartner', 'product', 'product-all', 'project', 'costcenter', 'account', 'warehouse', 'product-category', 'tax', 'tax-category']);
 const ENUMS = {
   compare: ['same-last-year', 'previous'],
   // ETP-6417: the Stock report's display options (its comparisons are the contract's `compareDate.compareModes`).

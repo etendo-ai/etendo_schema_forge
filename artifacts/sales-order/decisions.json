@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "recordToolbarOverflow": true,
     "publicApi": { "actions": ["complete"] },
     "category": "sales",
     "name": "Sales Order",

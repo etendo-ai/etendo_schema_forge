@@ -33,7 +33,9 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { fetchMyReportAccess } from '@/lib/rolesApi.js';
 import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS } from '@/lib/flags';
-import { opensDynamicView } from '@/components/reports/dynamic/dynamicReports.js';
+import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { DYNAMIC_TAX_REPORT_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
+import { opensDynamicView, classicRenderParams } from '@/components/reports/dynamic/dynamicReports.js';
 import { CATEGORY_LABELS } from '@/components/reports/reportCategories.js';
 import { cn } from '@/lib/utils';
 import DynamicReportBadge, { DYNAMIC_REPORT_CARD_CLASS } from '@/components/reports/dynamic/DynamicReportBadge.jsx';
@@ -271,10 +273,12 @@ function SelectorPopup({ open, onClose, onSelect, selector, title, extraParams =
 }
 
 // ETP-6083: the flags that open the interactive reports (P&L and the two balances apart), keyed by flag.
+// ETP-6618: plus the Tax Report's backend-only flag, read as a capability (SFWindowAccessMap), keyed by its capability.
 function useDynamicReportFlags() {
   const pnl = useFeatureFlag(DYNAMIC_REPORTS);
   const balances = useFeatureFlag(DYNAMIC_BALANCE_REPORTS);
-  return useMemo(() => ({ [DYNAMIC_REPORTS]: pnl, [DYNAMIC_BALANCE_REPORTS]: balances }), [pnl, balances]);
+  const taxes = isCapabilityVisible(useCapabilitiesSafe(), DYNAMIC_TAX_REPORT_CAPABILITY);
+  return useMemo(() => ({ [DYNAMIC_REPORTS]: pnl, [DYNAMIC_BALANCE_REPORTS]: balances, [DYNAMIC_TAX_REPORT_CAPABILITY]: taxes }), [pnl, balances, taxes]);
 }
 
 // ETP-6080: loaded only when its flag opens it.
@@ -284,6 +288,8 @@ const DynamicStockView = lazy(() => import('@/components/reports/dynamic/Dynamic
 // ETP-6513: a report whose body is a list of entries (Journal) instead of an account tree.
 const DynamicJournalView = lazy(() => import('@/components/reports/dynamic/DynamicJournalView.jsx'));
 const DynamicLedgerView = lazy(() => import('@/components/reports/dynamic/DynamicLedgerView.jsx'));
+// ETP-6618: the Tax Report's tree (`body: 'taxes'`), built by its NEO handler.
+const DynamicTaxView = lazy(() => import('@/components/reports/dynamic/DynamicTaxView.jsx'));
 
 // Dropdown / search-as-you-type selector.
 // minLength=0 → shows all options on focus (used for small catalogs like org, accounting schema).
@@ -610,6 +616,9 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
   const ui = useUI();
   const { locale } = useLocaleSwitch();
   const [displayValues, setDisplayValues] = useState({});
+  // What each multi-select picker's `onChange` last handed back (`{ id, name, active? }`), passed back as `items` so a
+  // committed inactive row keeps its marker. Kept out of `params`: it never reaches the URL, the request or an export.
+  const [pickerItems, setPickerItems] = useState({});
   const [popup, setPopup] = useState(null); // { name, selector, label } for popup-single
   const useAccordion = Array.isArray(report.sections) && report.sections.length > 0;
   // Independent open/closed state per section — several can be expanded at once,
@@ -663,7 +672,12 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
         label={label}
         value={params[p.name] || ''}
         displayValue={params['_display_' + p.name] || ''}
-        onChange={(id, name) => { handleChange(p.name, id); handleChange('_display_' + p.name, name); }}
+        items={pickerItems[p.name]}
+        onChange={(id, name, _names, items) => {
+          handleChange(p.name, id);
+          handleChange('_display_' + p.name, name);
+          setPickerItems(prev => ({ ...prev, [p.name]: items ?? null }));
+        }}
         data-testid="PopupMultiSelector__3c998a" />
     </div>
   );
@@ -1312,8 +1326,9 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
       if (isParamVisible(p, params)) continue;
       next[p.name] = '';
     }
-    return next;
-  }, [params, report.parameters]);
+    // ETP-6618: a Tax Report answered with the dynamic view alone still prints (see classicRenderParams).
+    return classicRenderParams(report, next);
+  }, [params, report]);
 
   // Lifted from ReportSidebar (ETP-4899): the top bar's PDF/Excel/CSV buttons call
   // renderReport() directly, bypassing ReportSidebar's own "Generate Report" button —
@@ -1942,8 +1957,8 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   );
 }
 
-/** The dynamic view per contract `body`: the entry list (Journal), the account blocks (General Ledger). */
-const DYNAMIC_BODY_VIEWS = { entries: DynamicJournalView, ledger: DynamicLedgerView };
+/** The dynamic view per contract `body`: the entry list (Journal), the account blocks (General Ledger), the tax tree (Tax Report). */
+const DYNAMIC_BODY_VIEWS = { entries: DynamicJournalView, ledger: DynamicLedgerView, taxes: DynamicTaxView };
 
 /** The view a report opens: its `body` view, the grouped listing for `tree: 'groups'` (Stock), else the account tree. */
 function dynamicViewFor(report) {
