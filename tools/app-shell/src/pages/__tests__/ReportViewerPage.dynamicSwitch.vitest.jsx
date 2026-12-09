@@ -204,6 +204,21 @@ describe('ReportViewerPage — how the dynamic view was opened (F10 source)', ()
     expect(screen.getByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
   });
 
+  // CP-16: a remount of the view after it dropped `src` (here: the flag reads false for a moment, as a remote
+  // flag provider can while the session context settles) must not turn the drill-down into a deep link.
+  it('a remount of the view after the URL lost src keeps drilldown (ETP-6512 CP-16)', async () => {
+    mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
+    const { rerender } = render(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+    await act(async () => { lastLedgerView.onSearchChange('report=report-general-ledger&category=finance'); });
+    mockFlagOn = false;
+    rerender(<ReportViewerPage />);
+    await waitFor(() => expect(screen.queryByTestId('DynamicLedgerView')).toBeNull());
+    mockFlagOn = true;
+    rerender(<ReportViewerPage />);
+    expect(await screen.findByTestId('DynamicLedgerView')).toHaveAttribute('data-source', 'drilldown');
+  });
+
   it('a different report opened later gets its own source (ETP-6512)', async () => {
     mockSearchParams = new URLSearchParams('report=report-general-ledger&category=finance&src=drilldown');
     render(<ReportViewerPage />);
