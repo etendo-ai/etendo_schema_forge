@@ -2986,4 +2986,4 @@ confirmed. See the flag entry in `flags-registry.json`.
 At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
 ⋮, above the existing menu items. Overflowable secondaries: utility icons, save. Primaries: confirm, "Gestionar envío". The payment status (`payment-status-badge`, every state) is an `indicator`: always visible, never counted.
 Left badges (status pill, `posted` pill, delivery %, and one fiscal pill per applicable system (`InvoiceFiscalBadges`: "SII · …", "TicketBAI · …", "Verifactu · …")): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
-panel is "Otros estados". Above 1280 px the actions are unchanged.
+panel is "Otros estados". Above 1280 px at most 5 buttons stay.
