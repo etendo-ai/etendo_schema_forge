@@ -2380,6 +2380,86 @@
       ]
     },
     {
+      "id": "dynamic-tax-report",
+      "description": "The Tax Report on the dynamic report engine (ETP-6618): DynamicTaxView (body 'taxes') with the shared layout, KPI cards per transaction type (Diferencia with the form-303 disclaimer), a tree per side grouped by tax, category > tax or rate > contact > tax down to the invoices, tax / tax category multi filters, search and sort, Nº Doc. opening the invoice, and PDF / Excel / CSV exports of the tree as shown. All grouping, totals, filters, search, sort and KPIs are computed by TaxReportHandler (TaxReportView) and answered as response.data.view; the SPA and core's buildRenderTaxes only render it. Backend-only flag evaluated per account. On: the handler answers the view, generate_tax_report advertises groupBy / taxIds / taxCategoryIds / search / sort / sortDirection and drops bpNameType (the contact is always c_bpartner.name), and the SPA opens DynamicTaxView. Off (the default, and what an older backend that does not publish the capability means): the handler answers byte-for-byte as before, the MCP schema is the pre-ETP-6618 one and the Tax Report opens in the classic viewer. NOT gated: the doc_base_type / doc_is_rectificative columns read by the SQL (unused off), the tax-category selector and the tax ids lookup of ReportSelectorsServlet, the @NeoExtension migration of TaxReportHandler, whose one visible effect is that the MCP resource attribute reportHandler (McpResourceProvider, via NeoReportCallability.reportHandlerName) changes from taxReportHandler to TaxReportHandler whatever the flag says (same as ETP-5581); 'byte for byte when off' holds for the report answer and the MCP tool schema, not for that attribute.",
+      "owner": "IrinaUrri",
+      "jira": "ETP-6618",
+      "created": "2026-12-07",
+      "flag": {
+        "key": "dynamic-tax-report",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, to be set by product once the view is validated with real clients. Retirement (ship it): in the SPA make 'tax-report' open unconditionally (REPORT_FLAG entry keyed on a flag that is always true, or drop the capability from useDynamicReportFlags) and delete DYNAMIC_TAX_REPORT_CAPABILITY; in the artifacts delete the classic branches of template.hbs / template-excel.hbs / template-csv.hbs and the bpNameType parameter; in com.etendoerp.go delete TaxReportFlag, FLAG_DYNAMIC_TAX_REPORT, the dynamicViewEnabled() seam (the view always built), the bpNameType parameter and its legal branch, the dynamicTaxReport capability of SFWindowAccessMap and the docs sections; delete the hosted setting; delete the flag object, keep this entry.",
+        "symbols": [
+          "dynamic-tax-report",
+          "FLAG_DYNAMIC_TAX_REPORT",
+          "ETGO_FLAG_DYNAMIC_TAX_REPORT",
+          "etendo.go.flags.dynamic-tax-report",
+          "TaxReportFlag",
+          "dynamicViewEnabled",
+          "dynamicTaxReport",
+          "DYNAMIC_TAX_REPORT_CAPABILITY",
+          "DynamicTaxView",
+          "meta.taxes",
+          "buildRenderTaxes"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The frontend trail is the capability: useDynamicReportFlags (ReportViewerPage.jsx) reads capabilities.dynamicTaxReport (DYNAMIC_TAX_REPORT_CAPABILITY in lib/capabilityVisibility.js) and opensDynamicView keys 'tax-report' on it. meta.taxes is the export's trail (templates of artifacts/tax-report). Per-account enablement leaves no grep trail: it is a targeting rule on the hosted control plane.",
+        "capability": {
+          "field": "dynamicTaxReport",
+          "sources": [
+            "com.etendoerp.go SFWindowAccessMap webhook response (capabilities.dynamicTaxReport, ETP-6618) -- TaxReportFlag.isEnabledFor(account email) evaluated per account, admins included"
+          ]
+        }
+      },
+      "$gatingComment": "ONE evaluator, the backend (TaxReportFlag), evaluated at REQUEST ENTRY of TaxReportHandler (executeReport and reportParameters, both through the dynamicViewEnabled() seam). Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email via GoAccountResolver.currentAccountEmail()>). With no resolvable account the default stays off; never throws. Local: etendo.go.flags.dynamic-tax-report / ETGO_FLAG_DYNAMIC_TAX_REPORT (Tomcat restart). Hosted rollout: create the boolean setting dynamic-tax-report (default false) BEFORE targeting anyone. Toggle points: (1) TaxReportHandler (@NeoExtension(spec=tax-report, entity=tax-report)) -- executeReport adds data.view and forces bpNameType=commercial; reportParameters() declares the view parameters instead of bpNameType, so NeoReportCallability builds the MCP generate_tax_report schema from the same answer; (2) SFWindowAccessMap publishes capabilities.dynamicTaxReport; (3) the SPA: dynamicReports.js REPORT_FLAG['tax-report'] + NEEDS_DESCRIPTOR ['body','taxes'] (an older core without body keeps the classic viewer); (4) exports: core resolveReportData renders meta.taxes only when the view sent expandedGroups AND the answer carries view.",
+      "paths": [
+        "tools/app-shell/src/components/reports/dynamic/DynamicTaxView.jsx"
+      ],
+      "$pathsComment": "Owned frontend code only; the com.etendoerp.go owned files (TaxReportFlag.java, TaxReportView.java) are listed in that repo's contribution, and core's buildRenderTaxes ships in schema_forge_core. Shared toggle points, not listed (removal cost): dynamicReports.js, ReportViewerPage.jsx (useDynamicReportFlags, DYNAMIC_BODY_VIEWS), lib/capabilityVisibility.js, artifacts/tax-report (report-contract.json body/taxIds/taxCategoryIds/hidden view params/labels, the three templates' meta.taxes branches), vite-plugins/report-api.js (buildRenderTaxes dispatch). Generic additions that stay after retirement: DynamicReportPanel selects / groupByNone, useReportQuery endpoint, reportTelemetry filter types, PICKER_SELECTORS tax / tax-category.",
+      "testSpecs": {
+        "$testSpecsComment": "Frontend specs only (tester-functional). The JUnit specs live in com.etendoerp.go's contribution; buildRenderTaxes / taxViewRows tests live in schema_forge_core (cli/test/report-grouping.test.js).",
+        "unit": [
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicTaxView.vitest.jsx",
+            "expected": true,
+            "note": "New (tester-functional): POSTs its state to /sws/neo/tax-report (default current quarter up to today, transactionType S, groupBy tax, sort date asc); renders sides, groups and KPIs from response.data.view, invoices collapsed by default, carets / expand all / collapse all, withholding KPI labels, Diferencia disclaimer, Nº Doc. opens sales-invoice or purchase-invoice by side, export sends expandedGroups (base or open keys), groupBy change refolds, no 'Sin agrupar' option."
+          },
+          {
+            "path": "tools/app-shell/src/pages/__tests__/ReportViewerPage.dynamicSwitch.vitest.jsx",
+            "expected": true,
+            "note": "Extension: tax-report opens DynamicTaxView only with capabilities.dynamicTaxReport true AND descriptor body 'taxes'; independent of dynamic-reports / dynamic-balance-reports (the id list assertion was already updated)."
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/useReportQuery.vitest.js",
+            "expected": true,
+            "note": "Extension: endpoint option (url, baseUrl, body, select) keeps the debounce and abort contract; absent, the request is unchanged."
+          }
+        ],
+        "e2e": []
+      },
+      "deferredItems": [
+        {
+          "id": "tax-view-url-state",
+          "kind": "open",
+          "refs": ["DynamicTaxView.jsx, initialState"],
+          "note": "The grouping, sort, dateType, transactionType, taxType and currency are not written to the URL (urlStateSpec only persists org, period and pickers for body 'taxes'), so F5 or a shared link loses them and reopens on the defaults. Therefore a user sharing a link to the Compras view gets Ventas."
+        },
+        {
+          "id": "core-pin-bump",
+          "kind": "precondition",
+          "refs": ["package.json, @etendo-ai/schema-forge-cli", "DynamicTaxView.jsx, report-grouping.js import"],
+          "note": "DynamicTaxView.jsx statically imports taxViewRows, taxGroupOpener and TAX_EXPAND_* from @etendo-ai/schema-forge-cli/src/report-grouping.js, which the pinned 0.3.143 lacks (they ship in core 0b59ffd38 / 6110c34f8, with buildRenderTaxes). Without LOCAL_CORE the SPA build fails on the missing exports; therefore core must be published first and this PR must carry the @etendo-ai/schema-forge-cli pin bump before merge (core first, docs/repo-topology.md)."
+        },
+        {
+          "id": "withholding-predicate",
+          "kind": "open",
+          "refs": ["TaxReportHandler, ReportParams.taxTypePredicate"],
+          "note": "Tipo Impuesto = Retención filters c_tax.istaxundeductable (as before) instead of iswithholdingtax, so real withholdings (IRPF) land under Impuesto. Kept on purpose pending Isa's answer (Jira comment 151787); therefore the withholding KPIs show non-deductible taxes until that is decided."
+        }
+      ]
+    },
+    {
       "id": "unified-support-copilot",
       "description": "Unified help and support: the Copilot (AI agent chat, AI BFF) becomes the one help & support window. Support questions (how-to doubts, errors, 'it doesn't let me', asking for a person) go to ValerIA through the BFF's consult_support tool, one support case per Copilot chat (same id); once a person takes the case, what the user writes goes straight to that case/ticket; replies of the person, the 'conversation ended' line and the satisfaction survey show inside the chat; one conversation list in the usual Copilot chat (small, expandable); 'Ayuda y soporte' opens the Copilot (portal link kept as an icon) and the floating support and page-help bubbles go away. It also gates the app context sent with support messages (screen, last actions, failed calls with X-Request-Id) and ValerIA's own diagnostics (server log, GitHub, known errors), passed to ValerIA in the ADK session state. Off: everything as before (legacy support chat without app context, Copilot without support).",
       "owner": "lucas-palacios",

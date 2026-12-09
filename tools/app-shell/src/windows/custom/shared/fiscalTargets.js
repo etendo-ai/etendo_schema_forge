@@ -36,7 +36,7 @@ import { parseCalendarDate, parseWallClockInstant } from '../../../lib/dateOnly.
  * @returns {{showSii: boolean, showTbai: boolean, showVerifactu: boolean}}
  */
 export function getInvoiceFiscalTargets(specName, profile, territory = null) {
-  const isSales = specName === 'sales-invoice' || specName === 'sales-order';
+  const isSales = isSalesSpec(specName);
   const isPurchase = specName === 'purchase-invoice' || specName === 'purchase-order';
   // TicketBAI on a purchase document is legitimate ONLY in Bizkaia (Batuz/LROE).
   const showTbaiForDoc = isSales || (isPurchase && territory === 'BIZKAIA');
@@ -76,10 +76,11 @@ export function getInvoiceFiscalTargets(specName, profile, territory = null) {
  *     Mirrors Classic's `TBAI_ExistConfigAndIsAvailable` auxiliary input
  *     (`TO_TIMESTAMP(@DateInvoiced@, 'DD-MM-YYYY') >= conf.tbaisystemdate`) and
  *     the server-side backstop `SynchronizeUtils.validateConfigAndInvoiceDates`.
- *   - **SII**: accounting date (`accountingDate`, NOT invoice date) vs.
- *     `siiRecord.fechaAcogidaSII`. Classic's `AEATSII_PreSII_Invoice` auxiliary
- *     input compares `DateAcct`, not `DateInvoiced` — SII books by accounting
- *     date, so this is a deliberate asymmetry, not an oversight.
+ *   - **SII**: the reference date depends on the direction — never pick it by
+ *     hand, use {@link getSiiReferenceDate} / {@link isSiiInvoiceEligibleByDate}
+ *     (ETP-6598). Sales compare the INVOICE date (`invoiceDate`), purchases the
+ *     accounting registration date (`accountingDate`), both vs.
+ *     `siiRecord.fechaAcogidaSII`.
  *
  * **VERI*FACTU does NOT use this function** — see {@link isVerifactuEligibleByDate}.
  * Classic's `InvoiceSendingListener.invoiceMadeWithConfigPresent()` compares the
@@ -119,7 +120,7 @@ export function getInvoiceFiscalTargets(specName, profile, territory = null) {
  * exists).
  *
  * @param {string|null|undefined} referenceDateRaw the document's date-only field
- *   used by that system (`invoiceDate` for TBAI/VERI*FACTU, `accountingDate` for SII)
+ *   used by that system (`invoiceDate` for TBAI; for SII see {@link getSiiReferenceDate})
  * @param {string|null|undefined} adoptionDateRaw the system's adoption date/timestamp
  *   for the organization (`tbaiRecord.tbaisystemdate`, `verifactuRecord.inVfactuSystem`,
  *   `siiRecord.fechaAcogidaSII`)
@@ -141,6 +142,56 @@ export function isSifEligibleByDate(referenceDateRaw, adoptionDateRaw) {
   if (!adoptionInstant) return false;
 
   return referenceDay.getTime() >= adoptionInstant.getTime();
+}
+
+/**
+ * Whether a kebab-case spec is a SALES document (`sales-invoice`, `sales-order`).
+ * Single source for the direction test used by {@link getInvoiceFiscalTargets}.
+ *
+ * @param {string|null|undefined} specName
+ * @returns {boolean}
+ */
+export function isSalesSpec(specName) {
+  return specName === 'sales-invoice' || specName === 'sales-order';
+}
+
+/**
+ * ETP-6598 — the date an invoice is compared with against the org's SII adoption
+ * date (`fechaAcogidaSII`). Only invoices from the adoption date onwards go to SII,
+ * and Classic measures "from" differently per direction:
+ *   - **Sales**: the INVOICE date (`invoiceDate` / `DateInvoiced`). Classic's
+ *     scheduled send (`SendInvoicesGroupsToAEAT`) and
+ *     `FacturasEventHandler.checkSalesInvoiceWindow` both compare `DateInvoiced`.
+ *     A sale invoiced before adoption but booked after it is NOT in scope.
+ *   - **Purchases**: the accounting registration date (`accountingDate` /
+ *     `DateAcct`, which `aeatsiiFechaRegCont` mirrors) — the purchase book is
+ *     ordered by registration date.
+ *
+ * Every SII date gate must go through this helper (or
+ * {@link isSiiInvoiceEligibleByDate}) so the send action, the preview badge, the
+ * list badge and the SIF tab never disagree about the same invoice.
+ *
+ * @param {object|null|undefined} invoice invoice header record
+ * @param {boolean} isSales true for a sales invoice (see {@link isSalesSpec})
+ * @returns {string|null|undefined} the raw date-only value to compare
+ */
+export function getSiiReferenceDate(invoice, isSales) {
+  return isSales ? invoice?.invoiceDate : invoice?.accountingDate;
+}
+
+/**
+ * ETP-6598 — whether an invoice is in SII scope by date: its direction-specific
+ * reference date ({@link getSiiReferenceDate}) on or after the SII adoption date.
+ * Same fail-safe as {@link isSifEligibleByDate}: no adoption date or no reference
+ * date → `false`.
+ *
+ * @param {object|null|undefined} invoice invoice header record
+ * @param {boolean} isSales true for a sales invoice
+ * @param {string|null|undefined} siiAdoptionDateRaw the org's earliest SII cutover
+ * @returns {boolean}
+ */
+export function isSiiInvoiceEligibleByDate(invoice, isSales, siiAdoptionDateRaw) {
+  return isSifEligibleByDate(getSiiReferenceDate(invoice, isSales), siiAdoptionDateRaw);
 }
 
 const DATE_ONLY_RE = /^\d{4}-\d{2}-\d{2}$/;

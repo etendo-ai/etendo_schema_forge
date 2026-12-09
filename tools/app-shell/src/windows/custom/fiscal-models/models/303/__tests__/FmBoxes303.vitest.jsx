@@ -9,7 +9,7 @@ vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));
 // ETP-5584 — FmBoxes303 renders the app's Radix Select; drive it as a native <select>.
-vi.mock('@/components/ui/select', () => import('../../../__tests__/testUtils/nativeSelectMock.jsx'));
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 vi.mock('@phosphor-icons/react', () => ({
   TrendUpIcon: () => null,
   TrendDownIcon: () => null,

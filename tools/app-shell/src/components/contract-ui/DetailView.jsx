@@ -8,13 +8,9 @@ import { Badge } from '@/components/ui/badge.jsx';
 import { AddLineButton } from '@/components/ui/add-line-button.jsx';
 import {
   XIcon,
-  CheckIcon,
-  PrinterIcon,
-  EnvelopeSimpleIcon,
   TrashIcon,
   CircleNotchIcon,
   LockIcon,
-  ArrowUUpLeftIcon,
 } from '@phosphor-icons/react';
 import TabStripButton from './TabStripButton.jsx';
 import DetailTabStrip from './DetailTabStrip.jsx';
@@ -32,6 +28,9 @@ import { useNeoAction } from '@/hooks/useNeoAction';
 import { useLabel, useMenuLabel, useUI } from '@/i18n';
 import { renderSaveActions, reportUnnavigableSave, buildSaveGate, buildUnsavedChangesSaver, isFormCalculating } from './saveActions.jsx';
 import { DetailDeleteButton } from './DetailDeleteButton.jsx';
+import DetailProcessButtons from './DetailProcessButtons.jsx';
+import DetailDocumentButton from './DetailDocumentButton.jsx';
+import RecordToolbarRow, { RecordToolbarBadges, RecordToolbarActions } from './record-toolbar/RecordToolbarRow.jsx';
 import { translateBackendError, translateBackendErrorResponse } from '@/lib/backendErrors.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
@@ -55,7 +54,6 @@ import { buildHeaderSelectorContext, buildLineSelectorContext } from '@/lib/sele
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { useSecondaryTabVisibility, useRevealedTabFetch, useActiveTabResolver, useOthersProbe } from './useSecondaryTabVisibility.js';
 import { resolveStatusPill } from '@/lib/postedStatus.js';
-import { evaluateFieldCondition } from '@/lib/evaluateFieldCondition.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import DocumentStatusPill from './DocumentStatusPill.jsx';
 
@@ -78,7 +76,7 @@ import { requestTransition } from '@/lib/unsavedChanges.js';
 import { useLineSaveConflict } from './useLineSaveConflict.js';
 import { buildLineRowUpdateHandler, resolveCompletedLineFieldGate } from './inlineLineUpdateHandlers.js';
 import {
-  CollapsibleSection, SecondaryPanelTab, hasRecordForRoute, isLoadingRecordForRoute, isRecordUnavailableForRoute, WINDOW_DELETE_ACTIONS, DELETE_ACTION_HIDDEN_STATUSES, WINDOW_DELETE_CONFIRM_MODALS, WINDOW_HIDE_STATUS_PILL_FOR, applyCalloutFieldUpdates, applyOneComboEntry, applyProductCalloutPriceAdjustments, applyProductCurrencyConversion, buildHeaderFormData, buildBalanceFooterGridTotals, buildInitialTabs, buildLineRowClickHandler, buildCustomAddModalOnSaved, buildCustomAddModalOnParentRefresh, buildCustomAddModalSeed, buildPostCreateState, calculateLineNetAmount, calculateNetUnitPrice, canDeleteSelectedLine, computeBalanceGate, customTabKey, getCustomTabSaveFirstHint, deriveTaxRateFromGross, dispatchProcessAction, evalDisplayLogicRaw, getAddLineMenuActions, getAddLineWrapperClassName, getChildSaveButtonLabel, getCustomLinesTabClassName, getDetailContentClassName, getDocsRowClassName, getButtonClass, getDocumentIds, getBreadcrumbItems, getDocumentReadOnly, getInlineEditableShrinkClassName, getLineMenuActionsRef, getLinesContainerClassName, getLinesToolbarClassName, getNotesRowClassName, getOnAddToFavorites, getOthersTabClassName, getRecordTitle, getSaveBtnCls, getSaveButtonLabel, gateDetailTab, getSecondaryTabContentClassName, getSecondaryTabEntityKey, getSidebarSlideClassName, getSqBtnSize, getTabsBarClassName, getTabsBarStyle, getWindowTitle, hasUnsavedEdits, isCustomPrimaryTabActive, isDetailBulkBarVisible, isInitialChildrenLoading, makeCloseDialogHandler, maybeSaveBeforeProcess, mergeLineEdits, normalizePatchFieldValues, pushOthers, renderDetailBulkActionBar, renderEmbeddedStatusPill, renderExtraActionButtons, renderNotesField, renderPrimaryTabButtons, renderProcessConfirmModal, refreshRecordAfterMutation, renderTotalsBlock, resolveAddLineLabel, resolveCanAddLines, resolveDetailRows, resolveHeaderContent, resolveInitialCalloutTriggers, resolveProcessLabel, resolveSidebarContent, resolveStatusPrefix, resolveTaxIdentifier, runAddLineAction, runPrimaryAddLineFlow, runSecondaryAddLineFlow, shouldShowDetailFormSidebar, shouldShowInlineDeleteSelectionBar, sidePanelWrapperCls, useNewRouteEditingReset, panelEditing, withHeaderRefreshOnChildWrite, EXCHANGE_RATES_TAB_KEY, withExchangeRateHeaderSync, isSecondaryTabVisible, getDangerIconClass, getProcessButtonVariant, isDangerProcess,
+  CollapsibleSection, SecondaryPanelTab, hasRecordForRoute, isLoadingRecordForRoute, isRecordUnavailableForRoute, WINDOW_DELETE_ACTIONS, DELETE_ACTION_HIDDEN_STATUSES, WINDOW_DELETE_CONFIRM_MODALS, WINDOW_HIDE_STATUS_PILL_FOR, applyCalloutFieldUpdates, applyOneComboEntry, applyProductCalloutPriceAdjustments, applyProductCurrencyConversion, buildHeaderFormData, buildBalanceFooterGridTotals, buildInitialTabs, buildLineRowClickHandler, buildCustomAddModalOnSaved, buildCustomAddModalOnParentRefresh, buildCustomAddModalSeed, buildPostCreateState, calculateLineNetAmount, calculateNetUnitPrice, canDeleteSelectedLine, computeBalanceGate, customTabKey, getCustomTabSaveFirstHint, deriveTaxRateFromGross, getAddLineMenuActions, getAddLineWrapperClassName, getChildSaveButtonLabel, getCustomLinesTabClassName, getDetailContentClassName, getDocsRowClassName, getDocumentIds, getBreadcrumbItems, getDocumentReadOnly, getInlineEditableShrinkClassName, getLineMenuActionsRef, getLinesContainerClassName, getLinesToolbarClassName, getNotesRowClassName, getOnAddToFavorites, getOthersTabClassName, getRecordTitle, getSaveBtnCls, getSaveButtonLabel, gateDetailTab, getSecondaryTabContentClassName, getSecondaryTabEntityKey, getSidebarSlideClassName, getSqBtnSize, getTabsBarClassName, getTabsBarStyle, getWindowTitle, hasUnsavedEdits, isCustomPrimaryTabActive, isDetailBulkBarVisible, isInitialChildrenLoading, makeCloseDialogHandler, mergeLineEdits, normalizePatchFieldValues, pushOthers, renderDetailBulkActionBar, renderEmbeddedStatusPill, renderExtraActionButtons, renderNotesField, renderPrimaryTabButtons, renderProcessConfirmModal, refreshRecordAfterMutation, renderTotalsBlock, resolveAddLineLabel, resolveCanAddLines, resolveHeaderContent, resolveInitialCalloutTriggers, resolveSidebarContent, resolveStatusPrefix, resolveTaxIdentifier, runAddLineAction, runPrimaryAddLineFlow, runSecondaryAddLineFlow, shouldShowDetailFormSidebar, shouldShowInlineDeleteSelectionBar, sidePanelWrapperCls, useNewRouteEditingReset, panelEditing, withHeaderRefreshOnChildWrite, EXCHANGE_RATES_TAB_KEY, withExchangeRateHeaderSync, isSecondaryTabVisible,
   // ETP-4731 (slice 2 of 3): the secondary-tab helpers and the remaining free module scope moved
   // to detailViewHelpers.jsx; imported here only for the symbols this component body still uses.
   formatAmount, NO_GATE_EXCLUSIONS, detailContentPadding, getTabStripBleedClassName,
@@ -287,6 +285,7 @@ export function DetailView({
   linesEmptyState = null,
   topbarExtra = null,
   topbarRight = null,
+  recordToolbarOverflow = false, // ETP-5612 — window.recordToolbarOverflow (record-toolbar/RecordToolbarRow.jsx)
   topbarSecondary = null, // ETP-5260: secondary actions slot — see render comment near topbarRight
   // ETP-4933: opt-in for windows that render their own primary action next to Save
   // (the return windows put a Confirm button in the topbarRight slot). Save then takes
@@ -1990,8 +1989,8 @@ export function DetailView({
       <div className={`flex-1 flex flex-col ${contentBg} rounded-tl-2xl overflow-hidden min-h-0`}>
         {/* Action bar: Cancel + status | actions + save */}
         {embedded ? renderEmbeddedStatusPill(statusField, data, statusEnumLabels, statusEnumVariants) : (
-        <div className={getLinesToolbarClassName()}>
-          <div className="flex items-center gap-2">
+        <RecordToolbarRow enabled={recordToolbarOverflow} className={getLinesToolbarClassName()} data-testid="RecordToolbarRow__fa3275">
+          <RecordToolbarBadges data-testid="RecordToolbarBadges__fa3275">
             <DetailCancelButton
               chromeless={chromeless}
               label={ui('cancel')}
@@ -2022,33 +2021,13 @@ export function DetailView({
                   data-testid="TopbarExtraComponent__fa3275" />
               );
             })()}
-          </div>
+          </RecordToolbarBadges>
 
-            <div className="flex items-center gap-2 min-w-0">
-              {/* min-w-0 (ETP-5729): lets a shrinkable slot chip absorb overflow instead of clipping. Send / Print document — uses DocumentPrintDrawer.
-                  Icon unified with RowQuickActions (envelope/Mail) so the same
-                  "send document" affordance looks identical in detail and list views. */}
-              {documentPreview && !isNew && recordId && (
-                <button
-                  onClick={() => setShowPrint(true)}
-                  className={`${sqBtnSize} flex items-center justify-center rounded-lg bg-card border border-[hsl(var(--border-control))] shadow-[0px_1px_2px_0px_hsl(var(--foreground))0D] text-[#828FA3] hover:bg-[hsl(var(--muted))] transition-colors`}
-                  title={ui('sendPreview')}
-                  data-testid="action-document-preview"
-                >
-                  <EnvelopeSimpleIcon className="h-5 w-5" data-testid="Mail__fa3275" />
-                </button>
-              )}
-              {/* Print document — shown when documentPreview is not provided */}
-              {!documentPreview && !hidePrint && !isNew && recordId && !evaluateFieldCondition(hidePrintWhen, data) && (
-                <button
-                  onClick={() => setShowPrint(true)}
-                  className={`${sqBtnSize} flex items-center justify-center rounded-lg border border-border text-[#828FA3] hover:bg-[hsl(var(--muted))] transition-colors`}
-                  title={ui('print')}
-                  data-testid="action-document-print"
-                >
-                  <PrinterIcon className="h-5 w-5" data-testid="Printer__fa3275" />
-                </button>
-              )}
+            <RecordToolbarActions data-testid="RecordToolbarActions__fa3275">
+              {/* min-w-0 (ETP-5729): lets a shrinkable slot chip absorb overflow instead of clipping. Send / Print document (DetailDocumentButton.jsx). */}
+              <DetailDocumentButton
+                documentPreview={documentPreview} hidePrint={hidePrint} hidePrintWhen={hidePrintWhen} isNew={isNew} recordId={recordId} data={data}
+                sqBtnSize={sqBtnSize} ui={ui} onOpen={() => setShowPrint(true)} data-testid="DetailDocumentButton__fa3275" />
               {/* Delete record — hidden unconditionally when hideDeleteButton is set; otherwise shown for a deleteAction-backed delete at any lifecycle stage (except DELETE_ACTION_HIDDEN_STATUSES), or when hideDeleteWhenComplete/isProcessed rules allow it */}
               {isDeleteButtonVisible({
                 isNew,
@@ -2092,89 +2071,13 @@ export function DetailView({
               {/* Save action — rendered before process buttons when saveActionsFirst is set (per-window opt-in) */}
               {saveActionsFirst && !windowReadOnly && !hideSaveStatuses.includes(_headerData?.documentStatus) && shouldRenderSaveActionsRow(isDraftModeCompleted, draftMode)
                 && renderSaveActions(saveActionParams)}
-              {/* Process buttons — only shown for existing records, evaluated locally or by server visibility */}
-              {!isNew && !windowReadOnly && processes
-                .filter(p => p.displayLogicRaw
-                  ? evalDisplayLogicRaw(p.displayLogicRaw, data)
-                  : displayLogic?.visibility?.[p.name] !== false)
-                .filter(p => !p.requiresLines || hook.children.length > 0)
-                .map(p => {
-                  const isPrimary = p.style === 'positive';
-                  const btnClass = getButtonClass(salesTheme, p, isPrimary);
-                  const processCtx = { processConfirmModal, setConfirmProcess, setParamDialogProcess, handleProcess: hook.handleProcess };
-                  // ETP-4542: match the running-process id (columnName ?? name) set by the
-                  // hook. Only reflect the loading state when the window opted in.
-                  const isRunning = showProcessLoadingState
-                    && hook.runningProcess != null
-                    && hook.runningProcess === (p.columnName ?? p.name);
-                  return (
-                    <Button
-                      key={p.name}
-                      variant={getProcessButtonVariant(p)}
-                      size="default"
-                      className={`${btnClass} ${saveBtnCls}`.trim()}
-                      disabled={isRunning || hook.isSaving}
-                      onClick={async () => {
-                        for (const g of (p.requiresFieldMax ?? [])) {
-                          const condOk = !g.conditionalOnField || data?.[g.conditionalOnField] === g.conditionalValue;
-                          if (condOk && Number(data?.[g.field] ?? 0) > Number(g.max)) {
-                            toast.error(ui(g.errorKey));
-                            return;
-                          }
-                        }
-                        // ETP-4542: opt-in per window (saveBeforeProcesses). Persist pending
-                        // changes silently before running the process; abort if that save fails
-                        // (handleSave already surfaced the error). See maybeSaveBeforeProcess.
-                        const canProceed = await maybeSaveBeforeProcess({
-                          saveBeforeProcesses, isDirty, handleSave: hook.handleSave,
-                        });
-                        if (!canProceed) return;
-                        dispatchProcessAction(p, processCtx);
-                      }}
-                      data-testid="Button__fa3275">
-                      {isRunning
-                        ? (
-                          <>
-                            <CircleNotchIcon className="h-3.5 w-3.5 animate-spin" data-testid="Loader2__process-running" />
-                            {ui('generating')}
-                          </>
-                        )
-                        : (
-                          <>
-                            {isDangerProcess(p) && <ArrowUUpLeftIcon size={16} className={getDangerIconClass(p)} data-testid="Undo2__fa3275" />}{p.style === 'positive' && <CheckIcon size={16} className="mr-1" data-testid="Check__process" />}
-                            {tMenu(resolveProcessLabel(p, data))}
-                          </>
-                        )}
-                    </Button>
-                  );
-                })}
-
-              {/* Detail entity process buttons — visible only for the single-line-click case.
-                  The multi-row (selectedChildRows) case is rendered exclusively by the bulk
-                  action bar above the lines table (see isDetailBulkBarVisible) to avoid
-                  rendering these buttons twice. */}
-              {!isNew && !windowReadOnly && detailProcesses.length > 0 && selectedChildRows.length === 0 && selectedLine && detailProcesses
-                .map(p => {
-                  const isPrimary = p.style === 'positive';
-                  const btnClass = getButtonClass(salesTheme, p, isPrimary);
-                  return (
-                    <Button
-                      key={`detail-${p.name}`}
-                      variant="outline"
-                      size="default"
-                      className={`${btnClass} ${saveBtnCls}`.trim()}
-                      disabled={executingDetailProcess}
-                      onClick={() => {
-                        const rows = resolveDetailRows(selectedChildRows, selectedLine);
-                        p.params?.some(param => !param.hidden)
-                          ? setDetailParamDialogProcess({ ...p, _rows: rows })
-                          : executeDetailProcessImpl(p, {}, rows, detailProcessDeps);
-                      }}
-                      data-testid="Button__detail-process">
-                      {tMenu(p.label) || p.label}
-                    </Button>
-                  );
-                })}
+              {/* Header + detail-entity process buttons (DetailProcessButtons.jsx). */}
+              <DetailProcessButtons
+                isNew={isNew} windowReadOnly={windowReadOnly} processes={processes} data={data} displayLogic={displayLogic} hook={hook} salesTheme={salesTheme}
+                processConfirmModal={processConfirmModal} setConfirmProcess={setConfirmProcess} setParamDialogProcess={setParamDialogProcess} showProcessLoadingState={showProcessLoadingState}
+                saveBtnCls={saveBtnCls} ui={ui} tMenu={tMenu} saveBeforeProcesses={saveBeforeProcesses} isDirty={isDirty}
+                detailProcesses={detailProcesses} selectedChildRows={selectedChildRows} selectedLine={selectedLine} executingDetailProcess={executingDetailProcess}
+                setDetailParamDialogProcess={setDetailParamDialogProcess} detailProcessDeps={detailProcessDeps} data-testid="DetailProcessButtons__fa3275" />
 
               {!saveActionsFirst && !windowReadOnly && !hideSaveStatuses.includes(_headerData?.documentStatus) && shouldRenderSaveActionsRow(isDraftModeCompleted, draftMode)
                 && renderSaveActions(saveActionParams)}
@@ -2187,8 +2090,8 @@ export function DetailView({
                   ConfirmWithCredit) save first and honour the required-field gate — ETP-4940/
                   ETP-4933 — without inheriting Save's full disabled condition (notably !isDirty). */}
               {topbarRight && renderSlotAction(topbarRight, 'TopbarRightComponent__fa3275')}
-            </div>
-          </div>
+            </RecordToolbarActions>
+          </RecordToolbarRow>
         )}
 
         <ProcessParamDialog

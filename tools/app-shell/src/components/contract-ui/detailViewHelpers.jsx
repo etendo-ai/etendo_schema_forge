@@ -27,6 +27,7 @@ import {AddLineButton} from '@/components/ui/add-line-button.jsx';
 import {evalTabReadOnly} from './evalTabReadOnly.js';
 import { isCompletedStatus } from '../../lib/docStatus.js';
 import { isRequiredKeyMissing } from '@/lib/requiredFields.js';
+import { ToolbarAction } from './record-toolbar/ToolbarItem.jsx';
 // Re-exported (not defined here) so this file's own React-component-heavy import
 // graph (PaymentLifecycleConfirmModal et al.) doesn't get pulled into callers —
 // like DataTable.jsx's inline-toggle error handling — that only need this one
@@ -1355,8 +1356,9 @@ export function renderExtraActionButtons(extraActions, data, hook, saveBtnCls) {
     onRefresh: () => refreshRecordAfterMutation(hook, data?.id),
   }) : extraActions).map((action, i) => (
       action.visible !== false && (
+          // ETP-5612: an overflowable secondary of the responsive record toolbar.
+          <ToolbarAction key={action.key || i} id={`extra-${action.key || i}`} label={action.label} onSelect={action.onClick} disabled={!!action.disabled} data-testid="ToolbarAction__extraAction">
           <Button
-            key={action.key || i}
             variant="outline"
             size="default"
             className={`${action.className || ''} ${saveBtnCls}`.trim()}
@@ -1365,6 +1367,7 @@ export function renderExtraActionButtons(extraActions, data, hook, saveBtnCls) {
             data-testid="Button__fa3275">
             {action.label}
           </Button>
+          </ToolbarAction>
       )
   ));
 }
