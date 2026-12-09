@@ -389,6 +389,7 @@ click Send; it does not fix the remount itself.
 | D27 | The commercial template can be chosen per organization (the `doc-template-selection` flag, default off, only hides the settings page; a choice that exists is applied to every print, whoever prints): `loadDocTemplateConfig` (`windows/custom/shared/docTemplateConfig.js`) reads `GET /sws/neo/doctemplateconfig?docType=` and `resolveDocumentTemplate` (`documentTemplateVariants.js`) builds a COPY of `DOCUMENT_TEMPLATE`/`DOCUMENT_CSS` with the variant's CSS appended (`compact`, `modern`; `classic` is the current CSS), the configured logo replacing `companyLogoDataUrl` and an escaped custom footer inserted before the standard footer. Both commercial funnels use it: `useDocumentPdf` (preview, download, email) and `commercial()` in the registry (print drawer, list multi-print). Nothing saved for the organization, or any endpoint failure: the original constants are returned themselves and the document is the current one | ETP-5988 | MVP to validate the per-organization configuration (backend: `ETGO_DOC_TEMPLATE_CONFIG`, `neo-headless.md` §4.13) before the editing UI exists. The shared template was chosen because sales-invoice, sales-order, purchase-order and quotation render through it, so one change covers all four; movement documents and the `print-*` artifacts are not touched. `useDocumentPdf` reads the saved template before generating and, when the organization has one, does not serve the cached PDF (nothing a record edit does would invalidate it when only the configuration changed); with none, the cache config is untouched. Saving a design also counts as a branding change: the session's `brandingUpdated` includes the latest `updated` of the organization's saved designs (`NeoSessionService.resolveBrandingUpdated`) and the request memo drops on writes to `.../doctemplateconfig` (`neoRequestDedupe.js`), so a cached PDF written before the change reads as stale in the preview modal, the downloads and the server side alike, exactly as after a logo change; the preview's main-attachment auto-store is unchanged, so validate on a draft or after unmarking the cached file (§3 of the `document-printables` skill). The variants never touch `.inv-verifactu-*` (AEAT geometry). The configuration is read for the session's organization, not the document's own, in this cut. The choice is made in Settings → Printable documents (`pages/DocumentTemplatesPage.jsx`, same flag, administrator capability), in two tabs saved apart: **Documents** (the four commercial types, saved together) and **Lists** (the print/PDF/Excel of a window's list, stored under the `listing` type and rendered by `ReportDrawer`'s `LISTING_TEMPLATE`). Each has a design (`classic` = current, `compact`, `modern`) and the common options, all optional (unset = the design's own): base color (`#RRGGBB`), font family, text size (small/normal/large) and alternating rows, plus a logo upload; documents add a footer text, lists add "show a logo in the header" (the uploaded one, else the company's, to the LEFT of the title). The options become CSS appended after the design's (`printableStyle.js`; the Verifactu QR rules are never touched, the color is only written after a `#RRGGBB` check). Each section previews a fictitious document / list (`DocumentTemplatePreview`, `ListingTemplatePreview`) with the settings as edited, scaled to the room (`PrintablePreviewFrame`), so it needs the jsreport container like any PDF. **Exception to "unset = the design's own":** a list print with a saved configuration has no alternating rows unless `rowStripes` is `on` (a list print with no configuration is untouched). Logo and footer of documents have always been saved with the section, and a save sends only what its section offers, so it never clears what another one holds The configuration is read from the NEO base (`.../sws/neo`), not a window's `apiBaseUrl`: `ReportDrawer` and `useDocumentPdf` strip the last segment, as `usePdfGenerator` does |
 | D29 | The portal serves a stored PDF only while it is current: `/pdf` re-renders a stale stored file (record `updated` or branding newer than the file — the same rule as `useMainAttachment`, via `NeoDocumentPdf#isStoredStale`) with D28's render before streaming it, and keeps the stored file if the render fails | ETP-6209 Part C | A confirmed portal decision (accept → `ETGO_AC`, reject → `CJ` + the reason in the notes) moves the quotation's `updated`; before this the portal kept serving the PDF printed before the decision. The app's preview already re-rendered on its own freshness check, so only the portal (a session-less reader of the main attachment) needed it |
 | D30 | A rejected quotation (`CJ`) prints one observation line "Motivo: <reason>" (`labels.rejectReason`, `quotationPdfRejectReason`): the tenant's reject reason (`rejectReason$_identifier`) when the seller has set one, else the customer's portal reason (with the "Otros" text) read from the portal's note line, which is removed from `notes` so "Motivo" never appears twice. Built in `buildQuotationData` (`quotationNotesAndRejectReason`) and its port `QuotationPrintableData.notesAndRejectReason`; the template row lives in the shared commercial template's observations block and renders only when `rejectReason` is set. **The tenant's internal reason is visible to the customer** (this PDF is the portal download and the email attachment): accepted explicitly by the user. The note's opening words in `emails_*.properties` are read by both builders. Editing the reason moves the record's `updated`, so every cached copy goes stale and re-renders (preview D16 path, portal D29, MCP D26) | ETP-6209 Part C (Jira 149518 point 5, user decision 2026-11-16) | One reason on the document the customer keeps, with the seller's own reason taking precedence once set |
+| D31 | A sales invoice prints the **TicketBAI** QR (`EM_Tbai_Url`, with the identifier `EM_Tbai_Idtbai` above it) when that URL is filled, else the VERI*FACTU QR, else none — never both, in all three print paths (SPA, `SalesInvoicePrintableData`, `print-sales-invoice`) | ETP-6598 | The systems are mutually exclusive by territory and the TicketBAI URL only exists once the invoice was sent to a Diputación, so data presence decides without reading the fiscal configuration. Same geometry as D5 (40 mm, level M, inside TicketBAI's 30–40 mm range); the URL is encoded verbatim like D1. The identifier and QR layout follow classic's `TBAI_Invoice.jrxml`. See "The sales invoice's fiscal QR" |
 
 **Normative order for any conflict: the AEAT spec > the ticket's example images > classic's
 implementation.** Applied three times in ETP-4912 (quiet zone, font size, placement).
@@ -426,8 +427,16 @@ Two different pieces of code render it, and both must agree:
 
 Both delegate to `templates/reports/helpers/report-html-helpers.js`.
 
-> ⚠️ **That helper file exists in BOTH repos and the copies must stay byte-identical.** Verify
-> with `diff` after touching it. Do **not** sync by copying the whole file in either direction:
+> ⚠️ **That helper file exists in BOTH repos and the copies must stay identical** apart from the
+> `report-i18n` import specifier. The core copy lives at **`cli/src/report-html-helpers.js`** in
+> `schema_forge_core` (it moved there with ETP-4980; the report server registers helpers from it).
+> Two guards hold the pair together: this repo's `templates/reports/helpers/parity.json` (one
+> sha256 per module, checked by `tools/app-shell/test/report-template-helpers-contract.test.js`, so
+> update the hash when the file changes), and core's cross-repo duplicates check
+> (`scripts/check-cross-repo-duplicates.mjs`, CI workflow `cross-repo-duplicates.yml`, registry entry
+> under `moved` in `scripts/cross-repo-duplicates.json`), which fails when the two copies differ
+> beyond that import line. `make sync-report-helpers` still exists here but has been stale since
+> ETP-4980 (it targets the pre-move layout): do not use it. Verify with `diff` after touching it. Do **not** sync by copying the whole file in either direction:
 > the copies have drifted before, and a wholesale copy silently reverts whatever the other side
 > fixed (it deleted ETP-4898's `-0,00` guard during ETP-4912; five tests caught it). Port hunks.
 
@@ -445,15 +454,71 @@ path cannot get it subtly wrong:
 | `header.qr_mode` | QR content | Encoding |
 |---|---|---|
 | `'verifactu'` | `header.verifactu_qr_url` verbatim; empty → **no QR at all** | 400 px, level `M` (AEAT spec) |
+| `'ticketbai'` (ETP-6598) | `header.ticketbai_qr_url` verbatim; empty → **no QR at all** | same as `verifactu`: TicketBAI asks for an ISO/IEC 18004 symbol at level `M` between 30×30 and 40×40 mm, which the 40 mm VERI*FACTU encoding satisfies |
 | anything else | internal pipe-string `T:…|N:…|D:…|BP:…|$:…|C:…|TID:…|S:…` | 120 px, margin 1 (historical) |
 
 `computeDocumentQrDataUrl` returns `''` when there is nothing to encode. Templates must guard
 on `{{#if header.qrDataUrl}}` so an empty result renders nothing rather than `<img src="">`.
 
-Only `print-sales-invoice` sets `qr_mode` today — see
-`docs/generated-custom-windows/sales-invoice.md` (§ *Verifactu tax QR on the printable*) for the
-AEAT rules it implements. Adding a fiscal QR to another document means emitting `qr_mode` from
+Both fiscal modes go through one lookup, `FISCAL_QR_URL_KEYS` (`qr_mode` → header key) and
+`fiscalQrUrlKey(header)`, so `buildDocumentQrText` and `buildQrEncodeOptions` treat every fiscal
+mode alike: the URL stored by the classic module that owns the system is encoded as-is, never
+rebuilt here.
+
+Only `print-sales-invoice` sets `qr_mode` today: its header SQL emits `'ticketbai'` when
+`em_tbai_url` is non-blank and `'verifactu'` otherwise (see "The sales invoice's fiscal QR" below,
+and `docs/generated-custom-windows/sales-invoice.md`, § *Verifactu tax QR on the printable* and
+§ *TicketBAI QR and identifier on the printable*, for the rules each implements). Adding a fiscal QR to another document means emitting `qr_mode` from
 that report's header SQL, not special-casing the helper.
+
+### The sales invoice's fiscal QR — TicketBAI or VERI*FACTU, never both (ETP-6598)
+
+A sales invoice prints **at most one** fiscal QR, chosen from what its header carries:
+
+1. **TicketBAI** when `C_Invoice.EM_Tbai_Url` is filled (written by `com.smf.ticketbai`
+   `SynchronizeUtils` when the invoice is sent to a Diputación Foral): the QR encodes that URL and
+   the TicketBAI identifier (`EM_Tbai_Idtbai`) is printed **above** it, as classic's
+   `TBAI_Invoice.jrxml` does. No label or caption.
+2. Otherwise **VERI*FACTU** when `EM_Etvfac_Qr_Url` is filled (D1–D5).
+3. Otherwise no QR block at all (D2).
+
+TicketBAI wins when both columns are filled (D31): the two systems are mutually exclusive by
+territory (an invoice under a Basque foral regime is outside VERI*FACTU), and `EM_Tbai_Url` only
+exists once the invoice was actually sent to a Diputación, so it is the stronger evidence of which
+system the invoice belongs to. The choice is made by **data presence**, not by reading the fiscal
+configuration.
+
+The same rule is implemented in each of the three paths that print a sales invoice, and they must
+stay in step:
+
+| Path | Where the choice is made | Data keys the template reads | Template |
+|---|---|---|---|
+| SPA (preview, download, both email paths, print drawer, list multi-print — the five rows above) | `selectInvoiceFiscalQr(header)` in `windows/custom/shared/useInvoicePdf.js`, called by `buildInvoiceData` | `ticketbaiQrDataUrl`, `ticketbaiId`, `verifactuQrDataUrl` — at most one QR filled, the others `null` | `DOCUMENT_TEMPLATE` in `printableSources.js` (`.inv-tbai-qr*` block, then `{{else if verifactuQrDataUrl}}`) |
+| Server-side render (D26, MCP and portal) | `SalesInvoicePrintableData#fiscalQr` / `putFiscalQr` (`com.etendoerp.go`), encoding through `NeoPrintableCommons.fiscalQrDataUrl` | the same three keys; absent values are JSON `null` | the same published `DOCUMENT_TEMPLATE` (`printables/sales-invoice.json`) |
+| `print-sales-invoice` artifact (report server, Vite dev plugin) | the header SQL in `artifacts/print-sales-invoice/report-contract.json`: `CASE WHEN COALESCE(btrim(to_jsonb(i) ->> 'em_tbai_url'), '') <> '' THEN 'ticketbai' ELSE 'verifactu' END AS qr_mode` | `header.qrDataUrl`, `header.qr_mode`, `header.ticketbai_id` (`ticketbai_qr_url` / `verifactu_qr_url` feed the helper) | `artifacts/print-sales-invoice/template.hbs` (`.ticketbai-qr*` block under `{{#ifCond header.qr_mode '===' 'ticketbai'}}`) |
+
+**How the SPA and the server read the TicketBAI columns.** `EM_Tbai_Url` and `EM_Tbai_Idtbai` have
+no AD field on the sales-invoice header tab, so the `sales-invoice` spec does not serve them by
+default. Both builders name them in the header GET:
+`GET /sws/neo/sales-invoice/header/{id}?_extraProperties=tbaiUrl,tbaiIdtbai`
+(`INVOICE_PDF_HEADER_EXTRA_PROPERTIES` in `useInvoicePdf.js`; `HEADER_EXTRA_PROPERTIES`, sent as
+`JsonConstants.ADDITIONAL_PROPERTIES_PARAMETER` through `NeoPrintableReads.readRecord(spec,
+entity, id, extraParams)`, in the Java port). NEO serves any property a GET names there
+(`NeoFieldFilter`, ETP-5432). The artifact path reads the columns straight from `c_invoice` with
+`to_jsonb(i) ->> 'em_tbai_url'` / `'em_tbai_idtbai'`, so it keeps working on instances without the
+TicketBAI module (the same reason as the VERI*FACTU column, see the sales-invoice guide).
+
+**Failure handling differs on purpose.** In the browser a QR that fails to encode is dropped and
+the PDF still prints (a `[useInvoicePdf] fiscal QR generation failed` warning); the server-side
+builder fails the render instead, because a legally required QR missing from the customer's copy
+is worse than no stored PDF (the MCP answers `no_pdf`). An identifier is printed only when its QR
+was produced.
+
+Tests: `windows/custom/shared/__tests__/printableSources.vitest.js` (data keys and precedence,
+`selectInvoiceFiscalQr`, the `_extraProperties` read),
+`windows/custom/shared/__tests__/documentPdf.template.vitest.jsx` (the template block),
+`tools/app-shell/test/report-qr.test.js` (helper: `ticketbai` mode content and encoding) and
+`PrintableDataTest` in `com.etendoerp.go` (the Java port's keys and precedence).
 
 ### Why encoding options are derived, not passed
 
@@ -518,8 +583,11 @@ never "IVA%"; `labels.tax` / `labels.subtotal` read "Impuestos" /
 1. Fill the five-row table in §"Where the printables are used" for that window, *before* editing.
 2. Edit the template that document actually uses (commercial / movement / artifact). Never edit
    generated output.
-3. If the change touches the shared report helpers, change **schema_forge_core** first, port the
-   hunk here, and `diff` the two files.
+3. If the change touches the shared report helpers, change **schema_forge_core**
+   (`cli/src/report-html-helpers.js`) first, port the hunk to
+   `templates/reports/helpers/report-html-helpers.js` here, `diff` the two files, and refresh the
+   sha256 in `templates/reports/helpers/parity.json`. Commit both repos in the same change (ETP-6598
+   is an example: `cbb6e9386` in core, `bdf6e709c` here).
 4. Extend the mirrored suites: `tools/app-shell/test/report-qr.test.js` here and
    `cli/test/report-qr.test.js` in core.
 5. Run `node --test 'tools/app-shell/test/*.test.js'`, `npx vitest run`, and

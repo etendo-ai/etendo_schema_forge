@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/DocumentStatusPill.jsx
 /**
  * Unit tests for DocumentStatusPill.
  *
@@ -37,6 +38,7 @@ vi.mock('@/components/ui/status-tag-tokens.js', () => ({
 
 import { render, screen } from '@testing-library/react';
 import DocumentStatusPill from '../DocumentStatusPill.jsx';
+import { RecordToolbarContext } from '../record-toolbar/RecordToolbarContext.js';
 
 describe('DocumentStatusPill', () => {
   it('returns null when status is null', () => {
@@ -229,6 +231,29 @@ describe('DocumentStatusPill', () => {
       render(<DocumentStatusPill status="X" tone="neutral" label="L" />);
       expect(screen.getByTestId('document-status-pill').style.letterSpacing).toBe('-0.01em');
     });
+  });
+
+  it('round prop makes a 28px fully rounded pill; default shape stays 8px', () => {
+    const { rerender } = render(<DocumentStatusPill status="X" tone="neutral" label="L" />);
+    expect(screen.getByTestId('document-status-pill').style.borderRadius).toBe('8px');
+    rerender(<DocumentStatusPill status="X" tone="neutral" label="L" round />);
+    const el = screen.getByTestId('document-status-pill');
+    expect(el.style.borderRadius).toBe('9999px');
+    expect(el.style.height).toBe('28px');
+    expect(el.style.gap).toBe('2px');
+  });
+
+  it('renders round inside the record-toolbar provider and 8px outside it', () => {
+    const { rerender } = render(
+      <RecordToolbarContext.Provider value={{}}>
+        <DocumentStatusPill status="X" tone="neutral" label="L" />
+      </RecordToolbarContext.Provider>,
+    );
+    const inside = screen.getByTestId('document-status-pill');
+    expect(inside.style.borderRadius).toBe('9999px');
+    expect(inside.style.height).toBe('28px');
+    rerender(<DocumentStatusPill status="X" tone="neutral" label="L" />);
+    expect(screen.getByTestId('document-status-pill').style.borderRadius).toBe('8px');
   });
 
   it('enumVariants colours the pill per code, like the grid chip', () => {

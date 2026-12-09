@@ -1,8 +1,11 @@
 import { ArrowDownIcon, ArrowUpIcon, CaretRightIcon } from '@phosphor-icons/react';
+import { Button } from '@/components/ui/button';
+import { Tag } from '@/components/ui/tag';
 import { useUI } from '@/i18n';
 import { formatCurrency, formatGroupedNumber, getCurrencySymbol } from '@/lib/formatCurrency.js';
 import { cn } from '@/lib/utils';
 import StickyHScroll from './StickyHScroll.jsx';
+import { REPORT_TABLE } from './reportChrome.jsx';
 import { stockRowLabel, stockRowName } from './stockReport.js';
 
 // Units can be fractional (kg, m, hours): two decimals, the same the drill-down's check compares with.
@@ -22,7 +25,7 @@ const NUM = 'px-3 py-1.5 text-right tabular-nums whitespace-nowrap';
 const STICKY = 'sm:sticky sm:left-0 sm:z-10';
 // The compared date is the reference, not the figure being read: a quieter column.
 const REF = 'bg-muted/30 text-muted-foreground';
-const TH = 'px-3 py-2 font-medium uppercase tracking-wide';
+const TH = REPORT_TABLE.cell;
 // A decrease is red, an increase is plain ink (it is not "good news": more stock is not better), no change is muted.
 function variationClass(v) {
   if (isZero(v)) return 'text-muted-foreground';
@@ -45,9 +48,9 @@ function FigureCell({ text, className, onOpen, testId }) {
   return (
     <td className={cn(NUM, className)}>
       {onOpen ? (
-        <button type="button" className="text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary" onClick={onOpen} data-testid={testId}>
+        <Button type="button" variant="link" className={REPORT_TABLE.link} onClick={onOpen} data-testid={testId}>
           {text}
-        </button>
+        </Button>
       ) : text}
     </td>
   );
@@ -86,28 +89,30 @@ function MeasureCells({ row, measure, compare, onOpen, showPct }) {
 
 // "Agotado" (there was stock at the compared date) is a warning; "Sin stock" just states it.
 function SoldOutBadge({ label }) {
-  return <span className="ml-2 rounded-full bg-status-warning px-2 py-0.5 text-[10px] font-semibold text-status-warning-foreground" data-testid="DynamicStockTable__soldOut">{label}</span>;
+  return <Tag variant="yellow" className="ml-2" label={label} data-testid="DynamicStockTable__soldOut" />;
 }
 
 function NoStockBadge({ label }) {
-  return <span className="ml-2 rounded-full bg-muted px-2 py-0.5 text-[10px] font-semibold text-muted-foreground" data-testid="DynamicStockTable__noStock">{label}</span>;
+  return <Tag variant="neutral" className="ml-2" label={label} data-testid="DynamicStockTable__noStock" />;
 }
 
 /** Chevron of a group row; items (and groups with nothing under them) keep the space so the names line up. */
 function GroupToggle({ row, name, open, onToggle }) {
   const ui = useUI();
-  if (!row.hasChildren) return <span className="w-5 h-5 shrink-0" />;
+  if (!row.hasChildren) return <span className="w-6 h-6 shrink-0" />;
   return (
-    <button
+    <Button
       type="button"
-      className="w-5 h-5 shrink-0 flex items-center justify-center rounded hover:bg-muted"
+      variant="ghost"
+      size="icon"
+      className={REPORT_TABLE.toggle}
       aria-expanded={open}
       aria-label={ui(open ? 'dynamicReportCollapseRow' : 'dynamicReportExpandRow', { name })}
       onClick={() => onToggle(row.node_id)}
       data-testid="DynamicStockTable__toggle"
     >
       <CaretRightIcon className={cn('w-3.5 h-3.5 transition-transform', open && 'rotate-90')} data-testid="ChevronRight__stock" />
-    </button>
+    </Button>
   );
 }
 
@@ -126,7 +131,7 @@ function SortableTh({ field, sort, onSort, children, className, colSpan, rowSpan
       aria-sort={ariaSort}
       className={className}
     >
-      <button type="button" className="inline-flex items-center gap-1 uppercase tracking-wide font-medium hover:text-foreground" onClick={() => onSort(field)} data-testid={`DynamicStockTable__sort-${field}`}>
+      <button type="button" className="inline-flex items-center gap-1 rounded-sm hover:underline focus-visible:outline focus-visible:outline-2" onClick={() => onSort(field)} data-testid={`DynamicStockTable__sort-${field}`}>
         {children}
         {active && <Arrow className="w-3 h-3" aria-hidden="true" data-testid="SortArrow__stock" />}
       </button>
@@ -139,11 +144,11 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
   let unitsSpan = 1;
   if (compare) unitsSpan = unitsPct ? 4 : 3;
   const valueSpan = compare ? 4 : 1;
-  const group = 'text-center border-l border-border/60 whitespace-nowrap';
+  const group = 'text-center border-l border-border-subtle whitespace-nowrap';
   const right = 'text-right whitespace-nowrap';
   return (
     <thead>
-      <tr className="text-xs text-muted-foreground bg-muted border-b border-border/60">
+      <tr className="text-xs font-semibold text-text-primary bg-muted border-b border-border-subtle">
         <SortableTh
           field="name"
           sort={sort}
@@ -168,13 +173,13 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
           data-testid="SortableTh__479680">{symbol ? ui('stockReportValueCurrency', { symbol }) : ui('stockReportValue')}</SortableTh>}
       </tr>
       {compare && (
-        <tr className="text-xs text-muted-foreground bg-muted/40 border-b border-border">
+        <tr className="text-xs font-semibold text-text-primary bg-muted/40 border-b border-border">
           {[showUnits && 'units', showValue && 'value'].filter(Boolean).flatMap((m) => [
             ['cur', dates.current], ['ref', dates.compared],
             ['var', m === 'value' && symbol ? ui('stockReportVariationValue', { symbol }) : ui('stockReportVariation')],
             (m === 'value' || unitsPct) && ['pct', ui('stockReportVariationPct')],
           ].filter(Boolean).map(([k, text], i) => (
-            <th key={`${m}-${k}`} scope="col" className={cn(TH, 'text-right whitespace-nowrap normal-case', i === 0 && 'border-l border-border/60')} data-testid={`DynamicStockTable__${m}-${k}`}>{text}</th>
+            <th key={`${m}-${k}`} scope="col" className={cn(TH, 'text-right whitespace-nowrap', i === 0 && 'border-l border-border-subtle')} data-testid={`DynamicStockTable__${m}-${k}`}>{text}</th>
           )))}
         </tr>
       )}
@@ -227,7 +232,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
               <tr
                 key={row.node_id}
                 className={cn(
-                  'group border-b border-border/40 transition-colors hover:bg-primary/[0.03]',
+                  'group transition-colors', REPORT_TABLE.row,
                   isGroup && 'font-semibold bg-muted/20',
                   noStock && 'text-muted-foreground',
                   row.depth === 0 && isGroup && 'shadow-[inset_2px_0_0_hsl(var(--primary)/0.35)]',

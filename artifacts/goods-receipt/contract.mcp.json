@@ -1,8 +1,8 @@
 {
-  "version": "0.39.0",
+  "version": "0.40.0",
   "generatedAt": "2026-07-30T22:14:36.474Z",
   "updatedAt": "2026-11-27T13:35:48.725Z",
-  "contractChecksum": "cd49a3843d497bed",
+  "contractChecksum": "986df5425a4a1618",
   "apiPrediction": {
     "specName": "goods-receipt",
     "baseUrl": "/sws/neo/goods-receipt",

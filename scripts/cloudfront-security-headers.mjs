@@ -66,7 +66,7 @@ const loadReportOnlyTemplate = () => JSON.parse(readFileSync(join(POLICY_DIR, 'e
 const REPORT_URI_TEMPLATE = '{{REPORT_URI}}';
 const REPORT_ONLY_HOST = 'app.etendo.ai';
 const REPORT_ONLY_HEADER = 'content-security-policy-report-only';
-const SOURCE_DIRECTIVES = ['img-src', 'connect-src'];
+const SOURCE_DIRECTIVES = ['script-src', 'img-src', 'connect-src'];
 const FINGERPRINT = /^[a-f0-9]{64}$/;
 const CUSTOM_HEADER_MAX_LENGTH = 1783;
 const POLICY_NAME_RE = /^[a-z0-9][a-z0-9-]*$/;
@@ -123,7 +123,7 @@ export function planReportOnlyUpdate(policy) {
   for (const name of SOURCE_DIRECTIVES) {
     const { directive, index } = findSourceDirective(directives, name);
     const [, ...current] = directive.trim().split(/\s+/);
-    additions[name] = approvedSources(name).filter((origin) => !current.includes(origin));
+    additions[name] = approvedSources(name).filter((origin) => !current.includes(origin) && !coveredByWildcard(origin, current));
     const trailing = directive.match(/\s*$/)[0];
     if (additions[name].length > 0) directives[index] = `${directive.trimEnd()} ${additions[name].join(' ')}${trailing}`;
   }
@@ -205,14 +205,40 @@ function findSourceDirective(directives, name) {
   return match;
 }
 
-function approvedSources(name) {
-  const { directives } = loadCspBaseline();
-  const edge = loadReportOnlyAdditions();
-  const common = directives.find((value) => value.startsWith(`${name} `)).split(' ').filter((value) => HTTPS_ORIGIN.test(value));
-  const additional = edge[name] ?? [];
+// A deployed `https://*.example.com` source already allows `https://a.example.com`, so appending it
+// only spends header budget (CUSTOM_HEADER_MAX_LENGTH). CSP3 host matching: same scheme, a
+// subdomain at any depth, never the apex, and a port the wildcard accepts (none = the default port).
+export function coveredByWildcard(origin, currentSources) {
+  const target = parseHttpsSource(origin);
+  if (!target || target.host.startsWith('*.')) return false;
+  return currentSources.some((source) => {
+    const wildcard = parseHttpsSource(source);
+    return wildcard?.host.startsWith('*.') && wildcard.port === target.port &&
+      target.host.endsWith(wildcard.host.slice(1));
+  });
+}
+
+function parseHttpsSource(source) {
+  const match = /^https:\/\/((?:\*\.)?[A-Za-z0-9.-]+)(?::(\d{1,5}))?$/.exec(source);
+  if (!match) return null;
+  return { host: match[1].toLowerCase(), port: match[2] && match[2] !== '443' ? match[2] : '443' };
+}
+
+// Pure validator: an approved source is a plain https origin, so `'unsafe-inline'`, `*`, `https:`,
+// wildcard hosts and non-https schemes can never reach the header.
+export function validateApprovedOrigins(name, additional) {
   if (!Array.isArray(additional) || !additional.every((origin) => typeof origin === 'string' && HTTPS_ORIGIN.test(origin))) {
     throw new Error(`invalid approved origins for ${name}`);
   }
+  return additional;
+}
+
+function approvedSources(name) {
+  const { directives } = loadCspBaseline();
+  const edge = loadReportOnlyAdditions();
+  const baseline = directives.find((value) => value.startsWith(`${name} `));
+  const common = baseline ? baseline.split(' ').filter((value) => HTTPS_ORIGIN.test(value)) : [];
+  const additional = validateApprovedOrigins(name, edge[name] ?? []);
   return [...new Set([...common, ...additional])];
 }
 

@@ -21,10 +21,13 @@ vi.mock('@/components/ui/date-field', () => ({
   DateField: ({ value, onChange, 'data-testid': testId }) => <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
 vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
-  PopupMultiSelector: ({ label, onChange, 'data-testid': testId }) => (
-    <button type="button" data-testid={testId} onClick={() => onChange('W1', 'Almacén 1', ['Almacén 1'])}>{label}</button>
+  PopupMultiSelector: ({ label, onChange, items, 'data-testid': testId }) => (
+    <button type="button" data-testid={testId} data-items={JSON.stringify(items ?? null)} onClick={() => onChange('W1', 'Almacén 1', ['Almacén 1'], [{ id: 'W1', name: 'Almacén 1', active: 'N' }])}>{label}</button>
   ),
 }));
+
+// Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 
 import DynamicStockView from '../DynamicStockView.jsx';
 
@@ -69,11 +72,12 @@ const TWO_LEVELS = {
 let stockAnswer;
 let movementsAnswer;
 let productsOffered;
+let documentAnswer;
 function route(url) {
   if (url.includes('/report-selectors/year')) return Promise.resolve(json({ items: [] }));
   if (url.includes('/report-selectors/acctschema')) return Promise.resolve(json({ items: [] }));
   if (url.endsWith('/inventory-stock-movements/query')) return Promise.resolve(json(movementsAnswer));
-  if (url.endsWith('/inventory-stock-document/query')) return Promise.resolve(json(DOCUMENT));
+  if (url.endsWith('/inventory-stock-document/query')) return Promise.resolve(json(documentAnswer));
   if (url.includes('/report-selectors/product?')) return Promise.resolve(json({ items: productsOffered }));
   if (url.endsWith('/query')) return Promise.resolve(json(stockAnswer));
   return Promise.reject(new Error(`unexpected ${url}`));
@@ -88,6 +92,7 @@ beforeEach(() => {
   vi.setSystemTime(new Date(2026, 10, 15, 12));
   stockAnswer = STOCK;
   movementsAnswer = MOVEMENTS;
+  documentAnswer = DOCUMENT;
   productsOffered = [];
   apiFetchMock.mockReset();
   trackMock.mockReset();
@@ -228,6 +233,21 @@ describe('DynamicStockView', () => {
     expect(bodyOf(call).params).toMatchObject({ orgId: 'O1', sourceTable: 'M_InOut', docId: 'DOC1' });
   });
 
+  it.each([
+    ['CO', 'status-tag--success'],
+    ['VO', 'status-tag--destructive'],
+  ])('the source document status %s is toned by its code, not always green', async (code, toneClass) => {
+    documentAnswer = { ...DOCUMENT, rows: DOCUMENT.rows.map((r) => ({ ...r, status_code: code, status_name: `name-${code}` })) };
+    renderView();
+    fireEvent.click(await screen.findByTestId('DynamicStockTable__unitsDrill'));
+    await screen.findByTestId('DynamicStockDrill__movements');
+    await waitFor(() => expect(screen.getAllByTestId('DynamicStockDrill__row')).toHaveLength(1));
+    fireEvent.click(screen.getByTestId('DynamicStockDrill__row'));
+    const tag = await screen.findByTestId('DynamicStockDrill__docStatus');
+    expect(tag).toHaveTextContent(`name-${code}`);
+    expect(tag).toHaveClass(toneClass);
+  });
+
   it('the value header names the currency symbol of the report, and a zero change reads "0,0 %" with no arrow', async () => {
     stockAnswer = { ...STOCK, kpis: { ...STOCK.kpis, currency: 'EUR' } };
     renderView();
@@ -326,8 +346,20 @@ describe('DynamicStockView', () => {
     productsOffered = []; // the picker offers none of the selected products inside the new categories
     fireEvent.click(screen.getByTestId('DynamicReportPanel__M_Product_Category_ID'));
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ M_Product_Category_ID: 'W1', M_Product_ID: '' }));
+    expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toEqual([]); // its picked rows go too
     const lookup = apiFetchMock.mock.calls.map(([url]) => url).find((u) => u.includes('/report-selectors/product?ids=W1&categoryIds=W1'));
     expect(lookup).toBeTruthy();
+  });
+
+  it('removing the product chip clears the picked rows with the ids', async () => {
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__M_Product_ID'));
+    await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ M_Product_ID: 'W1' }));
+    expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-M_Product_ID'));
+    await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ M_Product_ID: '' }));
+    expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toBeNull();
   });
 
   it('a product the categories still offer stays selected', async () => {
@@ -339,6 +371,7 @@ describe('DynamicStockView', () => {
     fireEvent.click(screen.getByTestId('DynamicReportPanel__M_Product_Category_ID'));
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ M_Product_Category_ID: 'W1' }));
     expect(stockQueries().at(-1).M_Product_ID).toBe('W1');
+    expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toEqual([{ id: 'W1', name: 'Almacén 1', active: 'N' }]);
   });
 
   it('a drill with no movements has no "0 movimientos, … haz clic en una fila" footer', async () => {

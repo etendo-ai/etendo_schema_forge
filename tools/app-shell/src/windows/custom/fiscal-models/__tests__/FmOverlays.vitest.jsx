@@ -1241,6 +1241,24 @@ describe('NewDeclModal', () => {
     // for "mark this as rectificativa" lives on the created declaration's own
     // detail page, not here). No banner, no disabling, no auto-jump. See the
     // dedicated "no banner" test below.
+    // ETP-6598 — the hint names the type the duplicate has to be filed as, read from the
+    // registry's duplicatePeriodType: 303 → rectificativa, 349 → sustitutiva.
+    it.each([
+      ['303', 'fm.new_decl.period_existing_hint'],
+      ['349', 'fm.new_decl.period_existing_hint_substitutive'],
+    ])('model %s shows its own existing-period hint', (modelId, expectedKey) => {
+      const { container } = render(
+        <NewDeclModal
+          onConfirm={vi.fn()}
+          onClose={vi.fn()}
+          activeModels={{ [modelId]: true }}
+          existingDeclarations={[{ model: modelId, year: 2026, period: 'T1' }]}
+        />
+      );
+      selectYear(container, 2026);
+      expect(getPeriodBtn(container, 'T1').getAttribute('title')).toBe(expectedKey);
+    });
+
     it('marks a period with an existing declaration for the selected model+year but keeps it selectable', () => {
       const { container } = render(
         <NewDeclModal
