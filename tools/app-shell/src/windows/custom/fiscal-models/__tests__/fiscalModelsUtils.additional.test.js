@@ -1053,6 +1053,21 @@ describe('generate303File — BOX_PARAM_MAP additions (ETP-5391)', () => {
   });
 });
 
+describe('generate303File — box 112 (ETP-5716)', () => {
+  it('forwards casilla 112 as 303FUEL_ADVANCE_PAYMENT, the key classic AEAT303Report2026 reads', async () => {
+    let capturedUrl;
+    globalThis.fetch = async (url) => {
+      capturedUrl = url;
+      return { ok: true, blob: async () => new Blob(['x']) };
+    };
+    await generate303File(
+      { year: 2026, period: 'T2' },
+      { token: 'tok', apiBaseUrl: '/x', identChecks: { tipo_declaracion: 'I' }, manualOverrides: { 112: 123.45 } }
+    );
+    assert.match(capturedUrl, /303FUEL_ADVANCE_PAYMENT=123\.45/);
+  });
+});
+
 // ═══════════════════════════════════════════════════════════════════════════
 // applyIdentParams — declaracion_terceros → 347TAX_FORM (ETP-5391)
 // ═══════════════════════════════════════════════════════════════════════════

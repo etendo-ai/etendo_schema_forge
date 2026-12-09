@@ -563,6 +563,14 @@ const BASE = {
             { id: 'resultado_69',          labelKey: 'fm.box.row.resultado_69',          cells: [69],  total: true },
             { id: 'a_deducir',             labelKey: 'fm.box.row.a_deducir',             cells: [70], editableWhen: _EDITABLE_WHEN_RECTIFICATIVA },
             { id: 'devoluciones_at',       labelKey: 'fm.box.row.devoluciones_at',       cells: [109], editableWhen: _EDITABLE_WHEN_RECTIFICATIVA },
+            // ETP-5716 — casilla 112 (2026 design on, DR303e26v101 page 3 position 391): "Pago a
+            // cuenta de entregas de gasolinas, gasóleos y biocarburantes ..." = Σ casilla 36 of
+            // the period's modelos 319, which Etendo does not keep, so it is a manual, unsigned
+            // box (`NEGATIVE_NOT_ALLOWED_BOXES`). It comes off casilla 71 (`recomputeDerivedBoxes`:
+            // 71 = 69 - 70 + 109 - 112), is sent as `303FUEL_ADVANCE_PAYMENT` (BOX_PARAM_MAP) and
+            // the 390 preloads the year's sum into its own [112]. Removed for 2025 and earlier
+            // (`_RESULTADO_ROWS_PRE2026` below), whose designs have no such box.
+            { id: 'pago_cuenta_hidrocarburos', labelKey: 'fm.box.row.pago_cuenta_hidrocarburos', cells: [112], editable: true },
             { id: 'resultado_declaracion', labelKey: 'fm.box.row.resultado_declaracion', cells: [71],  total: true },
             { id: 'importe_devolucion',    labelKey: 'fm.box.row.importe_devolucion',    cells: [null], rowVisibleWhen: { field: 'tipo_declaracion', in: ['D', 'V', 'X', 'C'] }, derivedValue: { box: 71, abs: true, subtractBox: 70, clampMin: 0 } },
             // ETP-5431 pt.2 — no longer editable: autocompleted by `computeBox111` above, applied
@@ -668,6 +676,13 @@ const BASE = {
     },
   },
 };
+
+// ETP-5716 — the BASE (2026) bicolumn result rows without casilla 112, which only the 2026 design
+// has; casilla 71 then reads "69 - 70 + 109". Used by PATCHES['2025'].
+const _RESULTADO_ROWS_PRE2026 = BASE.sections.resultado_final.rows
+  .find(r => r.id === 'bicolumn_resultado').rows
+  .filter(r => r.id !== 'pago_cuenta_hidrocarburos')
+  .map(r => (r.id === 'resultado_declaracion' ? { ...r, labelKey: 'fm.box.row.resultado_declaracion_pre2026' } : r));
 
 // ── Shared identificacion field arrays ───────────────────────────
 // Declared before PATCHES so they can be referenced inside the object literal.
@@ -779,10 +794,12 @@ const PATCHES = {
     _COMPLEMENTARIA_RECTIF_OP,
   ],
 
-  // 2025: structurally identical to BASE (2026) — all rows and bicolumn boxes present.
-  //       Empty patch required so SUPPORTED_YEARS includes 2025 in the year selector.
+  // 2025: identical to BASE (2026) except casilla 112 (fuel advance payments, new in the 2026
+  //       design): no row 112, and casilla 71 = 69 - 70 + 109.
   //       Source: official AEAT Modelo 303 2025 form.
-  '2025': [],
+  '2025': [
+    { op: 'patchRow', section: 'resultado_final', row: 'bicolumn_resultado', patch: { rows: _RESULTADO_ROWS_PRE2026 } },
+  ],
 
   // 2024 T4/M10/M11 (Oct+): rows 165/166/167 and 168/169/170 ARE present (same as BASE 2025/2026).
   //       resultado_final: has reg_anual (68) + otros_ajustes (108) but no importe_devolucion / rectificacion_importe (111).
@@ -798,7 +815,7 @@ const PATCHES = {
         { id: 'resultado_69',          labelKey: 'fm.box.row.resultado_69',          cells: [69],  total: true },
         { id: 'a_deducir',             labelKey: 'fm.box.row.a_deducir',             cells: [70],  editableWhen: _EDITABLE_WHEN_RECTIFICATIVA },
         { id: 'devoluciones_at',       labelKey: 'fm.box.row.devoluciones_at',       cells: [109], editableWhen: _EDITABLE_WHEN_RECTIFICATIVA },
-        { id: 'resultado_declaracion', labelKey: 'fm.box.row.resultado_declaracion', cells: [71],  total: true },
+        { id: 'resultado_declaracion', labelKey: 'fm.box.row.resultado_declaracion_pre2026', cells: [71],  total: true },
       ],
     }},
   ],

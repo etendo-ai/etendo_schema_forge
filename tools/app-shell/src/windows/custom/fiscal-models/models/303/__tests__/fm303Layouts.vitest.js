@@ -787,6 +787,49 @@ describe('getLayout303 — casillas 70/109 gating (ETP-5597)', () => {
   });
 });
 
+// ── ETP-5716 — casilla 112 (pago a cuenta de gasolinas, gasóleos y biocarburantes) ───────────
+// New in the 2026 design (DR303e26v101 page 3 position 391): a manual, unsigned box that comes
+// off casilla 71. Earlier designs have no such box, so their layouts must not show it.
+
+function bicolumnRowIds(layout) {
+  const bic = layout.sections.find(s => s.id === 'resultado_final')?.rows.find(r => r.id === 'bicolumn_resultado');
+  return bic ? bic.rows.map(r => r.id) : null;
+}
+
+describe('getLayout303 — casilla 112 (ETP-5716)', () => {
+  it.each([[2026, 'T1'], [2026, '02'], [2027, 'T4']])('%s %s: 112 is an editable row right before 71', (year, period) => {
+    const layout = getLayout303(year, period);
+    const row = findRowByCell(layout.sections, 112);
+    expect(row.id).toBe('pago_cuenta_hidrocarburos');
+    expect(row.editable).toBe(true);
+    const ids = bicolumnRowIds(layout);
+    expect(ids.indexOf('pago_cuenta_hidrocarburos')).toBe(ids.indexOf('resultado_declaracion') - 1);
+    expect(findRowByCell(layout.sections, 71).labelKey).toBe('fm.box.row.resultado_declaracion');
+  });
+
+  it.each([[2025, 'T2'], [2024, 'T4'], [2024, 'T1'], [2023, 'T2'], [2022, 'T2'], [2021, 'T2']])('%s %s: no casilla 112', (year, period) => {
+    expect(findRowByCell(getLayout303(year, period).sections, 112)).toBeNull();
+  });
+
+  it.each([[2025, 'T2'], [2024, 'T4']])('%s %s: casilla 71 reads 69 - 70 + 109 (no 112)', (year, period) => {
+    expect(findRowByCell(getLayout303(year, period).sections, 71).labelKey).toBe('fm.box.row.resultado_declaracion_pre2026');
+  });
+
+  it('2025 keeps every other result row of the 2026 design', () => {
+    const ids2026 = bicolumnRowIds(getLayout303(2026, 'T2')).filter(id => id !== 'pago_cuenta_hidrocarburos');
+    expect(bicolumnRowIds(getLayout303(2025, 'T2'))).toEqual(ids2026);
+  });
+
+  it('the labels say what each formula subtracts, in every locale', () => {
+    for (const dict of [esES, enUS]) {
+      const labels = dict.genericLabels ?? dict;
+      expect(labels['fm.box.row.resultado_declaracion']).toMatch(/69 - 70 \+ 109 - 112/);
+      expect(labels['fm.box.row.resultado_declaracion_pre2026']).toMatch(/69 - 70 \+ 109\)/);
+      expect(labels['fm.box.row.pago_cuenta_hidrocarburos']).toMatch(/319/);
+    }
+  });
+});
+
 // ── ETP-5431 — bank_sepa as a select ──────────────────────────────────────────
 // Was a free-text input for a field that only ever admits 0/1/2/3. Typing anything else was
 // silently possible and only surfaced as an AEAT rejection, and the marca now drives both

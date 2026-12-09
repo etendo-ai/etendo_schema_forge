@@ -173,7 +173,10 @@ export const RECEIPT_ATTACHMENT_CONFIG = Object.freeze({
 // `FmModel303Page.jsx`'s `handleBoxChange` — that clamp runs on the value AFTER this set's
 // floor-at-0 has already applied, so a negative box110 commit floors to 0 first and box78 can
 // never inherit a negative ceiling from it.
-export const NEGATIVE_NOT_ALLOWED_BOXES = new Set([111, 77, 70, 78, 109, 110]);
+//
+// ETP-5716 — 112 (pago a cuenta de entregas de gasolinas, gasóleos y biocarburantes, 2026 design)
+// is "Num" (unsigned) too; the backend answers 400 and classic AEAT303Report2026 rejects it.
+export const NEGATIVE_NOT_ALLOWED_BOXES = new Set([111, 77, 70, 78, 109, 110, 112]);
 
 // ETP-5456 (AEAT spec audit — "Casillas numéricas: revisar que no superen los caracteres
 // permitidos") — every AMOUNT box this window renders (`fm303Layouts.js`'s `cells` arrays, the
@@ -466,6 +469,8 @@ const BOX_PARAM_MAP = {
   109: 'ReturnsPendingSettlement',   // devoluciones en tramitación (2023+)
   110: 'PreviousPeriodAmt',          // cuotas a compensar pendientes de períodos anteriores
   111: 'RectifyingAmount',           // rectificación. importe (2024+ rectificativa)
+  112: '303FUEL_ADVANCE_PAYMENT',    // pago a cuenta gasolinas/gasóleos/biocarburantes (2026+, ETP-5716;
+                                     // AEAT303Report2026, dropped by the backend for earlier years)
   124: 'OSS_SujetaYAcogida',         // operaciones OSS sujetas y acogidas (2021+)
   127: 'OPSUJETASCONOSS',            // operaciones sujetas y acogidas a la OSS (last period only, ETP-5391)
   128: 'OPINTRAGRUPO',               // operaciones intragrupo, arts. 78/79 LIVA (last period only, ETP-5391)

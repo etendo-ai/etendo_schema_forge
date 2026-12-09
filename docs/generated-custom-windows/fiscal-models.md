@@ -1576,6 +1576,33 @@ box69 = box66 + box77 - box78 + box68 + box108
 box71 = box69 - box70 + box109 - box112        // Resultado de la liquidación (final result)
 ```
 
+#### Casilla 112 — pago a cuenta de gasolinas, gasóleos y biocarburantes (2026 design, ETP-5716)
+
+The 2026 record design (DR303e26v101, page 3 position 391) adds casilla 112, *pago a cuenta de
+entregas de gasolinas, gasóleos y biocarburantes posteriores a la ultimación del régimen de
+depósito distinto del aduanero atribuible a la Administración del Estado* — the sum of box 36 of
+the period's modelos 319. Etendo does not keep the modelo 319, so it is a **manual** box:
+
+- **Screen:** an editable row (`pago_cuenta_hidrocarburos`, `fm.box.row.pago_cuenta_hidrocarburos`)
+  in the Resultado bicolumn, right before casilla 71, whose label reads
+  `Resultado (69 - 70 + 109 - 112)`. Only the 2026 design (BASE layout, years ≥ 2026) has it:
+  `PATCHES['2025']` removes the row (`_RESULTADO_ROWS_PRE2026`) and 2024/2025 label casilla 71
+  `fm.box.row.resultado_declaracion_pre2026` (`Resultado (69 - 70 + 109)`).
+- **Unsigned:** member of `NEGATIVE_NOT_ALLOWED_BOXES` (clamp to 0 + toast on typing,
+  `clampNegativeOverrides` at hydration, `recomputeDerivedBoxes` floors it before the formula).
+- **Derivation:** `recomputeDerivedBoxes` takes it off casilla 71 (formula above), so the preview,
+  "Calcular", the list's Resultado column and the tipo-de-declaración restrictions all see the
+  result after it. `GET /fiscal303/boxes` does not compute it (like 70/109 it lives in
+  `manualOverrides`).
+- **File:** sent as `303FUEL_ADVANCE_PAYMENT` (`BOX_PARAM_MAP[112]`) to `/fiscal303/generate` and
+  `/fiscal303/submit`. The backend drops it before 2026 and answers 400 for a negative or
+  non-numeric value (`Fiscal303SubmissionSupport.normalizeFuelAdvancePayment`); classic
+  `AEAT303Report2026` writes it at position 391, rewrites [71] at 408 and sets the page 1 flag at
+  position 130 to `1` when it is greater than zero (`aeat-303-submit-endpoint.md`, "Box [112]").
+- **Modelo 390:** the 390 preloads the year's Σ [112] into its own [112] and block 9 carries each
+  303 after its [112], so both sides of PAR016 match (see `fiscal-models-390.md`).
+
+
 **Bug 1 — mount-time hydration never applied saved overrides.** The mount `useEffect` that seeds
 `liveBoxes` from `decl._precomputed` (the raw, override-free payload `FmListPage`'s
 `useFiscalAutoCompute` already fetched before this page mounted — see "Auto-compute architecture"
@@ -2205,7 +2232,7 @@ param straight off that map, bypassing `liveBoxes`/`recomputeDerivedBoxes` entir
 
 **Rule B — boxes 109 (`devoluciones_at`) and 70 (`a_deducir`) can never be negative.** Same
 existing mechanism boxes 111/77 already used (`NEGATIVE_NOT_ALLOWED_BOXES` in
-`fiscalModelsUtils.js`, now `{111, 77, 109, 70}`) — clamp to 0 + `fm.box.error.negative_not_allowed`
+`fiscalModelsUtils.js`, then `{111, 77, 109, 70}`; today also 78/110 and, since ETP-5716, 112) — clamp to 0 + `fm.box.error.negative_not_allowed`
 toast in `FmModel303Page.jsx`'s `handleBoxChange` (the `min="0"` hint `FmBoxes303.jsx` used to put on
 the input is gone since ETP-5597 CP-18 — the editor is a text `MaskedAmountInput`, see "Cell editor
 and decimal separators"). No new mechanism was needed; adding the two box numbers to the Set was

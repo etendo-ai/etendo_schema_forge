@@ -20,6 +20,9 @@ import {
 /** i18n key prefix of a rule incident's text: `fm.m390.incident.<CODE>`. */
 export const INCIDENT_KEY_PREFIX_390 = 'fm.m390.incident.';
 
+/** AEAT PAR016: block 9 does not add up to [86] / [94] (`Fiscal390IncidentRules.BLOCK9_MISMATCH`). */
+export const BLOCK9_MISMATCH_390 = 'BLOCK9_MISMATCH';
+
 /** Code of the incident that reports an identity text the file will cut (NAME_TRUNCATED). */
 export const NAME_TRUNCATED_390 = 'NAME_TRUNCATED';
 
@@ -54,7 +57,7 @@ export function groupIncidents390(items) {
 /** Params of an incident formatted for its text (amounts, percentages, the truncated field). */
 function displayParams(item, t) {
   const p = { ...(item?.params ?? {}) };
-  ['difference', 'expected', 'result', 'block9'].forEach((k) => {
+  ['difference', 'expected', 'result', 'block9', 'fuelAdvancePayment'].forEach((k) => {
     if (p[k] != null) p[k] = formatAmount(parseAmount(p[k]) ?? 0);
   });
   if (p.rate != null && p.rate !== '') p.rate = formatPercent(parseAmount(p.rate));
@@ -76,8 +79,24 @@ export function incidentText390(item, t) {
   const incomplete = incompleteFiscalYearOf(item);
   if (incomplete) return incompleteFiscalYearText(incomplete, t);
   const key = `${INCIDENT_KEY_PREFIX_390}${code}`;
-  const text = t(key, displayParams(item, t));
-  return text && text !== key ? text : (item?.message ?? '');
+  const params = displayParams(item, t);
+  const text = t(key, params);
+  if (!text || text === key) return item?.message ?? '';
+  return withFuelAdvancePaymentHint(text, item, params, t);
+}
+
+/**
+ * ETP-5716 — PAR016 (`BLOCK9_MISMATCH`) with a non-zero 390 [112] (`params.fuelAdvancePayment`,
+ * sent by the backend only then): block 9 carries each 303 after its own [112], so the text adds
+ * "check that [112] matches the [112] deducted in the 303s". Any other incident is unchanged.
+ */
+function withFuelAdvancePaymentHint(text, item, params, t) {
+  if (item?.origin !== BLOCK9_MISMATCH_390) return text;
+  const fuel = parseAmount(item?.params?.fuelAdvancePayment);
+  if (fuel == null || fuel === 0) return text;
+  const hintKey = `${INCIDENT_KEY_PREFIX_390}${BLOCK9_MISMATCH_390}_FUEL_HINT`;
+  const hint = t(hintKey, params);
+  return hint && hint !== hintKey ? `${text} ${hint}` : text;
 }
 
 /**

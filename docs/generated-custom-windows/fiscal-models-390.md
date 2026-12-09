@@ -237,6 +237,11 @@ carries 0 for them.
   [86]/[94] are the annual result, the Resultado card, the list and the block-9 cuadre (PAR016)
   compare against the result after [112], as the AEAT does. The Classic launcher has no parameter
   for it, so Classic keeps writing 0 and "2".
+  **Preloaded from the 303s** (ETP-5716): since the 2026 Modelo 303 has its own casilla 112
+  (`fiscal-models.md`, "Casilla 112"), the preload sets `390FUEL_ADVANCE_PAYMENT` = Σ [112] of the
+  exercise's 303s (a 303 without it counts 0; exercise 2026 on only). It stays editable, shows
+  "Modificado" + **Restaurar** like every preloaded input, and the server-side preload applies it
+  to the boxes, file, submission and incidents when the user did not change it.
 - **Rates without operations** are folded behind "Sin operaciones (N tipos) · Mostrar".
 - **Live derivation:** the input-dependent boxes ([64]/[65] through [63] and [661], [84]–[86], [92]–[94] (with [112] from the 2026 design),
   [95]/[96], echoed inputs, [108]) are recomputed on screen by `deriveInputBoxes`, a mirror of the
@@ -338,13 +343,16 @@ filtered and paged):
 
 Data: `GET /fiscal390/preload` (`fetchPreload390`, hook `usePreload390`). The backend contract —
 which 303 counts per period (latest submitted, else latest draft), the boxes it uses (snapshot or
-live + `manualOverrides`, period figure = [69]) and the full **303 → 390 mapping table with its
+live + `manualOverrides`, period figure = [69] − [112]) and the full **303 → 390 mapping table with its
 AEAT justification** — is in `com.etendoerp.go/docs/aeat-390-endpoints.md`, "GET
 /fiscal390/preload". In short: [69] > 0 → `INGRESAR_<closing month>` ([95]); refunds →
 `DEVOLVER_xx` ([96], monthly register only) or, last period, [98]; last-period credit → [97];
 prior-year credits applied (Σ[78], oldest first against the first 303's [110]) → [85] (or [93] in
 territory mode); in-year credits never applied → [662]; last 303 [65]/[89]–[92] → [87]–[91] when it
-files to several administrations; Σ [43] → [63] (regularización de bienes de inversión).
+files to several administrations; Σ [43] → [63] (regularización de bienes de inversión); from
+the 2026 exercise, Σ [112] → [112] (`390FUEL_ADVANCE_PAYMENT`, pago a cuenta de gasolinas,
+gasóleos y biocarburantes). The period figure is [69] − [112] (the 303's result after its own
+[112]; equal to [71] in an ordinary 303), so block 9 and [86]/[94] both drop by the same Σ [112].
 
 - **When it applies:** on opening a draft whose `manualData.aeatPreloaded` is absent or empty
   (never preloaded — `hasPreloadedValues`; an empty `{}` is what a save records while the year had
@@ -373,6 +381,10 @@ files to several administrations; Σ [43] → [63] (regularización de bienes de
   incident `BLOCK9_MISMATCH`, and an empty block 9 while the year has 303s is `BLOCK9_NOT_PRELOADED`
   ("pulsa Calcular para precargar los 303"); both offer **Ver detalle por trimestre** (block 9 and
   the year's 303s, `onViewSettlements`) and stop Generar / Presentar before the AEAT does.
+  When the 390 carries a non-zero [112], `BLOCK9_MISMATCH` also says "Revisa también que la
+  casilla [112] (…) coincida con la casilla 112 deducida en los 303 del ejercicio"
+  (`params.fuelAdvancePayment`, `fm.m390.incident.BLOCK9_MISMATCH_FUEL_HINT`, appended by
+  `incidentText390`): a [112] typed on the 390 that the 303s never deducted is the usual cause.
 - **303 table** (`Settlements303Table390`, under block 9 through the `blockExtras` slot of
   `FmBoxes390`): period, status chip, result [71], result type (A ingresar / A compensar / A
   devolver / Sin resultado), "calculado ahora" for a draft computed live, "sustituye a N" when a
