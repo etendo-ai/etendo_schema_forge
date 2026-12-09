@@ -261,17 +261,19 @@ second factor, and email verification does not block login for local accounts
 
 ## 11. Status board
 
+Hashes after rebasing every `feature/ETP-6583` branch on `origin/develop` (2026-12-09).
+
 | Step | State |
 |---|---|
-| 1 PIS hidden from the MCP | Done (`com.etendoerp.go` `3587d18c3`); live check with a purchasing role pending |
-| 2 Single discovery documents | Done (`schema_forge` `85627302d`); check after the next deploy |
-| 3 Loopback redirect on any port | Done (`7b828b344`) |
-| 4 DCR validation, sweep, consent screen | Done (`ccbd46d8c`, core `b89915ee0`, `67c0df438`) |
-| 5 Tool descriptions and annotations | Done (`5c45ea81e`) |
-| 6 Internal ids in results | Done (`173d7ca76`) |
+| 1 PIS hidden from the MCP | Done (`com.etendoerp.go` `fe97472e8`, keyed by the DB column `EM_Psd2_Generate_Bank_Payment` in `5c511d876`, like the quotation). **Verified live** on the isolated environment: absent from `etendo_schema view:"actions"`, `etendo_action` answers 405 with the PIS reason |
+| 2 Single discovery documents | Done (`schema_forge` `d78d36f16`); check after the next deploy |
+| 3 Loopback redirect on any port | Done (`10044923a`) |
+| 4 DCR validation, sweep, consent screen | Done (`51152c2e8`, core `b89915ee0`, `5386e07f2`) |
+| 5 Tool descriptions and annotations | Done (`5fe8ffefb`; last feedback nudges in `etendo_how_to`, the email tool and its hint removed in `5c511d876`) |
+| 6 Internal ids in results | Done (`e084f416a`) |
 | 7 WAF | Logs reviewed (no blocks on MCP/OAuth, Anthropic allowed). Rate rule prepared (§8.1) — **waiting for infra permissions** (§8.2) |
 | 8 Listing material | Drafts written (§9) — waiting for product and legal |
 | 9 Reviewer account | **Waiting for the `mcp@etendo.ai` alias** (§10) |
-| Java verification of steps 1–6 | Pending: needs an isolated `local-env` with `feature/ETP-6583` |
-| 10 Submit to Claude | After 7–9 and the Java run |
+| Java verification of steps 1–6 | **Done**: `./gradlew test --tests 'com.etendoerp.go.oauth2.*' --tests 'com.etendoerp.go.mcp.*'` green (2 973 tests) in `/Users/futit/Workspace/.worktrees/ETP-6583`. First run had 4 failures, all from this task (pinned hidden sets, three hints still naming `etendo_feedback`), fixed in `5c511d876`. Core: `oauthRedirectTrust` 4/4, `AuthorizePage` 48/48 |
+| 10 Submit to Claude | After 7–9 |
 | 11–14 ChatGPT | After 10 |
