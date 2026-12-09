@@ -14,6 +14,39 @@ import OverflowMenuItems from './record-toolbar/OverflowMenuItems.jsx';
 /** How long the remittance-block toast stays up, so the user can press "View remittance". */
 const REMITTANCE_BLOCK_TOAST_MS = 10000;
 
+// ETP-6247 CP-43: blocked because the invoice sits in a remittance (not fiscal). Same rule:
+// nothing is un-posted or saved; the toast names the remittance and offers to open it.
+function notifyRemittanceReactivationBlocked(data, ui, navigate) {
+  const remittances = Array.isArray(data.reactivationBlockedRemittances) ? data.reactivationBlockedRemittances : [];
+  const message = formatReactivateInRemittance(remittances, remittances[0]?.status, ui);
+  const firstId = remittances[0]?.id;
+  toast.error(message ?? ui('actionFailed'), firstId && navigate
+    ? { duration: REMITTANCE_BLOCK_TOAST_MS, action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${firstId}`) } }
+    : undefined);
+}
+
+// ETP-5745: reactivationBlockedFiscalSystem is a real array (like the live 422's own
+// messageParams.fiscalSystem) — joined with the same locale-aware conjunction so this
+// preview reads identically to the action's own refusal ("SII y TicketBAI", not a comma).
+function notifyFiscalReactivationBlocked(data, ui) {
+  toast.error(ui('backendError.invoiceReactivateFiscalRectified', {
+    fiscalSystem: Array.isArray(data.reactivationBlockedFiscalSystem)
+      ? joinWithConjunction(data.reactivationBlockedFiscalSystem, ui)
+      : data.reactivationBlockedFiscalSystem,
+    rectificativas: Array.isArray(data.reactivationBlockedRectificativas)
+      ? data.reactivationBlockedRectificativas.join(', ')
+      : data.reactivationBlockedRectificativas,
+  }));
+}
+
+function notifyReactivationBlocked(data, ui, navigate) {
+  if (data.reactivationBlockedReason === 'remittance') {
+    notifyRemittanceReactivationBlocked(data, ui, navigate);
+    return;
+  }
+  notifyFiscalReactivationBlocked(data, ui);
+}
+
 /**
  * Role of the kebab wrapper inside a responsive record toolbar (ETP-5612): `own` when the menu
  * has entries of its own, `overflow` when it only lists actions that did not fit. Outside a
@@ -137,28 +170,7 @@ export function DetailMoreActionsMenu({
     // exact same condition the backend 422 enforces — so this is a prediction of that same
     // refusal, not a separate rule.
     if (action.documentAction === 'RE' && data?.reactivationBlocked) {
-      // ETP-6247 CP-43: blocked because the invoice sits in a remittance (not fiscal). Same rule:
-      // nothing is un-posted or saved; the toast names the remittance and offers to open it.
-      if (data.reactivationBlockedReason === 'remittance') {
-        const remittances = Array.isArray(data.reactivationBlockedRemittances) ? data.reactivationBlockedRemittances : [];
-        const message = formatReactivateInRemittance(remittances, remittances[0]?.status, ui);
-        const firstId = remittances[0]?.id;
-        toast.error(message ?? ui('actionFailed'), firstId && navigate
-          ? { duration: REMITTANCE_BLOCK_TOAST_MS, action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${firstId}`) } }
-          : undefined);
-        return false;
-      }
-      // ETP-5745: reactivationBlockedFiscalSystem is a real array (like the live 422's own
-      // messageParams.fiscalSystem) — joined with the same locale-aware conjunction so this
-      // preview reads identically to the action's own refusal ("SII y TicketBAI", not a comma).
-      toast.error(ui('backendError.invoiceReactivateFiscalRectified', {
-        fiscalSystem: Array.isArray(data.reactivationBlockedFiscalSystem)
-          ? joinWithConjunction(data.reactivationBlockedFiscalSystem, ui)
-          : data.reactivationBlockedFiscalSystem,
-        rectificativas: Array.isArray(data.reactivationBlockedRectificativas)
-          ? data.reactivationBlockedRectificativas.join(', ')
-          : data.reactivationBlockedRectificativas,
-      }));
+      notifyReactivationBlocked(data, ui, navigate);
       return false;
     }
     // ETP-4783 / ETP-4940: Flush any pending header edit before running the document

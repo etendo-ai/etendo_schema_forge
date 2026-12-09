@@ -1116,6 +1116,26 @@ function translateExchangeRateMissing(messageKeys, messageParams, t) {
   return null;
 }
 
+// Specialised key translators that must run BEFORE the generic key route, in precedence order:
+// each composes its sentence from params (or a join) that the generic route cannot interpolate.
+// ETP-5826 duplicate refusals pick their sentence from a param; ETP-5745 fiscal-rectified needs a
+// conjunction join; ETP-6247 CP-43 reactivate-in-remittance depends on the remittance status;
+// ETP-5745 CP-19 rectification-code-required needs the same conjunction join.
+const SPECIALISED_KEY_TRANSLATORS = [
+  translatePaymentTermConflict,
+  translateInvoiceReactivateFiscalRectified,
+  translateInvoiceReactivateInRemittance,
+  translateRectificationCodeRequired,
+];
+
+function translateSpecialisedKeys(options, t) {
+  for (const translate of SPECIALISED_KEY_TRANSLATORS) {
+    const translated = translate(options.messageKeys, options.messageParams, t);
+    if (translated !== null) return translated;
+  }
+  return null;
+}
+
 /**
  * Translates a failed response body that the caller already parsed — message and identity
  * (`messageKeys` / `messageParams`) together, for a call site that has to read the JSON itself
@@ -2417,25 +2437,8 @@ export function translateBackendError(msg, t, options = {}) {
   const fullyRemitted = translateInvoiceFullyInRemittance(options.messageKeys, options.messageParams, t);
   if (fullyRemitted !== null) return fullyRemitted;
 
-  // ETP-5826: same reason — the duplicate refusals pick their sentence from a param.
-  const paymentTermConflict = translatePaymentTermConflict(options.messageKeys, options.messageParams, t);
-  if (paymentTermConflict !== null) return paymentTermConflict;
-
-  // ETP-5745: before the key route too — see translateInvoiceReactivateFiscalRectified for why
-  // this one message needs a join behavior the generic key route's toInterpolationParams can't give it.
-  const reactivateFiscal = translateInvoiceReactivateFiscalRectified(
-    options.messageKeys, options.messageParams, t);
-  if (reactivateFiscal !== null) return reactivateFiscal;
-
-  // ETP-6247 CP-43: the sentence depends on the remittance status, so before the key route too.
-  const reactivateInRemittance = translateInvoiceReactivateInRemittance(
-    options.messageKeys, options.messageParams, t);
-  if (reactivateInRemittance !== null) return reactivateInRemittance;
-
-  // ETP-5745 CP-19: same reason — translateRectificationCodeRequired's conjunction join too.
-  const rectificationCodeRequired = translateRectificationCodeRequired(
-    options.messageKeys, options.messageParams, t);
-  if (rectificationCodeRequired !== null) return rectificationCodeRequired;
+  const specialised = translateSpecialisedKeys(options, t);
+  if (specialised !== null) return specialised;
 
   // Key route first: it is the only one that can resolve a message whose text is unmatchable by
   // construction. Runs even when `msg` is empty — the keys alone carry enough to say what failed.

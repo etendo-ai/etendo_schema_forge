@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/utils/recordActions.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import { isDeleteVisibleForRecord, DELETABLE_DOC_STATUSES, evalRowVisibleWhen } from '../recordActions.js';
