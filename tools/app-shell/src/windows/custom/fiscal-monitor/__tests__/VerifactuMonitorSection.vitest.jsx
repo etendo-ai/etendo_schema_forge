@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-monitor/VerifactuMonitorSection.jsx
 // Vitest render tests for VerifactuMonitorSection
 
 const stableApiFetch = vi.fn(() => Promise.resolve({ ok: true, json: async () => ({ response: { data: [], totalRows: 0 } }) }));
@@ -217,5 +218,52 @@ describe('VerifactuMonitorSection — resolve button interactions', () => {
     render(<VerifactuMonitorSection {...baseProps} initialTab="problems" />);
     const btn = await waitFor(() => screen.getByText(/vfSolveError\.resolveBtn/).closest('button'));
     expect(btn).toBeDisabled();
+  });
+
+  describe('rejected (ER) selections', () => {
+    // A rejected invoice is never resent (it is corrected with a corrective invoice), but the
+    // Resolve Error button must still open the informational rejected modal for it.
+    const REJECTED_ROW   = { id: 'rej-1', verifactuSendingStatus: 'ER', 'invoice$documentNo': 'FV-101' };
+    const REJECTED_ROW_2 = { id: 'rej-2', verifactuSendingStatus: 'ER', 'invoice$documentNo': 'FV-102' };
+
+    function selectIds(ids) {
+      mockUseFmSelection.mockReturnValue({
+        selectedIds: new Set(ids),
+        setSelectedIds: stableSetSelectedIds,
+        allSelected: false,
+        someSelected: true,
+        handleToggleAll: vi.fn(),
+        handleToggleRow: vi.fn(),
+      });
+    }
+
+    beforeEach(() => {
+      mockIsErrorStatus.mockImplementation((status) =>
+        status === 'invalid' || status === 'partiallyAccepted' || status === 'rejected');
+    });
+
+    it('enables the resolve button and opens the flow when only rejected rows are selected', async () => {
+      selectIds(['rej-1', 'rej-2']);
+      setupFetch([REJECTED_ROW, REJECTED_ROW_2]);
+      const onVfResolveClick = vi.fn();
+      render(<VerifactuMonitorSection {...baseProps} initialTab="problems" onVfResolveClick={onVfResolveClick} />);
+      const btn = await waitFor(() => screen.getByText(/vfSolveError\.resolveBtn/).closest('button'));
+      expect(btn).not.toBeDisabled();
+      expect(btn).not.toHaveAttribute('title');
+      fireEvent.click(btn);
+      expect(onVfResolveClick).toHaveBeenCalledWith(expect.arrayContaining([
+        expect.objectContaining({ id: 'rej-1', verifactuSendingStatus: 'ER' }),
+        expect.objectContaining({ id: 'rej-2', verifactuSendingStatus: 'ER' }),
+      ]));
+    });
+
+    it('keeps the resolve button disabled when rejected and invalid rows are mixed', async () => {
+      selectIds(['rej-1', 'err-1']);
+      setupFetch([REJECTED_ROW, ERROR_ROW]);
+      render(<VerifactuMonitorSection {...baseProps} initialTab="problems" />);
+      const btn = await waitFor(() => screen.getByText(/vfSolveError\.resolveBtn/).closest('button'));
+      expect(btn).toBeDisabled();
+      expect(btn).toHaveAttribute('title', 'vfSolveError.mixedTypes');
+    });
   });
 });
