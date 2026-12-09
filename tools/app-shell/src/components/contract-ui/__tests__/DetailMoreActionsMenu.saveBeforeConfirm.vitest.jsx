@@ -18,6 +18,7 @@
 import { describe, it, expect, vi } from 'vitest';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { toast } from 'sonner';
+import { MemoryRouter, useLocation } from 'react-router-dom';
 import { DetailMoreActionsMenu } from '../DetailMoreActionsMenu.jsx';
 import { ACCOUNTING_HIDDEN, setMockCapabilities } from '@/test/capabilitiesSafeMock.js';
 
@@ -276,11 +277,11 @@ describe('DetailMoreActionsMenu — reactivation blocked by a fiscal-accepted re
     return params ? `${key}:${JSON.stringify(params)}` : key;
   }
 
-  function renderBlockedMenu({ data, menuActions = [REACTIVATE_ACTION], hookOverrides = {} } = {}) {
+  function renderBlockedMenu({ data, menuActions = [REACTIVATE_ACTION], hookOverrides = {}, withRouter = false } = {}) {
     const hook = makeHook({ isDirtyHeader: true, ...hookOverrides });
     const docAction = makeDocAction();
     const neoExecute = vi.fn().mockResolvedValue({ success: true });
-    render(
+    const menu = (
       <DetailMoreActionsMenu
         apiBaseUrl="https://example.test/api"
         customMenuContent={null}
@@ -296,10 +297,87 @@ describe('DetailMoreActionsMenu — reactivation blocked by a fiscal-accepted re
         statusField="documentStatus"
         token="tok"
         ui={paramUi}
-      />,
+      />
     );
+    render(withRouter
+      ? <MemoryRouter initialEntries={['/sales-invoice/rec-1']}>{menu}<LocationProbe /></MemoryRouter>
+      : menu);
     return { hook, docAction, neoExecute };
   }
+
+  function LocationProbe() {
+    return <span data-testid="location-probe">{useLocation().pathname}</span>;
+  }
+
+  // ETP-6247 CP-43: an invoice in a remittance is refused BEFORE un-posting, like the fiscal case,
+  // and the toast offers «Ver remesa», which opens the remittance.
+  it('remittance block: toasts the status sentence with a «Ver remesa» action, runs nothing, and the action opens the remittance', async () => {
+    vi.mocked(toast.error).mockClear();
+    const { hook, docAction, neoExecute } = renderBlockedMenu({
+      withRouter: true,
+      data: {
+        id: 'rec-1',
+        posted: 'Y',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'remittance',
+        reactivationBlockedRemittances: [{ id: 'REM-7', documentNo: '1000028', status: 'PE' }],
+      },
+    });
+
+    await openMenuAndClickAction();
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = vi.mocked(toast.error).mock.calls[0];
+    expect(message).toContain('backendError.invoiceReactivateInRemittance.pending');
+    expect(message).toContain('"remittances":"1000028"');
+    expect(options.action.label).toBe('viewRemittance');
+    expect(options.duration).toBe(10000);
+    expect(hook.handleSave).not.toHaveBeenCalled();
+    expect(neoExecute).not.toHaveBeenCalled();
+    expect(docAction.execute).not.toHaveBeenCalled();
+    options.action.onClick();
+    await waitFor(() => expect(screen.getByTestId('location-probe')).toHaveTextContent('/remittance/REM-7'));
+  });
+
+  it('several remittances: each with its own status, button opens the first one', async () => {
+    vi.mocked(toast.error).mockClear();
+    renderBlockedMenu({
+      withRouter: true,
+      data: {
+        id: 'rec-1',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'remittance',
+        reactivationBlockedRemittances: [
+          { id: 'REM-1', documentNo: '1000047', status: 'CP' },
+          { id: 'REM-2', documentNo: '1000050', status: 'PR' },
+        ],
+      },
+    });
+    await openMenuAndClickAction();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    const [message, options] = vi.mocked(toast.error).mock.calls[0];
+    expect(message).toContain('backendError.invoiceReactivateInRemittance.multiple');
+    expect(message).toContain('1000047 (CP)');
+    expect(message).toContain('1000050 (PR)');
+    options.action.onClick();
+    await waitFor(() => expect(screen.getByTestId('location-probe')).toHaveTextContent('/remittance/REM-1'));
+  });
+
+  it('remittance block outside a router: still toasts the sentence, without the «Ver remesa» action', async () => {
+    vi.mocked(toast.error).mockClear();
+    renderBlockedMenu({
+      data: {
+        id: 'rec-1',
+        reactivationBlocked: true,
+        reactivationBlockedReason: 'remittance',
+        reactivationBlockedRemittances: [{ id: 'REM-7', documentNo: '1000028', status: 'CT' }],
+      },
+    });
+    await openMenuAndClickAction();
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(toast.error).mock.calls[0][0]).toContain('backendError.invoiceReactivateInRemittance.collected');
+    expect(vi.mocked(toast.error).mock.calls[0][1]).toBeUndefined();
+  });
 
   it('toasts the fiscal-rectified message and runs nothing else: no save, no unpost, no execute', async () => {
     vi.mocked(toast.error).mockClear();

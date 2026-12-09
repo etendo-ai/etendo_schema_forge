@@ -3648,7 +3648,7 @@ Opt-in (`"recordToolbarOverflow": true`), used by `sales-quotation`, `sales-orde
 - **Actions (right group).** At a viewport ≤ 1280 px at most 4 buttons (primary + secondary) stay; the
   ⋮ kebab and `indicator` items do not count. Extra secondaries move into ⋮ (first those left of ⋮,
   right to left; then the rest). A width safety net moves more if 4 still do not fit. Above 1280 px
-  nothing moves. Pure rules: `record-toolbar/recordToolbarLayout.js`.
+  at most 5 buttons stay, with the same overflow order and no width safety net. Pure rules: `record-toolbar/recordToolbarLayout.js`.
 - **Badges (left group), any width.** When they do not fit, 2 stay and the rest collapse into a `+N`
   pill; hovering/focusing it opens the "Otros estados" panel (Radix Tooltip, not selectable).
 - **Making a slot button overflowable.** Wrap only the *trigger* (never the modal host, which must stay

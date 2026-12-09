@@ -31,9 +31,15 @@ describe('computeRecordToolbarLayout', () => {
     assert.deepEqual(hiddenActions, ['clone', 'sendEmail']);
   });
 
-  it('moves nothing above the breakpoint, whatever the width', () => {
+  it('caps buttons at 5 above the breakpoint and ignores the width there', () => {
     const { hiddenActions } = computeRecordToolbarLayout({ rowWidth: 300, actions: INVOICE_ACTIONS, capActive: false });
-    assert.deepEqual(hiddenActions, []);
+    // 6 buttons → 1 moves (the rightmost secondary left of the kebab); no width safety net.
+    assert.deepEqual(hiddenActions, ['sendEmail']);
+  });
+
+  it('moves nothing above the breakpoint when 5 buttons or fewer', () => {
+    const actions = INVOICE_ACTIONS.filter((a) => a.id !== 'sendEmail');
+    assert.deepEqual(computeRecordToolbarLayout({ rowWidth: 300, actions, capActive: false }).hiddenActions, []);
   });
 
   it('moves more secondaries when the capped toolbar still does not fit, never the primary', () => {
@@ -53,7 +59,8 @@ describe('computeRecordToolbarLayout', () => {
   });
 
   it('changes nothing when the geometry is unknown and the cap is off (jsdom)', () => {
-    const result = computeRecordToolbarLayout({ rowWidth: 0, actions: INVOICE_ACTIONS, badges: [{ id: 'a', width: 0 }] });
+    const actions = INVOICE_ACTIONS.filter((a) => a.id !== 'sendEmail');
+    const result = computeRecordToolbarLayout({ rowWidth: 0, actions, badges: [{ id: 'a', width: 0 }] });
     assert.deepEqual(result, { hiddenActions: [], hiddenBadges: [] });
   });
 });
