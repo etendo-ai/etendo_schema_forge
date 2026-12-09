@@ -2772,7 +2772,7 @@
         {
           "id": "settings-page-tests",
           "kind": "open",
-          "note": "ETP-6589 shipped the Settings page without its own tests; they go to tester-functional: the closed gate (no capability, no admin, capabilities not loaded), definition CRUD (create of each type, list with options, edit, reorder, deactivate/reactivate, delete only without values), the backend 422 shown as it comes, the window list grouping/labels (customFieldTargets.js) and the request helpers (customFieldsApi.js). The PoC test of the deleted target-label helper was removed with it.",
+          "note": "ETP-6589 shipped the Settings page without its own tests; they go to tester-functional: the closed gate (no capability, no admin, capabilities not loaded), definition CRUD (create of each type, list with options, edit, reorder, deactivate/reactivate, delete with its deactivate-instead choice), the backend 422 shown as it comes, the window list grouping/labels (customFieldTargets.js) and the request helpers (customFieldsApi.js). The PoC test of the deleted target-label helper was removed with it.",
           "refs": [
             "docs/generated-custom-windows/custom-fields.md"
           ]
