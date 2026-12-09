@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import {
   ArrowClockwise, CaretLeft, CaretRight, Check, Database, Plus, SlidersHorizontal, Trash,
 } from '@phosphor-icons/react';
@@ -20,6 +20,14 @@ const TARGETS_URL = `${DEFINITION_URL}?attributeTargets=true`;
 const LOGIN_URL = '/sws/login';
 const TOKEN_STORAGE_KEY = 'etp5977-configurable-attributes-jwt';
 const PAGE_SIZE = 25;
+const VALUE_INPUT_TYPE = { N: 'number', D: 'date' };
+const isRangeType = dataType => dataType === 'N' || dataType === 'D';
+/** The typed value column a custom-field value is sent in; the other two go as null. */
+function typedValueField(dataType, rawValue) {
+  if (dataType === 'N') return { numberValue: Number(rawValue), textValue: null, dateValue: null };
+  if (dataType === 'D') return { numberValue: null, textValue: null, dateValue: rawValue };
+  return { numberValue: null, textValue: rawValue, dateValue: null };
+}
 /**
  * The workbench's own client: the shared helper OUTSIDE the app's session scope (the explicit `null`
  * scope and logout handler, as in `lib/supportSession.js`). Its credential is the bearer it obtains from
@@ -263,9 +271,9 @@ export default function ConfigurableAttributesWorkbenchPage() {
   const filtersReady = filters.every(filter => {
     const definition = definitions.find(item => item.id === filter.definitionId);
     if (!definition) return false;
-    return definition.dataType === 'N' || definition.dataType === 'D'
-      ? Boolean(filter.min || filter.max)
-      : definition.dataType === 'L' ? Boolean(filter.equals) : Boolean(filter.prefix);
+    if (definition.dataType === 'N' || definition.dataType === 'D') return Boolean(filter.min || filter.max);
+    if (definition.dataType === 'L') return Boolean(filter.equals);
+    return Boolean(filter.prefix);
   });
   const changeTarget = targetId => {
     const next = targets.find(item => item.spec === targetId);
@@ -282,7 +290,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
   const updateFilter = (id, key, value) => setFilters(current => current.map(filter =>
     filter.id === id ? { ...filter, [key]: value } : filter));
   const addFilter = () => setFilters(current => [...current, {
-    id: `${Date.now()}-${Math.random()}`, definitionId: '', min: '', max: '', prefix: '', equals: '',
+    id: crypto.randomUUID(), definitionId: '', min: '', max: '', prefix: '', equals: '',
   }]);
   const hasMore = startRow + PAGE_SIZE < totalRows;
 
@@ -326,11 +334,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
     setError('');
     setMessage('');
     try {
-      const valueField = definition.dataType === 'N'
-        ? { numberValue: Number(rawValue), textValue: null, dateValue: null }
-        : definition.dataType === 'D'
-          ? { numberValue: null, textValue: null, dateValue: rawValue }
-          : { numberValue: null, textValue: rawValue, dateValue: null };
+      const valueField = typedValueField(definition.dataType, rawValue);
       const body = { recordId: record.id, attributeDefinition: definition.id, ...valueField };
       await call(current
         ? `${VALUE_URL}/${current.id}`
@@ -565,7 +569,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
                 <div key={filter.id} className="grid gap-2 rounded-lg border bg-muted/20 p-3 md:grid-cols-[1fr_2fr_auto] md:items-end">
                   <div className="space-y-1.5"><Label htmlFor={`${filterId}-definition`} data-testid="Label__fb76b0">{ui('configurableAttributesFilterBy')}</Label><select id={`${filterId}-definition`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.definitionId} onChange={event => updateFilter(filter.id, 'definitionId', event.target.value)}><option value="">{ui('configurableAttributesChooseField')}</option>{definitions.map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></div>
                   <div className="grid grid-cols-2 gap-2">
-                    {definition?.dataType === 'N' || definition?.dataType === 'D' ? <>
+                    {isRangeType(definition?.dataType) && <>
                       <div className="space-y-1.5"><Label htmlFor={`${filterId}-min`} data-testid="Label__fb76b0">{ui(definition.dataType === 'D' ? 'configurableAttributesFromDate' : 'configurableAttributesMinimum')}</Label><Input
                         id={`${filterId}-min`}
                         type={definition.dataType === 'D' ? 'date' : 'number'}
@@ -580,8 +584,9 @@ export default function ConfigurableAttributesWorkbenchPage() {
                         value={filter.max}
                         onChange={event => updateFilter(filter.id, 'max', event.target.value)}
                         data-testid="Input__fb76b0" /></div>
-                    </> : definition?.dataType === 'L' ? <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-equals`} data-testid="Label__fb76b0">{ui('configurableAttributesSelectValue')}</Label><select id={`${filterId}-equals`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.equals} onChange={event => updateFilter(filter.id, 'equals', event.target.value)}><option value="">{ui('configurableAttributesChooseValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>
-                      : <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-prefix`} data-testid="Label__fb76b0">{ui('configurableAttributesStartsWith')}</Label><Input
+                    </>}
+                    {definition?.dataType === 'L' && <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-equals`} data-testid="Label__fb76b0">{ui('configurableAttributesSelectValue')}</Label><select id={`${filterId}-equals`} className="h-10 w-full rounded-md border bg-background px-3 text-sm" value={filter.equals} onChange={event => updateFilter(filter.id, 'equals', event.target.value)}><option value="">{ui('configurableAttributesChooseValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select></div>}
+                    {!isRangeType(definition?.dataType) && definition?.dataType !== 'L' && <div className="col-span-2 space-y-1.5"><Label htmlFor={`${filterId}-prefix`} data-testid="Label__fb76b0">{ui('configurableAttributesStartsWith')}</Label><Input
                       id={`${filterId}-prefix`}
                       value={filter.prefix}
                       onChange={event => updateFilter(filter.id, 'prefix', event.target.value)}
@@ -659,7 +664,7 @@ export default function ConfigurableAttributesWorkbenchPage() {
                               onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
                             ><option value="">{ui('configurableAttributesEmptyValue')}</option>{(definition.options ?? []).map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <Input
                               aria-label={`${definition.name} · ${label ?? record.id}`}
-                              type={definition.dataType === 'N' ? 'number' : definition.dataType === 'D' ? 'date' : 'text'}
+                              type={VALUE_INPUT_TYPE[definition.dataType] ?? 'text'}
                               step={definition.dataType === 'N' ? 'any' : undefined}
                               value={draft}
                               onChange={event => setDrafts(previous => ({ ...previous, [key]: event.target.value }))}
