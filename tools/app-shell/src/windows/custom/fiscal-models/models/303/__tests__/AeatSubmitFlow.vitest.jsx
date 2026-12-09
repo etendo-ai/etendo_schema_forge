@@ -198,6 +198,35 @@ describe('AeatSubmitFlow — confirm screen', () => {
     expect(screen.getByTestId('AeatSubmitFlow__presenterName')).toHaveValue('F&B España, S.A');
   });
 
+  // ETP-5716 DIR-04 — the backend rejects a blank presenter (MISSING_PRESENTER) in every mode,
+  // so the button must not offer a submission it would refuse: disabled, with the reason in its
+  // title and an inline error on the empty field. Whitespace-only counts as empty (the body
+  // trims it).
+  it.each([
+    ['presenterName', 'fm.aeat.presenter.name_required'],
+    ['presenterNif', 'fm.aeat.presenter.nif_required'],
+  ])('disables "Submit to AEAT" with an inline error while %s is blank', (field, errorKey) => {
+    renderFlow();
+    const submit = screen.getByTestId('AeatSubmitFlow__submit');
+    expect(submit).not.toBeDisabled();
+    expect(screen.queryByTestId(`AeatSubmitFlow__${field}Error`)).toBeNull();
+
+    fireEvent.change(screen.getByTestId(`AeatSubmitFlow__${field}`), { target: { value: '   ' } });
+    expect(submit).toBeDisabled();
+    expect(submit.className).not.toContain('fm-btn--save-pill--active');
+    expect(submit.getAttribute('title')).toBe('fm.aeat.submit_hint.presenter');
+    expect(screen.getByTestId(`AeatSubmitFlow__${field}Error`)).toHaveTextContent(errorKey);
+    expect(screen.getByTestId(`AeatSubmitFlow__${field}`)).toHaveAttribute('aria-invalid', 'true');
+
+    // Test mode ("Validar sin presentar") does not lift the requirement.
+    fireEvent.click(screen.getByTestId('AeatSubmitFlow__testMode'));
+    expect(submit).toBeDisabled();
+
+    fireEvent.change(screen.getByTestId(`AeatSubmitFlow__${field}`), { target: { value: 'X' } });
+    expect(submit).not.toBeDisabled();
+    expect(screen.queryByTestId(`AeatSubmitFlow__${field}Error`)).toBeNull();
+  });
+
   // ETP-5584 P7 — the warning is always laid out (so the modal never changes height)
   // and only its visibility toggles. "Shown" therefore means: the slot carries the
   // visible modifier and is exposed to assistive tech.
@@ -1069,10 +1098,13 @@ describe('AeatSubmitFlow — NRC required guard (ETP-5027)', () => {
 describe('AeatSubmitFlow — NRC required marker (ETP-5027)', () => {
   beforeEach(() => { vi.clearAllMocks(); });
 
+  // Scoped to the NRC label: the presenter fields carry their own (always-on) asterisk (DIR-04).
+  const nrcMark = (container) => container.querySelector('label[for="fm-aeat-nrc"] .fm-aeat-required-mark');
+
   it('renders the required asterisk next to the NRC label for tipo I with test mode off', () => {
     const { container } = renderFlow();
     expect(screen.getByTestId('AeatSubmitFlow__testMode')).not.toBeChecked();
-    expect(container.querySelector('.fm-aeat-required-mark')).toBeInTheDocument();
+    expect(nrcMark(container)).toBeInTheDocument();
   });
 
   it('renders no required asterisk when the NRC field is hidden (tipo D, test mode off)', () => {
@@ -1080,30 +1112,30 @@ describe('AeatSubmitFlow — NRC required marker (ETP-5027)', () => {
       decl: { ...DECL, result: { kind: 'D' } },
       identChecks: { tipo_declaracion: 'D', bank_iban: 'ES7620770024003102575766' },
     });
-    expect(container.querySelector('.fm-aeat-required-mark')).toBeNull();
+    expect(nrcMark(container)).toBeNull();
   });
 
   it('renders no required asterisk for tipo I when test mode is on', () => {
     const { container } = renderFlow();
     fireEvent.click(screen.getByTestId('AeatSubmitFlow__testMode'));
-    expect(container.querySelector('.fm-aeat-required-mark')).toBeNull();
+    expect(nrcMark(container)).toBeNull();
   });
 
   it('keeps the NRC input visible in test mode — only the required marker goes away', () => {
     const { container } = renderFlow();
     fireEvent.click(screen.getByTestId('AeatSubmitFlow__testMode'));
     expect(screen.getByTestId('AeatSubmitFlow__nrc')).toBeInTheDocument();
-    expect(container.querySelector('.fm-aeat-required-mark')).toBeNull();
+    expect(nrcMark(container)).toBeNull();
   });
 
   it('toggles the asterisk reactively as the test-mode checkbox is clicked', () => {
     const { container } = renderFlow();
     const checkbox = screen.getByTestId('AeatSubmitFlow__testMode');
-    expect(container.querySelector('.fm-aeat-required-mark')).toBeInTheDocument();
+    expect(nrcMark(container)).toBeInTheDocument();
     fireEvent.click(checkbox);
-    expect(container.querySelector('.fm-aeat-required-mark')).toBeNull();
+    expect(nrcMark(container)).toBeNull();
     fireEvent.click(checkbox);
-    expect(container.querySelector('.fm-aeat-required-mark')).toBeInTheDocument();
+    expect(nrcMark(container)).toBeInTheDocument();
   });
 });
 
@@ -1150,6 +1182,16 @@ describe('AeatSubmitFlow — model adapters (ETP-5716)', () => {
     expect(submit).not.toBeDisabled();
     expect(submit.className).toContain('fm-btn--save-pill--active');
     expect(submit.getAttribute('title')).toBeNull();
+  });
+
+  it('390 (DIR-04): conformity ticked but presenter name empty keeps "Submit to AEAT" disabled', () => {
+    render390();
+    fireEvent.click(screen.getByTestId('AeatSubmitFlow__conformity'));
+    fireEvent.change(screen.getByTestId('AeatSubmitFlow__presenterName'), { target: { value: '' } });
+    const submit = screen.getByTestId('AeatSubmitFlow__submit');
+    expect(submit).toBeDisabled();
+    expect(submit.getAttribute('title')).toBe('fm.aeat.submit_hint.presenter');
+    expect(screen.getByTestId('AeatSubmitFlow__presenterNameError')).toHaveTextContent('fm.aeat.presenter.name_required');
   });
 
   it('390: the conformity check comes before "Validar sin presentar", whose slot collapses while unchecked', () => {

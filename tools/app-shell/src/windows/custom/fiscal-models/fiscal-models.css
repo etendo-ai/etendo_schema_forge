@@ -1550,6 +1550,7 @@
 .fm-aeat-fields { display: flex; flex-direction: column; gap: 12px; margin-bottom: 16px; }
 .fm-aeat-field { display: flex; flex-direction: column; gap: 6px; width: 100%; }
 .fm-aeat-field__label { font: 400 14px/20px var(--fm-font-sans, system-ui); color: hsl(var(--foreground)); }
+.fm-aeat-field__error { font: 400 12px/16px var(--fm-font-sans, system-ui); color: hsl(var(--destructive)); }
 /* "Validar sin presentar" warning — always laid out, only its visibility
    toggles, so the reserved space is exactly the banner's own height. */
 .fm-aeat-testmode-slot { visibility: hidden; }

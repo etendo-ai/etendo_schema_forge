@@ -445,12 +445,13 @@ text, or that `EV0` next to any other error, stays a rejection (red banner, inci
 (`errorCode: NOT_VALIDATED`, 303 and 390) shows an amber banner with `fm.aeat.error.notValidated`;
 any result of a test-mode submit is titled `fm.aeat.result.test_error.title` ("No se pudo completar la
 validación") instead of "…la presentación" (`submitErrorTitle` in `AeatSubmitFlow.jsx`). The presenter
-name/NIF stay optional in test mode: the ServValiDos body carries no presenter (only `MODELO`,
-`EJERCICIO`, `PERIODO`, `FIC`/`F01`, `IDI`). Contract: `com.etendoerp.go/docs/aeat-390-endpoints.md`.
+name/NIF are required in test mode too (DIR-04): the ServValiDos body carries no presenter (only
+`MODELO`, `EJERCICIO`, `PERIODO`, `FIC`/`F01`, `IDI`), but "Enviar a la AEAT" stays disabled while
+either is blank and the backend answers `MISSING_PRESENTER` (`400`) in both modes. Contract: `com.etendoerp.go/docs/aeat-390-endpoints.md`.
 
 An accepted validation (with or without warnings) also attaches the validator's draft PDF to the
 declaration as `VALIDACION-390-<año>-0A.pdf`: it shows in the Justificante tab (the
-page refreshes its list and counter) as proof that the file was validated, and each accepted
+page announces it on the shared attachments bus, so the counter and the tab's list both reload) as proof that the file was validated, and each accepted
 validation replaces the previous one. It is not a filing receipt: the declaration stays a draft
 and nothing reads attachments to decide a status.
 
@@ -675,10 +676,22 @@ backend text** for it (that text names the organization id):
 inline (IAE / IBAN / NRC pre-flight guards, identification + box-override params, `303_*` file
 names, no conformity check), so the 303 page passes nothing and is unchanged. A new optional
 `onResult(data)` callback receives every structured response. **"Enviar a la AEAT"** looks
-disabled whenever it is (`submitDisabled`: submitting, or the conformity check unticked — the
-`fm-btn--save-pill--active` modifier only when enabled, as "Crear declaración") and its `title`
-says what is missing (`fm.aeat.submit_hint.conformity`, "Marca la declaración de conformidad para
-enviar"); same component and look for the 303. With `requireConformity` (390) the conformity
+disabled whenever it is (`submitDisabled`: submitting, the presenter NIF or name blank, or the
+conformity check unticked — the `fm-btn--save-pill--active` modifier only when enabled, as "Crear
+declaración") and its `title` says what is missing (`fm.aeat.submit_hint.presenter`, "Completa el NIF
+y el nombre del presentador para enviar", first; then `fm.aeat.submit_hint.conformity`, "Marca la
+declaración de conformidad para enviar"). Both presenter fields carry the required asterisk and,
+while blank (whitespace counts as blank), an inline error under the input
+(`fm.aeat.presenter.nif_required` / `fm.aeat.presenter.name_required`, `aria-invalid`), in test mode
+too (DIR-04); same component and look for the 303.
+
+**Justificante refresh after the AEAT flow (DIR-05).** The flow's `onAttached` (any response with
+a PDF: the justificante, or `TEST-justificante-…` in "Validar sin presentar") and an accepted file
+validation (`VALIDACION-…`) call `announceReceiptAttached`, which announces the server-side attach
+on the shared attachments bus (`notifyAttachmentsChanged`), like the 303's `handleAeatAttached`.
+Every view of the record invalidates the shared cache and reloads: the page's counter hook and, when
+mounted, the Justificante tab's own list. It used to refresh only the page's hook, so the counter
+said 2 while the tab still listed only `VALIDACION-…` until the declaration was reopened. With `requireConformity` (390) the conformity
 check comes first, right after the presenter fields, then "Validar sin presentar" and its warning,
 whose slot collapses while unchecked (`.fm-aeat-testmode-slot--collapsible`); the 303 keeps the
 reserved slot (ETP-5584 P7). `PresentModal` has the same two manual paths for

@@ -82,18 +82,26 @@ vi.mock('../../../FmCommon.jsx', () => ({
 vi.mock('../../../FmTabContent.jsx', async (importOriginal) => importOriginal());
 vi.mock('../../../FmOverlays.jsx', () => ({
   PresentModal: ({ onConfirm }) => React.createElement('button', {
-    type: 'button', 'data-testid': 'PresentModal-confirm', onClick: () => onConfirm({ status: 'submitted' }),
+    type: 'button', 'data-testid': 'PresentModal-confirm', onClick: () => onConfirm({ status: presentPath.value }),
   }, 'present-confirm'),
+}));
+// The path PresentModal confirms — 'submitted' by default; 'aeat_telematic' opens AeatSubmitFlow.
+const presentPath = vi.hoisted(() => ({ value: 'submitted' }));
+// AeatSubmitFlow stand-in: a button that reports the server-side attach of the justificante, the
+// way the real flow calls `onAttached` when the response carries a PDF (production or test mode).
+vi.mock('../../303/AeatSubmitFlow.jsx', () => ({
+  default: ({ onAttached }) => React.createElement('button', {
+    type: 'button', 'data-testid': 'AeatSubmitFlow-attached', onClick: () => onAttached?.(),
+  }, 'aeat-attached'),
 }));
 vi.mock('../FileGenModal390.jsx', () => ({
   default: ({ onConfirm }) => React.createElement('button', {
     type: 'button', 'data-testid': 'FileGenModal390-confirm', onClick: () => onConfirm({ fileName: undefined }),
   }, 'filegen-confirm'),
 }));
-const listReceiptsMock = vi.hoisted(() => vi.fn());
 vi.mock('@/components/attachments', () => ({
   AttachmentsTab: () => null,
-  useAttachments: () => ({ count: 0, upload: vi.fn(), list: listReceiptsMock }),
+  useAttachments: () => ({ count: 0, upload: vi.fn(), list: vi.fn() }),
 }));
 vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
   CheckboxField: ({ checked, disabled, onToggle, 'data-testid': testId }) => React.createElement('input', {
@@ -153,8 +161,16 @@ const props = () => ({
   apiBaseUrl: 'http://host/sws/neo/fiscal-models',
 });
 
+// Every announcement on the shared attachments bus (attachmentsBus.js): the server-side attach of
+// a justificante must reach every view of the record — the tab counter AND the tab's own list.
+let attachmentsChanges = [];
+const recordAttachmentsChange = (event) => { attachmentsChanges.push(event.detail); };
+
 beforeEach(() => {
   vi.clearAllMocks();
+  presentPath.value = 'submitted';
+  attachmentsChanges = [];
+  window.addEventListener('etgo:attachments-changed', recordAttachmentsChange);
   persistManualData.mockResolvedValue({ ok: true });
   generate390File.mockResolvedValue({ ok: true });
   fetchBoxes390.mockResolvedValue(PAYLOAD);
@@ -162,6 +178,9 @@ beforeEach(() => {
   fetchDeclarationIncidents.mockResolvedValue({ blocking: 0, warning: 0, items: [] });
   validate390.mockResolvedValue(null);
 });
+afterEach(() => { window.removeEventListener('etgo:attachments-changed', recordAttachmentsChange); });
+
+const DECL_ATTACHMENTS = { tableName: 'ETGO_Fiscal_Decl', recordId: 'decl-390', source: null };
 
 const goToBlock = (id) => fireEvent.click(screen.getByTestId(`FmBoxes390__index_${id}`));
 const kpiValue = (label) => document.querySelector(`.test-kpi390[data-label="${label}"] .test-kpi390-value`)?.textContent;
@@ -715,6 +734,24 @@ describe('FmModel390Page — Generar fichero / Presentar save first', () => {
   });
 });
 
+// DIR-05 (ETP-5716) — the AEAT flow attaches the justificante SERVER-side (TEST-justificante-… in
+// "Validar sin presentar"). Refreshing only the page's own attachments hook updated the tab
+// counter but left the tab's list (and the shared cache it reads) stale until the declaration was
+// reopened. The attach is announced on the attachments bus, like the 303 page does.
+describe('FmModel390Page — justificante attached by the AEAT flow (DIR-05)', () => {
+  it('announces the server-side attach on the attachments bus, so the counter and the list both reload', async () => {
+    presentPath.value = 'aeat_telematic';
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId('FmModel390Page__present'));
+    await act(async () => { fireEvent.click(screen.getByTestId('PresentModal-confirm')); });
+    const attached = await screen.findByTestId('AeatSubmitFlow-attached');
+    expect(attachmentsChanges).toEqual([]);
+    fireEvent.click(attached);
+    expect(attachmentsChanges).toEqual([DECL_ATTACHMENTS]);
+  });
+});
+
 describe('FmModel390Page — presented declaration', () => {
   it('is read-only: no actions, inputs disabled, frozen snapshot shown', async () => {
     const snapshot = { ...PAYLOAD, boxes: { ...PAYLOAD.boxes, 86: '999.00' }, inputs: { LIQANUAL_VAT_IMPORT: '5' } };
@@ -1029,8 +1066,9 @@ describe('FmModel390Page — incidents (ETP-5716)', () => {
 });
 
 // "Generar fichero 390" validates the file with the AEAT in the same request: the page says so
-// only for a clean file, re-reads the incidents only when the AEAT answered, and refreshes the
-// Justificante tab only when it left its validation PDF there (an accepted file).
+// only for a clean file, re-reads the incidents only when the AEAT answered, and announces the
+// Justificante change on the attachments bus only when it left its validation PDF there (an
+// accepted file) — the tab counter and the tab's own list both reload from it.
 describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)', () => {
   const ACCEPTED_KEY = 'fm.m390.file_validation.accepted';
   const validation = (outcome, extra = {}) => ({ outcome, errors: [], warnings: [], ...extra });
@@ -1051,7 +1089,7 @@ describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)
     await generateWith({ ok: true, validation: validation('accepted') });
     expect(toast.success).toHaveBeenCalledWith(ACCEPTED_KEY);
     await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
-    expect(listReceiptsMock).toHaveBeenCalledTimes(1);
+    expect(attachmentsChanges).toEqual([DECL_ATTACHMENTS]);
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -1059,14 +1097,14 @@ describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)
     await generateWith({ ok: true, validation: validation('accepted', { warnings: [{ code: '390A01', message: 'warn' }] }) });
     expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
-    expect(listReceiptsMock).toHaveBeenCalledTimes(1);
+    expect(attachmentsChanges).toEqual([DECL_ATTACHMENTS]);
   });
 
   it('rejected: no success toast, incidents re-read, receipts left alone', async () => {
     await generateWith({ ok: true, validation: validation('rejected', { errors: [{ code: '390E01', message: 'err' }] }) });
     expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
-    expect(listReceiptsMock).not.toHaveBeenCalled();
+    expect(attachmentsChanges).toEqual([]);
     // the AEAT answer is the popup's result step, not an error toast
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -1078,7 +1116,7 @@ describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)
       expect(toast.success).not.toHaveBeenCalled();
       expect(toast.error).not.toHaveBeenCalled();
       expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(1);
-      expect(listReceiptsMock).not.toHaveBeenCalled();
+      expect(attachmentsChanges).toEqual([]);
     },
   );
 
@@ -1087,7 +1125,7 @@ describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)
     expect(toast.error).toHaveBeenCalledWith('boom');
     expect(toast.success).not.toHaveBeenCalled();
     expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(1);
-    expect(listReceiptsMock).not.toHaveBeenCalled();
+    expect(attachmentsChanges).toEqual([]);
   });
 
   it('the re-read after an AEAT answer reads the stored incidents, without recomputing the rules', async () => {

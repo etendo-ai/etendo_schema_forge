@@ -297,13 +297,18 @@ export const AEAT_SUBMIT_303 = Object.freeze({
 // matching the app's standard form layout. The inputs themselves are the shared
 // `Input` component, so text and placeholder use the app's standard typography
 // (the NRC placeholder used to be monospace).
-function Field({ label, children, required, htmlFor }) {
+function Field({ label, children, required, htmlFor, error, errorTestId }) {
   return (
     <div className="fm-aeat-field">
       <label className="fm-aeat-field__label" htmlFor={htmlFor}>
         {label}{required && <span className="fm-aeat-required-mark" aria-hidden="true">*</span>}
       </label>
       {children}
+      {error && (
+        <span id={`${htmlFor}-error`} role="alert" className="fm-aeat-field__error" data-testid={errorTestId}>
+          {error}
+        </span>
+      )}
     </div>
   );
 }
@@ -373,8 +378,16 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
   const conformityMissing = !!adapter.requireConformity && !conform;
   // "Enviar a la AEAT" looks disabled whenever it is (the `--active` modifier only when enabled,
   // as NewDeclModal's Crear), and its title says what is missing.
-  const submitDisabled = submitting || conformityMissing;
-  const submitHint = conformityMissing ? t('fm.aeat.submit_hint.conformity') : null;
+  // DIR-04 (ETP-5716) — the presenter (certificate holder) NIF and name are mandatory in every
+  // mode: the backend answers MISSING_PRESENTER to a blank one, test mode included, so the
+  // button must not offer a submission it would refuse. Trimmed like buildAeatSubmitBody.
+  const presenterNifMissing = !presenterNif.trim();
+  const presenterNameMissing = !presenterName.trim();
+  const presenterMissing = presenterNifMissing || presenterNameMissing;
+  const submitDisabled = submitting || conformityMissing || presenterMissing;
+  let submitHint = null;
+  if (presenterMissing) submitHint = t('fm.aeat.submit_hint.presenter');
+  else if (conformityMissing) submitHint = t('fm.aeat.submit_hint.conformity');
 
   // Single source of truth for "the NRC must be filled": drives BOTH the required asterisk
   // on the field and the pre-flight guard in handleSubmit. Keeping them on one expression is
@@ -499,24 +512,34 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
               <div className="fm-aeat-fields">
                 <Field
                   label={t('fm.aeat.presenter.nif') ?? 'Presenter NIF'}
+                  required
                   htmlFor="fm-aeat-presenter-nif"
+                  error={presenterNifMissing ? t('fm.aeat.presenter.nif_required') : null}
+                  errorTestId="AeatSubmitFlow__presenterNifError"
                   data-testid="Field__fc2aac">
                   <Input
                     id="fm-aeat-presenter-nif"
                     type="text"
                     value={presenterNif}
                     onChange={e => setPresenterNif(e.target.value)}
+                    aria-invalid={presenterNifMissing || undefined}
+                    aria-describedby={presenterNifMissing ? 'fm-aeat-presenter-nif-error' : undefined}
                     data-testid="AeatSubmitFlow__presenterNif" />
                 </Field>
                 <Field
                   label={t('fm.aeat.presenter.name') ?? 'Presenter name'}
+                  required
                   htmlFor="fm-aeat-presenter-name"
+                  error={presenterNameMissing ? t('fm.aeat.presenter.name_required') : null}
+                  errorTestId="AeatSubmitFlow__presenterNameError"
                   data-testid="Field__fc2aac">
                   <Input
                     id="fm-aeat-presenter-name"
                     type="text"
                     value={presenterName}
                     onChange={e => setPresenterName(e.target.value)}
+                    aria-invalid={presenterNameMissing || undefined}
+                    aria-describedby={presenterNameMissing ? 'fm-aeat-presenter-name-error' : undefined}
                     data-testid="AeatSubmitFlow__presenterName" />
                 </Field>
                 {nrcShown && (

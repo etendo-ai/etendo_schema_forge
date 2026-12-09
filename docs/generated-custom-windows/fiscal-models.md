@@ -3032,7 +3032,7 @@ resurfaced the stale path-selection screen instead of returning to the main page
    - `SUCCESS` — CSV, presentation date, registry/justificante numbers; a PDF download button decodes `pdfBase64` client-side (`triggerBase64Download`, new export in `fiscalModelsUtils.js`) and triggers a browser download. If `pdfDownloadFailed` is true, a distinct message is shown instead ("submitted OK, PDF fetch failed") — never implying the submission itself failed. Also calls `onSuccess('submitted_ack')`, handled by `FmModel303Page#handleTelematicSuccess` — **not** by `handleStatusChange` (ETP-5438): the backend already persisted `submitted_ack`, `submissionMethod: 'aeat_telematic'` and the submission snapshot, and the old extra PUT re-asserting the status became a submitted → submitted transition that `rejectRepresentation` answers with `409`, so the list never learned about the filing. The page updates its own `status`/`submissionMethod` and calls `onSubmittedRemotely(id, 'submitted_ack')`; `FiscalModelsPage#handleSubmittedRemotely` patches the detail view and the list (`declStatusPatch`) immediately, then re-reads the declaration (`fetchDeclaration` → `GET /fiscal303/declarations`, filtered by id) and patches both again with `status`, `submissionMethod` and `submittedSnapshot`, so the list's "Resultado" freezes on the snapshot without a manual reload. No PUT is sent on this path.
    - `TEST_SUCCESS` — prominent "Envío de prueba — declaración NO presentada" banner; still offers the draft PDF if present. Declaration status is **not** changed.
    - `ERROR` — renders `errors[]` as a list, except for three `errorCode` values that get a specific, actionable message instead (`resolveErrorCodeKey` in `AeatSubmitFlow.jsx`):
-     - `MISSING_PRESENTER` (`fm.aeat.error.missingPresenter`) — production submission missing presenter NIF/name.
+     - `MISSING_PRESENTER` (`fm.aeat.error.missingPresenter`) — presenter NIF/name missing, production or test mode (DIR-04, ETP-5716). The confirm screen already keeps the submit button disabled while either is blank, so this is the server-side backstop.
      - `NO_CERTIFICATE` (`fm.aeat.error.noCertificate`) — the only one of the three that also renders a shortcut button to `/fiscal-config` (via `useNavigate`).
      - `ALREADY_SUBMITTED` (`fm.aeat.error.alreadySubmitted`) — **added with the QA BUG-1 fix**: the declaration was already accepted by the AEAT in a prior production submission; the backend now blocks a silent resubmission (`409`, see the backend doc linked above for the full guard semantics — test-mode resubmission is still allowed and does not hit this branch). No "go to fiscal-config" button here — a certificate is not what's missing.
 
@@ -3068,7 +3068,11 @@ redesigned modal's root, so the modal had double padding on top of the `.fm-conf
 **AEAT fields.** "NIF del presentador", "Nombre del presentador" and "NRC" are full-width,
 stacked (`.fm-aeat-fields` / `.fm-aeat-field`), each with its `<label htmlFor>`. The inputs are
 the shared `Input` (`@/components/ui/input`), so text and placeholder use the app's standard
-typography. They used to be fixed at 376px, and the NRC placeholder was monospace.
+typography. They used to be fixed at 376px, and the NRC placeholder was monospace. The presenter NIF
+and name are required in every mode (asterisk; `aria-invalid` plus an inline `.fm-aeat-field__error`
+with `fm.aeat.presenter.nif_required` / `fm.aeat.presenter.name_required` while blank); "Enviar a la
+AEAT" stays disabled with `fm.aeat.submit_hint.presenter` as its `title` until both are filled
+(DIR-04, ETP-5716).
 
 **Viewport (1280×720).** `.fm-config-modal` is capped at `calc(100dvh - 32px)` (16px gutter top and
 bottom; `100vh` is the fallback). Its header and footer have `flex-shrink: 0`, so only the body
@@ -3263,8 +3267,8 @@ detail-page mount, on top of the tab's own GET.
 **Refresh decoupled from `status` for test-mode successes.**
 - `AeatSubmitFlow` calls `onAttached` whenever the backend response carries `pdfBase64`, for both
   `SUCCESS` and `TEST_SUCCESS`.
-- 303's `handleAeatAttached` responds by announcing the attach on the attachments bus
-  (`notifyAttachmentsChanged`). The counter and, if it is mounted, the tab refresh without any
+- 303's `handleAeatAttached` (and the 390's `announceReceiptAttached`, DIR-05) responds by
+  announcing the attach on the attachments bus (`notifyAttachmentsChanged`). The counter and, if it is mounted, the tab refresh without any
   status change, so test mode still never alters `status`.
 - The tab also remounts on a status change (`key={status}`). The bus replaced a remount-key tick
   (ETP-5584); see "Modelo 349 detail page › Tabs › Tab counters".
