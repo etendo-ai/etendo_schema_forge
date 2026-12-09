@@ -2042,15 +2042,20 @@ field an `order` before `etgoIdentifier`, or the collapse will start reordering 
 mandatory flag changed; the form `order` is not pushed to NEO (`push-to-neo` only pushes grid order).
 
 **Address popup inside "Nuevo contacto".** The Dirección tab's "+ Añadir dirección" opens
-`LocationEditorModal` (`windows/custom/shared/`), a hand-rolled `position: fixed` overlay rendered in place,
-not portaled. Inside the "Nuevo contacto" popup (`RecordCreateModal`, the Contacts window embedded from a
-document's Contacto selector) its fixed positioning resolves against the Radix `DialogContent`, which is
-centred with a CSS translate. The box was capped at `calc(100vh - 64px)` only, so it was taller than the dialog
-and the dialog clipped its title, X and the Calle field (only the buttons could be reached by scrolling).
-The box is now capped at `min(calc(100vh - 64px), calc(100% - 32px))`: at page level `100%` is the viewport,
-so nothing changes there; nested, the box fits the dialog and only its body scrolls. Header (title + X) and
-footer (Cancelar / Guardar) sit outside the scrolling body and stay visible. The "Nuevo contacto" dialog
-itself keeps its size.
+`LocationEditorModal` (`windows/custom/shared/`), a hand-rolled `position: fixed` overlay. Rendered in place
+inside the "Nuevo contacto" popup (`RecordCreateModal`, the Contacts window embedded from a document's
+Contacto selector), its fixed positioning resolved against the Radix `DialogContent`, which is centred with a
+CSS translate. The box was clipped by that dialog (first pass, ETP-6474: title, X and Calle hidden) and, once
+capped to the dialog, still scrolled at 1920x1080 although the screen had room (QA round 1). The overlay is
+now portaled to `document.body`, so `100vh` is the real viewport and the popup is the same size nested or at
+page level; header (title + X) and footer (Cancelar / Guardar) stay outside the scrolling body.
+`pointerEvents: 'auto'` on the overlay is required because an open Radix modal sets `pointer-events: none` on
+`<body>`; React-tree events still bubble to the parent dialog, so Radix does not treat clicks as outside.
+Focus needs one more piece: a modal Radix Dialog traps focus by DOM containment, so inputs in a portaled
+overlay lost focus on every keystroke and could not be typed in. The overlay is therefore portaled into its own
+container (`getOverlayPortalRoot`) that stops `focusin`/`focusout` from reaching the `document` listeners
+Radix uses (React's own `onFocus`/`onBlur` are unaffected). Covered by the "inside a Radix modal Dialog" test.
+The "Nuevo contacto" dialog itself keeps its size.
 
 **Financial tab aligned to Figma (ETP-6516 follow-up).** (1) The "Sin datos del período anterior" text of the KPI strip is now a neutral `StatusTag` chip (same 24px Badge as the variation chips; `data-testid="contacts-summary-no-trend"` wraps it). (2) The period selector is also rendered in the tabs bar next to General / Financiero (`ContactsTabsBarPeriod`, passed as `tabsBarAfter` in `index.jsx`; hidden for an unsaved record and in the chromeless quick-create popup); it is the same `ContactsFinanceContext` period as the one inside the strip, so changing either updates both. This supersedes the older "Nothing sits to the right of the General/Financial tabs" note. (3) In the Financial tab the strip is pinned (`ContactsSummaryWidget` opt-in `sticky` prop, `sticky top-0 z-10 bg-card`) so the Credit / Billing / Mandato SEPA sections scroll under it; the tab row is already outside the scroll area. The General tab is unchanged. (4) The Mandato SEPA fields use a 3-column, 20px-gap grid (ID de mandato, Fecha de firma, empty third slot) and the autofill hint wraps inside one column (12/20). Known gap vs Figma: the ID de mandato field stays a plain text input (Figma draws a chevron).
 

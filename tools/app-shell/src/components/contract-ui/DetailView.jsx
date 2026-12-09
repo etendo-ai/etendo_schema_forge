@@ -120,7 +120,7 @@ export function isDeleteButtonVisible({
   recordId,
   data,
   statusField,
-  hideDeleteWhenComplete,
+  hideDeleteWhenComplete, deletableStatuses,
   isProcessed,
   deleteAction,
   hideDeleteButton = false,
@@ -143,7 +143,7 @@ export function isDeleteButtonVisible({
   return !isNew && recordId && isDeleteVisibleForRecord({
     record: data,
     statusField,
-    hideDeleteWhenComplete
+    hideDeleteWhenComplete, deletableStatuses
   }) && !(hideDeleteWhenComplete && isProcessed);
 }
 
@@ -246,7 +246,7 @@ export function DetailView({
   extraActions = [],
   menuActions = [],
   customMenuContent = null,
-  hideDeleteWhenComplete = false,
+  hideDeleteWhenComplete = false, deletableStatuses,
   // Unconditional "never show header delete" signal (e.g. Amortization) —
   // wins over deleteAction and the normal lifecycle rules. See
   // isDeleteButtonVisible above.
@@ -2034,7 +2034,7 @@ export function DetailView({
                 recordId,
                 data,
                 statusField,
-                hideDeleteWhenComplete,
+                hideDeleteWhenComplete, deletableStatuses,
                 isProcessed,
                 deleteAction: effectiveDeleteAction,
                 // View-only window (window.readOnly): never show the toolbar Delete.
