@@ -1,5 +1,7 @@
+// @covers tools/app-shell/src/windows/custom/goods-receipt/index.jsx
 let lastRowQuickActions = null;
 let lastBulkActionsFn = null;
+let lastCustomTabs = 'not-captured';
 vi.mock('@generated/goods-receipt/generated/web/goods-receipt/index.jsx', () => ({
   default: ({
     rowQuickActions,
@@ -13,8 +15,10 @@ vi.mock('@generated/goods-receipt/generated/web/goods-receipt/index.jsx', () => 
     renderPreview,
     refreshTrigger,
     refetchAfterSave,
+    customTabs,
   }) => {
     lastRowQuickActions = rowQuickActions;
+    lastCustomTabs = customTabs;
     lastBulkActionsFn = BulkActions;
     return (
     <div
@@ -266,6 +270,13 @@ describe('GoodsReceiptWindow', () => {
     lastBulkActionsFn = null;
     bulkDocumentActionCalls = [];
     lastCreateContactModalArgs = null;
+  });
+
+  // ETP-6590 — the generated page spreads {...props} AFTER its own customTabs, so a hand-written list here
+  // would replace the generated one and drop Custom fields (and any future generated tab).
+  it('does not override the generated customTabs', () => {
+    render(<GoodsReceiptWindow {...DEFAULT_PROPS} />);
+    expect(lastCustomTabs).toBeUndefined();
   });
 
   it('renders the generated app', () => {
