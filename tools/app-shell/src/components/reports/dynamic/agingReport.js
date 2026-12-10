@@ -79,7 +79,7 @@ export function agingBracketsError(state) {
     if (value === '') break;
     active.push(Number(value));
   }
-  return active.some((limit, i) => i > 0 && !(limit > active[i - 1])) ? 'order' : null;
+  return active.some((limit, i) => i > 0 && limit <= active[i - 1]) ? 'order' : null;
 }
 
 /** The POST body of the query: the contract's `neo.body`, the params and the documents always asked for (expanding is then instant). */

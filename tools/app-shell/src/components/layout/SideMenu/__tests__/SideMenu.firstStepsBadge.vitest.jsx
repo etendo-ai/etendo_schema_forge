@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/layout/SideMenu/SideMenu.jsx
 /**
  * ETP-5190 — the plan-sized progress badge on the sidebar's First Steps entry.
  *
