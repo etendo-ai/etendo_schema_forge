@@ -327,7 +327,10 @@ describe('PurchaseInvoiceBottomPanel — import with DUA (ETP-6284)', () => {
   it('passes no Total DUA row to the totals summary, with the check on and import rows (QA CP-41)', () => {
     importDua.manualTax = 1050;
     render(<PurchaseInvoiceBottomPanel {...BASE_PROPS} data={{ ...FAC_DRAFT, etgoImportDua: true }} />);
-    expect(linesBottomProps.last.breakdownRows).toBeUndefined();
+    expect(linesBottomProps.last.splitTaxRows).toEqual([
+      { key: 'importDua', label: 'importDuaTaxesTotalsRow', amount: 1050 },
+    ]);
+    expect(JSON.stringify(linesBottomProps.last)).not.toContain('duaTotal');
   });
 
   // QA CP-40: the rows the block re-reads after each write feed the totals split directly.
