@@ -203,7 +203,7 @@ describe('PurchaseOrderActions — confirm modal lifecycle', () => {
    *
    * The two tests above pass against that, because a remounted modal is still a modal. The
    * damage was the lost state, and it was worse than the unmount it replaced: measured in
-   * `e2e/tests/flows/purchase-order-confirm-stale-token.mocked.spec.js`, after a failed goods
+   * `e2e/tests/flows/sales-purchases/order-confirm.mocked.spec.js`, after a failed goods
    * receipt the reset modal showed no error at all, both checkboxes came back unticked, and
    * pressing Confirm again re-sent `docAction: 'CO'` to an order that was already CO
    * (`@AlreadyPosted@` on a real backend) while never retrying the receipt that actually failed.

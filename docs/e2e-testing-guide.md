@@ -1574,7 +1574,7 @@ await mockNeoEntity(page, { spec: 'sales-order', entity: 'lines', rows: [orderLi
 Add a builder when a second spec needs the same record shape; derive its defaults from the
 existing mocked specs rather than inventing fields, and add a case to
 `e2e/tests/helpers/__tests__/records.test.js`. Install the mocks AFTER `login()`. Example:
-`flows/sales/sales-order-confirm-stale-token.mocked.spec.js`. These builders are for mocked
+`flows/sales-purchases/order-confirm.mocked.spec.js`. These builders are for mocked
 specs only; `sales-helpers.js`, `purchase-helpers.js` and `product-helpers.js` create real data
 against a live backend.
 
