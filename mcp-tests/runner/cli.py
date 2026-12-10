@@ -64,6 +64,7 @@ from .mcp_client import (
 )
 from .steps import StepError, resolve_refs, run_steps
 from .matcher import MATCHER_VERSION, check_answer
+from .report import FRESHNESS_POLICY_FRESH, FRESHNESS_POLICY_REUSED
 from .suite import (
     FILES_DIR,
     Probe,
@@ -1819,7 +1820,7 @@ async def _run_compare(
         compare_id=compare_id, started_at=_now_ms(), subject=subject, repeat=repeat,
         suite=suite, probes=probes, seed=seed, concurrency=concurrency, provider=provider,
         max_steps=max_steps, max_result_chars=max_result_chars, harness=harness,
-        targets=target_meta,
+        targets=target_meta, accept_reused=args.accept_reused,
     )
     _write_json(compare_dir / "compare.json", record)
     print(f"compare {compare_id} -> {compare_dir}")
@@ -1872,6 +1873,7 @@ def _compare_record(
     max_result_chars: int,
     harness: dict[str, Any],
     targets: list[dict[str, Any]],
+    accept_reused: bool = False,
 ) -> dict[str, Any]:
     """`compare.json` (plan §5.2, §6): what groups the target runs, and the pins.
 
@@ -1883,6 +1885,8 @@ def _compare_record(
     return {
         "compareSchemaVersion": COMPARE_SCHEMA_VERSION,
         "compareId": compare_id,
+        # ETP-6649: `reused` lets a `clean` target count as official (see report.build_summary).
+        "freshnessPolicy": FRESHNESS_POLICY_REUSED if accept_reused else FRESHNESS_POLICY_FRESH,
         "startedAt": started_at,
         "finishedAt": None,
         "subject": subject,
@@ -1915,6 +1919,9 @@ def _compare_record(
             # holds the same baseline. Freshness itself is checked apart.
             "fixture": {"name": suite.fixture.name, "sha": suite.fixture.sha} if suite.fixture else None,
             "fixtureHashes": {t["name"]: t.get("fixtureHash") for t in targets},
+            # ETP-6649: a run on reused environments never pairs with one on fresh ones. Absent
+            # for the default policy, so earlier runs still pair.
+            **({"freshnessPolicy": FRESHNESS_POLICY_REUSED} if accept_reused else {}),
             # ETP-6236: a run with preloaded routines never pairs with one without them. Absent
             # when no target has any, so runs from before routines still pair.
             **({"routines": {t["name"]: sorted(r["name"] for r in (t.get("routines") or {}).values())
@@ -2006,6 +2013,13 @@ def main(argv: list[str] | None = None) -> int:
         "session, conversation and {{marker}}. An attempt with a harness error is "
         "kept and replaced, at most REPEAT replacements per probe.",
     )
+    parser.add_argument(
+        "--accept-reused",
+        action="store_true",
+        help="With --targets: count a `clean` target (only harness-marker leftovers of earlier runs) as "
+        "official, besides `fresh`. For the scheduled CI, which reuses one seeded environment per "
+        "target; the summary reads `OFFICIAL (reused environment)`. `dirty`/`unverified` stay unofficial.",
+    )
     parser.add_argument("--config", help="Path to config.toml")
     args = parser.parse_args(argv)
     if args.interactive and args.no_interactive:
@@ -2018,6 +2032,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--concurrency must be at least 1")
     if args.subject and not args.targets:
         parser.error("--subject needs --targets")
+    if args.accept_reused and not args.targets:
+        parser.error("--accept-reused needs --targets")
     return asyncio.run(_run(args))
 
 

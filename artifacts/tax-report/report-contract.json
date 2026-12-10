@@ -102,6 +102,12 @@
     "rowInvoice": { "en_US": "Invoice", "es_ES": "Factura" },
     "kpi": { "en_US": "Indicator", "es_ES": "Indicador" },
     "value": { "en_US": "Value", "es_ES": "Valor" },
+    "invoiceCountOne": { "en_US": "1 invoice", "es_ES": "1 factura" },
+    "invoiceCountMany": { "en_US": "invoices", "es_ES": "facturas" },
+    "contactCountOne": { "en_US": "1 contact", "es_ES": "1 contacto" },
+    "contactCountMany": { "en_US": "contacts", "es_ES": "contactos" },
+    "sheetReport": { "en_US": "Tax report", "es_ES": "Informe de impuestos" },
+    "sheetKpis": { "en_US": "Indicators", "es_ES": "Indicadores" },
     "differenceDisclaimer": { "en_US": "Indicative figure: it does not replace form 303.", "es_ES": "Cifra orientativa: no sustituye al modelo 303." }
   },
   "mockDataFile": "mock-data.json"

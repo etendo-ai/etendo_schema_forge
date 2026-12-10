@@ -44,7 +44,7 @@ The Financiero role template gets the window through `TemplateRoleWindowAccess`.
 
 Wiring:
 - **Menu** (`menu.json`): group Treasury (Tesorería), right after Pago (`payment-out`): Cobro,
-  Pago, Remesas, Cuentas, Informes, Condiciones de pago. It sat first in Finanzas until ETP-6247
+  Pago, Remesas, Cuentas, Condiciones de pago, Informes. It sat first in Finanzas until ETP-6247
   moved it next to the other treasury entries (ETP-6389 had created Tesorería). The breadcrumb
   follows (`window.breadcrumb: "Treasury / Remittance"` in `decisions.json`, as payment-in/out).
   Item `remittance`, label `Remittance` (menu label «Remesas» in Spanish),
