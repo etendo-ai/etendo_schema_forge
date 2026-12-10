@@ -1,8 +1,8 @@
 {
-  "version": "0.60.0",
+  "version": "0.61.0",
   "generatedAt": "2026-04-30T15:42:46.497Z",
-  "updatedAt": "2026-12-03T21:44:01.447Z",
-  "contractChecksum": "923da23107311ca9",
+  "updatedAt": "2026-12-10T13:40:39.564Z",
+  "contractChecksum": "aaab1333790b5537",
   "apiPrediction": {
     "specName": "purchase-order",
     "baseUrl": "/sws/neo/purchase-order",

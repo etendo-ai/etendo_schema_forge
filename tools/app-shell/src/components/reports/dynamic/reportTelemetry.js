@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { track } from '@/lib/observability.js';
 import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
 import { startTiming } from '@/lib/observability/timing.js';
@@ -47,6 +47,9 @@ const FILTER_TYPES = [
   ['accountIds', 'account'], ['includeZero', 'include_zero'],
   // The closing-entries toggle (Trial Balance and General Ledger) and the ledger's "show dimensions".
   ['includeClosingEntries', 'closing_entries'], ['showDimensions', 'show_dimensions'],
+  // ETP-6618: the Tax Report's filters (its grouping is `groupBy`, 'grouping' above).
+  ['taxIds', 'tax'], ['taxCategoryIds', 'tax_category'], ['taxType', 'tax_type'], ['transactionType', 'transaction_type'],
+  ['dateType', 'date_type'], ['currencyId', 'currency'],
 ];
 // ETP-6417: the Stock report's own filters, in the same KPI vocabulary (its single date is `date`, not `period`).
 export const STOCK_FILTER_TYPES = [
@@ -71,20 +74,29 @@ export function filterTypeOf(patch, table = FILTER_TYPES) {
  * `settled` is `useReportQuery`'s counter: it moves once per answered request, never on abort.
  */
 // randomUUID needs a secure context (https or localhost); getRandomValues works on a plain-http host too.
-const newSessionId = () => globalThis.crypto.randomUUID?.()
+export const newReportSessionId = () => globalThis.crypto.randomUUID?.()
   ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
+/**
+ * ETP-6512 CP-16: one opening of a report, kept by the page above the view (`{ reportId, source, sessionId, sent }`).
+ * The view can remount while the report stays open (a flag re-read, an access check): with this the remounted view
+ * keeps the same session and does not send a second `report_opened`. Without a provider, each mount is an opening.
+ */
+export const ReportOpeningContext = createContext(null);
+
 export function useReportTelemetry(reportId, { source, paramsKey, settled, errorCode, specName = reportId }) {
+  const shared = useContext(ReportOpeningContext);
+  const opening = shared?.reportId === reportId ? shared : null;
   // `specName` defaults to the report id; the Stock report names itself `stock_report` (ETP-6417).
-  const session = useMemo(() => ({ specName, reportSessionId: newSessionId() }), [specName]);
+  const session = useMemo(() => ({ specName, reportSessionId: opening?.sessionId ?? newReportSessionId() }), [specName, opening]);
   const opened = useRef(null);
   const marked = useRef(null);
   const pending = useRef(null);
 
   useEffect(() => {
-    opened.current = startReportTiming(REPORT_EVENTS.OPENED, session);
+    opened.current = opening?.sent ? null : startReportTiming(REPORT_EVENTS.OPENED, session);
     pending.current = null;
-  }, [session]);
+  }, [session, opening]);
 
   useEffect(() => {
     const type = marked.current;
@@ -94,12 +106,15 @@ export function useReportTelemetry(reportId, { source, paramsKey, settled, error
   }, [paramsKey, session]);
 
   // Only `settled` moves this: errorCode and source are read as of that answer.
-  const latest = useRef({ errorCode, source });
-  latest.current = { errorCode, source };
+  const latest = useRef({ errorCode, source, opening });
+  latest.current = { errorCode, source, opening };
   useEffect(() => {
     if (!settled) return;
     const result = resultOf(latest.current.errorCode);
-    opened.current?.({ source: latest.current.source, ...result });
+    if (opened.current) {
+      opened.current({ source: latest.current.source, ...result });
+      if (latest.current.opening) latest.current.opening.sent = true;
+    }
     opened.current = null;
     pending.current?.(result);
     pending.current = null;

@@ -856,7 +856,7 @@ check-modules: ## Check every Etendo repo/module is on its expected branch (FETC
 	@node scripts/check-modules.js $(if $(filter 0,$(FETCH)),--no-fetch,) $(if $(ONLY),--only=$(ONLY),) $(if $(ROOT),--root=$(ROOT),) $(if $(ALL_ENVS),--all-envs,)
 
 .PHONY: checkout-modules
-checkout-modules: ## Move base repos (BASE_MOD=develop) and fixed-on-epic modules (EPIC_MOD=epic/ETP-3504) to their branch (PULL=1 also pulls; FETCH=0, ONLY=a,b, ROOT=<env path>)
+checkout-modules: ## Move base repos (BASE_MOD=develop) and etendo_core, the only repo fixed on epic (EPIC_MOD=epic/ETP-3504), to their branch (PULL=1 also pulls; FETCH=0, ONLY=a,b, ROOT=<env path>)
 	@node scripts/checkout-modules.js $(if $(filter 1,$(PULL)),--pull,) $(if $(filter 0,$(FETCH)),--no-fetch,) $(if $(BASE_MOD),--base-mod=$(BASE_MOD),) $(if $(EPIC_MOD),--epic-mod=$(EPIC_MOD),) $(if $(ONLY),--only=$(ONLY),) $(if $(ROOT),--root=$(ROOT),)
 
 # --- CI parity -------------------------------------------------------------
@@ -1187,6 +1187,13 @@ mcp-ui: ## Launch the optional Streamlit panel for the MCP harness (§9)
 .PHONY: flag-debt
 flag-debt: ## Score per-flag technical debt from this repo's flags-registry.json only (FLAG=<key>, JSON=1, HTML=1)
 	@$(SF) sf-flag-debt $(if $(FLAG),--flag $(FLAG)) $(if $(JSON),--json) $(if $(HTML),--html)
+
+# Pre-retirement gate (docs/flag-retirement.md). Exits 1 while any debt item is neither resolved
+# with evidence nor accepted by a named human. Plain node, no npm install: bots run it first.
+.PHONY: flag-retire-check
+flag-retire-check: ## Gate a flag retirement on its open debt, both registries (FLAG=<key>, VERIFY=1, JSON=1, GO_MODULE=<path>)
+	@test -n "$(FLAG)" || { echo "usage: make flag-retire-check FLAG=<key> [VERIFY=1] [JSON=1] [GO_MODULE=<path>]"; exit 2; }
+	@node scripts/flag-retire-check.js --flag $(FLAG) $(if $(VERIFY),--verify) $(if $(JSON),--json) $(if $(GO_MODULE),--go-module $(GO_MODULE))
 
 # Sibling checkouts for the rollup. Override either variable when a checkout lives
 # elsewhere; a path that does not exist is reported as an unverifiable checkout,

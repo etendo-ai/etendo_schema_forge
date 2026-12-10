@@ -73,7 +73,7 @@ describe('useInvoiceSifSending', () => {
     });
 
     it('is not pending for a document dated before the adoption day', () => {
-      const out = run({ data: { ...INVOICE, accountingDate: '2026-10-08' } });
+      const out = run({ data: { ...INVOICE, invoiceDate: '2026-10-08' } });
       expect(out.hasPendingTargets).toBe(false);
     });
 
@@ -106,8 +106,19 @@ describe('useInvoiceSifSending', () => {
       expect(gipuzkoa.hasPendingTargets).toBe(false);
     });
 
-    it('gates TBAI on the invoice date and SII on the accounting date', () => {
+    // ETP-6598: a sale is in SII scope by its INVOICE date, like TBAI (Classic's
+    // SendInvoicesGroupsToAEAT / FacturasEventHandler); a purchase by its accounting date.
+    it('gates a sale on its invoice date for both SII and TBAI', () => {
       const out = run({ config: BOTH, data: { ...INVOICE, invoiceDate: '2026-10-08', accountingDate: '2026-10-09' } });
+      expect(out.pendingTargets).toEqual({ sendSii: false, sendTbai: false });
+    });
+
+    it('gates a purchase on its accounting date for SII and its invoice date for TBAI', () => {
+      const out = run({
+        apiBaseUrl: '/sws/neo/purchase-invoice',
+        config: BOTH,
+        data: { ...INVOICE, invoiceDate: '2026-10-08', accountingDate: '2026-10-09' },
+      });
       expect(out.pendingTargets).toEqual({ sendSii: true, sendTbai: false });
     });
   });

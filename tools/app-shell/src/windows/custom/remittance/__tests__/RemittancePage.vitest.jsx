@@ -154,6 +154,7 @@ describe('RemittancePage — header processes', () => {
   it('«Confirmar» is the route\'s draftMode button: always offered, disabled without lines, opening the confirm dialog by event', () => {
     const draftMode = REMITTANCE_DRAFT_MODE;
     expect(draftMode).toMatchObject({ enabled: true, label: 'confirm', disableWhenEmpty: true, disabledEmptyTitleKey: 'remittanceConfirmNeedsLines' });
+    expect(typeof draftMode.useConfirmBlock).toBe('function');
     const listener = vi.fn();
     window.addEventListener('remittance:open-confirm-modal', listener);
     draftMode.onConfirm();
@@ -327,7 +328,7 @@ describe('RemittancePage — Lines tab', () => {
 
   it('shows the due item columns in order, «Estado del recibo» after the partner and «A remesar» last (the footer sums it)', () => {
     expect(linesColumns().map((c) => c.key)).toEqual([
-      'invoiceDocumentNo', 'invoiceDate', 'dueDate', 'businessPartner', 'status', 'invoiceGrandTotal', 'invoiceOutstanding', 'amount',
+      'invoiceDocumentNo', 'invoiceDate', 'dueDate', 'businessPartner', 'status', 'invoiceGrandTotal', 'dueOutstanding', 'amount',
     ]);
     expect(headerLabels('es_ES', esES)).toEqual(ES_HEADERS);
   });

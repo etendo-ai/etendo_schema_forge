@@ -2429,3 +2429,48 @@ describe('LocationEditorModal — Street length is communicated, never silently 
     expect(saveButton()).toHaveAttribute('aria-disabled', 'false');
   });
 });
+
+// ETP-6474 QA round 1 — the overlay is portaled to <body> so it escapes the transformed
+// "Nuevo contacto" dialog. A Radix modal Dialog traps focus by DOM containment, so a
+// portaled input would be pulled back out of focus (the user could not type).
+describe('LocationEditorModal inside a Radix modal Dialog', () => {
+  it('keeps focus in the street input and does not dismiss the parent dialog', async () => {
+    const { Dialog, DialogContent, DialogTitle } = await import('@/components/ui/dialog.jsx');
+    const { default: userEvent } = await import('@testing-library/user-event');
+    const onParentOpenChange = vi.fn();
+    render(
+      <Dialog open onOpenChange={onParentOpenChange}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Nuevo contacto</DialogTitle>
+          <button type="button" data-testid="opener">Añadir dirección</button>
+          <LocationEditorModal open onClose={vi.fn()} onSaved={vi.fn()} bpId="bp-1" apiBase="/api" token="tok" />
+        </DialogContent>
+      </Dialog>,
+    );
+    const user = userEvent.setup({ pointerEventsCheck: 0 });
+    // Real flow: focus sits on the button that opened the popup, inside the dialog.
+    screen.getByTestId('opener').focus();
+    await user.click(streetNameInput());
+    await user.keyboard('Gran Via');
+    expect(streetNameInput()).toHaveValue('Gran Via');
+    expect(streetNameInput()).toHaveFocus();
+    expect(onParentOpenChange).not.toHaveBeenCalledWith(false);
+  });
+
+  it('does not cancel wheel scrolling inside the popup (Radix scroll lock must not apply)', async () => {
+    const { Dialog, DialogContent, DialogTitle } = await import('@/components/ui/dialog.jsx');
+    render(
+      <Dialog open onOpenChange={vi.fn()}>
+        <DialogContent aria-describedby={undefined}>
+          <DialogTitle>Nuevo contacto</DialogTitle>
+          <LocationEditorModal open onClose={vi.fn()} onSaved={vi.fn()} bpId="bp-1" apiBase="/api" token="tok" />
+        </DialogContent>
+      </Dialog>,
+    );
+    // The popup body is portaled outside the Dialog's DOM, so react-remove-scroll would
+    // preventDefault() its wheel/touch events and the body could not be scrolled by mouse.
+    const wheel = new WheelEvent('wheel', { deltaY: 120, bubbles: true, cancelable: true });
+    streetNameInput().dispatchEvent(wheel);
+    expect(wheel.defaultPrevented).toBe(false);
+  });
+});

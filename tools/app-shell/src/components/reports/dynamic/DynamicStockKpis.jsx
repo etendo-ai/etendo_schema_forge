@@ -1,6 +1,8 @@
 import { useUI } from '@/i18n';
 import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
-import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Tag } from '@/components/ui/tag';
+import ReportKpiCard from './ReportKpiCard.jsx';
 
 const UNITS = { minimumFractionDigits: 0, maximumFractionDigits: 2 };
 // The stock value is a headline figure: whole currency units, in the currency of the stock (the client's).
@@ -11,22 +13,19 @@ const units = (v) => (v == null ? '—' : formatGroupedNumber(v, UNITS));
 function Delta({ amount, text, id }) {
   if (amount == null) return null;
   return (
-    <span
-      className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium tabular-nums', Number(amount) < 0 ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground')}
-      data-testid={`DynamicStockKpis__${id}Delta`}
-    >
+    <Tag variant={Number(amount) < 0 ? 'red' : 'neutral'} className="tabular-nums" data-testid={`DynamicStockKpis__${id}Delta`}>
       {Number(amount) > 0 ? '+' : ''}{text(amount)}
-    </span>
+    </Tag>
   );
 }
 
 function Card({ id, label, value, children }) {
   return (
-    <div className="min-w-0 rounded-xl border border-border/60 bg-card p-4 flex flex-col gap-1" data-testid={`DynamicStockKpis__${id}`}>
-      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
-      <span className="text-xl sm:text-2xl font-semibold tabular-nums whitespace-nowrap" data-testid={`DynamicStockKpis__${id}Value`}>{value}</span>
-      {children}
-    </div>
+    <ReportKpiCard
+      testId={`DynamicStockKpis__${id}`}
+      label={label}
+      value={value}
+      data-testid="ReportKpiCard__cf5f57">{children}</ReportKpiCard>
   );
 }
 
@@ -101,9 +100,9 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
         value={units(kpis.productsWithoutStock)}
         data-testid="Card__cf5f57">
         {!includeZero && Number(kpis.productsWithoutStock) > 0 && (
-          <button type="button" className="self-start text-xs text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary" onClick={onShowZero} data-testid="DynamicStockKpis__showZero">
+          <Button type="button" variant="link" className="self-start h-auto p-0 text-xs font-normal" onClick={onShowZero} data-testid="DynamicStockKpis__showZero">
             {ui('stockReportKpiShowWithoutStock')}
-          </button>
+          </Button>
         )}
       </Card>
     </div>

@@ -1,8 +1,8 @@
 {
-  "version": "0.6.0",
+  "version": "0.7.0",
   "generatedAt": "2026-08-13T11:56:58.444Z",
-  "updatedAt": "2026-12-03T21:44:01.447Z",
-  "contractChecksum": "f6295b7c4ed7c2ef",
+  "updatedAt": "2026-12-10T13:40:39.085Z",
+  "contractChecksum": "e264d00075246372",
   "apiPrediction": {
     "specName": "goods-shipment",
     "baseUrl": "/sws/neo/goods-shipment",

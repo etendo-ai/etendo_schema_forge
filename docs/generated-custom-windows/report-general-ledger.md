@@ -39,8 +39,8 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
   - 300 lines are shown, then **Mostrar más**.
 - **Drill.**
   - A line's entry number opens the side panel at that entry, with the account's lines highlighted.
-  - The ledger step of the Profit & Loss, Balance Sheet, Trial Balance and Journal drill panels offers **Abrir mayor completo**. It opens this report in a new tab with the same account, period, org, dimensions and closing-entries toggle. From the Trial Balance it also carries **Importe del asiento de apertura al saldo inicial** when on, so the opening is the one of the row clicked. `src=drilldown` gives telemetry `source: 'drilldown'` and is dropped from the URL once read, so a reload counts as a direct link.
-- **Export.** PDF / Excel / CSV print what is on screen: the same accounts, order, grouping, searched lines and open accounts. A closed account prints its opening and totals in the PDF, and one row with its period sums in Excel / CSV.
+  - The ledger step of the Profit & Loss, Balance Sheet, Trial Balance and Journal drill panels offers **Abrir mayor completo**. It opens this report in a new tab with the same account, period, org, dimensions and closing-entries toggle. From the Trial Balance it also carries **Importe del asiento de apertura al saldo inicial** when on, so the opening is the one of the row clicked. `src=drilldown` gives telemetry `source: 'drilldown'` and is dropped from the URL once read, so a reload counts as a direct link; a remount of the view while the report stays open keeps the source and the session and sends no second `report_opened` (ETP-6512 CP-16).
+- **Export.** PDF / Excel / CSV print what is on screen: the same accounts, order, grouping, searched lines and open accounts. The PDF prints each account as the screen (ETP-6512 CP-17): the opening as a balance only, then one **Total** row with the period debit, credit and closing balance (no separate subtotal, no cumulative opening + period row), and at the end the report total (`Total · N cuentas`) and, when sorted by amount, the note that the running balance is hidden. A closed account prints its opening and total in the PDF, and one row with its period sums in Excel / CSV.
 - **Document type and entry number** come from the same SQL fragments as the Journal entries report, so an entry has the same number and label in both. Opening, regularization and closing entries read as their translated entry type, and postings from a table without a document type (production, landed costs) as the source window's name, not as `Journal`.
 
 ## Reactive behavior and dependencies
@@ -50,6 +50,9 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 - Dimension filters live in the *Dimensions* section; `groupBy` in *Grouping*.
 - `showOpenBalances` is declared but hidden.
 - `openingEntryAmount` (ETP-6084) is a hidden toggle, default **false**: when false the report behaves exactly as before (R/C entries stay in the opening balance, correct after a year-end close). The Trial Balance drill sends its own value so the ledger opening matches the row clicked. The MCP `GeneralLedgerReportHandler.java` does not mirror it, by design.
+
+## Performance (ETP-6147)
+The `entry_numbers` CTE is shared with the Journal Entries report (the `entry-number` fragment, byte-identical in both contracts). Its schema and fiscal-year date bound, the index it depends on (`EM_ETGO_FACT_SCHEMA_DATE_IDX`) and the uncapped-fetch follow-up (ETP-6601) are described once, in [Journal Entries → Performance](report-journal-entries.md#performance-etp-6147).
 
 ## Gap assessment
 - The report assumes a single accounting schema per run.
@@ -77,3 +80,7 @@ With the flag on, the report opens `DynamicLedgerView` (contract `body: "ledger"
 - `tools/app-shell/src/pages/ReportViewerPage.jsx` renders the localized title and handles the `trial-balance-drilldown` postMessage that opens this report.
 - `tools/app-shell/vite-plugins/report-api.js` mirrors the `product-all` selector for the dev report API (ETP-6080).
 - Interactive view (ETP-6512): `tools/app-shell/src/components/reports/dynamic/DynamicLedgerView.jsx`; core `toLedgerAccounts` / `shapeLedger` / `buildRenderLedger` (`cli/src/report-grouping.js`) shared by the screen and `/render` (`meta.ledger`); the `meta.ledger` branch of the three templates. Engine notes: `docs/dynamic-reports.md` → *A non-tree body: the account blocks*.
+
+## Template links and the CSP (ETP-6558)
+
+The classic (template) preview of this report renders in an iframe that inherits the app CSP, so its drill/document links carry no inline `on*` handler: each link is a `data-report-action` attribute plus kebab-case `data-*` values, turned into the viewer's message by `tools/app-shell/src/components/reports/reportActionBridge.js`.

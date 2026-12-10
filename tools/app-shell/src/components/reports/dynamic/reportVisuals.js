@@ -84,8 +84,8 @@ const KPI_IDS = ['income', 'expenses', 'result', 'margin'];
 /**
  * The four headline cards as plain data, for the screen and for the PDF (which receives them in
  * its render params): `{ id, percent, value, refValue, compare, delta, trend, up, tone }`. `delta`
- * and `trend` are null without a comparison; `tone` ('positive' / 'negative' / null) is the edge
- * of the result card.
+ * and `trend` are null without a comparison; `tone` ('positive' / 'negative' / null) is the sign
+ * of the result card (a negative one reads red).
  */
 export function kpiCards(kpis, compare) {
   return KPI_IDS.map((id) => {

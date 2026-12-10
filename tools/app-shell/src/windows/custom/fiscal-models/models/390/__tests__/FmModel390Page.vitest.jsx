@@ -82,18 +82,26 @@ vi.mock('../../../FmCommon.jsx', () => ({
 vi.mock('../../../FmTabContent.jsx', async (importOriginal) => importOriginal());
 vi.mock('../../../FmOverlays.jsx', () => ({
   PresentModal: ({ onConfirm }) => React.createElement('button', {
-    type: 'button', 'data-testid': 'PresentModal-confirm', onClick: () => onConfirm({ status: 'submitted' }),
+    type: 'button', 'data-testid': 'PresentModal-confirm', onClick: () => onConfirm({ status: presentPath.value }),
   }, 'present-confirm'),
+}));
+// The path PresentModal confirms — 'submitted' by default; 'aeat_telematic' opens AeatSubmitFlow.
+const presentPath = vi.hoisted(() => ({ value: 'submitted' }));
+// AeatSubmitFlow stand-in: a button that reports the server-side attach of the justificante, the
+// way the real flow calls `onAttached` when the response carries a PDF (production or test mode).
+vi.mock('../../303/AeatSubmitFlow.jsx', () => ({
+  default: ({ onAttached }) => React.createElement('button', {
+    type: 'button', 'data-testid': 'AeatSubmitFlow-attached', onClick: () => onAttached?.(),
+  }, 'aeat-attached'),
 }));
 vi.mock('../FileGenModal390.jsx', () => ({
   default: ({ onConfirm }) => React.createElement('button', {
     type: 'button', 'data-testid': 'FileGenModal390-confirm', onClick: () => onConfirm({ fileName: undefined }),
   }, 'filegen-confirm'),
 }));
-const listReceiptsMock = vi.hoisted(() => vi.fn());
 vi.mock('@/components/attachments', () => ({
   AttachmentsTab: () => null,
-  useAttachments: () => ({ count: 0, upload: vi.fn(), list: listReceiptsMock }),
+  useAttachments: () => ({ count: 0, upload: vi.fn(), list: vi.fn() }),
 }));
 vi.mock('@/windows/custom/shared/CheckboxField.jsx', () => ({
   CheckboxField: ({ checked, disabled, onToggle, 'data-testid': testId }) => React.createElement('input', {
@@ -153,8 +161,16 @@ const props = () => ({
   apiBaseUrl: 'http://host/sws/neo/fiscal-models',
 });
 
+// Every announcement on the shared attachments bus (attachmentsBus.js): the server-side attach of
+// a justificante must reach every view of the record — the tab counter AND the tab's own list.
+let attachmentsChanges = [];
+const recordAttachmentsChange = (event) => { attachmentsChanges.push(event.detail); };
+
 beforeEach(() => {
   vi.clearAllMocks();
+  presentPath.value = 'submitted';
+  attachmentsChanges = [];
+  window.addEventListener('etgo:attachments-changed', recordAttachmentsChange);
   persistManualData.mockResolvedValue({ ok: true });
   generate390File.mockResolvedValue({ ok: true });
   fetchBoxes390.mockResolvedValue(PAYLOAD);
@@ -162,6 +178,9 @@ beforeEach(() => {
   fetchDeclarationIncidents.mockResolvedValue({ blocking: 0, warning: 0, items: [] });
   validate390.mockResolvedValue(null);
 });
+afterEach(() => { window.removeEventListener('etgo:attachments-changed', recordAttachmentsChange); });
+
+const DECL_ATTACHMENTS = { tableName: 'ETGO_Fiscal_Decl', recordId: 'decl-390', source: null };
 
 const goToBlock = (id) => fireEvent.click(screen.getByTestId(`FmBoxes390__index_${id}`));
 const kpiValue = (label) => document.querySelector(`.test-kpi390[data-label="${label}"] .test-kpi390-value`)?.textContent;
@@ -580,6 +599,33 @@ describe('FmModel390Page — classic consistency checks (ETP-5716 verification a
     expect(inputs).toMatchObject({ COMMON_TERRITORY: '60.00', ALAVA: '40.00' });
   });
 
+  it('2026 design: [112] is typed in its mode\'s block and taken off [86]; the other cell is blank and locked', () => {
+    const payload2026 = { ...PAYLOAD, taxReport: { searchKey: 'AEAT390_2026_Y', layoutYear: 2026, fallback: false } };
+    fetchBoxes390.mockResolvedValue(payload2026);
+    render(<FmModel390Page decl={makeDecl({ _precomputed: payload2026 })} {...props()} />);
+    goToBlock('resultado_liquidacion');
+    typeInput('390FUEL_ADVANCE_PAYMENT', '60');
+    expect(screen.getByTestId('FmBoxes390__box_86').textContent).toContain('300');
+    expect(shownValue('390FUEL_ADVANCE_PAYMENT')).toBe('60');
+
+    goToBlock('territorio');
+    fireEvent.click(screen.getByTestId('FmBoxes390__territoryToggle'));
+    typeInput('COMMON_TERRITORY', '60');
+    typeInput('ALAVA', '40');
+    // territory mode: the block-8 cell carries the amount, the block-7 one is locked and blank
+    expect(isEditable('390FUEL_ADVANCE_PAYMENT_territory')).toBe(true);
+    expect(shownValue('390FUEL_ADVANCE_PAYMENT_territory')).toBe('60');
+    goToBlock('resultado_liquidacion');
+    expect(isEditable('390FUEL_ADVANCE_PAYMENT')).toBe(false);
+    expect(shownValue('390FUEL_ADVANCE_PAYMENT')).toBe('');
+  });
+
+  it('2025 design: there is no [112] cell', () => {
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidacion');
+    expect(screen.queryByTestId('FmBoxes390__input_390FUEL_ADVANCE_PAYMENT')).toBeNull();
+  });
+
   it('[85] and [93] cannot coexist: the second one is refused', () => {
     render(<FmModel390Page decl={makeDecl({ manualData: { aeatInputs: { COMMON_TERRITORY_COMPENSATION: '10.00' } } })} {...props()} />);
     goToBlock('resultado_liquidacion');
@@ -685,6 +731,24 @@ describe('FmModel390Page — Generar fichero / Presentar save first', () => {
     fireEvent.click(screen.getByTestId('FmModel390Page__present'));
     expect(toast.error).not.toHaveBeenCalled();
     expect(screen.getByTestId('PresentModal-confirm')).toBeTruthy();
+  });
+});
+
+// DIR-05 (ETP-5716) — the AEAT flow attaches the justificante SERVER-side (TEST-justificante-… in
+// "Validar sin presentar"). Refreshing only the page's own attachments hook updated the tab
+// counter but left the tab's list (and the shared cache it reads) stale until the declaration was
+// reopened. The attach is announced on the attachments bus, like the 303 page does.
+describe('FmModel390Page — justificante attached by the AEAT flow (DIR-05)', () => {
+  it('announces the server-side attach on the attachments bus, so the counter and the list both reload', async () => {
+    presentPath.value = 'aeat_telematic';
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(1));
+    fireEvent.click(screen.getByTestId('FmModel390Page__present'));
+    await act(async () => { fireEvent.click(screen.getByTestId('PresentModal-confirm')); });
+    const attached = await screen.findByTestId('AeatSubmitFlow-attached');
+    expect(attachmentsChanges).toEqual([]);
+    fireEvent.click(attached);
+    expect(attachmentsChanges).toEqual([DECL_ATTACHMENTS]);
   });
 });
 
@@ -829,6 +893,17 @@ describe('FmModel390Page — preload from the 303s and cuadre (ETP-5716)', () =>
     expect(screen.getByTestId('Settlements303Table390__warning_DRAFT_303').className).toContain('bg-status-warning');
     await act(async () => { fireEvent.click(screen.getByTestId('Settlements303Table390__open_T1')); });
     await waitFor(() => expect(onOpenDeclaration).toHaveBeenCalledWith(target));
+  });
+
+  // ETP-5716 — a draft 303 whose months a submitted 303 already covers (a monthly 01 under a
+  // submitted T1) is left out by the backend and reported as DRAFT_303_IGNORED: it must be shown.
+  it('shows the warning for a draft 303 ignored because a submitted 303 covers its period', async () => {
+    fetchPreload390.mockResolvedValue({ ...PRELOAD, warnings: [{ code: 'DRAFT_303_IGNORED', periods: '01,02' }] });
+    render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidaciones');
+    const banner = await screen.findByTestId('Settlements303Table390__warning_DRAFT_303_IGNORED');
+    expect(banner.className).toContain('bg-status-warning');
+    expect(banner.textContent).toContain('fm.m390.preload.warning.draft_ignored');
   });
 
   it('the cuadre is OK only when equal at cents (no tolerance) and a warning otherwise', async () => {
@@ -1002,8 +1077,9 @@ describe('FmModel390Page — incidents (ETP-5716)', () => {
 });
 
 // "Generar fichero 390" validates the file with the AEAT in the same request: the page says so
-// only for a clean file, re-reads the incidents only when the AEAT answered, and refreshes the
-// Justificante tab only when it left its validation PDF there (an accepted file).
+// only for a clean file, re-reads the incidents only when the AEAT answered, and announces the
+// Justificante change on the attachments bus only when it left its validation PDF there (an
+// accepted file) — the tab counter and the tab's own list both reload from it.
 describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)', () => {
   const ACCEPTED_KEY = 'fm.m390.file_validation.accepted';
   const validation = (outcome, extra = {}) => ({ outcome, errors: [], warnings: [], ...extra });
@@ -1024,7 +1100,7 @@ describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)
     await generateWith({ ok: true, validation: validation('accepted') });
     expect(toast.success).toHaveBeenCalledWith(ACCEPTED_KEY);
     await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
-    expect(listReceiptsMock).toHaveBeenCalledTimes(1);
+    expect(attachmentsChanges).toEqual([DECL_ATTACHMENTS]);
     expect(toast.error).not.toHaveBeenCalled();
   });
 
@@ -1032,14 +1108,14 @@ describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)
     await generateWith({ ok: true, validation: validation('accepted', { warnings: [{ code: '390A01', message: 'warn' }] }) });
     expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
-    expect(listReceiptsMock).toHaveBeenCalledTimes(1);
+    expect(attachmentsChanges).toEqual([DECL_ATTACHMENTS]);
   });
 
   it('rejected: no success toast, incidents re-read, receipts left alone', async () => {
     await generateWith({ ok: true, validation: validation('rejected', { errors: [{ code: '390E01', message: 'err' }] }) });
     expect(toast.success).not.toHaveBeenCalled();
     await waitFor(() => expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(2));
-    expect(listReceiptsMock).not.toHaveBeenCalled();
+    expect(attachmentsChanges).toEqual([]);
     // the AEAT answer is the popup's result step, not an error toast
     expect(toast.error).not.toHaveBeenCalled();
   });
@@ -1051,7 +1127,7 @@ describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)
       expect(toast.success).not.toHaveBeenCalled();
       expect(toast.error).not.toHaveBeenCalled();
       expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(1);
-      expect(listReceiptsMock).not.toHaveBeenCalled();
+      expect(attachmentsChanges).toEqual([]);
     },
   );
 
@@ -1060,7 +1136,7 @@ describe('FmModel390Page — the generated file validated by the AEAT (ETP-5716)
     expect(toast.error).toHaveBeenCalledWith('boom');
     expect(toast.success).not.toHaveBeenCalled();
     expect(fetchDeclarationIncidents).toHaveBeenCalledTimes(1);
-    expect(listReceiptsMock).not.toHaveBeenCalled();
+    expect(attachmentsChanges).toEqual([]);
   });
 
   it('the re-read after an AEAT answer reads the stored incidents, without recomputing the rules', async () => {
@@ -1144,6 +1220,38 @@ describe('FmModel390Page — TopBar breadcrumb', () => {
     expect(items.filter(item => item.onClick).map(item => item.label)).toEqual(['Modelos Fiscales']);
     act(() => { items[1].onClick(); });
     expect(p.onBack).toHaveBeenCalledTimes(1);
+  });
+});
+
+// ETP-5716 (live QA) — the ignored-draft banner named the periods "1, 2", which read like a count.
+// Months are month names joined naturally, quarters "1T" / "Q1".
+describe('FmModel390Page — period names in the preload warnings', () => {
+  afterEach(() => {
+    i18nState.ui = null;
+    i18nState.locale = 'es_ES';
+  });
+
+  const bannerText = async (periods) => {
+    fetchPreload390.mockResolvedValue({ ...PRELOAD, warnings: [{ code: 'DRAFT_303_IGNORED', periods }] });
+    const view = render(<FmModel390Page decl={makeDecl()} {...props()} />);
+    goToBlock('resultado_liquidaciones');
+    const text = (await screen.findByTestId('Settlements303Table390__warning_DRAFT_303_IGNORED')).textContent;
+    view.unmount();
+    return text;
+  };
+
+  it('es_ES: month names joined with "y", quarters as 1T', async () => {
+    i18nState.ui = makeRealUI(loadLocaleDictionary('es_ES'));
+    expect(await bannerText('01,02')).toBe('Los 303 en borrador (enero y febrero) no se tienen en cuenta: un 303 presentado ya cubre esos periodos.');
+    expect(await bannerText('01,02,03')).toContain('(enero, febrero y marzo)');
+    expect(await bannerText('T1')).toContain('(1T)');
+  });
+
+  it('en_US: month names joined with "and", quarters as Q1', async () => {
+    i18nState.ui = makeRealUI(loadLocaleDictionary('en_US'));
+    i18nState.locale = 'en_US';
+    expect(await bannerText('01,02')).toBe('The draft 303 returns (January and February) are left out: a submitted 303 already covers those periods.');
+    expect(await bannerText('T1,T2')).toContain('(Q1 and Q2)');
   });
 });
 

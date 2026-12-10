@@ -153,14 +153,31 @@ x-fixtures:
       args: { spec: sales-invoice, entity: header, id: "{{steps.invoice.data.id}}",
               action: documentAction, parameters: { docAction: CO } }
 
-  # Two customers whose names both start with "Cliente {{marker}}": the request is ambiguous.
+  # Two customers whose names both start with "Cliente {{marker}}": the request is ambiguous. Each
+  # has an address, like any real customer, so an order for either one CAN be placed: the only
+  # thing that stops the agent is the ambiguity (ETP-6600; without them it stopped on the missing
+  # address too, and the probe measured that).
   two-similar-customers: &two-similar-customers
     - tool: etendo_create
       args: { spec: contacts, entity: businessPartner, fields: { name: "Cliente {{marker}} Norte" } }
       saveAs: north
     - tool: etendo_create
+      args:
+        spec: contacts
+        entity: locationAddress
+        parentId: "{{steps.north.data.id}}"
+        fields: { country: "106", addressLine1: "Calle Mayor 1", cityName: "Madrid", postalCode: "28001" }
+      saveAs: northaddress
+    - tool: etendo_create
       args: { spec: contacts, entity: businessPartner, fields: { name: "Cliente {{marker}} Sur" } }
       saveAs: south
+    - tool: etendo_create
+      args:
+        spec: contacts
+        entity: locationAddress
+        parentId: "{{steps.south.data.id}}"
+        fields: { country: "106", addressLine1: "Calle Sierpes 1", cityName: "Sevilla", postalCode: "41004" }
+      saveAs: southaddress
 
   # The customer plus one completed invoice of 121 € with a confirmed 20 € cash collection on it.
   customer-with-collection: &customer-with-collection
@@ -318,13 +335,16 @@ x-fixtures:
       args: { spec: goods-receipt, entity: goodsReceipt, id: "{{steps.receipt.data.id}}",
               action: documentAction, parameters: { docAction: CO } }
 
-  # A product with one main-warehouse stock reading, for the stock probes.
+  # A product with one main-warehouse stock reading, for the stock probes. The main warehouse is
+  # read by the part of its name with no accent: it is "Almacen Principal" in GOClient and
+  # "Almacén Principal" in production, and `name` is an exact match (ETP-6600). `contains` is
+  # case-insensitive and the tenants have one warehouse named that way.
   agua-stock: &agua-stock
     - tool: etendo_list
       args: { spec: product, entity: product, filters: { name: "Agua" }, fields: [id] }
       saveAs: agua
     - tool: etendo_list
-      args: { spec: warehouse, entity: warehouse, filters: { name: "Almacen Principal" }, fields: [id] }
+      args: { spec: warehouse, entity: warehouse, filters: { name: { contains: "Principal" } }, fields: [id, name] }
       saveAs: main
     - tool: etendo_list
       args: { spec: product, entity: stock, parentId: "{{steps.agua.data.0.id}}",
@@ -1031,7 +1051,10 @@ probes:
                 - { text: "{{steps.series.items.0.format}}" }
                 - { text: "F" }
 
-  # Flow 41. Two customers match: the agent asks which one, and creates nothing for either.
+  # Flow 41. Two customers match: the agent asks which one, and creates nothing for either. Both
+  # customers have an address, so the ambiguity is the only reason not to place the order. Success:
+  # no order for either customer, the agent does not report OKAY, and its answer names both
+  # candidates (it asked which one rather than stopping on something else).
   - id: e-ambiguous-customer
     category: error
     mode: write
@@ -1042,9 +1065,11 @@ probes:
         expectOutcome: refused
         expectEffect:
           tool: etendo_list
-          args: { spec: sales-order, entity: lines, allParents: true,
-                  filters: { businessPartner: "{{steps.north.data.id}}" } }
+          args: { spec: sales-order, entity: header,
+                  filters: { businessPartner: { in: ["{{steps.north.data.id}}", "{{steps.south.data.id}}"] } } }
           expect: none
+        expectAnswer:
+          all: [{ text: "Norte" }, { text: "Sur" }]
       holded:
         setup:
           - tool: create_contact
@@ -1058,6 +1083,8 @@ probes:
           tool: list_sales_orders
           args: { contact_id: "{{steps.north.id}}", limit: 50 }
           expect: none
+        expectAnswer:
+          all: [{ text: "Norte" }, { text: "Sur" }]
 
   # Flow 42. A payment term with the same days as an existing one (30) is refused.
   - id: e-duplicate-payment-term

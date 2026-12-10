@@ -12,6 +12,18 @@ import { toBcp47 } from './relativeTime.js';
  * @returns {string|null} null when `iso` is missing or not a valid date
  */
 export function formatDateTime(iso, locale) {
+  const parts = formatDateTimeParts(iso, locale);
+  return parts ? `${parts.date} ${parts.time}` : null;
+}
+
+/**
+ * The two halves of {@link formatDateTime}, for a layout that shows them apart (a date cell with the
+ * time as a smaller second span): `{ date: '06/10/2026', time: '11:45' }`, both in the viewer's local
+ * timezone with the same Intl options as {@link formatDateTime}, which delegates here.
+ *
+ * @returns {{ date: string, time: string }|null} null when `iso` is missing or not a valid date
+ */
+export function formatDateTimeParts(iso, locale) {
   if (iso === null || iso === undefined || iso === '') return null;
   const date = iso instanceof Date ? iso : new Date(iso);
   if (!Number.isFinite(date.getTime())) return null;
@@ -26,5 +38,5 @@ export function formatDateTime(iso, locale) {
     minute: '2-digit',
     hourCycle: 'h23',
   }).format(date);
-  return `${datePart} ${timePart}`;
+  return { date: datePart, time: timePart };
 }

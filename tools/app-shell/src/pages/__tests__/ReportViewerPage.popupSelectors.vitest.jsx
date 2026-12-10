@@ -113,6 +113,7 @@ vi.mock('@/components/ui/dialog', () => ({
   ),
   DialogHeader: ({ children }) => <div>{children}</div>,
   DialogTitle: ({ children }) => <h2>{children}</h2>,
+  DialogFooter: ({ children }) => <div>{children}</div>,
 }));
 
 import ReportViewerPage, { PopupMultiSelector } from '../ReportViewerPage.jsx';
@@ -466,7 +467,7 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
     await user.click(checkboxes[0]);
     await user.click(checkboxes[1]);
 
-    await user.click(screen.getByText('OK'));
+    await user.click(screen.getByText('accept'));
 
     // Confirmed tags should now show the partner names
     await waitFor(() => {
@@ -507,13 +508,8 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
 
     await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
 
-    // The sidebar now also has a top "cancel" action (data-testid="action-cancel")
-    // that reads the same 'cancel' i18n key — disambiguate by picking the
-    // modal's own cancel button (a plain <button> with no data-testid).
-    const cancelButtons = screen.getAllByText('cancel');
-    const modalCancelButton = cancelButtons
-      .map((el) => el.closest('button'))
-      .find((btn) => btn && !btn.hasAttribute('data-testid'));
+    // The sidebar also has a top "cancel" action reading the same 'cancel' key: take the dialog's own.
+    const modalCancelButton = within(screen.getByTestId('dialog')).getByText('cancel').closest('button');
     expect(modalCancelButton).toBeTruthy();
     await user.click(modalCancelButton);
 
@@ -537,7 +533,7 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
 
     const checkbox = screen.getByRole('checkbox');
     await user.click(checkbox);
-    await user.click(screen.getByText('OK'));
+    await user.click(screen.getByText('accept'));
 
     await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
 
@@ -547,6 +543,35 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
     await waitFor(() => {
       expect(screen.queryByText('Acme')).not.toBeInTheDocument();
     });
+  });
+
+  // The picker remounts when its accordion section is folded and reopened, seeded from names only: the page hands
+  // back the rows `onChange` gave it (`items`), so the pinned committed inactive row keeps its marker.
+  it('keeps the inactive marker of a committed row after its section is folded and reopened', async () => {
+    const user = userEvent.setup();
+    let firstPage = [{ id: 'bp1', name: 'Acme', active: 'N' }];
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      if (url === '/api/reports') return Promise.resolve(makeReportsListResponse({ ...MULTI_REPORT, sections: [{ id: 'primary', label: { en_US: 'Primary' } }] }));
+      if (typeof url === 'string' && url.includes('businessPartner')) return Promise.resolve(makeSelectorResponse(firstPage));
+      return Promise.resolve(makeSelectorResponse([]));
+    });
+
+    render(<ReportViewerPage />);
+    await user.click(await screen.findByTestId('PopupMultiSelector__open'));
+    await user.click(await screen.findByRole('checkbox', { name: /Acme/ }));
+    await user.click(screen.getByTestId('PopupMultiSelector__confirm'));
+
+    await user.click(screen.getByTestId('ReportSidebar__section-primary'));
+    expect(screen.queryByTestId('PopupMultiSelector__open')).toBeNull();
+    await user.click(screen.getByTestId('ReportSidebar__section-primary'));
+
+    firstPage = [{ id: 'bp2', name: 'Globex', active: 'Y' }]; // the committed row is not on the first page any more
+    await user.click(await screen.findByTestId('PopupMultiSelector__open'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    const [pinned, other] = screen.getAllByTestId('PopupMultiSelector__option');
+    expect(within(pinned).getByRole('checkbox', { name: /Acme/ })).toBeChecked();
+    expect(within(pinned).getByTestId('PopupMultiSelector__inactive')).toBeInTheDocument();
+    expect(within(other).queryByTestId('PopupMultiSelector__inactive')).toBeNull();
   });
 
   it('shows "N more" indicator when more than 3 partners are confirmed', async () => {
@@ -567,7 +592,7 @@ describe('ReportViewerPage — popup multi-select (PopupMultiSelector)', () => {
     for (const cb of checkboxes) {
       await user.click(cb);
     }
-    await user.click(screen.getByText('OK'));
+    await user.click(screen.getByText('accept'));
 
     await waitFor(() => {
       expect(screen.getByText('andNMore')).toBeInTheDocument();
@@ -608,7 +633,7 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('Business Partner')).toBeInTheDocument());
 
-    const input = screen.getByPlaceholderText('Search Business Partner…');
+    const input = screen.getByPlaceholderText('search Business Partner…');
     await user.type(input, 'Ac');
 
     await waitFor(() => {
@@ -632,7 +657,7 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('Business Partner')).toBeInTheDocument());
 
-    const input = screen.getByPlaceholderText('Search Business Partner…');
+    const input = screen.getByPlaceholderText('search Business Partner…');
     await user.type(input, 'Ac');
     await waitFor(() => expect(screen.getByText('Acme Corp')).toBeInTheDocument());
     await user.click(screen.getByText('Acme Corp'));
@@ -664,7 +689,7 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('Partners')).toBeInTheDocument());
 
-    const input = screen.getByPlaceholderText('Search Partners…');
+    const input = screen.getByPlaceholderText('search Partners…');
     await user.type(input, 'Ac');
     await waitFor(() => expect(screen.getByText('Acme')).toBeInTheDocument());
     await user.click(screen.getByText('Acme'));
@@ -674,8 +699,8 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
       expect(screen.getAllByText('Acme').length).toBeGreaterThanOrEqual(1);
     });
 
-    // Clicking the &times; on the tag removes it
-    const removeButtons = screen.getAllByText('×');
+    // Clicking the X on the tag (its accessible name is the remove-filter label) removes it
+    const removeButtons = screen.getAllByRole('button', { name: 'dynamicReportRemoveFilter' });
     await user.click(removeButtons[0]);
 
     await waitFor(() => {
@@ -706,7 +731,7 @@ describe('ReportViewerPage — inline SearchInput dropdown (default, non-drawer)
     await waitFor(() => expect(screen.getByText('Warehouse')).toBeInTheDocument());
 
     // minLength=0 (dropdown inputStyle) triggers a fetch on focus without typing
-    const input = screen.getByPlaceholderText('Search Warehouse…');
+    const input = screen.getByPlaceholderText('search Warehouse…');
     await user.click(input);
 
     await waitFor(() => {
@@ -753,7 +778,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     await waitFor(() => expect(screen.getByText('Warehouse')).toBeInTheDocument());
 
     await waitFor(() => {
-      const input = screen.getByPlaceholderText('Search Warehouse…');
+      const input = screen.getByPlaceholderText('search Warehouse…');
       expect(input).toHaveValue('Main Warehouse');
     });
   });
@@ -770,7 +795,7 @@ describe('ReportViewerPage — ReportViewer cross-frame + print + auto-default b
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('Warehouse')).toBeInTheDocument());
     // Should not crash; input remains empty since the auto-default fetch failed
-    const input = screen.getByPlaceholderText('Search Warehouse…');
+    const input = screen.getByPlaceholderText('search Warehouse…');
     expect(input).toHaveValue('');
   });
 
@@ -1842,8 +1867,8 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     expect(screen.getByTestId('PopupMultiSelector__maxItems')).toBeEmptyDOMElement(); // unchecking frees a slot
     expect(c).not.toBeDisabled();
     await user.click(c);
-    await user.click(screen.getByText('OK'));
-    expect(onChange).toHaveBeenCalledWith('b,c', 'Beta, Gamma', ['Beta', 'Gamma']);
+    await user.click(screen.getByText('accept'));
+    expect(onChange).toHaveBeenCalledWith('b,c', 'Beta, Gamma', ['Beta', 'Gamma'], [{ id: 'b', name: 'Beta' }, { id: 'c', name: 'Gamma' }]);
   });
 
   it('seeds one chip per entry of displayNames, so a name with a comma stays one chip', async () => {
@@ -1851,5 +1876,231 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
     render(<PopupMultiSelector selector="bpartner" label="Contacts" value="i1,i2" displayValue="A, B, Acme, S.L." displayNames={['A, B', 'Acme, S.L.']} onChange={vi.fn()} />);
     expect(screen.getByText('A, B')).toBeInTheDocument();
     expect(screen.getByText('Acme, S.L.')).toBeInTheDocument();
+  });
+
+  it('toggles exactly once per click on a row, whether the text or the box is clicked', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'a', name: 'Acme' }, { id: 'b', name: 'Beta' }]));
+    const onChange = vi.fn();
+    render(<PopupMultiSelector selector="bpartner" label="Contacts" onChange={onChange} />);
+    await user.click(screen.getByText('Contacts'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    const [rowA, rowB] = screen.getAllByTestId('PopupMultiSelector__option');
+    await user.click(within(rowA).getByText('Acme'));
+    expect(within(rowA).getByRole('checkbox')).toBeChecked();
+    await user.click(within(rowB).getByRole('checkbox'));
+    expect(within(rowB).getByRole('checkbox')).toBeChecked();
+    await user.click(screen.getByText('accept'));
+    expect(onChange).toHaveBeenCalledWith('a,b', 'Acme, Beta', ['Acme', 'Beta'], [{ id: 'a', name: 'Acme' }, { id: 'b', name: 'Beta' }]);
+  });
+
+  it('names the checkbox by the row text', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'a', name: 'Acme' }]));
+    render(<PopupMultiSelector selector="bpartner" label="Contacts" onChange={vi.fn()} />);
+    await user.click(screen.getByText('Contacts'));
+    expect(await screen.findByRole('checkbox', { name: 'Acme' })).not.toBeChecked();
+  });
+
+  it('gives each confirmed chip a remove button named for the filter, and removes only that chip', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([]));
+    const onChange = vi.fn();
+    render(<PopupMultiSelector selector="bpartner" label="Contacts" value="i1,i2" displayValue="Acme, Beta" displayNames={['Acme', 'Beta']} onChange={onChange} />);
+    const remove = screen.getAllByRole('button', { name: 'dynamicReportRemoveFilter' });
+    expect(remove).toHaveLength(2);
+    await user.click(remove[0]);
+    expect(onChange).toHaveBeenCalledWith('i2', 'Beta', ['Beta'], [{ id: 'i2', name: 'Beta' }]);
+  });
+  // ETP-6618 (QA CP-8d): a committed row the first page does not hold (hundreds of System taxes) still reopens checked, on top.
+  it('reopens with the committed rows checked and on top, even when the first page does not list them', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'x', name: 'Another tax' }]));
+    render(<PopupMultiSelector selector="tax" label="Taxes" value="t1,t2" displayValue="IVA Normal, Entregas IVA 21%" displayNames={['IVA Normal', 'Entregas IVA 21%']} onChange={vi.fn()} />);
+    await user.click(screen.getByText('editSelection'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(3));
+    const rows = screen.getAllByTestId('PopupMultiSelector__option');
+    expect(within(rows[0]).getByRole('checkbox', { name: 'IVA Normal' })).toBeChecked();
+    expect(within(rows[1]).getByRole('checkbox', { name: 'Entregas IVA 21%' })).toBeChecked();
+    expect(within(rows[2]).getByRole('checkbox', { name: 'Another tax' })).not.toBeChecked();
+  });
+
+  // ETP-6618: the chips are seeded from names only, so the host hands back what `onChange` gave it (`items`) and a
+  // pinned committed row keeps the inactive marker a search result shows.
+  it('hands the picked rows back with their active flag, and a remount fed those items pins the inactive row marked', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'n1', name: 'IVA Normal', active: 'N' }]));
+    const onChange = vi.fn();
+    const first = render(<PopupMultiSelector selector="tax" label="Taxes" onChange={onChange} />);
+    await user.click(screen.getByText('Taxes'));
+    await user.click(await screen.findByRole('checkbox', { name: /IVA Normal/ }));
+    await user.click(screen.getByText('accept'));
+    const items = onChange.mock.calls.at(-1)[3];
+    expect(items).toEqual([{ id: 'n1', name: 'IVA Normal', active: 'N' }]);
+    first.unmount();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'x', name: 'Another tax', active: 'Y' }]));
+    render(<PopupMultiSelector selector="tax" label="Taxes" value="n1" displayNames={['IVA Normal']} items={items} onChange={onChange} />);
+    await user.click(screen.getByText('editSelection'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    const [pinned, other] = screen.getAllByTestId('PopupMultiSelector__option');
+    expect(within(pinned).getByTestId('PopupMultiSelector__inactive')).toBeInTheDocument();
+    expect(within(other).queryByTestId('PopupMultiSelector__inactive')).toBeNull();
+    // Kept as it was, the row's flag goes back out with the next confirm.
+    await user.click(screen.getByText('accept'));
+    expect(onChange.mock.calls.at(-1)[3]).toEqual([{ id: 'n1', name: 'IVA Normal', active: 'N' }]);
+  });
+
+  it('pins a committed row with no marker when the host passes no items', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([{ id: 'x', name: 'Another tax', active: 'Y' }]));
+    render(<PopupMultiSelector selector="tax" label="Taxes" value="n1" displayNames={['IVA Normal']} onChange={vi.fn()} />);
+    await user.click(screen.getByText('editSelection'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(2));
+    expect(screen.queryByTestId('PopupMultiSelector__inactive')).toBeNull();
+  });
+});
+
+// ETP-6618: opt-in `paged` — limit/offset requests, an end-of-list sentinel, id dedupe, stale-answer drop and retry.
+describe('PopupMultiSelector — paged list (ETP-6618)', () => {
+  const RealIntersectionObserver = globalThis.IntersectionObserver;
+  let observers;
+  const row = (id) => ({ id, name: `Row ${id}` });
+  const page = (ids, hasMore) => makeSelectorResponse(ids.map(row), { hasMore });
+  const failed = () => ({ ok: false, status: 500, json: () => Promise.resolve({}) });
+  const selectorUrls = () => globalThis.fetch.mock.calls.map(([url]) => url).filter((url) => url.includes('/sws/report-selectors/'));
+  const paramsOf = (url) => new URL(url, 'http://localhost').searchParams;
+  const rowNames = () => screen.queryAllByTestId('PopupMultiSelector__option').map((r) => r.textContent);
+  // Fires the live end-of-list observer, as the browser does when the sentinel scrolls into view.
+  const scrollToEnd = () => act(() => { observers.filter((o) => o.live).at(-1).callback([{ isIntersecting: true }]); });
+  // Answers each request by its offset (and query): `byOffset[offset]` is a response or a function returning one.
+  const serve = (byOffset, byQuery = {}) => {
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      const p = paramsOf(url);
+      const answer = p.get('q') ? byQuery[p.get('q')] : byOffset[p.get('offset') ?? '0'];
+      return Promise.resolve(typeof answer === 'function' ? answer() : answer);
+    });
+  };
+  const open = async (user, props = {}) => {
+    render(<PopupMultiSelector selector="tax" label="Taxes" onChange={vi.fn()} paged {...props} />);
+    await user.click(screen.getByText(props.value ? 'editSelection' : 'Taxes'));
+  };
+
+  beforeEach(() => {
+    observers = [];
+    globalThis.IntersectionObserver = class {
+      constructor(callback) { this.callback = callback; this.live = true; observers.push(this); }
+      observe() {}
+      unobserve() {}
+      disconnect() { this.live = false; }
+    };
+  });
+  afterEach(() => {
+    globalThis.IntersectionObserver = RealIntersectionObserver;
+    vi.restoreAllMocks();
+  });
+
+  it('asks for limit/offset and appends the next page at the end of the list, listing a repeated id once', async () => {
+    const user = userEvent.setup();
+    serve({ 0: page(['a', 'b'], true), 2: page(['b', 'c'], true) });
+    await open(user);
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b']));
+    expect(paramsOf(selectorUrls()[0]).get('limit')).toBe('20');
+    expect(paramsOf(selectorUrls()[0]).get('offset')).toBe('0');
+    expect(screen.getByTestId('PopupMultiSelector__more')).toBeInTheDocument();
+    scrollToEnd();
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b', 'Row c']));
+    expect(paramsOf(selectorUrls()[1]).get('offset')).toBe('2');
+    expect(screen.getByTestId('PopupMultiSelector__more')).toBeInTheDocument(); // the page added a row and hasMore holds
+  });
+
+  it.each([
+    ['the server answers hasMore:false', page(['c'], false), ['Row a', 'Row b', 'Row c']],
+    ['the page adds no new row, even with hasMore:true', page(['a', 'b'], true), ['Row a', 'Row b']],
+  ])('stops paging when %s', async (_name, second, expected) => {
+    const user = userEvent.setup();
+    serve({ 0: page(['a', 'b'], true), 2: second });
+    await open(user);
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b']));
+    scrollToEnd();
+    await waitFor(() => expect(selectorUrls()).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('PopupMultiSelector__more')).toBeNull());
+    expect(rowNames()).toEqual(expected);
+  });
+
+  it('restarts a new search from offset 0 and drops the answer of the page still in flight', async () => {
+    const user = userEvent.setup();
+    let answerLatePage;
+    const latePage = new Promise((resolve) => { answerLatePage = resolve; });
+    serve({ 0: page(['a', 'b'], true), 2: () => latePage }, { z: page(['z'], false) });
+    await open(user);
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b']));
+    scrollToEnd();
+    await waitFor(() => expect(selectorUrls()).toHaveLength(2));
+    await user.type(screen.getByLabelText('search'), 'z');
+    await waitFor(() => expect(rowNames()).toEqual(['Row z']));
+    const searchUrl = paramsOf(selectorUrls().at(-1));
+    expect([searchUrl.get('q'), searchUrl.get('offset')]).toEqual(['z', '0']);
+    await act(async () => { answerLatePage(page(['late'], true)); await latePage; });
+    expect(rowNames()).toEqual(['Row z']);
+  });
+
+  it('shows the error and a retry when a later page fails, with no sentinel; retry loads that page', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    serve({ 0: page(['a'], true), 1: () => (++attempts === 1 ? failed() : page(['b'], false)) });
+    await open(user);
+    await waitFor(() => expect(rowNames()).toEqual(['Row a']));
+    scrollToEnd();
+    expect(await screen.findByTestId('PopupMultiSelector__loadMoreError')).toHaveTextContent('searchPopupError');
+    expect(screen.queryByTestId('PopupMultiSelector__more')).toBeNull();
+    expect(rowNames()).toEqual(['Row a']);
+    await user.click(screen.getByRole('button', { name: 'retry' }));
+    await waitFor(() => expect(rowNames()).toEqual(['Row a', 'Row b']));
+    expect(screen.queryByTestId('PopupMultiSelector__loadMoreError')).toBeNull();
+    expect(selectorUrls().map((url) => paramsOf(url).get('offset'))).toEqual(['0', '1', '1']);
+  });
+
+  it('shows the error and a retry (not "no results") when the first page fails; retry asks offset 0 again', async () => {
+    const user = userEvent.setup();
+    let attempts = 0;
+    serve({ 0: () => (++attempts === 1 ? failed() : page(['a'], false)) });
+    await open(user);
+    expect(await screen.findByTestId('PopupMultiSelector__loadMoreError')).toHaveTextContent('searchPopupError');
+    expect(screen.queryByText('noResults')).toBeNull();
+    expect(screen.queryByTestId('PopupMultiSelector__more')).toBeNull();
+    await user.click(screen.getByRole('button', { name: 'retry' }));
+    await waitFor(() => expect(rowNames()).toEqual(['Row a']));
+    expect(screen.queryByTestId('PopupMultiSelector__loadMoreError')).toBeNull();
+    expect(selectorUrls().map((url) => paramsOf(url).get('offset'))).toEqual(['0', '0']);
+  });
+
+  it('lists a pinned committed row once when a later page returns it', async () => {
+    const user = userEvent.setup();
+    serve({ 0: page(['x'], true), 1: makeSelectorResponse([{ id: 't1', name: 'IVA Normal' }, row('y')], { hasMore: false }) });
+    await open(user, { value: 't1', displayNames: ['IVA Normal'] });
+    await waitFor(() => expect(rowNames()).toEqual(['IVA Normal', 'Row x']));
+    scrollToEnd();
+    await waitFor(() => expect(rowNames()).toEqual(['IVA Normal', 'Row x', 'Row y']));
+    expect(screen.getByRole('checkbox', { name: 'IVA Normal' })).toBeChecked();
+  });
+
+  describe('unpaged (default)', () => {
+    it('asks without limit/offset and offers no sentinel even when the server says hasMore', async () => {
+      const user = userEvent.setup();
+      serve({ 0: page(['a'], true) });
+      await open(user, { paged: false });
+      await waitFor(() => expect(rowNames()).toEqual(['Row a']));
+      const first = paramsOf(selectorUrls()[0]);
+      expect([first.has('limit'), first.has('offset')]).toEqual([false, false]);
+      expect(screen.queryByTestId('PopupMultiSelector__more')).toBeNull();
+    });
+
+    it('still shows "no results" and no retry when the first page fails', async () => {
+      const user = userEvent.setup();
+      serve({ 0: failed() });
+      await open(user, { paged: false });
+      expect(await screen.findByText('noResults')).toBeInTheDocument();
+      expect(screen.queryByTestId('PopupMultiSelector__loadMoreError')).toBeNull();
+    });
   });
 });
