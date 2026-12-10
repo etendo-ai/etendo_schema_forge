@@ -84,7 +84,7 @@ import {
   getAddLineWrapperStyle, buildDeleteRowHandler, getDraftModeCompleted, shouldRenderSaveActionsRow,
   onlySaveButtonForCompletedDoc, getDetailContentContainerClassName, getLinesTabsSectionClassName,
   computeIsDirty, shouldShowLinesEmptyState, DIMENSION_MACRO_KEYS, shouldShowLineActionButtons,
-  canShowAddLineArea, executeDetailProcessImpl, computeIsDirtyForGuard, splitCustomTabsByPlacement,
+  canShowAddLineArea, executeDetailProcessImpl, computeIsDirtyForGuard, splitCustomTabsByPlacement, belowStripTabs, isActiveBelowTab,
 } from './detailViewHelpers.jsx';
 
 // Re-exported for the suites that import these from 'DetailView.jsx'.
@@ -3085,8 +3085,8 @@ export function DetailView({
                     {customTabsAfterBottom && tabCustomTabs.length > 0 && (
                       <div className="mt-2">
                         <div className="flex items-center border-b border-border/50">
-                          {tabCustomTabs.map((ct, idx) => {
-                            const isActive = activeCustomBelowTab === idx;
+                          {belowStripTabs(tabCustomTabs, customTabVisibility, isNew).map((ct, idx, shown) => {
+                            const isActive = isActiveBelowTab(ct, shown, activeCustomBelowTab);
                             return (
                               <TabStripButton
                                 key={customTabKey(ct)}
@@ -3103,7 +3103,7 @@ export function DetailView({
                           })}
                         </div>
                         <div>
-                          {renderCustomTabPanels((ct, idx) => activeCustomBelowTab === idx)}
+                          {renderCustomTabPanels((ct) => isActiveBelowTab(ct, belowStripTabs(tabCustomTabs, customTabVisibility, isNew), activeCustomBelowTab))}
                         </div>
                       </div>
                     )}

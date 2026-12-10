@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/components/custom-fields/customFieldsRecord.js
 import { describe, it, expect } from 'vitest';
 import {
-  buildWritePayload, draftRefusals, sortedDefinitions, storedValues, toFormFields,
+  buildWritePayload, sortedDefinitions, storedValues, toFormFields,
 } from '../customFieldsRecord.js';
 
 const record = {
@@ -38,11 +38,7 @@ describe('customFieldsRecord (ETP-6590)', () => {
     const stored = storedValues(record, defs);
     expect(buildWritePayload(stored, { L1: 'A', D2: '2026-12-10', N3: '7' }, defs)).toEqual({ L1: 'A', N3: 7 });
     expect(buildWritePayload(stored, { D2: '' }, defs)).toEqual({ D2: null });
-  });
-
-  it('refuses clearing a mandatory value but not an already-empty one', () => {
-    const stored = storedValues(record, defs);
-    expect(draftRefusals(stored, { N3: '' }, defs)).toEqual({ N3: 'fieldRequired' });
-    expect(draftRefusals({ ...stored, N3: '' }, { N3: '' }, defs)).toEqual({});
+    // No client-side mandatory rule: clearing a mandatory value is sent; the backend decides.
+    expect(buildWritePayload(stored, { N3: '' }, defs)).toEqual({ N3: null });
   });
 });

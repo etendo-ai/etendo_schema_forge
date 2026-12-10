@@ -23635,7 +23635,6 @@
     "customFieldsTypeUnknown": "Tipo desconocido ({type})",
     "customFieldsOptionDuplicate": "Otra opción de este campo ya usa ese valor. Cambiá la etiqueta y volvé a intentarlo.",
     "customFields": "Campos personalizables",
-    "customFieldsTabSaveFirstHint": "Guardá el registro antes de completar sus campos personalizables",
     "customFieldsTabSaved": "Campos personalizables guardados",
     "customFieldsTabLockedHint": "Este registro ya no admite cambios en sus campos personalizables."
   },

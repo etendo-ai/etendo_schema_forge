@@ -8,7 +8,7 @@ import { EntityForm } from '@/components/contract-ui/EntityForm.jsx';
 import { useUnsavedChangesGuard } from '@/hooks/useUnsavedChangesGuard.js';
 import { readRecordFields, writeRecordFields } from '@/pages/custom-fields/customFieldsApi.js';
 import {
-  buildWritePayload, changedKeys, draftRefusals, formData, sortedDefinitions, storedValues, toFormFields,
+  buildWritePayload, changedKeys, formData, sortedDefinitions, storedValues, toFormFields,
 } from './customFieldsRecord.js';
 
 /**
@@ -18,8 +18,8 @@ import {
  * without it never mounts this component (DetailView → splitCustomTabsByPlacement).
  *
  * Props (DetailView passes the record props to every tab-placement custom component; see AttachmentsTab):
- *   recordId, data, isNew   - the record. A new record has no id to read against: the tab is disabled with a
- *                             save-first hint (statics below), and renders that hint if it is shown anyway.
+ *   recordId, data, isNew   - the record. A new record has no id to read against: the tab is hidden until the
+ *                             record is saved (static `hiddenWhileNew`, read by DetailView) and renders nothing.
  *   spec                    - the window's spec, the `attrSpec` of both calls.
  *   tableName, config       - accepted for the generator's item shape; the record calls need only the spec.
  *   accessReadOnly          - the role only reads the window: the values are shown, never editable.
@@ -118,11 +118,6 @@ export default function CustomFieldsTab({
   }, []);
 
   const save = useCallback(async () => {
-    const refusals = draftRefusals(stored, draft, definitions);
-    if (Object.keys(refusals).length > 0) {
-      setFieldErrors(Object.fromEntries(Object.entries(refusals).map(([id, key]) => [id, ui(key)])));
-      return false;
-    }
     const values = buildWritePayload(stored, draft, definitions);
     if (Object.keys(values).length === 0) return true;
     setSaving(true);
@@ -149,13 +144,7 @@ export default function CustomFieldsTab({
 
   useUnsavedChangesGuard(dirty, save);
 
-  if (!persisted) {
-    return (
-      <p className="rounded-md border border-dashed border-border p-6 text-center text-sm text-muted-foreground" data-testid="custom-fields-save-first-hint">
-        {ui('customFieldsTabSaveFirstHint')}
-      </p>
-    );
-  }
+  if (!persisted) return null;
 
   if (loadError && !record) {
     return (
@@ -206,6 +195,6 @@ export default function CustomFieldsTab({
   );
 }
 
-// Read by DetailView (getCustomTabSaveFirstHint): a new record has no id to read or write the values against.
-CustomFieldsTab.requiresSavedRecord = true;
-CustomFieldsTab.savedRecordHintKey = 'customFieldsTabSaveFirstHint';
+// Read by DetailView (isCustomTabShown): a new record has no id to read or write the values against, and
+// whether the window has custom fields is only known per record, so the tab appears once the record is saved.
+CustomFieldsTab.hiddenWhileNew = true;

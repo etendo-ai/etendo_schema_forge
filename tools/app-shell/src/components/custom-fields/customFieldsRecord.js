@@ -106,16 +106,3 @@ export function buildWritePayload(stored, draft, definitions) {
   for (const id of changedKeys(stored, draft, definitions)) values[id] = toWireValue(byId.get(id).dataType, draft[id]);
   return values;
 }
-
-/**
- * Edits the client refuses before asking the server: clearing a mandatory field that had a value. A mandatory
- * field that was already empty does not block saving the others. Returns `{ <id>: messageKey }`.
- */
-export function draftRefusals(stored, draft, definitions) {
-  const refusals = {};
-  for (const def of definitions) {
-    if (def.mandatory !== true || !Object.hasOwn(draft, def.id)) continue;
-    if (normalized(draft[def.id]) === '' && normalized(stored[def.id]) !== '') refusals[def.id] = 'fieldRequired';
-  }
-  return refusals;
-}

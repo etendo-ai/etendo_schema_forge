@@ -90,9 +90,11 @@ describe('CustomFieldsTab (ETP-6590)', () => {
     expect((await screen.findByTestId('cf-err-N1')).textContent).toBe('Bad number');
   });
 
-  it('does not read a new record and shows the save-first hint', () => {
-    render(<CustomFieldsTab recordId="new" isNew data={{}} spec="sales-order" />);
+  it('renders nothing and reads nothing on a new record, and declares itself hidden while new', () => {
+    const { container } = render(<CustomFieldsTab recordId="new" isNew data={{}} spec="sales-order" />);
     expect(mockApiFetch).not.toHaveBeenCalled();
-    expect(screen.getByTestId('custom-fields-save-first-hint')).toBeTruthy();
+    expect(container.innerHTML).toBe('');
+    expect(CustomFieldsTab.hiddenWhileNew).toBe(true);
+    expect(CustomFieldsTab.requiresSavedRecord).toBeUndefined();
   });
 });

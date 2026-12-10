@@ -27726,7 +27726,6 @@
     "customFieldsTypeUnknown": "Unknown type ({type})",
     "customFieldsOptionDuplicate": "Another option of this field already uses that value. Change the label and try again.",
     "customFields": "Custom fields",
-    "customFieldsTabSaveFirstHint": "Save the record before filling in its custom fields",
     "customFieldsTabSaved": "Custom fields saved",
     "customFieldsTabLockedHint": "This record no longer accepts changes to its custom fields."
   },
