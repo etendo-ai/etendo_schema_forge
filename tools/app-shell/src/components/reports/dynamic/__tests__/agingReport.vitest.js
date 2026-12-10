@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/components/reports/dynamic/agingReport.js
 import {
   agingAmountFields, agingBracketColumns, agingBracketDefaults, agingBracketsError, agingDocBalance, agingExportShowDetails, agingFilterRows, agingInitialState,
-  agingIsOpen, agingNextSort, agingQueryParams, agingRequestBody, agingSortRows, agingSource, agingTotals,
+  agingIsOpen, agingNextSort, agingOverdueAmount, agingOverdueRows, agingQueryParams, agingRequestBody, agingShortcuts, agingSortRows, agingSource, agingTotals,
 } from '../agingReport.js';
 
 const REPORT = {
@@ -41,22 +41,23 @@ describe('agingInitialState / agingQueryParams / agingRequestBody', () => {
     expect(agingQueryParams({ ...state, bPartnerId: undefined, column2: undefined })).toMatchObject({ glId: '', bPartnerId: '', column2: '' });
   });
 
-  it('an empty bracket is sent as its contract default, in every param of the request', () => {
-    const state = { orgId: 'O1', dateTo: '2026-12-09', column1: '', column2: '  ', column3: '95', column4: undefined };
-    expect(agingQueryParams(state, '', agingBracketDefaults(REPORT))).toMatchObject({ column1: '30', column2: '60', column3: '95', column4: '120' });
+  it('the bracket limits are sent as typed: an empty one stays empty', () => {
+    const state = { orgId: 'O1', dateTo: '2026-12-09', column1: '30', column2: '  ', column3: '95', column4: undefined };
+    expect(agingQueryParams(state, '')).toMatchObject({ column1: '30', column2: '', column3: '95', column4: '' });
   });
 
-  it('agingBracketsError flags limits that do not strictly ascend, judged on the effective values', () => {
-    const defaults = agingBracketDefaults(REPORT);
+  it('agingBracketsError judges only the active prefix the handler computes', () => {
     const ok = { column1: '30', column2: '60', column3: '90', column4: '120' };
-    expect(agingBracketsError(ok, defaults)).toBeNull();
-    expect(agingBracketsError({ ...ok, column1: '90', column2: '30' }, defaults)).toBe('order');
-    expect(agingBracketsError({ ...ok, column2: '30' }, defaults)).toBe('order');
-    // equal is not ascending
-    expect(agingBracketsError({ ...ok, column2: '30' }, defaults)).toBe('order');
-    // an emptied bracket counts as its default: 100 > default 60 of column2 is invalid, 40 is valid
-    expect(agingBracketsError({ ...ok, column1: '100', column2: '' }, defaults)).toBe('order');
-    expect(agingBracketsError({ ...ok, column1: '40', column2: '' }, defaults)).toBeNull();
+    expect(agingBracketsError(ok)).toBeNull();
+    expect(agingBracketsError({ ...ok, column1: '90', column2: '30' })).toBe('order');
+    expect(agingBracketsError({ ...ok, column2: '30' })).toBe('order'); // equal is not ascending
+    // emptying column2..4 is never an error, and what follows the first empty limit is ignored
+    expect(agingBracketsError({ ...ok, column4: '' })).toBeNull();
+    expect(agingBracketsError({ ...ok, column2: '', column3: '10' })).toBeNull();
+    expect(agingBracketsError({ column1: '30', column2: '', column3: '', column4: '' })).toBeNull();
+    // an empty column1 means the defaults: valid whatever follows
+    expect(agingBracketsError({ ...ok, column1: '', column2: '5' })).toBeNull();
+    expect(agingBracketDefaults(REPORT)).toEqual({ column1: '30', column2: '60', column3: '90', column4: '120' });
   });
 
   it('the body merges the contract body and params and always asks for the documents', () => {
@@ -135,5 +136,40 @@ describe('totals, document balance, filter, sort, fold', () => {
     expect(agingExportShowDetails(rows, { all: false, flipped: new Set() })).toBe(false);
     expect(agingExportShowDetails(rows, { all: false, flipped: new Set(['b2']) })).toBe(true);
     expect(agingExportShowDetails(rows, { all: true, flipped: new Set() })).toBe(true);
+  });
+});
+
+describe('agingOverdueAmount / agingOverdueRows / agingShortcuts', () => {
+  const rows = [
+    { bPartnerId: 'A', current: 10, days30: 0, days150plus: 0, docs: [{ docNo: '1', current: 10 }] },
+    { bPartnerId: 'B', current: 5, days30: 2, days60: 3, docs: [{ docNo: '2', current: 5 }, { docNo: '3', days60: 3 }, { docNo: '4', days30: 2 }] },
+    { bPartnerId: 'C', current: 1, days120: 4 },
+  ];
+
+  it('overdue is every bucket but current', () => {
+    expect(agingOverdueAmount(rows[0])).toBe(0);
+    expect(agingOverdueAmount(rows[1])).toBe(5);
+    expect(agingOverdueAmount({ days30: -3, days60: 2 })).toBe(-1);
+    expect(agingOverdueAmount(undefined)).toBe(0);
+  });
+
+  it('off keeps the rows as they are', () => {
+    expect(agingOverdueRows(rows, false)).toBe(rows);
+  });
+
+  it('on drops fully-current contacts and current documents, keeping every column, and does not mutate the input', () => {
+    const out = agingOverdueRows(rows, true);
+    expect(out.map((r) => r.bPartnerId)).toEqual(['B', 'C']);
+    expect(out[0].docs.map((d) => d.docNo)).toEqual(['3', '4']);
+    expect(out[0]).toMatchObject({ current: 5, days30: 2, days60: 3 });
+    expect(out[1]).not.toHaveProperty('docs');
+    expect(rows[1].docs).toHaveLength(3);
+  });
+
+  it('shortcuts come from currentDate, known kinds only; today when none is declared', () => {
+    const report = (shortcuts) => ({ parameters: [{ name: 'currentDate', shortcuts }] });
+    expect(agingShortcuts(report(['today', 'lastMonthEnd', 'bogus']))).toEqual(['today', 'lastMonthEnd']);
+    expect(agingShortcuts({ parameters: [{ name: 'currentDate' }] })).toEqual(['today']);
+    expect(agingShortcuts({})).toEqual(['today']);
   });
 });

@@ -137,6 +137,18 @@ export function matchingEndShortcut(dateTo, kinds, today, years) {
 }
 
 /**
+ * The end shortcuts of a single-date report as the panel needs them: `dates` (kind → date, null while it does not exist
+ * yet) and `active` (the kind `dateTo` equals). "Fin año ant." falls back to 31/12 of last year until the fiscal years load.
+ * Shared by the Stock and Aging views (one date, same shortcuts).
+ */
+export function endShortcutState(kinds, dateTo, today, years, yearsLoading) {
+  const dateOf = (kind) => endShortcutDate(kind, today, years) ?? (kind === 'lastFiscalYearEnd' && !yearsLoading ? `${Number(today.slice(0, 4)) - 1}-12-31` : null);
+  const dates = Object.fromEntries(kinds.map((kind) => [kind, dateOf(kind)]));
+  const active = matchingEndShortcut(dateTo, kinds.filter((k) => dates[k]), today, years) ?? kinds.find((k) => dates[k] && dates[k] === dateTo) ?? null;
+  return { dates, active };
+}
+
+/**
  * ETP-6083 — a report whose Desde is the ledger start (`dateFrom.role = 'ledgerStart'`): it never changes the
  * amounts (a balance at Hasta), only where the ledger drill starts. Always inside the fiscal year of Hasta, so
  * opening + movements = the balance: a value outside [year start, Hasta] is brought back to the year start.

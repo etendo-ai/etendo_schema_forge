@@ -109,16 +109,37 @@ describe('DynamicAgingView — opening and filters', () => {
     expect(sent('report_filter_applied')).toEqual([]);
   });
 
-  it('an emptied bracket is sent as its contract default and the field shows it as placeholder, with no error', async () => {
+  it('only Tramo 1 shows its default as placeholder; emptying Tramo 4 sends it empty and the table shows 3 brackets + ">90"', async () => {
     renderView();
     await loaded();
-    const field = screen.getByTestId('DynamicReportPanel__number-column1');
-    expect(field).toHaveAttribute('placeholder', '30');
-    fireEvent.change(field, { target: { value: '45' } });
+    expect(screen.getByTestId('DynamicReportPanel__number-column1')).toHaveAttribute('placeholder', '30');
+    expect(screen.getByTestId('DynamicReportPanel__number-column4')).toHaveAttribute('placeholder', '');
+    answer = { response: { ...ANSWER.response, meta: { column1: 30, column2: 60, column3: 90, column4: 120, showBucket2: true, showBucket3: true, showBucket4: false, lastBucketLabel: '>90' } } };
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__number-column4'), { target: { value: '' } });
     await waitFor(() => expect(queries()).toHaveLength(2));
-    fireEvent.change(field, { target: { value: '' } });
-    await waitFor(() => expect(queries()).toHaveLength(3));
-    expect(queries()[2].column1).toBe('30');
+    expect(queries()[1]).toMatchObject({ column1: '30', column3: '90', column4: '' });
+    expect(await screen.findByText('>90')).toBeInTheDocument();
+    expect(screen.getByText('60-90')).toBeInTheDocument();
+    expect(screen.queryByText('90-120')).toBeNull();
+    expect(screen.queryByTestId('DynamicAgingPanel__bracketsError')).toBeNull();
+    expect(window.location.search).toContain('column4=');
+  });
+
+  it('an empty Tramo 1 is sent empty (the handler falls back to the four defaults) with no error', async () => {
+    renderView();
+    await loaded();
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__number-column1'), { target: { value: '' } });
+    await waitFor(() => expect(queries()).toHaveLength(2));
+    expect(queries()[1].column1).toBe('');
+    expect(screen.queryByTestId('DynamicAgingPanel__bracketsError')).toBeNull();
+  });
+
+  it('limits after the first empty one are ignored by the validation', async () => {
+    renderView();
+    await loaded();
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__number-column2'), { target: { value: '' } });
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__number-column3'), { target: { value: '5' } });
+    await waitFor(() => expect(queries().length).toBeGreaterThan(1));
     expect(screen.queryByTestId('DynamicAgingPanel__bracketsError')).toBeNull();
   });
 
@@ -150,6 +171,120 @@ describe('DynamicAgingView — opening and filters', () => {
     await waitFor(() => expect(queries().at(-1).bPartnerId).toBe(''));
     await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
     expect(sent('report_filter_applied')).toHaveLength(1);
+  });
+});
+
+describe('DynamicAgingView — date shortcuts', () => {
+  const SHORTCUTS = ['today', 'lastMonthEnd', 'lastQuarterEnd', 'lastFiscalYearEnd'];
+
+  it('renders the shortcuts the contract declares, with today pressed on opening', async () => {
+    renderView();
+    await loaded();
+    for (const kind of SHORTCUTS) expect(screen.getByTestId(`DynamicReportPanel__shortcut-${kind}`)).toBeInTheDocument();
+    expect(screen.getByTestId('DynamicReportPanel__shortcut-today')).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByTestId('DynamicReportPanel__shortcut-lastMonthEnd')).toHaveAttribute('aria-pressed', 'false');
+  });
+
+  it.each([
+    ['lastMonthEnd', '2026-11-30'],
+    ['lastQuarterEnd', '2026-09-30'],
+    ['lastFiscalYearEnd', '2025-12-31'],
+  ])('%s sets the date to %s, sends one request and emits one period filter event', async (kind, date) => {
+    renderView();
+    await loaded();
+    await waitFor(() => expect(screen.getByTestId(`DynamicReportPanel__shortcut-${kind}`)).not.toBeDisabled());
+    fireEvent.click(screen.getByTestId(`DynamicReportPanel__shortcut-${kind}`));
+    await waitFor(() => expect(sent('report_filter_applied')).toHaveLength(1));
+    expect(screen.getByTestId('DynamicReportPanel__dateTo')).toHaveValue(date);
+    expect(queries()).toHaveLength(2);
+    expect(queries()[1].currentDate).toBe(date);
+    expect(sent('report_filter_applied')[0]).toMatchObject({ type: 'period', outcome: 'success' });
+    expect(screen.getByTestId(`DynamicReportPanel__shortcut-${kind}`)).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('the opening default (today) emits no filter event', async () => {
+    renderView();
+    await loaded();
+    expect(sent('report_filter_applied')).toEqual([]);
+  });
+
+  it('a contract without declared shortcuts keeps only "today"', async () => {
+    const params = REPORT.parameters.map(({ shortcuts, ...rest }) => rest);
+    renderView({ report: { ...REPORT, parameters: params } });
+    await loaded();
+    expect(screen.getByTestId('DynamicReportPanel__shortcut-today')).toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicReportPanel__shortcut-lastMonthEnd')).toBeNull();
+  });
+});
+
+describe('DynamicAgingView — overdue only', () => {
+  const OVERDUE_ANSWER = {
+    response: {
+      meta: ANSWER.response.meta,
+      data: [
+        ...ANSWER.response.data,
+        { bPartnerId: 'B3', bPartner: 'Gamma SL', current: 40, days30: 0, days60: 0, days150plus: 0, total: 40, credits: 0, net: 40,
+          docs: [{ invoiceId: 'INV3', docNo: 'F-300', dateInvoiced: '2026-12-01', current: 40 }] },
+      ],
+    },
+  };
+  const toggle = () => screen.getByTestId('DynamicReportPanel__toggle-overdueOnly');
+
+  it('is off by default and does not change the request', async () => {
+    answer = OVERDUE_ANSWER;
+    renderView();
+    await loaded();
+    expect(toggle()).not.toBeChecked();
+    expect(contactNames()).toEqual(['Alfa SL', 'Gamma SL', 'Zeta SA']);
+    fireEvent.click(toggle());
+    expect(queries()).toHaveLength(1);
+    await new Promise((r) => { setTimeout(r, 400); });
+    expect(queries()).toHaveLength(1);
+    expect(sent('report_filter_applied')).toEqual([]);
+  });
+
+  it('hides the contacts with nothing overdue, and inside a contact only the overdue documents; the footer sums the rows shown', async () => {
+    answer = {
+      response: {
+        meta: ANSWER.response.meta,
+        data: [
+          { ...OVERDUE_ANSWER.response.data[0], docs: [...OVERDUE_ANSWER.response.data[0].docs, { invoiceId: 'INV9', docNo: 'F-900', dateInvoiced: '2026-12-01', current: 7 }] },
+          OVERDUE_ANSWER.response.data[1],
+          OVERDUE_ANSWER.response.data[2],
+        ],
+      },
+    };
+    renderView();
+    await loaded();
+    fireEvent.click(toggle());
+    expect(contactNames()).toEqual(['Alfa SL', 'Zeta SA']);
+    fireEvent.click(screen.getAllByTestId('DynamicAgingTable__toggle')[1]); // Zeta SA
+    const docs = screen.getAllByTestId('DynamicAgingTable__doc');
+    expect(docs).toHaveLength(1);
+    expect(docs[0]).toHaveTextContent('F-200');
+    expect(screen.getByTestId('DynamicAgingTable__totals')).toHaveTextContent(formatCurrency(null, 190)); // 115 + 75, Gamma's 40 left out
+    expect(screen.getByTestId('DynamicAgingTable__totals')).not.toHaveTextContent(formatCurrency(null, 230));
+    expect(queries()).toHaveLength(1);
+  });
+
+  it('with nothing overdue shows the empty message', async () => {
+    answer = { response: { meta: ANSWER.response.meta, data: [OVERDUE_ANSWER.response.data[2]] } };
+    renderView();
+    await loaded();
+    fireEvent.click(toggle());
+    expect(screen.getByTestId('DynamicReportView__empty')).toBeInTheDocument();
+    expect(screen.queryByTestId('DynamicAgingTable__contact')).toBeNull();
+  });
+
+  it('"Limpiar filtros" turns it off', async () => {
+    answer = OVERDUE_ANSWER;
+    renderView();
+    await loaded();
+    fireEvent.click(toggle());
+    expect(contactNames()).toHaveLength(2);
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
+    expect(toggle()).not.toBeChecked();
+    expect(contactNames()).toHaveLength(3);
   });
 });
 

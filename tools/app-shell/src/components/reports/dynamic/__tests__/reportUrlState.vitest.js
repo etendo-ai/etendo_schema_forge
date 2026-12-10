@@ -382,6 +382,15 @@ describe('the aging report in the URL (ETP-6631)', () => {
       { name: 'column1', type: 'number' }, { name: 'column2', type: 'number' }, { name: 'column3', type: 'number' }, { name: 'column4', type: 'number' },
     ],
   };
+  const WITH_DEFAULTS = { ...AGING, parameters: AGING.parameters.map((p, i) => (p.name.startsWith('column') ? { ...p, default: 30 * Number(p.name.slice(6)) } : p)) };
+
+  it('an emptied bracket survives a reload (written as `column4=`), and is not confused with the default', () => {
+    const state = { orgId: 'ORG1', dateTo: '2026-12-09', bPartnerId: '', column1: '30', column2: '60', column3: '90', column4: '' };
+    const search = writeReportUrlState('', state, WITH_DEFAULTS, { orgId: 'ORG1', dateTo: '2026-12-09' });
+    expect(Object.fromEntries(new URLSearchParams(search))).toEqual({ column4: '' });
+    expect(readReportUrlState(search, WITH_DEFAULTS, { orgIds: ORGS })).toMatchObject({ column4: '' });
+    expect(readReportUrlState('', WITH_DEFAULTS, { orgIds: ORGS }).column4).toBeUndefined();
+  });
 
   it('reads the date as dateTo, the contact and the four limits; ignores a made-up date and a non numeric limit', () => {
     expect(readReportUrlState('?dateTo=2026-11-30&bPartnerId=B1&column1=45&column2=75&column3=100&column4=130', AGING, { orgIds: ORGS }))

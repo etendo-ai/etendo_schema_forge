@@ -1,35 +1,36 @@
 import { DateField } from '@/components/ui/date-field';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Input } from '@/components/ui/input';
 import { Field } from '@/components/forms/fields.jsx';
 import { PopupMultiSelector } from '@/components/reports/PopupMultiSelector.jsx';
 import { useUI } from '@/i18n';
-import DynamicReportPanel, { EndShortcuts, FoldButtons, PANEL_INPUT_CLASS, Section, orgOptions } from './DynamicReportPanel.jsx';
+import DynamicReportPanel, { EndShortcuts, FoldButtons, PANEL_INPUT_CLASS, SHORT_END_SHORTCUT_KEYS, Section, orgOptions } from './DynamicReportPanel.jsx';
 import ReportSelect from './ReportSelect.jsx';
 import { BRACKET_PARAMS } from './agingReport.js';
 import { MAX_PICKER_IDS } from './reportUrlState.js';
 
 const fieldId = (name) => `DynamicAgingPanel__field-${name}`;
-const TODAY_KEYS = { today: 'dynamicReportToday' };
 
-function PeriodSection({ state, onChange, today, label, sectionLabel }) {
+function PeriodSection({ state, onChange, shortcuts, shortcutDates, shortcut, onShortcut, label, sectionLabel }) {
   return (
     <Section title={sectionLabel('periodo')} data-testid="Section__agingPeriod">
       <Field label={label('currentDate')} htmlFor={fieldId('dateTo')} data-testid="Field__agingDate">
         <DateField id={fieldId('dateTo')} value={state.dateTo} onChange={(v) => onChange({ dateTo: v })} data-testid="DynamicReportPanel__dateTo" />
       </Field>
       <EndShortcuts
-        kinds={['today']}
-        keys={TODAY_KEYS}
-        shortcut={state.dateTo === today ? 'today' : null}
-        dates={{ today }}
-        onShortcut={() => onChange({ dateTo: today })}
+        kinds={shortcuts}
+        keys={SHORT_END_SHORTCUT_KEYS}
+        shortcut={shortcut}
+        dates={shortcutDates}
+        onShortcut={onShortcut}
         ariaLabel={label('currentDate')}
         data-testid="EndShortcuts__aging" />
     </Section>
   );
 }
 
-function ScopeSection({ state, onChange, pickers, label, sectionLabel }) {
+function ScopeSection({ state, onChange, pickers, label, sectionLabel, overdueOnly, onOverdueOnly }) {
+  const ui = useUI();
   return (
     <Section title={sectionLabel('alcance')} data-testid="Section__agingScope">
       {pickers.map((picker) => {
@@ -54,6 +55,9 @@ function ScopeSection({ state, onChange, pickers, label, sectionLabel }) {
           </div>
         );
       })}
+      <Checkbox className="text-sm" checked={overdueOnly} onChange={(e) => onOverdueOnly(e.target.checked)} data-testid="DynamicReportPanel__toggle-overdueOnly">
+        {ui('agingOverdueOnly')}
+      </Checkbox>
     </Section>
   );
 }
@@ -71,7 +75,7 @@ function BracketsSection({ state, onChange, label, sectionLabel, bracketDefaults
               inputMode="numeric"
               className={PANEL_INPUT_CLASS}
               value={state[name] ?? ''}
-              placeholder={bracketDefaults?.[name] ?? ''}
+              placeholder={name === 'column1' ? (bracketDefaults?.[name] ?? '') : ''}
               aria-invalid={bracketsError ? true : undefined}
               onChange={(e) => onChange({ [name]: e.target.value.replace(/\D/g, '').slice(0, 9) })}
               data-testid={`DynamicReportPanel__number-${name}`}
@@ -90,7 +94,7 @@ function BracketsSection({ state, onChange, label, sectionLabel, bracketDefaults
  * dynamic panel's own; only the sections differ. Everything applies on change, there is no "Generar informe".
  */
 export default function DynamicAgingPanel({
-  state, onChange, onReset, onExpandAll, onCollapseAll, today, orgs, pickers, label, sectionLabel,
+  state, onChange, onReset, onExpandAll, onCollapseAll, shortcuts, shortcutDates, shortcut, onShortcut, overdueOnly = false, onOverdueOnly, orgs, pickers, label, sectionLabel,
   collapsed, onToggleCollapsed, activeFilterCount, collapseRef, expandRef, bracketDefaults = null, bracketsError = null,
 }) {
   const ui = useUI();
@@ -107,8 +111,8 @@ export default function DynamicAgingPanel({
             data-testid="ReportSelect__aging" />
         </Section>
       )}
-      <PeriodSection state={state} onChange={onChange} today={today} label={label} sectionLabel={sectionLabel} data-testid="PeriodSection__aging" />
-      <ScopeSection state={state} onChange={onChange} pickers={pickers} label={label} sectionLabel={sectionLabel} data-testid="ScopeSection__aging" />
+      <PeriodSection state={state} onChange={onChange} shortcuts={shortcuts} shortcutDates={shortcutDates} shortcut={shortcut} onShortcut={onShortcut} label={label} sectionLabel={sectionLabel} data-testid="PeriodSection__aging" />
+      <ScopeSection state={state} onChange={onChange} pickers={pickers} overdueOnly={overdueOnly} onOverdueOnly={onOverdueOnly} label={label} sectionLabel={sectionLabel} data-testid="ScopeSection__aging" />
       <BracketsSection state={state} onChange={onChange} label={label} sectionLabel={sectionLabel} bracketDefaults={bracketDefaults} bracketsError={bracketsError} data-testid="BracketsSection__aging" />
       <Section title={sectionLabel('detalle') || ui('dynamicReportOptions')} data-testid="Section__agingDetail">
         <FoldButtons ui={ui} onExpandAll={onExpandAll} onCollapseAll={onCollapseAll} data-testid="FoldButtons__aging" />

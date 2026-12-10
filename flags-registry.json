@@ -2820,7 +2820,7 @@
         {
           "id": "aging-export-fold-not-exact",
           "kind": "open",
-          "note": "PROPOSED, not accepted. The export sends showDetails true when any contact is expanded and false otherwise; it cannot print only the contacts the user opened (that needs a core render, as buildRenderTaxes does for the Tax Report). The export also ignores the client-side search text and sort, and agingExportShowDetails looks at every row the handler returned, not only the rows shown. And therefore a user who expanded one contact exports the documents of every contact, and a user who searched or sorted exports the unfiltered, default-ordered report (a contact open only among rows the search hides still turns the details on).",
+          "note": "PROPOSED, not accepted. The export sends showDetails true when any contact is expanded and false otherwise; it cannot print only the contacts the user opened (that needs a core render, as buildRenderTaxes does for the Tax Report). The export also ignores the client-side search text, sort and the \"Solo vencido\" toggle, and agingExportShowDetails looks at every row the handler returned, not only the rows shown. And therefore a user who expanded one contact exports the documents of every contact, and a user who searched, sorted or ticked Solo vencido exports the unfiltered, default-ordered report (a contact open only among rows the search hides still turns the details on).",
           "refs": [
             "tools/app-shell/src/components/reports/dynamic/DynamicAgingView.jsx — exportAs",
             "tools/app-shell/src/components/reports/dynamic/agingReport.js — agingExportShowDetails"
@@ -2845,17 +2845,9 @@
         {
           "id": "aging-bracket-filter-type-undefined",
           "kind": "open",
-          "note": "PROPOSED, not accepted. The KPI definition of report_filter_applied (etendo-kpis idea #20) has no filter type for the bracket limits, so a change of column1..4 sends its request but emits no report_filter_applied. And therefore bracket usage is invisible to the filter-usage KPI until product defines a type.",
+          "note": "PROPOSED, not accepted. The KPI definition of report_filter_applied (etendo-kpis idea #20) has no filter type for the bracket limits, so a change of column1..4 sends its request but emits no report_filter_applied, and the client-side Solo vencido toggle (no request at all) emits none either. And therefore bracket usage is invisible to the filter-usage KPI until product defines a type.",
           "refs": [
             "tools/app-shell/src/components/reports/dynamic/reportTelemetry.js — AGING_FILTER_TYPES"
-          ]
-        },
-        {
-          "id": "aging-cleared-bracket-not-in-url",
-          "kind": "cosmetic",
-          "note": "PROPOSED, not accepted. A bracket limit the user clears (fewer brackets) is not written to the URL, which only carries digits; a reload brings the contract's default back. And therefore a shared link cannot carry a report with fewer than four brackets.",
-          "refs": [
-            "tools/app-shell/src/components/reports/dynamic/reportUrlState.js — writeReportUrlState"
           ]
         }
       ],

@@ -17,10 +17,11 @@ import { useReportLayout } from './useReportLayout.js';
 import { useReportQuery } from './useReportQuery.js';
 import { useRestoredPickerNames } from './useRestoredPickerNames.js';
 import { AGING_FILTER_TYPES, REPORT_EVENTS, filterTypeOf, trackReportEvent, useReportTelemetry } from './reportTelemetry.js';
+import { endShortcutState } from './dynamicDates.js';
 import { readReportUrlState, urlStateSpec } from './reportUrlState.js';
 import {
   agingAmountFields, agingBracketColumns, agingBracketDefaults, agingBracketsError, agingExportShowDetails, agingFilterRows, agingInitialState, agingNextSort,
-  agingQueryParams, agingRequestBody, agingSortRows, agingSource, agingTotals,
+  agingOverdueRows, agingQueryParams, agingRequestBody, agingShortcuts, agingSortRows, agingSource, agingTotals,
 } from './agingReport.js';
 import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
 
@@ -77,12 +78,12 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
   const change = useCallback((patch) => setState((s) => ({ ...s, ...patch })), []);
 
   const bracketDefaults = useMemo(() => agingBracketDefaults(report), [report]);
-  // Limits that do not ascend (90 / 30) make no sense: nothing is sent, the last good answer stays and the exports wait.
-  const bracketsError = agingBracketsError(state, bracketDefaults);
+  // Active limits that do not ascend (90 / 30) make no sense: nothing is sent, the last good answer stays and the exports wait.
+  const bracketsError = agingBracketsError(state);
   const queryParams = useMemo(
-    () => agingQueryParams(state, defaults.acctSchemaId, bracketDefaults),
+    () => agingQueryParams(state, defaults.acctSchemaId),
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the state keys the request reads are listed here
-    [state.orgId, state.dateTo, state.bPartnerId, state.column1, state.column2, state.column3, state.column4, defaults.acctSchemaId, bracketDefaults],
+    [state.orgId, state.dateTo, state.bPartnerId, state.column1, state.column2, state.column3, state.column4, defaults.acctSchemaId],
   );
   const endpoint = useMemo(() => ({
     url: reportSource.url,
@@ -104,7 +105,9 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
   // Client-side search and order (the handler answers every contact; nothing here asks it again).
   const [text, setText] = useState('');
   const [sort, setSort] = useState(DEFAULT_SORT);
-  const shown = useMemo(() => agingSortRows(agingFilterRows(rows, text), sort), [rows, text, sort]);
+  // "Solo vencido" is client-side too: it never reaches the request or the exports.
+  const [overdueOnly, setOverdueOnly] = useState(false);
+  const shown = useMemo(() => agingSortRows(agingFilterRows(agingOverdueRows(rows, overdueOnly), text), sort), [rows, overdueOnly, text, sort]);
   const totals = useMemo(() => agingTotals(shown, fields), [shown, fields]);
 
   // Folding: every contact closed (the summary), `all` flips the base, `flipped` holds the contacts toggled since.
@@ -122,9 +125,9 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
 
   // A user's change: marked for report_filter_applied when it changes the request. Today's default and "Limpiar filtros" are not user changes.
   const userChange = (patch) => {
-    const next = agingQueryParams({ ...state, ...patch }, defaults.acctSchemaId, bracketDefaults);
+    const next = agingQueryParams({ ...state, ...patch }, defaults.acctSchemaId);
     // An invalid set of limits sends no request, so it is not a filter applied.
-    if (!agingBracketsError({ ...state, ...patch }, bracketDefaults) && JSON.stringify(next) !== paramsKey) telemetry.markFilter(filterTypeOf(patch, AGING_FILTER_TYPES));
+    if (!agingBracketsError({ ...state, ...patch }) && JSON.stringify(next) !== paramsKey) telemetry.markFilter(filterTypeOf(patch, AGING_FILTER_TYPES));
     change(patch);
   };
   const reset = () => {
@@ -132,6 +135,7 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
     refold(false);
     setText('');
     setSort(DEFAULT_SORT);
+    setOverdueOnly(false);
   };
 
   const openDoc = layout.drill && reportSource.docWindow
@@ -141,6 +145,10 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
       trackReportEvent(REPORT_EVENTS.DRILLDOWN, { ...telemetry.session, type: 'document', outcome: tab ? 'success' : 'error' });
     }
     : null;
+
+  // The date shortcuts the contract offers on the single date; picking one is a period change like typing the date.
+  const shortcuts = useMemo(() => agingShortcuts(report), [report]);
+  const { dates: shortcutDates, active: shortcut } = endShortcutState(shortcuts, state.dateTo, today, defaults.years, defaults.loading);
 
   const orgName = orgs.find((o) => o.id === state.orgId)?.name;
   const [exporting, setExporting] = useState(null);
@@ -187,14 +195,19 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
       onReset={reset}
       onExpandAll={() => { groupToggled('expand_all'); refold(true); }}
       onCollapseAll={() => { groupToggled('collapse_all'); refold(false); }}
-      today={today}
+      shortcuts={shortcuts}
+      shortcutDates={shortcutDates}
+      shortcut={shortcut}
+      onShortcut={(kind) => shortcutDates[kind] && userChange({ dateTo: shortcutDates[kind] })}
+      overdueOnly={overdueOnly}
+      onOverdueOnly={setOverdueOnly}
       orgs={orgs}
       pickers={pickers}
       label={label}
       sectionLabel={sectionLabel}
       collapsed={tpl.collapsed}
       onToggleCollapsed={tpl.onToggleCollapsed}
-      activeFilterCount={chips.filter((c) => c.clear).length}
+      activeFilterCount={chips.filter((c) => c.clear).length + (overdueOnly ? 1 : 0)}
       collapseRef={tpl.collapseRef}
       expandRef={tpl.expandRef}
       bracketDefaults={bracketDefaults}

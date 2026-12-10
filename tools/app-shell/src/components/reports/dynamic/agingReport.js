@@ -13,6 +13,7 @@
 /** The bracket parameters, in order: the limits of the days overdue, as typed in the panel. */
 export const BRACKET_PARAMS = Object.freeze(['column1', 'column2', 'column3', 'column4']);
 
+const AGING_SHORTCUT_KINDS = Object.freeze(['today', 'lastMonthEnd', 'lastQuarterEnd', 'lastFiscalYearEnd']);
 const BUCKET_FIELDS = Object.freeze(['current', 'days30', 'days60', 'days90', 'days120', 'days150plus']);
 /** The amount columns of the contact rows, in table order (the buckets sit between `current` and `total`). */
 const SUMMARY_TAIL = Object.freeze(['total', 'credits', 'net']);
@@ -42,36 +43,43 @@ export function agingInitialState(orgId, today, report, pickers) {
   return state;
 }
 
-/** The contract's bracket limits, `{ column1: '30', … }`: what an emptied bracket stands for (the handler falls back to the same numbers). */
+/** The contract's bracket limits, `{ column1: '30', … }`: only `column1` shows its as placeholder (an empty `column1` stands for the defaults). */
 export function agingBracketDefaults(report) {
   const params = report?.parameters || [];
   return Object.fromEntries(BRACKET_PARAMS.map((name) => [name, String(params.find((p) => p.name === name)?.default ?? '')]));
 }
 
-/** The limit a bracket stands for: what was typed, or the contract default when the field is empty. */
-const effectiveLimit = (state, defaults, name) => {
-  const typed = state?.[name];
-  return typed == null || String(typed).trim() === '' ? (defaults?.[name] ?? '') : String(typed);
-};
+const typed = (state, name) => String(state?.[name] ?? '').trim();
 
 /**
- * The request params of a state: the contract's own parameter names (`currentDate` is the single date). An empty bracket
- * is sent as its contract default, so the request, the exports and the headers shown agree with what the field displays.
+ * The request params of a state: the contract's own parameter names (`currentDate` is the single date). The bracket limits
+ * go AS TYPED, like the classic viewer: the handler (`resolveBuckets`) reads an empty `column1` as the four defaults and
+ * otherwise activates the contiguous non-empty prefix, so emptying `column4` removes that bracket.
  */
-export function agingQueryParams(state, glId = '', defaults = null) {
+export function agingQueryParams(state, glId = '') {
   return {
     orgId: state.orgId,
     glId: glId || '',
     currentDate: state.dateTo,
     bPartnerId: state.bPartnerId || '',
-    ...Object.fromEntries(BRACKET_PARAMS.map((name) => [name, effectiveLimit(state, defaults, name)])),
+    ...Object.fromEntries(BRACKET_PARAMS.map((name) => [name, typed(state, name)])),
   };
 }
 
-/** `'order'` when the effective bracket limits are not strictly ascending (30 / 60 / 90 / 120 is valid, 90 / 30 is not), else `null`. */
-export function agingBracketsError(state, defaults = null) {
-  const limits = BRACKET_PARAMS.map((name) => effectiveLimit(state, defaults, name)).filter((v) => v !== '').map(Number);
-  return limits.some((limit, i) => i > 0 && !(limit > limits[i - 1])) ? 'order' : null;
+/**
+ * `'order'` when the ACTIVE limits are not strictly ascending (30 / 60 / 90 / 120 is valid, 90 / 30 is not), else `null`.
+ * Active = what the handler computes: an empty `column1` means the defaults (valid), else the contiguous non-empty prefix;
+ * whatever follows the first empty limit is ignored, so emptying column2..4 is never an error.
+ */
+export function agingBracketsError(state) {
+  if (typed(state, 'column1') === '') return null;
+  const active = [];
+  for (const name of BRACKET_PARAMS) {
+    const value = typed(state, name);
+    if (value === '') break;
+    active.push(Number(value));
+  }
+  return active.some((limit, i) => i > 0 && !(limit > active[i - 1])) ? 'order' : null;
 }
 
 /** The POST body of the query: the contract's `neo.body`, the params and the documents always asked for (expanding is then instant). */
@@ -97,6 +105,26 @@ export function agingBracketColumns(meta) {
 export const agingAmountFields = (bracketColumns) => ['current', ...bracketColumns.map((c) => c.field), ...SUMMARY_TAIL];
 
 const num = (v) => Number(v) || 0;
+
+/** What a contact row or a document owes past due: every bucket but `current` (a credit-only row can be negative, so only > 0 is overdue). */
+export const agingOverdueAmount = (item) => BUCKET_FIELDS.filter((field) => field !== 'current').reduce((sum, field) => sum + num(item?.[field]), 0);
+
+/**
+ * "Solo vencido": the contacts with an overdue amount, each keeping every column but only its overdue documents. Client-side,
+ * the request is not touched. Without the option the rows come back as they are.
+ */
+export function agingOverdueRows(rows, overdueOnly) {
+  if (!overdueOnly) return rows;
+  return rows
+    .filter((row) => agingOverdueAmount(row) > 0)
+    .map((row) => (row.docs ? { ...row, docs: row.docs.filter((doc) => agingOverdueAmount(doc) > 0) } : row));
+}
+
+/** The end-date shortcuts the single date offers (`currentDate.shortcuts` in the contract), the known kinds only; "today" when none is declared. */
+export function agingShortcuts(report) {
+  const declared = (report?.parameters || []).find((p) => p.name === 'currentDate')?.shortcuts;
+  return (declared ?? ['today']).filter((kind) => AGING_SHORTCUT_KINDS.includes(kind));
+}
 
 /** A document's own balance: the sum of its bucket amounts (the handler sends no total, credit or net per document). */
 export const agingDocBalance = (doc) => BUCKET_FIELDS.reduce((sum, field) => sum + num(doc?.[field]), 0);

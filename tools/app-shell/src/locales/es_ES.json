@@ -27932,6 +27932,7 @@
     "taxSort": "Ordenar",
     "taxOpenInvoice": "Abrir la factura {doc}",
     "agingSearch": "Buscar por contacto o nº de documento",
+    "agingOverdueOnly": "Solo vencido",
     "agingColDocDate": "Fecha documento",
     "agingColCurrent": "Actual",
     "agingColCredits": "Crédito",

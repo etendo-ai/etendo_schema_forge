@@ -27694,6 +27694,7 @@
     "taxSort": "Sort",
     "taxOpenInvoice": "Open invoice {doc}",
     "agingSearch": "Search by contact or document no.",
+    "agingOverdueOnly": "Overdue only",
     "agingColDocDate": "Document date",
     "agingColCurrent": "Current",
     "agingColCredits": "Credits",

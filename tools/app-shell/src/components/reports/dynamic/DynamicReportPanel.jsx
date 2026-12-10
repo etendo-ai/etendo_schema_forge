@@ -25,6 +25,13 @@ const END_SHORTCUTS = {
   lastQuarterEnd: 'dynamicReportLastQuarterEnd',
   lastFiscalYearEnd: 'dynamicReportLastFiscalYearEnd',
 };
+/** The compact end-date shortcut wording ("Fin mes ant.") of the single-date reports (Stock, Aging). */
+export const SHORT_END_SHORTCUT_KEYS = Object.freeze({
+  today: 'stockReportToday',
+  lastMonthEnd: 'stockReportLastMonthEnd',
+  lastQuarterEnd: 'stockReportLastQuarterEnd',
+  lastFiscalYearEnd: 'stockReportLastYearEnd',
+});
 const COMPARISONS = [
   ['', 'dynamicReportNoComparison'],
   ['same-last-year', 'dynamicReportSamePeriodLastYear'],
