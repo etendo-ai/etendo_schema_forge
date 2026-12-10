@@ -3,6 +3,9 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   getPendingSifTargets,
+  getSiiRecords,
+  hasPendingSiiRecords,
+  isAnySiiRecordAccepted,
   getSifBodyKey,
   getSifButtonLabelKey,
   getSifTbaiSuccessKey,
@@ -391,6 +394,57 @@ describe('sifSending', () => {
           { sendSii: true, sendTbai: false },
         );
       });
+    });
+  });
+
+  // ETP-6284 (CP-42/CP-43): an import invoice is sent as several SII records (forwarder F1 + one
+  // F5 per DUA); `aeatsiiRecords` carries the latest state of each one.
+  describe('per-record SII state (ETP-6284)', () => {
+    const F5_OK = { type: 'F5', number: '26ES01', estado: 'CO', accepted: true, pending: false };
+    const F1_KO = { type: 'F1', number: 'FWD-77', estado: 'IN', accepted: false, pending: true };
+    const F1_OK = { type: 'F1', number: 'FWD-77', estado: 'CO', accepted: true, pending: false };
+    const sentImport = records => ({
+      aeatsiiIssent: true,
+      aeatsiiErrorRegistral: false,
+      aeatsiiEstado: 'IN',
+      aeatsiiRecords: records,
+      invoiceDate: '2026-01-01',
+      accountingDate: '2026-01-01',
+    });
+
+    it('offers Send to SII on a sent invoice with a record the AEAT rejected', () => {
+      assert.deepEqual(
+        getPendingSifTargets('purchase-invoice', 'sii', sentImport([F5_OK, F1_KO]), null,
+          TBAI_RECORD, SII_CUTOVER_DATE),
+        { sendSii: true, sendTbai: false },
+      );
+    });
+
+    it('does not offer Send to SII once every record is accepted', () => {
+      assert.deepEqual(
+        getPendingSifTargets('purchase-invoice', 'sii',
+          { ...sentImport([F5_OK, F1_OK]), aeatsiiEstado: 'CO' }, null, TBAI_RECORD, SII_CUTOVER_DATE),
+        { sendSii: false, sendTbai: false },
+      );
+    });
+
+    it('does not treat a failed modification of an accepted record as pending', () => {
+      const rejectedA1 = { ...F1_KO, pending: false };
+      assert.equal(hasPendingSiiRecords(sentImport([F5_OK, rejectedA1])), false);
+    });
+
+    it('enables the registral flag when any record is accepted even if the header is IN', () => {
+      assert.equal(isAnySiiRecordAccepted(sentImport([F5_OK, F1_KO])), true);
+      assert.equal(isAnySiiRecordAccepted(sentImport([F1_KO])), false);
+    });
+
+    it('falls back to the header status without per-record data', () => {
+      assert.equal(isAnySiiRecordAccepted({ aeatsiiEstado: 'CO' }), true);
+      assert.equal(isAnySiiRecordAccepted({ aeatsiiEstado: 'AE' }), true);
+      assert.equal(isAnySiiRecordAccepted({ aeatsiiEstado: 'IN' }), false);
+      assert.equal(isAnySiiRecordAccepted(null), false);
+      assert.deepEqual(getSiiRecords({ aeatsiiRecords: 'bad' }), []);
+      assert.equal(hasPendingSiiRecords({}), false);
     });
   });
 

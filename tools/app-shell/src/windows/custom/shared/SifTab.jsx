@@ -20,6 +20,9 @@ import RequiredMark from '@/components/ui/required-mark.jsx';
 import { isSifFieldRequired } from '@/windows/custom/shared/sifRequiredFields.js';
 // ETP-6284: purchase imports with DUA, behind the siiImportDua capability (renders nothing when off).
 import { SiiLcPrefixHint } from '@/windows/custom/shared/SiiImportDuaSection.jsx';
+// ETP-6284: per-record SII state (an import is the forwarder F1 plus one F5 per DUA).
+import { getSiiRecords, isAnySiiRecordAccepted } from '@/windows/custom/shared/sifSending.js';
+import { InfoBanner } from '@/components/InfoBanner.jsx';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { isVoidedStatus } from '../../../lib/docStatus.js';
@@ -311,12 +314,64 @@ function isYes(value) {
 }
 
 /**
- * Modificada-error-registral follows AD readOnly logic: editable only when SII estado is CO
- * (Correcto) or AE (Aceptado con errores) and the invoice is not voided.
+ * Modificada-error-registral follows AD readOnly logic: editable only when at least one SII
+ * record is accepted (CO Correcto / AE Aceptado con errores) and the invoice is not voided.
+ * ETP-6284: with several records (import F1 + F5) the header shows the worst one, so an
+ * accepted F5 next to a rejected F1 still enables it — same rule as the Classic auxiliary input
+ * `AEATSII_AnyRecordAccepted` and `AEATSII_REACTIVATE_INV`. Without per-record data it reads
+ * the header status, as before.
  */
 function isErrorRegistralReadOnly(data, accessReadOnly) {
-  return accessReadOnly
-    || !['CO', 'AE'].includes(data?.aeatsiiEstado ?? '') || isVoidedStatus(data?.documentStatus);
+  return accessReadOnly || !isAnySiiRecordAccepted(data) || isVoidedStatus(data?.documentStatus);
+}
+
+/**
+ * ETP-6284 (CP-42) — one row per SII record of an invoice sent as several records: type,
+ * number, status and the AEAT error. Rendered only when there is more than one record, so an
+ * ordinary invoice keeps showing just the header status.
+ */
+export function SiiRecordsList({ records, ui }) {
+  if (!Array.isArray(records) || records.length < 2) return null;
+  const anyPending = records.some(record => record?.pending === true);
+  return (
+    <div className="col-span-2 flex flex-col gap-2" data-testid="SiiRecordsList">
+      <Label className="text-xs font-medium text-muted-foreground">{ui('sifDataTabs.siiRecords.title')}</Label>
+      <div className="border border-border/40 rounded-md overflow-hidden">
+        <table className="w-full text-xs">
+          <thead className="bg-muted/40 text-muted-foreground">
+            <tr>
+              <th className="text-left font-medium px-2 py-1.5">{ui('sifDataTabs.siiRecords.type')}</th>
+              <th className="text-left font-medium px-2 py-1.5">{ui('sifDataTabs.siiRecords.number')}</th>
+              <th className="text-left font-medium px-2 py-1.5">{ui('sifDataTabs.siiRecords.status')}</th>
+              <th className="text-left font-medium px-2 py-1.5">{ui('sifDataTabs.siiRecords.error')}</th>
+            </tr>
+          </thead>
+          <tbody>
+            {records.map(record => (
+              <tr
+                key={`${record.type}|${record.number}`}
+                className="border-t border-border/40"
+                data-testid={`SiiRecordsList__row-${record.type}-${record.number}`}>
+                <td className="px-2 py-1.5 font-medium">{record.type}</td>
+                <td className="px-2 py-1.5 font-mono break-all">{record.number}</td>
+                <td className="px-2 py-1.5">
+                  <SiiStatusBadge estado={record.estado} eligible ui={ui} size="sm" />
+                </td>
+                <td className="px-2 py-1.5 text-muted-foreground break-words">
+                  {record.accepted && record.estado === 'CO' ? '' : (record.motivo || '')}
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      {anyPending && (
+        <InfoBanner tone="warning" dismissible={false} data-testid="SiiRecordsList__pendingHint">
+          {ui('sifDataTabs.siiRecords.pendingHint')}
+        </InfoBanner>
+      )}
+    </div>
+  );
 }
 
 function applyCalloutMessages(messages) {
@@ -716,6 +771,7 @@ export default function SifTab({
                 </div>
               </Field>
             )}
+            <SiiRecordsList records={getSiiRecords(data)} ui={ui} data-testid="SiiRecordsList__b99c8b" />
             <SifAttachmentsSection
               tableName="aeatsii_facturas"
               recordId={data?.aeatsiiFacturaId}

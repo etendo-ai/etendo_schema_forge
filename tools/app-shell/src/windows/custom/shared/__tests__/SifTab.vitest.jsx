@@ -400,6 +400,55 @@ describe('SifTab', () => {
     });
   });
 
+  // ── per-record SII state (ETP-6284 CP-42/CP-43) ─────────────────────────────
+  // An import invoice is sent as several SII records (forwarder F1 + one F5 per DUA).
+  describe('SII records (ETP-6284)', () => {
+    const F5_OK = { type: 'F5', number: '26ES01', estado: 'CO', motivo: '', accepted: true, pending: false };
+    const F1_KO = { type: 'F1', number: 'FWD-77', estado: 'IN', motivo: '1117 NIF no identificado', accepted: false, pending: true };
+    const sentImport = (records, extra = {}) => ({
+      documentStatus: 'CO', processed: true, aeatsiiIssent: true, aeatsiiEstado: 'IN',
+      aeatsiiRecords: records, ...extra,
+    });
+
+    it('lists each record with its type, number, status and AEAT error', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO]) })} />);
+      expect(screen.getByTestId('SiiRecordsList')).toBeInTheDocument();
+      const f1 = screen.getByTestId('SiiRecordsList__row-F1-FWD-77');
+      expect(f1).toHaveTextContent('FWD-77');
+      expect(f1).toHaveTextContent('sifDataTabs.status.sii.incorrect');
+      expect(f1).toHaveTextContent('1117 NIF no identificado');
+      const f5 = screen.getByTestId('SiiRecordsList__row-F5-26ES01');
+      expect(f5).toHaveTextContent('sifDataTabs.status.sii.correct');
+      expect(screen.getByTestId('SiiRecordsList__pendingHint')).toBeInTheDocument();
+    });
+
+    it('does not render the list for an invoice with a single record', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK], { aeatsiiEstado: 'CO' }) })} />);
+      expect(screen.queryByTestId('SiiRecordsList')).not.toBeInTheDocument();
+    });
+
+    it('hides the pending hint once every record is accepted', () => {
+      const f1Ok = { ...F1_KO, estado: 'CO', motivo: '', accepted: true, pending: false };
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK, f1Ok], { aeatsiiEstado: 'CO' }) })} />);
+      expect(screen.queryByTestId('SiiRecordsList__pendingHint')).not.toBeInTheDocument();
+    });
+
+    it('enables "Modificada error registral" when a record is accepted even if the header is IN', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK, F1_KO]) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).not.toBeDisabled();
+    });
+
+    it('keeps "Modificada error registral" disabled when no record is accepted', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F1_KO], { aeatsiiEstado: 'CO' }) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+
+    it('falls back to the header status without per-record data', () => {
+      render(<SifTab {...makeProps({ data: { documentStatus: 'CO', processed: true, aeatsiiIssent: true, aeatsiiEstado: 'IN' } })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+  });
+
   // ── purchase-invoice SII panel ──────────────────────────────────────────────
 
   describe('SII panel (sii profile, purchase-invoice)', () => {

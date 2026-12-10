@@ -13,6 +13,46 @@ export function isSent(value) {
   return value === true || value === 'Y';
 }
 
+const SII_ACCEPTED_STATUSES = ['CO', 'AE'];
+
+/**
+ * ETP-6284 — the SII records of an invoice, as `com.etendoerp.go` stamps them on the detail
+ * header (`aeatsiiRecords`: the latest state of each record, e.g. the forwarder's F1 and one F5
+ * per DUA of an import invoice). Empty when the invoice has no identified record (sent before
+ * records were identified, never sent, or a list row, which does not carry them).
+ *
+ * @param {object} invoice the invoice record
+ * @returns {Array<{type: string, number: string, estado: string, motivo: string,
+ *   accepted: boolean, pending: boolean}>}
+ */
+export function getSiiRecords(invoice) {
+  return Array.isArray(invoice?.aeatsiiRecords) ? invoice.aeatsiiRecords : [];
+}
+
+/**
+ * ETP-6284 — true when at least one SII record never reached the AEAT: "Enviar a SII" then
+ * re-sends those records (and only those) as new registrations (A0), even though the invoice
+ * is already sent. The backend decides `pending` (`SIIRecordStatus`), so a record rejected after
+ * having been accepted (a failed modification) is not pending.
+ */
+export function hasPendingSiiRecords(invoice) {
+  return getSiiRecords(invoice).some(record => record?.pending === true);
+}
+
+/**
+ * ETP-6284 — mirror of the Classic rule behind "Modificada error registral" (auxiliary input
+ * `AEATSII_AnyRecordAccepted`) and of `AEATSII_REACTIVATE_INV`: true when the latest state of at
+ * least one SII record is accepted (CO / AE), even if the header shows the worst one (IN). Without
+ * per-record data it reads the header status, as before.
+ */
+export function isAnySiiRecordAccepted(invoice) {
+  const records = getSiiRecords(invoice);
+  if (records.length > 0) {
+    return records.some(record => SII_ACCEPTED_STATUSES.includes(record?.estado));
+  }
+  return SII_ACCEPTED_STATUSES.includes(invoice?.aeatsiiEstado ?? '');
+}
+
 /**
  * @param {string} specName kebab-case spec (`sales-invoice`, `purchase-invoice`, ...)
  * @param {string|null|undefined} profile active fiscal profile from `useFiscalConfig`
@@ -54,9 +94,13 @@ export function getPendingSifTargets(specName, profile, invoice, territory = nul
   // `true` forever — the classic backend never resets it after the correction cycle).
   // Without this OR, the "Send to SIF" button never reappears for a corrected invoice.
   const pendingRegistralCorrection = isSent(invoice?.aeatsiiErrorRegistral);
+  // ETP-6284 (CP-43): an invoice sent as several records (import F1 + F5) with a record the AEAT
+  // rejected is sent again — only that record, as A0 — without reactivating it.
+  const pendingSiiRecords = hasPendingSiiRecords(invoice);
 
   return {
-    sendSii: siiEligibleByDate && (!isSent(invoice?.aeatsiiIssent) || pendingRegistralCorrection),
+    sendSii: siiEligibleByDate
+      && (!isSent(invoice?.aeatsiiIssent) || pendingRegistralCorrection || pendingSiiRecords),
     sendTbai: tbaiEligibleByDate && !isSent(invoice?.tbaiIssent),
   };
 }
