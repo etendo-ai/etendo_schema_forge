@@ -268,9 +268,9 @@ describe('InvoiceInboxPage — batch bar and upload cards', () => {
     });
   });
 
-  it('the e-mail card Copy button is disabled', async () => {
+  it('hides organization email when the feature flag is off', async () => {
     await renderPage();
-    expect(screen.getByTestId('invoice-inbox-email-copy')).toBeDisabled();
+    expect(screen.queryByTestId('invoice-inbox-email-card')).not.toBeInTheDocument();
   });
 });
 
