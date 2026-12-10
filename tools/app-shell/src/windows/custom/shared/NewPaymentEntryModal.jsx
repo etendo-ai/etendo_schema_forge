@@ -493,6 +493,39 @@ function buildSaveError(json, ui) {
   return err;
 }
 
+/** First missing-input problem blocking a save, as `{ messageKey, dateInvalid }`, or null. */
+function findSubmitInputError({ date, scheduleId, accountId }) {
+  if (!date) return { messageKey: 'paymentDateRequired', dateInvalid: true };
+  if (!scheduleId) return { messageKey: 'paymentRequestFailed', dateInvalid: false };
+  if (!accountId) return { messageKey: 'paymentAccountRequired', dateInvalid: false };
+  return null;
+}
+
+/** The registerPayment request body (without the PIS creditor fields, added by the caller). */
+function buildRegisterPaymentBody(f) {
+  const { balance, process, payment, writeoff, writeoffInfo } = f;
+  return {
+    scheduleId: f.scheduleId,
+    actual_payment: String(balance.amount),
+    payment_date: f.date,
+    fin_financial_account_id: f.accountId,
+    fin_paymentmethod_id: f.methodId || undefined,
+    process, // 'draft' | 'confirm'
+    creditSources: balance.consumedSources,
+    overpaymentAction: overpaymentActionFor(balance),
+    // Conversion rate when the invoice and account currencies differ (ETP-4504); the
+    // backend recomputes the account-currency amount authoritatively from this rate.
+    conversionRate: (f.isForeign && f.rate != null) ? String(f.rate) : undefined,
+    // Edit mode: update this existing draft instead of creating a new one.
+    paymentId: payment?.id || undefined,
+    // ETP-4797. Only when the toggle was offered AND accepted; the backend re-checks the limit
+    // anyway, since a disabled switch is a convenience rather than a boundary.
+    writeoffDifference: (writeoff && writeoffInfo.visible && !writeoffInfo.blocked)
+      ? true
+      : undefined,
+  };
+}
+
 /**
  * True when a confirm must be refused client-side regardless of the (already-disabled) Confirm
  * button: a transfer aimed at an account whose PSD2 connection is inactive (ETP-4891). A draft
@@ -1763,33 +1796,20 @@ export default function NewPaymentEntryModal({
     // alone: it would hand a payment to a bank channel that is switched off (ETP-4891). A draft
     // stays allowed — it moves no money.
     if (blocksPsd2Confirm(psd2Blocked, process)) return;
-    if (!date) { setDateInvalid(true); setError(ui('paymentDateRequired')); return; }
-    if (!scheduleId) { setError(ui('paymentRequestFailed')); return; }
-    if (!accountId) { setError(ui('paymentAccountRequired')); return; }
+    const inputError = findSubmitInputError({ date, scheduleId, accountId });
+    if (inputError) {
+      if (inputError.dateInvalid) setDateInvalid(true);
+      setError(ui(inputError.messageKey));
+      return;
+    }
     setDateInvalid(false);
     setSaving(true);
     setError(null);
     try {
-      const body = {
-        scheduleId,
-        actual_payment: String(balance.amount),
-        payment_date: date,
-        fin_financial_account_id: accountId,
-        fin_paymentmethod_id: methodId || undefined,
-        process, // 'draft' | 'confirm'
-        creditSources: balance.consumedSources,
-        overpaymentAction: overpaymentActionFor(balance),
-        // Conversion rate when the invoice and account currencies differ (ETP-4504); the
-        // backend recomputes the account-currency amount authoritatively from this rate.
-        conversionRate: (isForeign && rate != null) ? String(rate) : undefined,
-        // Edit mode: update this existing draft instead of creating a new one.
-        paymentId: payment?.id || undefined,
-        // ETP-4797. Only when the toggle was offered AND accepted; the backend re-checks the limit
-        // anyway, since a disabled switch is a convenience rather than a boundary.
-        writeoffDifference: (writeoff && writeoffInfo.visible && !writeoffInfo.blocked)
-          ? true
-          : undefined,
-      };
+      const body = buildRegisterPaymentBody({
+        scheduleId, balance, date, accountId, methodId, process, isForeign, rate, payment,
+        writeoff, writeoffInfo,
+      });
       // PIS only ever accompanies the primary "confirm" action — Guardar
       // borrador keeps recording a plain manual payment, byte-for-byte
       // unchanged, even when the PIS block is showing. Only the creditor fields

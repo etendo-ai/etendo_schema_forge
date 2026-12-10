@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/PaymentLifecycleConfirmModal.jsx
 // Unit tests for PaymentLifecycleConfirmModal (ETP-4500) — the Cobros/Pagos
 // wrapper around the generic LifecycleConfirmModal. Covers the 3-tier
 // title/sub/warning key derivation (reconciled > hasTransaction (deposited,

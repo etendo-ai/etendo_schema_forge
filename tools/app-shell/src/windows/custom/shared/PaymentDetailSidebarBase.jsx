@@ -25,6 +25,18 @@ function fmtRate(rate) {
   return rate.toLocaleString('es-ES', { minimumFractionDigits: 2, maximumFractionDigits: 6 });
 }
 
+// [collection key, payment-out key] per display state. ETP-6247: `remitted` = the bank has not
+// collected yet (nothing deposited); `awaitingExecution` (CP-54) = confirmed but the execution
+// that moves the money has not happened; `voided` = undone by a remittance return.
+const CONFIRMED_LABEL_KEYS = {
+  error: ['cobroConfirmadoRechazado', 'pagoConfirmadoRechazado'],
+  inProgress: ['cobroConfirmadoEnProgreso', 'pagoConfirmadoEnProgreso'],
+  remitted: ['cobroConfirmadoEnRemesa', 'pagoConfirmadoEnRemesa'],
+  awaitingExecution: ['cobroConfirmadoAEjecutar', 'pagoConfirmadoAEjecutar'],
+  voided: ['cobroConfirmadoAnulado', 'pagoConfirmadoAnulado'],
+  default: ['cobroConfirmado', 'pagoConfirmado'],
+};
+
 /**
  * The confirmed-event label, which has to agree with the header pill (ETP-4895).
  *
@@ -37,15 +49,8 @@ function fmtRate(rate) {
  * @param state the payment's display state from `paymentDisplayState`
  */
 function confirmedLabelKey(isIn, state) {
-  if (state === 'error') return isIn ? 'cobroConfirmadoRechazado' : 'pagoConfirmadoRechazado';
-  if (state === 'inProgress') return isIn ? 'cobroConfirmadoEnProgreso' : 'pagoConfirmadoEnProgreso';
-  // ETP-6247 — in a confirmed remittance the bank has not collected yet: nothing was deposited.
-  if (state === 'remitted') return isIn ? 'cobroConfirmadoEnRemesa' : 'pagoConfirmadoEnRemesa';
-  // ETP-6247 CP-54 — confirmed, but the execution that moves the money has not happened yet.
-  if (state === 'awaitingExecution') return isIn ? 'cobroConfirmadoAEjecutar' : 'pagoConfirmadoAEjecutar';
-  // ETP-6247 — undone by a remittance return: the money it deposited no longer counts.
-  if (state === 'voided') return isIn ? 'cobroConfirmadoAnulado' : 'pagoConfirmadoAnulado';
-  return isIn ? 'cobroConfirmado' : 'pagoConfirmado';
+  const [inKey, outKey] = CONFIRMED_LABEL_KEYS[state] || CONFIRMED_LABEL_KEYS.default;
+  return isIn ? inKey : outKey;
 }
 
 /**
