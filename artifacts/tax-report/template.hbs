@@ -340,7 +340,7 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     {{#each taxes.rows}}
     {{#if (eq kind 'side')}}
     <tr class="tax-side">
-      <td colspan="8">{{label}}<span class="tax-count">{{> taxCount n=invoiceCount one=@root.meta.labels.invoiceCountOne many=@root.meta.labels.invoiceCountMany}}</span></td>
+      <td colspan="8">{{label}}<span class="tax-count">{{> taxCount n=invoiceCount singular=@root.meta.labels.invoiceCountOne plural=@root.meta.labels.invoiceCountMany}}</span></td>
       <td></td>
       <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
       <td class="cell-amount">{{formatCurrency taxAmt}}</td>
@@ -348,7 +348,7 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     </tr>
     {{else if (eq kind 'group')}}
     <tr class="{{#if (eq depth 1)}}tax-group{{else}}tax-group-sub{{/if}}">
-      <td colspan="8" style="padding-left: {{depth}}0px">{{title}}{{#if bpTaxId}} · {{bpTaxId}}{{/if}}<span class="tax-count">{{#if (eq level 'rate')}}{{> taxCount n=contactCount one=@root.meta.labels.contactCountOne many=@root.meta.labels.contactCountMany}}{{else}}{{> taxCount n=invoiceCount one=@root.meta.labels.invoiceCountOne many=@root.meta.labels.invoiceCountMany}}{{/if}}</span></td>
+      <td colspan="8" style="padding-left: {{depth}}0px">{{title}}{{#if bpTaxId}} · {{bpTaxId}}{{/if}}<span class="tax-count">{{#if (eq level 'rate')}}{{> taxCount n=contactCount singular=@root.meta.labels.contactCountOne plural=@root.meta.labels.contactCountMany}}{{else}}{{> taxCount n=invoiceCount singular=@root.meta.labels.invoiceCountOne plural=@root.meta.labels.invoiceCountMany}}{{/if}}</span></td>
       {{!-- A null rate (a group mixing rates, a contact) prints blank; 0 (Exento) prints, as on screen, with its %. --}}
       <td class="cell-amount">{{#if (eq rate null)}}{{else if (eq rate undefined)}}{{else}}{{formatNumber rate}} %{{/if}}</td>
       <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
@@ -382,6 +382,6 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
 
 {{!-- "1 factura" / "3 facturas" (QA pass 1; was "1 Facturas"): the singular label for one, the count and the plural
       label otherwise, as the screen's `…One` keys. --}}
-{{#*inline "taxCount"}}{{#if (eq n 1)}}{{one}}{{else}}{{n}} {{many}}{{/if}}{{/inline}}
+{{#*inline "taxCount"}}{{#if (eq n 1)}}{{singular}}{{else}}{{n}} {{plural}}{{/if}}{{/inline}}
 
 </body></html>
