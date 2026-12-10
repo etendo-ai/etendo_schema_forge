@@ -50,7 +50,7 @@ export function yearlySavedMonths(plans, plan) {
   if (plan?.billingInterval !== 'year') return null;
   const monthly = priceOf(monthlyCounterpart(plans, plan));
   const yearly = priceOf(plan);
-  if (!(monthly > 0) || Number.isNaN(yearly)) return null;
+  if (Number.isNaN(monthly) || monthly <= 0 || Number.isNaN(yearly)) return null;
   const saved = Math.round(MONTHS_PER_YEAR - yearly / monthly);
   return saved > 0 ? saved : null;
 }
