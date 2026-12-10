@@ -331,6 +331,19 @@ describe('CustomFieldsSettingsPage', () => {
       await user.type(screen.getByTestId('CustomFieldDialog__name'), 'Renamed');
       await user.click(screen.getByTestId('CustomFieldDialog__submit'));
       await waitFor(() => expect(screen.queryByTestId('CustomFieldDialog')).not.toBeInTheDocument());
+      expect(toast.error).toHaveBeenCalledWith(ui('customFieldsSaveFailed'), { description: 'Gone' });
+    });
+
+    it('closes the dialog and toasts the save error when the reload after a failed save fails too', async () => {
+      updateField.mockRejectedValueOnce(new Error('Save refused'));
+      const user = await renderLoaded([field({ valueCount: null })]);
+      listFields.mockRejectedValueOnce(new Error('Reload down'));
+      await user.click(screen.getByTestId('CustomFieldsSettingsPage__edit'));
+      await user.clear(await screen.findByTestId('CustomFieldDialog__name'));
+      await user.type(screen.getByTestId('CustomFieldDialog__name'), 'Renamed');
+      await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+      await waitFor(() => expect(screen.queryByTestId('CustomFieldDialog')).not.toBeInTheDocument());
+      expect(toast.error).toHaveBeenCalledWith(ui('customFieldsSaveFailed'), { description: 'Save refused' });
     });
 
     it('ignores the options response of a dialog that was closed and reopened', async () => {
