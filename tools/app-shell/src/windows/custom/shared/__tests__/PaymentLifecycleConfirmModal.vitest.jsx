@@ -32,7 +32,7 @@ import PaymentLifecycleConfirmModal from '../PaymentLifecycleConfirmModal.jsx';
 
 // Reconciled (also deposited — RPPC is a member of DEPOSITED_STATUSES too).
 const RECONCILED = 'RPPC';
-// Deposited but NOT reconciled — any of RPR/RDNC/PPM/PWNC/RPAE would do; RPR
+// Deposited but NOT reconciled — any of RPR/RDNC/PPM/PWNC would do; RPR
 // picked as the representative, with a couple more exercised explicitly below.
 const DEPOSITED_NOT_RECONCILED = 'RPR';
 // Never deposited (Draft) — not a member of DEPOSITED_STATUSES.
@@ -114,7 +114,7 @@ describe('PaymentLifecycleConfirmModal — 3-tier sub/warning key derivation', (
       expect(screen.getByText(expectedWarning)).toBeInTheDocument();
     });
 
-    it.each(['RDNC', 'PPM', 'PWNC', 'RPAE'])(
+    it.each(['RDNC', 'PPM', 'PWNC'])(
       'status=%s (also a deposited, non-reconciled code) behaves the same as RPR',
       (status) => {
         render(
@@ -170,6 +170,22 @@ describe('PaymentLifecycleConfirmModal — 3-tier sub/warning key derivation', (
       // No transaction and no journal entry behind an errored payment, so neither is announced.
       expect(screen.queryByText('reactivarItem2Title')).toBeNull();
       expect(screen.queryByText('reactivarItem3Title')).toBeNull();
+    });
+
+    // ETP-6247 CP-54 — RPAE (awaiting execution) is processed but not deposited: no financial
+    // transaction behind it, so reactivating it reads like the draft copy and announces no undo.
+    it('reactivating an RPAE payment announces no transaction or journal entry', () => {
+      render(
+        <PaymentLifecycleConfirmModal
+          dir="in"
+          action="reactivate"
+          data={{ status: 'RPAE', posted: 'N' }}
+          onConfirm={vi.fn()}
+          onClose={vi.fn()}
+        />,
+      );
+      expect(screen.getByText('paymentConfirmReactivateSubInDraft')).toBeInTheDocument();
+      expect(screen.queryByText('reactivarItem2Title')).toBeNull();
     });
 
     // A missing string must never cost the user the screen again.

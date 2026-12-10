@@ -365,6 +365,9 @@ function mapMethods(json) {
     // backend, which is why every read goes through isTransferMethod() below rather than reading
     // the field directly — the name heuristic stays as the fallback for those deployments only.
     isBankTransfer: m.isBankTransfer,
+    // ETP-6247 CP-54: a remittance method (Remesa de cobro/pago). The backend refuses a manual
+    // payment registered with it, so the dialog never proposes one. `false` on an older backend.
+    isRemittance: m.isRemittance === true,
   }));
 }
 
@@ -379,15 +382,28 @@ function mapSources(json) {
 
 /** Default method id: the first account's default (by name) if present, else the first method. */
 function pickMethodId(accList, methList) {
+  // ETP-6247 CP-54: a remittance method is never proposed — a manual payment with it is refused.
+  const usable = methList.filter(m => !m.isRemittance);
   const def = accList[0]?.defaultMethod;
-  const match = def ? methList.find(m => m.name === def) : null;
-  return (match || methList[0])?.id || '';
+  const match = def ? usable.find(m => m.name === def) : null;
+  return (match || usable[0])?.id || '';
 }
 
-/** Default method id: the invoice's own method (if valid), else the legacy per-account heuristic. */
-function pickDefaultMethodId(accJson, accList, methList) {
+/** True when the invoice's own method is a remittance one: it is collected/paid by remittance. */
+function invoiceIsByRemittance(accJson, methList) {
   const invoiceMethodId = accJson?.defaultMethodId;
-  if (invoiceMethodId && methList.some(m => m.id === invoiceMethodId)) return invoiceMethodId;
+  return !!invoiceMethodId && methList.some(m => m.id === invoiceMethodId && m.isRemittance);
+}
+
+/**
+ * Default method id: the invoice's own method (if valid and not a remittance one), else the legacy
+ * per-account heuristic. An invoice by remittance leaves the method empty (ETP-6247 CP-54): the
+ * user picks the real method, or adds the invoice to a remittance instead.
+ */
+function pickDefaultMethodId(accJson, accList, methList) {
+  if (invoiceIsByRemittance(accJson, methList)) return '';
+  const invoiceMethodId = accJson?.defaultMethodId;
+  if (invoiceMethodId && methList.some(m => m.id === invoiceMethodId && !m.isRemittance)) return invoiceMethodId;
   return pickMethodId(accList, methList);
 }
 
@@ -458,6 +474,23 @@ function extractSaveError(json, ui) {
     messageKeys: extractBackendMessageKeys(json),
     messageParams: extractBackendMessageParams(json),
   }) || raw;
+}
+
+// ETP-6247 CP-54: the 422 of a manual receipt / payment confirmed with a remittance payment method.
+// It is not a field to fix in the dialog but a rule of the flow, so it reads as a toast (the dialog
+// stays open with its values) instead of the inline error line. Detected by messageKeys, never by text.
+const REMITTANCE_METHOD_REFUSAL_KEYS = ['ETGO_ReceiptRemittanceMethodManual', 'ETGO_PaymentRemittanceMethodManual'];
+
+function isRemittanceMethodRefusal(json) {
+  const keys = extractBackendMessageKeys(json);
+  return Array.isArray(keys) && keys.some((key) => REMITTANCE_METHOD_REFUSAL_KEYS.includes(key));
+}
+
+/** The failed register request as an Error, flagged when it must be toasted instead of shown inline. */
+function buildSaveError(json, ui) {
+  const err = new Error(extractSaveError(json, ui));
+  err.showAsToast = isRemittanceMethodRefusal(json);
+  return err;
 }
 
 /**
@@ -1153,6 +1186,8 @@ export default function NewPaymentEntryModal({
   const [accountId, setAccountId] = useState('');
   const [methods, setMethods] = useState([]);
   const [methodId, setMethodId] = useState('');
+  // ETP-6247 CP-54: the invoice's own method is a remittance one, so the method starts empty.
+  const [invoiceByRemittance, setInvoiceByRemittance] = useState(false);
   const [sources, setSources] = useState([]);
   const [scheduleId, setScheduleId] = useState(scheduleIdProp || '');
   // ETP-5434 — the modal's wait is split in TWO, because the two things it used to gate together
@@ -1279,6 +1314,7 @@ export default function NewPaymentEntryModal({
         if (cancelled) return;
         setAccounts(accList);
         setMethods(methList);
+        setInvoiceByRemittance(invoiceIsByRemittance(accJson, methList));
         bpPreferredAccountIdRef.current = accJson?.bpPreferredAccountId || '';
         // Edit mode prefills from the draft instead of picking defaults. It needs only these two
         // responses (accJson/accList/methList) — never the credit sources — which is why it can run
@@ -1770,7 +1806,7 @@ export default function NewPaymentEntryModal({
       });
       const json = await res.json().catch(() => null);
       if (!res.ok || json?.response?.error || json?.response?.status === -1) {
-        throw new Error(extractSaveError(json, ui));
+        throw buildSaveError(json, ui);
       }
       const data = json?.response?.data || {};
       if (body.pis && data.pisPaymentUrl && data.pisPaymentId) {
@@ -1786,7 +1822,8 @@ export default function NewPaymentEntryModal({
       }
       onSaved?.(data, process === 'confirm' ? 'deposited' : 'draft');
     } catch (err) {
-      setError(err.message || ui('cpSaveFailed'));
+      if (err.showAsToast) toast.error(err.message);
+      else setError(err.message || ui('cpSaveFailed'));
     } finally {
       setSaving(false);
     }
@@ -1963,6 +2000,11 @@ export default function NewPaymentEntryModal({
                   resolvedLabel={ui('cpPaymentMethod')}
                   staticOptions={methods}
                   data-testid="cp-method-select" />
+              )}
+              {!fieldsLoading && invoiceByRemittance && !methodId && (
+                <p data-testid="cp-method-remittance-note" style={{ margin: 0, font: '400 12px/16px Inter', color: 'hsl(var(--muted-foreground))' }}>
+                  {ui(dir === 'in' ? 'paymentMethodByRemittanceIn' : 'paymentMethodByRemittanceOut')}
+                </p>
               )}
             </Field>
             <Field label={ui('account')} required data-testid="Field__7727b3">

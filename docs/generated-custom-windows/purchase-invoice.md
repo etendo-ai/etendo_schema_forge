@@ -3342,3 +3342,14 @@ confirmed. See the flag entry in `flags-registry.json`.
 **Code.** `shared/invoiceRemittance.js` (amount rules), `shared/invoicePaymentBadge.js` (`remitted` /
 `partially-remitted` kinds), `shared/paymentStatuses.js` (`STATUS_REMITTED`, `STATUS_VOIDED`, `paymentAmountOnInvoice`), `shared/RemittanceInfoBanner.jsx`,
 `windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx` (grid), `windows/custom/purchase-invoice/PurchaseInvoiceTopbar.jsx` (topbar), `shared/InvoicePaymentHistoryModal.jsx`, `shared/useInvoicePreview.js`, `shared/InvoicePreview.jsx`, `shared/preview-cards/PaymentsCard.jsx`, `shared/PaymentDetailSidebarBase.jsx`, `shared/NewPaymentEntryModal.jsx`.
+
+## Manual payments and remittance methods — ETP-6247 CP-54
+
+A payment of a purchase invoice with a remittance method («Remesa de pago») is only generated from a remittance.
+«Añadir pago» opens with the method empty and the note «Esta factura se paga por remesa.»
+(`paymentMethodByRemittanceOut`) when the invoice's own method is a remittance one; choosing one by hand and
+confirming gets the 422 `ETGO_PaymentRemittanceMethodManual` («Los pagos con método de remesa solo se generan
+desde una remesa. …»), shown by the dialog as a toast (not the inline red line; the dialog stays open). «Devolución de remesa» is not offered as a method. A payment left in `RPAE` reads
+«Pendiente de ejecución» (amber, neutral amount) in the payments modal and the preview card, never «Pago
+depositado», and does not count as paid; it keeps its Reactivar. The «Ver remesa» block toast stays until it is
+closed. Details: `sales-invoice.md` (same dialog and rules) and `payment-out.md`.

@@ -208,4 +208,15 @@ describe('RemittanceStatusBanner — title and description', () => {
     expect(paragraph).toContainElement(screen.getByTestId('remittance-banner-title'));
     expect(paragraph.querySelector('div, p, ul, ol, table, h1, h2, h3, h4, section')).toBeNull();
   });
+
+  // ETP-6247 QA: the blue banner of a PENDING (PE) remittance read «pendiente de envío», which is the
+  // PR status («Pendiente de envío»); a PE remittance is not confirmed yet.
+  it.each([
+    ['en_US', enUS, 'Remittance pending confirmation'],
+    ['es_ES', esES, 'Remesa pendiente de confirmar'],
+    ['es_AR', esAR, 'Remesa pendiente de confirmar'],
+  ])('the PE banner title reads "%s" without naming the sending step', (_loc, dictionary, expected) => {
+    expect(dictionary.genericLabels.remittanceBannerPendingTitle).toBe(expected);
+    expect(dictionary.genericLabels.remittanceBannerPendingTitle).not.toMatch(/env[ií]o|to send/i);
+  });
 });

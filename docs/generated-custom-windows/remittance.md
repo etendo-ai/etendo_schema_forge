@@ -183,7 +183,7 @@ its action. `processOverrides` also excludes those buttons from the detail view,
 | 4 | `businessPartner` | path `paymentScheduleDetail.businessPartner` (FK, shown as its identifier) | Cliente |
 | 5 | `status` | Classic path `payment.status` | Estado del recibo (status badge) |
 | 6 | `invoiceGrandTotal` | path `….invoice.grandTotalAmount` | Total factura (line currency) |
-| 7 | `dueOutstanding` | path `paymentScheduleDetail.amount` | Pendiente: what is still free on THIS due, the same value as the picker dialog's maximum (line currency). ETP-6247: it replaced `invoiceOutstanding` (the whole invoice's outstanding, wrong for an invoice with several dues), which is no longer a grid column |
+| 7 | `dueOutstanding` | path `paymentScheduleDetail.amount` | Pendiente: what is still free on THIS due, the same value as the picker dialog's maximum (line currency). ETP-6247: it replaced `invoiceOutstanding` (the whole invoice's outstanding, wrong for an invoice with several dues), which is no longer a grid column. ETP-6247 CP-45: computed by the backend per status, see «Pendiente of the lines» below |
 | 8 | `amount` | `Amount` | A remesar (line currency) |
 
 **Dates (ETP-6247).** Every `type: 'date'` cell of an inline lines grid (this one and every other window's) renders as dd/mm/yyyy (2-digit day and month, locale-aware) through `formatCalendarDate` in `InlineLinesPanel.renderDateCell`, so the day never shifts with the timezone.
@@ -1272,3 +1272,28 @@ valid IBAN created while the flag was on (so it has the remittance payment metho
 8. English and Spanish: no untranslated text.
 
 **List toolbar and columns (ETP-6516).** `listViewOptions.filterButtonVariant: "icon"` renders the advanced-filter button as a 40x40 funnel-only square (accessible name «Filtros»). Column widths (minWidth): Fecha 120, Fecha esperada 120, Documentos 110, Total 120, Nombre 200, Tipo de remesa 240, Estado 170; Nº documento has none (224px string basis); Cuenta is the `grow` column. Nombre, Tipo and Cuenta are single-line (`display: "singleLine"`: ellipsis, tooltip only when clipped); Nº documento is bold through its `multiField` (see the columns table).
+
+## «Pendiente» of the lines — ETP-6247 CP-45
+
+`dueOutstanding` (the lines grid's «Pendiente») is a plain decisions-only path field, `paymentScheduleDetail.amount`. On a
+Cobrada / Pagada remittance that amount keeps what was just collected, so the grid used to show it as still pending. The
+**backend** now computes the value the line returns for `dueOutstanding`; the SPA draws it as it comes (no per-cell
+override, no `invoicePaid` field):
+
+- **Pendiente (`PE`):** the free amount of the due, i.e. the same value as the picker dialog's maximum and the maximum /
+  reset value of «A remesar» (`amount.editInPlace: { resetToField: "dueOutstanding", maxField: "dueOutstanding" }`, unchanged).
+- **Confirmed remittances (any other status):** what of the due is neither remitted nor collected, so it matches the
+  invoice's pending pill: 143,21 € on a 243,21 € due after remitting 100 €; 0,00 € once the due is fully remitted and
+  collected.
+
+The earlier SPA approach (a hidden `invoicePaid` path field plus a read-cell override through a generic
+`LineReadCellOverrideContext` in `InlineLinesPanel`) was reverted once the backend rule existed; neither exists any more.
+The regenerated spec needs `make regen ONLY=remittance PUSH_TO_NEO=1` and `export.database` only when the backend change
+also adds config.
+
+**Banner of a Pendiente remittance (`PE`).** The blue banner title (`remittanceBannerPendingTitle`) now reads «Remesa
+pendiente de confirmar» («Remittance pending confirmation»): the old «pendiente de envío» is the `PR` status, which a
+`PE` remittance has not reached.
+
+**Remittance-block toast.** The toast shown when an invoice cannot be reactivated because it is in a remittance
+(`DetailMoreActionsMenu`, with «Ver remesa») stays until the user closes it (`duration: Infinity`, `closeButton`).

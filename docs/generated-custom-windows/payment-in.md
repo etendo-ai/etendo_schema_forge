@@ -170,8 +170,8 @@ already used by the `draftMode` Confirm button elsewhere in the app.
 **Draft banner gating (ETP-4895).** `PaymentDraftBanner.jsx` no longer keeps its own copy of the
 deposited-status list and no longer reasons by elimination ("not deposited, therefore a draft"),
 which announced "Borrador — sin impacto en caja" on a rejected `ETGOERR` payment. It gates on the
-shared `paymentDisplayState` rule instead, with `RPAE` kept as a draft here — as it already was, and
-as `PaymentDetailSidebarBase` reads it for collections. Collections cannot reach `ETGOERR` today
+shared `paymentDisplayState` rule instead (an `RPAE` payment reads as `awaitingExecution` since ETP-6247
+CP-54, see below; before that it was kept as a draft here). Collections cannot reach `ETGOERR` today
 (PIS is payments-out only), so this is alignment rather than a visible fix on this window; the
 behavior it corrects is documented in `payment-out.md`.
 
@@ -456,3 +456,32 @@ The list opens with the date filter on "Últimos 30 días" (`window.listViewOpti
 ## Rate and cost fields are numeric — ETP-6342
 
 Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. `financialTransactionConvertRate` (`Finacc_Txn_Convert_Rate`) on `finPayment` is now `decimal` in the backend contract. No frontend field changes.
+
+## «A ejecutar» (`RPAE`) is its own state, not «Cobro depositado» — ETP-6247 CP-54
+
+A receipt registered by hand with a remittance payment method (Classic «Remesa de cobro») used to sit in
+`RPAE` forever: no remittance collected it, yet the grid, the invoice modal, the invoice preview card and the
+payment sidebar read it as deposited, and the list summary counted it in «Cobrado».
+
+`RPAE` ("Awaiting Execution") is now its own display state, `awaitingExecution` in `paymentDisplayState`
+(`windows/custom/shared/paymentStatuses.js`), evaluated before the processed check (the same pattern as
+`REM_SENT` → `remitted`). It is **processed** (`isPaymentProcessed`: never an editable draft, never reserved
+against the outstanding, no delete) but **not deposited** (`DEPOSITED_STATUSES`, `DEPOSITED_STATUSES_LIST`
+no longer contain it), so nothing counts it as collected (`PaymentListSummary` in the backend mirrors that list).
+
+| Surface | `RPAE` reads |
+|---|---|
+| Cobros grid, Estado column | «Pendiente de ejecución» (`statusAwaitingExecution`; the same label `lib/statusBadge.js` maps) |
+| Invoice payment modal | amber pill `PaymentStateTag__awaitingExecution`, neutral amount, no delete button |
+| Invoice preview card | amber tag `payments-card-state-awaiting-execution`, neutral amount |
+| Payment sidebar timeline | «Cobro confirmado · a ejecutar» (`cobroConfirmadoAEjecutar`), amber dot — the collections-only «RPAE is a draft» patch is gone |
+| Draft banner (`PaymentDraftBanner.jsx`) | none: it gates on `paymentDisplayState === 'draft'` only, so an `RPAE` receipt no longer shows «Borrador» next to «Cobro confirmado · a ejecutar» (payment-out's banner already behaved so) |
+| Reactivar | still offered (grid kebab and detail): it is the way to take a wrong manual receipt back |
+| Reactivar confirm cartel | no financial transaction is announced: `RPAE` has none |
+
+**Salt Edge / PIS.** Checked before changing the rule globally: a PIS transfer sits in `PPM`
+(`PisDeferredPaymentService`), never in `RPAE`, so the PIS flow never relied on `RPAE` reading as deposited. The
+rule is therefore global (receipts and payments), not limited to collections.
+
+The backend refuses to confirm a manual receipt with a remittance method (422 `ETGO_ReceiptRemittanceMethodManual`,
+translated in `backendErrors.js` as `backendError.receiptRemittanceMethodManual`), so no new `RPAE` of this kind is created.

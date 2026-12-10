@@ -41,6 +41,8 @@ function confirmedLabelKey(isIn, state) {
   if (state === 'inProgress') return isIn ? 'cobroConfirmadoEnProgreso' : 'pagoConfirmadoEnProgreso';
   // ETP-6247 — in a confirmed remittance the bank has not collected yet: nothing was deposited.
   if (state === 'remitted') return isIn ? 'cobroConfirmadoEnRemesa' : 'pagoConfirmadoEnRemesa';
+  // ETP-6247 CP-54 — confirmed, but the execution that moves the money has not happened yet.
+  if (state === 'awaitingExecution') return isIn ? 'cobroConfirmadoAEjecutar' : 'pagoConfirmadoAEjecutar';
   // ETP-6247 — undone by a remittance return: the money it deposited no longer counts.
   if (state === 'voided') return isIn ? 'cobroConfirmadoAnulado' : 'pagoConfirmadoAnulado';
   return isIn ? 'cobroConfirmado' : 'pagoConfirmado';
@@ -235,14 +237,9 @@ export default function PaymentDetailSidebarBase({ dir, specName, data, token, a
   // Shared with the grid, the invoice modal and the invoice preview so the four cannot disagree
   // about the same payment (ETP-4895).
   const paymentState = paymentDisplayState(data);
-  // The shared rule also folds in RPAE, which this file's own copy of the status list was missing:
-  // an "Awaiting Execution" payment read as a draft here while every other surface already counted
-  // it as confirmed. That correction is taken on the payments-out side only — ETP-4895 is scoped to
-  // purchase invoices and Payment Out — so collections keep the old reading until it is looked at
-  // on its own.
-  const isDraft = paymentState === 'draft' || (isIn && data?.status === 'RPAE');
-  // A remitted payment (ETP-6247) waits on the bank like one in progress, so it takes the same tone.
-  const isInProgress = paymentState === 'inProgress' || paymentState === 'remitted';
+  const isDraft = paymentState === 'draft';
+  // A remitted (ETP-6247) or awaiting-execution payment waits like one in progress, so it takes the same tone.
+  const isInProgress = paymentState === 'inProgress' || paymentState === 'remitted' || paymentState === 'awaitingExecution';
   // A voided payment (ETP-6247) takes the destructive tone, like its "Anulado" header badge.
   const isError = paymentState === 'error' || paymentState === 'voided';
   const totalAmount = parseFloat(data?.amount ?? 0);
