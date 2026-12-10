@@ -3,10 +3,20 @@ import { useCallback, useMemo, useState } from 'react';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { getNeoBaseUrl } from '@/lib/neoBaseUrl.js';
 
-/** Milliseconds between polls of a running job. */
-const JOB_POLL_INTERVAL_MS = 2000;
+/**
+ * Milliseconds between polls of a running job (ETP-6540: 2000 -> 500). A finished job's slot stays
+ * empty until the next poll, so a long interval leaves import slots idle; 4 jobs x 2 GET/s per
+ * importing user is the accepted cost.
+ * follow-up: Push async batch job completion instead of polling
+ */
+export const JOB_POLL_INTERVAL_MS = 500;
 /** Consecutive failed polls tolerated before the answer is reported unknown. */
 const MAX_CONSECUTIVE_POLL_FAILURES = 5;
+/**
+ * A failed poll waits this many poll intervals, so the outage survived stays ~8 s (4 waits x 4 x 500 ms,
+ * the ETP-5677 tolerance of 4 x 2 s) however short the success interval is.
+ */
+const POLL_FAILURE_BACKOFF_FACTOR = 4;
 /** Longest wait between resubmits, whatever `Retry-After` says. */
 const MAX_RETRY_WAIT_MS = 30000;
 /**
@@ -132,7 +142,7 @@ async function pollJob(apiFetch, url, { onProgress, pollIntervalMs, signal }) {
     if (!attempt.job) {
       failures += 1;
       if (failures >= MAX_CONSECUTIVE_POLL_FAILURES) throw attempt.error;
-      await sleep(pollIntervalMs, signal);
+      await sleep(pollIntervalMs * POLL_FAILURE_BACKOFF_FACTOR, signal);
       continue;
     }
     failures = 0;
