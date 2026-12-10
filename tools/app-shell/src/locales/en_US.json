@@ -27525,7 +27525,6 @@
     "stockReportDocKindProduction": "Production",
     "stockReportAllTypes": "All types",
     "stockReportAllWarehouses": "All warehouses",
-    "stockReportAvgCost": "Average cost",
     "stockReportBalance": "Balance",
     "stockReportClosing": "Closing stock",
     "stockReportClosingDiffers": "The closing stock ({closing}) does not match the units in the report ({clicked}).",

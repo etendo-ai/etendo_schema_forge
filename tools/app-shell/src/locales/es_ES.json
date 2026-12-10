@@ -27763,7 +27763,6 @@
     "stockReportDocKindProduction": "Producción",
     "stockReportAllTypes": "Todos los tipos",
     "stockReportAllWarehouses": "Todos los almacenes",
-    "stockReportAvgCost": "Coste medio",
     "stockReportBalance": "Saldo",
     "stockReportClosing": "Stock final",
     "stockReportClosingDiffers": "El stock final ({closing}) no coincide con las unidades del informe ({clicked}).",

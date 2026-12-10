@@ -52,7 +52,7 @@ function SummaryFigures({ summary, unitCost, currency, openingLabel, closingLabe
     ['ins', ui('stockReportIns'), `+${unitsOrZero(summary.ins)}`, 'text-status-success-foreground'],
     ['outs', ui('stockReportOuts'), `−${unitsOrZero(summary.outs)}`, 'text-destructive'],
     ['closing', closingLabel, unitsOrZero(summary.closing), ''],
-    ['avgCost', ui('stockReportAvgCost'), cost, ''],
+    ['avgCost', ui('stockReportCost'), cost, ''],
   ];
   return (
     <dl className="grid grid-cols-2 sm:grid-cols-5 gap-2 text-xs">
@@ -401,7 +401,7 @@ function MovementDocument({ movement, target, dateText, session, orgId, locale, 
 
 /**
  * ETP-6417 T4 — the Stock report's drill-down side panel: Stock a fecha › product · warehouse › document. The movements step
- * lists the product's movements in the period (`period`, newest first) with the opening and closing stock and the average cost;
+ * lists the product's movements in the period (`period`, newest first) with the opening and closing stock and the cost;
  * a movement (any part of its row) opens its document step: the source document with all its lines, what is related to it, and
  * a button to open it in Etendo. `clickedUnits` is the report's figure: the closing stock must equal it. Emits
  * `report_drilldown` `movements` (timed) and `document` (when the document step opens).
