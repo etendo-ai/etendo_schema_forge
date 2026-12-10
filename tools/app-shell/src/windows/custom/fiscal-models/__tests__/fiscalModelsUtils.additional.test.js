@@ -1075,15 +1075,16 @@ describe('generate303File — box 112 (ETP-5716)', () => {
       urls.push(url);
       return { ok: true, blob: async () => new Blob(['x']) };
     };
-    for (const period of ['01', 'T1', '02']) {
+    for (const [year, period] of [[2026, '01'], [2026, 'T1'], [2026, '02'], [2025, '02']]) {
       await generate303File(
-        { year: 2026, period },
+        { year, period },
         { token: 'tok', apiBaseUrl: '/x', identChecks: { tipo_declaracion: 'I' }, manualOverrides: { 112: 123.45 } }
       );
     }
     assert.doesNotMatch(urls[0], /303FUEL_ADVANCE_PAYMENT/);
     assert.doesNotMatch(urls[1], /303FUEL_ADVANCE_PAYMENT/);
     assert.match(urls[2], /303FUEL_ADVANCE_PAYMENT=123\.45/);
+    assert.doesNotMatch(urls[3], /303FUEL_ADVANCE_PAYMENT/); // 2025: no box 112 in that design
   });
 });
 

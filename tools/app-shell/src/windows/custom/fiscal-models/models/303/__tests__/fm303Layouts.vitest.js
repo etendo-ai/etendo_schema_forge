@@ -857,6 +857,13 @@ describe('getLayout303 — casilla 112 (ETP-5716)', () => {
     'isBox112Unavailable303(%s) is %s', (period, expected) => {
       expect(isBox112Unavailable303(period)).toBe(expected);
     });
+
+  it('isBox112Unavailable303 is true before 2026 whatever the period, and follows the period from 2026', () => {
+    expect(isBox112Unavailable303('02', 2025)).toBe(true);
+    expect(isBox112Unavailable303('12', '2024')).toBe(true);
+    expect(isBox112Unavailable303('02', 2026)).toBe(false);
+    expect(isBox112Unavailable303('T1', 2027)).toBe(true);
+  });
 });
 
 // ── ETP-5431 — bank_sepa as a select ──────────────────────────────────────────

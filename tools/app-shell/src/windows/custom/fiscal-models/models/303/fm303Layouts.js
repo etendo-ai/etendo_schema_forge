@@ -1130,6 +1130,8 @@ export function getMissingRequiredFields(year, period, identification) {
 const MONTHLY_JANUARY = '01';
 /** Quarterly period codes ('T1'..'T4'). */
 const QUARTER_PERIOD = /^T[1-4]$/;
+/** First exercise whose 303 design has casilla 112 (DR303e26v101). */
+const BOX_112_FIRST_YEAR = 2026;
 
 /**
  * ETP-5716 — casilla 112 only exists for a MONTHLY declaration of periods 02-12 (DR303e26v101
@@ -1138,9 +1140,12 @@ const QUARTER_PERIOD = /^T[1-4]$/;
  * read by the layout (locks the cell), `recomputeDerivedBoxes` (keeps a stored value off casilla
  * 71) and `applyBoxParams` (does not send it; the backend answers 400 INVALID_BOX_INPUT for an
  * amount there, classic throws, and the 390 preload drops it too). Only canonical period codes
- * count: a bare number is ambiguous between month and quarter.
+ * count: a bare number is ambiguous between month and quarter. `year` (optional) also makes it
+ * unavailable for an exercise before 2026, whose design has no casilla 112 (the backend drops it
+ * there too); omitted, only the period decides.
  */
-export function isBox112Unavailable303(period) {
+export function isBox112Unavailable303(period, year) {
+  if (year != null && Number(year) < BOX_112_FIRST_YEAR) return true;
   return period === MONTHLY_JANUARY || QUARTER_PERIOD.test(String(period ?? ''));
 }
 

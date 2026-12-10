@@ -1615,7 +1615,9 @@ the period's modelos 319. Etendo does not keep the modelo 319, so it is a **manu
   `applyBoxParams(..., { period })` does not send it. Behind that, the backend answers 400
   `INVALID_BOX_INPUT` for an amount (a zero is dropped), classic `AEAT303Report2026` throws and
   writes the page 1 flag as `0`, and the 390 preload (`effectiveBoxes`) drops a [112] stored on
-  those periods, so it adds nothing to Σ [112].
+  those periods, so it adds nothing to Σ [112]. `recomputeDerivedBoxes` and `applyBoxParams` also take the
+  declaration's `year` and drop a stored [112] for an exercise before 2026
+  (`isBox112Unavailable303(period, year)`), as the backend and the 390 preload do.
 
 
 **Bug 1 — mount-time hydration never applied saved overrides.** The mount `useEffect` that seeds

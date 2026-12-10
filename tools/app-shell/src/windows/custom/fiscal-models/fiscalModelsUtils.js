@@ -592,9 +592,9 @@ export function applyIdentParams(params, identChecks) {
 // ETP-5716 — `period` (optional) drops casilla 112 in a monthly January (`isBox112Unavailable303`):
 // the screen locks it there, but a declaration saved before the rule may still carry it, and the
 // backend answers 400 INVALID_BOX_INPUT for an amount in that period.
-export function applyBoxParams(params, manualOverrides, identChecks, { period } = {}) {
+export function applyBoxParams(params, manualOverrides, identChecks, { period, year } = {}) {
   const skipRectificationBoxes = identChecks != null && !isRectificationAdjustmentActive(identChecks);
-  const skipBox112 = isBox112Unavailable303(period);
+  const skipBox112 = isBox112Unavailable303(period, year);
   for (const [boxNum, paramName] of Object.entries(BOX_PARAM_MAP)) {
     if (skipRectificationBoxes && RECTIFICATION_ONLY_BOXES.includes(Number(boxNum))) continue;
     if (skipBox112 && Number(boxNum) === 112) continue;
@@ -665,7 +665,7 @@ export async function generate303File(decl, { token, apiBaseUrl, identChecks, ma
     const params = new URLSearchParams({ year: decl.year, period: decl.period, tipo });
 
     if (identChecks) applyIdentParams(params, identChecks);
-    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks, { period: decl.period });
+    if (manualOverrides) applyBoxParams(params, manualOverrides, identChecks, { period: decl.period, year: decl.year });
 
     const url = `${base}/fiscal303/generate?${params}`;
     const res = await apiFetch(url, { baseUrl: '', token });
@@ -1052,9 +1052,10 @@ export function applyOverrides(boxes, overrides) {
 // ETP-5716 — `period` (optional) drops casilla 112 in a monthly January (`isBox112Unavailable303`,
 // DR303e26v101 Nota 2): a value stored before the rule must neither move casilla 71 nor stay on
 // screen, since it is never sent. A caller that omits it keeps 112 (the pre-rule behaviour).
-export function recomputeDerivedBoxes(boxArrRaw, identChecks, { period } = {}) {
+// `year` (optional) drops it too for an exercise before 2026, mirroring the backend.
+export function recomputeDerivedBoxes(boxArrRaw, identChecks, { period, year } = {}) {
   const clamped = clampNegativeBoxes(toBoxArray(boxArrRaw));
-  const boxArr = isBox112Unavailable303(period) ? clamped.filter(b => b.num !== 112) : clamped;
+  const boxArr = isBox112Unavailable303(period, year) ? clamped.filter(b => b.num !== 112) : clamped;
   const r2 = v => Math.round(v * 100) / 100;
   // ETP-5456 — `e.value` can be a STRING for a box whose typed value is precise but past
   // float64's exact-decimal range (see `buildValidatedBoxValue`/`buildExactDecimalValue` in this

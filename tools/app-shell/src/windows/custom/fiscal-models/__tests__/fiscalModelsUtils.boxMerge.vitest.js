@@ -182,6 +182,16 @@ describe('recomputeDerivedBoxes', () => {
     expect(result.find(b => b.num === 112)).toBeUndefined();
   });
 
+  // Year gate, mirroring the backend: no design before 2026 has casilla 112, so a stored value is
+  // dropped even for a monthly 02.
+  it('drops box112 for an exercise before 2026, keeps it for 2026', () => {
+    const boxes = [{ num: 27, value: 1000 }, { num: 112, value: 123.45 }];
+    const y2025 = recomputeDerivedBoxes(boxes, {}, { period: '02', year: 2025 });
+    expect(y2025.find(b => b.num === 71).value).toBe(1000);
+    expect(y2025.find(b => b.num === 112)).toBeUndefined();
+    expect(recomputeDerivedBoxes(boxes, {}, { period: '02', year: '2026' }).find(b => b.num === 71).value).toBe(876.55);
+  });
+
   it('keeps box112 in a monthly 02', () => {
     const boxes = [{ num: 27, value: 1000 }, { num: 112, value: 123.45 }];
     expect(recomputeDerivedBoxes(boxes, {}, { period: '02' }).find(b => b.num === 71).value).toBe(876.55);
