@@ -364,12 +364,12 @@ describe('tax-report — template-excel.hbs — dynamic view rows (meta.taxes)',
     });
     const body = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
     const rows = body.split('<tr>').slice(1);
-    // QA pass 1: the section total is not exported; these groups carry no `open`, so they export as closed (their total).
-    assert.equal(rows.length, 3);
+    // Every shown row is exported, the section total row included.
+    assert.equal(rows.length, 4);
     for (const row of rows) assert.equal((row.match(/<td/g) || []).length, 15, row);
     assert.doesNotMatch(body, /data-cell-type="number">\s*</);
-    assert.match(rows[0], /data-cell-type="number">21</);
-    assert.match(rows[2], /data-cell-type="number">0</);
+    assert.match(rows[1], /data-cell-type="number">21</);
+    assert.match(rows[3], /data-cell-type="number">0</);
   });
 });
 
@@ -425,8 +425,8 @@ describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
     for (const [name, fn] of Object.entries(helpers)) hb.registerHelper(name, fn);
   };
 
-  // QA pass 1: Excel and CSV print no section total and no total of an open group (none of these groups is `open`).
-  const exported = (rows) => rows.filter((r) => r.kind !== 'side' && !r.open);
+  // Excel and CSV print every row the screen shows, section and group totals included.
+  const exported = (rows) => rows;
   for (const [groupBy, allRows] of Object.entries(DYN_ROWS)) {
     const rows = exported(allRows);
     it(`${groupBy}: Excel keeps 15 cells per row, no empty numeric cell, rate 0 numeric and a missing rate blank`, () => {
@@ -477,8 +477,8 @@ describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
   });
 });
 
-// QA pass 1: the exports print what the screen shows, so the rows sum to the section totals. `open` marks a group the
-// screen has expanded; a closed group's children are not in meta.taxes.rows (core buildRenderTaxes emits shown rows only).
+// The exports print what the screen shows, with its section and group total rows. `open` marks a group the screen has
+// expanded; a closed group's children are not in meta.taxes.rows (core buildRenderTaxes emits shown rows only).
 const labelsOf = (locale) => Object.fromEntries(Object.entries(JSON.parse(readFileSync(resolve(ARTIFACT_DIR, 'report-contract.json'), 'utf8')).labels)
   .map(([k, v]) => [k, v[locale]]));
 const amt = (taxBaseAmt, taxAmt) => ({ taxBaseAmt, taxAmt, totalAmt: taxBaseAmt + taxAmt });
@@ -487,23 +487,23 @@ const grp = (pathText, depth, open, base, tax) => ({ kind: 'group', level: 'tax'
 const inv = (docNo, depth, base, tax) => ({ kind: 'invoice', depth, rate: 21, docNo, invoiceId: `id-${docNo}`, pathText: 'P', sideLabel: 'Ventas / Cobros', ...amt(base, tax) });
 const OPEN_CASES = [
   {
-    name: 'open parent + open child: only the invoices',
+    name: 'open parent + open child: section total, both group totals and the invoices',
     rows: [sideOf(300, 63), grp('General', 1, true, 300, 63), grp('General › IVA 21%', 2, true, 300, 63), inv('F-1', 3, 100, 21), inv('F-2', 3, 200, 42)],
-    expected: ['F-1', 'F-2'],
+    expected: ['', 'General', 'General › IVA 21%', 'F-1', 'F-2'],
   },
   {
-    name: "open parent + closed child: the child's total row",
+    name: "open parent + closed child: section total, parent total and the child's total row",
     rows: [sideOf(300, 63), grp('General', 1, true, 300, 63), grp('General › IVA 21%', 2, false, 300, 63)],
-    expected: ['General › IVA 21%'],
+    expected: ['', 'General', 'General › IVA 21%'],
   },
   {
-    name: 'closed top-level group: its single total row',
+    name: 'closed top-level groups: section total and each group total',
     rows: [sideOf(500, 84), grp('General', 1, false, 300, 63), grp('Reducido', 1, false, 200, 21)],
-    expected: ['General', 'Reducido'],
+    expected: ['', 'General', 'Reducido'],
   },
 ];
 
-describe('tax-report — dynamic exports print only the shown rows (open / closed groups)', () => {
+describe('tax-report — dynamic exports print the shown rows with their total rows (open / closed groups)', () => {
   const render = (file, locale, rows, register) => {
     const hb = Handlebars.create();
     register(hb);
@@ -529,11 +529,11 @@ describe('tax-report — dynamic exports print only the shown rows (open / close
 
   for (const { name, rows, expected } of OPEN_CASES) {
     for (const [format, read] of [['Excel', excelRows], ['CSV', csvRows]]) {
-      it(`${format} — ${name}; Base and Cuota sum to the section totals`, () => {
+      it(`${format} — ${name}; the section total row carries the section's Base and Cuota`, () => {
         const printed = read(rows);
         assert.deepEqual(printed.map(([id]) => id), expected);
         const side = rows[0];
-        assert.deepEqual([printed.reduce((s, r) => s + r[1], 0), printed.reduce((s, r) => s + r[2], 0)], [side.taxBaseAmt, side.taxAmt]);
+        assert.deepEqual(printed[0].slice(1), [side.taxBaseAmt, side.taxAmt]);
       });
     }
   }
