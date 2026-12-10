@@ -1,0 +1,178 @@
+# Custom fields (Settings)
+
+## Intent
+
+Let an administrator add their own fields to a business window — a contract number on a contact, a
+delivery preference on a sales order — without a developer. This page manages the **definitions**: which
+fields a window has, of which type, in which order, and whether they are active. Filling a value on a
+record and showing the fields as grid columns are separate surfaces (the record tab, ETP-6590, and the grid
+columns, ETP-6591).
+
+Synthetic app-shell page (no artifact, no `decisions.json`): `tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx`
+at the `custom-fields` route, in **System › Settings**. Delivered by **ETP-6589** (epic ETP-3504,
+etendo-ai/etendo-ai#12) on top of the backend of ETP-6587; it replaces the ETP-5977 PoC workbench
+(`/dev/configurable-attributes` and its alias `/dev/product-attributes`, deleted together with its record grid, filters and sort, which move to the
+tab and the grid).
+
+The user-facing name is **Campos personalizables** / *Custom fields*. Naming is under review by marketing:
+every string lives in an i18n key (`customFields*` in `genericLabels`, `Custom Fields` in `menus`), so a
+rename is a copy change only.
+
+---
+
+## Who sees it
+
+Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
+
+| Gate | Key | Meaning |
+|---|---|---|
+| Feature flag | `customFields` (`CUSTOM_FIELDS_CAPABILITY`) | the backend-only `custom-fields` flag, evaluated per account by `CustomFieldsFlag` |
+| Role | `isAdminOrClientAdmin` | an administrator or client administrator |
+
+- **Menu entry:** `menu.json` → `"capability": ["customFields", "isAdminOrClientAdmin"]`. The list form
+  needs every key `true` and hides the entry while the capabilities are not loaded (see
+  `docs/feature-flags.md` → *Menu entries gated by a capability*).
+- **Route:** registered unconditionally, like the other Settings pages. The page gates itself
+  (`canManageCustomFields`): a skeleton while the capabilities load, then a "not available" card when either
+  key is off. No request is sent in that state.
+- **Backend:** the real boundary. Every entity of the `attribute-definition` spec answers
+  `403 feature_disabled` while the flag is off, and the spec's window grant authorizes every call.
+
+---
+
+## What this page should allow
+
+- **Pick a window** in the left pane. The windows are the ones the backend accepts
+  (`GET …/attributeDefinition?attributeTargets=true`, `CustomFieldTargets` in `com.etendoerp.go`) and the
+  role can read. Each one is named and grouped **as the sidebar names and groups it** (`menu.json` label and
+  group, translated with `useMenuLabel`), so the list reads *Ventas › Pedido*, never an AD window or table
+  name. A window the sidebar does not list keeps the backend's AD window name under *Otras ventanas*. A
+  badge shows how many **active** fields each window has. The panel header and the dialog name the window
+  with its group (*Compras › Pedido*), since the sidebar names some windows alike in two groups.
+- **Create a field** (*Nuevo campo*): a dialog with the name and the type chosen up front as four cards —
+  Texto, Número, Fecha, Lista. A list edits its options inline (add with the button or Enter, rename,
+  reorder with up/down, remove); it needs at least one option. The option key is derived from the label
+  (`optionKey`) and never shown.
+- **Edit a field**: name, type and, for a list, its options. A renamed option keeps its key, so existing
+  values stay valid.
+- **Order the fields** with the up/down arrows of each row (swaps the `sequenceNumber` of two neighbours).
+  No drag and drop: the app has no house drag pattern for lists like this one.
+- **Deactivate / reactivate**: a deactivated field stays in the list, dimmed, with an *Inactiva* badge and
+  a *Reactivar* button; its values are kept.
+- **Options of a field that is no longer a list.** The backend keeps a list's options when its type changes.
+  The dialog loads them for every field it edits, so switching back to Lista shows them in the editor (the
+  user can remove them) and the save diffs against them instead of creating colliding keys. A duplicate-key
+  refusal on an option is shown as a translated message, never the database sentence.
+- **Error messages.** A refusal with no message of its own shows the page's own sentence (fields or options
+  could not be loaded, the request failed), not a bare "Error 500".
+- **Type picker keyboard.** WAI-ARIA radio group (`nextOptionId`, shared with `ActionChoiceModal`): one tab
+  stop (the checked card); the arrow keys move and select, wrapping, Home/End jump to the first/last; a locked
+  type does not move.
+- **Two fields with the same name** in one window are allowed (product decision pending); the page does
+  not refuse them.
+- **Edit errors.** While the options load, or if they failed to, Save is blocked only when the field is saved as
+  a list (an error shows with *Reintentar*; saving against an empty list would recreate them). A text, number or
+  date save is never held by the options. If a save fails partway, the dialog
+  keeps the backend's message and reloads the field and its options from the backend, so the next save diffs
+  against what is stored (no stale `updated`, no duplicated options). A response for a dialog that is no longer
+  open is ignored. If that reload fails too (or the field is gone), the dialog closes and the save error
+  moves to a toast. If creating a list field fails and its rollback fails too, a toast says the field may exist
+  without all its options.
+- **Delete / deactivate, driven by `valueCount`** (per definition on the `attributeDefinition` read, added
+  by **ETP-6588**; the page reads it through `valueCountOf`/`hasValues` in `customFieldsApi.js`):
+
+  | `valueCount` | Row | Menu | Delete dialog | Edit dialog |
+  |---|---|---|---|---|
+  | `> 0` | "· Con valor en N registros" | Editar, Desactivar/Reactivar — **no Eliminar** | — | type cards locked, hint "N registros ya tienen un valor…" |
+  | `0` | — | Editar, Desactivar/Reactivar, Eliminar | plain: "Ningún registro tiene un valor…" | type cards open |
+  | absent (backend before ETP-6588) | — | Editar, Desactivar/Reactivar, Eliminar | warns the values are deleted with the field and offers *Desactivar en su lugar* | type cards open; the backend's 422 is shown on save |
+
+  **Dependency:** the first two rows need ETP-6588 merged. Until then the third row applies, so this page does
+  not depend on the merge order. With ETP-6588 the backend also refuses deleting a definition with values
+  (422, keyed), which the page shows as it comes if a stale count lets the user try.
+- **Mandatory** is out of V1: the page always sends `mandatory: false` and does not show the option.
+
+Explicitly **not** on this page (V1 scope):
+
+- Scoping a field to a category or another subset of records: a field applies to every record of its window.
+- Mandatory fields.
+- Viewing, filtering or sorting records by their custom values (tab and grid).
+
+---
+
+## Rules the page does not duplicate
+
+Every business rule is the backend's, and its refusal is shown **as it comes** — already translated (NEO
+`messageKeys` through `extractApiErrorMessage`) — in the dialog for a save, in a toast for a row action:
+
+| Refusal | Message key (`neo_hints_*`) |
+|---|---|
+| The type (or window) of a field that already has values changed | `ETGO_CustomFieldTypeLocked` |
+| An option that values use was removed or deactivated | `ETGO_CustomFieldOptionInUse` |
+| The window does not accept custom fields | `ETGO_CustomFieldsWindowNotAllowed` |
+| The type is not text, number, date or list | `ETGO_CustomFieldUnsupportedType` |
+
+The dialog shows a static hint that the type cannot change once records have values; it does not check it.
+
+---
+
+## Requests
+
+All through `useApiFetch(NEO_BASE)` (the app session, its headers and language); the helpers live in
+`pages/custom-fields/customFieldsApi.js`.
+
+| Action | Request |
+|---|---|
+| Windows | `GET /sws/neo/attribute-definition/attributeDefinition?attributeTargets=true` |
+| Fields (all windows) | `GET …/attributeDefinition` — answers active and inactive rows; grouped by `spec` client-side |
+| Options of a list | `GET …/enumOption?criteria={"fieldName":"attributeDefinition","operator":"equals","value":"<id>"}` (a bare `?attributeDefinition=<id>` is ignored by the datasource and returns every option) |
+| Create | `POST …/attributeDefinition` (`searchKey`, `name`, `spec`, `dataType`, `sequenceNumber`), then one `POST …/enumOption` per option |
+| Edit / reorder / (de)activate | `PUT …/attributeDefinition/<id>` with `updated` |
+| Options | `POST`/`PUT`/`DELETE …/enumOption[/<id>]` for the added, changed and removed ones |
+| Delete | `DELETE …/attributeDefinition/<id>` |
+
+Reordering is two `PUT`s (no bulk endpoint); the page reloads after every write, so a half-applied swap is
+shown as the backend holds it, never as the page wished it. Creating a list is one `POST` for the field
+plus one per option; when an option is refused the new field is deleted again, so a retry leaves no
+duplicate.
+
+---
+
+## Open gaps
+
+- **List limits.** The page reads at most 1000 definitions (all windows) and 500 options per field in one
+  request each; beyond that the extra rows are not shown.
+- **Value count before ETP-6588.** Without `valueCount` (`attributeValue` is not readable as a list: `405 GET
+  not enabled for attributeValue`) the page cannot tell a field in use; it falls back to the warning dialog
+  described above. Closed by ETP-6588.
+
+---
+
+## Files
+
+| File | Role |
+|---|---|
+| `tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx` | page, gate, two-pane layout, row actions |
+| `tools/app-shell/src/pages/custom-fields/CustomFieldDialog.jsx` | create/edit dialog, type cards, options editor |
+| `tools/app-shell/src/pages/custom-fields/customFieldsApi.js` | requests and their pure helpers (keys, order) |
+| `tools/app-shell/src/pages/custom-fields/customFieldTargets.js` | window list: sidebar labels and groups |
+| `tools/app-shell/src/lib/capabilityVisibility.js` | `CUSTOM_FIELDS_CAPABILITY`, list form of `capability` |
+
+Feature debt and the flag: `flags-registry.json` → `custom-fields`.
+
+---
+
+## Verification
+
+1. With the flag off (or a non-admin role): no *Campos personalizables* entry in Settings; `/custom-fields`
+   shows the "not available" card and sends no request to `attribute-definition`.
+2. With the flag on and an admin: the windows are grouped like the sidebar, with readable names.
+3. Create one field of each type; a list with three options. The window's badge counts them.
+4. Edit the list: rename an option, reorder, add one. Reopen: the order and labels persist.
+5. Move a field up and down; reload: the order persists.
+6. Deactivate a field: it stays dimmed with *Reactivar*; the badge drops by one. Reactivate it.
+7. Delete a field with no values: the dialog says no record has a value (before ETP-6588, without
+   `valueCount`: it warns that its values go with it and offers *Desactivar en su lugar*). Give a list field a
+   value (tab or API): the row shows "Con valor en N registros", its menu has no *Eliminar* and the type cards
+   are locked. Remove the used option: the backend's translated refusal (`ETGO_CustomFieldOptionInUse`) is
+   shown in the dialog.

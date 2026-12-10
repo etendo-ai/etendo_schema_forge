@@ -324,7 +324,8 @@
           "favname": "Treasury Reports",
           "path": "report-viewer?category=treasury",
           "accessWindowId": "D647D118F5014D00AF47A636B2CD0DD3",
-          "requiresGroupReport": true
+          "requiresGroupReport": true,
+          "flagPosition": { "flag": "treasury-aging-reports", "after": "payment-term" }
         },
         {
           "name": "payment-term",
@@ -631,6 +632,12 @@
           "icon": "KeyRound",
           "featureFlag": "public-api-keys",
           "capability": "isAdminOrClientAdmin"
+        },
+        {
+          "name": "custom-fields",
+          "label": "Custom Fields",
+          "favname": "Custom Fields",
+          "capability": ["customFields", "isAdminOrClientAdmin"]
         },
         {
           "name": "document-templates",

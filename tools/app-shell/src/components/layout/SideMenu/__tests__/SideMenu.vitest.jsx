@@ -60,6 +60,7 @@ vi.mock('@/lib/flags', () => ({
   useFeatureFlag: (...args) => mockUseFeatureFlag(...args),
   PUBLIC_API_KEYS: 'public-api-keys',
   DOC_TEMPLATE_SELECTION: 'doc-template-selection',
+  TREASURY_AGING_REPORTS: 'treasury-aging-reports',
 }));
 
 vi.mock('@/hooks/useNeoResource.js', async (importOriginal) => ({
@@ -1208,5 +1209,57 @@ describe('SideMenu — api-keys entry feature flag', () => {
     mockUseFeatureFlag.mockImplementation(key => key === 'doc-template-selection');
     render(<SideMenu menuGroups={settingsGroups()} expanded onToggle={vi.fn()} />);
     expect(screen.queryByTestId('menu-item-api-keys')).not.toBeInTheDocument();
+  });
+});
+
+// ETP-6631: an entry with `flagPosition` sits right after its anchor while its flag is on; Favorites keep the user's order.
+describe('SideMenu — flagged position (treasury-aging-reports)', () => {
+  const REPORTS = { name: 'report-viewer-treasury', label: 'Reports', flagPosition: { flag: 'treasury-aging-reports', after: 'payment-term' } };
+  const treasuryGroups = () => [{
+    group: 'Treasury',
+    icon: 'Bank',
+    items: [
+      { name: 'payment-in', label: 'Payment In' },
+      REPORTS,
+      { name: 'payment-term', label: 'Payment Term' },
+      { name: 'aging-receivable', label: 'Aging' },
+    ],
+  }, { group: 'Favorites', icon: 'Star', items: [] }];
+  const order = () => screen.getAllByTestId(/^menu-item-/).map((el) => el.getAttribute('data-testid').replace('menu-item-', ''));
+
+  beforeEach(() => {
+    mockUseFavorites.mockReturnValue({ favorites: [] });
+    mockUseLocation.mockReturnValue({ pathname: '/payment-in', search: '' });
+  });
+  afterEach(() => {
+    mockUseFeatureFlag.mockReset();
+    mockUseFeatureFlag.mockReturnValue(false);
+    mockUseFavorites.mockReturnValue({ favorites: [] });
+  });
+
+  it('with the flag on, Reports renders right after Payment Term', () => {
+    mockUseFeatureFlag.mockImplementation((key) => key === 'treasury-aging-reports');
+    render(<SideMenu menuGroups={treasuryGroups()} expanded onToggle={vi.fn()} />);
+    expect(order()).toEqual(['payment-in', 'payment-term', 'report-viewer-treasury', 'aging-receivable']);
+  });
+
+  it('with the flag off, the original order is kept', () => {
+    mockUseFeatureFlag.mockImplementation(() => false);
+    render(<SideMenu menuGroups={treasuryGroups()} expanded onToggle={vi.fn()} />);
+    expect(order()).toEqual(['payment-in', 'report-viewer-treasury', 'payment-term', 'aging-receivable']);
+  });
+
+  it('Favorites keep the order the user saved, flag on', () => {
+    mockUseFeatureFlag.mockImplementation((key) => key === 'treasury-aging-reports');
+    mockUseFavorites.mockReturnValue({ favorites: [REPORTS, { name: 'payment-term', label: 'Payment Term' }] });
+    mockUseLocation.mockReturnValue({ pathname: '/dashboard', search: '' });
+    render(<SideMenu menuGroups={treasuryGroups()} expanded onToggle={vi.fn()} />);
+    fireEvent.click(screen.getByTestId('menu-group-favorites'));
+    const favoriteOrder = screen.getAllByTestId(/^menu-item-/).map((el) => el.getAttribute('data-testid').replace('menu-item-', ''));
+    // Whatever the Favorites group renders keeps Reports before Payment Term, as saved.
+    const reports = favoriteOrder.indexOf('report-viewer-treasury');
+    const term = favoriteOrder.indexOf('payment-term');
+    expect(reports).toBeGreaterThanOrEqual(0);
+    expect(reports).toBeLessThan(term);
   });
 });

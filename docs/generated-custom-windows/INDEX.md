@@ -72,7 +72,7 @@ Menu group "Tesorería" (ETP-6389): Cobro, Pago, Remesas (moved from Finanzas in
 | [bank-reconciliation.md](bank-reconciliation.md) | Retired generated window (removed in ETP-4100, no menu entry or route). Reconciliation is the Conciliación tab of `financial-account.md` (Tesorería › Cuentas) |
 | [match-rule.md](match-rule.md) | Bank Reconciliation matching-rules catalog ("Reglas de matcheo") — first `list-modal` window (grid + create/edit modal, no detail) on generic W CRUD + validation hook |
 | [transaction-type.md](transaction-type.md) | Backend-only user-definable lookup behind the match-rule "Tipo de transacción" field — no menu/route; created inline from the selector (W spec + `TransactionTypeHandler`) |
-| [aging-receivable.md](aging-receivable.md) | NEO-backed aging report of open receivables per contact (Tesorería › Informes), with a per-contact detail drill-down |
+| [aging-receivable.md](aging-receivable.md) | NEO-backed aging report of open receivables per contact (Tesorería › Informes), with a per-contact detail drill-down; interactive viewer behind `treasury-aging-reports` (ETP-6631) |
 | [aging-payable.md](aging-payable.md) | Payables counterpart of `aging-receivable.md` (Tesorería › Informes) |
 | [payment-term.md](payment-term.md) | Generated `list-modal` payment-term catalog (grid + compact create/edit popup, no detail view; `/payment-term/<id>` opens the popup): name + days only, key and month offset derived server-side, rename syncs translations (ETP-5978). Moved from Settings in ETP-6389 |
 
@@ -139,6 +139,7 @@ Menu group "Impuestos" (ETP-6380), in the Finance section right after Finanzas: 
 | [user.md](user.md) | Generated user window — multi-role template composition with a live permission-preview matrix (ETP-4906) and defaults dependencies |
 | [not-posted-documents.md](not-posted-documents.md) | Custom cross-document posting window — aggregates all unposted documents, single-row and bulk Post actions |
 | [acct-process-monitor.md](acct-process-monitor.md) | Synthetic admin-only page (ETP-5269; GA since ETP-6425, no feature flag) — gated only by `capability: isAdminOrClientAdmin` in the menu (visual) and by `NeoAccessHelper.isAdminOrClientAdmin` server-side (the real boundary). Status, next automatic run and execution history of the accounting server process, plus a manual run scoped to the caller's own company. No logs, by design |
+| [custom-fields.md](custom-fields.md) | Synthetic admin page (ETP-6589) — Settings › Campos personalizables: pick a window (named and grouped like the sidebar) and manage its custom fields: create, edit, order, deactivate/reactivate and delete (only while no record has a value, per `valueCount`) fields of type text, number, date or list with inline options. Gated by `capability: [customFields, isAdminOrClientAdmin]` (flag `custom-fields`) in the menu and the page; the backend refuses everything while the flag is off |
 | [conversion-rate-downloader-log.md](conversion-rate-downloader-log.md) | API-only window (ETP-5068) — read-only audit log of automated conversion-rate downloader runs, retired from the Settings menu |
 
 ## Scope
