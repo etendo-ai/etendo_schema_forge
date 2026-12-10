@@ -121,15 +121,22 @@ export default function CustomFieldsTab({
     const values = buildWritePayload(stored, draft, definitions);
     if (Object.keys(values).length === 0) return true;
     setSaving(true);
+    // Same guard as `load`: an answer that lands after the user moved to another record (or after a newer
+    // read) must not overwrite what is on screen now.
+    const seq = ++requestSeq.current;
     try {
       const answer = await writeRecordFields(apiFetch, ui, spec, recordId, values);
+      toast.success(ui('customFieldsTabSaved'));
+      if (seq !== requestSeq.current) return true;
       if (answer) setRecord(answer);
+      setLoading(false);
       setDraft({});
       setFieldErrors({});
-      toast.success(ui('customFieldsTabSaved'));
       return true;
     } catch (error) {
-      if (error.field && definitions.some(def => def.id === error.field)) {
+      if (seq !== requestSeq.current) {
+        toast.error(error.message);
+      } else if (error.field && definitions.some(def => def.id === error.field)) {
         setFieldErrors({ [error.field]: error.message });
       } else {
         toast.error(error.message);

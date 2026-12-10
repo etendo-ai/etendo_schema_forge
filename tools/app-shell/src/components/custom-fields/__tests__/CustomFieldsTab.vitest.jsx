@@ -65,6 +65,22 @@ describe('CustomFieldsTab (ETP-6590)', () => {
     await waitFor(() => expect(screen.queryByTestId('custom-fields-save')).toBeNull());
   });
 
+  it('a save that finishes after switching record does not show the old record', async () => {
+    mockApiFetch.mockResolvedValueOnce(ok(record()));
+    const { rerender } = render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} spec="sales-order" />);
+    fireEvent.change(await screen.findByTestId('cf-N1'), { target: { value: '5' } });
+    let finishSave;
+    mockApiFetch.mockReturnValueOnce(new Promise((resolve) => { finishSave = resolve; }));
+    fireEvent.click(screen.getByTestId('custom-fields-save'));
+    mockApiFetch.mockResolvedValueOnce(ok(record({ id: 'R2', _attributes: { T1: { value: 'second' } } })));
+    rerender(<CustomFieldsTab recordId="R2" data={{ id: 'R2' }} spec="sales-order" />);
+    await waitFor(() => expect(screen.getByTestId('cf-T1').value).toBe('second'));
+    finishSave(ok(record({ _attributes: { T1: { value: 'abc' }, N1: { value: 5 } } })));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(screen.getByTestId('cf-T1').value).toBe('second');
+    expect(screen.getByTestId('cf-N1').value).toBe('');
+  });
+
   it('hides itself when the window has no custom fields', async () => {
     mockApiFetch.mockResolvedValueOnce(ok(record({ definitions: [], _attributes: {} })));
     const onVisibilityChange = vi.fn();

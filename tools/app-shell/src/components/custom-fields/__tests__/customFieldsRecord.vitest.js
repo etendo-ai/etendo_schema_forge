@@ -27,7 +27,8 @@ describe('customFieldsRecord (ETP-6590)', () => {
     expect(fields.map((f) => f.type)).toEqual(['select', 'date', 'decimal']);
     expect(fields[0].labels.es_ES).toBe('Kind');
     expect(fields[0].options[0]).toMatchObject({ value: 'A', labels: { es_ES: 'Alpha' } });
-    expect(fields[2].required).toBe(true);
+    expect(fields[2].requiredVisual).toBe(true);
+    expect(fields[2].required).toBeUndefined();
   });
 
   it('normalizes stored values: date-only prefix, number as string', () => {

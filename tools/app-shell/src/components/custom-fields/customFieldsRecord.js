@@ -9,7 +9,7 @@
  * `''` means "no value". Imports are relative so `node --test` can load this module.
  */
 import { formatPlainDecimal } from '../../lib/formatCurrency.js';
-import { parseCalendarDate, todayCalendarISO } from '../../lib/dateOnly.js';
+import { parseCalendarDate } from '../../lib/dateOnly.js';
 
 /** Definition `dataType` → EntityForm field `type`. A type outside this map is not rendered. */
 const FIELD_TYPE_BY_DATA_TYPE = Object.freeze({ T: 'string', N: 'decimal', D: 'date', L: 'select' });
@@ -36,7 +36,9 @@ export function toFormFields(definitions, locale) {
       label: name,
       labels: { [locale]: name, en_US: name },
       type: FIELD_TYPE_BY_DATA_TYPE[def.dataType],
-      required: def.mandatory === true,
+      // Visual only (asterisk): the client enforces no mandatory rule; the backend owns it. `required`
+      // would drop the empty option of a list and set the native `required` attribute.
+      requiredVisual: def.mandatory === true,
     };
     if (def.dataType === 'L') {
       field.options = (Array.isArray(def.options) ? def.options : []).map(option => {
@@ -48,12 +50,19 @@ export function toFormFields(definitions, locale) {
   });
 }
 
+/** A local-calendar `Date` as `yyyy-MM-dd`, read with local getters (the counterpart of parseCalendarDate). */
+function toCalendarISO(date) {
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
 /** A stored value as the form string of its type (`''` when absent). */
 export function toFormValue(dataType, raw) {
   if (raw == null || raw === '') return '';
   if (dataType === 'D') {
     const date = parseCalendarDate(raw);
-    return date ? todayCalendarISO(date) : '';
+    return date ? toCalendarISO(date) : '';
   }
   return String(raw);
 }
