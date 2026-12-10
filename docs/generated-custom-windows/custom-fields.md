@@ -11,7 +11,7 @@ columns, ETP-6591).
 Synthetic app-shell page (no artifact, no `decisions.json`): `tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx`
 at the `custom-fields` route, in **System › Settings**. Delivered by **ETP-6589** (epic ETP-3504,
 etendo-ai/etendo-ai#12) on top of the backend of ETP-6587; it replaces the ETP-5977 PoC workbench
-(`/dev/configurable-attributes`, deleted together with its record grid, filters and sort, which move to the
+(`/dev/configurable-attributes` and its alias `/dev/product-attributes`, deleted together with its record grid, filters and sort, which move to the
 tab and the grid).
 
 The user-facing name is **Campos personalizables** / *Custom fields*. Naming is under review by marketing:
@@ -171,6 +171,8 @@ Feature debt and the flag: `flags-registry.json` → `custom-fields`.
 4. Edit the list: rename an option, reorder, add one. Reopen: the order and labels persist.
 5. Move a field up and down; reload: the order persists.
 6. Deactivate a field: it stays dimmed with *Reactivar*; the badge drops by one. Reactivate it.
-7. Delete a field: the dialog warns that its values go with it and offers *Desactivar en su lugar*. Give a
-   list field a value (tab or API), then remove that option or change the field's type: the backend's
-   translated refusal (`ETGO_CustomFieldOptionInUse`, `ETGO_CustomFieldTypeLocked`) is shown in the dialog.
+7. Delete a field with no values: the dialog says no record has a value (before ETP-6588, without
+   `valueCount`: it warns that its values go with it and offers *Desactivar en su lugar*). Give a list field a
+   value (tab or API): the row shows "Con valor en N registros", its menu has no *Eliminar* and the type cards
+   are locked. Remove the used option: the backend's translated refusal (`ETGO_CustomFieldOptionInUse`) is
+   shown in the dialog.
