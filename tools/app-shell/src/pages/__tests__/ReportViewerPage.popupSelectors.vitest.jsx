@@ -2112,7 +2112,19 @@ describe('PopupMultiSelector — paged list (ETP-6618)', () => {
     expect(screen.getByRole('checkbox', { name: 'IVA Normal' })).toBeChecked();
   });
 
-  describe('unpaged (default)', () => {
+  describe('default (no paged prop)', () => {
+    it('pages by default, joining limit/offset to the extra query', async () => {
+      const user = userEvent.setup();
+      serve({ 0: page(['a'], false) });
+      render(<PopupMultiSelector selector="product" label="Products" onChange={vi.fn()} extraQuery="&categoryIds=c1,c2" />);
+      await user.click(screen.getByText('Products'));
+      await waitFor(() => expect(rowNames()).toEqual(['Row a']));
+      const first = paramsOf(selectorUrls()[0]);
+      expect([first.get('categoryIds'), first.get('limit'), first.get('offset')]).toEqual(['c1,c2', '20', '0']);
+    });
+  });
+
+  describe('unpaged (paged={false})', () => {
     it('asks without limit/offset and offers no sentinel even when the server says hasMore', async () => {
       const user = userEvent.setup();
       serve({ 0: page(['a'], true) });
