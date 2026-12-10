@@ -31,9 +31,9 @@ vi.mock('@/components/ui/date-field', () => ({
 }));
 // The multi picker (ETP-6417: its own module now, no longer inside the page): a stub that commits one contact when clicked.
 vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
-  PopupMultiSelector: ({ label, onChange, displayNames, displayValue, items, 'data-testid': testId }) => (
+  PopupMultiSelector: ({ label, onChange, displayNames, displayValue, items, paged, 'data-testid': testId }) => (
     <>
-      <button type="button" data-testid={testId} onClick={() => onChange('B1', 'Acme', ['Acme'], [{ id: 'B1', name: 'Acme', active: 'N' }])}>{label}</button>
+      <button type="button" data-testid={testId} data-paged={String(paged)} onClick={() => onChange('B1', 'Acme', ['Acme'], [{ id: 'B1', name: 'Acme', active: 'N' }])}>{label}</button>
       {(displayNames ?? (displayValue ? displayValue.split(', ') : [])).map((n) => <span key={n} data-testid="PickerChip">{n}</span>)}
       {(items ?? []).filter((i) => i.active === 'N').map((i) => <span key={i.id} data-testid="PickerInactive">{i.id}</span>)}
     </>
@@ -50,7 +50,7 @@ vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 import DynamicReportBalance from '../DynamicReportBalance.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { LEDGER_LINE_CAP } from '../drillDown.js';
-import { filterTypeOf } from '../reportTelemetry.js';
+import { ReportOpeningContext, filterTypeOf } from '../reportTelemetry.js';
 
 const REPORT = {
   id: 'profit-loss',
@@ -698,6 +698,39 @@ describe('DynamicReportView — telemetry (F10, T9)', () => {
     const [first, second] = sent('report_opened');
     expect(second.specName).toBe('balance-sheet');
     expect(second.reportSessionId).not.toBe(first.reportSessionId);
+  });
+
+  // ETP-6512 CP-16: the page keeps the opening above the view; a remount of the view is not a second opening.
+  it('a remount under the same opening keeps its session and sends no second report_opened', async () => {
+    const opening = { reportId: 'profit-loss', source: 'drilldown', sessionId: 'opening-session-1', sent: false };
+    const withOpening = () => (
+      <ReportOpeningContext.Provider value={opening}>
+        <DynamicReportView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" source="drilldown" />
+      </ReportOpeningContext.Provider>
+    );
+    const first = render(withOpening());
+    await waitFor(() => expect(sent('report_opened')).toHaveLength(1));
+    expect(sent('report_opened')[0]).toMatchObject({ source: 'drilldown', reportSessionId: 'opening-session-1' });
+    expect(opening.sent).toBe(true);
+    first.unmount();
+    render(withOpening());
+    await settle();
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    await waitFor(() => expect(sent('report_filter_applied')).toHaveLength(1));
+    expect(sent('report_opened')).toHaveLength(1);
+    expect(sent('report_filter_applied')[0].reportSessionId).toBe('opening-session-1');
+  });
+
+  it("an opening of another report does not apply: the view opens its own session", async () => {
+    const opening = { reportId: 'balance-sheet', source: 'drilldown', sessionId: 'other', sent: false };
+    render(
+      <ReportOpeningContext.Provider value={opening}>
+        <DynamicReportView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" source="menu" />
+      </ReportOpeningContext.Provider>,
+    );
+    await waitFor(() => expect(sent('report_opened')).toHaveLength(1));
+    expect(sent('report_opened')[0].reportSessionId).not.toBe('other');
+    expect(opening.sent).toBe(false);
   });
 
   it('drill-down: ledger and entry timed, the document when its tab opens, no_document at a dead end', async () => {
@@ -1444,6 +1477,13 @@ describe('DynamicReportView — selections in the URL (ETP-6239)', () => {
     await waitFor(() => expect(queries()).toHaveLength(1)); // the lookup never delays or repeats the query
     expect(queries()[0].bPartnerId).toBe('BP1');
     expect(window.location.search).not.toContain('_display');
+  });
+
+  it('hands every multi picker the paged default (only an explicit paged:false opts out)', async () => {
+    renderView();
+    const contact = await screen.findAllByTestId(/bPartnerId|PopupMultiSelector/);
+    expect(contact.some((el) => el.getAttribute('data-paged') === 'true')).toBe(true);
+    expect(contact.every((el) => el.getAttribute('data-paged') !== 'false')).toBe(true);
   });
 
   it('resolves restored names with one ?ids= lookup, one chip per contact', async () => {

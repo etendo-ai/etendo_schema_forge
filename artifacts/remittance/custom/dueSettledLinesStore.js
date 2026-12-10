@@ -87,3 +87,31 @@ function subscribe(listener) {
 export function useDueSettledLines() {
   return useSyncExternalStore(subscribe, getDueSettledLines, getDueSettledLines);
 }
+
+// ETP-6247 — whether «Antes de confirmar» (RemittanceFileCard) reports problems, shared with the header's «Confirmar»
+// (draftMode.useConfirmBlock in the route, another React subtree). Written only for a loaded, failed-free check:
+// loading / failed / no card = not blocked (the confirm dialog's own readiness check stays the safety net).
+let blockedRemittanceId = null;
+const blockedListeners = new Set();
+
+/** Publishes whether the readiness of `remittanceId` has problems (false/clear = not blocked). */
+export function setConfirmBlockedByReadiness(remittanceId, blocked) {
+  const next = blocked ? remittanceId : null;
+  if (next === blockedRemittanceId) return;
+  if (!blocked && blockedRemittanceId !== remittanceId) return;
+  blockedRemittanceId = next;
+  blockedListeners.forEach((listener) => listener());
+}
+
+function subscribeBlocked(listener) {
+  blockedListeners.add(listener);
+  return () => blockedListeners.delete(listener);
+}
+
+const getBlockedId = () => blockedRemittanceId;
+
+/** True while the readiness of `remittanceId` reports problems, re-rendering on change. */
+export function useConfirmBlockedByReadiness(remittanceId) {
+  const id = useSyncExternalStore(subscribeBlocked, getBlockedId, getBlockedId);
+  return Boolean(remittanceId) && id === remittanceId;
+}

@@ -96,33 +96,83 @@ describe('sonar-base-branch.sh', () => {
     assert.equal(git(clone, 'branch', '--list', 'main'), '', 'it does not create the branch');
   });
 
-  it('stops on a local branch with commits of its own, ahead or diverged, and leaves it as it is', () => {
+  it('warns on a local branch with commits of its own, ahead or diverged, but lets the run go on and leaves it as it is', () => {
     for (const behind of [0, 1]) {
       const clone = makeClone({ behind });
       commitOnLocalMain(clone);
       const local = sha(clone, 'main');
       const out = run(clone, 'origin/main');
-      assert.equal(out.status, 1, out.stdout + out.stderr);
-      assert.match(out.stdout, /^ERROR: Sonar compares against your local main, at \w+ \(.+\), but origin\/main is at/m);
-      assert.match(out.stdout, /It has 1 commit\(s\) that origin\/main lacks/);
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.match(out.stdout, /^==> Sonar base: origin\/main @ \w+ \(.+\) \(ETP-6608: Sonar reads origin's\)$/m);
+      assert.match(out.stdout, /^WARNING: the local main, at \w+ \(.+\), has 1 commit\(s\) that origin\/main lacks\.$/m);
       assert.match(out.stdout, /git branch -f main origin\/main/);
       assert.equal(sha(clone, 'main'), local);
     }
   });
 
-  it('stops on a branch that is behind while checked out, here or in another worktree', () => {
+  it('lets the run go on when the branch is behind while checked out, here or in another worktree, and leaves it as it is', () => {
     const elsewhere = makeClone({ behind: 1 });
     const stale = sha(elsewhere, 'main');
     git(elsewhere, 'worktree', 'add', '-q', join(root, `wt-${count}`), 'main');
     const out = run(elsewhere, 'origin/main');
-    assert.equal(out.status, 1, out.stdout + out.stderr);
-    assert.match(out.stdout, /It is checked out, so it cannot be moved from here/);
-    assert.match(out.stdout, /git merge --ff-only origin\/main/);
+    assert.equal(out.status, 0, out.stdout + out.stderr);
+    assert.match(out.stdout, new RegExp(`^==> Sonar base: origin/main @ ${sha(elsewhere, 'origin/main').slice(0, 7)}\\w* \\(.+\\) \\(ETP-6608: Sonar reads origin's\\)$`, 'm'));
+    assert.match(out.stdout, new RegExp(`The local main, at ${stale.slice(0, 7)}\\w* \\(.+\\), is behind but checked out, so it stays as it is`));
+    assert.doesNotMatch(out.stdout, /ERROR/);
     assert.equal(sha(elsewhere, 'main'), stale);
 
     const here = makeClone({ behind: 1 });
     git(here, 'switch', '-q', 'main');
-    assert.equal(run(here, 'origin/main').status, 1);
+    assert.equal(run(here, 'origin/main').status, 0);
+  });
+
+  describe('--verify, after the scan', () => {
+    /** A clone whose feature/x already has origin's newer main, while the local main lags. */
+    function cloneWithStaleMain() {
+      const clone = makeClone({ behind: 2 });
+      git(clone, 'merge', '-q', '--ff-only', 'origin/main');
+      return clone;
+    }
+    function scannerLog(...shas) {
+      const file = join(root, `scanner-${count}.log`);
+      writeFileSync(file, ['INFO  SCM Publisher SCM provider for this project is: git',
+        ...shas.map((s) => `12:00:00.000 INFO  Merge base sha1: ${s}`), 'INFO  EXECUTION SUCCESS'].join('\n'));
+      return file;
+    }
+
+    it('passes when the scanner took the merge base of HEAD and origin/<name>', () => {
+      const clone = cloneWithStaleMain();
+      const expected = git(clone, 'merge-base', 'HEAD', 'origin/main');
+      const out = run(clone, '--verify', 'origin/main', scannerLog(expected, expected));
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.match(out.stdout, new RegExp(`^==> Sonar merge base: ${expected.slice(0, 7)}\\w* \\(.+\\), the merge base of HEAD and origin/main$`, 'm'));
+    });
+
+    it('fails when the scanner took the stale local branch instead, and says how to get by', () => {
+      const clone = cloneWithStaleMain();
+      const local = git(clone, 'merge-base', 'HEAD', 'main');
+      const out = run(clone, '--verify', 'origin/main', scannerLog(local));
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.match(out.stdout, new RegExp(`^ERROR: the scanner took ${local.slice(0, 7)}\\w* \\(.+\\) as the merge base, but the merge base of HEAD and origin/main is ${sha(clone, 'origin/main').slice(0, 7)}`, 'm'));
+      assert.match(out.stdout, /ETP-6608/);
+      assert.match(out.stdout, /git merge --ff-only origin\/main/);
+    });
+
+    it('fails when the scanner logged no merge base at all', () => {
+      const clone = cloneWithStaleMain();
+      const out = run(clone, '--verify', 'origin/main', scannerLog());
+      assert.equal(out.status, 1, out.stdout + out.stderr);
+      assert.match(out.stdout, /^ERROR: the scanner did not log 'Merge base sha1: <sha>'/m);
+    });
+
+    it('does not check a base that is not an origin branch, and rejects bad usage', () => {
+      const clone = cloneWithStaleMain();
+      const out = run(clone, '--verify', 'main', scannerLog());
+      assert.equal(out.status, 0, out.stdout + out.stderr);
+      assert.match(out.stdout, /not checked, main is not an origin branch/);
+      assert.equal(run(clone, '--verify', 'origin/main').status, 2);
+      assert.equal(run(clone, '--verify', 'origin/main', join(root, 'missing.log')).status, 2);
+    });
   });
 
   it('leaves a base that is not an origin branch alone, and rejects bad usage', () => {

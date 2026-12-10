@@ -37,6 +37,7 @@ function deriveListResult303(decl, computed) {
   const mergedBoxes = recomputeDerivedBoxes(
     applyOverrides(computed.boxes, manualOverrides),
     decl.manualData?.identification,
+    { period: decl.period, year: decl.year },
   );
   // ETP-5393 Bug B — `??` doesn't catch NaN; require a finite number before
   // trusting the re-derived box 71 (same guard as FmModel303Page's applyComputeResult).

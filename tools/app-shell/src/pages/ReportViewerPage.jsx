@@ -32,10 +32,11 @@ import { useFavorites } from '@/components/layout/FavoritesContext';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { fetchMyReportAccess } from '@/lib/rolesApi.js';
-import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS } from '@/lib/flags';
+import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGING_REPORTS } from '@/lib/flags';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { opensDynamicView, classicRenderParams } from '@/components/reports/dynamic/dynamicReports.js';
+import { ReportOpeningContext, newReportSessionId } from '@/components/reports/dynamic/reportTelemetry.js';
 import { CATEGORY_LABELS } from '@/components/reports/reportCategories.js';
 import { cn } from '@/lib/utils';
 import DynamicReportBadge, { DYNAMIC_REPORT_CARD_CLASS } from '@/components/reports/dynamic/DynamicReportBadge.jsx';
@@ -274,11 +275,13 @@ function SelectorPopup({ open, onClose, onSelect, selector, title, extraParams =
 
 // ETP-6083: the flags that open the interactive reports (P&L and the two balances apart), keyed by flag.
 // ETP-6618: plus the Tax Report's backend-only flag, read as a capability (SFWindowAccessMap), keyed by its capability.
+// ETP-6631: plus the aging reports' frontend-only flag.
 function useDynamicReportFlags() {
   const pnl = useFeatureFlag(DYNAMIC_REPORTS);
   const balances = useFeatureFlag(DYNAMIC_BALANCE_REPORTS);
+  const aging = useFeatureFlag(TREASURY_AGING_REPORTS);
   const taxes = isCapabilityVisible(useCapabilitiesSafe(), DYNAMIC_TAX_REPORT_CAPABILITY);
-  return useMemo(() => ({ [DYNAMIC_REPORTS]: pnl, [DYNAMIC_BALANCE_REPORTS]: balances, [DYNAMIC_TAX_REPORT_CAPABILITY]: taxes }), [pnl, balances, taxes]);
+  return useMemo(() => ({ [DYNAMIC_REPORTS]: pnl, [DYNAMIC_BALANCE_REPORTS]: balances, [TREASURY_AGING_REPORTS]: aging, [DYNAMIC_TAX_REPORT_CAPABILITY]: taxes }), [pnl, balances, aging, taxes]);
 }
 
 // ETP-6080: loaded only when its flag opens it.
@@ -290,6 +293,7 @@ const DynamicJournalView = lazy(() => import('@/components/reports/dynamic/Dynam
 const DynamicLedgerView = lazy(() => import('@/components/reports/dynamic/DynamicLedgerView.jsx'));
 // ETP-6618: the Tax Report's tree (`body: 'taxes'`), built by its NEO handler.
 const DynamicTaxView = lazy(() => import('@/components/reports/dynamic/DynamicTaxView.jsx'));
+const DynamicAgingView = lazy(() => import('@/components/reports/dynamic/DynamicAgingView.jsx'));
 
 // Dropdown / search-as-you-type selector.
 // minLength=0 → shows all options on focus (used for small catalogs like org, accounting schema).
@@ -1957,8 +1961,8 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   );
 }
 
-/** The dynamic view per contract `body`: the entry list (Journal), the account blocks (General Ledger), the tax tree (Tax Report). */
-const DYNAMIC_BODY_VIEWS = { entries: DynamicJournalView, ledger: DynamicLedgerView, taxes: DynamicTaxView };
+/** The dynamic view per contract `body`: the entry list (Journal), the account blocks (General Ledger), the tax tree (Tax Report), the aging table (ETP-6631). */
+const DYNAMIC_BODY_VIEWS = { entries: DynamicJournalView, ledger: DynamicLedgerView, taxes: DynamicTaxView, aging: DynamicAgingView };
 
 /** The view a report opens: its `body` view, the grouped listing for `tree: 'groups'` (Stock), else the account tree. */
 function dynamicViewFor(report) {
@@ -1972,12 +1976,10 @@ function reportSource(report, pickedReportId, search) {
 }
 
 /** The dynamic view of a report, lazy-loaded (see dynamicViewFor). */
-function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedReportId, reportAccess, search, onSearchChange }) {
+function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, opening, reportAccess, search, onSearchChange }) {
   const DynamicView = dynamicViewFor(report);
-  // Read when the report opens: the view's first URL write drops `src`, which must not turn a drill-down into a deep link.
-  const [opened, setOpened] = useState(() => ({ id: report.id, source: reportSource(report, pickedReportId, search) }));
-  if (opened.id !== report.id) setOpened({ id: report.id, source: reportSource(report, pickedReportId, search) });
   return (
+    <ReportOpeningContext.Provider value={opening}>
     <Suspense
       fallback={<CircleNotchIcon
         className="w-5 h-5 m-auto animate-spin text-muted-foreground"
@@ -1988,12 +1990,13 @@ function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedR
         onBack={onBack}
         selectedOrgId={selectedOrg?.id || null}
         roleOrgs={selectedRole?.orgList || []}
-        source={opened.source}
+        source={opening.source}
         reportAccess={reportAccess}
         search={search}
         onSearchChange={onSearchChange}
         data-testid="DynamicReportView__3c998a" />
     </Suspense>
+    </ReportOpeningContext.Provider>
   );
 }
 
@@ -2113,14 +2116,23 @@ export default function ReportViewerPage() {
     if (categoryFilter) params.set('category', categoryFilter);
     return params;
   };
+  // ETP-6512 CP-16: the opening of the selected report lives here, above the view, read when the report is first
+  // selected (before the view's first URL write drops `src`). The view can remount while the report stays open
+  // (a remote flag re-read, the access guard): it keeps this source and session and sends no second report_opened.
+  // `sent` is set by useReportTelemetry once report_opened went out.
+  const [opening, setOpening] = useState(null);
+  if (selectedReport && opening?.reportId !== selectedReport.id) {
+    setOpening({ reportId: selectedReport.id, source: reportSource(selectedReport, pickedReportId, searchParams.toString()), sessionId: newReportSessionId(), sent: false });
+  }
   const selectReport = (report) => {
+    setOpening(null); // picked again from the list: a new opening, even of the same report
     setPickedReportId(report.id);
     const params = categoryOnly();
     params.set('report', report.id);
     setSearchParams(params);
   };
 
-  const clearReport = () => setSearchParams(categoryOnly());
+  const clearReport = () => { setOpening(null); setSearchParams(categoryOnly()); };
   // The dynamic view's own writes go through the router (replace: no new history entry), so the
   // router and the address bar never disagree.
   const writeViewSearch = useCallback((next) => setSearchParams(new URLSearchParams(next), { replace: true }), [setSearchParams]);
@@ -2142,14 +2154,14 @@ export default function ReportViewerPage() {
     );
   }
 
-  if (selectedReport && opensDynamicView(selectedReport.id, dynamicFlags, selectedReport)) {
+  if (selectedReport && opening?.reportId === selectedReport.id && opensDynamicView(selectedReport.id, dynamicFlags, selectedReport)) {
     return (
       <DynamicReportRoute
         report={selectedReport}
         onBack={clearReport}
         selectedOrg={selectedOrg}
         selectedRole={selectedRole}
-        pickedReportId={pickedReportId}
+        opening={opening}
         reportAccess={reportAccess}
         search={searchParams.toString()}
         onSearchChange={writeViewSearch}

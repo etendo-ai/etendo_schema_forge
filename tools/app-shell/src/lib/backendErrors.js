@@ -514,6 +514,10 @@ const BACKEND_ERROR_KEY_MAP = {
   ETGO_InvoiceFieldsLockedStatus: 'backendError.invoiceStatusDimensionsLocked',
   ETGO_InvoiceFieldsLockedSiiSent: 'backendError.invoiceSiiSentReferenceLocked',
   ETGO_InvoiceReactivateFiscalRectified: 'backendError.invoiceReactivateFiscalRectified',
+  // ETP-6247 CP-43 — an invoice in a (non-voided) remittance cannot be reactivated. The sentence
+  // depends on the remittance status, so translateInvoiceReactivateInRemittance picks it ahead of
+  // this generic route; the entry stays so the key is recognised as mapped.
+  ETGO_InvoiceReactivateInRemittance: 'backendError.invoiceReactivateInRemittance.pending',
   // ETP-6413 — com.etendoerp.go ProcessedOrderDimensionFence: project / cost center of a processed
   // sales order (header or line). Same stale-screen-only, generic-sentence rationale as above.
   ETGO_ProcessedOrderDimensionsLocked: 'backendError.processedOrderDimensionsLocked',
@@ -972,6 +976,73 @@ function translateInvoiceReactivateFiscalRectified(messageKeys, messageParams, t
   return resolveLocaleKey(t, 'backendError.invoiceReactivateFiscalRectified', { fiscalSystem, rectificativas });
 }
 
+const INVOICE_REACTIVATE_REMITTANCE_KEY = 'ETGO_InvoiceReactivateInRemittance';
+
+/** Remittance status codes whose label key is `remittanceStatus<Code>` (Pe, Pr, Sb, Ct, Pt, Cp, Pp). */
+function remittanceStatusLabel(status, t) {
+  if (typeof status !== 'string' || status.length < 2) return status ?? '';
+  const code = status.charAt(0).toUpperCase() + status.slice(1).toLowerCase();
+  return resolveLocaleKey(t, `remittanceStatus${code}`) ?? status;
+}
+
+/**
+ * ETP-6247 CP-43 — the sentence for an invoice that sits in remittance(s), by remittance status:
+ * PE  -> take it out of the remittance; PR/SB -> reactivate the remittance first; CT/CP -> collected;
+ * PT/PP -> paid. Shared by the live 422, the form-view pre-check and the bulk bar row preview, so the
+ * three read identically. `remittances` is a list of document numbers; `status` the (first)
+ * remittance status code. With 2+ remittances each is listed with its own status (when given as
+ * `{ documentNo, status }`) and the single-status `status` arg is ignored. `null` when there is no
+ * remittance number to name.
+ *
+ * @param {string[]|string|undefined} remittances document number(s)
+ * @param {string|undefined} status remittance status code (PE/PR/SB/CT/PT/CP/PP)
+ * @param {function} t translator
+ */
+export function formatReactivateInRemittance(remittances, status, t) {
+  const list = Array.isArray(remittances) ? remittances : [];
+  // Entries may be plain document numbers (live 422) or `{ documentNo, status }` (GET enrichment).
+  const entries = list
+    .map(r => (r && typeof r === 'object' ? { no: r.documentNo, status: r.status } : { no: r, status: null }))
+    .filter(e => e.no != null && e.no !== '');
+  if (entries.length >= 2) {
+    // Each remittance has its own status: list each with its own label when known, never one label
+    // for all. Numbers without a status (live-422 fallback) are listed bare.
+    const names = joinWithConjunction(entries.map(e => (e.status
+      ? `${e.no} (${remittanceStatusLabel(String(e.status).toUpperCase(), t)})` : String(e.no))), t);
+    return resolveLocaleKey(t, 'backendError.invoiceReactivateInRemittance.multiple', { remittances: names });
+  }
+  const single = entries[0];
+  const names = single ? String(single.no) : nonEmptyString(remittances);
+  if (!names) return null;
+  const rawStatus = single?.status ?? status;
+  const code = typeof rawStatus === 'string' ? rawStatus.toUpperCase() : '';
+  let variant = 'pending';
+  if (code === 'PR' || code === 'SB') variant = 'sent';
+  else if (code === 'CT' || code === 'CP') variant = 'collected';
+  else if (code === 'PT' || code === 'PP') variant = 'paid';
+  return resolveLocaleKey(t, `backendError.invoiceReactivateInRemittance.${variant}`,
+    { remittances: names, status: remittanceStatusLabel(code, t) });
+}
+
+/**
+ * `ETGO_InvoiceReactivateInRemittance` (InvoiceReactivationGuard, ETP-6247 CP-43): special-cased
+ * ahead of the generic key route, which would use a single sentence for every remittance status.
+ * `messageParams`: `remittances` (document numbers), `remittanceStatuses` (the status code of each, same
+ * order), `remittanceStatus` (the first one's), `remittanceId`. With 2+ remittances the numbers and
+ * statuses are zipped so each is named with its own status; a missing or length-mismatched
+ * `remittanceStatuses` falls back to the numbers alone plus the single `remittanceStatus`.
+ */
+function translateInvoiceReactivateInRemittance(messageKeys, messageParams, t) {
+  if (!Array.isArray(messageKeys) || !messageKeys.includes(INVOICE_REACTIVATE_REMITTANCE_KEY)) return null;
+  if (!messageParams || typeof messageParams !== 'object') return null;
+  const { remittances, remittanceStatuses, remittanceStatus } = messageParams;
+  const zipped = Array.isArray(remittances) && Array.isArray(remittanceStatuses)
+    && remittances.length === remittanceStatuses.length
+    ? remittances.map((documentNo, i) => ({ documentNo, status: remittanceStatuses[i] }))
+    : remittances;
+  return formatReactivateInRemittance(zipped, remittanceStatus, t);
+}
+
 const RECTIFICATION_CODE_REQUIRED_KEY = 'ETGO_InvoiceRectificationCodeRequired';
 
 /**
@@ -1044,6 +1115,26 @@ function translateExchangeRateMissing(messageKeys, messageParams, t) {
   if (messageKeys.includes(EXCHANGE_RATE_MISSING_ON_COMPLETE_KEY)) {
     return resolveLocaleKey(t, 'backendError.exchangeRateMissingOnComplete',
       { orgCurrency, documentCurrency });
+  }
+  return null;
+}
+
+// Specialised key translators that must run BEFORE the generic key route, in precedence order:
+// each composes its sentence from params (or a join) that the generic route cannot interpolate.
+// ETP-5826 duplicate refusals pick their sentence from a param; ETP-5745 fiscal-rectified needs a
+// conjunction join; ETP-6247 CP-43 reactivate-in-remittance depends on the remittance status;
+// ETP-5745 CP-19 rectification-code-required needs the same conjunction join.
+const SPECIALISED_KEY_TRANSLATORS = [
+  translatePaymentTermConflict,
+  translateInvoiceReactivateFiscalRectified,
+  translateInvoiceReactivateInRemittance,
+  translateRectificationCodeRequired,
+];
+
+function translateSpecialisedKeys(options, t) {
+  for (const translate of SPECIALISED_KEY_TRANSLATORS) {
+    const translated = translate(options.messageKeys, options.messageParams, t);
+    if (translated !== null) return translated;
   }
   return null;
 }
@@ -2349,20 +2440,8 @@ export function translateBackendError(msg, t, options = {}) {
   const fullyRemitted = translateInvoiceFullyInRemittance(options.messageKeys, options.messageParams, t);
   if (fullyRemitted !== null) return fullyRemitted;
 
-  // ETP-5826: same reason — the duplicate refusals pick their sentence from a param.
-  const paymentTermConflict = translatePaymentTermConflict(options.messageKeys, options.messageParams, t);
-  if (paymentTermConflict !== null) return paymentTermConflict;
-
-  // ETP-5745: before the key route too — see translateInvoiceReactivateFiscalRectified for why
-  // this one message needs a join behavior the generic key route's toInterpolationParams can't give it.
-  const reactivateFiscal = translateInvoiceReactivateFiscalRectified(
-    options.messageKeys, options.messageParams, t);
-  if (reactivateFiscal !== null) return reactivateFiscal;
-
-  // ETP-5745 CP-19: same reason — translateRectificationCodeRequired's conjunction join too.
-  const rectificationCodeRequired = translateRectificationCodeRequired(
-    options.messageKeys, options.messageParams, t);
-  if (rectificationCodeRequired !== null) return rectificationCodeRequired;
+  const specialised = translateSpecialisedKeys(options, t);
+  if (specialised !== null) return specialised;
 
   // Key route first: it is the only one that can resolve a message whose text is unmatchable by
   // construction. Runs even when `msg` is empty — the keys alone carry enough to say what failed.

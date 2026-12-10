@@ -36,9 +36,11 @@
 {{!-- ETP-6618: the dynamic view's export (flag `dynamic-tax-report`, `meta.taxes` from core's buildRenderTaxes): one row per
       row the screen shows (open groups only), each naming its section, its groups (`pathText`) and what it is (a section
       or group total, or an invoice), so the sheet can be filtered by row type before summing. Amounts are raw numbers, as
-      below. Sheet 2 holds the KPI cards. Without `meta.taxes` the classic three sheets render exactly as before. --}}
+      below. Sheet 2 holds the KPI cards. Without `meta.taxes` the classic three sheets render exactly as before.
+      Every row the screen shows prints, with its section and group total rows. The sheets are named (html-to-xlsx
+      reads a table's `name`) instead of Sheet1 / Sheet2. --}}
 {{#if meta.taxes}}
-  <table>
+  <table name="{{meta.labels.sheetReport}}">
     <thead><tr>
       <th>{{meta.labels.transactionType}}</th>
       <th>{{meta.labels.grouping}}</th>
@@ -81,7 +83,7 @@
     </tbody>
   </table>
 
-  <table>
+  <table name="{{meta.labels.sheetKpis}}">
     <thead><tr><th>{{meta.labels.kpi}}</th><th>{{meta.labels.value}}</th></tr></thead>
     <tbody>
       {{#each meta.taxes.kpis}}

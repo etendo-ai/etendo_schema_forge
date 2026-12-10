@@ -6,9 +6,11 @@
  * rules are testable in plain node; `useRecordToolbarLayout` feeds it from the real layout.
  *
  * Right group (actions):
- *   - Only at a viewport ≤ RECORD_TOOLBAR_BREAKPOINT (`capActive`). Above it nothing moves.
- *   - At most MAX_BUTTONS_AT_BREAKPOINT primary + secondary buttons stay visible. The kebab and
- *     `indicator` items (e.g. the sales-invoice payment badge) never count and never move.
+ *   - Count cap: at most MAX_BUTTONS_ABOVE_BREAKPOINT (5) primary + secondary buttons stay visible
+ *     above RECORD_TOOLBAR_BREAKPOINT, and MAX_BUTTONS_AT_BREAKPOINT (4) at or below it
+ *     (`capActive`). The kebab and `indicator` items (e.g. the sales-invoice payment badge) never
+ *     count and never move.
+ *   - The width safety net below only runs at the breakpoint or narrower (`capActive`).
  *   - `primary` items never move. Secondaries move in two tiers: first those LEFT of the kebab,
  *     right to left; then the rest (right of the kebab), right to left.
  *   - Safety net: if, after the cap, the toolbar still does not fit (with the left group reduced to
@@ -22,6 +24,7 @@
 
 export const RECORD_TOOLBAR_BREAKPOINT = 1280;
 export const MAX_BUTTONS_AT_BREAKPOINT = 4;
+export const MAX_BUTTONS_ABOVE_BREAKPOINT = 5;
 export const VISIBLE_BADGES_WHEN_COLLAPSED = 2;
 export const DEFAULT_KEBAB_WIDTH = 40;
 
@@ -73,17 +76,15 @@ export function computeRecordToolbarLayout({
   kebabPresent = false,
   kebabWidth = DEFAULT_KEBAB_WIDTH,
   capActive = false,
-  maxButtons = MAX_BUTTONS_AT_BREAKPOINT,
+  maxButtons = capActive ? MAX_BUTTONS_AT_BREAKPOINT : MAX_BUTTONS_ABOVE_BREAKPOINT,
   minBadges = VISIBLE_BADGES_WHEN_COLLAPSED,
 }) {
   const hidden = new Set();
   const candidates = overflowCandidates(actions);
   const buttonCount = actions.filter((action) => action.kind !== 'indicator').length;
 
-  if (capActive) {
-    while (buttonCount - hidden.size > maxButtons && candidates.length > 0) {
-      hidden.add(candidates.shift().id);
-    }
+  while (buttonCount - hidden.size > maxButtons && candidates.length > 0) {
+    hidden.add(candidates.shift().id);
   }
 
   const geometryKnown = rowWidth > 0;

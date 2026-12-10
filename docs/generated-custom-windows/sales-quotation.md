@@ -662,4 +662,4 @@ Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates an
 At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
 ⋮, above the existing menu items. Overflowable secondaries: print/send icon, delete, copy link, clone, send. Primary: confirm / send to evaluation.
 Left badges (status pill (no extra badges)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
-panel is "Otros estados". Above 1280 px the actions are unchanged.
+panel is "Otros estados". Above 1280 px at most 5 buttons stay.

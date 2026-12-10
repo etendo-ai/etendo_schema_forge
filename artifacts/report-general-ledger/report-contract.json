@@ -61,7 +61,9 @@
     "netBalance": { "en_US": "Net Balance", "es_ES": "Saldo neto" },
     "ledgerNoValue": { "en_US": "No value", "es_ES": "Sin valor" },
     "ledgerEntryNo": { "en_US": "Entry No.", "es_ES": "Nº asiento" },
-    "ledgerDocument": { "en_US": "Document", "es_ES": "Documento" }
+    "ledgerDocument": { "en_US": "Document", "es_ES": "Documento" },
+    "ledgerAccounts": { "en_US": "accounts", "es_ES": "cuentas" },
+    "ledgerBalanceHidden": { "en_US": "The running balance only shows in date order", "es_ES": "El saldo acumulado solo se muestra ordenando por fecha" }
   },
   "defaultSort": { "field": "dateacct", "direction": "asc" },
   "outputs": ["pdf", "xlsx", "csv", "html"],

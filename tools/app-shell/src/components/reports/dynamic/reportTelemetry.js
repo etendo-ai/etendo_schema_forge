@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef } from 'react';
 import { track } from '@/lib/observability.js';
 import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
 import { startTiming } from '@/lib/observability/timing.js';
@@ -57,6 +57,12 @@ export const STOCK_FILTER_TYPES = [
   ['M_Product_ID', 'product'], ['includeZeroStock', 'include_zero'], ['groupBy', 'grouping'], ['thenBy', 'grouping'],
   ['measure', 'measure'], ['compare', 'comparison'], ['compareDate', 'comparison'],
 ];
+// ETP-6631: the aging report's filters, in the same KPI vocabulary (its single date is `period`, as the KPI's filter families
+// name it). The bracket limits (`column1..4`) have no type in the KPI definition (etendo-kpis idea #20): a change of one
+// sends its request but is not marked as a filter until product defines one, so none is invented here.
+export const AGING_FILTER_TYPES = [
+  ['dateTo', 'period'], ['orgId', 'organization'], ['bPartnerId', 'business_partner'],
+];
 /** The KPI filter type of a state patch (`table` = FILTER_TYPES, or the Stock report's STOCK_FILTER_TYPES). */
 export function filterTypeOf(patch, table = FILTER_TYPES) {
   return table.find(([key]) => key in patch)?.[1] ?? null;
@@ -74,20 +80,29 @@ export function filterTypeOf(patch, table = FILTER_TYPES) {
  * `settled` is `useReportQuery`'s counter: it moves once per answered request, never on abort.
  */
 // randomUUID needs a secure context (https or localhost); getRandomValues works on a plain-http host too.
-const newSessionId = () => globalThis.crypto.randomUUID?.()
+export const newReportSessionId = () => globalThis.crypto.randomUUID?.()
   ?? Array.from(globalThis.crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('');
 
+/**
+ * ETP-6512 CP-16: one opening of a report, kept by the page above the view (`{ reportId, source, sessionId, sent }`).
+ * The view can remount while the report stays open (a flag re-read, an access check): with this the remounted view
+ * keeps the same session and does not send a second `report_opened`. Without a provider, each mount is an opening.
+ */
+export const ReportOpeningContext = createContext(null);
+
 export function useReportTelemetry(reportId, { source, paramsKey, settled, errorCode, specName = reportId }) {
+  const shared = useContext(ReportOpeningContext);
+  const opening = shared?.reportId === reportId ? shared : null;
   // `specName` defaults to the report id; the Stock report names itself `stock_report` (ETP-6417).
-  const session = useMemo(() => ({ specName, reportSessionId: newSessionId() }), [specName]);
+  const session = useMemo(() => ({ specName, reportSessionId: opening?.sessionId ?? newReportSessionId() }), [specName, opening]);
   const opened = useRef(null);
   const marked = useRef(null);
   const pending = useRef(null);
 
   useEffect(() => {
-    opened.current = startReportTiming(REPORT_EVENTS.OPENED, session);
+    opened.current = opening?.sent ? null : startReportTiming(REPORT_EVENTS.OPENED, session);
     pending.current = null;
-  }, [session]);
+  }, [session, opening]);
 
   useEffect(() => {
     const type = marked.current;
@@ -97,12 +112,15 @@ export function useReportTelemetry(reportId, { source, paramsKey, settled, error
   }, [paramsKey, session]);
 
   // Only `settled` moves this: errorCode and source are read as of that answer.
-  const latest = useRef({ errorCode, source });
-  latest.current = { errorCode, source };
+  const latest = useRef({ errorCode, source, opening });
+  latest.current = { errorCode, source, opening };
   useEffect(() => {
     if (!settled) return;
     const result = resultOf(latest.current.errorCode);
-    opened.current?.({ source: latest.current.source, ...result });
+    if (opened.current) {
+      opened.current({ source: latest.current.source, ...result });
+      if (latest.current.opening) latest.current.opening.sent = true;
+    }
     opened.current = null;
     pending.current?.(result);
     pending.current = null;

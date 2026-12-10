@@ -18,7 +18,7 @@ import { useReportDefaults } from './useReportDefaults.js';
 import { useRestoredPickerNames } from './useRestoredPickerNames.js';
 import { useProductsPrunedToCategories } from './usePruneProductsToCategories.js';
 import { REPORT_EVENTS, STOCK_FILTER_TYPES, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
-import { endShortcutDate, matchingEndShortcut } from './dynamicDates.js';
+import { endShortcutState } from './dynamicDates.js';
 import { readReportUrlState, urlStateSpec } from './reportUrlState.js';
 import { expandedNodeIdsParam, visibleRows } from './reportTree.js';
 import {
@@ -236,10 +236,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
   const onSort = (field) => change(nextSort(state, field));
 
   const years = defaults.years;
-  const shortcutDate = (kind) => endShortcutDate(kind, today, years) ?? (kind === 'lastFiscalYearEnd' && !defaults.loading ? `${Number(today.slice(0, 4)) - 1}-12-31` : null);
-  const shortcutDates = Object.fromEntries(shortcuts.map((kind) => [kind, shortcutDate(kind)]));
-  const shortcut = matchingEndShortcut(state.dateTo, shortcuts.filter((k) => shortcutDates[k]), today, years)
-    ?? shortcuts.find((k) => shortcutDates[k] && shortcutDates[k] === state.dateTo) ?? null;
+  const { dates: shortcutDates, active: shortcut } = endShortcutState(shortcuts, state.dateTo, today, years, defaults.loading);
 
   // The drill-down: a figure of a single product opens its movements, from the compared date (or 1 January) to the stock date.
   const [drill, setDrill] = useState(null); // the product target and the units that were clicked

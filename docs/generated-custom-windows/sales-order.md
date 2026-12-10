@@ -686,7 +686,7 @@ boxes: title «Documentos creados», two cards, only «Cerrar»; clicking either
 
 **Automated evidence.** `artifacts/sales-order/custom/__tests__/OrderCreateInvoice.test.js`,
 `tools/app-shell/src/windows/custom/shared/__tests__/useOrderWindow.vitest.jsx`,
-`e2e/tests/flows/sales/sales-order-confirm-idempotency.mocked.spec.js`,
+`e2e/tests/flows/sales-purchases/order-confirm.mocked.spec.js`,
 `e2e/tests/flows/sales/order-to-invoice-discount.mocked.spec.js`.
 
 ## Reactivate refused in the backend when the order has linked documents — ETP-5704
@@ -972,7 +972,7 @@ Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates an
 At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
 ⋮, above the existing menu items. Overflowable secondaries: print/send icon, delete, copy link, clone, send, save. Primaries: confirm, "Gestionar documentos" (`sales-order-manage-docs`).
 Left badges (status pill, delivered %, invoiced % (`OrderDraftChips`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
-panel is "Otros estados". Above 1280 px the actions are unchanged.
+panel is "Otros estados". Above 1280 px at most 5 buttons stay.
 
 ## Accounting dimensions: project and cost center — ETP-6413
 
