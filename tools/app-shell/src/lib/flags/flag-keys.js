@@ -79,6 +79,16 @@ export const DYNAMIC_REPORTS = 'dynamic-reports';
 export const DYNAMIC_BALANCE_REPORTS = 'dynamic-balance-reports';
 
 /**
+ * ETP-6631 — Antigüedad de Cobros (aging-receivable) on the dynamic report engine (`DynamicAgingView`, `body: 'aging'`),
+ * and Tesorería › Informes moved under Condiciones de pago in the menu (`flagPosition` of `menu.json`). On: the report
+ * opens loaded at today's date, every filter recomputes on change and the contacts expand in place. Off: today's
+ * viewer and today's menu, byte for byte. Frontend-only: the handler answers the same whatever this says. Visual gating
+ * only, like `dynamic-reports`. ETP-6632 adds Antigüedad de Pagos behind the same key; do not turn it on for anyone
+ * before both ship.
+ */
+export const TREASURY_AGING_REPORTS = 'treasury-aging-reports';
+
+/**
  * ETP-6151 — PSD2 statement import settings. On: connecting a bank account asks for "Importar
  * desde" and the statement grouping (both required, sent with the link), the edit panel enforces
  * them with help text, and statements of a bank-connected account can be deleted (processed ones
@@ -119,6 +129,7 @@ export const FLAG_DEFAULTS = Object.freeze({
   [DOC_TEMPLATE_SELECTION]: false,
   [DYNAMIC_REPORTS]: false,
   [DYNAMIC_BALANCE_REPORTS]: false,
+  [TREASURY_AGING_REPORTS]: false,
   [PSD2_STATEMENT_IMPORT_SETTINGS]: false,
   [TELEMETRY_KILL_ALL]: false,
   ...Object.fromEntries(Object.values(TELEMETRY_KILL_PROVIDER_FLAGS).map((key) => [key, false])),

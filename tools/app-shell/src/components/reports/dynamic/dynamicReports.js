@@ -8,8 +8,10 @@
  * ETP-6618: the Tax Report joined on its own backend-only flag `dynamic-tax-report`, read as the capability
  * `dynamicTaxReport` (no web flag key): the handler answers the view only when that flag is on, so the screen must ask
  * the very same evaluator. The `flags` map therefore mixes web flag keys and capability keys; their names never collide.
+ * ETP-6631: Antigüedad de Cobros joined on its own frontend-only flag `treasury-aging-reports` (`body: 'aging'`,
+ * DynamicAgingView). ETP-6632 adds Antigüedad de Pagos by declaring `aging-payable` in the two tables below.
  */
-import { DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS } from '@/lib/flags/flag-keys.js';
+import { DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGING_REPORTS } from '@/lib/flags/flag-keys.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY } from '@/lib/capabilityVisibility.js';
 import { TAX_EXPAND_DEFAULT } from '@etendo-ai/schema-forge-cli/src/report-grouping.js';
 
@@ -22,6 +24,7 @@ const REPORT_FLAG = Object.freeze({
   'report-journal-entries': DYNAMIC_REPORTS,
   'report-general-ledger': DYNAMIC_REPORTS,
   'tax-report': DYNAMIC_TAX_REPORT_CAPABILITY,
+  'aging-receivable': TREASURY_AGING_REPORTS,
 });
 
 export const DYNAMIC_REPORT_IDS = Object.freeze(new Set(Object.keys(REPORT_FLAG)));
@@ -29,7 +32,7 @@ export const DYNAMIC_REPORT_IDS = Object.freeze(new Set(Object.keys(REPORT_FLAG)
 /**
  * Reports that need a descriptor key (core that forwards it): against an older core the descriptor lacks it and the
  * view would open broken, so they keep the old viewer. The Trial Balance needs `tree: 'chart'`, the Stock report
- * `tree: 'groups'`, the Journal `body: 'entries'`.
+ * `tree: 'groups'`, the Journal `body: 'entries'`, the aging report `body: 'aging'`.
  */
 const NEEDS_DESCRIPTOR = Object.freeze({
   'report-trial-balance': ['tree', 'chart'],
@@ -37,6 +40,7 @@ const NEEDS_DESCRIPTOR = Object.freeze({
   'report-journal-entries': ['body', 'entries'],
   'report-general-ledger': ['body', 'ledger'],
   'tax-report': ['body', 'taxes'],
+  'aging-receivable': ['body', 'aging'],
 });
 
 /** True when `reportId` has an interactive view and its flag is on. `flags`: flag (or capability) key → on; `report` is its descriptor. */

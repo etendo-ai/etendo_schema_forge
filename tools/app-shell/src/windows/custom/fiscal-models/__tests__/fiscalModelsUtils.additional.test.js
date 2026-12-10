@@ -1053,6 +1053,41 @@ describe('generate303File — BOX_PARAM_MAP additions (ETP-5391)', () => {
   });
 });
 
+describe('generate303File — box 112 (ETP-5716)', () => {
+  it('forwards casilla 112 as 303FUEL_ADVANCE_PAYMENT, the key classic AEAT303Report2026 reads', async () => {
+    let capturedUrl;
+    globalThis.fetch = async (url) => {
+      capturedUrl = url;
+      return { ok: true, blob: async () => new Blob(['x']) };
+    };
+    await generate303File(
+      { year: 2026, period: '02' },
+      { token: 'tok', apiBaseUrl: '/x', identChecks: { tipo_declaracion: 'I' }, manualOverrides: { 112: 123.45 } }
+    );
+    assert.match(capturedUrl, /303FUEL_ADVANCE_PAYMENT=123\.45/);
+  });
+
+  // DR303e26v101 page 3 Nota 2: [112] only exists for a monthly 02-12, and the backend rejects it
+  // in a quarter or a monthly January, so a value stored before the rule is not sent there.
+  it('does not send casilla 112 for a monthly January or a quarter, but does for a monthly 02', async () => {
+    const urls = [];
+    globalThis.fetch = async (url) => {
+      urls.push(url);
+      return { ok: true, blob: async () => new Blob(['x']) };
+    };
+    for (const [year, period] of [[2026, '01'], [2026, 'T1'], [2026, '02'], [2025, '02']]) {
+      await generate303File(
+        { year, period },
+        { token: 'tok', apiBaseUrl: '/x', identChecks: { tipo_declaracion: 'I' }, manualOverrides: { 112: 123.45 } }
+      );
+    }
+    assert.doesNotMatch(urls[0], /303FUEL_ADVANCE_PAYMENT/);
+    assert.doesNotMatch(urls[1], /303FUEL_ADVANCE_PAYMENT/);
+    assert.match(urls[2], /303FUEL_ADVANCE_PAYMENT=123\.45/);
+    assert.doesNotMatch(urls[3], /303FUEL_ADVANCE_PAYMENT/); // 2025: no box 112 in that design
+  });
+});
+
 // ═══════════════════════════════════════════════════════════════════════════
 // applyIdentParams — declaracion_terceros → 347TAX_FORM (ETP-5391)
 // ═══════════════════════════════════════════════════════════════════════════
