@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import {
   ArrowDownIcon, ArrowUpIcon, ArrowsClockwiseIcon, DotsThreeIcon, EyeIcon, EyeSlashIcon, PencilSimpleIcon, PlusIcon,
@@ -65,6 +65,9 @@ export default function CustomFieldsSettingsPage() {
   const [dialogOptions, setDialogOptions] = useState(NO_OPTIONS);
   const [optionsLoading, setOptionsLoading] = useState(false);
   const [dialogError, setDialogError] = useState('');
+  const [optionsError, setOptionsError] = useState('');
+  // Bumped on every open/close: a response for a dialog that is no longer the open one is dropped.
+  const dialogRequest = useRef(0);
   const [confirm, setConfirm] = useState(null);
 
   useSetPageMeta({
@@ -80,8 +83,10 @@ export default function CustomFieldsSettingsPage() {
       setTargets(nextTargets);
       setFields(nextFields);
       setSelectedSpec(current => (nextTargets.some(target => target.spec === current) ? current : nextTargets[0]?.spec ?? null));
+      return nextFields;
     } catch (error) {
       setLoadError(error.message || ui('customFieldsLoadFailed'));
+      return null;
     } finally {
       setLoading(false);
     }
@@ -121,35 +126,67 @@ export default function CustomFieldsSettingsPage() {
   };
 
   const openCreate = () => {
+    dialogRequest.current += 1;
     setDialogError('');
+    setOptionsError('');
     setDialogOptions(NO_OPTIONS);
     setOptionsLoading(false);
     setDialog({ open: true, field: null });
   };
 
-  const openEdit = async field => {
-    setDialogError('');
+  /**
+   * Shows `field` in the dialog with its options as the backend holds them. Save stays blocked while they
+   * load or when they failed to (`optionsError`): diffing against an empty list would recreate them.
+   */
+  const showInDialog = async field => {
+    const request = ++dialogRequest.current;
+    setOptionsError('');
     setDialogOptions(NO_OPTIONS);
     setDialog({ open: true, field });
-    if (field.dataType !== 'L') return;
+    if (field.dataType !== 'L') {
+      setOptionsLoading(false);
+      return;
+    }
     setOptionsLoading(true);
     try {
-      setDialogOptions(await listOptions(apiFetch, ui, field.id));
+      const options = await listOptions(apiFetch, ui, field.id);
+      if (request === dialogRequest.current) setDialogOptions(options);
     } catch (error) {
-      setDialogError(error.message || ui('customFieldsLoadFailed'));
+      if (request === dialogRequest.current) setOptionsError(error.message || ui('customFieldsOptionsLoadFailed'));
     } finally {
-      setOptionsLoading(false);
+      if (request === dialogRequest.current) setOptionsLoading(false);
     }
   };
 
-  const closeDialog = () => setDialog(CLOSED_DIALOG);
+  const openEdit = field => {
+    setDialogError('');
+    return showInDialog(field);
+  };
+
+  const retryOptions = () => dialog.field && showInDialog(dialog.field);
+
+  const closeDialog = () => {
+    dialogRequest.current += 1;
+    setDialog(CLOSED_DIALOG);
+  };
+
+  /**
+   * After a failed edit some writes may have gone through (a new `updated`, options already created). The
+   * dialog is reloaded from the backend so the next save diffs against what is stored, not the stale draft.
+   */
+  const reloadDialog = async (fieldId, freshFields) => {
+    const fresh = freshFields?.find(item => item.id === fieldId);
+    if (fresh) await showInDialog(fresh);
+    else closeDialog();
+  };
 
   const submitDialog = async ({ name, dataType, options }) => {
     if (!selectedWindow) return;
+    const { field } = dialog;
     setBusy(true);
     setDialogError('');
+    let failed = false;
     try {
-      const { field } = dialog;
       if (field) {
         const changes = {};
         if (name !== field.name) changes.name = name;
@@ -163,12 +200,15 @@ export default function CustomFieldsSettingsPage() {
         });
         toast.success(ui('customFieldsCreated', { name }));
       }
-      setDialog(CLOSED_DIALOG);
+      closeDialog();
     } catch (error) {
+      failed = true;
       setDialogError(error.message || ui('customFieldsSaveFailed'));
+      if (error.partialCreate) toast.error(ui('customFieldsPartiallyCreated', { name }), { description: error.message });
     } finally {
+      const freshFields = await load();
+      if (failed && field) await reloadDialog(field.id, freshFields);
       setBusy(false);
-      await load();
     }
   };
 
@@ -288,7 +328,7 @@ export default function CustomFieldsSettingsPage() {
                 <div className="min-w-0">
                   <p className="truncate font-medium">{field.name}</p>
                   <p className="text-xs text-muted-foreground">
-                    {choice ? ui(choice.labelKey) : field.dataType}
+                    {choice ? ui(choice.labelKey) : ui('customFieldsTypeUnknown', { type: field.dataType })}
                     {hasValues(field) && <span className="ml-1" data-testid="CustomFieldsSettingsPage__valueCount">{ui(field.valueCount === 1 ? 'customFieldsValueCountOne' : 'customFieldsValueCount', { count: field.valueCount })}</span>}
                   </p>
                 </div>
@@ -415,6 +455,8 @@ export default function CustomFieldsSettingsPage() {
         field={dialog.field}
         initialOptions={dialogOptions}
         optionsLoading={optionsLoading}
+        optionsError={optionsError}
+        onRetryOptions={retryOptions}
         windowLabel={selectedWindow?.fullLabel ?? ''}
         saving={busy}
         error={dialogError}

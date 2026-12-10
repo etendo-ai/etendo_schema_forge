@@ -23595,7 +23595,10 @@
     "customFieldsDeleteEmptyDescription": "Ningún registro tiene un valor en este campo. Se va a eliminar de forma definitiva.",
     "customFieldsTypeLockedHint": "{count} registros ya tienen un valor en este campo, así que su tipo no se puede cambiar.",
     "customFieldsValueCountOne": "· Con valor en 1 registro",
-    "customFieldsTypeLockedHintOne": "1 registro ya tiene un valor en este campo, así que su tipo no se puede cambiar."
+    "customFieldsTypeLockedHintOne": "1 registro ya tiene un valor en este campo, así que su tipo no se puede cambiar.",
+    "customFieldsOptionsLoadFailed": "No se pudieron cargar las opciones de este campo. Reintentá antes de guardar.",
+    "customFieldsPartiallyCreated": "Puede que «{name}» se haya creado sin todas sus opciones. Revisalo en la lista.",
+    "customFieldsTypeUnknown": "Tipo desconocido ({type})"
   },
   "menus": {
     "Public API Keys": {

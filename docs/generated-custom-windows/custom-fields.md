@@ -59,6 +59,12 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   No drag and drop: the app has no house drag pattern for lists like this one.
 - **Deactivate / reactivate**: a deactivated field stays in the list, dimmed, with an *Inactiva* badge and
   a *Reactivar* button; its values are kept.
+- **Edit errors.** If the options of a list field fail to load, the dialog shows the error with *Reintentar* and
+  Save stays blocked (saving against an empty list would recreate them). If a save fails partway, the dialog
+  keeps the backend's message and reloads the field and its options from the backend, so the next save diffs
+  against what is stored (no stale `updated`, no duplicated options). A response for a dialog that is no longer
+  open is ignored. If creating a list field fails and its rollback fails too, a toast says the field may exist
+  without all its options.
 - **Delete / deactivate, driven by `valueCount`** (per definition on the `attributeDefinition` read, added
   by **ETP-6588**; the page reads it through `valueCountOf`/`hasValues` in `customFieldsApi.js`):
 
@@ -121,6 +127,8 @@ duplicate.
 
 ## Open gaps
 
+- **List limits.** The page reads at most 1000 definitions (all windows) and 500 options per field in one
+  request each; beyond that the extra rows are not shown.
 - **Value count before ETP-6588.** Without `valueCount` (`attributeValue` is not readable as a list: `405 GET
   not enabled for attributeValue`) the page cannot tell a field in use; it falls back to the warning dialog
   described above. Closed by ETP-6588.

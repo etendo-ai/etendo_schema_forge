@@ -27681,7 +27681,10 @@
     "customFieldsDeleteEmptyDescription": "No record has a value for this field. It will be deleted for good.",
     "customFieldsTypeLockedHint": "{count} records already have a value for this field, so its type cannot change.",
     "customFieldsValueCountOne": "· Value in 1 record",
-    "customFieldsTypeLockedHintOne": "1 record already has a value for this field, so its type cannot change."
+    "customFieldsTypeLockedHintOne": "1 record already has a value for this field, so its type cannot change.",
+    "customFieldsOptionsLoadFailed": "The options of this field could not be loaded. Retry before saving.",
+    "customFieldsPartiallyCreated": "“{name}” may have been created without all its options. Check it in the list.",
+    "customFieldsTypeUnknown": "Unknown type ({type})"
   },
   "menus": {
     "Public API Keys": {

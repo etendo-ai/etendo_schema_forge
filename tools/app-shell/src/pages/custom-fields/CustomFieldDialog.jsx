@@ -17,6 +17,9 @@ export const TYPE_CHOICES = Object.freeze([
   { type: 'L', Icon: ListBulletsIcon, labelKey: 'customFieldsTypeList', hintKey: 'customFieldsTypeListHint' },
 ]);
 
+// Stable default: a fresh `[]` per render would re-run the reset effect below on every render (a loop).
+const NO_OPTIONS = Object.freeze([]);
+
 let draftSequence = 0;
 const draftKey = () => {
   draftSequence += 1;
@@ -34,8 +37,8 @@ function toDrafts(options) {
  * component only collects the draft and shows the backend's refusal (`error`) when the save fails.
  */
 export default function CustomFieldDialog({
-  open, field = null, initialOptions = [], optionsLoading = false, windowLabel = '', saving = false, error = '',
-  onCancel, onSubmit,
+  open, field = null, initialOptions = NO_OPTIONS, optionsLoading = false, optionsError = '', windowLabel = '', saving = false,
+  error = '', onCancel, onSubmit, onRetryOptions,
 }) {
   const ui = useUI();
   const [name, setName] = useState('');
@@ -86,6 +89,7 @@ export default function CustomFieldDialog({
 
   const submit = event => {
     event.preventDefault();
+    if (dataType === 'L' && optionsError) return;
     setTouched(true);
     if (invalid || saving) return;
     onSubmit({
@@ -157,9 +161,18 @@ export default function CustomFieldDialog({
             {dataType === 'L' && (
               <div className="grid gap-2" data-testid="CustomFieldDialog__options">
                 <Label data-testid="Label__cf6589">{ui('customFieldsOptions')}</Label>
-                {optionsLoading ? (
+                {optionsLoading && (
                   <p className="flex items-center text-sm text-muted-foreground"><CircleNotchIcon className="mr-2 h-4 w-4 animate-spin" data-testid="CircleNotchIcon__cf6589" />{ui('customFieldsLoading')}</p>
-                ) : (
+                )}
+                {!optionsLoading && optionsError && (
+                  <div className="grid justify-items-start gap-2 rounded-md border border-destructive/30 bg-destructive/5 px-3 py-2 text-sm text-destructive" role="alert" data-testid="CustomFieldDialog__optionsError">
+                    <span>{optionsError}</span>
+                    {onRetryOptions && (
+                      <Button type="button" variant="outline" size="sm" onClick={onRetryOptions} data-testid="CustomFieldDialog__optionsRetry">{ui('retry')}</Button>
+                    )}
+                  </div>
+                )}
+                {!optionsLoading && !optionsError && (
                   <ol className="grid gap-2">
                     {options.map((option, index) => (
                       <li key={option.key} className="flex items-center gap-1.5">
@@ -220,7 +233,7 @@ export default function CustomFieldDialog({
           </div>
           <DialogFooter data-testid="DialogFooter__cf6589">
             <Button type="button" variant="outline" onClick={onCancel} disabled={saving} data-testid="CustomFieldDialog__cancel">{ui('cancel')}</Button>
-            <Button type="submit" disabled={saving || optionsLoading} data-testid="CustomFieldDialog__submit">
+            <Button type="submit" disabled={saving || optionsLoading || (dataType === 'L' && Boolean(optionsError))} data-testid="CustomFieldDialog__submit">
               {saving && <CircleNotchIcon className="mr-2 h-4 w-4 animate-spin" data-testid="CircleNotchIcon__cf6589" />}
               {field ? ui('saveChanges') : ui('customFieldsCreate')}
             </Button>

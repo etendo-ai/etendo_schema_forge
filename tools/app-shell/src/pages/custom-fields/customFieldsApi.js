@@ -8,8 +8,9 @@
  * - `attributeDefinition` — one custom field of a window (name, type, order, active);
  * - `enumOption` — one option of a list field (`value` is the stored key, `name` the label);
  *
- * `attributeValue` (the values themselves) is not read here: the spec does not serve it as a list, so the
- * page cannot tell whether a field has values before deleting it (see `docs/generated-custom-windows/custom-fields.md`).
+ * `attributeValue` (the values themselves) is not read here. Whether a field has values comes from
+ * `attributeDefinition.valueCount` (ETP-6588); while the backend does not send it the page treats the count as
+ * unknown (see `docs/generated-custom-windows/custom-fields.md`).
  */
 import { extractApiErrorMessage } from '@/lib/apiError.js';
 
@@ -174,7 +175,8 @@ export async function createField(apiFetch, ui, { specId, name, dataType, sequen
     try {
       await saveOptions(apiFetch, ui, created.id, [], options.map(({ name: label }) => ({ name: label })));
     } catch (error) {
-      await deleteField(apiFetch, ui, created).catch(() => {});
+      // The rollback can fail too: then the field exists with some options, and the page must say so.
+      error.partialCreate = await deleteField(apiFetch, ui, created).then(() => false, () => true);
       throw error;
     }
   }
