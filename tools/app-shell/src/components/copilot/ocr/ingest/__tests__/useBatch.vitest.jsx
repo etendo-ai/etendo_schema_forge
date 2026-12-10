@@ -438,7 +438,6 @@ describe('useBatch — async job mode (ETP-5677)', () => {
       out = await pending;
     });
 
-    expect(JOB_POLL_INTERVAL_MS).toBe(500);
     expect(globalThis.fetch).toHaveBeenCalledTimes(3);
     expect(out.committed).toBe(true);
   });
@@ -487,6 +486,45 @@ describe('useBatch — async job mode (ETP-5677)', () => {
     });
 
     expect(globalThis.fetch).toHaveBeenCalledTimes(3);
+  });
+
+  it('a caller with its own pollIntervalMs keeps that interval as the wait after a failed poll', async () => {
+    vi.useFakeTimers();
+    script(accepted, ...Array.from({ length: 5 }, () => new Error('network down')));
+    const { result } = renderHook(() => useBatch({ token: 'tok' }));
+
+    let thrown;
+    await act(async () => {
+      const pending = result.current.runBatch(ops, { async: true, pollIntervalMs: 750 })
+        .catch((e) => { thrown = e; });
+      await vi.advanceTimersByTimeAsync(4 * 750 - 1);
+      expect(thrown).toBeUndefined();
+      await vi.advanceTimersByTimeAsync(1);
+      await pending;
+    });
+
+    expect(thrown.message).toBe('network down');
+    expect(globalThis.fetch).toHaveBeenCalledTimes(6);
+  });
+
+  it('waits 2 s after a 429 without Retry-After when the caller sets no interval', async () => {
+    vi.useFakeTimers();
+    script(reply(429, { error: { message: 'Too many' } }), accepted,
+      reply(200, { jobId: 'J1', state: 'SUCCEEDED', done: true, processedRows: 1, totalRows: 1, rows: [
+        row(0, true, { operations: [{ id: 'r0.product', ok: true, recordId: 'P-1' }] }),
+      ] }));
+    const { result } = renderHook(() => useBatch({ token: 'tok' }));
+
+    let out;
+    await act(async () => {
+      const pending = result.current.runBatch(ops, { async: true });
+      await vi.advanceTimersByTimeAsync(1999);
+      expect(globalThis.fetch).toHaveBeenCalledTimes(1);
+      await vi.advanceTimersByTimeAsync(1);
+      out = await pending;
+    });
+
+    expect(out.committed).toBe(true);
   });
 
   it('waits out a 429 with the advertised Retry-After and resubmits instead of failing the rows', async () => {

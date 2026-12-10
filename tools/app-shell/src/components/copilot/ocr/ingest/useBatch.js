@@ -4,19 +4,21 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 import { getNeoBaseUrl } from '@/lib/neoBaseUrl.js';
 
 /**
- * Milliseconds between polls of a running job (ETP-6540: 2000 -> 500). A finished job's slot stays
- * empty until the next poll, so a long interval leaves import slots idle; 4 jobs x 2 GET/s per
- * importing user is the accepted cost.
+ * Milliseconds between polls of a running job when the caller sets no `pollIntervalMs` (the
+ * product import). ETP-6540: 2000 -> 500, because a finished job's slot stays empty until the next
+ * poll, which left import slots idle; 4 jobs x 2 GET/s per importing user is the accepted cost.
  * follow-up: Push async batch job completion instead of polling
  */
 export const JOB_POLL_INTERVAL_MS = 500;
 /** Consecutive failed polls tolerated before the answer is reported unknown. */
 const MAX_CONSECUTIVE_POLL_FAILURES = 5;
 /**
- * A failed poll waits this many poll intervals, so the outage survived stays ~8 s (4 waits x 4 x 500 ms,
- * the ETP-5677 tolerance of 4 x 2 s) however short the success interval is.
+ * Wait after a failed poll, and after a 429 without `Retry-After`, when the caller sets no
+ * `pollIntervalMs`. It is the pre-ETP-6540 interval, so the default caller (the product import)
+ * keeps the ETP-5677 tolerance (an outage of ~8 s) and the 2 s 429 back-off although it polls every
+ * 500 ms. A caller with its own `pollIntervalMs` (bulk delete) waits that interval, as before.
  */
-const POLL_FAILURE_BACKOFF_FACTOR = 4;
+const JOB_POLL_FAILURE_WAIT_MS = 2000;
 /** Longest wait between resubmits, whatever `Retry-After` says. */
 const MAX_RETRY_WAIT_MS = 30000;
 /**
@@ -67,7 +69,7 @@ async function postJson(apiFetch, url, payload) {
  * Submits an async batch. A 429 means the user already has the maximum of active jobs (or the
  * server queue is full): wait the advertised time and resubmit instead of failing the rows.
  */
-async function submitWithBackoff(apiFetch, url, payload, { pollIntervalMs, signal }) {
+async function submitWithBackoff(apiFetch, url, payload, { pollFailureWaitMs, signal }) {
   let waited = 0;
   for (;;) {
     if (signal?.aborted) throw abortError();
@@ -76,7 +78,7 @@ async function submitWithBackoff(apiFetch, url, payload, { pollIntervalMs, signa
     const advertised = Number(out.res.headers?.get?.('Retry-After'));
     const waitMs = Number.isFinite(advertised) && advertised > 0
       ? Math.min(advertised * 1000, MAX_RETRY_WAIT_MS)
-      : Math.max(pollIntervalMs, 1000);
+      : Math.max(pollFailureWaitMs, 1000);
     await sleep(waitMs, signal);
     waited += waitMs;
   }
@@ -133,7 +135,7 @@ async function pollOnce(apiFetch, url) {
  * on the server — but five in a row throw, which the import engine reads as "outcome unknown"
  * (rows are never resent, so nothing is duplicated). A 404 means the job is gone.
  */
-async function pollJob(apiFetch, url, { onProgress, pollIntervalMs, signal }) {
+async function pollJob(apiFetch, url, { onProgress, pollIntervalMs, pollFailureWaitMs, signal }) {
   let failures = 0;
   for (;;) {
     if (signal?.aborted) throw abortError();
@@ -142,7 +144,7 @@ async function pollJob(apiFetch, url, { onProgress, pollIntervalMs, signal }) {
     if (!attempt.job) {
       failures += 1;
       if (failures >= MAX_CONSECUTIVE_POLL_FAILURES) throw attempt.error;
-      await sleep(pollIntervalMs * POLL_FAILURE_BACKOFF_FACTOR, signal);
+      await sleep(pollFailureWaitMs, signal);
       continue;
     }
     failures = 0;
@@ -187,7 +189,9 @@ async function pollJob(apiFetch, url, { onProgress, pollIntervalMs, signal }) {
  *     key: some rows may exist, so a caller that predates `rows` must not treat it as a rollback.
  * `signal` (an `AbortSignal`) stops the wait — the 429 back-off and the polling — at once; the job
  * itself keeps running on the server and the caller reads the rejection as "outcome unknown".
- * `onProgress({ processedRows, totalRows })` is called after every poll. A server that does not know
+ * `onProgress({ processedRows, totalRows })` is called after every poll. `pollIntervalMs` spaces
+ * the polls and is also the wait after a failed poll or a 429 without `Retry-After`; unset, polls
+ * are 500 ms apart and those waits 2000 ms. A server that does not know
  * `async` answers synchronously; that answer is returned as it is. A 429 (too many active jobs) is
  * waited out with the server's `Retry-After` and resubmitted (for up to 15 minutes, then the 429 body
  * is returned as the definite, retryable failure it is — the rows were never created).
@@ -214,9 +218,11 @@ export function useBatch({ token }) {
     skipRedundantCallouts = false,
     async: asyncMode = false,
     onProgress,
-    pollIntervalMs = JOB_POLL_INTERVAL_MS,
+    pollIntervalMs,
     signal,
   } = {}) => {
+    const interval = pollIntervalMs ?? JOB_POLL_INTERVAL_MS;
+    const failureWait = pollIntervalMs ?? JOB_POLL_FAILURE_WAIT_MS;
     setError(null);
     setLoading(true);
     try {
@@ -228,12 +234,13 @@ export function useBatch({ token }) {
       if (skipRedundantCallouts) payload._skipRedundantCallouts = true;
       if (asyncMode) payload.async = true;
       const { res, json, text } = asyncMode
-        ? await submitWithBackoff(apiFetch, batchUrl, payload, { pollIntervalMs, signal })
+        ? await submitWithBackoff(apiFetch, batchUrl, payload, { pollFailureWaitMs: failureWait, signal })
         : await postJson(apiFetch, batchUrl, payload);
       if (asyncMode && json?.jobId && !('committed' in json)) {
         return await pollJob(apiFetch, `${batchUrl}/jobs/${encodeURIComponent(json.jobId)}`, {
           onProgress,
-          pollIntervalMs,
+          pollIntervalMs: interval,
+          pollFailureWaitMs: failureWait,
           signal,
         });
       }
