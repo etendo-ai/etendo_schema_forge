@@ -5,8 +5,9 @@ import { Tag } from '@/components/ui/tag';
 import ReportKpiCard from './ReportKpiCard.jsx';
 
 const UNITS = { minimumFractionDigits: 0, maximumFractionDigits: 2 };
-// The stock value is a headline figure: whole currency units, in the currency of the stock (the client's).
-const moneyOf = (currency) => (v) => (v == null ? '—' : formatCurrency(currency ?? null, v, { minimumFractionDigits: 0, maximumFractionDigits: 0 }));
+// The stock value is a headline figure in the currency of the stock (the client's), with that currency's own decimals (37,50 €, never
+// "38 €": a figure rounded to whole units misreads the cents, ETP-6417 QA). The compared value and the delta use the same formatter.
+const moneyOf = (currency) => (v) => (v == null ? '—' : formatCurrency(currency ?? null, v));
 const units = (v) => (v == null ? '—' : formatGroupedNumber(v, UNITS));
 
 /** The change of a figure against the compared date; a decrease is red, an increase is neutral. */

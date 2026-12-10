@@ -35,11 +35,15 @@ function variationClass(v) {
 /** The change as a figure: signed, "—" when there is none (no cost, no change). */
 const variationText = (variation, signed) => (isZero(variation) ? '—' : signed(variation));
 
-/** The change as a %: an arrow and the size ("0,0 %" with no arrow when nothing changed); "nuevo" when there was nothing to compare with. */
+/**
+ * The change as a %: an arrow and the size; "—" when there is no change (the same as the Var. column: a "0,0 %" next to a "—"
+ * contradicts it); "nuevo" when there was nothing to compare with.
+ */
 function variationPctText(variation, pct, current, newLabel) {
+  if (isZero(variation)) return '—';
   if (pct == null) return !isZero(current) ? newLabel : '—';
-  // No arrow for a change that shows as 0,0 % (the prototype's rule), whatever the amount did.
-  if (isZero(variation) || Math.round(Math.abs(Number(pct)) * 10) === 0) return percentOf(0);
+  // No arrow for a (non-zero) change that rounds to 0,0 % (the prototype's rule), whatever the amount did.
+  if (Math.round(Math.abs(Number(pct)) * 10) === 0) return percentOf(0);
   return `${Number(variation) > 0 ? '▲' : '▼'} ${percentOf(pct)}`;
 }
 
@@ -193,7 +197,7 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
           className={cn(TH, compare ? group : right)}
           data-testid="SortableTh__479680">{ui('stockReportQuantity')}</SortableTh>}
         {showUnits && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, 'text-left whitespace-nowrap align-bottom')} data-testid="DynamicStockTable__uomHead">{ui('stockReportUom')}</th>}
-        {showCost && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, right, 'align-bottom')} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportAvgCost')}</th>}
+        {showCost && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, right, 'align-bottom')} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportCost')}</th>}
         {showValue && <SortableTh
           field="value"
           sort={sort}
@@ -295,7 +299,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                   showPct={unitsPct}
                   data-testid="MeasureCells__stock" />}
                 {showUnits && <UomCell row={row} data-testid="UomCell__stock" />}
-                {showCost && <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup || noStock ? '' : money(row.unit_cost)}</td>}
+                {showCost && <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup ? '' : money(row.unit_cost)}</td>}
                 {showValue && <MeasureCells
                   row={row}
                   measure="value"

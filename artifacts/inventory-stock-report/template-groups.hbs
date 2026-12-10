@@ -103,14 +103,14 @@
         <td class="cell-amount" title="{{@root.meta.labels.groupsMixedUom}}">—</td>{{#if @root.meta.groupsCompare}}<td class="cell-amount">—</td><td class="cell-amount">—</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">—</td>{{/if}}{{/if}}
         {{else}}
         <td class="cell-amount">{{formatNumber this.qty}}</td>
-        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{formatNumber this.qty_ref}}</td><td class="cell-amount var-{{this.qtyVarKind}}">{{#if (eq this.qtyVarKind 'up')}}+{{formatNumber this.qtyVariation}}{{else if (eq this.qtyVarKind 'down')}}{{formatNumber this.qtyVariation}}{{else}}—{{/if}}</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">{{#if this.qtyVariationPct}}{{formatCurrency this.qtyVariationPct}} %{{else}}{{#ifCond this.qtyVariationPct '===' 0}}{{formatCurrency this.qtyVariationPct}} %{{/ifCond}}{{/if}}</td>{{/if}}{{/if}}
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{formatNumber this.qty_ref}}</td><td class="cell-amount var-{{this.qtyVarKind}}">{{#if (eq this.qtyVarKind 'up')}}+{{formatNumber this.qtyVariation}}{{else if (eq this.qtyVarKind 'down')}}{{formatNumber this.qtyVariation}}{{else}}—{{/if}}</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">{{#if (eq this.qtyVarKind 'zero')}}—{{else}}{{#if this.qtyVariationPct}}{{formatCurrency this.qtyVariationPct}} %{{else}}{{#ifCond this.qtyVariationPct '===' 0}}{{formatCurrency this.qtyVariationPct}} %{{/ifCond}}{{/if}}{{/if}}</td>{{/if}}{{/if}}
         {{/if}}
         <td>{{this.uom}}</td>
         {{/unless}}
-        {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.type 'item')}}{{#unless (eq this.qty 0)}}{{#if (eq this.unit_cost null)}}—{{else}}{{formatCurrency this.unit_cost}}{{/if}}{{/unless}}{{/if}}</td>{{/unless}}{{/if}}
+        {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.type 'item')}}{{#if (eq this.unit_cost null)}}—{{else}}{{formatCurrency this.unit_cost}}{{/if}}{{/if}}</td>{{/unless}}{{/if}}
         {{#unless (eq @root.meta.groupsMeasure 'units')}}
         <td class="cell-amount">{{#if (eq this.value null)}}—{{else}}{{formatCurrency this.value}}{{/if}}</td>
-        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.value_ref null)}}—{{else}}{{formatCurrency this.value_ref}}{{/if}}</td><td class="cell-amount var-{{this.valueVarKind}}">{{#if (eq this.valueVarKind 'up')}}+{{formatCurrency this.valueVariation}}{{else if (eq this.valueVarKind 'down')}}{{formatCurrency this.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if this.valueVariationPct}}{{formatCurrency this.valueVariationPct}} %{{else}}{{#ifCond this.valueVariationPct '===' 0}}{{formatCurrency this.valueVariationPct}} %{{/ifCond}}{{/if}}</td>{{/if}}
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq this.value_ref null)}}—{{else}}{{formatCurrency this.value_ref}}{{/if}}</td><td class="cell-amount var-{{this.valueVarKind}}">{{#if (eq this.valueVarKind 'up')}}+{{formatCurrency this.valueVariation}}{{else if (eq this.valueVarKind 'down')}}{{formatCurrency this.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if (eq this.valueVarKind 'zero')}}—{{else}}{{#if this.valueVariationPct}}{{formatCurrency this.valueVariationPct}} %{{else}}{{#ifCond this.valueVariationPct '===' 0}}{{formatCurrency this.valueVariationPct}} %{{/ifCond}}{{/if}}{{/if}}</td>{{/if}}
         {{/unless}}
       </tr>
       {{/each}}
@@ -122,14 +122,14 @@
         <td class="cell-amount" title="{{@root.meta.labels.groupsMixedUom}}">—</td>{{#if @root.meta.groupsCompare}}<td class="cell-amount">—</td><td class="cell-amount">—</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">—</td>{{/if}}{{/if}}
         {{else}}
         <td class="cell-amount">{{formatNumber t.qty}}</td>
-        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{formatNumber t.qty_ref}}</td><td class="cell-amount var-{{t.qtyVarKind}}">{{#if (eq t.qtyVarKind 'up')}}+{{formatNumber t.qtyVariation}}{{else if (eq t.qtyVarKind 'down')}}{{formatNumber t.qtyVariation}}{{else}}—{{/if}}</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">{{#if t.qtyVariationPct}}{{formatCurrency t.qtyVariationPct}} %{{else}}{{#ifCond t.qtyVariationPct '===' 0}}{{formatCurrency t.qtyVariationPct}} %{{/ifCond}}{{/if}}</td>{{/if}}{{/if}}
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{formatNumber t.qty_ref}}</td><td class="cell-amount var-{{t.qtyVarKind}}">{{#if (eq t.qtyVarKind 'up')}}+{{formatNumber t.qtyVariation}}{{else if (eq t.qtyVarKind 'down')}}{{formatNumber t.qtyVariation}}{{else}}—{{/if}}</td>{{#if (eq @root.meta.groupsMeasure 'units')}}<td class="cell-amount">{{#if (eq t.qtyVarKind 'zero')}}—{{else}}{{#if t.qtyVariationPct}}{{formatCurrency t.qtyVariationPct}} %{{else}}{{#ifCond t.qtyVariationPct '===' 0}}{{formatCurrency t.qtyVariationPct}} %{{/ifCond}}{{/if}}{{/if}}</td>{{/if}}{{/if}}
         {{/if}}
         <td>{{t.uom}}</td>
         {{/unless}}
         {{#if (eq @root.meta.groupsMeasure 'both')}}{{#unless @root.meta.groupsCompare}}<td class="cell-amount"></td>{{/unless}}{{/if}}
         {{#unless (eq @root.meta.groupsMeasure 'units')}}
         <td class="cell-amount">{{#if (eq t.value null)}}—{{else}}{{formatCurrency t.value}}{{/if}}</td>
-        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq t.value_ref null)}}—{{else}}{{formatCurrency t.value_ref}}{{/if}}</td><td class="cell-amount var-{{t.valueVarKind}}">{{#if (eq t.valueVarKind 'up')}}+{{formatCurrency t.valueVariation}}{{else if (eq t.valueVarKind 'down')}}{{formatCurrency t.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if t.valueVariationPct}}{{formatCurrency t.valueVariationPct}} %{{else}}{{#ifCond t.valueVariationPct '===' 0}}{{formatCurrency t.valueVariationPct}} %{{/ifCond}}{{/if}}</td>{{/if}}
+        {{#if @root.meta.groupsCompare}}<td class="cell-amount">{{#if (eq t.value_ref null)}}—{{else}}{{formatCurrency t.value_ref}}{{/if}}</td><td class="cell-amount var-{{t.valueVarKind}}">{{#if (eq t.valueVarKind 'up')}}+{{formatCurrency t.valueVariation}}{{else if (eq t.valueVarKind 'down')}}{{formatCurrency t.valueVariation}}{{else}}—{{/if}}</td><td class="cell-amount">{{#if (eq t.valueVarKind 'zero')}}—{{else}}{{#if t.valueVariationPct}}{{formatCurrency t.valueVariationPct}} %{{else}}{{#ifCond t.valueVariationPct '===' 0}}{{formatCurrency t.valueVariationPct}} %{{/ifCond}}{{/if}}{{/if}}</td>{{/if}}
         {{/unless}}
       </tr>
       {{/with}}

@@ -399,8 +399,8 @@
       "es_ES": "Unidades de medida distintas"
     },
     "groupsAvgCost": {
-      "en_US": "Average cost",
-      "es_ES": "Coste medio"
+      "en_US": "Cost",
+      "es_ES": "Coste"
     },
     "groupsValue": {
       "en_US": "Value",

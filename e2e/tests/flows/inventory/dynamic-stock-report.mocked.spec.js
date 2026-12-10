@@ -65,24 +65,29 @@ const fmtDate = (day) => {
 const isoOf = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
 // --- the engine's answer to a `tree: 'groups'` query -------------------------------------------------
-const figs = (qty, value, compared) => ({
-  qty,
-  value,
-  qty_ref: compared ? qty + 2 : null,
-  value_ref: compared ? value + 20 : null,
-  qtyVariation: compared ? -2 : null,
-  qtyVariationPct: compared ? (-2 / (qty + 2)) * 100 : null,
-  valueVariation: compared ? -20 : null,
-  valueVariationPct: compared ? (-20 / (value + 20)) * 100 : null,
-  soldOut: false,
-});
+// `same`: the figure did not change since the compared date (Var. and Var. % both read "—").
+const figs = (qty, value, compared, same = false) => {
+  const dq = same ? 0 : 2;
+  const dv = same ? 0 : 20;
+  return {
+    qty,
+    value,
+    qty_ref: compared ? qty + dq : null,
+    value_ref: compared ? value + dv : null,
+    qtyVariation: compared ? -dq : null,
+    qtyVariationPct: compared ? (-dq / (qty + dq)) * 100 : null,
+    valueVariation: compared ? -dv : null,
+    valueVariationPct: compared ? (-dv / (value + dv)) * 100 : null,
+    soldOut: false,
+  };
+};
 // `uom` of a group: the unit all its items share, null when they mix several (core's report-groups.js): its quantity then means nothing.
 const group = (id, name, qty, value, childCount, compared, uom) => ({
   type: 'group', node_id: `warehouse:${id}`, id, name, level: 0, groupType: 'warehouse', parentId: null, childCount, itemCount: childCount, uom, ...figs(qty, value, compared),
 });
-const item = (wh, whName, id, value, name, qty, amount, compared, uom = 'Ud') => ({
+const item = (wh, whName, id, value, name, qty, amount, compared, uom = 'Ud', { cost, same } = {}) => ({
   type: 'item', node_id: `warehouse:${wh}|item:${wh}:${id}`, level: 1, parentId: `warehouse:${wh}`, warehouse_id: wh, warehouse_name: whName,
-  product_id: id, product_value: value, product_name: name, name, uom, unit_cost: qty ? amount / qty : 0, ...figs(qty, amount, compared),
+  product_id: id, product_value: value, product_name: name, name, uom, unit_cost: cost !== undefined ? cost : (qty ? amount / qty : 0), ...figs(qty, amount, compared, same),
 });
 
 function stockAnswer(params) {
@@ -94,15 +99,15 @@ function stockAnswer(params) {
     item('W1', 'Almacén 1', 'P1', 'SK-1', 'Silla', 7, 70, compared),
     item('W1', 'Almacén 1', 'P2', 'SK-2', 'Mesa', 3, 90, compared, 'Kg'),
     group('W2', 'Almacén 2', 4, 40, zero ? 2 : 1, compared, 'Ud'),
-    item('W2', 'Almacén 2', 'P3', 'SK-3', 'Lámpara', 4, 40, compared),
-    ...(zero ? [item('W2', 'Almacén 2', 'P4', 'SK-4', 'Taburete', 0, 0, compared)] : []),
+    item('W2', 'Almacén 2', 'P3', 'SK-3', 'Lámpara', 4, 40, compared, 'Ud', { same: true }),
+    ...(zero ? [item('W2', 'Almacén 2', 'P4', 'SK-4', 'Taburete', 0, 0, compared, 'Ud', { cost: 12.5 })] : []),
   ];
   const sort = params.sortBy;
   return {
     kind: 'tree', shape: 'groups', groupBy: params.groupBy, thenBy: params.thenBy, compare: compared, sortBy: sort, rows,
     totals: { ...figs(14, 200, compared), uom: null },
     kpis: {
-      stockValue: 200, units: 14, stockValueRef: compared ? 220 : null, unitsRef: compared ? 18 : null,
+      stockValue: 200.5, units: 14, stockValueRef: compared ? 220.25 : null, unitsRef: compared ? 18 : null,
       productCount: 4, productsWithStock: 3, productsWithStockRef: compared ? 3 : null, productsWithoutStock: 1, productsWithoutStockRef: compared ? 2 : null, currency: 'EUR',
     },
   };
@@ -194,6 +199,8 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       // Three cards: no "Unidades" one, the stock mixes units of measure (CP-26).
       await expect(page.getByTestId('DynamicStockKpis__units')).toHaveCount(0);
       await expect(page.getByTestId('DynamicStockKpis').locator('> *')).toHaveCount(3);
+      // The stock value keeps its cents (200,50 €, never "201 €").
+      await expect(page.getByTestId('DynamicStockKpis__stockValueValue')).toContainText(/200[.,]50/);
       await expect(page.getByTestId('DynamicStockTable__totals')).toBeVisible();
       expect(seen.stock[0]).toMatchObject({ groupBy: 'warehouse', thenBy: 'none', compareDate: '', includeZeroStock: 'false' });
       // Two group-level options on load: the groups open down to their items.
@@ -253,6 +260,14 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       // All three KPI cards compare, "Productos sin stock" too (CP-22): 1 now against 2 then.
       await expect(page.getByTestId('DynamicStockKpis__withoutStockRef')).toContainText(fmtDate('2024-01-31'));
       await expect(page.getByTestId('DynamicStockKpis__withoutStockDelta')).toContainText('1');
+      await expect(page.getByTestId('DynamicStockKpis__stockValueRef')).toContainText(/220[.,]25/);
+      await expect(page.getByTestId('DynamicStockKpis__stockValueDelta')).toContainText(/19[.,]75/);
+      // A row with no change says "—" in Var. and in Var. %; one that changed keeps its figure (Lámpara did not change, Silla did).
+      const lampara = rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Lámpara', { exact: true }) });
+      await expect(lampara.getByTestId('DynamicStockTable__valueVariation')).toHaveText('—');
+      await expect(lampara.getByTestId('DynamicStockTable__valueVariationPct')).toHaveText('—');
+      const silla = rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Silla', { exact: true }) });
+      await expect(silla.getByTestId('DynamicStockTable__valueVariationPct')).toContainText('▼');
 
       // Cantidad, unidad y valor: the quantity has date, compared date and Var. (and its unit after it); value adds Var. € and Var. %
       await expect(page.getByTestId('DynamicStockTable__units-var')).toHaveText(t('stockReportVariation'));
@@ -385,6 +400,12 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(panel.getByTestId('DynamicStockDrill__closingCheck')).toHaveText(t('stockReportClosingMatches', { closing: '7', clicked: '7' }));
       // Footer.
       await expect(panel.getByTestId('DynamicStockDrill__count')).toContainText(t('stockReportMovementsCountMany', { count: '3' }));
+      // With the type filter on the footer counts what is shown, out of all: "2 de 3 movimientos".
+      await chooseReportOption(page, 'DynamicStockDrill__type', 'in');
+      await expect(panel.getByTestId('DynamicStockDrill__row')).toHaveCount(2);
+      await expect(panel.getByTestId('DynamicStockDrill__count')).toContainText(t('stockReportMovementsCountFiltered', { shown: '2', count: '3' }));
+      await chooseReportOption(page, 'DynamicStockDrill__type', '');
+      await expect(panel.getByTestId('DynamicStockDrill__count')).toContainText(t('stockReportMovementsCountMany', { count: '3' }));
 
       // A row opens the whole document: every line, the total, the status and what is related.
       await panel.getByTestId('DynamicStockDrill__row').first().click();
@@ -450,6 +471,11 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(page.getByTestId('DynamicReportPanel__toggle-includeZeroStock')).toBeChecked();
       await expect(rows(page)).toHaveCount(6);
       await expect(page.getByTestId('DynamicStockTable__noStock')).toHaveText(t('stockReportNoStock'));
+      // CP-27: the column is "Coste" and a product with no stock still shows its cost (12,50), its value 0, and a group none.
+      await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveText(t('stockReportCost'));
+      const taburete = rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Taburete', { exact: true }) });
+      await expect(taburete.getByTestId('DynamicStockTable__avgCost')).toContainText(/12[.,]50/);
+      await expect(rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Almacén 2', { exact: true }) }).getByTestId('DynamicStockTable__avgCost')).toHaveText('');
       await expect(page.getByTestId('DynamicStockKpis__showZero')).toHaveCount(0);
     });
   });

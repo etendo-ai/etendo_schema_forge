@@ -207,10 +207,13 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
               currency={currency}
               data-testid="MovementsTable__stock" />
           </div>
-          {/* "0 movimientos, … Haz clic en una fila…" would point at rows that do not exist: the empty-table line says it. */}
-          {rows.length > 0 && (
+          {/* "0 movimientos, … Haz clic en una fila…" would point at rows that do not exist: the empty-table line says it. With the
+              search or the type filter on, the count is of the rows shown out of all the product's movements ("2 de 35 movimientos"). */}
+          {shown.length > 0 && (
             <p className="text-xs text-muted-foreground" data-testid="DynamicStockDrill__count">
-              {ui(rows.length === 1 ? 'stockReportMovementsCountOne' : 'stockReportMovementsCountMany', { count: formatGroupedNumber(rows.length) })}
+              {shown.length === rows.length
+                ? ui(rows.length === 1 ? 'stockReportMovementsCountOne' : 'stockReportMovementsCountMany', { count: formatGroupedNumber(rows.length) })
+                : ui('stockReportMovementsCountFiltered', { shown: formatGroupedNumber(shown.length), count: formatGroupedNumber(rows.length) })}
             </p>
           )}
         </>
