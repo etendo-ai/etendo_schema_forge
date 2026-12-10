@@ -775,7 +775,8 @@ export default function reportApiPlugin(options = {}) {
               }
               const fullFromWhere = whereFragments.join(' ');
               const countSql = `SELECT COUNT(*)::int AS total ${fullFromWhere}`;
-              // ETP-6618: paged, so the order must be total: `id` (every selector's key column) is the last sort key, as the servlet.
+              // ETP-6618: every selector query here, not only the tax ones, gets `, id` appended to its own `orderBy` (every
+              // select aliases its key column as `id`), so the paged order is total, as the servlet's ORDER_BY_ID_TIE_BREAK.
               const rowsSql = `${queryCfg.select} ${fullFromWhere} ${queryCfg.orderBy}, id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`;
 
               const countResult = await pool.query(countSql, values);
