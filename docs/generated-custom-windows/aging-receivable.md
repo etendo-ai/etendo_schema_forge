@@ -7,7 +7,7 @@ Show treasury users how much each contact owes and how overdue it is: the open r
 - Open it from **Tesorería › Informes** (`report-viewer?category=treasury`), card **Antigüedad de Cobros** (es) / **Aging of Receivables** (en). Since ETP-6389 both aging reports live in the treasury category; before, they were under Finanzas › Informes.
 - Find it from the global search while typing (e.g. "Antigüedad"), listed under Tesorería, when the role holds a grant on it (see `app-shell-functional-flows.md`, authenticated shell flow).
 - Pick the **As of Date** (required). Optionally narrow to one **Contact**, switch on **Show Details**, and change the four bracket limits (**Días Tramo 1–4**, defaults 30 / 60 / 90 / 120). Organization and General Ledger are required but hidden and filled in from the session.
-- Contacto lists customers, plus any contact with pending sales invoices (payables will list vendors, plus any contact with pending purchase invoices).
+- Contacto lists customers, plus any contact with pending sales invoices (payables lists vendors, plus any contact with pending purchase invoices).
 - Interactive view (flag `treasury-aging-reports`): under **Hasta** pick a shortcut (**Hoy**, **Fin mes ant.**, **Fin trim. ant.**, **Fin año ant.**) instead of typing the date, as in the Stock report and the Balance Sheet; the report recalculates at once. Under **Alcance**, right below **Contacto**, tick **Solo vencido** to hide the contacts with nothing overdue and, inside an expanded contact, the documents with nothing overdue (everything except the Actual column); the footer adds up what is shown, "Limpiar filtros" unticks it, and the PDF / Excel / CSV exports still include everything (like the search).
 - Read one row per contact, sorted by contact: Contact · Current · one amount column per aging bracket (the preview builds the bracket headers from the **Días Tramo** limits) · Total · Credits · Net.
 - With **Show Details**, read one card per contact listing its documents (document number and date, the number opening the invoice) with a per-contact subtotal, and a grand total after the cards.
@@ -26,7 +26,7 @@ Show treasury users how much each contact owes and how overdue it is: the open r
 - Search a contact name or a document number, sort by contact or by any amount column; the footer adds up the rows shown.
 - A document number opens the invoice in a **new tab** (sales invoice for this report).
 - PDF / Excel / CSV export uses the same filters. Documents are included when at least one contact is open, otherwise only the contact summary. Known limit: it prints the documents of every contact (not only the opened ones) and ignores the search text and the on-screen sort.
-- With the flag on, the Tesorería sidebar entry **Informes** sits right after **Condiciones de pago** (menu `flagPosition`); with it off the order is unchanged. The flag must stay off until Antigüedad de Pagos (ETP-6632) also ships.
+- The flag does not move the menu: the Tesorería sidebar entry **Informes** always sits right after **Condiciones de pago**. Antigüedad de Pagos (ETP-6632) opens the same view behind the same flag.
 - Access: a role without access to the organization it asks for gets a "no access to this organization" error (HTTP 403, `ORG_ACCESS_DENIED`) instead of figures; the rule is in `com.etendoerp.go` `docs/neo-headless.md` §8 item 7.
 - Technical reference: `docs/dynamic-reports.md` § "Aging reports".
 

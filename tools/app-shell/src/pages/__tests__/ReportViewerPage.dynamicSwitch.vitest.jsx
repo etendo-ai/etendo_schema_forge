@@ -71,7 +71,7 @@ vi.mock('@/auth/AuthContext.jsx', () => ({
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() }));
 vi.mock('@/components/layout/FavoritesContext', () => ({ useFavorites: () => ({ toggleFavorite: vi.fn(), isFavorite: () => false }) }));
 vi.mock('@/lib/rolesApi.js', () => ({
-  fetchMyReportAccess: () => Promise.resolve({ reportAccess: { 'profit-loss': 'full', 'sales-report': 'full', 'report-trial-balance': 'full', 'report-journal-entries': 'full', 'report-general-ledger': 'full', 'aging-receivable': 'full' } }),
+  fetchMyReportAccess: () => Promise.resolve({ reportAccess: { 'profit-loss': 'full', 'sales-report': 'full', 'report-trial-balance': 'full', 'report-journal-entries': 'full', 'report-general-ledger': 'full', 'aging-receivable': 'full', 'aging-payable': 'full' } }),
 }));
 let mockFlagOn = false;
 let mockAgingOn = false;
@@ -92,6 +92,7 @@ const REPORTS = [
   { id: 'report-journal-entries', title: { en_US: 'Journal Entries' }, type: 'grouped-listing', category: 'finance', outputs: ['pdf'], parameters: [], body: 'entries' },
   { id: 'report-general-ledger', title: { en_US: 'General Ledger' }, type: 'grouped-listing', category: 'finance', outputs: ['pdf'], parameters: [], body: 'ledger' },
   { id: 'aging-receivable', title: { en_US: 'Aging of Receivables' }, type: 'listing', category: 'treasury', outputs: ['pdf'], parameters: [], body: 'aging' },
+  { id: 'aging-payable', title: { en_US: 'Aging of Payables' }, type: 'listing', category: 'treasury', outputs: ['pdf'], parameters: [], body: 'aging' },
 ];
 
 function open(reportId) {
@@ -363,40 +364,43 @@ describe('ReportViewerPage — URL selections do not leak between reports (ETP-6
   });
 });
 
-describe('ReportViewerPage — aging report switch (ETP-6631)', () => {
+describe.each([
+  ['aging-receivable', 'Aging of Receivables'],
+  ['aging-payable', 'Aging of Payables'],
+])('ReportViewerPage — aging report switch: %s (ETP-6631, ETP-6632)', (id, title) => {
   beforeEach(() => {
     mockFlagOn = false;
     vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: true, json: () => Promise.resolve(REPORTS) });
   });
   afterEach(() => { mockAgingOn = false; vi.restoreAllMocks(); });
 
-  it('treasury-aging-reports on: Antigüedad de Cobros opens the aging view, not the account tree', async () => {
+  it('treasury-aging-reports on: opens the aging view, not the account tree', async () => {
     mockAgingOn = true;
-    open('aging-receivable');
-    expect(await screen.findByTestId('DynamicAgingView')).toHaveTextContent('Aging of Receivables');
+    open(id);
+    expect(await screen.findByTestId('DynamicAgingView')).toHaveTextContent(title);
     expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
   });
 
   it('flag off: the old viewer, even with the other dynamic flags on', async () => {
     mockFlagOn = true;
-    open('aging-receivable');
+    open(id);
     await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
     expect(screen.queryByTestId('DynamicAgingView')).not.toBeInTheDocument();
   });
 });
 
 describe('opensDynamicView', () => {
-  it('aging-receivable needs its own flag and a descriptor with body "aging"', () => {
+  it.each(['aging-receivable', 'aging-payable'])('%s needs its own flag and a descriptor with body "aging"', (id) => {
     const ON = { 'treasury-aging-reports': true };
-    expect(opensDynamicView('aging-receivable', ON, { body: 'aging' })).toBe(true);
-    expect(opensDynamicView('aging-receivable', ON)).toBe(false);
-    expect(opensDynamicView('aging-receivable', ON, { body: 'entries' })).toBe(false);
-    expect(opensDynamicView('aging-receivable', { 'treasury-aging-reports': false }, { body: 'aging' })).toBe(false);
-    expect(opensDynamicView('aging-receivable', { 'dynamic-reports': true, 'dynamic-balance-reports': true }, { body: 'aging' })).toBe(false);
+    expect(opensDynamicView(id, ON, { body: 'aging' })).toBe(true);
+    expect(opensDynamicView(id, ON)).toBe(false);
+    expect(opensDynamicView(id, ON, { body: 'entries' })).toBe(false);
+    expect(opensDynamicView(id, { 'treasury-aging-reports': false }, { body: 'aging' })).toBe(false);
+    expect(opensDynamicView(id, { 'dynamic-reports': true, 'dynamic-balance-reports': true }, { body: 'aging' })).toBe(false);
   });
 
   it('needs both the flag and a listed report', () => {
-    expect([...DYNAMIC_REPORT_IDS]).toEqual(['profit-loss', 'report-trial-balance', 'balance-sheet', 'inventory-stock-report', 'report-journal-entries', 'report-general-ledger', 'tax-report', 'aging-receivable']);
+    expect([...DYNAMIC_REPORT_IDS]).toEqual(['profit-loss', 'report-trial-balance', 'balance-sheet', 'inventory-stock-report', 'report-journal-entries', 'report-general-ledger', 'tax-report', 'aging-receivable', 'aging-payable']);
     expect(opensDynamicView('report-general-ledger', { 'dynamic-reports': true })).toBe(false); // needs body 'ledger'
     expect(opensDynamicView('report-general-ledger', { 'dynamic-reports': true }, { body: 'entries' })).toBe(false);
     expect(opensDynamicView('report-general-ledger', { 'dynamic-reports': true }, { body: 'ledger' })).toBe(true);

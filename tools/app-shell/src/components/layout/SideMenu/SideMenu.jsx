@@ -76,8 +76,7 @@ import {
 import { cn } from '@/lib/utils.js';
 import { useMenuLabel, useUI, useLocaleSwitch } from '@/i18n';
 import { useFavorites } from '@/components/layout/FavoritesContext';
-import { useFeatureFlag, PUBLIC_API_KEYS, DOC_TEMPLATE_SELECTION, TREASURY_AGING_REPORTS } from '@/lib/flags';
-import { applyFlaggedPositions } from '@/lib/menuFlaggedPositions.js';
+import { useFeatureFlag, PUBLIC_API_KEYS, DOC_TEMPLATE_SELECTION } from '@/lib/flags';
 import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
 import { getApiBase } from '@/hooks/useNeoResource.js';
 import { useSupportSession } from '@/hooks/useSupportSession.js';
@@ -763,7 +762,6 @@ export default function SideMenu({
   const { favorites } = useFavorites();
   const showPublicApiKeys = useFeatureFlag(PUBLIC_API_KEYS);
   const showDocTemplateSelection = useFeatureFlag(DOC_TEMPLATE_SELECTION);
-  const treasuryAgingReports = useFeatureFlag(TREASURY_AGING_REPORTS);
   // Unconditional since ETP-4966: owning more than one environment is a shipped
   // capability, so the switcher is always available. The hook already returns an
   // empty list for a session that cannot list environments, which is what keeps
@@ -794,8 +792,7 @@ export default function SideMenu({
   const featureFlagValues = useMemo(() => ({
     [PUBLIC_API_KEYS]: showPublicApiKeys,
     [DOC_TEMPLATE_SELECTION]: showDocTemplateSelection,
-    [TREASURY_AGING_REPORTS]: treasuryAgingReports,
-  }), [showPublicApiKeys, showDocTemplateSelection, treasuryAgingReports]);
+  }), [showPublicApiKeys, showDocTemplateSelection]);
 
   // Applied to Favorites TOO. Favorites are rebuilt from the user's own saved list rather than
   // from menuGroups, so returning early for that group let a favourited flag-gated item stay
@@ -805,16 +802,17 @@ export default function SideMenu({
   const resolvedMenuGroups = useMemo(() => menuGroups
     .map((g) => {
       const items = g.group === 'Favorites' ? favorites : (g.items || []);
-      const visible = items.filter((item) => {
-        // ETP-5351 — Favorites again: AppLayout drops these entries from menuGroups, not from
-        // the saved favorites list.
-        if (isSupportMode && isSupportRestrictedMenuItem(item)) return false;
-        if (g.group === 'Favorites' && RETIRED_FAVORITE_NAMES.has(item.name)) return false;
-        const flag = item.featureFlag || MENU_ITEM_FEATURE_FLAGS[item.name];
-        return flag == null || featureFlagValues[flag] === true;
-      });
-      // ETP-6631: an entry that moves while its flag is on (`flagPosition`). Favorites keep the user's own order.
-      return { ...g, items: g.group === 'Favorites' ? visible : applyFlaggedPositions(visible, featureFlagValues) };
+      return {
+        ...g,
+        items: items.filter((item) => {
+          // ETP-5351 — Favorites again: AppLayout drops these entries from menuGroups, not from
+          // the saved favorites list.
+          if (isSupportMode && isSupportRestrictedMenuItem(item)) return false;
+          if (g.group === 'Favorites' && RETIRED_FAVORITE_NAMES.has(item.name)) return false;
+          const flag = item.featureFlag || MENU_ITEM_FEATURE_FLAGS[item.name];
+          return flag == null || featureFlagValues[flag] === true;
+        }),
+      };
     }), [menuGroups, favorites, featureFlagValues, isSupportMode]);
 
   const activeGroup = findActiveGroup(resolvedMenuGroups, location.pathname, location.search);

@@ -251,8 +251,6 @@ Dedicated routes in `runtime-routes.jsx` (`/smart-scan`, `/hr`, `/report-viewer`
 
 Access flags (`windowId`, `accessWindowId`, `capability`, `hideWhenFirstStepsDismissed`, `requiresGroupReport`) decide visibility, not routing; they are described with `filterMenuGroupsByAccess()` in `docs/generated-custom-windows/app-shell-functional-flows.md` (authenticated shell flow).
 
-**`flagPosition` (ETP-6631)** is a position key, not an access key: `{ "flag": "<feature flag key>", "after": "<item name>" }` on a `menu.json` entry moves that entry to sit right after `<item name>` in the same list **while the flag is on**. Flag off, or `after` not visible to the role, the list is unchanged; the entry is never hidden (that is `featureFlag`). It is applied by the pure helper `lib/menuFlaggedPositions.js` (`applyFlaggedPositions`) in `SideMenu.jsx` with the same flag map the sidebar uses for `featureFlag`; Favorites are not reordered. Example: `report-viewer-treasury` declares `"flagPosition": { "flag": "treasury-aging-reports", "after": "payment-term" }`. **Retiring it:** move the entry to its final place in `menu.json`, delete its `flagPosition`, and if no other entry uses it remove `applyFlaggedPositions` / `menuFlaggedPositions.js` and the flag's value from SideMenu's `featureFlagValues`.
-
 ## Flow: layoutType → contract → generator
 
 ```
