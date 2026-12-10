@@ -156,10 +156,10 @@ notices stay inside it, under the data.
 | 4 | Representante | Natural person: `information.aeat390RepNif/RepName`; otherwise the first 3 active `representanteLegal` rows by line, as classic reads them (OBCriteria filters on active) (NIF, name, power date, notary) | Organization, read-only + "Editar en Organización" |
 | 5 | IVA devengado | Régimen ordinario and intra-EU goods/services by rate (0, 2, 4, 5, 7.5, 10, 21 %), [27]/[28], [29]/[30], [31]/[32], totals [33]/[34] and [47] | calculated |
 | 6 | IVA deducible | Interior corrientes / bienes de inversión, importaciones, intra-EU (per rate + group totals [48]…[59], [597]/[598]), [639]/[62]; manual [63] (preloaded with Σ 303 [43]) and [660]/[661]; total [64] (deductible cuotas + [63] + [661], as the classic file writes it) | calculated; [63]/[660]/[661] manual |
-| 7 | Resultado liquidación anual | [65] total (= [47] − [64]), [658] manual, [84] total (= [65] + [658]), [659] manual, [85] manual (disabled AND cleared in territory mode; refused while [93] has a value), [86] total | |
-| 8 | Tributación por territorio | Toggle "Tributo a varias Administraciones"; % [87]–[91] (each 0–99), [92] total, [93] manual (refused while [85] has a value), [94] total; inline error when the percentages do not add up to 100 % | turning the toggle off clears the territory inputs |
+| 7 | Resultado liquidación anual | [65] total (= [47] − [64]), [658] manual, [84] total (= [65] + [658]), [659] manual, [85] manual (disabled AND cleared in territory mode; refused while [93] has a value), 2026 design only: [112] manual (non-negative, disabled and shown blank in territory mode), [86] total (= [84] + [659] − [85], − [112] from 2026) | |
+| 8 | Tributación por territorio | Toggle "Tributo a varias Administraciones"; % [87]–[91] (each 0–99), [92] total, [93] manual (refused while [85] has a value), 2026 design only: [112] manual (same input as block 7, editable only in territory mode), [94] total (= [92] + [659] − [93], − [112] from 2026); inline error when the percentages do not add up to 100 % | turning the toggle off clears the territory inputs |
 | 9 | Resultado de las liquidaciones | Per month "A ingresar" / "A devolver" (`INGRESAR_xx` / `DEVOLVER_xx`; the "A devolver" column is disabled unless `ISMONTHLYRETURN = 'Y'`), totals [95] / [96], [97], [98], [662] manual; inline error when DEVOLVER_12 and [97] are both filled, amber warning when [98] is filled with [96] or [97] | preloaded from the 303s (see "Preload from the 303s and cuadre"); the year's 303s are listed under the block |
-| 10 | Volumen de operaciones | [99] [103] [104] [105] [110] [125] [126] calculated, [127] [128] manual, [106] [107] (subtracted), total [108] | [112] is not shown: it is not in the 2025 model (AEAT DR390e2025) and classic never writes it from 2021 on; an old draft's `390OTHER_UEMENBER` is dropped on save |
+| 10 | Volumen de operaciones | [99] [103] [104] [105] [110] [125] [126] calculated, [127] [128] manual, [106] [107] (subtracted), total [108] | The old [112] (*entregas ... en otros Estados miembros*) is not shown: it is not in the 2025 model (AEAT DR390e2025) and classic never writes it from 2021 on; an old draft's `390OTHER_UEMENBER` is dropped on save. The 2026 [112] is a different box, in blocks 7/8 |
 | 11 | Operaciones específicas | [230] [109] [231] [523] calculated, [111] manual; [232] [113] have no source (always 0, blank cell — see below) | |
 
 Out of scope and not shown (the backend may still return them): criterio de caja, recargo de
@@ -222,8 +222,28 @@ carries 0 for them.
   design), the same code for the 2025 and 2026 reports. The classic launcher still has no parameter
   for it (no `TaxReportParameter` in the reference data), so Classic keeps writing 0; [522]
   (prorrata) stays out of scope.
+- **[112] (pago a cuenta deducido por entregas de gasolinas, gasóleos y biocarburantes) is a
+  manual input of the 2026 design** (`390FUEL_ADVANCE_PAYMENT`, ETP-5716 QA CAL-12). It comes from
+  the hydrocarbon advance payments (modelo 319), which Etendo does not keep, so it is never
+  calculated; it cannot be negative. It is shown only when the boxes payload's
+  `taxReport.layoutYear` is 2026 or later (`getLayout390` → the 2026 blocks; a 2026 exercise that
+  falls back to the 2025 tax report does not show it, and the backend drops the input there, so
+  screen = file). One input, two cells: block 7 (before [86], `liquidationOnly`) and block 8
+  (before [94], `territoryOnly`, test ids suffixed `_territory`); the cell of the inactive mode is
+  locked and blank, because classic prints 0 there. It is taken off the active result:
+  [86] = [84] + [659] − [85] − [112], or [94] = [92] + [659] − [93] − [112]; [84] and [92] are
+  not touched. The file (`AEAT390Report2026`) writes it on page 6 at position 81 (liquidation) or
+  225 (territory), and the page 1 flag at position 133 is "1" when [112] > 0, "2" otherwise. Since
+  [86]/[94] are the annual result, the Resultado card, the list and the block-9 cuadre (PAR016)
+  compare against the result after [112], as the AEAT does. The Classic launcher has no parameter
+  for it, so Classic keeps writing 0 and "2".
+  **Preloaded from the 303s** (ETP-5716): since the 2026 Modelo 303 has its own casilla 112
+  (`fiscal-models.md`, "Casilla 112"), the preload sets `390FUEL_ADVANCE_PAYMENT` = Σ [112] of the
+  exercise's 303s (a 303 without it counts 0; exercise 2026 on only). It stays editable, shows
+  "Modificado" + **Restaurar** like every preloaded input, and the server-side preload applies it
+  to the boxes, file, submission and incidents when the user did not change it.
 - **Rates without operations** are folded behind "Sin operaciones (N tipos) · Mostrar".
-- **Live derivation:** the input-dependent boxes ([64]/[65] through [63] and [661], [84]–[86], [92]–[94],
+- **Live derivation:** the input-dependent boxes ([64]/[65] through [63] and [661], [84]–[86], [92]–[94] (with [112] from the 2026 design),
   [95]/[96], echoed inputs, [108]) are recomputed on screen by `deriveInputBoxes`, a mirror of the
   backend's `Fiscal390DerivedBoxes` (same formulas, cents arithmetic). The backend stays
   authoritative: Calcular and the generated file recompute server-side.
@@ -322,14 +342,19 @@ filtered and paged):
 ### Preload from the 303s and cuadre (`preload390.js`, ETP-5716)
 
 Data: `GET /fiscal390/preload` (`fetchPreload390`, hook `usePreload390`). The backend contract —
-which 303 counts per period (latest submitted, else latest draft), the boxes it uses (snapshot or
-live + `manualOverrides`, period figure = [69]) and the full **303 → 390 mapping table with its
+which 303 counts per period (latest submitted, else latest draft; a draft whose months a
+submitted 303 already covers, e.g. a monthly `01` under a submitted `T1`, is ignored and never
+changes the year's periodicity — `DRAFT_303_IGNORED`), the boxes it uses (snapshot or
+live + `manualOverrides`, period figure = [69] − [112]) and the full **303 → 390 mapping table with its
 AEAT justification** — is in `com.etendoerp.go/docs/aeat-390-endpoints.md`, "GET
 /fiscal390/preload". In short: [69] > 0 → `INGRESAR_<closing month>` ([95]); refunds →
 `DEVOLVER_xx` ([96], monthly register only) or, last period, [98]; last-period credit → [97];
 prior-year credits applied (Σ[78], oldest first against the first 303's [110]) → [85] (or [93] in
 territory mode); in-year credits never applied → [662]; last 303 [65]/[89]–[92] → [87]–[91] when it
-files to several administrations; Σ [43] → [63] (regularización de bienes de inversión).
+files to several administrations; Σ [43] → [63] (regularización de bienes de inversión); from
+the 2026 exercise, Σ [112] → [112] (`390FUEL_ADVANCE_PAYMENT`, pago a cuenta de gasolinas,
+gasóleos y biocarburantes). The period figure is [69] − [112] (the 303's result after its own
+[112]; equal to [71] in an ordinary 303), so block 9 and [86]/[94] both drop by the same Σ [112].
 
 - **When it applies:** on opening a draft whose `manualData.aeatPreloaded` is absent or empty
   (never preloaded — `hasPreloadedValues`; an empty `{}` is what a save records while the year had
@@ -358,6 +383,12 @@ files to several administrations; Σ [43] → [63] (regularización de bienes de
   incident `BLOCK9_MISMATCH`, and an empty block 9 while the year has 303s is `BLOCK9_NOT_PRELOADED`
   ("pulsa Calcular para precargar los 303"); both offer **Ver detalle por trimestre** (block 9 and
   the year's 303s, `onViewSettlements`) and stop Generar / Presentar before the AEAT does.
+  When the 390 [112] or the 303s' Σ[112] is not zero, `BLOCK9_MISMATCH` also says "Revisa
+  también que la casilla [112] (…) coincida con la suma de la casilla 112 de los 303 del ejercicio
+  (…)" (`params.fuelAdvancePayment` = the 390's, `params.fuel303` = the 303s',
+  `fm.m390.incident.BLOCK9_MISMATCH_FUEL_HINT`, appended by `incidentText390`): a [112] typed on
+  the 390 that the 303s never deducted, or one the 303s deducted and the 390 left out, is the
+  usual cause.
 - **303 table** (`Settlements303Table390`, under block 9 through the `blockExtras` slot of
   `FmBoxes390`): period, status chip, result [71], result type (A ingresar / A compensar / A
   devolver / Sin resultado), "calculado ahora" for a draft computed live, "sustituye a N" when a
@@ -365,7 +396,12 @@ files to several administrations; Σ [43] → [63] (regularización de bienes de
   (`fetchDeclaration` → `onOpenDeclaration` → FiscalModelsPage's one-shot `declAdded`). Below it:
   the territory note, the non-blocking "Faltan Modelos 303 de <año> (…)" (same key as the
   Nueva declaración notice's full sentence, `fm.m390.new_decl.missing_303`) and the preload warnings (draft 303s,
-  unknown [110] carry, refund without monthly register, compute failed, last period missing).
+  draft 303s ignored because a submitted 303 covers their period — `DRAFT_303_IGNORED`,
+  `fm.m390.preload.warning.draft_ignored` —, unknown [110] carry, refund without monthly register, compute failed, last period missing). The warnings name
+  their periods (`periodsLabel` in `Settlements303Table390`): a month by its name in the UI locale
+  (`Intl.DateTimeFormat`, as `formatDeclPeriod`), a quarter as `fm.period.quarter_short` ("1T" /
+  "Q1"), joined with `fm.period.list_and` ("enero y febrero", "enero, febrero y marzo"). A bare
+  "1, 2" read like a count. The Faltan 303 notice keeps `missingPeriodsLabel`.
 - **Cuadre** (`Reconciliation390`, a full-width banner between the KPI cards and the tabs, with
   the cards' 20px gutter — the system notice banner `InfoBanner`, see "Notices of the 390 screen"):
   `reconcile390(result on screen,
@@ -423,20 +459,27 @@ certificate) and downloads it in every case. The validation is a warning, never 
 | errors (`rejected`) | the file; result step with the red banner of the direct presentation listing each error with its AEAT code, a line saying the file was downloaded anyway and the errors are in Incidencias, any AEAT warning below, "Ver incidencias" and "Cerrar". The errors are stored as blocking-severity AEAT incidents (`AEAT-<code>`), like after a direct presentation, and the page re-reads them |
 | no answer (`connection_failure` / `not_validated`) | the file; result step with an amber banner saying it could not be validated and was downloaded without validation; the stored incidents are left as they were |
 
-The AEAT validator answering `EV0 … No existe información del modelo: 390, <year>` (it has not
-loaded that exercise yet) is shown as **not validated** too, never as "La AEAT ha detectado errores":
-no incident is stored. Only an answer whose errors are ALL that `EV0` counts: an `EV0` with another
-text, or that `EV0` next to any other error, stays a rejection (red banner, incidents stored). In the direct presentation popup, a "Validar sin presentar" with that answer
+An AEAT validator failing on its side is shown as **not validated** too, never as "La AEAT ha
+detectado errores": the file downloads, the amber banner says it could not be validated, no AEAT
+incident is stored (the previous ones stay) and the attempt log records `not_validated`. That is an
+`EV0` whose text names an AEAT-side cause — `No existe información del modelo: 390, <year>` (it has
+not loaded that exercise yet), `impresión OSGI`, `jdbc/… no disponible` / `Conexión … no disponible`
+(its own database down, seen live on prewww2), `Error al generar el PDF`, `error interno`. Only an
+answer whose errors are ALL such an `EV0` counts: an `EV0` naming none of those causes, the same
+text under another code, or any other error next to it stays a rejection (red banner, incidents
+stored). In the direct presentation popup, a "Validar sin presentar" with that answer
 (`errorCode: NOT_VALIDATED`, 303 and 390) shows an amber banner with `fm.aeat.error.notValidated`;
 any result of a test-mode submit is titled `fm.aeat.result.test_error.title` ("No se pudo completar la
 validación") instead of "…la presentación" (`submitErrorTitle` in `AeatSubmitFlow.jsx`). The presenter
-name/NIF stay optional in test mode: the ServValiDos body carries no presenter (only `MODELO`,
-`EJERCICIO`, `PERIODO`, `FIC`/`F01`, `IDI`). Contract: `com.etendoerp.go/docs/aeat-390-endpoints.md`.
+name/NIF are required in test mode too (DIR-04): the ServValiDos body carries no presenter (only
+`MODELO`, `EJERCICIO`, `PERIODO`, `FIC`/`F01`, `IDI`), but "Enviar a la AEAT" stays disabled while
+either is blank and the backend answers `MISSING_PRESENTER` (`400`) in both modes. Contract: `com.etendoerp.go/docs/aeat-390-endpoints.md`.
 
 An accepted validation (with or without warnings) also attaches the validator's draft PDF to the
 declaration as `VALIDACION-390-<año>-0A.pdf`: it shows in the Justificante tab (the
-page refreshes its list and counter) as proof that the file was validated, and each accepted
-validation replaces the previous one. It is not a filing receipt: the declaration stays a draft
+page announces it on the shared attachments bus, so the counter and the tab's list both reload) as proof that the file was validated, and each accepted
+validation replaces the previous one — exactly one `VALIDACION-390-<año>-0A.pdf`, with the newest
+content (a second accepted run used to delete it, ETP-5716). It is not a filing receipt: the declaration stays a draft
 and nothing reads attachments to decide a status.
 
 The result step reuses the banner of the direct presentation's result (`models/303/AeatResultBanner.jsx`,
@@ -472,14 +515,37 @@ send, in the same request (`FiscalAeatSubmissionSupport.validateBeforeSubmission
 guard): no errors (warnings allowed) → the presentation goes ahead as before; errors → nothing is
 presented, the declaration stays a draft, the errors go to Incidencias and `AeatSubmitFlow` shows its
 error result titled "Declaración no presentada: la AEAT ha detectado errores al validarla"
-(`stage: "validation"` in the answer); no answer from the validator — or only the `EV0` "No existe
-información del modelo" (mixed with any other error it is still a rejection) → the presentation goes ahead
+(`stage: "validation"` in the answer); no answer from the validator — or only an `EV0` service
+failure such as "No existe información del modelo" or "… no disponible" (mixed with any other error it
+is still a rejection) → the presentation goes ahead
 (server constant `PRESENT_WHEN_VALIDATOR_UNANSWERED`; when false, `VALIDATION_UNAVAILABLE`). While it
 runs the button reads "Validando y presentando en la AEAT…" (one request, so one text). The check
 "Validar sin presentar" itself is unchanged. No PDF is attached for this implicit validation.
 
+**AEAT filing service unavailable (ETP-5716).** When the real presentation itself reaches an AEAT
+filing service that fails on its side — it answers only `EV0` errors with a service-failure marker
+(same rule as the validator: "jdbc/… no disponible", "Error al generar el PDF", "error interno"…), or
+it cannot be connected to (refused, unknown host, no route, TLS handshake, "Connect timed out") —
+nothing was presented and nothing was judged: the server
+answers `errorCode: AEAT_UNAVAILABLE`, the declaration stays a draft, no AEAT incident is stored (the
+previous ones are kept) and the attempt log row is `not_validated` (code `EV0`) or
+`connection_failure`. `AeatSubmitFlow` shows it in an amber banner with `fm.aeat.error.aeatUnavailable`
+("…el servicio de la AEAT no está disponible en este momento… Vuelve a intentarlo más tarde."),
+titled "La declaración no se ha presentado", never the red AEAT error list. A genuine rejection
+(real error codes) keeps the red list and the stored incidents.
+
+**Presentation sent but not confirmed (ETP-5716 review W1).** When the request was sent but no answer
+came back — a read timeout, a reset after sending, or any transport failure that cannot be placed in
+the connect phase — the AEAT may have registered it, so the user is never told to simply retry: the
+server answers `errorCode: AEAT_UNCONFIRMED` (`502`), the declaration stays a draft, no AEAT incident
+is stored and the attempt log row is `connection_failure`. `AeatSubmitFlow` shows an amber banner
+titled `fm.aeat.result.unconfirmed.title` ("Presentación sin confirmar") with
+`fm.aeat.error.aeatUnconfirmed`: check in the AEAT Sede whether it appears as filed; if so, record it
+with «Registrar presentación» (interpolated from `fm.present.register_section.title`, the real label of
+that section of the Registrar/Presentar popup); if not, send it again.
+
 **Presented without that validation (ETP-5716).** When the validation got no verdict — no answer,
-or EV0 "No existe información del modelo" — and the presentation went ahead anyway, the server's
+or an EV0 service failure of the validator — and the presentation went ahead anyway, the server's
 answer carries `preValidation: "NOT_VALIDATED"` (success and failure alike; an accepted validation
 leaves it out). `AeatSubmitFlow` (303 and 390, the same component) then adds an info note under the
 result (`AeatResultBanner` tone `info`, `data-testid="Banner__aeatPreValidationSkipped"`):
@@ -660,10 +726,22 @@ backend text** for it (that text names the organization id):
 inline (IAE / IBAN / NRC pre-flight guards, identification + box-override params, `303_*` file
 names, no conformity check), so the 303 page passes nothing and is unchanged. A new optional
 `onResult(data)` callback receives every structured response. **"Enviar a la AEAT"** looks
-disabled whenever it is (`submitDisabled`: submitting, or the conformity check unticked — the
-`fm-btn--save-pill--active` modifier only when enabled, as "Crear declaración") and its `title`
-says what is missing (`fm.aeat.submit_hint.conformity`, "Marca la declaración de conformidad para
-enviar"); same component and look for the 303. With `requireConformity` (390) the conformity
+disabled whenever it is (`submitDisabled`: submitting, the presenter NIF or name blank, or the
+conformity check unticked — the `fm-btn--save-pill--active` modifier only when enabled, as "Crear
+declaración") and its `title` says what is missing (`fm.aeat.submit_hint.presenter`, "Completa el NIF
+y el nombre del presentador para enviar", first; then `fm.aeat.submit_hint.conformity`, "Marca la
+declaración de conformidad para enviar"). Both presenter fields carry the required asterisk and,
+while blank (whitespace counts as blank), an inline error under the input
+(`fm.aeat.presenter.nif_required` / `fm.aeat.presenter.name_required`, `aria-invalid`), in test mode
+too (DIR-04); same component and look for the 303.
+
+**Justificante refresh after the AEAT flow (DIR-05).** The flow's `onAttached` (any response with
+a PDF: the justificante, or `TEST-justificante-…` in "Validar sin presentar") and an accepted file
+validation (`VALIDACION-…`) call `announceReceiptAttached`, which announces the server-side attach
+on the shared attachments bus (`notifyAttachmentsChanged`), like the 303's `handleAeatAttached`.
+Every view of the record invalidates the shared cache and reloads: the page's counter hook and, when
+mounted, the Justificante tab's own list. It used to refresh only the page's hook, so the counter
+said 2 while the tab still listed only `VALIDACION-…` until the declaration was reopened. With `requireConformity` (390) the conformity
 check comes first, right after the presenter fields, then "Validar sin presentar" and its warning,
 whose slot collapses while unchecked (`.fm-aeat-testmode-slot--collapsible`); the 303 keeps the
 reserved slot (ETP-5584 P7). `PresentModal` has the same two manual paths for

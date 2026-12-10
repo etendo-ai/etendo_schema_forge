@@ -79,6 +79,7 @@ import { useFavorites } from '@/components/layout/FavoritesContext';
 import { useFeatureFlag, PUBLIC_API_KEYS, DOC_TEMPLATE_SELECTION, TREASURY_AGING_REPORTS } from '@/lib/flags';
 import { applyFlaggedPositions } from '@/lib/menuFlaggedPositions.js';
 import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
+import { getApiBase } from '@/hooks/useNeoResource.js';
 import { useSupportSession } from '@/hooks/useSupportSession.js';
 import { isSupportRestrictedMenuItem } from '@/lib/supportSession.js';
 import {
@@ -283,6 +284,39 @@ export function findActiveGroup(menuGroups, pathname, search) {
 }
 
 /**
+ * The company's own logo as a same-origin URL, from the relative `logoUrl` that
+ * `GET /sws/go/environments` reports (ETP-6610). Anything that is not a plain relative path is
+ * ignored so the payload can never point the sidebar at an arbitrary origin.
+ */
+function companyLogoUrl(env) {
+  const logoUrl = env?.logoUrl;
+  if (typeof logoUrl !== 'string' || !logoUrl.startsWith('/') || logoUrl.startsWith('//')) {
+    return null;
+  }
+  return `${getApiBase()}${logoUrl}`;
+}
+
+/**
+ * A company logo that falls back to `fallbackSrc` (the Etendo icon) when there is none or the
+ * image fails to load, so the switcher never shows a broken image. `failed` resets when `src`
+ * changes (a different current company). A shown company logo has an empty `alt`: the company
+ * name is written right next to it, so a name alt would be read twice.
+ */
+function CompanyLogo({ src, fallbackSrc, alt, className, ...rest }) {
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setFailed(false); }, [src]);
+  const showCompany = Boolean(src) && !failed;
+  return (
+    <img
+      src={showCompany ? src : fallbackSrc}
+      alt={showCompany ? '' : alt}
+      className={cn(className, 'object-contain')}
+      onError={showCompany ? () => setFailed(true) : undefined}
+      {...rest} />
+  );
+}
+
+/**
  * One company in the switcher. The name is shown in full, wrapping over as many lines as it needs
  * (the row grows; the menu scrolls), and the plan / commercial / relationship labels go on their
  * own line below it. The current company is
@@ -305,7 +339,8 @@ function CompanyOption({ env, isCurrent, switching, onSwitch, logoSrc, ui }) {
       )}
       data-testid={`company-option-${env.clientId}`}
     >
-      <img src={logoSrc} alt="" className="mt-0.5 h-6 w-6 shrink-0 rounded-lg" />
+      <CompanyLogo src={companyLogoUrl(env)} fallbackSrc={logoSrc} alt="" className="mt-0.5 h-6 w-6 shrink-0 rounded-lg"
+        data-testid={`company-option-logo-${env.clientId}`} />
       <span className="flex min-w-0 flex-1 flex-col gap-1">
         <span
           className={cn(
@@ -847,11 +882,12 @@ export default function SideMenu({
                   data-testid="company-switcher"
                   className="flex flex-1 min-w-0 items-center gap-2 h-10 pl-1 pr-2 rounded-full hover:bg-muted/60 transition-colors disabled:cursor-default disabled:hover:bg-transparent"
                 >
-                  <img
-                    src={logoSrc}
+                  <CompanyLogo
+                    src={companyLogoUrl(currentEnvironment)}
+                    fallbackSrc={logoSrc}
                     alt="Etendo"
                     className="h-8 w-8 shrink-0 rounded-lg"
-                  />
+                    data-testid="company-switcher-logo" />
                   {/* Two lines so the name gets the whole width: the plan and commercial badges
                       used to sit beside it and left a few characters of a 240px sidebar. The
                       company is the client the session is in; the organization name is only the

@@ -199,6 +199,6 @@ describe('recomputeDerivedBoxes — outOfRangeBoxes (ETP-5456, autocalculated bo
   it('every NEGATIVE_NOT_ALLOWED_BOXES member is treated as unsigned (ceiling 15) even in this derived-box check', () => {
     // Sanity: the set driving both the manual hard-stop and this autocalculated check is the
     // same single source of truth.
-    expect([...NEGATIVE_NOT_ALLOWED_BOXES].sort((a, b) => a - b)).toEqual([70, 77, 78, 109, 110, 111]);
+    expect([...NEGATIVE_NOT_ALLOWED_BOXES].sort((a, b) => a - b)).toEqual([70, 77, 78, 109, 110, 111, 112]); // 112: ETP-5716
   });
 });

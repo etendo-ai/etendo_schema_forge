@@ -686,7 +686,7 @@ boxes: title «Documentos creados», two cards, only «Cerrar»; clicking either
 
 **Automated evidence.** `artifacts/sales-order/custom/__tests__/OrderCreateInvoice.test.js`,
 `tools/app-shell/src/windows/custom/shared/__tests__/useOrderWindow.vitest.jsx`,
-`e2e/tests/flows/sales/sales-order-confirm-idempotency.mocked.spec.js`,
+`e2e/tests/flows/sales-purchases/order-confirm.mocked.spec.js`,
 `e2e/tests/flows/sales/order-to-invoice-discount.mocked.spec.js`.
 
 ## Reactivate refused in the backend when the order has linked documents — ETP-5704

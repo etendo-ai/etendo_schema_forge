@@ -36,6 +36,7 @@ import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGIN
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import { opensDynamicView, classicRenderParams } from '@/components/reports/dynamic/dynamicReports.js';
+import { ReportOpeningContext, newReportSessionId } from '@/components/reports/dynamic/reportTelemetry.js';
 import { CATEGORY_LABELS } from '@/components/reports/reportCategories.js';
 import { cn } from '@/lib/utils';
 import DynamicReportBadge, { DYNAMIC_REPORT_CARD_CLASS } from '@/components/reports/dynamic/DynamicReportBadge.jsx';
@@ -1975,12 +1976,10 @@ function reportSource(report, pickedReportId, search) {
 }
 
 /** The dynamic view of a report, lazy-loaded (see dynamicViewFor). */
-function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedReportId, reportAccess, search, onSearchChange }) {
+function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, opening, reportAccess, search, onSearchChange }) {
   const DynamicView = dynamicViewFor(report);
-  // Read when the report opens: the view's first URL write drops `src`, which must not turn a drill-down into a deep link.
-  const [opened, setOpened] = useState(() => ({ id: report.id, source: reportSource(report, pickedReportId, search) }));
-  if (opened.id !== report.id) setOpened({ id: report.id, source: reportSource(report, pickedReportId, search) });
   return (
+    <ReportOpeningContext.Provider value={opening}>
     <Suspense
       fallback={<CircleNotchIcon
         className="w-5 h-5 m-auto animate-spin text-muted-foreground"
@@ -1991,12 +1990,13 @@ function DynamicReportRoute({ report, onBack, selectedOrg, selectedRole, pickedR
         onBack={onBack}
         selectedOrgId={selectedOrg?.id || null}
         roleOrgs={selectedRole?.orgList || []}
-        source={opened.source}
+        source={opening.source}
         reportAccess={reportAccess}
         search={search}
         onSearchChange={onSearchChange}
         data-testid="DynamicReportView__3c998a" />
     </Suspense>
+    </ReportOpeningContext.Provider>
   );
 }
 
@@ -2116,14 +2116,23 @@ export default function ReportViewerPage() {
     if (categoryFilter) params.set('category', categoryFilter);
     return params;
   };
+  // ETP-6512 CP-16: the opening of the selected report lives here, above the view, read when the report is first
+  // selected (before the view's first URL write drops `src`). The view can remount while the report stays open
+  // (a remote flag re-read, the access guard): it keeps this source and session and sends no second report_opened.
+  // `sent` is set by useReportTelemetry once report_opened went out.
+  const [opening, setOpening] = useState(null);
+  if (selectedReport && opening?.reportId !== selectedReport.id) {
+    setOpening({ reportId: selectedReport.id, source: reportSource(selectedReport, pickedReportId, searchParams.toString()), sessionId: newReportSessionId(), sent: false });
+  }
   const selectReport = (report) => {
+    setOpening(null); // picked again from the list: a new opening, even of the same report
     setPickedReportId(report.id);
     const params = categoryOnly();
     params.set('report', report.id);
     setSearchParams(params);
   };
 
-  const clearReport = () => setSearchParams(categoryOnly());
+  const clearReport = () => { setOpening(null); setSearchParams(categoryOnly()); };
   // The dynamic view's own writes go through the router (replace: no new history entry), so the
   // router and the address bar never disagree.
   const writeViewSearch = useCallback((next) => setSearchParams(new URLSearchParams(next), { replace: true }), [setSearchParams]);
@@ -2145,14 +2154,14 @@ export default function ReportViewerPage() {
     );
   }
 
-  if (selectedReport && opensDynamicView(selectedReport.id, dynamicFlags, selectedReport)) {
+  if (selectedReport && opening?.reportId === selectedReport.id && opensDynamicView(selectedReport.id, dynamicFlags, selectedReport)) {
     return (
       <DynamicReportRoute
         report={selectedReport}
         onBack={clearReport}
         selectedOrg={selectedOrg}
         selectedRole={selectedRole}
-        pickedReportId={pickedReportId}
+        opening={opening}
         reportAccess={reportAccess}
         search={searchParams.toString()}
         onSearchChange={writeViewSearch}
