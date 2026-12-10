@@ -174,10 +174,15 @@ export default function CustomFieldsSettingsPage() {
    * After a failed edit some writes may have gone through (a new `updated`, options already created). The
    * dialog is reloaded from the backend so the next save diffs against what is stored, not the stale draft.
    */
-  const reloadDialog = async (fieldId, freshFields) => {
+  const reloadDialog = async (fieldId, freshFields, saveError) => {
     const fresh = freshFields?.find(item => item.id === fieldId);
-    if (fresh) await showInDialog(fresh);
-    else closeDialog();
+    if (fresh) {
+      await showInDialog(fresh);
+      return;
+    }
+    // The reload failed or the field is gone: the dialog cannot be trusted, so the save error moves to a toast.
+    closeDialog();
+    toast.error(ui('customFieldsSaveFailed'), { description: saveError });
   };
 
   const submitDialog = async ({ name, dataType, options }) => {
@@ -185,7 +190,7 @@ export default function CustomFieldsSettingsPage() {
     const { field } = dialog;
     setBusy(true);
     setDialogError('');
-    let failed = false;
+    let saveError = '';
     try {
       if (field) {
         const changes = {};
@@ -202,12 +207,12 @@ export default function CustomFieldsSettingsPage() {
       }
       closeDialog();
     } catch (error) {
-      failed = true;
-      setDialogError(error.message || ui('customFieldsSaveFailed'));
+      saveError = error.message || ui('customFieldsSaveFailed');
+      setDialogError(saveError);
       if (error.partialCreate) toast.error(ui('customFieldsPartiallyCreated', { name }), { description: error.message });
     } finally {
       const freshFields = await load();
-      if (failed && field) await reloadDialog(field.id, freshFields);
+      if (saveError && field) await reloadDialog(field.id, freshFields, saveError);
       setBusy(false);
     }
   };

@@ -63,7 +63,8 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   Save stays blocked (saving against an empty list would recreate them). If a save fails partway, the dialog
   keeps the backend's message and reloads the field and its options from the backend, so the next save diffs
   against what is stored (no stale `updated`, no duplicated options). A response for a dialog that is no longer
-  open is ignored. If creating a list field fails and its rollback fails too, a toast says the field may exist
+  open is ignored. If that reload fails too (or the field is gone), the dialog closes and the save error
+  moves to a toast. If creating a list field fails and its rollback fails too, a toast says the field may exist
   without all its options.
 - **Delete / deactivate, driven by `valueCount`** (per definition on the `attributeDefinition` read, added
   by **ETP-6588**; the page reads it through `valueCountOf`/`hasValues` in `customFieldsApi.js`):
