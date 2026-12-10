@@ -335,6 +335,242 @@ function InfoRow({ label, value }) {
   );
 }
 
+// --- Result step (split out of AeatSubmitFlow to keep its cognitive complexity low) ---
+
+/** The body of the result step, one block per `classifySubmitOutcome` value. */
+function SubmitResultBody({ outcome, response, decl, adapter, t, navigate }) {
+  if (outcome === 'success') return <SubmitSuccessResult response={response} decl={decl} adapter={adapter} t={t} />;
+  if (outcome === 'test_success') return <SubmitTestResult response={response} decl={decl} adapter={adapter} t={t} />;
+  if (outcome === 'error') return <SubmitErrorResult response={response} t={t} navigate={navigate} />;
+  if (outcome === 'unknown') {
+    // Defensive fallback — should never trigger against the documented contract (status is
+    // always SUCCESS/TEST_SUCCESS/ERROR), kept so an unexpected backend value degrades to a
+    // message instead of a blank body.
+    return (
+      <Banner
+        tone="danger"
+        icon={<WarningOctagonIcon size={18} data-testid="OctagonAlert__aeatUnknown" />}
+        title={t('fm.aeat.result.unknown.title') ?? 'The result of the submission could not be confirmed'}
+        body={t('fm.aeat.error.generic') ?? 'Unknown error. Please try again.'}
+        data-testid="Banner__aeatUnknown" />
+    );
+  }
+  return null;
+}
+
+function SubmitSuccessResult({ response, decl, adapter, t }) {
+  return (
+    <>
+      <Banner
+        tone="success"
+        icon={<CheckCircleIcon size={18} data-testid="CircleCheck__aeatSuccess" />}
+        title={t('fm.aeat.result.success.title') ?? 'Declaration submitted successfully'}
+        data-testid="Banner__aeatSuccess" />
+      <PreValidationNote response={response} t={t} presented data-testid="AeatSubmitFlow__preValidationNoteSuccess" />
+      <div style={{ marginTop: 16 }}>
+        <InfoRow
+          label={t('fm.aeat.result.success.csv') ?? 'CSV'}
+          value={response?.csv}
+          data-testid="InfoRow__fc2aac" />
+        <InfoRow
+          label={t('fm.aeat.result.success.date') ?? 'Presentation date'}
+          value={response?.presentationDate}
+          data-testid="InfoRow__fc2aac" />
+        <InfoRow
+          label={t('fm.aeat.result.success.registry') ?? 'Registry number'}
+          value={response?.registryNumber}
+          data-testid="InfoRow__fc2aac" />
+        <InfoRow
+          label={t('fm.aeat.result.success.justificante') ?? 'Receipt number'}
+          value={response?.justificanteNumber}
+          data-testid="InfoRow__fc2aac" />
+      </div>
+      <SuccessReceiptPdf response={response} decl={decl} adapter={adapter} t={t} />
+      <SubmitWarnings warnings={response?.warnings} t={t} />
+    </>
+  );
+}
+
+/** Receipt PDF of a real submission: a warning when it could not be fetched, else the download. */
+function SuccessReceiptPdf({ response, decl, adapter, t }) {
+  if (response?.pdfDownloadFailed) {
+    return (
+      <div style={{ marginTop: 16 }}>
+        <Banner
+          tone="warning"
+          icon={<WarningIcon size={16} data-testid="TriangleAlert__aeatPdfFailed" />}
+          title={t('fm.aeat.result.pdf_failed') ?? 'The declaration was submitted successfully, but the receipt PDF could not be retrieved.'}
+          data-testid="Banner__aeatPdfFailed" />
+      </div>
+    );
+  }
+  if (!response?.pdfBase64) return null;
+  return (
+    <button
+      type="button"
+      className="fm-btn"
+      style={{ marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+      onClick={() => triggerBase64Download(
+        response.pdfBase64,
+        adapter.pdfName(decl, 'justificante'),
+      )}
+    >
+      <DownloadSimpleIcon size={14} data-testid="Download__aeatPdf" />
+      {t('fm.aeat.action.download_pdf') ?? 'Download receipt (PDF)'}
+    </button>
+  );
+}
+
+function SubmitWarnings({ warnings, t }) {
+  if (!(warnings?.length > 0)) return null;
+  return (
+    <div style={{ marginTop: 16, fontSize: 13, color: 'hsl(var(--muted-foreground))' }}>
+      <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('fm.aeat.warnings.title') ?? 'Warnings'}</div>
+      <ul style={{ margin: 0, paddingLeft: 18 }}>
+        {warnings.map(w => <li key={w}>{w}</li>)}
+      </ul>
+    </div>
+  );
+}
+
+function SubmitTestResult({ response, decl, adapter, t }) {
+  return (
+    <>
+      <Banner
+        tone="warning"
+        icon={<WarningIcon size={18} data-testid="TriangleAlert__aeatTest" />}
+        title={t('fm.aeat.result.test.title') ?? 'Test submission — declaration NOT filed'}
+        body={t('fm.aeat.result.test.body') ?? 'This was a validation-only test against the AEAT test service. Nothing was actually submitted.'}
+        data-testid="Banner__aeatTestSuccess" />
+      <TestDraftPdf response={response} decl={decl} adapter={adapter} t={t} />
+    </>
+  );
+}
+
+function TestDraftPdf({ response, decl, adapter, t }) {
+  if (!response?.pdfBase64) return null;
+  return (
+    <button
+      type="button"
+      className="fm-btn"
+      style={{ marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+      onClick={() => triggerBase64Download(
+        response.pdfBase64,
+        adapter.pdfName(decl, 'borrador'),
+      )}
+    >
+      <DownloadSimpleIcon size={14} data-testid="Download__aeatDraftPdf" />
+      {t('fm.aeat.action.download_pdf') ?? 'Download receipt (PDF)'}
+    </button>
+  );
+}
+
+function SubmitErrorResult({ response, t, navigate }) {
+  const specificKey = resolveErrorCodeKey(response?.errorCode);
+  const isNoCertificate = response?.errorCode === 'NO_CERTIFICATE';
+  const errorBody = <SubmitErrorBody response={response} specificKey={specificKey} t={t} />;
+  const { tone, icon } = errorBannerLook(response?.errorCode);
+  return (
+    <>
+      <Banner
+        tone={tone}
+        icon={icon}
+        title={submitErrorTitle(response, specificKey, t)}
+        data-testid="Banner__aeatError">
+        {errorBody}
+      </Banner>
+      <PreValidationNote response={response} t={t} presented={false} data-testid="AeatSubmitFlow__preValidationNoteFailure" />
+      {isNoCertificate && <GoToCertConfigButton t={t} navigate={navigate} />}
+    </>
+  );
+}
+
+/** The error banner's body: the specific error-code text, else the AEAT error list, else a generic text. */
+function SubmitErrorBody({ response, specificKey, t }) {
+  if (specificKey) {
+    // The "not confirmed" text names the real register action by its own label key.
+    const params = specificKey === 'fm.aeat.error.aeatUnconfirmed'
+      ? { action: t('fm.present.register_section.title') }
+      : undefined;
+    return <div style={{ marginTop: 4 }}>{t(specificKey, params) ?? specificKey}</div>;
+  }
+  if (response?.errors?.length > 0) {
+    return (
+      <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
+        {response.errors.map(e => <li key={e}>{e}</li>)}
+      </ul>
+    );
+  }
+  return <div style={{ marginTop: 4 }}>{t('fm.aeat.error.generic') ?? 'Unknown error. Please try again.'}</div>;
+}
+
+/** Tone and icon of the error banner: a warning for NOT_VALIDATED / AEAT_UNAVAILABLE / AEAT_UNCONFIRMED. */
+function errorBannerLook(errorCode) {
+  if (errorCode === 'AEAT_UNAVAILABLE' || errorCode === 'AEAT_UNCONFIRMED') {
+    return { tone: 'warning', icon: <WarningIcon size={18} data-testid="TriangleAlert__aeatUnavailable" /> };
+  }
+  if (errorCode === 'NOT_VALIDATED') {
+    return { tone: 'warning', icon: <WarningIcon size={18} data-testid="TriangleAlert__aeatNotValidated" /> };
+  }
+  return { tone: 'danger', icon: <WarningOctagonIcon size={18} data-testid="OctagonAlert__aeatError" /> };
+}
+
+function GoToCertConfigButton({ t, navigate }) {
+  return (
+    <button
+      type="button"
+      className="fm-btn fm-btn--primary"
+      style={{ marginTop: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}
+      onClick={() => navigate('/fiscal-config')}
+    >
+      <BankIcon size={14} data-testid="Landmark__aeatGoToCertConfig" />
+      {t('fm.aeat.action.go_to_cert_config') ?? 'Go to Fiscal Configuration'}
+    </button>
+  );
+}
+
+/** "Enviar a la AEAT": looks disabled whenever it is, its title says what is missing. */
+function SubmitButton({ disabled, hint, submitting, submittingLabel, t, onClick }) {
+  return (
+    <button
+      className={`fm-btn fm-btn--save-pill${disabled ? '' : ' fm-btn--save-pill--active'}`}
+      disabled={disabled}
+      title={hint || undefined}
+      onClick={onClick}
+      data-testid="AeatSubmitFlow__submit"
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
+    >
+      {submitting
+        ? <CircleNotchIcon size={14} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__aeatSubmitting" />
+        : <BankIcon size={14} data-testid="Landmark__aeatSubmit" />}
+      {submitting ? submittingLabel : (t('fm.aeat.action.submit') ?? 'Submit to AEAT')}
+    </button>
+  );
+}
+
+/** A mandatory presenter input (DIR-04): flagged invalid, with its error text, while blank. */
+function PresenterField({ kind, label, errorText, missing, value, onChange, testIdSuffix }) {
+  const id = `fm-aeat-presenter-${kind}`;
+  return (
+    <Field
+      label={label}
+      required
+      htmlFor={id}
+      error={missing ? errorText : null}
+      errorTestId={`AeatSubmitFlow__presenter${testIdSuffix}Error`}
+      data-testid="Field__fc2aac">
+      <Input
+        id={id}
+        type="text"
+        value={value}
+        onChange={e => onChange(e.target.value)}
+        aria-invalid={missing || undefined}
+        aria-describedby={missing ? `${id}-error` : undefined}
+        data-testid={`AeatSubmitFlow__presenter${testIdSuffix}`} />
+    </Field>
+  );
+}
+
 /**
  * Whether "Enviar a la AEAT" can be pressed, and why not: the presenter NIF / name are mandatory
  * in every mode (DIR-04) and the conformity check only for an adapter that asks for it (390).
@@ -539,38 +775,22 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
                 {t('fm.aeat.presenter.title') ?? 'Presenter (certificate holder)'}
               </div>
               <div className="fm-aeat-fields">
-                <Field
+                <PresenterField
+                  kind="nif"
                   label={t('fm.aeat.presenter.nif') ?? 'Presenter NIF'}
-                  required
-                  htmlFor="fm-aeat-presenter-nif"
-                  error={presenterNifMissing ? t('fm.aeat.presenter.nif_required') : null}
-                  errorTestId="AeatSubmitFlow__presenterNifError"
-                  data-testid="Field__fc2aac">
-                  <Input
-                    id="fm-aeat-presenter-nif"
-                    type="text"
-                    value={presenterNif}
-                    onChange={e => setPresenterNif(e.target.value)}
-                    aria-invalid={presenterNifMissing || undefined}
-                    aria-describedby={presenterNifMissing ? 'fm-aeat-presenter-nif-error' : undefined}
-                    data-testid="AeatSubmitFlow__presenterNif" />
-                </Field>
-                <Field
+                  errorText={t('fm.aeat.presenter.nif_required')}
+                  missing={presenterNifMissing}
+                  value={presenterNif}
+                  onChange={setPresenterNif}
+                  testIdSuffix="Nif" />
+                <PresenterField
+                  kind="name"
                   label={t('fm.aeat.presenter.name') ?? 'Presenter name'}
-                  required
-                  htmlFor="fm-aeat-presenter-name"
-                  error={presenterNameMissing ? t('fm.aeat.presenter.name_required') : null}
-                  errorTestId="AeatSubmitFlow__presenterNameError"
-                  data-testid="Field__fc2aac">
-                  <Input
-                    id="fm-aeat-presenter-name"
-                    type="text"
-                    value={presenterName}
-                    onChange={e => setPresenterName(e.target.value)}
-                    aria-invalid={presenterNameMissing || undefined}
-                    aria-describedby={presenterNameMissing ? 'fm-aeat-presenter-name-error' : undefined}
-                    data-testid="AeatSubmitFlow__presenterName" />
-                </Field>
+                  errorText={t('fm.aeat.presenter.name_required')}
+                  missing={presenterNameMissing}
+                  value={presenterName}
+                  onChange={setPresenterName}
+                  testIdSuffix="Name" />
                 {nrcShown && (
                   <Field
                     label={t('fm.aeat.nrc.label') ?? 'NRC'}
@@ -645,150 +865,8 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
             </>
           )}
 
-          {step === 'result' && outcome === 'success' && (
-            <>
-              <Banner
-                tone="success"
-                icon={<CheckCircleIcon size={18} data-testid="CircleCheck__aeatSuccess" />}
-                title={t('fm.aeat.result.success.title') ?? 'Declaration submitted successfully'}
-                data-testid="Banner__aeatSuccess" />
-              <PreValidationNote response={response} t={t} presented data-testid="AeatSubmitFlow__preValidationNoteSuccess" />
-              <div style={{ marginTop: 16 }}>
-                <InfoRow
-                  label={t('fm.aeat.result.success.csv') ?? 'CSV'}
-                  value={response?.csv}
-                  data-testid="InfoRow__fc2aac" />
-                <InfoRow
-                  label={t('fm.aeat.result.success.date') ?? 'Presentation date'}
-                  value={response?.presentationDate}
-                  data-testid="InfoRow__fc2aac" />
-                <InfoRow
-                  label={t('fm.aeat.result.success.registry') ?? 'Registry number'}
-                  value={response?.registryNumber}
-                  data-testid="InfoRow__fc2aac" />
-                <InfoRow
-                  label={t('fm.aeat.result.success.justificante') ?? 'Receipt number'}
-                  value={response?.justificanteNumber}
-                  data-testid="InfoRow__fc2aac" />
-              </div>
-              {response?.pdfDownloadFailed ? (
-                <div style={{ marginTop: 16 }}>
-                  <Banner
-                    tone="warning"
-                    icon={<WarningIcon size={16} data-testid="TriangleAlert__aeatPdfFailed" />}
-                    title={t('fm.aeat.result.pdf_failed') ?? 'The declaration was submitted successfully, but the receipt PDF could not be retrieved.'}
-                    data-testid="Banner__aeatPdfFailed" />
-                </div>
-              ) : response?.pdfBase64 && (
-                <button
-                  type="button"
-                  className="fm-btn"
-                  style={{ marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  onClick={() => triggerBase64Download(
-                    response.pdfBase64,
-                    adapter.pdfName(decl, 'justificante'),
-                  )}
-                >
-                  <DownloadSimpleIcon size={14} data-testid="Download__aeatPdf" />
-                  {t('fm.aeat.action.download_pdf') ?? 'Download receipt (PDF)'}
-                </button>
-              )}
-              {response?.warnings?.length > 0 && (
-                <div style={{ marginTop: 16, fontSize: 13, color: 'hsl(var(--muted-foreground))' }}>
-                  <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('fm.aeat.warnings.title') ?? 'Warnings'}</div>
-                  <ul style={{ margin: 0, paddingLeft: 18 }}>
-                    {response.warnings.map(w => <li key={w}>{w}</li>)}
-                  </ul>
-                </div>
-              )}
-            </>
-          )}
-
-          {step === 'result' && outcome === 'test_success' && (
-            <>
-              <Banner
-                tone="warning"
-                icon={<WarningIcon size={18} data-testid="TriangleAlert__aeatTest" />}
-                title={t('fm.aeat.result.test.title') ?? 'Test submission — declaration NOT filed'}
-                body={t('fm.aeat.result.test.body') ?? 'This was a validation-only test against the AEAT test service. Nothing was actually submitted.'}
-                data-testid="Banner__aeatTestSuccess" />
-              {response?.pdfBase64 && (
-                <button
-                  type="button"
-                  className="fm-btn"
-                  style={{ marginTop: 16, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                  onClick={() => triggerBase64Download(
-                    response.pdfBase64,
-                    adapter.pdfName(decl, 'borrador'),
-                  )}
-                >
-                  <DownloadSimpleIcon size={14} data-testid="Download__aeatDraftPdf" />
-                  {t('fm.aeat.action.download_pdf') ?? 'Download receipt (PDF)'}
-                </button>
-              )}
-            </>
-          )}
-
-          {step === 'result' && outcome === 'error' && (() => {
-            const specificKey = resolveErrorCodeKey(response?.errorCode);
-            const isNoCertificate = response?.errorCode === 'NO_CERTIFICATE';
-            let errorBody;
-            if (specificKey) {
-              // The "not confirmed" text names the real register action by its own label key.
-              const params = specificKey === 'fm.aeat.error.aeatUnconfirmed'
-                ? { action: t('fm.present.register_section.title') }
-                : undefined;
-              errorBody = <div style={{ marginTop: 4 }}>{t(specificKey, params) ?? specificKey}</div>;
-            } else if (response?.errors?.length > 0) {
-              errorBody = (
-                <ul style={{ margin: '6px 0 0', paddingLeft: 18 }}>
-                  {response.errors.map(e => <li key={e}>{e}</li>)}
-                </ul>
-              );
-            } else {
-              errorBody = <div style={{ marginTop: 4 }}>{t('fm.aeat.error.generic') ?? 'Unknown error. Please try again.'}</div>;
-            }
-            const notValidated = response?.errorCode === 'NOT_VALIDATED';
-            const aeatUnavailable = response?.errorCode === 'AEAT_UNAVAILABLE'
-              || response?.errorCode === 'AEAT_UNCONFIRMED';
-            let bannerIcon = <WarningOctagonIcon size={18} data-testid="OctagonAlert__aeatError" />;
-            if (notValidated) bannerIcon = <WarningIcon size={18} data-testid="TriangleAlert__aeatNotValidated" />;
-            if (aeatUnavailable) bannerIcon = <WarningIcon size={18} data-testid="TriangleAlert__aeatUnavailable" />;
-            return (
-              <>
-                <Banner
-                  tone={notValidated || aeatUnavailable ? 'warning' : 'danger'}
-                  icon={bannerIcon}
-                  title={submitErrorTitle(response, specificKey, t)}
-                  data-testid="Banner__aeatError">
-                  {errorBody}
-                </Banner>
-                <PreValidationNote response={response} t={t} presented={false} data-testid="AeatSubmitFlow__preValidationNoteFailure" />
-                {isNoCertificate && (
-                  <button
-                    type="button"
-                    className="fm-btn fm-btn--primary"
-                    style={{ marginTop: 12, display: 'inline-flex', alignItems: 'center', gap: 6 }}
-                    onClick={() => navigate('/fiscal-config')}
-                  >
-                    <BankIcon size={14} data-testid="Landmark__aeatGoToCertConfig" />
-                    {t('fm.aeat.action.go_to_cert_config') ?? 'Go to Fiscal Configuration'}
-                  </button>
-                )}
-              </>
-            );
-          })()}
-
-          {/* Defensive fallback — should never trigger against the documented contract
-              (status is always SUCCESS/TEST_SUCCESS/ERROR), kept so an unexpected
-              backend value degrades to a message instead of a blank body. */}
-          {step === 'result' && outcome === 'unknown' && (
-            <Banner
-              tone="danger"
-              icon={<WarningOctagonIcon size={18} data-testid="OctagonAlert__aeatUnknown" />}
-              title={t('fm.aeat.result.unknown.title') ?? 'The result of the submission could not be confirmed'}
-              body={t('fm.aeat.error.generic') ?? 'Unknown error. Please try again.'}
-              data-testid="Banner__aeatUnknown" />
+          {step === 'result' && (
+            <SubmitResultBody outcome={outcome} response={response} decl={decl} adapter={adapter} t={t} navigate={navigate} />
           )}
         </div>
 
@@ -798,21 +876,13 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
             {step === 'result' ? (t('fm.action.close') ?? 'Close') : (t('fm.action.cancel') ?? 'Cancel')}
           </button>
           {step === 'confirm' && (
-            <button
-              className={`fm-btn fm-btn--save-pill${submitDisabled ? '' : ' fm-btn--save-pill--active'}`}
+            <SubmitButton
               disabled={submitDisabled}
-              title={submitHint || undefined}
-              onClick={handleSubmit}
-              data-testid="AeatSubmitFlow__submit"
-              style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}
-            >
-              {submitting
-                ? <CircleNotchIcon size={14} style={{ animation: 'spin 1s linear infinite' }} data-testid="Loader2__aeatSubmitting" />
-                : <BankIcon size={14} data-testid="Landmark__aeatSubmit" />}
-              {submitting
-                ? (t(submittingKey) ?? 'Submitting to AEAT…')
-                : (t('fm.aeat.action.submit') ?? 'Submit to AEAT')}
-            </button>
+              hint={submitHint}
+              submitting={submitting}
+              submittingLabel={t(submittingKey) ?? 'Submitting to AEAT…'}
+              t={t}
+              onClick={handleSubmit} />
           )}
         </div>
 
