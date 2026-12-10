@@ -39,6 +39,7 @@ concurrency:
 
 permissions:
   contents: read
+  issues: write # the failure alert below
 
 jobs:
   compare:
@@ -71,8 +72,8 @@ jobs:
         run: |
           set +e
           uv run python -m runner.cli --config config.ci.toml --targets ci-prod,holded \
-            --suite "$SUITE" --repeat "$REPEAT" --accept-reused --no-interactive
-          code=$?
+            --suite "$SUITE" --repeat "$REPEAT" --accept-reused --no-interactive 2>&1 | tee "$RUNNER_TEMP/compare.log"
+          code=${PIPESTATUS[0]}
           set -e
           compare_id=$(ls runs | grep -- '-cmp-' | sort | tail -1)
           echo "exit $code · compare $compare_id"
@@ -116,3 +117,32 @@ jobs:
             -f "client_payload[run_id]=$GITHUB_RUN_ID" \
             -f "client_payload[artifact]=mcp-kr21-${{ steps.compare.outputs.compare_id }}" \
             -f "client_payload[compare_id]=${{ steps.compare.outputs.compare_id }}"
+
+      # A failed run leaves the KPI at its previous value, silently. Say so where people look: one
+      # open issue (labelled mcp-kpis-ci), commented on every further failure, closed by hand.
+      - name: Alert on failure
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          tail_log=$(tail -40 "$RUNNER_TEMP/compare.log" 2>/dev/null || echo "(the comparison did not start)")
+          if grep -qiE 'harnessError: auth|oauth|401|refresh' "$RUNNER_TEMP/compare.log" 2>/dev/null; then
+            cause="Looks like **authentication**: a refresh token was refused. Renew it on your machine, from \`schema_forge\`:"
+          else
+            cause="Not an obvious auth failure (dirty/unverified target, LLM gateway, or a refused preflight): read the log. If it is auth after all, renew it on your machine, from \`schema_forge\`:"
+          fi
+          body=$(printf '%s\n\n%s\n\n```bash\n%s\n%s\ncd mcp-tests && scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo %s\n```\n\nRun: %s\n\n<details><summary>Last lines</summary>\n\n```\n%s\n```\n</details>\n' \
+            "The weekly KR2.1 comparison failed; the KPI was not updated." "$cause" \
+            "make mcp-login TARGET=ci-prod MCP_CONFIG=config.ci.toml   # if ci-prod failed" \
+            "make mcp-login TARGET=holded  MCP_CONFIG=config.ci.toml   # if holded failed (Operator role)" \
+            "$GITHUB_REPOSITORY" "$run_url" "$tail_log")
+          gh label create mcp-kpis-ci --repo "$GITHUB_REPOSITORY" --color B60205 \
+            --description "Weekly MCP KR2.1 comparison failures" 2>/dev/null || true
+          open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label mcp-kpis-ci --state open --json number --jq '.[0].number')
+          if [ -n "$open" ]; then
+            gh issue comment "$open" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --label mcp-kpis-ci \
+              --title "Weekly MCP KR2.1 comparison failed" --body "$body"
+          fi
