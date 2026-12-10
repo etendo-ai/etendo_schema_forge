@@ -1265,7 +1265,12 @@ export default function UpgradePage() {
             {/* GT-69 — Enterprise beside the title, not under the self-serve plans: it is agreed
                 with sales, not bought in these steps. Shown with the plans, like the catalog had it. */}
             {showsEnterprise && (
-              <EnterprisePlanCard ui={ui} onContactSales={contactSales} compact className="max-w-md" />
+              <EnterprisePlanCard
+                ui={ui}
+                onContactSales={contactSales}
+                compact
+                className="max-w-md"
+                data-testid="EnterprisePlanCard__58bad7" />
             )}
           </div>
         </div>

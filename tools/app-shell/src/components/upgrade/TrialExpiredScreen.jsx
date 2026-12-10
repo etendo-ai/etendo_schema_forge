@@ -110,7 +110,7 @@ export function TrialExpiredScreen({ accountActions }) {
         <div className="flex items-center">{accountActions}</div>
       </header>
       <main className="mx-auto max-w-5xl space-y-5 px-6 py-6 md:px-8">
-        <PlanPaymentSteps ui={ui} />
+        <PlanPaymentSteps ui={ui} data-testid="PlanPaymentSteps__cd66ff" />
         <div className="text-center">
           <h1 className="text-3xl font-normal tracking-tight" data-testid="blocked-access-title">
             {ui('trialExpiredPlansTitle')}

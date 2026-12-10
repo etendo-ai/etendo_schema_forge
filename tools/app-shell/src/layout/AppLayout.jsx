@@ -352,7 +352,7 @@ function TrialAccountMenu({ ui, companyName, companies, currentClientId, canSwit
             </DropdownMenuItem>
           );
         })}
-        {canSwitch && <DropdownMenuSeparator />}
+        {canSwitch && <DropdownMenuSeparator data-testid="DropdownMenuSeparator__488148" />}
         <DropdownMenuItem onSelect={onLogout} data-testid="BlockedAccessScreenLogout__488148">
           <SignOutIcon className="h-4 w-4 mr-2" data-testid="LogOut__trialAccount" />
           {ui('logout')}

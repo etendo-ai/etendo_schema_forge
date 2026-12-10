@@ -477,7 +477,11 @@ export function PlanCatalog({
           ))}
         </div>
       )}
-      <IntervalPromotion interval={interval} plans={plans} ui={ui} />
+      <IntervalPromotion
+        interval={interval}
+        plans={plans}
+        ui={ui}
+        data-testid="IntervalPromotion__556d20" />
       <div
         role="group"
         aria-label={ui('upgradePlanChoiceLabel')}
@@ -496,8 +500,11 @@ export function PlanCatalog({
             data-testid="PlanCard__58bad7" />
         ))}
       </div>
-      {showEnterprise && <EnterprisePlanCard ui={ui} onContactSales={onContactSales} />}
-      <PlanPerks ui={ui} />
+      {showEnterprise && <EnterprisePlanCard
+        ui={ui}
+        onContactSales={onContactSales}
+        data-testid="EnterprisePlanCard__556d20" />}
+      <PlanPerks ui={ui} data-testid="PlanPerks__556d20" />
       <p className="text-center text-xs text-muted-foreground" data-testid="upgrade-plan-footnote">
         {ui('upgradePlanFootnote')}
       </p>
