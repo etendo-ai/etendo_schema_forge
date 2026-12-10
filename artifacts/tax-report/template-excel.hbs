@@ -36,9 +36,13 @@
 {{!-- ETP-6618: the dynamic view's export (flag `dynamic-tax-report`, `meta.taxes` from core's buildRenderTaxes): one row per
       row the screen shows (open groups only), each naming its section, its groups (`pathText`) and what it is (a section
       or group total, or an invoice), so the sheet can be filtered by row type before summing. Amounts are raw numbers, as
-      below. Sheet 2 holds the KPI cards. Without `meta.taxes` the classic three sheets render exactly as before. --}}
+      below. Sheet 2 holds the KPI cards. Without `meta.taxes` the classic three sheets render exactly as before.
+      QA pass 1: summing Base / Cuota gives the total. No section total rows, and an OPEN group prints no total row of its
+      own, only what it shows (its invoices, or its child groups as they are); a CLOSED group prints its single total row
+      (what the screen shows). Invoice rows carry no `open`, so they always print. The sheets are named (html-to-xlsx
+      reads a table's `name`) instead of Sheet1 / Sheet2. --}}
 {{#if meta.taxes}}
-  <table>
+  <table name="{{meta.labels.sheetReport}}">
     <thead><tr>
       <th>{{meta.labels.transactionType}}</th>
       <th>{{meta.labels.grouping}}</th>
@@ -58,10 +62,11 @@
     </tr></thead>
     <tbody>
       {{#each meta.taxes.rows}}
+      {{#unless (eq kind 'side')}}{{#unless open}}
       <tr>
         <td>{{sideLabel}}</td>
         <td>{{pathText}}</td>
-        <td>{{#if (eq kind 'side')}}{{@root.meta.labels.rowSide}}{{else if (eq kind 'group')}}{{@root.meta.labels.rowGroup}}{{else}}{{@root.meta.labels.rowInvoice}}{{/if}}</td>
+        <td>{{#if (eq kind 'group')}}{{@root.meta.labels.rowGroup}}{{else}}{{@root.meta.labels.rowInvoice}}{{/if}}</td>
         <td>{{docNo}}</td>
         <td>{{docType}}</td>
         <td>{{docDate}}</td>
@@ -77,11 +82,12 @@
         <td data-cell-type="number">{{taxAmt}}</td>
         <td data-cell-type="number">{{totalAmt}}</td>
       </tr>
+      {{/unless}}{{/unless}}
       {{/each}}
     </tbody>
   </table>
 
-  <table>
+  <table name="{{meta.labels.sheetKpis}}">
     <thead><tr><th>{{meta.labels.kpi}}</th><th>{{meta.labels.value}}</th></tr></thead>
     <tbody>
       {{#each meta.taxes.kpis}}

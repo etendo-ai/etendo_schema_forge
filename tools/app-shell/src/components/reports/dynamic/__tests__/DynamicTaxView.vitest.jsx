@@ -70,11 +70,11 @@ describe('DynamicTaxView export', () => {
 });
 
 describe('DynamicTaxView pickers', () => {
-  // ETP-6618: a System tax list runs to hundreds of rows, so only Impuesto and Categoria de impuesto page.
-  it('pages the tax and tax-category pickers only', async () => {
+  // ETP-6618: a System tax list runs to hundreds of rows, so Impuesto and Categoria de impuesto page; Contacto too (QA pass 1).
+  it('pages the tax, tax-category and contact pickers', async () => {
     render(<DynamicTaxView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" />);
     await screen.findByTestId('DynamicTaxView__table');
     const paged = (name) => screen.getByTestId(`DynamicReportPanel__${name}`).dataset.paged;
-    expect([paged('taxIds'), paged('taxCategoryIds'), paged('bPartnerId')]).toEqual(['true', 'true', 'false']);
+    expect([paged('taxIds'), paged('taxCategoryIds'), paged('bPartnerId')]).toEqual(['true', 'true', 'true']);
   });
 });

@@ -288,6 +288,7 @@ export default function DynamicReportPanel({
               items={state[`_items_${name}`]}
               maxItems={maxItemsOf(picker)}
               paged={picker.paged === true}
+              secondaryKey={picker.secondaryKey ?? null}
               onChange={(ids, names, list, items) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list, [`_items_${name}`]: items ?? null })}
               data-testid={`DynamicReportPanel__${name}`}
             />

@@ -44,11 +44,23 @@ const SIDE_LABELS = { sales: 'taxSideSales', purchase: 'taxSidePurchase' };
 const SIDE_WINDOWS = { sales: 'sales-invoice', purchase: 'purchase-invoice' };
 /** The view's fold bases, core's `expandedGroups` values: `default` opens every group but the ones listing invoices. */
 const EXPAND = { all: TAX_EXPAND_ALL, none: TAX_EXPAND_NONE, default: TAX_EXPAND_DEFAULT };
-/** The selects the panel offers, by section; their options and labels come from the contract's parameters. */
-const SELECTS = [['dateType', 'periodo'], ['transactionType', 'alcance'], ['taxType', 'alcance']];
+/**
+ * The selects the panel offers, by section; their options and labels come from the contract's parameters. No Tipo
+ * Impuesto and no Moneda (QA pass 1): the handler always reports the deductible taxes, in the organization's currency.
+ */
+const SELECTS = [['dateType', 'periodo'], ['transactionType', 'alcance']];
 const SELECT_NAMES = SELECTS.map(([name]) => name);
 // Impuesto and Categoría de impuesto: multi-select, and paged (a System tax list runs to hundreds of rows).
 const TAX_PICKERS = new Set(['tax', 'tax-category']);
+/** The Contacto picker pages too, and names each contact's tax id (else its search key): two contacts may share a name. */
+const CONTACT_PICKER = { paged: true, secondaryKey: 'identifier' };
+
+/** The panel's pickers: the contract's, with the Tax Report's own options. */
+function taxPickerOptions(p) {
+  if (TAX_PICKERS.has(p.selector)) return { ...p, multi: true, paged: true };
+  if (p.selector === 'bpartner') return { ...p, ...CONTACT_PICKER };
+  return p;
+}
 /** An invoice line's columns (story scope 8): both dates always, whatever Tipo de Fecha filters on. Bands span all but the last four. */
 const COLUMNS = [['taxColDocument'], ['taxColDocType'], ['taxColDocDate'], ['taxColAcctDate'], ['taxColContact'], ['taxColBpTaxId'], ['taxColCountry'], ['taxColRegion'], ['taxColRate', true], ['taxColBase', true], ['taxColTax', true], ['taxColTotal', true]];
 const KPI_TESTID = 'DynamicTaxView__kpi';
@@ -63,7 +75,7 @@ const defaultOf = (param) => param?.default ?? param?.options?.[0]?.value ?? '';
 
 /** Filters the view starts on, and goes back to with "Limpiar filtros": the current natural quarter, up to today. */
 function initialState(defaultOrgId, today, pickers, params) {
-  const state = { orgId: defaultOrgId || '', ...shortcutPeriod('quarter', today), groupBy: 'tax', sort: 'date:asc', currencyId: '' };
+  const state = { orgId: defaultOrgId || '', ...shortcutPeriod('quarter', today), groupBy: 'tax', sort: 'date:asc' };
   for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   for (const name of SELECT_NAMES) state[name] = defaultOf(params.find((p) => p.name === name));
   return state;
@@ -195,12 +207,9 @@ function InvoiceRow({ row: invoice, fmt, onOpen, ui }) {
 }
 
 /** The KPI strip: the handler's `view.kpis`, each with its info hint; "Diferencia" carries the form-303 disclaimer. */
-function TaxKpis({ kpis, withholding, ui }) {
+function TaxKpis({ kpis, ui }) {
   if (!kpis?.length) return null;
-  const labelOf = (id) => {
-    const key = `taxKpi${id[0].toUpperCase()}${id.slice(1)}`;
-    return ui(withholding && (id === 'outputTax' || id === 'inputTax') ? `${key}Withholding` : key);
-  };
+  const labelOf = (id) => ui(`taxKpi${id[0].toUpperCase()}${id.slice(1)}`);
   return (
     <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-5" data-testid="DynamicTaxView__kpis">
       {kpis.map((k) => (
@@ -219,30 +228,14 @@ function TaxKpis({ kpis, withholding, ui }) {
   );
 }
 
-/** The org's currencies for the Moneda select (none picked = the organization's currency, as the handler resolves it). */
-function useCurrencyOptions(ui) {
-  const apiFetch = useApiFetch(getApiBase());
-  const [items, setItems] = useState([]);
-  useEffect(() => {
-    let live = true;
-    apiFetch('/sws/report-selectors/currency?q=')
-      .then((r) => (r.ok ? r.json() : null))
-      .then((data) => { if (live && data) setItems(Array.isArray(data) ? data : data.items ?? []); })
-      .catch(() => {});
-    return () => { live = false; };
-  }, [apiFetch]);
-  return useMemo(() => [{ value: '', label: ui('taxCurrencyOrg') }, ...items.map((i) => ({ value: i.id, label: i.name }))], [items, ui]);
-}
-
-/** The chips: the shared ones, then every select away from its default, the currency and the grouping. */
-function taxChips({ state, ui, label, fmt, orgName, multiOrg, pickers, selects, defaults, currencyOptions }) {
+/** The chips: the shared ones, then every select away from its default, and the grouping. */
+function taxChips({ state, ui, label, fmt, orgName, multiOrg, pickers, selects, defaults }) {
   const optionLabel = (options, value) => options.find((o) => o.value === value)?.label ?? value;
   return [
     ...baseChips({ state, ui, label, fmt, orgName, multiOrg, pickers }),
     ...selects.map(({ name, options }) => state[name] !== defaults[name] && {
       key: name, label: label(name), value: optionLabel(options, state[name]), clear: { [name]: defaults[name] },
     }),
-    state.currencyId && { key: 'currencyId', label: label('currencyId'), value: optionLabel(currencyOptions, state.currencyId), clear: { currencyId: '' } },
     { key: 'groupBy', label: ui('taxGroupBy'), value: ui(GROUPINGS.find(([v]) => v === state.groupBy)?.[1] ?? 'taxGroupByTax') },
   ].filter(Boolean);
 }
@@ -258,7 +251,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
   const label = (name) => { const declared = params.find((p) => p.name === name); return pick(declared?.dynamicLabel ?? declared?.label, locale) || name; };
   const sectionLabel = (id) => pick((report.sections || []).find((s) => s.id === id)?.label, locale) || '';
   const spec = useMemo(() => urlStateSpec(report), [report]);
-  const pickers = useMemo(() => spec.pickers.map((p) => (TAX_PICKERS.has(p.selector) ? { ...p, multi: true, paged: true } : p)), [spec]);
+  const pickers = useMemo(() => spec.pickers.map(taxPickerOptions), [spec]);
   const orgs = useMemo(() => roleOrgs.filter((o) => o?.id && o.id !== '0'), [roleOrgs]);
   const multiOrg = orgs.length > 1;
   const selects = useMemo(() => SELECTS.map(([name, section]) => {
@@ -266,7 +259,6 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
     return { name, section, options: (param?.options || []).map((o) => ({ value: o.value, label: pick(o.label, locale) || o.value })) };
   }), [params, locale]);
   const selectDefaults = useMemo(() => Object.fromEntries(SELECT_NAMES.map((name) => [name, defaultOf(params.find((p) => p.name === name))])), [params]);
-  const currencyOptions = useCurrencyOptions(ui);
 
   useSetPageMeta({
     title,
@@ -292,13 +284,12 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
     dateTo: hasRange ? state.dateTo : '',
     ...Object.fromEntries(pickers.map(({ name }) => [name, state[name]])),
     ...Object.fromEntries(SELECT_NAMES.map((name) => [name, state[name]])),
-    currencyId: state.currencyId,
     groupBy: state.groupBy,
     search: text.trim(),
     sort: sortField,
     sortDirection,
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the filter values are listed as `filterValues`
-  }), [state.orgId, state.dateFrom, state.dateTo, hasRange, filterValues, state.currencyId, state.groupBy, text, sortField, sortDirection]);
+  }), [state.orgId, state.dateFrom, state.dateTo, hasRange, filterValues, state.groupBy, text, sortField, sortDirection]);
 
   const endpoint = useMemo(() => ({
     url: '/sws/neo/tax-report',
@@ -379,7 +370,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
     setExporting(null);
   };
 
-  const chips = taxChips({ state, ui, label, fmt, orgName, multiOrg, pickers, selects, defaults: selectDefaults, currencyOptions });
+  const chips = taxChips({ state, ui, label, fmt, orgName, multiOrg, pickers, selects, defaults: selectDefaults });
   const errorText = reversed ? ui('dynamicReportErrorReversedDates') : queryErrorText(error, errorCode, ui);
   const shownError = errorText || exportError;
   const shown = rows.slice(0, limit);
@@ -398,7 +389,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
         onCollapseAll: () => { groupToggled('collapse_all'); refold(EXPAND.none); },
       })}
       pickers={pickers}
-      selects={[...selects, { name: 'currencyId', section: 'alcance', options: currencyOptions }]}
+      selects={selects}
       groupByOptions={GROUPINGS.map(([value, key]) => ({ value, label: ui(key) }))}
       groupByNone={false}
       label={panelLabel}
@@ -412,7 +403,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
       </div>
       <ReportChips chips={chips} ui={ui} onClear={userChange} enabled={layout.chips} data-testid="ReportChips__tax" />
       {shownError && <ReportError className="mb-3" testId="DynamicReportView__error" data-testid="ReportError__tax">{shownError}</ReportError>}
-      <TaxKpis kpis={view?.kpis} withholding={state.taxType === 'withholding'} ui={ui} data-testid="TaxKpis__tax" />
+      <TaxKpis kpis={view?.kpis} ui={ui} data-testid="TaxKpis__tax" />
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <Input
           value={text}

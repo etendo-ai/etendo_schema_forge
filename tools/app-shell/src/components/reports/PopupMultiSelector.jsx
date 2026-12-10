@@ -153,7 +153,9 @@ function useEndOfList({ active, onVisible }) {
 // a searchable list and checkboxes. Used for Business Partner, Product, Project.
 // `paged` (ETP-6618, optional, default off): the list loads further pages as it scrolls to the end, so every row is
 // reachable without typing. Off, the list is the server's first page, as before.
-export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, items = null, maxItems = Infinity, extraQuery = '', paged = false }) {
+// `secondaryKey` (ETP-6618, optional): an item key the selector answers that tells two rows with the same name apart
+// (e.g. the contact's tax id, `identifier`); shown muted after the name. Unset, or blank on a row: the name alone.
+export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, items = null, maxItems = Infinity, extraQuery = '', paged = false, secondaryKey = null }) {
   const ui = useUI();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -263,6 +265,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
             text={o.name}
             className="text-sm min-w-0"
             data-testid="TruncatedText__PopupMultiSelector" />
+          {secondaryKey && o[secondaryKey] && <span className="text-xs text-muted-foreground shrink-0" data-testid="PopupMultiSelector__secondary">{o[secondaryKey]}</span>}
           {/* A selector that also lists inactive rows flags them (`active: 'N'`, e.g. a since-deactivated tax still on invoices). */}
           {o.active === 'N' && <span className="text-xs text-muted-foreground shrink-0" data-testid="PopupMultiSelector__inactive">{ui('selectorOptionInactive')}</span>}
         </Checkbox>
@@ -320,7 +323,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
           <DialogHeader
             className="px-4 py-3 border-b border-border-subtle"
             data-testid="DialogHeader__3060aa">
-            <DialogTitle className="text-sm" data-testid="DialogTitle__3060aa">{ui('selectLabelPrefix')} {label}</DialogTitle>
+            <DialogTitle className="text-sm" data-testid="DialogTitle__3060aa">{`${ui('selectLabelPrefix')} ${label}`}</DialogTitle>
           </DialogHeader>
           <div className="px-4 py-2 border-b border-border-subtle">
             <Input

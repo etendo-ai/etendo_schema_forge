@@ -364,11 +364,12 @@ describe('tax-report — template-excel.hbs — dynamic view rows (meta.taxes)',
     });
     const body = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
     const rows = body.split('<tr>').slice(1);
-    assert.equal(rows.length, 4);
+    // QA pass 1: the section total is not exported; these groups carry no `open`, so they export as closed (their total).
+    assert.equal(rows.length, 3);
     for (const row of rows) assert.equal((row.match(/<td/g) || []).length, 15, row);
     assert.doesNotMatch(body, /data-cell-type="number">\s*</);
-    assert.match(rows[1], /data-cell-type="number">21</);
-    assert.match(rows[3], /data-cell-type="number">0</);
+    assert.match(rows[0], /data-cell-type="number">21</);
+    assert.match(rows[2], /data-cell-type="number">0</);
   });
 });
 
@@ -424,9 +425,12 @@ describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
     for (const [name, fn] of Object.entries(helpers)) hb.registerHelper(name, fn);
   };
 
-  for (const [groupBy, rows] of Object.entries(DYN_ROWS)) {
+  // QA pass 1: Excel and CSV print no section total and no total of an open group (none of these groups is `open`).
+  const exported = (rows) => rows.filter((r) => r.kind !== 'side' && !r.open);
+  for (const [groupBy, allRows] of Object.entries(DYN_ROWS)) {
+    const rows = exported(allRows);
     it(`${groupBy}: Excel keeps 15 cells per row, no empty numeric cell, rate 0 numeric and a missing rate blank`, () => {
-      const body = renderDyn('template-excel.hbs', rows, htmlHelpers).split('<tbody>')[1].split('</tbody>')[0];
+      const body = renderDyn('template-excel.hbs', allRows, htmlHelpers).split('<tbody>')[1].split('</tbody>')[0];
       const trs = body.split('<tr>').slice(1);
       assert.equal(trs.length, rows.length);
       assert.doesNotMatch(body, /data-cell-type="number">\s*</);
@@ -440,7 +444,7 @@ describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
     });
 
     it(`${groupBy}: CSV keeps 15 fields per line, quotes via csvField, prints the doc type name and rate 0`, () => {
-      const csv = renderDyn('template-csv.hbs', rows, csvHelpers);
+      const csv = renderDyn('template-csv.hbs', allRows, csvHelpers);
       assert.doesNotMatch(csv, /&quot;/);
       const lines = csv.split('\n').filter((l) => l.trim() !== '');
       assert.equal(lines.length, rows.length + 1);
@@ -466,9 +470,9 @@ describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
       assert.ok(tr, `${cls} row with ${needle}`);
       return [...tr.matchAll(/<td class="cell-amount">([^<]*)<\/td>/g)][0][1];
     };
-    assert.equal(rateOf('tax-invoice', 'F-0'), '0,00'); // formatNumber: instance separators, 2 decimals
-    assert.equal(rateOf('tax-group-sub', 'Exento'), '0,00');
-    assert.equal(rateOf('tax-invoice', 'F-21'), '21,00');
+    assert.equal(rateOf('tax-invoice', 'F-0'), '0,00 %'); // formatNumber: instance separators, 2 decimals, then the %
+    assert.equal(rateOf('tax-group-sub', 'Exento'), '0,00 %');
+    assert.equal(rateOf('tax-invoice', 'F-21'), '21,00 %');
     assert.equal(rateOf('tax-group"', 'General'), '');
   });
 });
