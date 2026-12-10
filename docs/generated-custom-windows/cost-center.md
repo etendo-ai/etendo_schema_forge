@@ -10,7 +10,7 @@ Maintain the flat Cost Center master used as an accounting dimension for cost al
 - Open an existing cost center and update those same fields.
 - Delete a cost center through the standard generated entity flow.
 - Deactivate a cost center via the Active checkbox; inactive cost centers stop appearing in document selectors (standard `NeoSelectorService` `Active=Y` default filter — no custom selector logic in this window). Since ETP-5681 a save here also marks every cached selector page stale (`cost-center` in `crossSpecCacheInvalidation.js`), so the change shows on the next selector open in the same session; changes made elsewhere show within 30 s (`selectorRevalidation.js`).
-- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields; see `docs/decisions-reference.md` → Custom fields.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 
 ## Interaction model
 - Route: `/cost-center` for the list and `/cost-center/:recordId` for record detail.

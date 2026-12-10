@@ -25,7 +25,7 @@ identity of separate data series and is not a UI status or theme role.
 - Be warned when a product has no cost defined at all: a full-width warning banner appears above the form until a cost line exists (ETP-5245). Advisory — the save-block it originally carried was removed by product decision.
 - Maintain the product's GL accounting accounts (Fixed Asset, Product Expense, Product Revenue, Product COGS, Invoice Price Variance) per accounting schema from the generated **Accounting** tab, the first tab in the unified secondary tab strip (Accounting, Price, Attachments).
 - Use the contract-backed product children and actions when the generated page exposes them, while treating the exact visible tab set beyond the custom surfaces as partially evidenced.
-- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields; see `docs/decisions-reference.md` → Custom fields.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields. The popup that creates a product from a line's product selector (ETP-5254) does not offer this tab: fill the values afterwards from this window.
 
 ## Interaction model
 - **Route:** `/product` and `/product/:recordId`.

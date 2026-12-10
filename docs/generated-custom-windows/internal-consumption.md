@@ -41,7 +41,7 @@ Use this window to register stock consumed inside the organization rather than s
 - **Product picker:** the Product column on lines uses the shared, window-agnostic lookup drawer (`ProductStockSearchDrawer`), registered as `product-stock` in `lookupDrawers.js` (also used by `goods-movements`). The drawer groups results by product, filters by warehouse, and shows available stock per warehouse for the selected product, auto-filling the Storage Bin field (labeled by warehouse name) on selection. The stock shown in the drawer is informational only — it is not copied into the line quantity (see **New line quantity** below).
   Reopening the drawer on a saved line expands that product, marks the saved location row (or the product header, when that row is not on the loaded pages) and centres it (ETP-5948, see `docs/ui-customization.md`).
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
-- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields; see `docs/decisions-reference.md` → Custom fields.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 
 ### Actions per access point
 
