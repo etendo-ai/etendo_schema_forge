@@ -167,7 +167,7 @@ reuses run A's `seedId` on any target. Concurrency may differ; it is shown, not 
 ### The weekly CI comparison (ETP-6649)
 
 `.github/workflows/mcp-kpis.yml` runs `SUITE=okr REPEAT=3` every Monday (and on demand) with
-`config.ci.toml`: a dedicated tenant on experimental (`ci-experimental`) against a Holded account
+`config.ci.toml`: a tenant in production (app.etendo.ai) dedicated to the CI (`ci-prod`) against a Holded account
 dedicated to the CI. Neither is re-initialized per run — Holded offers no reset and a new Etendo
 tenant per run is not free — so the run passes **`--accept-reused`** (`make mcp-compare
 ACCEPT_REUSED=1`): a `clean` target (only harness-marker leftovers) counts as official besides
@@ -179,9 +179,9 @@ The OAuth caches and seed manifests of both targets live in the `MCP_KPIS_STATE`
 written back after every run (a refresh may rotate the token). Set it up once, by hand:
 
 ```bash
-make mcp-login TARGET=ci-experimental MCP_CONFIG=config.ci.toml   # the CI tenant's user
+make mcp-login TARGET=ci-prod MCP_CONFIG=config.ci.toml   # the CI tenant's user
 make mcp-login TARGET=holded          MCP_CONFIG=config.ci.toml   # the CI Holded account, Operator role
-make mcp-seed  TARGET=ci-experimental MCP_CONFIG=config.ci.toml INITIALIZED_AT=<when it was created>
+make mcp-seed  TARGET=ci-prod MCP_CONFIG=config.ci.toml INITIALIZED_AT=<when it was created>
 make mcp-seed  TARGET=holded          MCP_CONFIG=config.ci.toml INITIALIZED_AT=<when it was created>
 scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo etendo-ai/etendo_schema_forge
 ```

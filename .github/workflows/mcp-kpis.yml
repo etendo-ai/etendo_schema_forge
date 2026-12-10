@@ -12,7 +12,7 @@ name: MCP KR2.1 comparison
 #
 # Secrets:
 #   ETENDO_PROXY_API_KEY        LLM gateway key (config.ci.toml api_key_env)
-#   MCP_KPIS_STATE              base64 tar.gz of .auth/ + .seeds/ for ci-experimental and holded
+#   MCP_KPIS_STATE              base64 tar.gz of .auth/ + .seeds/ for ci-prod and holded
 #   MCP_KPIS_STATE_WRITE_TOKEN  token allowed to write this repo's Actions secrets (rewrites the state)
 #   ETENDO_KPIS_DISPATCH_TOKEN  token allowed to send repository_dispatch to etendo-ai/etendo-kpis
 
@@ -70,7 +70,7 @@ jobs:
         # and says so. Exit 2 = refused before measuring (auth, preflight, dirty target): fail.
         run: |
           set +e
-          uv run python -m runner.cli --config config.ci.toml --targets ci-experimental,holded \
+          uv run python -m runner.cli --config config.ci.toml --targets ci-prod,holded \
             --suite "$SUITE" --repeat "$REPEAT" --accept-reused --no-interactive
           code=$?
           set -e

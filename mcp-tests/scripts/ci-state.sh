@@ -10,7 +10,7 @@
 # never stored.
 set -euo pipefail
 
-TARGETS=(ci-experimental holded)
+TARGETS=(ci-prod holded)
 cd "$(dirname "$0")/.."
 
 case "${1:-}" in

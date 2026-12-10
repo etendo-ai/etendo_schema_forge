@@ -20,14 +20,15 @@ feedback_tools = false
 max_result_chars = 200000
 concurrency = 4
 
-# A dedicated tenant on experimental, seeded once by hand (`make mcp-seed TARGET=ci-experimental`)
+# Production (app.etendo.ai): what customers use is what KR2.1 measures. A tenant dedicated to the CI,
+# never a customer's: probes create marked records and move stock. Seeded once by hand
+# (`make mcp-seed TARGET=ci-prod`)
 # and reused by every run: the comparison runs with --accept-reused.
-[targets.ci-experimental]
-url  = "https://go.experimental.etendo.cloud/mcp"
+[targets.ci-prod]
+url  = "https://app.etendo.ai/mcp"
 auth = "oauth"
 platform = "etendo-go"
-scopes = "etendo:read etendo:write"
-redirect_port = 8765
+redirect_port = 8768
 
 # A Holded account dedicated to the CI, authorized once with the Operator role (the suite writes).
 [targets.holded]
