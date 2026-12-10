@@ -113,7 +113,8 @@ export function hasAccessibleReportInGroup(groupName, reportAccess) {
  * from the `SFWindowAccessMap` webhook. This check fails CLOSED: an item with a
  * `capability` key is hidden unless `capabilities[item.capability] === true`
  * (a missing/not-yet-loaded `capabilities` map hides it, same convention as
- * `isCapabilityVisible` in `@/lib/capabilityVisibility.js`). Its negation,
+ * `isCapabilityVisible` in `@/lib/capabilityVisibility.js`). `capability` may also be a list
+ * (ETP-6589): every key must be `true` (Settings › Custom fields: flag capability + admin). Its negation,
  * `"hideWhenCapability": "<key>"` (ETP-6365), hides an item when the capability IS on — see
  * `isHiddenByCapability`. Note the all-null call (`buildMenuGroups`' own) returns the groups
  * unfiltered, so both members of such a pair are present until the access maps are applied.
