@@ -216,6 +216,34 @@ class SummaryTest(unittest.TestCase):
         self.assertTrue(summary["official"])
         self.assertIn("OFFICIAL", report.render_markdown(summary).splitlines()[0])
 
+    def test_a_reused_run_counts_clean_as_official_but_never_dirty(self):
+        # ETP-6649: --accept-reused (the weekly CI) takes `clean`; `dirty` stays unofficial.
+        cmp_dir = _copy_fixture()
+        _edit_compare(cmp_dir, lambda c: c.update(freshnessPolicy="reused"))
+        summary = report.build_summary(cmp_dir)
+        self.assertEqual(summary["freshness"]["holded"]["status"], "clean")
+        self.assertTrue(summary["official"])
+        self.assertEqual(summary["freshnessPolicy"], "reused")
+        self.assertTrue(report.render_markdown(summary).splitlines()[0].endswith(" — OFFICIAL (reused environment)"))
+
+        cmp_dir = _copy_fixture()
+        def dirty(c):
+            c["freshnessPolicy"] = "reused"
+            next(t for t in c["targets"] if t["name"] == "holded")["freshness"]["status"] = "dirty"
+        _edit_compare(cmp_dir, dirty)
+        summary = report.build_summary(cmp_dir)
+        self.assertFalse(summary["official"])
+        self.assertIn("Unofficial: an official number needs every target `fresh` (plan §5.9), "
+                      "or `clean` with --accept-reused.", report.render_markdown(summary).splitlines())
+
+    def test_a_comparison_without_a_policy_reads_as_fresh(self):
+        self.assertEqual(self.summary["freshnessPolicy"], "fresh")
+
+    def test_the_summary_carries_each_target_catalogue_size(self):
+        # ETP-6649: ACE-p in etendo-kpis reads the exact tools/list size from the summary.
+        self.assertEqual(self.summary["catalogues"], {"local": {"bytes": 2000, "toolCount": 28},
+                                                      "holded": {"bytes": 8000, "toolCount": 180}})
+
     @staticmethod
     def _fresh_with_unverifiable(unverifiable, status="fresh"):
         def change(compare):

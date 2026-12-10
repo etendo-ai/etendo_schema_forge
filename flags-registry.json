@@ -2841,7 +2841,7 @@
     },
     {
       "id": "treasury-aging-reports",
-      "description": "Antigüedad de Cobros (aging-receivable, ETP-6631) on the dynamic report engine: DynamicAgingView (body 'aging') opens loaded at today's date and recomputes on every filter change (date, contact, the four bracket limits; debounced and aborting, no 'Generar informe'), each contact expands in place to its documents, the footer is added up on the front, the invoice number opens the invoice in a new tab (docWindow) and PDF / Excel / CSV export through /api/reports/:id/render with the same params. Also moves the Tesorería > Informes entry under Condiciones de pago in the sidebar (menu.json flagPosition). Frontend-only flag: AgingReportHandler answers the same whatever it says. Off (the default): today's classic viewer and today's menu, byte for byte. Visual gating only: the handler authorizes the process and the organization on its own. ETP-6632 adds Antigüedad de Pagos by declaring aging-payable in dynamicReports.js and its contract; the flag stays off for everyone until both ship.",
+      "description": "Antigüedad de Cobros (aging-receivable, ETP-6631) on the dynamic report engine: DynamicAgingView (body 'aging') opens loaded at today's date and recomputes on every filter change (date, contact, the four bracket limits; debounced and aborting, no 'Generar informe'), each contact expands in place to its documents, the footer is added up on the front, the invoice number opens the invoice in a new tab (docWindow) and PDF / Excel / CSV export through /api/reports/:id/render with the same params. Frontend-only flag: AgingReportHandler answers the same whatever it says. Off (the default): today's classic viewer and today's menu, byte for byte. Visual gating only: the handler authorizes the process and the organization on its own. Antigüedad de Pagos (aging-payable, ETP-6632, same view, same flag) joins it by declaration only (dynamicReports.js tables and its contract), so the flag covers both aging reports.",
       "owner": "Agustin-Calderon",
       "jira": "ETP-6631",
       "created": "2026-12-09",
@@ -2849,7 +2849,7 @@
         "key": "treasury-aging-reports",
         "defaultValue": false,
         "ttl": "2027-03-31",
-        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, same horizon as dynamic-reports; product sets the real date once both aging reports are validated with real clients. Retirement (ship it): make 'aging-receivable' (and 'aging-payable') open DynamicAgingView unconditionally (drop their REPORT_FLAG entries or key them on an always-true flag), delete TREASURY_AGING_REPORTS from flag-keys.js and useDynamicReportFlags, drop the dynamicOnly markers of the aging contracts only if the classic viewer is retired too, move the report-viewer-treasury entry of menu.json to sit after payment-term and delete its flagPosition (then applyFlaggedPositions and lib/menuFlaggedPositions.js if nothing else uses them, and the TREASURY_AGING_REPORTS value of SideMenu's featureFlagValues), delete the hosted setting; delete the flag object, keep this entry.",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, same horizon as dynamic-reports; product sets the real date once both aging reports are validated with real clients. Retirement (ship it): make 'aging-receivable' (and 'aging-payable') open DynamicAgingView unconditionally (drop their REPORT_FLAG entries or key them on an always-true flag), delete TREASURY_AGING_REPORTS from flag-keys.js and useDynamicReportFlags, drop the dynamicOnly markers of the aging contracts only if the classic viewer is retired too, delete the hosted setting; delete the flag object, keep this entry.",
         "symbols": [
           "treasury-aging-reports",
           "TREASURY_AGING_REPORTS",
@@ -2857,30 +2857,18 @@
           "DynamicAgingPanel",
           "DynamicAgingTable",
           "agingReport",
-          "AGING_FILTER_TYPES",
-          "flagPosition",
-          "applyFlaggedPositions",
-          "menuFlaggedPositions"
+          "AGING_FILTER_TYPES"
         ],
-        "$symbolsComment": "Toggle points in shared files: dynamicReports.js (REPORT_FLAG and NEEDS_DESCRIPTOR keyed on aging-receivable), ReportViewerPage.jsx (useDynamicReportFlags, DYNAMIC_BODY_VIEWS.aging, the lazy import), SideMenu.jsx (featureFlagValues and the applyFlaggedPositions call), menu.json (flagPosition on report-viewer-treasury), reportUrlState.js (the body 'aging' branch of groupsSpec) and reportTelemetry.js (AGING_FILTER_TYPES)."
+        "$symbolsComment": "Toggle points in shared files: dynamicReports.js (REPORT_FLAG and NEEDS_DESCRIPTOR keyed on aging-receivable and aging-payable), ReportViewerPage.jsx (useDynamicReportFlags, DYNAMIC_BODY_VIEWS.aging, the lazy import), reportUrlState.js (the body 'aging' branch of groupsSpec) and reportTelemetry.js (AGING_FILTER_TYPES)."
       },
       "paths": [
         "tools/app-shell/src/components/reports/dynamic/DynamicAgingView.jsx",
         "tools/app-shell/src/components/reports/dynamic/DynamicAgingPanel.jsx",
         "tools/app-shell/src/components/reports/dynamic/DynamicAgingTable.jsx",
-        "tools/app-shell/src/components/reports/dynamic/agingReport.js",
-        "tools/app-shell/src/lib/menuFlaggedPositions.js"
+        "tools/app-shell/src/components/reports/dynamic/agingReport.js"
       ],
-      "$pathsComment": "Owned code only: the aging view, its panel, its table, its pure helpers and the menu position helper. dynamicReports.js, ReportViewerPage.jsx, SideMenu.jsx, menu.json, reportUrlState.js, reportTelemetry.js, the locale files and the aging contracts are shared toggle points, not owned.",
+      "$pathsComment": "Owned code only: the aging view, its panel, its table, and its pure helpers (shared by aging-receivable and aging-payable, ETP-6632). dynamicReports.js, ReportViewerPage.jsx, reportUrlState.js, reportTelemetry.js, the locale files and the aging contracts are shared toggle points, not owned.",
       "deferredItems": [
-        {
-          "id": "aging-enable-after-payable",
-          "kind": "precondition",
-          "note": "PROPOSED, not accepted. Do not enable this flag for anyone until ETP-6632 (aging-payable) ships: it covers Antigüedad de Cobros only, so enabling it alone leaves Tesorería with one interactive aging report and one classic one, while the Informes entry already moves in the sidebar. And therefore the flag stays off in every environment until both reports declare body 'aging'.",
-          "refs": [
-            "tools/app-shell/src/components/reports/dynamic/dynamicReports.js — REPORT_FLAG"
-          ]
-        },
         {
           "id": "aging-export-fold-not-exact",
           "kind": "open",
@@ -2928,13 +2916,8 @@
             "note": "ETP-6631: the pure aging helpers (query params, bracket columns, totals, search, sort, fold, export showDetails)."
           },
           {
-            "path": "tools/app-shell/src/lib/__tests__/menuFlaggedPositions.test.js",
-            "expected": true,
-            "note": "ETP-6631: flagPosition moves the entry after its target with the flag on and leaves the list untouched with it off."
-          },
-          {
             "path": "tools/app-shell/src/pages/__tests__/ReportViewerPage.dynamicSwitch.vitest.jsx",
-            "note": "The flag switch: aging-receivable opens the dynamic view only with the flag on and body 'aging' in the descriptor (ETP-6631)."
+            "note": "The flag switch: aging-receivable and aging-payable open the dynamic view only with the flag on and body 'aging' in the descriptor (ETP-6631, ETP-6632)."
           },
           {
             "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportUrlState.vitest.js",

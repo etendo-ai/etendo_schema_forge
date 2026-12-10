@@ -17,7 +17,7 @@ const groups = {
   Inventory: 'product product-category price-list warehouse physical-inventory goods-movements internal-consumption report-viewer-inventory',
   // ETP-6389 — Tesorería: Cobro, Pago, Cuentas, an Informes link holding only the aging reports,
   // and Condiciones de pago (moved from Settings). ETP-6247 — Remesas moved here too, after Pago.
-  Treasury: 'payment-in payment-out remittance financial-account report-viewer-treasury payment-term',
+  Treasury: 'payment-in payment-out remittance financial-account payment-term report-viewer-treasury',
   // ETP-6388 — Proceso contable moved here from Settings, after Esquema contable.
   Finance: 'chart-of-accounts cost-center service-project general-ledger-configuration acct-process-monitor calendar assets asset-group amortization not-posted-documents manual-journals conversion-rates-legacy report-viewer-finance',
   // ETP-6380 — Impuestos: the fiscal windows out of Finance, an Informes link holding only the Tax
