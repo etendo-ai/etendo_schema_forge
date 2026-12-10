@@ -88,7 +88,7 @@ const DECISIONS = {
     landingTestId: 'account-settings-page',
   },
   DEMO_TRIAL_EXPIRED: {
-    title: /your trial has ended\. choose your plan|tu prueba (ha terminado|terminó)\. eleg[ií] tu plan/i,
+    title: /your trial has ended\. choose your plan|tu prueba (ha terminado|terminó)\. (elige|elegí) tu plan/i,
     screenTestId: TRIAL_EXPIRED_SCREEN_TESTID,
     // The CTA is a plan card: the checkout opens with that plan, past the Plan step.
     cta: page => page.getByTestId(`upgrade-plan-card-${PRODUCTIVE_PLAN.planKey}`).getByTestId('upgrade-plan-select'),
