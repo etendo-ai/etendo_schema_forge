@@ -59,8 +59,20 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   No drag and drop: the app has no house drag pattern for lists like this one.
 - **Deactivate / reactivate**: a deactivated field stays in the list, dimmed, with an *Inactiva* badge and
   a *Reactivar* button; its values are kept.
-- **Edit errors.** If the options of a list field fail to load, the dialog shows the error with *Reintentar* and
-  Save stays blocked (saving against an empty list would recreate them). If a save fails partway, the dialog
+- **Options of a field that is no longer a list.** The backend keeps a list's options when its type changes.
+  The dialog loads them for every field it edits, so switching back to Lista shows them in the editor (the
+  user can remove them) and the save diffs against them instead of creating colliding keys. A duplicate-key
+  refusal on an option is shown as a translated message, never the database sentence.
+- **Error messages.** A refusal with no message of its own shows the page's own sentence (fields or options
+  could not be loaded, the request failed), not a bare "Error 500".
+- **Type picker keyboard.** WAI-ARIA radio group (`nextOptionId`, shared with `ActionChoiceModal`): one tab
+  stop (the checked card); the arrow keys move and select, wrapping, Home/End jump to the first/last; a locked
+  type does not move.
+- **Two fields with the same name** in one window are allowed (product decision pending); the page does
+  not refuse them.
+- **Edit errors.** While the options load, or if they failed to, Save is blocked only when the field is saved as
+  a list (an error shows with *Reintentar*; saving against an empty list would recreate them). A text, number or
+  date save is never held by the options. If a save fails partway, the dialog
   keeps the backend's message and reloads the field and its options from the backend, so the next save diffs
   against what is stored (no stale `updated`, no duplicated options). A response for a dialog that is no longer
   open is ignored. If that reload fails too (or the field is gone), the dialog closes and the save error
