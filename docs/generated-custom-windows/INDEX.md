@@ -59,7 +59,7 @@ This folder is the entry point for documentation that describes how generated an
 
 ## Treasury
 
-Menu group "Tesorería" (ETP-6389): Cobro, Pago, Remesas (moved from Finanzas in ETP-6247), Cuentas, Informes (aging reports only) and Condiciones de pago, in that order.
+Menu group "Tesorería" (ETP-6389): Cobro, Pago, Remesas (moved from Finanzas in ETP-6247), Cuentas, Condiciones de pago and Informes (aging reports only), in that order.
 
 | File | Description |
 |------|-------------|

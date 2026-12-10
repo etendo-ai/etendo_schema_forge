@@ -26,7 +26,7 @@ Show treasury users how much each contact owes and how overdue it is: the open r
 - Search a contact name or a document number, sort by contact or by any amount column; the footer adds up the rows shown.
 - A document number opens the invoice in a **new tab** (sales invoice for this report).
 - PDF / Excel / CSV export uses the same filters. Documents are included when at least one contact is open, otherwise only the contact summary. Known limit: it prints the documents of every contact (not only the opened ones) and ignores the search text and the on-screen sort.
-- With the flag on, the Tesorería sidebar entry **Informes** sits right after **Condiciones de pago** (menu `flagPosition`); with it off the order is unchanged. Antigüedad de Pagos (ETP-6632) opens the same view behind the same flag.
+- The flag does not move the menu: the Tesorería sidebar entry **Informes** always sits right after **Condiciones de pago**. Antigüedad de Pagos (ETP-6632) opens the same view behind the same flag.
 - Access: a role without access to the organization it asks for gets a "no access to this organization" error (HTTP 403, `ORG_ACCESS_DENIED`) instead of figures; the rule is in `com.etendoerp.go` `docs/neo-headless.md` §8 item 7.
 - Technical reference: `docs/dynamic-reports.md` § "Aging reports".
 

@@ -599,7 +599,7 @@ describe('registry', () => {
 
     it('lists payment-term last among the visible Treasury entries', () => {
       const result = run({ capabilities: { isAdminOrClientAdmin: true }, allowedIds: null, reportAccess: {} });
-      expect(treasuryNames(result)).toEqual(['payment-in', 'payment-out', 'financial-account', 'report-viewer-treasury', 'payment-term']);
+      expect(treasuryNames(result)).toEqual(['payment-in', 'payment-out', 'financial-account', 'payment-term', 'report-viewer-treasury']);
     });
   });
 

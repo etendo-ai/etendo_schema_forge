@@ -79,10 +79,9 @@ export const DYNAMIC_REPORTS = 'dynamic-reports';
 export const DYNAMIC_BALANCE_REPORTS = 'dynamic-balance-reports';
 
 /**
- * ETP-6631 — Antigüedad de Cobros (aging-receivable) on the dynamic report engine (`DynamicAgingView`, `body: 'aging'`),
- * and Tesorería › Informes moved under Condiciones de pago in the menu (`flagPosition` of `menu.json`). On: the report
+ * ETP-6631 — Antigüedad de Cobros (aging-receivable) on the dynamic report engine (`DynamicAgingView`, `body: 'aging'`). On: the report
  * opens loaded at today's date, every filter recomputes on change and the contacts expand in place. Off: today's
- * viewer and today's menu, byte for byte. Frontend-only: the handler answers the same whatever this says. Visual gating
+ * viewer, byte for byte. It does not touch the menu. Frontend-only: the handler answers the same whatever this says. Visual gating
  * only, like `dynamic-reports`. ETP-6632: Antigüedad de Pagos (aging-payable) opens the same view behind the same key.
  */
 export const TREASURY_AGING_REPORTS = 'treasury-aging-reports';
