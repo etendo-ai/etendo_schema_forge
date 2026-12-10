@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { nextOptionId } from '@/components/contract-ui/ActionChoiceModal';
 import { MAX_NAME_LENGTH, hasValues } from './customFieldsApi.js';
 
 /** The four types, in the order the dialog offers them, with their icon and copy keys. */
@@ -16,6 +17,7 @@ export const TYPE_CHOICES = Object.freeze([
   { type: 'D', Icon: CalendarBlankIcon, labelKey: 'customFieldsTypeDate', hintKey: 'customFieldsTypeDateHint' },
   { type: 'L', Icon: ListBulletsIcon, labelKey: 'customFieldsTypeList', hintKey: 'customFieldsTypeListHint' },
 ]);
+const TYPE_IDS = TYPE_CHOICES.map(({ type }) => ({ id: type }));
 
 // Stable default: a fresh `[]` per render would re-run the reset effect below on every render (a loop).
 const NO_OPTIONS = Object.freeze([]);
@@ -89,7 +91,7 @@ export default function CustomFieldDialog({
 
   const submit = event => {
     event.preventDefault();
-    if (dataType === 'L' && optionsError) return;
+    if (dataType === 'L' && (optionsLoading || optionsError)) return;
     setTouched(true);
     if (invalid || saving) return;
     onSubmit({
@@ -102,6 +104,17 @@ export default function CustomFieldDialog({
   // ETP-6588 `valueCount`: the backend refuses a type change once records hold values, so the cards lock and
   // say why. Without the count (older backend) they stay open and the backend's 422 is shown on save.
   const typeLocked = hasValues(field);
+  const typeCards = useRef({});
+
+  /** WAI-ARIA radio group: one tab stop, arrows/Home/End move and select (wrapping); a locked type does not move. */
+  const onTypeKeyDown = event => {
+    const next = nextOptionId(TYPE_IDS, dataType, event.key);
+    if (!next) return;
+    event.preventDefault();
+    if (typeLocked) return;
+    setDataType(next);
+    typeCards.current[next]?.focus();
+  };
   const title = field ? ui('customFieldsEditTitle') : ui('customFieldsCreateTitle');
   const description = windowLabel ? ui('customFieldsDialogDescription', { window: windowLabel }) : '';
 
@@ -129,7 +142,7 @@ export default function CustomFieldDialog({
             </div>
             <fieldset className="grid gap-2">
               <legend className="mb-2 text-sm font-medium">{ui('customFieldsType')}</legend>
-              <div role="radiogroup" aria-label={ui('customFieldsType')} className="grid grid-cols-2 gap-2">
+              <div role="radiogroup" aria-label={ui('customFieldsType')} onKeyDown={onTypeKeyDown} className="grid grid-cols-2 gap-2">
                 {TYPE_CHOICES.map(({ type, Icon, labelKey, hintKey }) => {
                   const selected = dataType === type;
                   return (
@@ -138,6 +151,8 @@ export default function CustomFieldDialog({
                       type="button"
                       role="radio"
                       aria-checked={selected}
+                      ref={node => { typeCards.current[type] = node; }}
+                      tabIndex={selected ? 0 : -1}
                       disabled={typeLocked && !selected}
                       onClick={() => setDataType(type)}
                       className={`flex items-start gap-3 rounded-lg border p-3 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 ${selected ? 'border-primary bg-primary/5' : 'hover:bg-muted/50 disabled:hover:bg-transparent'}`}
@@ -233,7 +248,7 @@ export default function CustomFieldDialog({
           </div>
           <DialogFooter data-testid="DialogFooter__cf6589">
             <Button type="button" variant="outline" onClick={onCancel} disabled={saving} data-testid="CustomFieldDialog__cancel">{ui('cancel')}</Button>
-            <Button type="submit" disabled={saving || optionsLoading || (dataType === 'L' && Boolean(optionsError))} data-testid="CustomFieldDialog__submit">
+            <Button type="submit" disabled={saving || (dataType === 'L' && (optionsLoading || Boolean(optionsError)))} data-testid="CustomFieldDialog__submit">
               {saving && <CircleNotchIcon className="mr-2 h-4 w-4 animate-spin" data-testid="CircleNotchIcon__cf6589" />}
               {field ? ui('saveChanges') : ui('customFieldsCreate')}
             </Button>

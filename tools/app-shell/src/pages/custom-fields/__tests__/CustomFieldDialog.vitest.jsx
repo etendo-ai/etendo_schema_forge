@@ -131,4 +131,47 @@ describe('CustomFieldDialog', () => {
     renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T' }, optionsError: 'stale' });
     expect(screen.getByTestId('CustomFieldDialog__submit')).toBeEnabled();
   });
+
+  it('is one tab stop: only the checked type card is focusable and the arrow keys move the choice', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    const card = type => screen.getByTestId(`CustomFieldDialog__type-${type}`);
+    expect(['T', 'N', 'D', 'L'].map(type => card(type).tabIndex)).toEqual([0, -1, -1, -1]);
+    card('T').focus();
+    await user.keyboard('{ArrowRight}');
+    expect(card('N')).toHaveAttribute('aria-checked', 'true');
+    expect(card('N')).toHaveFocus();
+    expect(card('N').tabIndex).toBe(0);
+    await user.keyboard('{ArrowLeft}{ArrowLeft}');
+    expect(card('L')).toHaveAttribute('aria-checked', 'true');
+    await user.keyboard('{Home}');
+    expect(card('T')).toHaveAttribute('aria-checked', 'true');
+    expect(card('T')).toHaveFocus();
+  });
+
+  it('only blocks Save on loading options when the field is saved as a list', async () => {
+    const user = userEvent.setup();
+    renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T' }, optionsLoading: true });
+    expect(screen.getByTestId('CustomFieldDialog__submit')).toBeEnabled();
+    await user.click(screen.getByTestId('CustomFieldDialog__type-L'));
+    expect(screen.getByTestId('CustomFieldDialog__submit')).toBeDisabled();
+  });
+
+  it('blocks Save and offers Retry when a non list field switches to a list whose options failed to load', async () => {
+    const user = userEvent.setup();
+    renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T' }, optionsError: 'Options down', onRetryOptions: vi.fn() });
+    await user.click(screen.getByTestId('CustomFieldDialog__type-L'));
+    expect(screen.getByTestId('CustomFieldDialog__optionsRetry')).toBeInTheDocument();
+    expect(screen.getByTestId('CustomFieldDialog__submit')).toBeDisabled();
+  });
+
+  it('keeps the arrow keys on the checked card when the type is locked', async () => {
+    const user = userEvent.setup();
+    renderDialog({ field: { id: 'f1', name: 'Peso', dataType: 'N', valueCount: 2 } });
+    const card = screen.getByTestId('CustomFieldDialog__type-N');
+    card.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(card).toHaveAttribute('aria-checked', 'true');
+    expect(card).toHaveFocus();
+  });
 });
