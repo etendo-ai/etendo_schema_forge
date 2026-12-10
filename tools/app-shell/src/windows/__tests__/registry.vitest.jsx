@@ -706,7 +706,7 @@ describe('registry', () => {
       for (const expected of [...defaultNavigation, ...optionalNavigation.filter(entry => !entry.app)]) {
         const actual = items.find(item => item.name === expected.name);
         expect(actual, expected.name).toBeDefined();
-        for (const key of keys) expect(actual[key], `${expected.name}.${key}`).toBe(expected[key]);
+        for (const key of keys) expect(actual[key], `${expected.name}.${key}`).toEqual(expected[key]);
       }
     });
 
@@ -737,7 +737,9 @@ describe('registry', () => {
     it.each(gated)('single grant: $name', entry => {
       const { allowedIds, capabilities, windowAccess, reportAccess } = navigationPermissions([entry]);
       const groups = filterMenuGroupsByAccess(buildMenuGroups(), allowedIds, capabilities, windowAccess, NOT_DISMISSED, reportAccess);
-      const bypassedAnchors = entry.capability === 'isAdminOrClientAdmin'
+      // ETP-6589 — `capability` may be a list; the grant under test switches on every key it names.
+      const granted = [entry.capability ?? []].flat();
+      const bypassedAnchors = granted.includes('isAdminOrClientAdmin')
         // The admin bypass only waives the accessWindowId axis; an entry that ALSO declares its own
         // capability (invoice-inbox -> invoiceInbox) stays hidden until that capability is granted.
         ? defaultNavigation.filter(candidate => candidate.accessWindowId && !candidate.capability) : [];
@@ -746,8 +748,9 @@ describe('registry', () => {
       // added a second `isAdminOrClientAdmin` entry next to `roles` — with one entry per
       // capability the distinction was invisible. Same shape as `bypassedAnchors` above: a
       // second, indirect consequence of the one grant under test.
-      const capabilitySiblings = entry.capability
-        ? defaultNavigation.filter(candidate => candidate !== entry && candidate.capability === entry.capability)
+      const capabilitySiblings = granted.length
+        ? defaultNavigation.filter(candidate => candidate !== entry && candidate.capability
+          && [candidate.capability].flat().every(key => granted.includes(key)))
         : [];
       const expected = [...new Set([...ungated, entry, ...bypassedAnchors, ...capabilitySiblings])];
       expectNavigation(groups, expected);
