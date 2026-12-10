@@ -42,8 +42,15 @@ export { resolveSelectedIndex };
  * Compact inline combobox for search-type FK fields in rapid line entry.
  * Text input with filtered dropdown — lightweight alternative to full SearchInput.
  * Used by both DataTable's InlineAddRow and InlineLinesPanel's edit cells.
+ *
+ * `searchPlaceholder` (optional, ETP-6361): while the combo is open, the search box shows this text
+ * ("Search category…") instead of the committed label — the design's "the field becomes the search"
+ * pattern. Omitted (the default), the open box keeps showing the committed label as its placeholder.
+ *
+ * `noResultsLabel` (optional, ETP-6361): when set, a typed search that matches nothing (and is not loading)
+ * shows this text as a non-selectable row ("No results"). Omitted (the default), nothing is shown, as before.
  */
-export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, placeholder, inputRef, selectorUrl, selectorContext, token, displayLabel, excludeId = null, clearOnType = true }) {
+export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, placeholder, inputRef, selectorUrl, selectorContext, token, displayLabel, excludeId = null, clearOnType = true, searchPlaceholder = '', noResultsLabel = '' }) {
   const ui = useUI();
   const apiFetch = useApiFetch();
   // `query` is PURE search text (ETP-4600 Gap B parity with CreatableSearchSelect) — it must
@@ -538,6 +545,8 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
     };
   }, [open]);
 
+  // ETP-6361: opt-in "No results" row for a typed search with no match.
+  const showNoResults = Boolean(noResultsLabel) && open && !loadingFirstPage && filtered.length === 0 && query.trim() !== '';
   return (
     <div ref={rootRef} className="group relative w-full">
       {showChip ? (
@@ -665,10 +674,10 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
         // as "my value was cleared" even though `value` is untouched and nothing is PATCHed.
         // Showing the committed label as the placeholder keeps the current selection legible
         // during the search without reintroducing the filtering ETP-4600 removed.
-        placeholder={open && resolvedLabel ? resolvedLabel : placeholder}
+        placeholder={open && searchPlaceholder ? searchPlaceholder : (open && resolvedLabel ? resolvedLabel : placeholder)}
         className="w-full h-8 text-sm rounded-md border border-input bg-card px-2 pr-6 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-focus-ring focus-visible:outline-none"
         role="combobox"
-        aria-expanded={open && (filtered.length > 0 || loadingFirstPage)}
+        aria-expanded={open && (filtered.length > 0 || loadingFirstPage || showNoResults)}
         aria-controls={`inline-options-${field.key}`}
         aria-activedescendant={
           activeIndex >= 0 && filtered[activeIndex]
@@ -699,7 +708,7 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
       >
         <CaretDownIcon className="h-4 w-4" data-testid={"ChevronDown__" + field.id} />
       </button>
-      {open && (filtered.length > 0 || loadingFirstPage) && dropdownStyle && createPortal(
+      {open && (filtered.length > 0 || loadingFirstPage || showNoResults) && dropdownStyle && createPortal(
         <div
           ref={dropdownRef}
           id={`inline-options-${field.key}`}
@@ -765,6 +774,15 @@ export function InlineSearchCombo({ field, value, options, onChange, onKeyDown, 
                     style={{ width: `${140 - i * 24}px` }}
                   />
                 ))}
+              </div>
+            )}
+            {showNoResults && (
+              <div
+                className="px-2 py-1.5 text-sm text-muted-foreground select-none"
+                role="status"
+                data-testid={`inline-add-options-${field.key}-no-results`}
+              >
+                {noResultsLabel}
               </div>
             )}
             <div className={locatingRowsClass(locating)}>

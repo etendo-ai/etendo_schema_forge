@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { uploadInboxFile } from './invoiceInboxApi.js';
-import { appendUploadLog } from './invoiceInboxUploadLog.js';
 import {
   fileResultLabelKey,
   QUEUE_STOPPING_CODES,
@@ -34,12 +33,13 @@ export function isItemDone(item) {
  */
 export function outcomePatch(outcome) {
   if (outcome.status === 'accepted') return { patch: { status: ITEM_ACCEPTED }, stopCode: null };
+  // A file the server refused (200 answer) would be refused again: no retry. A refused REQUEST may not be.
   if (outcome.status === 'rejected') {
-    return { patch: { status: ITEM_REJECTED, reasonKey: fileResultLabelKey(outcome.code) }, stopCode: null };
+    return { patch: { status: ITEM_REJECTED, reasonKey: fileResultLabelKey(outcome.code), retryable: false }, stopCode: null };
   }
   const reasonKey = uploadErrorLabelKey(outcome.code);
   return {
-    patch: { status: ITEM_REJECTED, reasonKey },
+    patch: { status: ITEM_REJECTED, reasonKey, retryable: true },
     stopCode: QUEUE_STOPPING_CODES.has(outcome.code) ? outcome.code : null,
   };
 }
@@ -55,9 +55,9 @@ export function outcomePatch(outcome) {
  * fails that file.
  */
 export function errorOutcome(err) {
-  if (isNetworkError(err)) return { patch: { status: ITEM_REJECTED, reasonText: err.message }, stops: true };
-  if (err?.name === 'AbortError') return { patch: { status: ITEM_UNCONFIRMED, reasonKey: UNCONFIRMED_KEY }, stops: false };
-  return { patch: { status: ITEM_REJECTED, reasonKey: FAILED_KEY }, stops: false };
+  if (isNetworkError(err)) return { patch: { status: ITEM_REJECTED, reasonText: err.message, retryable: true }, stops: true };
+  if (err?.name === 'AbortError') return { patch: { status: ITEM_UNCONFIRMED, reasonKey: UNCONFIRMED_KEY, retryable: false }, stops: false };
+  return { patch: { status: ITEM_REJECTED, reasonKey: FAILED_KEY, retryable: true }, stops: false };
 }
 
 /** The reason fields of a refused item: `{ reasonKey }` (i18n key) or `{ reasonText }` (translated). */
@@ -79,25 +79,41 @@ function reasonOf(patch) {
  * emptied, so an effect re-run that keeps the state (React Fast Refresh in development, a new
  * `apiFetch`) resumes it instead of leaving its files queued forever.
  *
- * @param {Function} apiFetch from `useApiFetch(apiBaseUrl)`
- * Every delivered document is also recorded in the "Resultado de tus cargas" log
- * (`invoiceInboxUploadLog.js`) under `logKey`, captured when the files are queued. That write does
- * not depend on the page being mounted: a request still in flight when the user leaves records its
- * document anyway, so it shows in the result panel on the next visit.
+ * ETP-6361 — each item carries `size` and `progress` (0..100, the share of the body the browser has
+ * sent; real, through the core `apiFetch` option `onUploadProgress`; `null` until the first progress event, and for good
+ * when none ever arrives). `remove(key)` is the card's X: a queued file is
+ * dropped without being sent, an in-flight one is aborted and dropped; a refused/unconfirmed card is just
+ * dismissed. A user abort is NOT the unconfirmed case (a session change): nothing is reported, no toast,
+ * only a list refresh, because the server may already have received the file. `retry(key)` puts a failed
+ * file (`retryable`) back in the same queue.
  *
+ * ETP-6361 — `freshIds` (a `Set`) holds the id of every document an upload of this page session delivered
+ * and `dismissFresh(id)` drops one (the review panel opened it). Closing the tray does not touch it.
+ * `acceptedIds` (a `Set`) is the same list WITHOUT the dismissal: the page polls those documents so the
+ * counters refresh when they finish being read even if their rows are not on screen (another tab or a
+ * filter). Add-only, memory only.
+ *
+ * @param {Function} apiFetch from `useApiFetch(apiBaseUrl)`
  * @param {{ onAccepted?: () => void,
- *   onStopped?: (reason: {reasonKey?: string, reasonText?: string}) => void,
- *   logKey?: string|null }} [handlers]
+ *   onStopped?: (reason: {reasonKey?: string, reasonText?: string}) => void }} [handlers]
  */
-export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped, logKey = null } = {}) {
+export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped } = {}) {
   const [items, setItems] = useState([]);
+  // ETP-6361: ids of the documents delivered by uploads made since this page was shown (the list marks
+  // them as new). Memory only: lost on reload and on leaving the page.
+  const [freshIds, setFreshIds] = useState(() => new Set());
+  const [acceptedIds, setAcceptedIds] = useState(() => new Set());
   const queueRef = useRef([]);
   const activeRef = useRef(0);
   const mountedRef = useRef(true);
   // One "stopped" notice per batch: both in-flight requests can hit the same refusal.
   const stoppedRef = useRef(false);
-  const handlersRef = useRef({ onAccepted, onStopped, logKey });
-  handlersRef.current = { onAccepted, onStopped, logKey };
+  // key -> the job of every file that may still be sent again (queued, in flight, or failed and retryable)
+  const jobsRef = useRef(new Map());
+  // key -> { controller, cancelled } of the requests in flight
+  const abortersRef = useRef(new Map());
+  const handlersRef = useRef({ onAccepted, onStopped });
+  handlersRef.current = { onAccepted, onStopped };
 
   const patchItem = useCallback((key, patch) => {
     if (!mountedRef.current) return;
@@ -110,7 +126,7 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped, logKey 
     if (!mountedRef.current) return;
     if (stopped.size) {
       setItems((prev) => prev.map((item) => (stopped.has(item.key)
-        ? { ...item, status: ITEM_REJECTED, ...reason }
+        ? { ...item, status: ITEM_REJECTED, ...reason, retryable: true }
         : item)));
     }
     if (stoppedRef.current) return;
@@ -119,20 +135,41 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped, logKey 
   }, []);
 
   const runJob = useCallback(async (job) => {
-    patchItem(job.key, { status: ITEM_UPLOADING });
+    const aborter = { controller: new AbortController(), cancelled: false };
+    abortersRef.current.set(job.key, aborter);
+    patchItem(job.key, { status: ITEM_UPLOADING, progress: null });
+    let lastPercent = null;
+    const onProgress = (fraction) => {
+      const percent = Math.min(100, Math.floor(fraction * 100));
+      if (percent === lastPercent) return;
+      lastPercent = percent;
+      patchItem(job.key, { progress: percent });
+    };
     try {
-      const result = await uploadInboxFile(apiFetch, job.file);
-      // Outside React state and before any mounted check (see the hook's doc).
-      if (result.status === 'accepted') appendUploadLog(job.logKey, result.id);
+      const result = await uploadInboxFile(apiFetch, job.file, { signal: aborter.controller.signal, onProgress });
+      if (result.status === 'accepted' && result.id && mountedRef.current) {
+        setFreshIds((prev) => (prev.has(result.id) ? prev : new Set(prev).add(result.id)));
+        setAcceptedIds((prev) => (prev.has(result.id) ? prev : new Set(prev).add(result.id)));
+      }
       const { patch, stopCode } = outcomePatch(result);
-      patchItem(job.key, patch);
+      if (patch.status === ITEM_ACCEPTED || !patch.retryable) jobsRef.current.delete(job.key);
+      patchItem(job.key, { ...patch, progress: patch.status === ITEM_ACCEPTED ? 100 : undefined });
       if (patch.status === ITEM_ACCEPTED && mountedRef.current) handlersRef.current.onAccepted?.();
-      if (stopCode) stopQueue(reasonOf(patch));
+      if (stopCode && !aborter.cancelled) stopQueue(reasonOf(patch));
     } catch (err) {
+      if (aborter.cancelled) {
+        // The user's own abort: the card is already gone and nothing is reported. The server may have
+        // received the file before the abort, so the list is refreshed.
+        if (mountedRef.current) handlersRef.current.onAccepted?.();
+        return;
+      }
       const { patch, stops } = errorOutcome(err);
-      patchItem(job.key, patch);
+      if (!patch.retryable) jobsRef.current.delete(job.key);
+      patchItem(job.key, { ...patch, progress: undefined });
       if (patch.status === ITEM_UNCONFIRMED && mountedRef.current) handlersRef.current.onAccepted?.();
       if (stops) stopQueue(reasonOf(patch));
+    } finally {
+      abortersRef.current.delete(job.key);
     }
   }, [apiFetch, patchItem, stopQueue]);
 
@@ -160,20 +197,64 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped, logKey 
   const enqueue = useCallback((files) => {
     const jobs = Array.from(files).map((file) => {
       nextItemKey += 1;
-      return { key: `upload-${nextItemKey}`, file, logKey: handlersRef.current.logKey };
+      return { key: `upload-${nextItemKey}`, file };
     });
     if (!jobs.length) return;
     stoppedRef.current = false;
+    jobs.forEach((job) => jobsRef.current.set(job.key, job));
     setItems((prev) => [
       ...prev,
-      ...jobs.map((job) => ({ key: job.key, name: job.file.name, status: ITEM_QUEUED })),
+      ...jobs.map((job) => ({
+        key: job.key, name: job.file.name, size: job.file.size, status: ITEM_QUEUED, progress: null,
+      })),
     ]);
     queueRef.current.push(...jobs);
     pump();
   }, [pump]);
 
+  /**
+   * The card's X. A queued file leaves the queue without being sent; an in-flight one is aborted (the
+   * request is cancelled in the browser); a finished card is dismissed. In every case the card goes away.
+   */
+  const remove = useCallback((key) => {
+    const aborter = abortersRef.current.get(key);
+    if (aborter) {
+      aborter.cancelled = true;
+      aborter.controller.abort();
+    }
+    queueRef.current = queueRef.current.filter((job) => job.key !== key);
+    jobsRef.current.delete(key);
+    if (!mountedRef.current) return;
+    setItems((prev) => prev.filter((item) => item.key !== key));
+  }, []);
+
+  /** Sends a failed file again through the same queue (two at a time). */
+  const retry = useCallback((key) => {
+    const job = jobsRef.current.get(key);
+    if (!job || abortersRef.current.has(key) || queueRef.current.some((queued) => queued.key === key)) return;
+    stoppedRef.current = false;
+    patchItem(key, {
+      status: ITEM_QUEUED, progress: null, retryable: false, reasonKey: undefined, reasonText: undefined,
+    });
+    queueRef.current.push(job);
+    pump();
+  }, [patchItem, pump]);
+
+  /** The user opened that document: it is no longer "new" (a no-op for any other id). */
+  const dismissFresh = useCallback((id) => {
+    setFreshIds((prev) => {
+      if (!prev.has(id)) return prev;
+      const next = new Set(prev);
+      next.delete(id);
+      return next;
+    });
+  }, []);
+
   /** Closes the tray. Only offered once every item is done. */
-  const clear = useCallback(() => setItems([]), []);
+  const clear = useCallback(() => {
+    jobsRef.current.clear();
+    setItems([]);
+  }, []);
 
   const done = items.filter(isItemDone).length;
   return {
@@ -183,6 +264,11 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped, logKey 
     finished: items.length > 0 && done === items.length,
     pending: items.length - done,
     enqueue,
+    remove,
+    retry,
     clear,
+    freshIds,
+    acceptedIds,
+    dismissFresh,
   };
 }

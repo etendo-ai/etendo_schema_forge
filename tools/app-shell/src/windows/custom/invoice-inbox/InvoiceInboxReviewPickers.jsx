@@ -1,9 +1,12 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { MagnifyingGlassIcon } from '@phosphor-icons/react';
+import { useUI } from '@/i18n';
 import { InlineSearchCombo } from '@/components/contract-ui/InlineSearchCombo.jsx';
+import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchSelect.jsx';
 import ProductSearchDrawer from '@/components/contract-ui/ProductSearchDrawer.jsx';
 import { buildLineSelectorContext } from '@/lib/selectorContext.js';
 import { deriveSelectorUrl } from '@/components/copilot/ocr/ocrQuery.js';
+import { joinMeta } from './invoiceInboxReviewModel.js';
 
 /**
  * The selectors the panel searches (plan 9.1): the purchase-invoice vendor and line product
@@ -33,10 +36,13 @@ const NO_OPTIONS = Object.freeze([]);
  * search is not a choice, and nothing is written until the user picks a row.
  *
  * @param {{kind: keyof typeof PICKER_SELECTORS, apiBaseUrl: string, value?: string|null,
- *   label?: string, placeholder?: string, fieldKey: string, params?: object, onPick: (pick: {id: string,
- *   name: string, option: object}) => void}} props
+ *   label?: string, placeholder?: string, searchPlaceholder?: string, fieldKey: string, params?: object,
+ *   onPick: (pick: {id: string, name: string, option: object}) => void}} props
+ *   `searchPlaceholder` (ETP-6361) is what the box shows while it is open ("Search category…"): the field
+ *   becomes the search, as in the design. Left out, the open box shows the committed label.
  */
-export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', placeholder = '', fieldKey, onPick, params = null }) {
+export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', placeholder = '', searchPlaceholder = '', fieldKey, onPick, params = null }) {
+  const ui = useUI();
   const spec = PICKER_SELECTORS[kind];
   const selectorUrl = useMemo(
     () => deriveSelectorUrl(apiBaseUrl, spec.spec, spec.entity, spec.column),
@@ -56,6 +62,8 @@ export function EntityPicker({ kind, apiBaseUrl, value = null, label = '', place
       selectorUrl={selectorUrl}
       selectorContext={selectorContext}
       placeholder={placeholder}
+      searchPlaceholder={searchPlaceholder}
+      noResultsLabel={ui('noResults')}
       clearOnType={false}
       onChange={(id, name, option) => { if (id) onPick({ id, name, option: option ?? {} }); }}
       data-testid={`EntityPicker__${fieldKey}`} />
@@ -115,5 +123,102 @@ export function ManualProductPicker({ apiBaseUrl, pricing, value = null, label =
         title={placeholder}
         data-testid={`ProductSearchDrawer__${fieldKey}`} />
     </>
+  );
+}
+
+const NO_FORM_DATA = Object.freeze({});
+
+/** A vendor row of the selector: the name, and "tax id · city" underneath. */
+function renderVendorOption(option) {
+  const meta = joinMeta([option.taxId, option.city]);
+  return (
+    <span className="block">
+      <span className="block font-semibold">{option.name}</span>
+      {meta && <span className="block tabular-nums text-xs text-muted-foreground">{meta}</span>}
+    </span>
+  );
+}
+
+/**
+ * ETP-6361 — the vendor selector of the design (`BfSupplier` while `changing`): ONE search box
+ * ("Search vendor…") that opens by itself, with "+ Create vendor" pinned on top of the list (a line
+ * under it) and the Etendo vendors below as "name / tax id · city". Built on the shared
+ * `CreatableSearchSelect`, the standard header selector, over the same purchase-invoice vendor
+ * selector `EntityPicker` uses. It never holds a value: picking a row calls `onPick` and the panel
+ * switches to the linked vendor; "+ Create vendor" calls `onCreate` (the panel shows the new-vendor
+ * form; nothing is created in Etendo until the confirm).
+ *
+ * @param {{apiBaseUrl: string, fieldKey: string, onPick: (pick: {id: string, name: string, option: object}) => void,
+ *   onCreate: () => void, autoFocus?: boolean}} props `autoFocus` (default true) opens the list on mount; a
+ *   selector that is simply part of the form (a document with no vendor) passes false so it does not steal the focus.
+ */
+export function VendorSelect({ apiBaseUrl, fieldKey, onPick, onCreate, autoFocus = true }) {
+  const ui = useUI();
+  const spec = PICKER_SELECTORS.vendor;
+  const selectorUrl = useMemo(
+    () => deriveSelectorUrl(apiBaseUrl, spec.spec, spec.entity, spec.column),
+    [apiBaseUrl, spec],
+  );
+  const field = useMemo(() => ({ key: fieldKey, id: fieldKey }), [fieldKey]);
+  const rootRef = useRef(null);
+  // The box opens focused: focusing the combobox opens the list (the design opens the menu at once).
+  useEffect(() => {
+    if (autoFocus) rootRef.current?.querySelector('input[role="combobox"]')?.focus();
+  }, [autoFocus]);
+  return (
+    <div ref={rootRef} data-testid={`VendorSelect__${fieldKey}`}>
+      <CreatableSearchSelect
+        field={field}
+        value=""
+        displayValue=""
+        formData={NO_FORM_DATA}
+        resolvedLabel=""
+        placeholderOverride={ui('invoiceInboxReviewVendorSearchPlaceholder')}
+        selectorUrl={selectorUrl}
+        selectorContext={spec.params}
+        serverSearch
+        preferDown
+        createLabel={ui('invoiceInboxReviewVendorCreateEntry')}
+        onCreateRequest={() => onCreate()}
+        renderOption={renderVendorOption}
+        onChange={(id, name, option) => { if (id) onPick({ id, name, option: option ?? {} }); }}
+        data-testid="CreatableSearchSelect__vendor" />
+    </div>
+  );
+}
+
+/**
+ * ETP-6361 — the "Proveedor" filter of the list's view bar: the same shared `CreatableSearchSelect` over
+ * the purchase-invoice vendor selector (`isVendor=Y`, so the rows are "name / tax id · city"), with an
+ * explicit "all vendors" entry on top that clears it and no create action. With a vendor picked it shows
+ * its chip (with the shared clear X). `onChange(id, name)`: both empty when cleared.
+ *
+ * @param {{apiBaseUrl: string, value: string, label: string, onChange: (id: string, name: string) => void}} props
+ */
+export function VendorFilterSelect({ apiBaseUrl, value, label, onChange }) {
+  const ui = useUI();
+  const spec = PICKER_SELECTORS.vendor;
+  const selectorUrl = useMemo(
+    () => deriveSelectorUrl(apiBaseUrl, spec.spec, spec.entity, spec.column),
+    [apiBaseUrl, spec],
+  );
+  const field = useMemo(() => ({ key: 'inbox-filter-vendor', id: 'inbox-filter-vendor' }), []);
+  return (
+    <div data-testid="invoice-inbox-filter-vendor">
+      <CreatableSearchSelect
+        field={field}
+        value={value}
+        displayValue={label}
+        formData={NO_FORM_DATA}
+        resolvedLabel={ui('invoiceInboxFilterVendor')}
+        placeholderOverride={ui('invoiceInboxFilterVendor')}
+        emptyOptionLabel={ui('invoiceInboxFilterVendorAll')}
+        selectorUrl={selectorUrl}
+        selectorContext={spec.params}
+        serverSearch
+        renderOption={renderVendorOption}
+        onChange={(id, name) => onChange(id || '', id ? name || '' : '')}
+        data-testid="CreatableSearchSelect__vendor-filter" />
+    </div>
   );
 }
