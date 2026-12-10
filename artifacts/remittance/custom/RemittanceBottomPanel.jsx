@@ -169,6 +169,7 @@ export default function RemittanceBottomPanel({ data, recordId, apiBaseUrl, line
           remittanceId={id}
           apiBaseUrl={apiBaseUrl}
           subtitle={remittanceSubtitle(data)}
+          expectedDate={data?.dueDate}
           onClose={() => setOpen(false)}
           reloadsAfterSuccess
           onSuccess={() => { setOpen(false); window.location.reload(); }}
@@ -223,6 +224,7 @@ function RemittanceLinesEmptyState({ data, recordId, apiBaseUrl, onRefresh, onSa
           remittanceId={id}
           apiBaseUrl={apiBaseUrl}
           subtitle={remittanceSubtitle(data)}
+          expectedDate={data?.dueDate}
           onClose={() => setOpen(false)}
           onSuccess={() => { setOpen(false); onRefresh?.(); }}
           data-testid="SelectDueItemsModal__empty" />

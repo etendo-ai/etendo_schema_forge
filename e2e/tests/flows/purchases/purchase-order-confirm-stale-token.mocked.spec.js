@@ -1,5 +1,7 @@
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
+import { orderHeader, orderLine } from '../../helpers/mocks/records.js';
+import { mockNeoEntity, fulfillJson, fulfillStaleRecord, neoList } from '../../helpers/mocks/neoRoutes.js';
 
 /**
  * Purchase order confirm — the retry after a failed sub-action is refused forever (mocked).
@@ -69,53 +71,15 @@ import { login } from '../../helpers/auth.js';
 
 const ORDER_ID = 'po-sf-stale-1';
 
-/**
- * Every required header field is populated: `buildSaveGate` disables the Confirm button when
- * any required+editable field is empty, and a blocked button would look exactly like a
- * broken selector.
- */
-const ORDER = {
-  id: ORDER_ID,
-  documentNo: 'PO/E2E-0001',
-  documentStatus: 'DR',
-  processed: false,
-  orderDate: '2026-09-01',
-  scheduledDeliveryDate: '2026-09-15',
-  businessPartner: 'po-sf-bp-1',
-  'businessPartner$_identifier': 'Proveedor E2E, S.L.',
-  partnerAddress: 'po-sf-loc-1',
-  'partnerAddress$_identifier': 'Calle Falsa 123 - 28001 - Madrid',
-  warehouse: 'po-sf-wh-1',
-  'warehouse$_identifier': 'Almacén E2E',
-  paymentTerms: 'po-sf-pt-1',
-  'paymentTerms$_identifier': '30 días',
-  paymentMethod: 'po-sf-pm-1',
-  'paymentMethod$_identifier': 'Transferencia',
-  priceList: 'po-sf-pl-1',
-  'priceList$_identifier': 'Tarifa compra E2E',
-  currency: 'po-sf-cur-1',
-  'currency$_identifier': 'EUR',
-  summedLineAmount: 1000,
-  grandTotalAmount: 1210,
-  etgoTotalDiscount: 0,
-};
+/** A complete draft header: `buildSaveGate` disables Confirm when a required field is empty. */
+const ORDER = orderHeader({ kind: 'purchase', id: ORDER_ID });
 
 /**
  * One line, because `draftMode.disableWhenEmpty` (purchase-order/index.jsx) disables the
  * Confirm button while `hook.children` is empty. A service product, matching the reported
  * case: it is what makes the goods receipt fail server-side.
  */
-const LINE = {
-  id: 'po-sf-line-1',
-  lineNo: 10,
-  product: 'po-sf-prod-1',
-  'product$_identifier': 'Servicio de mantenimiento E2E',
-  orderedQuantity: 1,
-  deliveredQuantity: 0,
-  netUnitPrice: 1000,
-  lineNetAmount: 1000,
-  'currency$_identifier': 'EUR',
-};
+const LINE = orderLine({ id: 'po-sf-line-1' });
 
 /** The message a real backend returns when a service product cannot be received. */
 const RECEIPT_ERROR = 'Service products cannot be included in a goods receipt';
@@ -123,16 +87,10 @@ const RECEIPT_ERROR = 'Service products cannot be included in a goods receipt';
 // ── Mock ────────────────────────────────────────────────────────────────────────────────
 
 /**
- * Installs the `purchase-order` header + lines routes and returns the journal the tests
- * assert on.
- *
- * Two routes per entity, never one: a glob ending in a bare `word**` does NOT cross a `/`,
- * so `…/header**` alone matches neither `/header/<id>` nor `/header/<id>/action/<name>`, and
- * those requests fall through to `login()`'s `/sws/**` catch-all — which answers every POST
- * and PATCH with a synthetic success. The journal would stay empty and every assertion would
- * fail for a reason that looks nothing like a mocking bug. The `/action/<name>` POSTs are two
- * segments past `/header`, which is also why the brace form `header{/**,}**` is not usable
- * here. See docs/e2e-testing-guide.md § "Gotcha: a route pattern ending in a bare `word**`".
+ * Installs the `purchase-order` header + lines routes and returns the journal the tests assert on.
+ * `mockNeoEntity` registers one route per entity (see docs/e2e-testing-guide.md, "Gotcha:
+ * route patterns ending in `word**`"); everything specific to this spec — the
+ * optimistic-locking token, the process actions and the journal — lives in `headerHandle`.
  *
  * @param {import('@playwright/test').Page} page
  */
@@ -148,9 +106,9 @@ async function installPurchaseOrderMock(page) {
    */
   const journal = { writes: [], actions: [], headerReads: 0 };
 
-  // Server-side state. `version` is the record's optimistic-locking generation; every
-  // accepted write AND every accepted process action moves it on, which is the entire point:
-  // the action is a write the client never learns the new token of.
+  // Server-side state. `version` is the record's optimistic-locking generation; every accepted
+  // write AND every accepted process action moves it on, which is the entire point: the action
+  // is a write the client never learns the new token of.
   let version = 1;
   let order = { ...ORDER, updated: 'T1' };
   const advance = () => {
@@ -159,42 +117,33 @@ async function installPurchaseOrderMock(page) {
     return order.updated;
   };
 
-  const headerHandler = async (route) => {
-    const request = route.request();
-    const url = request.url();
-    const method = request.method();
-
-    // Non-record sub-routes (callout, defaults, selector lookups) are not the traffic under
-    // test — let `login()`'s stub answer them, and keep them out of the `/header/<id>` regex
-    // below, which would otherwise read "callout" as a record id.
-    if (/\/header\/(callout|defaults)\b/.test(url) || /\/header\/selectors\//.test(url)) {
-      await route.fallback();
-      return;
+  const headerHandle = async (route, { request, method, id, action }) => {
+    // `listInvoices` is a GET on an `/action/` path: the related-documents panel's invoice
+    // lookup (relatedSources.js listInvoicesSource), not a record read. Answered explicitly with
+    // an empty list; before the mock helpers it was accidentally handed the order record.
+    if (action === 'listInvoices') {
+      await fulfillJson(route, neoList([]));
+      return true;
     }
 
-    const actionMatch = url.match(/\/header\/[^/?]+\/action\/([^/?]+)/);
-    if (method === 'POST' && actionMatch) {
-      const name = actionMatch[1];
+    if (method === 'POST' && action) {
+      const name = action;
       const serverTokenBefore = order.updated;
 
-      // The albarán failure the user reported. A failed action rolls back, so it must NOT
-      // advance the token — the staleness has to come from the steps that succeeded.
+      // The failure the user reported. A failed action rolls back, so it must NOT advance the
+      // token — the staleness has to come from the steps that succeeded.
       if (name === 'createGoodsReceipt') {
         journal.actions.push({
           name, status: 500, serverTokenBefore, serverTokenAfter: order.updated, at: Date.now(),
         });
-        await route.fulfill({
-          status: 500,
-          contentType: 'application/json',
-          body: JSON.stringify({ error: { message: RECEIPT_ERROR } }),
-        });
-        return;
+        await fulfillJson(route, { error: { message: RECEIPT_ERROR } }, 500);
+        return true;
       }
 
-      // `docAction: 'CO'` flips documentStatus and recalculates the totals — the row really
-      // is rewritten, so `updated` really does advance. Nothing tells the client.
+      // `docAction: 'CO'` flips documentStatus and recalculates the totals — the row really is
+      // rewritten, so `updated` really does advance. Nothing tells the client.
       if (name === 'documentAction') {
-        order = { ...order, documentStatus: 'CO' };
+        order = { ...order, documentStatus: 'CO', 'documentStatus$_identifier': 'Completado' };
       }
       const serverTokenAfter = advance();
       journal.actions.push({ name, status: 200, serverTokenBefore, serverTokenAfter, at: Date.now() });
@@ -202,66 +151,34 @@ async function installPurchaseOrderMock(page) {
       const payload = name === 'createPurchaseInvoice'
         ? { id: 'po-sf-invoice-1', documentNo: 'FC/E2E-0001', grandTotalAmount: 1210 }
         : { ...order };
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ response: { data: [payload] } }),
-      });
-      return;
+      await fulfillJson(route, { response: { data: [payload] } });
+      return true;
     }
 
-    if (method === 'GET') {
-      const isDetail = /\/header\/[^/?]+/.test(url);
-      if (isDetail) journal.headerReads += 1;
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify(
-          isDetail
-            ? { response: { data: [order] } }
-            : { response: { data: [order], totalRows: 1 } },
-        ),
-      });
-      return;
-    }
+    if (method === 'GET' && id) journal.headerReads += 1;
 
-    if (method === 'PATCH' && /\/header\/[^/?]+/.test(url)) {
+    if (method === 'PATCH' && id) {
       let body = null;
       try {
         body = JSON.parse(request.postData() ?? 'null');
       } catch {
-        // A non-JSON body must surface in the assertions as `null`, not as an exception
-        // inside the route handler (Playwright reports that as an unrelated "route was not
-        // handled" error).
+        // A non-JSON body must surface in the assertions as `null`, not as an exception inside
+        // the route handler (Playwright reports that as an unrelated "route was not handled").
       }
       const sentUpdated = body?.updated ?? null;
       const serverTokenAtArrival = order.updated;
       const fields = Object.keys(body ?? {}).filter((k) => k !== 'updated');
 
       // Check-and-advance in ONE step, before anything can await — a real transaction does
-      // both under the same lock. Advancing only after the response is held open would
-      // report 200 for the exact interleaving this spec exists to catch.
+      // both under the same lock. Advancing only after the response is held open would report
+      // 200 for the exact interleaving this spec exists to catch.
       if (sentUpdated !== serverTokenAtArrival) {
         journal.writes.push({
           sentUpdated, serverTokenAtArrival, status: 409, accepted: false, fields, at: Date.now(),
         });
-        // The real shape from NeoCrudHandler#buildStaleRecordResponse — the client keys the
-        // conflict dialog off `body.error === 'stale_record'` (a STRING), never off the 409
-        // status alone, because a duplicate-key rejection is also a 409 with the opposite
-        // remedy. A `{error:{message:'stale_record'}}` body would silently degrade to a
-        // plain error toast and the dialog assertion would pass for the wrong reason.
-        await route.fulfill({
-          status: 409,
-          contentType: 'application/json',
-          body: JSON.stringify({
-            status: 409,
-            error: 'stale_record',
-            message: 'The record you are saving has already been changed by another user',
-            detail: 'This record was modified by someone else after you read it.',
-            hint: "Re-read the record to get the current values and the fresh 'updated'.",
-          }),
-        });
-        return;
+        // The 409 `stale_record` body the real backend sends (shape documented in the helper).
+        await fulfillStaleRecord(route);
+        return true;
       }
 
       order = { ...order, ...(body ?? {}) };
@@ -269,40 +186,17 @@ async function installPurchaseOrderMock(page) {
       journal.writes.push({
         sentUpdated, serverTokenAtArrival, status: 200, accepted: true, fields, at: Date.now(),
       });
-      await route.fulfill({
-        status: 200,
-        contentType: 'application/json',
-        body: JSON.stringify({ response: { data: [order] } }),
-      });
-      return;
+      await fulfillJson(route, { response: { data: [order] } });
+      return true;
     }
 
-    await route.fallback();
+    return false;
   };
 
-  await page.route('**/sws/neo/purchase-order/header/**', headerHandler);
-  await page.route('**/sws/neo/purchase-order/header**', headerHandler);
-
-  const linesHandler = async (route) => {
-    const request = route.request();
-    const url = request.url();
-    if (/\/lines\/selectors\//.test(url) || /\/lines\/(callout|defaults)\b/.test(url)) {
-      await route.fallback();
-      return;
-    }
-    if (request.method() !== 'GET') {
-      await route.fallback();
-      return;
-    }
-    await route.fulfill({
-      status: 200,
-      contentType: 'application/json',
-      body: JSON.stringify({ response: { data: [LINE], totalRows: 1 } }),
-    });
-  };
-
-  await page.route('**/sws/neo/purchase-order/lines/**', linesHandler);
-  await page.route('**/sws/neo/purchase-order/lines**', linesHandler);
+  await mockNeoEntity(page, {
+    spec: 'purchase-order', entity: 'header', rows: () => [order], handle: headerHandle,
+  });
+  await mockNeoEntity(page, { spec: 'purchase-order', entity: 'lines', rows: [LINE] });
 
   /** The token the fake server holds right now, read from inside the browser-side closure. */
   journal.currentServerToken = () => order.updated;

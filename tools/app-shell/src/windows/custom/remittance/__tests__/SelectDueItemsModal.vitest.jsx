@@ -48,7 +48,7 @@ const due = (n, extra = {}) => ({
   invoiceDate: '2026-11-01', dueDate: '2026-12-01', grandTotalAmount: 100 * n, outstandingAmount: 100 * n, currency: 'EUR',
   alreadyInRemittance: false, ...extra,
 });
-const page = (items, total) => jsonResponse({ response: { data: { items, total } } });
+const page = (items, total, laterDues) => jsonResponse({ response: { data: { items, total, ...(laterDues != null ? { laterDues } : {}) } } });
 
 const callsTo = (action) => mockApiFetch.mock.calls.filter(([url]) => url.endsWith(`/action/${action}`));
 const bodiesOf = (action) => callsTo(action).map(([, init]) => JSON.parse(init.body));
@@ -134,7 +134,7 @@ describe('SelectDueItemsModal — loading and wording', () => {
   });
 
   it('uses the remittance wording, subtitle and columns', async () => {
-    availableAnswers.push(page([due(1, { dueStatus: 'OVERDUE' })], 1));
+    availableAnswers.push(page([due(1, { dueStatus: 'OVERDUE' }), due(2, { alreadyInRemittance: true, lineAmount: 5 })], 2));
     await renderModal({ subtitle: 'Remesa de cobro · Banco' });
     expect(screen.getByTestId('document-picker-modal')).toHaveAttribute('aria-label', 'remittanceSelectDueItemsTitle');
     expect(screen.getByTestId('document-picker-subtitle')).toHaveTextContent('Remesa de cobro · Banco');
@@ -151,10 +151,49 @@ describe('SelectDueItemsModal — loading and wording', () => {
     expect(screen.getByTestId('remittance-due-status-psd-1')).toHaveTextContent('remittanceDueStatusOverdue');
   });
 
+  it('shows the included-invoices note only when a listed row is already in the remittance', async () => {
+    availableAnswers.push(page([due(1), due(2)], 2));
+    await renderModal();
+    expect(screen.queryByTestId('document-picker-notice')).toBeNull();
+  });
+
+  it('shows the included-invoices note when at least one listed row is included', async () => {
+    availableAnswers.push(page([due(1, { alreadyInRemittance: true, lineAmount: 30 }), due(2)], 2));
+    await renderModal();
+    expect(screen.getByTestId('document-picker-notice')).toBeInTheDocument();
+  });
+
   it('shows the empty notice when nothing is pending', async () => {
     availableAnswers.push(page([], 0));
     await renderModal();
     expect(screen.getByTestId('document-picker-empty')).toHaveTextContent('remittanceNoDueItems');
+    expect(screen.queryByTestId('document-picker-notice')).toBeNull();
+  });
+
+  // ETP-6247: only dues expiring up to the remittance's expected date are offered; an empty list says so.
+  it('empty list with later dues: names the expected date (dd/mm/yyyy) and how many expire after it', async () => {
+    availableAnswers.push(page([], 0, 3));
+    await renderModal({ expectedDate: '2026-12-09' });
+    const text = screen.getByTestId('document-picker-empty').textContent;
+    expect(text).toContain('remittanceNoDueItemsLater');
+    expect(text).toContain('"count":3');
+    expect(text).toContain('09/12/2026');
+  });
+
+  it('empty list with no later dues: states the expected-date limit without a count', async () => {
+    availableAnswers.push(page([], 0));
+    await renderModal({ expectedDate: '2026-12-09' });
+    const text = screen.getByTestId('document-picker-empty').textContent;
+    expect(text).toContain('remittanceNoDueItemsUntil');
+    expect(text).not.toContain('count');
+  });
+
+  it('a search with no match keeps the generic empty sentence even with an expected date', async () => {
+    availableAnswers.push(page([due(1)], 1), page([], 0, 2));
+    await renderModal({ expectedDate: '2026-12-09' });
+    fireEvent.change(search(), { target: { value: 'zzz' } });
+    await flush(300);
+    expect(screen.getByTestId('document-picker-empty')).toHaveTextContent(/^remittanceNoDueItems$/);
   });
 
   it('toasts the translated load error and shows an empty list', async () => {

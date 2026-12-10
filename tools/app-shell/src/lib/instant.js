@@ -17,6 +17,7 @@
  * which is what this assumes, and it is stated here rather than buried in a component so there is
  * one place to revisit when NEO starts emitting the zone. A string that DOES carry a zone (`Z` or
  * an offset) is parsed as-is and this assumption never applies to it.
+ * (Product Movements' `etgoProcessTime` already does: it carries the server offset, ETP-6620.)
  */
 
 /** `yyyy-MM-dd` with a time but no `Z` and no `±HH:mm` — the shape NEO emits. */

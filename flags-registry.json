@@ -2732,6 +2732,71 @@
         "e2e": []
       },
       "deferredItems": []
+    },
+    {
+      "id": "psd2-sync-refresh",
+      "description": "Refresh first on the manual bank sync (\"Sync now\") of PSD2-connected financial accounts in Etendo (ETP-6500). Off: the sync only reads what Salt Edge already stored, which the bank updates once a night, so a payment of today shows about 24 h later. On: the sync first asks Salt Edge to refresh the connection (a user-requested refresh is not charged and does not count against the PSD2 limit of 4 per day), waits at most 20 s inside the account's sync lock, then imports what Salt Edge holds. A refresh that is refused (cooldown), already running, still running after 20 s, failed or that needs a reconnect never blocks the import; the answer adds importedCount, refreshOutcome and nextRefreshInMinutes and a translated message with a code (BANK_SYNC_NO_NEW_TRANSACTIONS, BANK_REFRESH_IN_PROGRESS, BANK_REFRESH_COOLDOWN, BANK_REFRESH_FAILED, BANK_RECONNECT_REQUIRED). Each manual sync writes one PSD2_FINACC_LOG row with source MS (Manual sync). NOT gated: the five PSD2 module messages reworded by ClassicMessageRemap (group D) on every NEO and MCP exit whether the flag is on or off (intended), the scheduled process and Classic's Get Bank Statement (never refresh), duplicate detection (unchanged), pending movements (not imported), and the MS list value and the log row of the PSD2 module, which only a refresh-first sync writes. The MCP's syncBank calls the same endpoint, so it refreshes too.",
+      "owner": "Agustin-Calderon",
+      "jira": "ETP-6500",
+      "created": "2026-12-09",
+      "flag": {
+        "key": "psd2-sync-refresh",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027. Revisit once the refresh-first sync is validated against real banks (the 20 s wait and the cooldown wording). Retirement means every manual sync refreshes first: unwrap the Psd2SyncRefreshFlag check in FinancialAccountBankConnectionHandler.handleSync (always call fetchAccountTransactionsWithResult with refreshFirst true and drop the two-argument branch), delete Psd2SyncRefreshFlag.java (and its test), FLAG_PSD2_SYNC_REFRESH from GoFeatureFlags and the com.etendoerp.go docs section; the refreshFirst parameter of the PSD2 module's AccountTransactionsSync can then become unconditional.",
+        "symbols": [
+          "psd2-sync-refresh",
+          "PSD2_SYNC_REFRESH",
+          "Psd2SyncRefreshFlag"
+        ],
+        "$symbolsComment": "Backend-only flag: nothing in the browser evaluates it and no key is declared in flag-keys.js. The constant is GoFeatureFlags.FLAG_PSD2_SYNC_REFRESH and its one evaluator Psd2SyncRefreshFlag (com.etendoerp.go); retiring the flag is a grep for that class."
+      },
+      "$gatingComment": "Toggle point in com.etendoerp.go: FinancialAccountBankConnectionHandler.handleSync passes refreshFirst = Psd2SyncRefreshFlag.isEnabled() to the PSD2 module (com.etendoerp.psd2.bank.integration, which does not know the flag). Per account on a hosted arm, evaluated for the ETGO_ACCOUNT email of the request user.",
+      "paths": [],
+      "$pathsComment": "Owned files are in com.etendoerp.go (see its contribution). The PSD2 module's ConnectionRefresher, SaltEdgeApiException and AccountTransactionsSync.refreshFirst are in another repo and read no flag."
+    },
+    {
+      "id": "custom-fields",
+      "description": "Custom fields (etendo-ai/etendo-ai#12, epic ETP-3504; built on the ETP-5977 configurable attributes PoC): an admin defines extra fields (text, number, date, list) on the main windows, users fill them per record, and they show as a tab and as grid columns. Backend-only flag, evaluated per account. ETP-6587 registers it and gates the backend; ETP-6589 (settings page), ETP-6590 (tab), ETP-6591 (grid columns) and ETP-6592 (E2E, rollout) build on it. The ETGO_ATTR_* tables and their AD ship unconditionally: the flag gates behaviour, not schema.",
+      "owner": "RomanMagnoli",
+      "jira": "ETP-6587",
+      "created": "2026-12-04",
+      "flag": {
+        "key": "custom-fields",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, set on 2026-12-04 when the flag was registered; to be confirmed with product once ETP-6592 plans the alpha rollout. Retirement means custom fields ship to everyone: unwrap the toggle points that read the flag (the refusalIfDisabled call in the three attribute-definition handlers, the refusalForListParameters call in NeoServletSupport.handleWithDefaultStep and the customFields capability in SFWindowAccessMap), delete CustomFieldsFlag and its test and the ETGO_CustomFieldsDisabled catalog key, delete FLAG_CUSTOM_FIELDS from GoFeatureFlags, drop the capability key from the menu.json item and any SPA check, delete the hosted Datadog setting, delete the flag object and keep this entry.",
+        "symbols": [
+          "custom-fields",
+          "customFields",
+          "FLAG_CUSTOM_FIELDS",
+          "ConfigurableAttributes",
+          "configurable-attributes"
+        ],
+        "$symbolsComment": "Backend-only flag: no key in flag-keys.js, on purpose (docs/feature-flags.md, backend-only flags). The frontend trail will be the capability name customFields read off SFWindowAccessMap (ETP-6587 adds it, ETP-6589 reads it in the menu item). The backend trail is CustomFieldsFlag. ConfigurableAttributes / configurable-attributes find the PoC workbench page and its dev route, which never name the flag. ETGO_FLAG_CUSTOM_FIELDS is the local env arm, only spelled in docs and javadoc. The hosted Datadog setting does not exist yet.",
+        "capability": {
+          "field": "customFields",
+          "sources": [
+            "com.etendoerp.go SFWindowAccessMap webhook response (capabilities.customFields, ETP-6587), evaluated per account with the tenant as clientId"
+          ]
+        }
+      },
+      "$gatingComment": "ONE evaluator, the backend, evaluated at request entry. Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the request user>).with(clientId), same pattern as invoice-inbox. Off answers 403 feature_disabled (messageKeys [ETGO_CustomFieldsDisabled]) on every entity of the attribute-definition spec (attributeDefinition incl. attributeTargets=true, attributeValue, enumOption: @NeoExtension pre-hooks calling CustomFieldsFlag.refusalIfDisabled) and on any NEO CRUD request of any spec carrying attrGrid, attrFilters, attrFilterDef/Min/Max/Prefix/Eq, attrSortDef or attrSortDir (one shared toggle point, CustomFieldsFlag.refusalForListParameters in NeoServletSupport.handleWithDefaultStep; requests without those parameters are untouched and do not evaluate the flag), and publishes capabilities.customFields false. Exception on REST writes: NeoWritePreflight runs before the pre-hooks, so off a POST/PUT carrying a reference (spec/table of a definition, attributeDefinition of a value or an option) answers 422 REFERENCE_NOT_ALLOWED before the 403 (its selector is itself behind the gate), a missing row 404 and an unknown reference 400 unknown_reference; nothing is persisted on any path, clients read capabilities.customFields, never a write's status. CustomFieldsFlag (com.etendoerp.go.attributes) is the only reader of the key.",
+      "paths": [
+        "tools/app-shell/src/pages/ConfigurableAttributesWorkbenchPage.jsx",
+        "tools/app-shell/src/pages/configurableAttributeTargetLabel.js"
+      ],
+      "$pathsComment": "PoC workbench page (ETP-5977); ETP-6589 turns it into the Settings page and moves these paths with it.",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/pages/__tests__/configurableAttributeTargetLabel.vitest.js",
+            "note": "PoC (ETP-5977): label of each target table in the workbench selector."
+          }
+        ]
+      }
     }
   ]
 }

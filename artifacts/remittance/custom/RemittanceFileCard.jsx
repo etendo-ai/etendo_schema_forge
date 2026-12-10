@@ -13,7 +13,7 @@ import {
   readinessProblemText,
   refreshRemittanceLine,
 } from './remittanceFileApi.js';
-import { clearDueSettledLines, refreshRemittanceInPlace, registerReadinessRecheck, setDueSettledLines } from './dueSettledLinesStore.js';
+import { clearDueSettledLines, refreshRemittanceInPlace, registerReadinessRecheck, setConfirmBlockedByReadiness, setDueSettledLines } from './dueSettledLinesStore.js';
 
 // ETP-6247 — light and consistent with the app's notices (InfoBanner tokens): a left-accented strip, not a
 // card with a header, so it does not dominate the page. Problems: warning strip; ready: one discreet line.
@@ -200,6 +200,10 @@ function ReadinessCard({ data, apiBaseUrl, creditorValid = false }) {
   const { loading, failed } = state;
   const problems = (state.readiness?.problems ?? []).filter((problem) => !(creditorValid && isCreditorIdProblem(problem)));
   const readiness = state.readiness && { ...state.readiness, problems, ready: state.readiness.ready || problems.length === 0 };
+  // The header's «Confirmar» follows the same state as the strip below: disabled exactly while it shows problems.
+  const blocked = !failed && Boolean(readiness) && !readiness.ready;
+  useEffect(() => { setConfirmBlockedByReadiness(remittanceId, blocked); }, [remittanceId, blocked]);
+  useEffect(() => () => setConfirmBlockedByReadiness(remittanceId, false), [remittanceId]);
   const recheck = (
     <Button
       type="button"

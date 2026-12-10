@@ -856,7 +856,7 @@ check-modules: ## Check every Etendo repo/module is on its expected branch (FETC
 	@node scripts/check-modules.js $(if $(filter 0,$(FETCH)),--no-fetch,) $(if $(ONLY),--only=$(ONLY),) $(if $(ROOT),--root=$(ROOT),) $(if $(ALL_ENVS),--all-envs,)
 
 .PHONY: checkout-modules
-checkout-modules: ## Move base repos (BASE_MOD=develop) and fixed-on-epic modules (EPIC_MOD=epic/ETP-3504) to their branch (PULL=1 also pulls; FETCH=0, ONLY=a,b, ROOT=<env path>)
+checkout-modules: ## Move base repos (BASE_MOD=develop) and etendo_core, the only repo fixed on epic (EPIC_MOD=epic/ETP-3504), to their branch (PULL=1 also pulls; FETCH=0, ONLY=a,b, ROOT=<env path>)
 	@node scripts/checkout-modules.js $(if $(filter 1,$(PULL)),--pull,) $(if $(filter 0,$(FETCH)),--no-fetch,) $(if $(BASE_MOD),--base-mod=$(BASE_MOD),) $(if $(EPIC_MOD),--epic-mod=$(EPIC_MOD),) $(if $(ONLY),--only=$(ONLY),) $(if $(ROOT),--root=$(ROOT),)
 
 # --- CI parity -------------------------------------------------------------
