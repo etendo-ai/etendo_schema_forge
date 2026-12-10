@@ -1,0 +1,37 @@
+# The scheduled KR2.1 comparison (.github/workflows/mcp-kpis.yml, ETP-6649). Versioned on purpose:
+# it holds no secret, and what the CI measures with must be readable in review.
+#
+# Same policy as config.example.toml: literal values here, only the NAME of the API key variable.
+# The OAuth tokens and seed manifests of both targets come from the MCP_KPIS_STATE secret, restored
+# into .auth/ and .seeds/ before the run and written back after it (Holded may rotate its refresh
+# token).
+
+[provider]
+name = "openai"
+# THE OKR MEASUREMENT MODEL: etendo-kpis' `kr21:load` refuses any other (ETP-5850).
+model = "gemini/gemini-3.8-flash"
+base_url = "https://llm.etendo.software/v1"
+api_key_env = "ETENDO_PROXY_API_KEY"
+temperature = 0
+
+[run]
+max_steps = 50
+feedback_tools = false
+max_result_chars = 200000
+concurrency = 4
+
+# A dedicated tenant on experimental, seeded once by hand (`make mcp-seed TARGET=ci-experimental`)
+# and reused by every run: the comparison runs with --accept-reused.
+[targets.ci-experimental]
+url  = "https://go.experimental.etendo.cloud/mcp"
+auth = "oauth"
+platform = "etendo-go"
+scopes = "etendo:read etendo:write"
+redirect_port = 8765
+
+# A Holded account dedicated to the CI, authorized once with the Operator role (the suite writes).
+[targets.holded]
+url  = "https://mcp.holded.com/mcp"
+auth = "oauth"
+platform = "holded"
+redirect_port = 8767

@@ -117,6 +117,11 @@ RUNS_DIR = Path(__file__).resolve().parent.parent / "runs"
 # Same value as runner.fixture.TOOL_NOT_OFFERED (not imported: see RUNS_DIR).
 TOOL_NOT_OFFERED = "tool not offered"
 
+# compare.json `freshnessPolicy` (ETP-6649): `fresh` is D50 as is; `reused` (--accept-reused) also
+# counts a `clean` target as official. Absent in comparisons written before it: `fresh`.
+FRESHNESS_POLICY_FRESH = "fresh"
+FRESHNESS_POLICY_REUSED = "reused"
+
 # Pins that legitimately differ between the two runs of a stability pair.
 _VOLATILE_PINS = {"compareId", "startedAt", "finishedAt", "initializedAt", "checkedAt",
                   "freshness", "concurrency"}
@@ -623,7 +628,12 @@ def build_summary(compare_dir: Path) -> dict[str, Any]:
                                    "reasons": freshness_reasons(fresh),
                                    # Plan §9 q14: what a `fresh` target could not check.
                                    "unverifiable": fresh.get("unverifiable") or []}
-    official = all(f["status"] == "fresh" for f in freshness.values())
+    # D50, plan §5.9: official needs every target `fresh`. ETP-6649: a comparison started with
+    # --accept-reused (the scheduled CI, which keeps one seeded environment per target) also takes
+    # `clean` — only harness-marker leftovers of earlier runs. `dirty` and `unverified` never count.
+    policy = compare.get("freshnessPolicy") or FRESHNESS_POLICY_FRESH
+    accepted = ("fresh", "clean") if policy == FRESHNESS_POLICY_REUSED else ("fresh",)
+    official = all(f["status"] in accepted for f in freshness.values())
 
     starts = [compare.get("startedAt")] if compare.get("startedAt") else []
     ends = [compare.get("finishedAt")] if compare.get("finishedAt") else []
@@ -640,6 +650,7 @@ def build_summary(compare_dir: Path) -> dict[str, Any]:
         "compareId": compare.get("compareId") or compare_dir.name,
         "rule": {**descriptor, "versionAtRun": (compare.get("decision") or {}).get("ruleVersion")},
         "official": official,
+        "freshnessPolicy": policy,
         "freshness": freshness,
         "repeat": repeat,
         "kr": kr,
@@ -764,7 +775,9 @@ def render_markdown(summary: dict[str, Any]) -> str:
         "",
     ]
     if not summary["official"]:
-        lines += ["Unofficial: an official number needs every target `fresh` (plan §5.9).", ""]
+        lines += ["Unofficial: an official number needs every target `fresh` (plan §5.9)"
+                  + (", or `clean` with --accept-reused" if summary.get("freshnessPolicy") == FRESHNESS_POLICY_REUSED
+                     else "") + ".", ""]
     lines += ["| Target | Status | Checked at | Initialized at | Seed | Not verifiable |",
               "|---|---|---|---|---|---|"]
     for name, fresh in summary["freshness"].items():
@@ -887,13 +900,16 @@ def official_label(summary: dict[str, Any]) -> str:
     """`OFFICIAL`, `UNOFFICIAL`, or `OFFICIAL — N entities not verifiable on <t> (tools not offered)`.
 
     Plan §9 q14: a run may be official while a target's MCP does not offer the
-    tool some entities are checked with; the headline must say so.
+    tool some entities are checked with; the headline must say so. ETP-6649: a run
+    official under --accept-reused reads `OFFICIAL (reused environment)`.
     """
     if not summary["official"]:
         return "UNOFFICIAL"
+    head = ("OFFICIAL (reused environment)" if summary.get("freshnessPolicy") == FRESHNESS_POLICY_REUSED
+            else "OFFICIAL")
     parts = [f"{len(f['unverifiable'])} entit{'y' if len(f['unverifiable']) == 1 else 'ies'} not verifiable on {name}"
              for name, f in summary["freshness"].items() if f.get("unverifiable")]
-    return "OFFICIAL — " + "; ".join(parts) + " (tools not offered)" if parts else "OFFICIAL"
+    return f"{head} — " + "; ".join(parts) + " (tools not offered)" if parts else head
 
 
 def freshness_reasons(fresh: dict[str, Any]) -> list[str]:

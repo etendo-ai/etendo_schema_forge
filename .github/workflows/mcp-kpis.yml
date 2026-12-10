@@ -1,0 +1,118 @@
+name: MCP KR2.1 comparison
+
+# ETP-6649: the weekly Etendo GO vs Holded comparison behind KR2.1, measured without a human.
+#
+# Both targets (config.ci.toml) are reused between runs: seeded once by hand, so the comparison runs
+# with --accept-reused (a `clean` target counts as official; `dirty`/`unverified` do not). Their
+# OAuth tokens and seed manifests live in the MCP_KPIS_STATE secret (mcp-tests/scripts/ci-state.sh)
+# and are written back after every run, because a refresh may rotate the token.
+#
+# The summary is published as an artifact and etendo-kpis is notified; its own workflow loads the
+# run into data/manual/agentic.json and opens a PR. Nothing here writes a KPI.
+#
+# Secrets:
+#   ETENDO_PROXY_API_KEY        LLM gateway key (config.ci.toml api_key_env)
+#   MCP_KPIS_STATE              base64 tar.gz of .auth/ + .seeds/ for ci-experimental and holded
+#   MCP_KPIS_STATE_WRITE_TOKEN  token allowed to write this repo's Actions secrets (rewrites the state)
+#   ETENDO_KPIS_DISPATCH_TOKEN  token allowed to send repository_dispatch to etendo-ai/etendo-kpis
+
+on:
+  schedule:
+    - cron: '0 3 * * 1' # Mondays 03:00 UTC
+  workflow_dispatch:
+    inputs:
+      suite:
+        description: Suite under mcp-tests/suites
+        default: okr
+      repeat:
+        description: Measured attempts per probe
+        default: '3'
+      notify_kpis:
+        description: Notify etendo-kpis to load the run
+        type: boolean
+        default: true
+
+# One comparison at a time: two runs on the same reused environments would see each other's records.
+concurrency:
+  group: mcp-kpis
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    defaults:
+      run:
+        working-directory: mcp-tests
+    env:
+      SUITE: ${{ inputs.suite || 'okr' }}
+      REPEAT: ${{ inputs.repeat || '3' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v5
+        with:
+          python-version: '3.12'
+      - run: uv sync --frozen
+
+      - name: Restore CI state
+        env:
+          MCP_KPIS_STATE: ${{ secrets.MCP_KPIS_STATE }}
+        run: printf '%s' "$MCP_KPIS_STATE" | scripts/ci-state.sh unpack
+
+      - name: Compare
+        id: compare
+        env:
+          ETENDO_PROXY_API_KEY: ${{ secrets.ETENDO_PROXY_API_KEY }}
+        # Exit 1 = the run completed but some attempt has a harness error: the summary still exists
+        # and says so. Exit 2 = refused before measuring (auth, preflight, dirty target): fail.
+        run: |
+          set +e
+          uv run python -m runner.cli --config config.ci.toml --targets ci-experimental,holded \
+            --suite "$SUITE" --repeat "$REPEAT" --accept-reused --no-interactive
+          code=$?
+          set -e
+          compare_id=$(ls runs | grep -- '-cmp-' | sort | tail -1)
+          echo "exit $code · compare $compare_id"
+          if [ "$code" -ge 2 ] || [ -z "$compare_id" ] || [ ! -f "runs/$compare_id/summary.json" ]; then
+            echo "::error::comparison refused or summary missing (exit $code)"; exit 1
+          fi
+          echo "compare_id=$compare_id" >> "$GITHUB_OUTPUT"
+          echo "official=$(jq -r .official "runs/$compare_id/summary.json")" >> "$GITHUB_OUTPUT"
+          cat "runs/$compare_id/summary.md" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Write back CI state
+        # Always: a refreshed token must survive a failed comparison too.
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.MCP_KPIS_STATE_WRITE_TOKEN }}
+        run: scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo "$GITHUB_REPOSITORY"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.compare.outputs.compare_id
+        with:
+          name: mcp-kr21-${{ steps.compare.outputs.compare_id }}
+          path: |
+            mcp-tests/runs/${{ steps.compare.outputs.compare_id }}/summary.json
+            mcp-tests/runs/${{ steps.compare.outputs.compare_id }}/summary.md
+          retention-days: 90
+
+      - name: Unofficial run
+        if: steps.compare.outputs.official != 'true'
+        run: |
+          echo "::error::run ${{ steps.compare.outputs.compare_id }} is UNOFFICIAL (a target is dirty or unverified): not sent to etendo-kpis"
+          exit 1
+
+      - name: Notify etendo-kpis
+        if: github.event_name == 'schedule' || inputs.notify_kpis
+        env:
+          GH_TOKEN: ${{ secrets.ETENDO_KPIS_DISPATCH_TOKEN }}
+        run: |
+          gh api repos/etendo-ai/etendo-kpis/dispatches \
+            -f event_type=mcp-kr21-run \
+            -f "client_payload[repo]=$GITHUB_REPOSITORY" \
+            -f "client_payload[run_id]=$GITHUB_RUN_ID" \
+            -f "client_payload[artifact]=mcp-kr21-${{ steps.compare.outputs.compare_id }}" \
+            -f "client_payload[compare_id]=${{ steps.compare.outputs.compare_id }}"
