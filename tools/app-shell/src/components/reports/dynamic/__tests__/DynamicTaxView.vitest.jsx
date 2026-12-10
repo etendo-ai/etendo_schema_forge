@@ -15,7 +15,7 @@ vi.mock('@/components/ui/date-field', () => ({
   DateField: ({ value, onChange, 'data-testid': testId }) => <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
 vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
-  PopupMultiSelector: ({ label, paged, 'data-testid': testId }) => <button type="button" data-testid={testId} data-paged={String(paged)}>{label}</button>,
+  PopupMultiSelector: ({ label, paged, secondaryKey, 'data-testid': testId }) => <button type="button" data-testid={testId} data-paged={String(paged)} data-secondary={secondaryKey ?? ''}>{label}</button>,
 }));
 // Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
 vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
@@ -70,11 +70,30 @@ describe('DynamicTaxView export', () => {
 });
 
 describe('DynamicTaxView pickers', () => {
-  // ETP-6618: a System tax list runs to hundreds of rows, so Impuesto and Categoria de impuesto page; Contacto too (QA pass 1).
-  it('pages the tax, tax-category and contact pickers', async () => {
+  // ETP-6618: a System tax list runs to hundreds of rows, so Impuesto and Categoria de impuesto page; Contacto too (QA pass 1),
+  // and only Contacto names each row's tax id, as two contacts may share a name.
+  it('pages the tax, tax-category and contact pickers; only the contact one shows the identifier', async () => {
     render(<DynamicTaxView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" />);
     await screen.findByTestId('DynamicTaxView__table');
-    const paged = (name) => screen.getByTestId(`DynamicReportPanel__${name}`).dataset.paged;
-    expect([paged('taxIds'), paged('taxCategoryIds'), paged('bPartnerId')]).toEqual(['true', 'true', 'true']);
+    const picker = (name) => screen.getByTestId(`DynamicReportPanel__${name}`).dataset;
+    expect(['taxIds', 'taxCategoryIds', 'bPartnerId'].map((name) => [picker(name).paged, picker(name).secondary]))
+      .toEqual([['true', ''], ['true', ''], ['true', 'identifier']]);
+  });
+});
+
+describe('DynamicTaxView filters (QA pass 1)', () => {
+  it('offers no Tipo Impuesto nor Moneda select, and neither the query nor the export sends taxType or currencyId', async () => {
+    render(<DynamicTaxView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" />);
+    await screen.findByTestId('DynamicTaxView__table');
+    const select = (name) => screen.queryByTestId(`DynamicReportPanel__select-${name}`);
+    expect(['dateType', 'transactionType', 'taxType', 'currencyId'].map((name) => select(name) !== null)).toEqual([true, true, false, false]);
+
+    fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));
+    await waitFor(() => expect(apiFetchMock.mock.calls.some(([url]) => url.endsWith('/render'))).toBe(true));
+    const queryBody = JSON.parse(apiFetchMock.mock.calls.filter(([url]) => url.endsWith('/tax-report')).at(-1)[1].body);
+    for (const sent of [queryBody, renderBody().params]) {
+      expect(sent).toHaveProperty('transactionType');
+      expect(Object.keys(sent).filter((k) => /taxType|currencyId/.test(k))).toEqual([]);
+    }
   });
 });

@@ -1960,6 +1960,34 @@ describe('PopupMultiSelector — maxItems cap and exact names (ETP-6239)', () =>
   });
 });
 
+// ETP-6618 (QA pass 1): `secondaryKey` names a row's second value (the contact's tax id) to tell same-name rows apart.
+describe('PopupMultiSelector — secondaryKey and title (ETP-6618)', () => {
+  const ROWS = [{ id: 'a', name: 'Acme', identifier: 'B111' }, { id: 'b', name: 'Acme', identifier: '' }, { id: 'c', name: 'Beta' }];
+
+  it.each([
+    ['identifier', ['B111', null, null]],
+    [undefined, [null, null, null]],
+  ])('with secondaryKey=%s shows the muted value only on rows that carry one', async (secondaryKey, expected) => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse(ROWS));
+    render(<PopupMultiSelector selector="bpartner" label="Contacts" onChange={vi.fn()} secondaryKey={secondaryKey} />);
+    await user.click(screen.getByText('Contacts'));
+    await waitFor(() => expect(screen.getAllByTestId('PopupMultiSelector__option')).toHaveLength(3));
+    const shown = screen.getAllByTestId('PopupMultiSelector__option')
+      .map((row) => within(row).queryByTestId('PopupMultiSelector__secondary')?.textContent ?? null);
+    expect(shown).toEqual(expected);
+  });
+
+  it('titles the popup with one text node, prefix and label separated by a space', async () => {
+    const user = userEvent.setup();
+    globalThis.fetch = vi.fn().mockResolvedValue(makeSelectorResponse([]));
+    render(<PopupMultiSelector selector="bpartner" label="Contacts" onChange={vi.fn()} />);
+    await user.click(screen.getByText('Contacts'));
+    const title = within(screen.getByTestId('dialog')).getByRole('heading');
+    expect([title.childNodes.length, title.textContent]).toEqual([1, 'selectLabelPrefix Contacts']);
+  });
+});
+
 // ETP-6618: opt-in `paged` — limit/offset requests, an end-of-list sentinel, id dedupe, stale-answer drop and retry.
 describe('PopupMultiSelector — paged list (ETP-6618)', () => {
   const RealIntersectionObserver = globalThis.IntersectionObserver;
