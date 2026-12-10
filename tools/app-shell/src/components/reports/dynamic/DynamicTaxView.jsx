@@ -52,7 +52,7 @@ const SELECTS = [['dateType', 'periodo'], ['transactionType', 'alcance']];
 const SELECT_NAMES = SELECTS.map(([name]) => name);
 // Impuesto and Categoría de impuesto: multi-select, and paged (a System tax list runs to hundreds of rows).
 const TAX_PICKERS = new Set(['tax', 'tax-category']);
-/** The Contacto picker pages too, and names each contact's tax id (else its search key): two contacts may share a name. */
+/** The Contacto picker pages too, and names each contact's tax id (blank when it has none): two contacts may share a name. */
 const CONTACT_PICKER = { paged: true, secondaryKey: 'identifier' };
 
 /** The panel's pickers: the contract's, with the Tax Report's own options. */

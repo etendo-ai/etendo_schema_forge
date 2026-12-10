@@ -567,8 +567,8 @@ export default function reportApiPlugin(options = {}) {
                 'bpartner': {
                   fromWhere: `FROM c_bpartner WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`,
                   orderBy: 'ORDER BY name',
-                  // ETP-6618: `identifier` (tax id, else search key) tells two contacts with the same name apart.
-                  select: `SELECT c_bpartner_id AS id, name, name AS label, COALESCE(NULLIF(taxid, ''), value) AS identifier`
+                  // ETP-6618: `identifier` (the tax id only) tells two contacts with the same name apart.
+                  select: `SELECT c_bpartner_id AS id, name, name AS label, NULLIF(taxid, '') AS identifier`
                 },
                 'product': productQuery,
                 // ETP-6080: same query without the stock clause below (mirrors the servlet's stockScoped=false).
