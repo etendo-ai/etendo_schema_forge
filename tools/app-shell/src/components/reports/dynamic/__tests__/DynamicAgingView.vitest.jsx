@@ -3,6 +3,7 @@
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicAgingTable.jsx
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import contract from '@generated/aging-receivable/report-contract.json';
+import payableContract from '@generated/aging-payable/report-contract.json';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 
 const apiFetchMock = vi.fn();
@@ -42,13 +43,14 @@ const ANSWER = {
 };
 
 let answer;
+let spec = 'aging-receivable';
 function route(url) {
-  if (url.endsWith('/aging-receivable')) return Promise.resolve(typeof answer === 'function' ? answer() : json(answer));
+  if (url.endsWith(`/${spec}`)) return Promise.resolve(typeof answer === 'function' ? answer() : json(answer));
   if (url.endsWith('/render')) return Promise.resolve(json({}));
   if (url.includes('acctschema')) return Promise.resolve(json({ items: [{ id: 'GL1', name: 'Schema' }] }));
   return Promise.resolve(json({ items: [] }));
 }
-const queries = () => apiFetchMock.mock.calls.filter(([url]) => url.endsWith('/aging-receivable')).map(([, init]) => JSON.parse(init.body));
+const queries = () => apiFetchMock.mock.calls.filter(([url]) => url.endsWith(`/${spec}`)).map(([, init]) => JSON.parse(init.body));
 const renderBody = () => JSON.parse(apiFetchMock.mock.calls.filter(([url]) => url.endsWith('/render')).at(-1)[1].body);
 const sent = (name) => trackMock.mock.calls.filter(([event]) => event === name).map(([, props]) => props);
 const renderView = (props = {}) => render(<DynamicAgingView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" {...props} />);
@@ -62,6 +64,7 @@ beforeEach(() => {
   globalThis.URL.createObjectURL = vi.fn(() => 'blob:x');
   globalThis.URL.revokeObjectURL = vi.fn();
   answer = ANSWER;
+  spec = 'aging-receivable';
   trackMock.mockReset();
   apiFetchMock.mockReset();
   apiFetchMock.mockImplementation(route);
@@ -480,5 +483,31 @@ describe('DynamicAgingView — errors', () => {
     expect(error).toHaveTextContent('reportErrorOrgAccess');
     expect(error).not.toHaveTextContent('raw');
     await waitFor(() => expect(sent('report_opened')[0]).toMatchObject({ outcome: 'error', errorCode: 'org_access_denied' }));
+  });
+});
+
+// ETP-6632: the payables report opens the very same view, purely by what its contract declares.
+const reportOf = (c) => ({ id: c.reportId, category: c.category, title: c.title, parameters: c.parameters, sections: c.sections, body: c.body, outputs: c.outputs });
+describe.each([
+  ['aging-receivable', contract, 'sales-invoice'],
+  ['aging-payable', payableContract, 'purchase-invoice'],
+])('DynamicAgingView — %s contract', (specId, c, docWindow) => {
+  beforeEach(() => { spec = specId; });
+
+  it('queries its own NEO spec and emits report_opened with that specName', async () => {
+    renderView({ report: reportOf(c), source: 'menu' });
+    await loaded();
+    expect(apiFetchMock.mock.calls.some(([url]) => url.endsWith(`/sws/neo/${specId}`))).toBe(true);
+    expect(queries()).toHaveLength(1);
+    expect(sent('report_opened')[0]).toMatchObject({ specName: specId, outcome: 'success' });
+  });
+
+  it('opens the invoice in the window declared by its hidden docWindow parameter', async () => {
+    const open = vi.spyOn(window, 'open').mockReturnValue({});
+    renderView({ report: reportOf(c) });
+    await loaded();
+    fireEvent.click(screen.getAllByTestId('DynamicAgingTable__toggle')[0]);
+    fireEvent.click(screen.getByTestId('DynamicAgingTable__openInvoice'));
+    expect(open).toHaveBeenCalledWith(expect.stringMatching(new RegExp(`/${docWindow}/INV1$`)), '_blank');
   });
 });

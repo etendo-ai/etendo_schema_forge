@@ -9,7 +9,7 @@
  * `dynamicTaxReport` (no web flag key): the handler answers the view only when that flag is on, so the screen must ask
  * the very same evaluator. The `flags` map therefore mixes web flag keys and capability keys; their names never collide.
  * ETP-6631: Antigüedad de Cobros joined on its own frontend-only flag `treasury-aging-reports` (`body: 'aging'`,
- * DynamicAgingView). ETP-6632 adds Antigüedad de Pagos by declaring `aging-payable` in the two tables below.
+ * DynamicAgingView). ETP-6632: Antigüedad de Pagos joined by declaring `aging-payable` in the two tables below (same flag, same view).
  */
 import { DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGING_REPORTS } from '@/lib/flags/flag-keys.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY } from '@/lib/capabilityVisibility.js';
@@ -25,6 +25,7 @@ const REPORT_FLAG = Object.freeze({
   'report-general-ledger': DYNAMIC_REPORTS,
   'tax-report': DYNAMIC_TAX_REPORT_CAPABILITY,
   'aging-receivable': TREASURY_AGING_REPORTS,
+  'aging-payable': TREASURY_AGING_REPORTS,
 });
 
 export const DYNAMIC_REPORT_IDS = Object.freeze(new Set(Object.keys(REPORT_FLAG)));
@@ -41,6 +42,7 @@ const NEEDS_DESCRIPTOR = Object.freeze({
   'report-general-ledger': ['body', 'ledger'],
   'tax-report': ['body', 'taxes'],
   'aging-receivable': ['body', 'aging'],
+  'aging-payable': ['body', 'aging'],
 });
 
 /** True when `reportId` has an interactive view and its flag is on. `flags`: flag (or capability) key → on; `report` is its descriptor. */

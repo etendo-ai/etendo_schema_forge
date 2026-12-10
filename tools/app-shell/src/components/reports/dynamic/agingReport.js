@@ -1,7 +1,7 @@
 /**
  * ETP-6631 — the pure part of the aging report's interactive view (`body: 'aging'`): what is sent, what the answer
  * means and what the table does with it. Nothing here names a report: Antigüedad de Cobros joins by declaring
- * `body: 'aging'` in its contract and Antigüedad de Pagos (ETP-6632) will do the same.
+ * `body: 'aging'` in its contract and so does Antigüedad de Pagos (ETP-6632).
  *
  * The answer is the NEO handler's (`AgingReportHandler`): `response.data` is one row per contact
  * (`bPartnerId, bPartner, current, days30 … days150plus, total, credits, net`), each with its `docs[]` when asked for
