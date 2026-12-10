@@ -187,7 +187,8 @@ scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo etendo-ai/etendo_
 ```
 
 The workflow uploads `summary.{json,md}` as the artifact `mcp-kr21-<compareId>` and notifies
-etendo-kpis, whose `agentic-benchmark.yml` loads it with `kr21:load` and opens a PR. A failed scheduled
+etendo-kpis, whose `agentic-benchmark.yml` loads KR2.1 (`kr21:load`) and MARI + ACE (`agentic:load`, from
+the same `summary.json`, which carries each target's exact catalogue size in `catalogues`) and opens a PR. A failed scheduled
 run opens (or comments on) one issue labelled `mcp-kpis-ci` with the log tail and the renewal
 commands above: a refused refresh token needs a browser, so that step stays human.
 

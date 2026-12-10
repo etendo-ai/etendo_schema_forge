@@ -239,6 +239,11 @@ class SummaryTest(unittest.TestCase):
     def test_a_comparison_without_a_policy_reads_as_fresh(self):
         self.assertEqual(self.summary["freshnessPolicy"], "fresh")
 
+    def test_the_summary_carries_each_target_catalogue_size(self):
+        # ETP-6649: ACE-p in etendo-kpis reads the exact tools/list size from the summary.
+        self.assertEqual(self.summary["catalogues"], {"local": {"bytes": 2000, "toolCount": 28},
+                                                      "holded": {"bytes": 8000, "toolCount": 180}})
+
     @staticmethod
     def _fresh_with_unverifiable(unverifiable, status="fresh"):
         def change(compare):

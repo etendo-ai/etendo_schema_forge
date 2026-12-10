@@ -270,6 +270,14 @@ def _catalogue_tokens(run: dict[str, Any]) -> float | None:
     return size / BYTES_PER_TOKEN if isinstance(size, (int, float)) else None
 
 
+def _catalogue(run: dict[str, Any]) -> dict[str, Any] | None:
+    """The exact tools/list size of a target (ACE-p, ETP-6649): bytes and tool count, or None."""
+    cat = ((run.get("server") or {}).get("catalogue") or {})
+    if not isinstance(cat.get("bytes"), (int, float)):
+        return None
+    return {"bytes": cat["bytes"], "toolCount": cat.get("toolCount")}
+
+
 def aggregate_side(target: TargetRecords, probe_id: str, repeat: int,
                    platform: str | None) -> tuple[dict[str, Any], rule.Side]:
     records = target.probes.get(probe_id)
@@ -655,6 +663,8 @@ def build_summary(compare_dir: Path) -> dict[str, Any]:
         "repeat": repeat,
         "kr": kr,
         "stumbleIndicators": stumbles,
+        # ETP-6649: exact catalogue sizes per target, for ACE-p in etendo-kpis.
+        "catalogues": {t.name: _catalogue(t.run) for t in (subject, reference)},
         "tasks": task_rows,
         # Plan §5.5 / S5 review: success that rests on the agent's own word (a
         # refusal with no objective check) is allowed, but never hidden in the
