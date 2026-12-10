@@ -2771,24 +2771,19 @@
       "testSpecs": {
         "unit": [
           {
-            "path": "tools/app-shell/src/pages/__tests__/CustomFieldsSettingsPage.vitest.jsx",
-            "expected": true
+            "path": "tools/app-shell/src/pages/__tests__/CustomFieldsSettingsPage.vitest.jsx"
           },
           {
-            "path": "tools/app-shell/src/pages/custom-fields/__tests__/CustomFieldDialog.vitest.jsx",
-            "expected": true
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/CustomFieldDialog.vitest.jsx"
           },
           {
-            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldsApi.vitest.js",
-            "expected": true
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldsApi.vitest.js"
           },
           {
-            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldTargets.test.js",
-            "expected": true
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldTargets.test.js"
           },
           {
-            "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js",
-            "expected": true
+            "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js"
           }
         ]
       }
