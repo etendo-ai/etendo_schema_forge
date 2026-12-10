@@ -30,14 +30,19 @@ vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', async () => {
       : { field: 'accountingDate', hintKey: 'sifDataTabs.dua.dateAfterAccountingDateNoSii' }),
   };
 });
+const importTaxesProps = { last: null };
 vi.mock('@/windows/custom/shared/SiiImportTaxesSection.jsx', async () => {
   const { createElement } = await import('react');
   return {
-    default: ({ duaRequired, step, accountingRegisterDate, dateHintKey, saveHeaderFirst, readOnly }) => createElement('div', {
+    default: (props) => {
+      importTaxesProps.last = props;
+      const { duaRequired, step, accountingRegisterDate, dateHintKey, saveHeaderFirst, readOnly } = props;
+      return createElement('div', {
       'data-testid': 'stub-import-taxes', 'data-required': String(duaRequired), 'data-step': String(step),
       'data-reference-date': accountingRegisterDate, 'data-hint-key': dateHintKey,
       'data-save-header-first': String(saveHeaderFirst), 'data-read-only': String(readOnly),
-    }),
+      });
+    },
     useSiiDeferredVat: () => false,
   };
 });
@@ -102,6 +107,13 @@ describe('ImportDuaLinesSection — one block, DUA required only for SII', () =>
   beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; });
 
   const checked = { ...draft, etgoImportDua: true, accountingDate: '2026-11-01' };
+
+  // QA CP-40: the rows the import tax block re-reads reach the totals panel through this prop.
+  it('passes onTaxRowsLoaded through to the import tax lines', () => {
+    const onTaxRowsLoaded = vi.fn();
+    renderSection(checked, vi.fn(), { onTaxRowsLoaded });
+    expect(importTaxesProps.last.onTaxRowsLoaded).toBe(onTaxRowsLoaded);
+  });
 
   it('renders the import tax lines inside the DUA block, with no step numbers', () => {
     renderSection(checked);

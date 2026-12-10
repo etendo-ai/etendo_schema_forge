@@ -109,7 +109,7 @@ function UncheckConfirmDialog({ ui, open, onConfirm, onCancel }) {
 
 export default function ImportDuaLinesSection({
   data, savedData, recordId, apiBaseUrl, token, isDocumentReadOnly = false, windowReadOnly = false,
-  onFieldChange, onHeaderRefresh,
+  onFieldChange, onHeaderRefresh, onTaxRowsLoaded,
 }) {
   const ui = useUI();
   const [confirmUncheck, setConfirmUncheck] = useState(false);
@@ -199,6 +199,7 @@ export default function ImportDuaLinesSection({
             readOnly={taxRowsReadOnly}
             saveHeaderFirst={saveHeaderFirst}
             onHeaderRefresh={onHeaderRefresh}
+            onTaxRowsLoaded={onTaxRowsLoaded}
             deferredVat={deferredVat}
             accountingRegisterDate={getDateVal(dateReference.field)}
             dateHintKey={dateReference.hintKey}

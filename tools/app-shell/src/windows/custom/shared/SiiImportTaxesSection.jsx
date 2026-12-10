@@ -30,8 +30,9 @@ import { isDuaDateAfterAccountingDate, useSiiImportDuaEnabled } from '@/windows/
  * the same figure the SII module sends as the DUA total, `SIISOAPUtils.createDeferredVATInvoicesRegistry`).
  * The invoice totals panel below the Lines tab already includes the manual rows
  * (C_INVOICETAX_TRG2 adds their tax amount to the grand total) and shows their tax amount on a row
- * of its own, plus the same "Total DUA" as an informative row (`useImportTaxSummary`,
- * PurchaseInvoiceBottomPanel).
+ * of its own (`useImportTaxSummary`, PurchaseInvoiceBottomPanel), fed with the rows this block
+ * re-reads after each write (`onTaxRowsLoaded`). The "Total DUA" lives only here, not in the
+ * invoice totals (QA CP-41: it read as one more amount to pay).
  *
  * Classic parity (module SII, purchase invoice "Tax" tab): an import is declared by adding manual
  * tax lines (`C_InvoiceTax` with `Recalculate = 'N'`) next to the ones the invoice lines generate.
@@ -48,8 +49,8 @@ import { isDuaDateAfterAccountingDate, useSiiImportDuaEnabled } from '@/windows/
  * Saving: each row saves ITSELF as soon as it is complete — on choosing the tax, on committing the
  * base (blur / Enter), on leaving the DUA field, on picking the DUA date. An incomplete row stays a
  * local draft with its empty required cells outlined in red; nothing is sent until it is complete.
- * A saved row only PATCHes when a value really changed. Each write re-reads the rows and the header
- * totals (`onHeaderRefresh`).
+ * A saved row only PATCHes when a value really changed. Each write re-reads the rows (handed to
+ * `onTaxRowsLoaded`) and the header totals (`onHeaderRefresh`).
  *
  * DUA / DUA date per line with Multiple DUA: REQUIRED only when the organization files SII for the
  * invoice (`duaRequired`, resolved by the caller like the SIF tab). Classic declares that rule in
@@ -279,15 +280,6 @@ export function importDuaTotal(rows) {
     total = round2((total ?? 0) + (base ?? 0) + (amount ?? 0));
   }
   return total;
-}
-
-/**
- * "Total DUA" of the invoice's saved tax lines (as `GET <neo>/purchase-invoice/tax` serves them):
- * `importDuaTotal` over the manual rows, mapped exactly as the block maps them — so the block's
- * line and the totals panel's row (PurchaseInvoiceBottomPanel) read one figure. Null when none.
- */
-export function importDuaTotalOfServerRows(serverRows) {
-  return importDuaTotal(selectImportTaxRows(serverRows).map(serverRowToRow));
 }
 
 /** Sum of the tax amount of the manual (Recalculate = N) tax lines of an invoice, 2 decimals. */
@@ -680,40 +672,57 @@ export function useSiiDeferredVat({ apiBaseUrl, recordId, enabled, refreshKey })
   return deferredVat;
 }
 
-const EMPTY_IMPORT_TAX_SUMMARY = Object.freeze({ taxAmount: 0, duaTotal: null });
-
 /**
- * ETP-6284 — what the invoice totals panel shows of the invoice's manual tax lines (the import
- * taxes of an import with DUA), read from `GET <neo>/purchase-invoice/tax?parentId=<id>`:
- * `taxAmount` (their tax amount, shown apart from the line taxes) and `duaTotal` (the block's
- * "Total DUA", `importDuaTotalOfServerRows`, shown as an informative breakdown row). Fetched while
- * `enabled`, refetched whenever `refreshKey` changes (the header totals move on every tax-line
- * write); `{ taxAmount: 0, duaTotal: null }` while loading or on any failure, so the totals panel
- * falls back to its single tax row and no DUA row.
+ * ETP-6284 — the tax amount of the invoice's manual tax lines (the import taxes of an import with
+ * DUA), for the invoice totals panel to show apart from the line taxes. Read from
+ * `GET <neo>/purchase-invoice/tax?parentId=<id>` while `enabled`, and refetched whenever
+ * `refreshKey` changes; 0 while loading or on any failure, so the totals panel falls back to its
+ * single tax row.
+ *
+ * `applyRows(rows)` sets the amount straight from a `/tax` response the caller already holds — the
+ * import tax block hands over the rows it re-reads after each of its own writes
+ * (`onTaxRowsLoaded`), so the totals panel never waits for, nor depends on, a header field moving
+ * (QA CP-40: right after "Añadir línea compensatoria" the panel kept the pre-compensation amount
+ * and split the tax row as −X / +X until a page reload). The amount is always `manualTaxAmount`
+ * over a `/tax` response, the same computation on load and after a write. A fetch that was already
+ * in flight when newer rows arrive is discarded, so it cannot overwrite them with an older read.
+ *
+ * @returns {{ taxAmount: number, applyRows: (rows: object[]) => void }}
  */
 export function useImportTaxSummary({ apiBaseUrl, recordId, enabled, refreshKey }) {
   const apiFetch = useApiFetch(apiBaseUrl);
-  const [summary, setSummary] = useState(EMPTY_IMPORT_TAX_SUMMARY);
+  const [taxAmount, setTaxAmount] = useState(0);
+  // Bumped by every fetch start and every applyRows: only the latest source may set the amount.
+  const seqRef = useRef(0);
+  const enabledRef = useRef(false);
+  enabledRef.current = Boolean(enabled && recordId && apiBaseUrl);
   useEffect(() => {
+    const seq = ++seqRef.current;
     if (!enabled || !recordId || !apiBaseUrl) {
-      setSummary(EMPTY_IMPORT_TAX_SUMMARY);
+      setTaxAmount(0);
       return undefined;
     }
-    let cancelled = false;
     apiFetch(`/tax?parentId=${encodeURIComponent(recordId)}`)
       .then(async res => {
         if (!res.ok) throw new Error(String(res.status));
         const body = await res.json();
-        const list = body?.response?.data ?? (Array.isArray(body) ? body : []);
-        const rows = Array.isArray(list) ? list : [];
-        if (!cancelled) {
-          setSummary({ taxAmount: manualTaxAmount(rows), duaTotal: importDuaTotalOfServerRows(rows) });
-        }
+        if (seq === seqRef.current) setTaxAmount(manualTaxAmount(taxRowsOfBody(body)));
       })
-      .catch(() => { if (!cancelled) setSummary(EMPTY_IMPORT_TAX_SUMMARY); });
-    return () => { cancelled = true; };
+      .catch(() => { if (seq === seqRef.current) setTaxAmount(0); });
+    return () => { seqRef.current += 1; };
   }, [apiFetch, apiBaseUrl, recordId, enabled, refreshKey]);
-  return summary;
+  const applyRows = useCallback((rows) => {
+    if (!enabledRef.current) return;
+    seqRef.current += 1;
+    setTaxAmount(manualTaxAmount(Array.isArray(rows) ? rows : []));
+  }, []);
+  return { taxAmount, applyRows };
+}
+
+/** The rows of a NEO list response (`response.data`, or a bare array); [] otherwise. */
+function taxRowsOfBody(body) {
+  const list = body?.response?.data ?? (Array.isArray(body) ? body : []);
+  return Array.isArray(list) ? list : [];
 }
 
 /** The tax amount alone of {@link useImportTaxSummary} (0 while loading or on any failure). */
@@ -723,7 +732,7 @@ export function useManualTaxTotal(props) {
 
 function ImportTaxesBlock({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
-  deferredVat = false, accountingRegisterDate = null, dateHintKey = 'sifDataTabs.dua.dateAfterAccountingDate',
+  onTaxRowsLoaded, deferredVat = false, accountingRegisterDate = null, dateHintKey = 'sifDataTabs.dua.dateAfterAccountingDate',
   saveHeaderFirst = false,
 }) {
   const apiFetch = useApiFetch(apiBaseUrl);
@@ -758,12 +767,14 @@ function ImportTaxesBlock({
       const manual = selectImportTaxRows(all).map(serverRowToRow);
       persistedRef.current = Object.fromEntries(manual.map(r => [r.id, r]));
       setAllServerRows(all);
+      // The totals panel reads its import tax amount from these same rows (QA CP-40).
+      onTaxRowsLoaded?.(all);
       // Keep the local drafts (not saved yet) after the saved rows.
       setRows(prev => [...manual, ...prev.filter(r => !r.id)]);
     } catch (err) {
       toast.error(err?.message || ui('networkError'));
     }
-  }, [recordId, apiBaseUrl, apiFetch, ui]);
+  }, [recordId, apiBaseUrl, apiFetch, ui, onTaxRowsLoaded]);
 
   useEffect(() => { load(); }, [load]);
 
@@ -1072,7 +1083,7 @@ function ImportTaxesBlock({
 
 export default function SiiImportTaxesSection({
   ui, multiDua, duaRequired = true, recordId, data, apiBaseUrl, token, readOnly, onHeaderRefresh,
-  deferredVat = false, accountingRegisterDate = null, dateHintKey, saveHeaderFirst = false,
+  onTaxRowsLoaded, deferredVat = false, accountingRegisterDate = null, dateHintKey, saveHeaderFirst = false,
 }) {
   const enabled = useSiiImportDuaEnabled();
   if (!enabled) return null;
@@ -1087,6 +1098,7 @@ export default function SiiImportTaxesSection({
       token={token}
       readOnly={readOnly}
       onHeaderRefresh={onHeaderRefresh}
+      onTaxRowsLoaded={onTaxRowsLoaded}
       deferredVat={deferredVat}
       accountingRegisterDate={accountingRegisterDate}
       dateHintKey={dateHintKey}
