@@ -201,7 +201,7 @@ describe('createField', () => {
       if (method === 'POST' && path.includes('enumOption')) return refused('Bad option');
       return ok([{ id: 'F1', spec: 'S1', dataType: 'L' }]);
     });
-    await expect(createField(apiFetch, ui, input)).rejects.toMatchObject({ message: 'Bad option' });
+    await expect(createField(apiFetch, ui, input)).rejects.toMatchObject({ message: 'Bad option', partialCreate: false });
     expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/attribute-definition/attributeDefinition/F1' });
   });
 
@@ -211,7 +211,7 @@ describe('createField', () => {
       if (path.includes('enumOption')) return refused('Bad option');
       return ok([{ id: 'F1' }]);
     });
-    await expect(createField(apiFetch, ui, input)).rejects.toMatchObject({ message: 'Bad option' });
+    await expect(createField(apiFetch, ui, input)).rejects.toMatchObject({ message: 'Bad option', partialCreate: true });
   });
 
   it('fails when the backend answers no created row', async () => {

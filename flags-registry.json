@@ -2768,16 +2768,30 @@
         "tools/app-shell/src/pages/custom-fields/customFieldTargets.js"
       ],
       "$pathsComment": "ETP-6589: the Settings > Custom fields page (route custom-fields, menu entry gated by capability [customFields, isAdminOrClientAdmin]) replaced the ETP-5977 PoC workbench, which was deleted with its dev routes and its target-label helper. The menu item and the CUSTOM_FIELDS_CAPABILITY constant (lib/capabilityVisibility.js) are found by the customFields symbol.",
-      "deferredItems": [
-        {
-          "id": "settings-page-tests",
-          "kind": "open",
-          "note": "ETP-6589 shipped the Settings page without its own tests; they go to tester-functional: the closed gate (no capability, no admin, capabilities not loaded), definition CRUD (create of each type, list with options, edit, reorder, deactivate/reactivate, the three valueCount states: >0 no delete and type locked, 0 plain delete, absent warning dialog with deactivate-instead), the backend 422 shown as it comes, the window list grouping/labels (customFieldTargets.js) and the request helpers (customFieldsApi.js). The PoC test of the deleted target-label helper was removed with it.",
-          "refs": [
-            "docs/generated-custom-windows/custom-fields.md"
-          ]
-        }
-      ]
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/pages/__tests__/CustomFieldsSettingsPage.vitest.jsx",
+            "expected": true
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/CustomFieldDialog.vitest.jsx",
+            "expected": true
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldsApi.vitest.js",
+            "expected": true
+          },
+          {
+            "path": "tools/app-shell/src/pages/custom-fields/__tests__/customFieldTargets.test.js",
+            "expected": true
+          },
+          {
+            "path": "tools/app-shell/src/lib/__tests__/capabilityVisibility.test.js",
+            "expected": true
+          }
+        ]
+      }
     }
   ]
 }

@@ -1,0 +1,134 @@
+// @covers tools/app-shell/src/pages/custom-fields/CustomFieldDialog.jsx
+import { vi, describe, it, expect, beforeEach } from 'vitest';
+import React from 'react';
+import { render, screen } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+
+const ui = vi.hoisted(() => (key) => key);
+vi.mock('@/i18n', () => ({ useUI: () => ui }));
+
+import CustomFieldDialog from '../CustomFieldDialog.jsx';
+
+const onSubmit = vi.fn();
+const onCancel = vi.fn();
+
+function renderDialog(props = {}) {
+  return render(<CustomFieldDialog open onSubmit={onSubmit} onCancel={onCancel} {...props} />);
+}
+
+describe('CustomFieldDialog', () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it('requires a name before submitting', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText('customFieldsNameRequired')).toBeInTheDocument();
+  });
+
+  it('submits the trimmed name with the chosen type and no options for a non list type', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.type(screen.getByTestId('CustomFieldDialog__name'), '  Serie ');
+    await user.click(screen.getByTestId('CustomFieldDialog__type-N'));
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).toHaveBeenCalledWith({ name: 'Serie', dataType: 'N', options: [] });
+  });
+
+  it('blocks a list without options and says so', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.type(screen.getByTestId('CustomFieldDialog__name'), 'Color');
+    await user.click(screen.getByTestId('CustomFieldDialog__type-L'));
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).not.toHaveBeenCalled();
+    expect(screen.getByText('customFieldsOptionsRequired')).toBeInTheDocument();
+  });
+
+  it('submits a list with its filled options in order, dropping blank rows', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.type(screen.getByTestId('CustomFieldDialog__name'), 'Color');
+    await user.click(screen.getByTestId('CustomFieldDialog__type-L'));
+    await user.type(screen.getAllByTestId('CustomFieldDialog__option')[0], 'Red{Enter}');
+    await user.type(screen.getAllByTestId('CustomFieldDialog__option')[1], '   {Enter}');
+    await user.type(screen.getAllByTestId('CustomFieldDialog__option')[2], ' Blue ');
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Color', dataType: 'L', options: [{ id: undefined, name: 'Red' }, { id: undefined, name: 'Blue' }],
+    });
+  });
+
+  it('keeps the id of an existing option and lets the user reorder it', async () => {
+    const user = userEvent.setup();
+    renderDialog({
+      field: { id: 'F1', name: 'Color', dataType: 'L', valueCount: 0 },
+      initialOptions: [{ id: 'o1', name: 'Red' }, { id: 'o2', name: 'Blue' }],
+    });
+    await user.click(screen.getAllByTestId('CustomFieldDialog__optionDown')[0]);
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).toHaveBeenCalledWith({
+      name: 'Color', dataType: 'L', options: [{ id: 'o2', name: 'Blue' }, { id: 'o1', name: 'Red' }],
+    });
+  });
+
+  it('locks the other type cards and shows the plural hint when the field has values', () => {
+    renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T', valueCount: 3 } });
+    expect(screen.getByTestId('CustomFieldDialog__type-T')).toBeEnabled();
+    expect(screen.getByTestId('CustomFieldDialog__type-N')).toBeDisabled();
+    expect(screen.getByTestId('CustomFieldDialog__type-L')).toBeDisabled();
+    expect(screen.getByTestId('CustomFieldDialog__typeLocked')).toHaveTextContent('customFieldsTypeLockedHint');
+    expect(screen.getByTestId('CustomFieldDialog__typeLocked')).not.toHaveTextContent('customFieldsTypeLockedHintOne');
+  });
+
+  it('shows the singular hint for exactly one value', () => {
+    renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T', valueCount: 1 } });
+    expect(screen.getByTestId('CustomFieldDialog__typeLocked')).toHaveTextContent('customFieldsTypeLockedHintOne');
+  });
+
+  it.each([[0], [null], [undefined]])('keeps the type cards open when valueCount is %p', (valueCount) => {
+    renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T', valueCount } });
+    expect(screen.getByTestId('CustomFieldDialog__type-N')).toBeEnabled();
+    expect(screen.queryByTestId('CustomFieldDialog__typeLocked')).not.toBeInTheDocument();
+  });
+
+  it('shows the backend refusal in an alert', () => {
+    renderDialog({ error: 'Cannot change the type' });
+    expect(screen.getByRole('alert')).toHaveTextContent('Cannot change the type');
+  });
+
+  it('does not submit while saving or while the options load', async () => {
+    const user = userEvent.setup();
+    renderDialog({ field: { id: 'F1', name: 'A', dataType: 'L' }, optionsLoading: true });
+    expect(screen.getByTestId('CustomFieldDialog__submit')).toBeDisabled();
+    await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('cancels through the cancel button', async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByTestId('CustomFieldDialog__cancel'));
+    expect(onCancel).toHaveBeenCalled();
+  });
+
+  it('shows the options load error for a list, blocks Save and calls onRetryOptions on retry', async () => {
+    const user = userEvent.setup();
+    const onRetryOptions = vi.fn();
+    renderDialog({
+      field: { id: 'F1', name: 'Color', dataType: 'L' }, optionsError: 'Options down', onRetryOptions,
+    });
+    expect(screen.getByTestId('CustomFieldDialog__optionsError')).toHaveTextContent('Options down');
+    expect(screen.queryByTestId('CustomFieldDialog__option')).not.toBeInTheDocument();
+    expect(screen.getByTestId('CustomFieldDialog__submit')).toBeDisabled();
+    await user.click(screen.getByTestId('CustomFieldDialog__optionsRetry'));
+    expect(onRetryOptions).toHaveBeenCalledTimes(1);
+    expect(onSubmit).not.toHaveBeenCalled();
+  });
+
+  it('does not block Save for a non list field when optionsError is set', () => {
+    renderDialog({ field: { id: 'F1', name: 'A', dataType: 'T' }, optionsError: 'stale' });
+    expect(screen.getByTestId('CustomFieldDialog__submit')).toBeEnabled();
+  });
+});
