@@ -34,9 +34,18 @@ export function getSiiRecords(invoice) {
  * re-sends those records (and only those) as new registrations (A0), even though the invoice
  * is already sent. The backend decides `pending` (`SIIRecordStatus`), so a record rejected after
  * having been accepted (a failed modification) is not pending.
+ *
+ * A list row carries no `aeatsiiRecords` (they are read per invoice, in the detail view only):
+ * it carries `eTGOSiiPendingRecords`, the stored computed column
+ * `C_Invoice.EM_ETGO_Sii_Pending_Records` that applies the same rule in SQL. The records win
+ * when both are present.
  */
 export function hasPendingSiiRecords(invoice) {
-  return getSiiRecords(invoice).some(record => record?.pending === true);
+  const records = getSiiRecords(invoice);
+  if (records.length > 0) {
+    return records.some(record => record?.pending === true);
+  }
+  return isSent(invoice?.eTGOSiiPendingRecords);
 }
 
 /**

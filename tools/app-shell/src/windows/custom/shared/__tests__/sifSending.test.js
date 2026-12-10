@@ -438,6 +438,21 @@ describe('sifSending', () => {
       assert.equal(isAnySiiRecordAccepted(sentImport([F1_KO])), false);
     });
 
+    it('reads the stored pending flag of a list row, which carries no records', () => {
+      assert.equal(hasPendingSiiRecords({ eTGOSiiPendingRecords: true }), true);
+      assert.equal(hasPendingSiiRecords({ eTGOSiiPendingRecords: 'Y' }), true);
+      assert.equal(hasPendingSiiRecords({ eTGOSiiPendingRecords: false }), false);
+      assert.deepEqual(
+        getPendingSifTargets('purchase-invoice', 'sii',
+          { ...sentImport(undefined), eTGOSiiPendingRecords: true }, null, TBAI_RECORD, SII_CUTOVER_DATE),
+        { sendSii: true, sendTbai: false },
+      );
+    });
+
+    it('lets the records decide over the flag when both are present', () => {
+      assert.equal(hasPendingSiiRecords({ ...sentImport([F5_OK, F1_OK]), eTGOSiiPendingRecords: true }), false);
+    });
+
     it('falls back to the header status without per-record data', () => {
       assert.equal(isAnySiiRecordAccepted({ aeatsiiEstado: 'CO' }), true);
       assert.equal(isAnySiiRecordAccepted({ aeatsiiEstado: 'AE' }), true);

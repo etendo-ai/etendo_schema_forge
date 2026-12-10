@@ -443,6 +443,18 @@ describe('SifTab', () => {
       expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
     });
 
+    // Classic parity: the column readonly logic also locks the flag once the registral
+    // modification was sent (EM_Aeatsii_Modified = 'Y') and on a voided invoice.
+    it('keeps "Modificada error registral" disabled once the registral modification was sent', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK, F1_KO], { aeatsiiModified: true }) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+
+    it('keeps "Modificada error registral" disabled on a voided invoice', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F5_OK], { documentStatus: 'VO', aeatsiiEstado: 'CO' }) })} />);
+      expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();
+    });
+
     it('falls back to the header status without per-record data', () => {
       render(<SifTab {...makeProps({ data: { documentStatus: 'CO', processed: true, aeatsiiIssent: true, aeatsiiEstado: 'IN' } })} />);
       expect(screen.getByRole('checkbox', { name: 'sifDataTabs.field.registerError' })).toBeDisabled();

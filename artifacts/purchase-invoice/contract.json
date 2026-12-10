@@ -1,5 +1,5 @@
 {
-  "version": "0.13.0",
+  "version": "0.14.0",
   "generatedAt": "2026-09-17T15:12:05.434Z",
   "updatedAt": "2026-11-27T13:35:49.463Z",
   "checksum": "baec402fc3a57d19",
@@ -1115,6 +1115,37 @@
             }
           },
           {
+            "name": "aeatsiiModified",
+            "apiKey": "aeatsiiModified",
+            "column": "EM_Aeatsii_Modified",
+            "label": "Modified in SII",
+            "type": "boolean",
+            "tsType": "boolean",
+            "visibility": "readOnly",
+            "required": true,
+            "grid": false,
+            "form": false,
+            "sourceRequired": true,
+            "derivation": {
+              "type": "computed",
+              "source": "N"
+            },
+            "defaultValue": "N",
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            },
+            "displayLogic": {
+              "raw": "@AEATSII_AcogidaSII2@='Y' & @EM_Aeatsii_Error_Registral@='Y'",
+              "evaluable": true
+            },
+            "readOnlyLogic": {
+              "raw": "true",
+              "evaluable": true,
+              "js": "true"
+            }
+          },
+          {
             "name": "aeatsiiFechaRegCont",
             "apiKey": "aeatsiiFechaRegCont",
             "column": "EM_Aeatsii_Fecha_Reg_Cont",
@@ -1576,6 +1607,25 @@
             }
           },
           {
+            "name": "eTGOSiiPendingRecords",
+            "apiKey": "eTGOSiiPendingRecords",
+            "column": "EM_ETGO_Sii_Pending_Records",
+            "label": "EM_ETGO_Sii_Pending_Records",
+            "type": "boolean",
+            "tsType": "boolean",
+            "visibility": "readOnly",
+            "required": false,
+            "grid": false,
+            "form": false,
+            "computed": {
+              "mode": "stored",
+              "refresh": "synchronous"
+            },
+            "validation": {
+              "maxLength": 1
+            }
+          },
+          {
             "name": "eTGOCurrencyRate",
             "apiKey": "eTGOCurrencyRate",
             "column": "EM_ETGO_Currency_Rate",
@@ -1931,6 +1981,13 @@
           },
           {
             "name": "aeatsiiIssent",
+            "derivation": {
+              "type": "computed",
+              "source": "N"
+            }
+          },
+          {
+            "name": "aeatsiiModified",
             "derivation": {
               "type": "computed",
               "source": "N"
@@ -6201,8 +6258,12 @@
             "apiKey": "aeatsiiModified",
             "column": "EM_Aeatsii_Modified",
             "type": "boolean",
-            "visibility": "discarded",
-            "required": true
+            "visibility": "readOnly",
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "aeatsiiFechaRegCont",
@@ -6571,6 +6632,17 @@
             "type": "button",
             "visibility": "discarded",
             "required": true
+          },
+          {
+            "name": "eTGOSiiPendingRecords",
+            "apiKey": "eTGOSiiPendingRecords",
+            "column": "EM_ETGO_Sii_Pending_Records",
+            "type": "boolean",
+            "visibility": "readOnly",
+            "required": false,
+            "validation": {
+              "maxLength": 1
+            }
           },
           {
             "name": "eTGOCurrencyRate",
@@ -11461,6 +11533,62 @@
         "description": "Default value for 'aeatsiiIssent' in header should be a string"
       },
       {
+        "id": "t-readonlylogic-valid-header-aeatsiiModified",
+        "category": "readonlylogic-valid",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Read-only logic for 'aeatsiiModified' in header should be valid JS"
+      },
+      {
+        "id": "t-readonlylogic-evaluable-header-aeatsiiModified",
+        "category": "readonlylogic-evaluable",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Read-only logic for 'aeatsiiModified' in header should have evaluable flag"
+      },
+      {
+        "id": "t-field-type-header-aeatsiiModified",
+        "category": "field-type",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Field 'aeatsiiModified' should have type 'boolean' in header"
+      },
+      {
+        "id": "t-field-presence-header-aeatsiiModified",
+        "category": "field-presence",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Field 'aeatsiiModified' should be present in header"
+      },
+      {
+        "id": "t-displaylogic-valid-header-aeatsiiModified",
+        "category": "displaylogic-valid",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Display logic for 'aeatsiiModified' in header should be valid JS"
+      },
+      {
+        "id": "t-displaylogic-evaluable-header-aeatsiiModified",
+        "category": "displaylogic-evaluable",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Display logic for 'aeatsiiModified' in header should have evaluable flag"
+      },
+      {
+        "id": "t-default-value-type-header-aeatsiiModified",
+        "category": "default-value-type",
+        "entity": "header",
+        "field": "aeatsiiModified",
+        "runner": "node",
+        "description": "Default value for 'aeatsiiModified' in header should be a string"
+      },
+      {
         "id": "t-default-value-type-header-aeatsiiMultiDua",
         "category": "default-value-type",
         "entity": "header",
@@ -12659,6 +12787,22 @@
         "field": "etgoRemittedAmt",
         "runner": "node",
         "description": "Field 'etgoRemittedAmt' should be present in header"
+      },
+      {
+        "id": "t-field-type-header-eTGOSiiPendingRecords",
+        "category": "field-type",
+        "entity": "header",
+        "field": "eTGOSiiPendingRecords",
+        "runner": "node",
+        "description": "Field 'eTGOSiiPendingRecords' should have type 'boolean' in header"
+      },
+      {
+        "id": "t-field-presence-header-eTGOSiiPendingRecords",
+        "category": "field-presence",
+        "entity": "header",
+        "field": "eTGOSiiPendingRecords",
+        "runner": "node",
+        "description": "Field 'eTGOSiiPendingRecords' should be present in header"
       },
       {
         "id": "t-field-presence-header-eTGOTbaiStatus",
@@ -17460,14 +17604,6 @@
         "field": "aeatsiiModif",
         "runner": "node",
         "description": "System field 'aeatsiiModif' should exist in backend but not frontend for header"
-      },
-      {
-        "id": "t-system-field-header-aeatsiiModified",
-        "category": "system-field",
-        "entity": "header",
-        "field": "aeatsiiModified",
-        "runner": "node",
-        "description": "System field 'aeatsiiModified' should exist in backend but not frontend for header"
       },
       {
         "id": "t-system-field-header-aeatsiiMotivoRectif",

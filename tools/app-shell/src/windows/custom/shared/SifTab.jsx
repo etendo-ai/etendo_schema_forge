@@ -315,14 +315,18 @@ function isYes(value) {
 
 /**
  * Modificada-error-registral follows AD readOnly logic: editable only when at least one SII
- * record is accepted (CO Correcto / AE Aceptado con errores) and the invoice is not voided.
+ * record is accepted (CO Correcto / AE Aceptado con errores), the registral modification was
+ * not sent yet (`aeatsiiModified`, EM_Aeatsii_Modified) and the invoice is not voided.
  * ETP-6284: with several records (import F1 + F5) the header shows the worst one, so an
  * accepted F5 next to a rejected F1 still enables it — same rule as the Classic auxiliary input
  * `AEATSII_AnyRecordAccepted` and `AEATSII_REACTIVATE_INV`. Without per-record data it reads
  * the header status, as before.
  */
 function isErrorRegistralReadOnly(data, accessReadOnly) {
-  return accessReadOnly || !isAnySiiRecordAccepted(data) || isVoidedStatus(data?.documentStatus);
+  return accessReadOnly
+    || !isAnySiiRecordAccepted(data)
+    || isYes(data?.aeatsiiModified)
+    || isVoidedStatus(data?.documentStatus);
 }
 
 /**
