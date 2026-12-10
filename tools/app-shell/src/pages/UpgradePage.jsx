@@ -33,91 +33,16 @@ import {
   environmentTrialDaysKey, isProductiveEnvironment, isPurchaseSourceDemo,
 } from '@/lib/environmentPresentation.js';
 import { useLogout } from '@/auth/useLogout.js';
-import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
-import { quotaResourceLabel, quotaUnitLabel } from '@/lib/planQuotas.js';
+import { formatCurrency } from '@/lib/formatCurrency.js';
+import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { pushPurchase } from '@/lib/marketing/dataLayer.js';
-
-/** Billing interval as the catalog spells it, mapped to the i18n key that phrases the price. */
-const PRICE_LABEL_KEYS = { month: 'upgradePlanPriceMonthly', year: 'upgradePlanPriceYearly' };
-
-/**
- * Formats a catalog plan's price for display.
- *
- * `formatCurrency` is the canonical formatter (see CLAUDE.md § Currency & Amount Formatting): a
- * hand-rolled `Intl.NumberFormat`/`toLocaleString` here would pin a locale and silently drop the
- * thousands separator. The server sends the amount as a STRING so no float rounding happens in
- * transit; `formatCurrency` coerces it.
- */
-function formatPlanPrice(ui, plan) {
-  const amount = formatCurrency(plan?.currency, plan?.displayPrice);
-  const key = PRICE_LABEL_KEYS[plan?.billingInterval];
-  // An interval the catalog grows later renders as the bare amount rather than as a wrong
-  // "per month" — an unknown cadence must not be asserted.
-  return key ? ui(key, { amount }) : amount;
-}
-
-/** Billing interval as the catalog spells it, mapped to the i18n key of its toggle option. */
-const INTERVAL_LABEL_KEYS = { month: 'upgradePlanIntervalMonthly', year: 'upgradePlanIntervalYearly' };
-
-/** Catalog `highlight` value to the i18n key of its badge; anything else shows no badge. */
-const HIGHLIGHT_LABEL_KEYS = { popular: 'upgradePlanHighlightPopular', recommended: 'upgradePlanHighlightRecommended' };
-
-/**
- * A plan amount as the storefront writes it: whole amounts without decimals ("11 €"), anything
- * else with two ("9,17 €"). Still `formatCurrency`, only the fraction digits change.
- */
-function formatPlanAmount(currency, value) {
-  const whole = Number.isInteger(Number(value));
-  return formatCurrency(currency, value, whole
-    ? { minimumFractionDigits: 0, maximumFractionDigits: 0 }
-    : undefined);
-}
-
-/**
- * The months a yearly plan saves over twelve monthly payments, when every yearly plan of the
- * catalog saves the same whole number of them (its monthly counterpart shares its name). Null when
- * they disagree, do not pair up or save nothing: the banner then stays hidden rather than state a
- * saving the catalog does not back.
- */
-function yearlySavingsMonths(plans) {
-  const monthlyByName = new Map(plans
-    .filter(plan => plan.billingInterval === 'month')
-    .map(plan => [plan.name, Number(plan.displayPrice)]));
-  const savings = new Set();
-  for (const plan of plans.filter(p => p.billingInterval === 'year')) {
-    const monthly = monthlyByName.get(plan.name);
-    // No monthly counterpart (undefined), an unreadable price (NaN) or a free one: no saving.
-    if (monthly === undefined || Number.isNaN(monthly) || monthly <= 0) return null;
-    savings.add(Math.round(12 - Number(plan.displayPrice) / monthly));
-  }
-  const [months] = savings;
-  return savings.size === 1 && months > 0 ? months : null;
-}
-
-/**
- * The feature list of a plan card: its quotas as the catalog states them (a seat count, or an
- * amount per subscription year), then what every plan includes, with API access where the plan
- * carries it. A plan with no quotas is unlimited, so it simply lists no amounts.
- */
-function planFeatures(ui, plan) {
-  const quotas = Array.isArray(plan.quotas) ? plan.quotas : [];
-  const amount = quota => formatGroupedNumber(quota.includedQty);
-  const features = quotas.filter(quota => quota.kind !== 'seats').map(quota => ({
-    key: `quota-${quota.resourceKey}`,
-    label: ui('upgradePlanFeaturePerYear', {
-      amount: amount(quota), unit: quotaUnitLabel(quota, ui) || quotaResourceLabel(quota, ui),
-    }),
-  }));
-  features.push({ key: 'all', label: ui('upgradePlanFeatureAllFeatures') });
-  if (plan.includesApi) features.push({ key: 'api', label: ui('upgradePlanFeatureApi') });
-  features.push({ key: 'mcp', label: ui('upgradePlanFeatureMcp') });
-  quotas.filter(quota => quota.kind === 'seats').forEach(quota => features.push({
-    key: `quota-${quota.resourceKey}`,
-    label: ui(Number(quota.includedQty) === 1 ? 'upgradePlanFeatureSeatsOne' : 'upgradePlanFeatureSeats',
-      { amount: amount(quota) }),
-  }));
-  return features;
-}
+import {
+  EnterprisePlanCard, PlanCatalog, PlanCatalogStatus, PricingLinksNav, formatPlanPrice,
+} from '@/components/upgrade/PlanCatalog.jsx';
+import { firstChargeSummary, planFromDeepLink, yearlySavedMonths } from '@/lib/upgrade/pricing.js';
+import {
+  PLAN_SOURCES, trackPaymentCompleted, trackPlanSelected, trackPlansViewed, trackSalesContact,
+} from '@/lib/upgrade/upgradeTracking.js';
 
 /** Backend step name to i18n key. */
 const STEP_LABELS = {
@@ -162,7 +87,11 @@ function reportConfirmedPurchase(storage, requestId) {
   } catch {
     plan = null;
   }
-  pushPurchase({ transactionId: requestId, ...(plan && typeof plan === 'object' ? plan : {}) });
+  const boughtPlan = plan && typeof plan === 'object' ? plan : {};
+  // GT-69 — the funnel's last step, once per purchase like `purchase` (the plan is removed below).
+  if (pushPurchase({ transactionId: requestId, ...boughtPlan }) || boughtPlan.planKey) {
+    trackPaymentCompleted(boughtPlan);
+  }
   storage.removeItem(PENDING_CHECKOUT_PLAN);
 }
 const DEFAULT_DATA_TRANSFER = { products: true, contacts: true };
@@ -377,93 +306,6 @@ async function resumeCheckoutProvisioning({
   storage.removeItem(PENDING_CHECKOUT_DATA_TRANSFER);
 }
 
-/**
- * One purchasable plan on the Plan step (ETP-5049).
- *
- * Everything this card says about the plan — name, price, quotas, API access, highlight — is the
- * catalog entry (`GET /sws/go/plans`), so a plan added to ETGO_PLAN appears here with no frontend
- * change and a renamed or repriced one is never contradicted by a static translation. Only the
- * features every plan shares (all functions, MCP) are fixed copy.
- *
- * A yearly plan leads with its monthly equivalent and states the single yearly payment below it,
- * as the storefront does; a monthly plan leads with its monthly price.
- *
- * The card holds a plan KEY only. The provider price behind it never reaches the browser; the
- * checkout resolves it server-side from the key.
- */
-function PlanCard({ plan, selected, onSelect, ui }) {
-  const recommended = plan.highlight === 'recommended';
-  const highlightKey = HIGHLIGHT_LABEL_KEYS[plan.highlight];
-  const yearly = plan.billingInterval === 'year';
-  const headline = yearly
-    ? formatCurrency(plan.currency, Number(plan.displayPrice) / 12)
-    : formatPlanAmount(plan.currency, plan.displayPrice);
-  const muted = recommended ? 'text-background/70' : 'text-muted-foreground';
-  let border = 'border-border';
-  if (selected) border = 'border-2 border-primary shadow-lg';
-  return (
-    <Card
-      className={`flex w-full flex-col ${border} ${recommended ? 'bg-foreground text-background' : 'bg-card'}`}
-      data-selected={selected ? 'true' : 'false'}
-      data-highlight={plan.highlight || undefined}
-      data-testid={`upgrade-plan-card-${plan.planKey}`}
-    >
-      <CardHeader className="space-y-4 p-6" data-testid="CardHeader__58bad7">
-        <div className="flex items-start justify-between gap-3">
-          <CardTitle className="text-2xl font-medium" data-testid="upgrade-plan-name">{plan.name}</CardTitle>
-          <div className="flex shrink-0 flex-wrap justify-end gap-1">
-            {highlightKey && (
-              <Badge variant="secondary" data-testid="upgrade-plan-highlight">{ui(highlightKey)}</Badge>
-            )}
-            {selected && (
-              <Badge variant="secondary" data-testid="upgrade-plan-selected-badge">
-                {ui('upgradePlanSelectedBadge')}
-              </Badge>
-            )}
-          </div>
-        </div>
-        <div>
-          <p className="text-4xl font-semibold tracking-tight" data-testid="upgrade-plan-price">
-            {headline}
-            {yearly && <span className={`font-normal ${muted}`}>{ui('upgradePlanPerMonthSuffix')}</span>}
-          </p>
-          {/* An interval the catalog grows later gets no note rather than a wrong "monthly". */}
-          {(yearly || plan.billingInterval === 'month') && (
-            <p className={`mt-2 text-xs ${muted}`} data-testid="upgrade-plan-price-note">
-              {yearly
-                ? ui('upgradePlanYearlyNote', { amount: formatPlanAmount(plan.currency, plan.displayPrice) })
-                : ui('upgradePlanMonthlyNote')}
-            </p>
-          )}
-        </div>
-        <Button
-          type="button"
-          variant={selected || recommended ? 'default' : 'outline'}
-          className={`w-full ${recommended && !selected ? 'bg-background text-foreground hover:bg-background/90' : ''}`}
-          aria-pressed={selected}
-          onClick={onSelect}
-          data-testid="upgrade-plan-select"
-        >
-          {ui('upgradeCheckoutSelectPlan')}
-          <ArrowRightIcon className="h-4 w-4" data-testid="ArrowRight__58bad7" />
-        </Button>
-      </CardHeader>
-      <CardContent className="flex-1 p-6 pt-0" data-testid="CardContent__58bad7">
-        <ul className="space-y-3 text-sm" data-testid="upgrade-plan-features">
-          {planFeatures(ui, plan).map(feature => (
-            <li key={feature.key} className="flex items-start gap-2">
-              <CheckIcon
-                className={`mt-0.5 h-4 w-4 shrink-0 ${recommended ? 'text-background' : 'text-primary'}`}
-                data-testid="Check__58bad7" />
-              <span>{feature.label}</span>
-            </li>
-          ))}
-        </ul>
-      </CardContent>
-    </Card>
-  );
-}
-
 function CheckoutSteps({ ui, checkoutStep, highestReachedStep, enabled, onStepChange }) {
   const steps = [
     { key: 'plan', label: ui('upgradeCheckoutStepPlan') },
@@ -507,7 +349,9 @@ function AddonsStep({ ui, selectedPlan, dataTransfer, onDataTransferChange, onCo
           <h2 className="text-2xl font-bold tracking-tight">{ui('upgradeCheckoutAddonsTitle')}</h2>
           <p className="mt-2 text-sm text-muted-foreground">{ui('upgradeCheckoutAddonsSubtitle')}</p>
         </div>
-        <div className="grid gap-4 md:grid-cols-2">
+        {/* GT-69 — only what can actually be added. Placeholder cards for add-ons that do not
+            exist yet read as a failed load, so none are drawn until the catalog sells one. */}
+        <div className="grid max-w-2xl gap-4">
           <Card className="border-border bg-card" data-testid="upgrade-data-transfer">
             <CardHeader data-testid="CardHeader__58bad7">
               <CardTitle className="text-base" data-testid="CardTitle__58bad7">
@@ -535,20 +379,6 @@ function AddonsStep({ ui, selectedPlan, dataTransfer, onDataTransferChange, onCo
               ))}
             </CardContent>}
           </Card>
-          {[1, 2, 3, 4].map(item => (
-            <Card key={item} className="min-h-[130px] border-border bg-muted/20" data-testid={`upgrade-addon-skeleton-${item}`}>
-              <CardContent
-                className="flex h-full items-center gap-4 p-5"
-                data-testid="CardContent__58bad7">
-                <div className="h-12 w-12 shrink-0 animate-pulse rounded-xl bg-muted" />
-                <div className="flex-1 space-y-3">
-                  <div className="h-5 w-2/3 animate-pulse rounded bg-muted" />
-                  <div className="h-4 w-full animate-pulse rounded bg-muted" />
-                  <div className="h-4 w-1/2 animate-pulse rounded bg-muted" />
-                </div>
-              </CardContent>
-            </Card>
-          ))}
         </div>
       </section>
       <Card className="h-fit border-border shadow-sm" data-testid="upgrade-checkout-summary">
@@ -606,164 +436,6 @@ function ProgressPanel({ steps, ui }) {
         </ul>
       </CardContent>
     </Card>
-  );
-}
-
-/**
- * The plan catalog's non-ready states, shared by the Plan step and the Payment summary so both
- * read the one state machine: 'loading' | 'ready' | 'unavailable' | 'no-session'. Renders nothing
- * once the catalog is ready with at least one plan — the caller shows the plans then.
- *
- * The catalog is the ONLY source of a plan key and of a price. There is no hardcoded fallback key
- * and no second quote source (the legacy `GET /sws/go/billing/offers` preview is gone, ETP-5049): a
- * guess here would be a purchase nobody reviewed, or a price the checkout does not charge.
- */
-function PlanCatalogStatus({ state, plans, onRetry, onSignInAgain, ui }) {
-  if (state === 'ready' && plans.length > 0) return null;
-
-  if (state === 'loading') {
-    return (
-      <p
-        className="flex items-center gap-2 text-sm text-muted-foreground"
-        data-testid="upgrade-plans-loading"
-      >
-        <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__58bad7" />
-        {ui('upgradePlansLoading')}
-      </p>
-    );
-  }
-
-  // A missing session is not an empty or unreadable catalog, and saying so would be misleading:
-  // the accurate answer is that the session expired, and retrying the same request cannot help.
-  let messageKey = 'upgradePlansEmpty';
-  if (state === 'no-session') messageKey = 'upgradeSessionExpired';
-  else if (state === 'unavailable') messageKey = 'upgradePlansUnavailable';
-
-  return (
-    <div
-      role="status"
-      className="flex items-start gap-2 rounded-md border p-3 text-sm"
-      // Semantic status tokens, not palette literals — see
-      // src/lib/__tests__/semanticThemeUsage.test.js.
-      style={{
-        background: 'var(--status-warning-bg)',
-        color: 'var(--status-warning-fg)',
-        borderColor: 'var(--status-warning-border)',
-      }}
-      data-testid={state === 'no-session' ? 'upgrade-plans-session-expired' : 'upgrade-plans-unavailable'}
-    >
-      <WarningCircleIcon className="mt-0.5 h-4 w-4 shrink-0" data-testid="CircleAlert__58bad7" />
-      <div className="space-y-2">
-        <p>{ui(messageKey)}</p>
-        {state === 'unavailable' && (
-          <Button type="button" variant="outline" size="sm" onClick={onRetry} data-testid="upgrade-plans-retry">
-            {ui('upgradePlansRetry')}
-          </Button>
-        )}
-        {/* The message says "sign in again", so the state offers it — the same exit as
-            AccountSettings' expired session (ETP-5049). */}
-        {state === 'no-session' && (
-          <Button type="button" variant="outline" size="sm" onClick={onSignInAgain} data-testid="upgrade-plans-sign-in-again">
-            {ui('accountSignInAgain')}
-          </Button>
-        )}
-      </div>
-    </div>
-  );
-}
-
-/**
- * Step 1 — the plan chooser (ETP-5049): one card per catalog plan of the billing interval picked in
- * the Monthly/Yearly toggle, selectable. Choosing a card selects its key and moves on to the
- * add-ons; a single plan is preselected by the catalog lookup, so its card is already highlighted.
- *
- * The toggle appears only when the catalog sells more than one interval, and opens on the interval
- * of the plan already chosen (a return from the next steps), monthly otherwise.
- */
-function PlanCatalog({ state, plans, selectedPlanKey, onSelect, onRetry, onSignInAgain, ui }) {
-  // Known intervals in their natural order (monthly, yearly), any other after them.
-  const rank = value => {
-    const index = Object.keys(INTERVAL_LABEL_KEYS).indexOf(value);
-    return index < 0 ? Number.MAX_SAFE_INTEGER : index;
-  };
-  const intervals = [...new Set(plans.map(plan => plan.billingInterval || ''))]
-    .sort((a, b) => rank(a) - rank(b));
-  const selectedInterval = plans.find(plan => plan.planKey === selectedPlanKey)?.billingInterval;
-  const [pickedInterval, setPickedInterval] = useState(null);
-  let interval = pickedInterval;
-  if (!intervals.includes(interval)) {
-    interval = intervals.includes(selectedInterval) ? selectedInterval : intervals[0];
-  }
-
-  if (state !== 'ready' || plans.length === 0) {
-    return (
-      <PlanCatalogStatus
-        state={state}
-        plans={plans}
-        onRetry={onRetry}
-        onSignInAgain={onSignInAgain}
-        ui={ui}
-        data-testid="PlanCatalogStatus__58bad7" />
-    );
-  }
-  const shown = plans.filter(plan => (plan.billingInterval || '') === interval);
-  const savedMonths = interval === 'year' ? yearlySavingsMonths(plans) : null;
-  // One card does not stretch across a wide grid: it keeps a card's width.
-  const columns = { 1: 'max-w-md', 2: 'md:grid-cols-2', 3: 'md:grid-cols-3' }[shown.length]
-    || 'md:grid-cols-2 xl:grid-cols-4';
-  return (
-    <div className="space-y-5">
-      {intervals.length > 1 && (
-        <div
-          role="radiogroup"
-          aria-label={ui('upgradePlanIntervalLabel')}
-          className="grid grid-cols-2 gap-1 rounded-full border bg-muted p-1"
-          data-testid="upgrade-plan-interval"
-        >
-          {intervals.map(value => (
-            <button
-              key={value}
-              type="button"
-              role="radio"
-              aria-checked={value === interval}
-              onClick={() => setPickedInterval(value)}
-              className={value === interval
-                ? 'rounded-full bg-foreground px-4 py-2 text-sm font-medium text-background'
-                : 'rounded-full px-4 py-2 text-sm text-muted-foreground hover:text-foreground'}
-              data-testid={`upgrade-plan-interval-${value}`}
-            >
-              {INTERVAL_LABEL_KEYS[value] ? ui(INTERVAL_LABEL_KEYS[value]) : value}
-            </button>
-          ))}
-        </div>
-      )}
-      {savedMonths && (
-        <div className="flex flex-wrap items-center justify-center gap-3 rounded-xl bg-primary/10 px-4 py-3 text-sm"
-          data-testid="upgrade-plan-yearly-banner">
-          <Badge variant="outline" className="bg-background" data-testid="Badge__58bad7">{ui('upgradePlanYearlyBadge', { months: savedMonths })}</Badge>
-          <span>{ui('upgradePlanYearlyBanner', { paid: 12 - savedMonths })}</span>
-        </div>
-      )}
-      <div
-        role="group"
-        aria-label={ui('upgradePlanChoiceLabel')}
-        className={`grid gap-5 ${columns}`}
-        data-testid="upgrade-plan-catalog"
-      >
-        {shown.map(plan => (
-          <PlanCard
-            key={plan.planKey}
-            plan={plan}
-            selected={plan.planKey === selectedPlanKey}
-            onSelect={() => onSelect(plan.planKey)}
-            ui={ui}
-            data-testid="PlanCard__58bad7" />
-        ))}
-      </div>
-      <p className="text-xs text-muted-foreground" data-testid="upgrade-plan-footnote">
-        {ui('upgradePlanFootnote')}
-      </p>
-    </div>
   );
 }
 
@@ -947,6 +619,9 @@ export default function UpgradePage() {
   const [plansState, setPlansState] = useState('loading');
   const [plans, setPlans] = useState([]);
   const [selectedPlanKey, setSelectedPlanKey] = useState('');
+  // GT-69 — `/upgrade?plan=<key>`: the plan chosen on the trial-expired screen. Read once at mount
+  // (the Stripe-return effect rewrites the URL) and applied once the catalog confirms the key.
+  const deepLinkPlanKey = useRef(new URLSearchParams(window.location.search).get('plan'));
   const { switchTo, currentClientId } = useEnvironmentSwitch({ enabled: false });
   // Read inside the one-shot environments effect below, which must see the session's value at
   // the time the lookup settles rather than the one its mount-time closure captured.
@@ -1215,10 +890,19 @@ export default function UpgradePage() {
         // there is nothing to choose: select it. With several, the user picks a card on the Plan
         // step. A re-read (the retry buttons share `lookupAttempt`) keeps a choice the catalog
         // still offers: by then the user may be on the Payment step, which has no chooser.
+        const linkedPlan = planFromDeepLink(available, deepLinkPlanKey.current);
+        deepLinkPlanKey.current = null;
         setSelectedPlanKey(previous => {
+          if (linkedPlan) return linkedPlan.planKey;
           if (available.length === 1) return available[0].planKey;
           return available.some(plan => plan.planKey === previous) ? previous : '';
         });
+        if (linkedPlan) {
+          // Chosen already: the checkout opens on the step after the Plan step, which stays
+          // reachable from the stepper to change it.
+          setHighestReachedCheckoutStep(previous => Math.max(previous, 1));
+          setCheckoutStep(previous => (previous === 'plan' ? 'addons' : previous));
+        }
         setPlansState('ready');
       })
       .catch(error => {
@@ -1349,7 +1033,11 @@ export default function UpgradePage() {
     // effect above, so it covers the full round trip through Stripe's hosted
     // page — not just this request. There is no `startedAt` local variable
     // because this function's closure does not survive the redirect below.
-    emitUpgradeEvent(OBSERVABILITY_EVENTS.UPGRADE_CHECKOUT_SUBMITTED, { upgradeAction: form.upgradeAction });
+    emitUpgradeEvent(OBSERVABILITY_EVENTS.UPGRADE_CHECKOUT_SUBMITTED, {
+      upgradeAction: form.upgradeAction,
+      plan: selectedPlan.planKey,
+      billingInterval: selectedPlan.billingInterval,
+    });
 
     try {
       const session = await createBillingPurchase(
@@ -1366,6 +1054,7 @@ export default function UpgradePage() {
       sessionStorage.setItem(PENDING_CHECKOUT_PLAN, JSON.stringify({
         planKey: selectedPlan.planKey,
         planName: selectedPlan.name,
+        billingInterval: selectedPlan.billingInterval,
         value: Number(selectedPlan.displayPrice),
         currency: selectedPlan.currency,
       }));
@@ -1512,16 +1201,32 @@ export default function UpgradePage() {
     runUpgrade(tenantName);
   };
 
+  // GT-69 — "plans viewed", once per visit, when the Plan step actually shows the catalog. A visit
+  // that arrives with the plan already chosen (the trial-expired screen) reported it there.
+  const plansViewReported = useRef(false);
+  const showsPlanCatalog = showCheckout && checkoutStep === 'plan' && canCheckout;
+  useEffect(() => {
+    if (!showsPlanCatalog || plansViewReported.current) return;
+    plansViewReported.current = true;
+    trackPlansViewed(PLAN_SOURCES.UPGRADE);
+  }, [showsPlanCatalog]);
+  const contactSales = trigger => trackSalesContact(PLAN_SOURCES.UPGRADE, trigger);
+  // Enterprise goes beside the title on the Plan step, while the catalog shows plans.
+  const showsEnterprise = showCheckout && checkoutStep === 'plan'
+    && plansState === 'ready' && plans.length > 0;
+  const chargeSummary = firstChargeSummary(selectedPlan);
+  const selectedPlanSavedMonths = yearlySavedMonths(plans, selectedPlan);
+
   return (
     <div className="fixed inset-0 z-50 overflow-y-auto bg-foreground/40 p-4 md:p-8" data-testid="upgrade-page-shell">
       <div className="mx-auto min-h-full max-w-[1440px] overflow-hidden rounded-xl bg-page-bg shadow-2xl">
       <header className="sticky top-0 z-10 flex min-h-[76px] items-center justify-between gap-6 border-b bg-card px-6 py-4 shadow-sm md:px-8">
         <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-primary text-primary-foreground">
-            <RocketLaunchIcon className="h-5 w-5" data-testid="Rocket__58bad7" />
-          </div>
-          <span className="text-xl font-bold tracking-tight">{ui('brandEtendo')}</span>
+          <img src="/logo-etendo-ai.png" alt="" className="h-7 w-7 rounded-md" data-testid="upgrade-logo" />
+          <span className="text-lg font-semibold tracking-tight">{ui('trialExpiredBrand')}</span>
         </div>
+        <PricingLinksNav ui={ui} onContactSales={contactSales} className="hidden xl:flex"
+          data-testid="PricingLinksNav__58bad7" />
         <CheckoutSteps
           ui={ui}
           checkoutStep={checkoutStep}
@@ -1548,11 +1253,21 @@ export default function UpgradePage() {
             <h1 className="text-3xl font-bold tracking-tight">{ui('upgradeTitle')}</h1>
             <p className="mt-2 max-w-2xl text-base text-muted-foreground">{ui('upgradeSubtitle')}</p>
           </div>
-          {Number.isInteger(demoDays) && (
-            <div className="rounded-full border border-status-warning-border bg-status-warning px-4 py-2 text-sm font-semibold text-status-warning-foreground" data-testid="upgrade-trial-pill">
-              {ui(environmentTrialDaysKey(demoDays), { days: demoDays })}
-            </div>
-          )}
+          <div className="flex flex-col items-end gap-2" data-testid="upgrade-plan-heading-aside">
+            {Number.isInteger(demoDays) && (
+              <div className="rounded-full border border-status-warning-border bg-status-warning px-4 py-2 text-sm font-semibold text-status-warning-foreground" data-testid="upgrade-trial-pill">
+                {/* An expired trial says so, rather than "0 days left". */}
+                {demoDays > 0
+                  ? ui(environmentTrialDaysKey(demoDays), { days: demoDays })
+                  : ui('environmentDemoExpired')}
+              </div>
+            )}
+            {/* GT-69 — Enterprise beside the title, not under the self-serve plans: it is agreed
+                with sales, not bought in these steps. Shown with the plans, like the catalog had it. */}
+            {showsEnterprise && (
+              <EnterprisePlanCard ui={ui} onContactSales={contactSales} compact className="max-w-md" />
+            )}
+          </div>
         </div>
         {transferWarning && (phase === 'running' || phase === 'success') && (
           <div role="status" className="rounded-md border border-status-warning-border bg-status-warning p-3 text-sm text-status-warning-foreground"
@@ -1565,7 +1280,10 @@ export default function UpgradePage() {
         state={plansState}
         plans={plans}
         selectedPlanKey={selectedPlanKey}
+        onContactSales={contactSales}
+        showEnterprise={false}
         onSelect={planKey => {
+          trackPlanSelected(PLAN_SOURCES.UPGRADE, plans.find(plan => plan.planKey === planKey));
           setSelectedPlanKey(planKey);
           setFormError(previous => (previous === 'upgradePlanRequired' ? null : previous));
           advanceCheckoutStep('addons');
@@ -1847,9 +1565,36 @@ export default function UpgradePage() {
                 ui={ui}
                 data-testid="PlanSummary__58bad7" />
 
-              {selectedPlan?.freeTrialDays > 0 && (
+              {chargeSummary && (
+                <div className="space-y-1 rounded-md border bg-muted/40 p-3 text-sm" data-testid="upgrade-charge-summary">
+                  <p className="text-base font-semibold" data-testid="upgrade-charge-today">
+                    {ui('upgradeChargeToday', {
+                      amount: formatCurrency(selectedPlan.currency, chargeSummary.todayAmount),
+                    })}
+                  </p>
+                  <p className="text-muted-foreground" data-testid="upgrade-charge-first">
+                    {ui('upgradeChargeFirst', {
+                      amount: formatCurrency(selectedPlan.currency, chargeSummary.firstChargeAmount),
+                      date: formatCalendarDate(chargeSummary.firstChargeDay, getStoredLocale(),
+                        { day: 'numeric', month: 'long', year: 'numeric' }),
+                    })}
+                  </p>
+                  <p className="text-xs text-muted-foreground">{ui('upgradeChargeTaxNote')}</p>
+                </div>
+              )}
+
+              {/* GT-69 — the promotion again where the buyer pays: the monthly free first month, or
+                  the yearly single payment of fewer months. */}
+              {selectedPlan?.billingInterval === 'month' && selectedPlan.freeTrialDays > 0 && (
                 <p className="text-sm text-muted-foreground" data-testid="upgrade-monthly-promotion">
                   {ui('upgradeMonthlyFreeTrial', { days: selectedPlan.freeTrialDays })}
+                </p>
+              )}
+              {selectedPlanSavedMonths && (
+                <p className="text-sm text-muted-foreground" data-testid="upgrade-yearly-promotion">
+                  {ui('upgradePlanYearlyPromotion', {
+                    paid: 12 - selectedPlanSavedMonths, months: selectedPlanSavedMonths,
+                  })}
                 </p>
               )}
 
