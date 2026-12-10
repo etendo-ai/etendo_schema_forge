@@ -1,4 +1,7 @@
 // @covers tools/app-shell/src/windows/custom/goods-receipt/index.jsx
+// @covers artifacts/goods-receipt/generated/web/goods-receipt/GoodsReceiptPage.jsx
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 let lastRowQuickActions = null;
 let lastBulkActionsFn = null;
 let lastCustomTabs = 'not-captured';
@@ -277,6 +280,17 @@ describe('GoodsReceiptWindow', () => {
   it('does not override the generated customTabs', () => {
     render(<GoodsReceiptWindow {...DEFAULT_PROPS} />);
     expect(lastCustomTabs).toBeUndefined();
+  });
+
+  // Wiring contract: what GoodsReceiptWindow now leaves untouched is the generated list, which carries the
+  // capability-gated Custom fields tab for this window's spec.
+  it('lets the generated page own a capability-gated customFields tab for goods-receipt', () => {
+    const generated = readFileSync(
+      resolve(process.cwd(), '../../artifacts/goods-receipt/generated/web/goods-receipt/GoodsReceiptPage.jsx'),
+      'utf8',
+    );
+    expect(generated).toMatch(/key: 'customFields'[^}]*Component: CustomFieldsTab[^}]*placement: 'tab'[^}]*visibleWhenCapability: 'customFields'[^}]*props: \{ spec: "goods-receipt"/);
+    expect(generated).toMatch(/\.\.\.props\b/);
   });
 
   it('renders the generated app', () => {

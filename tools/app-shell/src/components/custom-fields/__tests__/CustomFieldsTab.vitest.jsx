@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
 const mockApiFetch = vi.fn();
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => mockApiFetch }));
@@ -33,6 +33,7 @@ vi.mock('@/components/contract-ui/EntityForm.jsx', () => ({
   ),
 }));
 
+import { toast } from 'sonner';
 import CustomFieldsTab from '../CustomFieldsTab.jsx';
 
 const ok = (record) => ({ ok: true, status: 200, json: async () => ({ response: { status: 0, data: [record] } }) });
@@ -47,7 +48,7 @@ const record = (overrides = {}) => ({
 });
 
 describe('CustomFieldsTab (ETP-6590)', () => {
-  beforeEach(() => mockApiFetch.mockReset());
+  beforeEach(() => { mockApiFetch.mockReset(); vi.mocked(toast.success).mockClear(); vi.mocked(toast.error).mockClear(); });
 
   it('reads the record fields and posts only the changed keys', async () => {
     mockApiFetch.mockResolvedValueOnce(ok(record()));
@@ -112,5 +113,219 @@ describe('CustomFieldsTab (ETP-6590)', () => {
     expect(container.innerHTML).toBe('');
     expect(CustomFieldsTab.hiddenWhileNew).toBe(true);
     expect(CustomFieldsTab.requiresSavedRecord).toBeUndefined();
+  });
+
+  const refusal = (status, body = {}) => ({ ok: false, status, json: async () => body });
+  const readCalls = () => mockApiFetch.mock.calls.filter(([path]) => path.includes('attributeDefinition'));
+  const writeBody = () => JSON.parse(mockApiFetch.mock.calls.find(([path]) => path.includes('attributeValue'))[1].body);
+  const props = (extra = {}) => ({ recordId: 'R1', data: { id: 'R1' }, spec: 'sales-order', ...extra });
+
+  describe('visibility reporting', () => {
+    it('reports true when the window has definitions, and never reports before the first answer', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      const onVisibilityChange = vi.fn();
+      render(<CustomFieldsTab {...props({ onVisibilityChange })} />);
+      expect(onVisibilityChange).not.toHaveBeenCalled();
+      await screen.findByTestId('cf-T1');
+      expect(onVisibilityChange).toHaveBeenLastCalledWith(true);
+    });
+
+    it('reports false when every definition has a data type the tab cannot render', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record({ definitions: [{ id: 'Z', name: 'Odd', dataType: 'Z' }] })));
+      const onVisibilityChange = vi.fn();
+      render(<CustomFieldsTab {...props({ onVisibilityChange })} />);
+      await waitFor(() => expect(onVisibilityChange).toHaveBeenCalledWith(false));
+    });
+  });
+
+  describe('new (unsaved) record', () => {
+    it('reads nothing while new and reads once the record is saved (isNew flips, id arrives)', async () => {
+      const { rerender, container } = render(<CustomFieldsTab recordId="new" isNew data={{}} spec="sales-order" />);
+      expect(mockApiFetch).not.toHaveBeenCalled();
+      expect(container.innerHTML).toBe('');
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      rerender(<CustomFieldsTab recordId="R1" isNew={false} data={{ id: 'R1' }} spec="sales-order" />);
+      expect(await screen.findByTestId('cf-T1')).toBeTruthy();
+      expect(readCalls()).toHaveLength(1);
+    });
+
+    it('reads nothing without a spec', () => {
+      render(<CustomFieldsTab recordId="R1" data={{ id: 'R1' }} />);
+      expect(mockApiFetch).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('re-read triggers', () => {
+    it('re-reads when data.updated changes and keeps showing the record meanwhile', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      const { rerender } = render(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't1' } })} />);
+      await screen.findByTestId('cf-T1');
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'fresh' } } })));
+      rerender(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't2' } })} />);
+      await waitFor(() => expect(screen.getByTestId('cf-T1').value).toBe('fresh'));
+      expect(readCalls()).toHaveLength(2);
+    });
+
+    it('re-reads when isDocumentReadOnly flips, so a completed document becomes read-only', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      const { rerender } = render(<CustomFieldsTab {...props({ isDocumentReadOnly: false })} />);
+      expect((await screen.findByTestId('cf-T1')).disabled).toBe(false);
+      mockApiFetch.mockResolvedValueOnce(ok(record({ editable: false })));
+      rerender(<CustomFieldsTab {...props({ isDocumentReadOnly: true })} />);
+      await waitFor(() => expect(screen.getByTestId('cf-T1').disabled).toBe(true));
+      expect(readCalls()).toHaveLength(2);
+    });
+
+    it('a record change resets the draft and reads the new record', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      const { rerender } = render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: 'edited' } });
+      expect(screen.getByTestId('custom-fields-save')).toBeTruthy();
+      mockApiFetch.mockResolvedValueOnce(ok(record({ id: 'R2', _attributes: { T1: { value: 'other' } } })));
+      rerender(<CustomFieldsTab {...props({ recordId: 'R2', data: { id: 'R2' } })} />);
+      await waitFor(() => expect(screen.getByTestId('cf-T1').value).toBe('other'));
+      expect(screen.queryByTestId('custom-fields-save')).toBeNull();
+      expect(readCalls()[1][0]).toContain('attrRecord=R2');
+    });
+
+    it('ignores the answer of a previous record that arrives late', async () => {
+      let releaseFirst;
+      mockApiFetch.mockImplementationOnce(() => new Promise((resolve) => { releaseFirst = resolve; }));
+      const { rerender } = render(<CustomFieldsTab {...props()} />);
+      mockApiFetch.mockResolvedValueOnce(ok(record({ id: 'R2', _attributes: { T1: { value: 'second' } } })));
+      rerender(<CustomFieldsTab {...props({ recordId: 'R2', data: { id: 'R2' } })} />);
+      await waitFor(() => expect(screen.getByTestId('cf-T1').value).toBe('second'));
+      await act(async () => { releaseFirst(ok(record({ _attributes: { T1: { value: 'STALE' } } }))); });
+      expect(screen.getByTestId('cf-T1').value).toBe('second');
+    });
+  });
+
+  describe('server-decided read-only', () => {
+    it('disables every input, shows the hint and offers no Save / Discard', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record({ editable: false })));
+      render(<CustomFieldsTab {...props()} />);
+      await screen.findByTestId('cf-T1');
+      expect(screen.getByTestId('cf-T1').disabled).toBe(true);
+      expect(screen.getByTestId('cf-N1').disabled).toBe(true);
+      expect(screen.getByTestId('custom-fields-locked-hint')).toBeTruthy();
+      expect(screen.queryByTestId('custom-fields-save')).toBeNull();
+      expect(screen.queryByTestId('custom-fields-discard')).toBeNull();
+    });
+
+    it('drops the draft when a re-read says the record is no longer editable', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      const { rerender } = render(<CustomFieldsTab {...props({ isDocumentReadOnly: false })} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: 'typed' } });
+      mockApiFetch.mockResolvedValueOnce(ok(record({ editable: false })));
+      rerender(<CustomFieldsTab {...props({ isDocumentReadOnly: true })} />);
+      await waitFor(() => expect(screen.getByTestId('cf-T1').disabled).toBe(true));
+      expect(screen.getByTestId('cf-T1').value).toBe('abc');
+      expect(screen.queryByTestId('custom-fields-save')).toBeNull();
+    });
+
+    it('trusts the server over the document status: isDocumentReadOnly alone does not lock', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record({ editable: true })));
+      render(<CustomFieldsTab {...props({ isDocumentReadOnly: true })} />);
+      expect((await screen.findByTestId('cf-T1')).disabled).toBe(false);
+      expect(screen.queryByTestId('custom-fields-locked-hint')).toBeNull();
+    });
+
+    it('accessReadOnly locks the inputs without the locked hint', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record({ editable: true })));
+      render(<CustomFieldsTab {...props({ accessReadOnly: true })} />);
+      expect((await screen.findByTestId('cf-T1')).disabled).toBe(true);
+      expect(screen.queryByTestId('custom-fields-locked-hint')).toBeNull();
+      expect(screen.queryByTestId('custom-fields-save')).toBeNull();
+    });
+  });
+
+  describe('write payload', () => {
+    it('clearing a mandatory field is sent as null (no client-side mandatory rule)', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record({
+        definitions: [{ id: 'T1', name: 'Ref', dataType: 'T', mandatory: true }],
+      })));
+      render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: '' } });
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: {} })));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
+      expect(writeBody().values).toEqual({ T1: null });
+    });
+
+    it('whitespace-only text is sent as null', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: '   ' } });
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: {} })));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      await waitFor(() => expect(mockApiFetch).toHaveBeenCalledTimes(2));
+      expect(writeBody().values).toEqual({ T1: null });
+    });
+
+    it('does not offer Save when the edit equals the stored value, and Discard restores it', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      const input = await screen.findByTestId('cf-T1');
+      fireEvent.change(input, { target: { value: 'abc' } });
+      expect(screen.queryByTestId('custom-fields-save')).toBeNull();
+      fireEvent.change(input, { target: { value: 'zzz' } });
+      fireEvent.click(screen.getByTestId('custom-fields-discard'));
+      expect(screen.getByTestId('cf-T1').value).toBe('abc');
+      expect(screen.queryByTestId('custom-fields-actions')).toBeNull();
+    });
+
+    it('confirms a successful save with a translated toast', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: 'new' } });
+      mockApiFetch.mockResolvedValueOnce(ok(record({ _attributes: { T1: { value: 'new' } } })));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      await waitFor(() => expect(toast.success).toHaveBeenCalledWith('customFieldsTabSaved'));
+    });
+  });
+
+  describe('errors', () => {
+    it('keeps the draft and the other fields when a refusal names a field, and clears it on edit', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props()} />);
+      fireEvent.change(await screen.findByTestId('cf-N1'), { target: { value: '7' } });
+      mockApiFetch.mockResolvedValueOnce(refusal(422, { error: { message: 'Bad number', field: 'N1' } }));
+      fireEvent.click(screen.getByTestId('custom-fields-save'));
+      expect((await screen.findByTestId('cf-err-N1')).textContent).toBe('Bad number');
+      expect(toast.error).not.toHaveBeenCalled();
+      expect(screen.getByTestId('cf-N1').value).toBe('7');
+      fireEvent.change(screen.getByTestId('cf-N1'), { target: { value: '8' } });
+      expect(screen.queryByTestId('cf-err-N1')).toBeNull();
+    });
+
+    for (const [label, status, body] of [
+      ['unknown field', 422, { error: { message: 'Gone', field: 'NOT_A_DEFINITION' } }],
+      ['403', 403, { error: { message: 'Forbidden' } }],
+      ['404', 404, { error: { message: 'Not found' } }],
+      ['422 without field', 422, { error: { message: 'Rejected' } }],
+    ]) {
+      it(`${label}: toasts the message and re-reads the record`, async () => {
+        mockApiFetch.mockResolvedValueOnce(ok(record()));
+        render(<CustomFieldsTab {...props()} />);
+        fireEvent.change(await screen.findByTestId('cf-T1'), { target: { value: 'x' } });
+        mockApiFetch.mockResolvedValueOnce(refusal(status, body));
+        mockApiFetch.mockResolvedValueOnce(ok(record({ editable: false })));
+        fireEvent.click(screen.getByTestId('custom-fields-save'));
+        await waitFor(() => expect(toast.error).toHaveBeenCalledWith(body.error.message));
+        await waitFor(() => expect(readCalls()).toHaveLength(2));
+        await waitFor(() => expect(screen.getByTestId('cf-T1').disabled).toBe(true));
+        expect(screen.queryByTestId('cf-err-NOT_A_DEFINITION')).toBeNull();
+      });
+    }
+
+    it('a load error shows the message with Retry, and Retry reads again', async () => {
+      mockApiFetch.mockResolvedValueOnce(refusal(500, { error: { message: 'Boom' } }));
+      render(<CustomFieldsTab {...props()} />);
+      expect((await screen.findByTestId('custom-fields-load-error')).textContent).toContain('Boom');
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      fireEvent.click(screen.getByTestId('custom-fields-retry'));
+      expect(await screen.findByTestId('cf-T1')).toBeTruthy();
+      expect(screen.queryByTestId('custom-fields-load-error')).toBeNull();
+    });
   });
 });
