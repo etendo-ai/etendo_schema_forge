@@ -8,9 +8,13 @@
  * - `attributeDefinition` — one custom field of a window (name, type, order, active);
  * - `enumOption` — one option of a list field (`value` is the stored key, `name` the label);
  *
- * `attributeValue` (the values themselves) is not read here. Whether a field has values comes from
+ * `attributeValue` (the values themselves) is not read by the Settings page. Whether a field has values comes from
  * `attributeDefinition.valueCount` (ETP-6588); while the backend does not send it the page treats the count as
  * unknown (see `docs/generated-custom-windows/custom-fields.md`).
+ *
+ * ETP-6590 — the record-level calls (`readRecordFields` / `writeRecordFields`) back the generic "Custom fields" tab
+ * of a window's detail (`components/custom-fields/CustomFieldsTab.jsx`): one record's definitions, values and
+ * whether its window's lock rule still lets them change (contract frozen in ETP-6588).
  */
 import {
   extractBackendErrorCode, extractBackendMessageKeys, hasMappedMessageKey, isDuplicateConflict, translateBackendErrorBody,
@@ -18,6 +22,7 @@ import {
 
 const DEFINITIONS = '/attribute-definition/attributeDefinition';
 const OPTIONS = '/attribute-definition/enumOption';
+const RECORD_VALUES = '/attribute-definition/attributeValue';
 const LOAD_FAILED = { fallbackKey: 'customFieldsLoadFailed' };
 
 /** The four field types the backend stores (`ConfigurableAttributeRules`). */
@@ -38,17 +43,28 @@ export function rowsOf(payload) {
 }
 
 /**
+ * The key of the request a refusal is tied to (`error.field`, ETP-6588: the definition id of a record write), or
+ * `null` when the refusal names none.
+ */
+export function refusedFieldOf(body) {
+  const field = body?.error?.field ?? body?.response?.error?.field;
+  return typeof field === 'string' && field !== '' ? field : null;
+}
+
+/**
  * Throws an Error carrying the backend's (translated) message when the answer is not a success. A refusal with
  * no message of its own gets `fallbackKey` (never a bare "Error 500"); an unmapped duplicate-key conflict gets
- * `duplicateKey` (never the raw database sentence).
+ * `duplicateKey` (never the raw database sentence). The error carries `status` and, when the refusal names one,
+ * `field` (see `refusedFieldOf`).
  */
-async function ensureOk(res, ui, { fallbackKey = 'customFieldsRequestFailed', duplicateKey = null } = {}) {
+export async function ensureOk(res, ui, { fallbackKey = 'customFieldsRequestFailed', duplicateKey = null } = {}) {
   if (res.ok) {
     const payload = await res.json().catch(() => ({}));
     if (payload?.response?.status !== undefined && payload.response.status !== 0) {
       const message = payload.response?.error?.message || payload.response?.message;
       const error = new Error(message || ui(fallbackKey));
       error.status = res.status;
+      error.field = refusedFieldOf(payload);
       throw error;
     }
     return payload;
@@ -58,6 +74,7 @@ async function ensureOk(res, ui, { fallbackKey = 'customFieldsRequestFailed', du
     && !hasMappedMessageKey(extractBackendMessageKeys(body));
   const error = new Error(duplicate ? ui(duplicateKey) : translateBackendErrorBody(body, ui, ui(fallbackKey)));
   error.status = res.status;
+  error.field = refusedFieldOf(body);
   throw error;
 }
 
@@ -260,4 +277,27 @@ export async function swapOrder(apiFetch, ui, first, second) {
   if (firstSequence === secondSequence) secondSequence = firstSequence + 1;
   await updateField(apiFetch, ui, first, { sequenceNumber: secondSequence });
   await updateField(apiFetch, ui, second, { sequenceNumber: firstSequence });
+}
+
+/**
+ * ETP-6590 — one record's custom fields: `{ id, spec, editable, definitions, _attributes }` (ETP-6588), or `null`
+ * when the answer carries no record. `editable` is the server's answer to the window's lock rule (DOCUMENT,
+ * PROCESSED or NONE); the caller must not second-guess it from the record's status.
+ */
+export async function readRecordFields(apiFetch, ui, spec, recordId) {
+  const params = new URLSearchParams({ attrSpec: spec, attrRecord: recordId });
+  const payload = await ensureOk(await apiFetch(`${DEFINITIONS}?${params}`), ui, LOAD_FAILED);
+  return rowsOf(payload)[0] ?? null;
+}
+
+/**
+ * ETP-6590 — writes some custom field values of one record. Merge semantics: only the keys of `values` (definition
+ * ids) change, `null` deletes a value. Answers the record as `readRecordFields` does. A refusal tied to one key
+ * throws with `error.field` set to that definition id.
+ */
+export async function writeRecordFields(apiFetch, ui, spec, recordId, values) {
+  const payload = await ensureOk(await apiFetch(RECORD_VALUES, {
+    method: 'POST', headers: JSON_HEADERS, body: JSON.stringify({ attrSpec: spec, recordId, values }),
+  }), ui, { fallbackKey: 'customFieldsSaveFailed' });
+  return rowsOf(payload)[0] ?? null;
 }

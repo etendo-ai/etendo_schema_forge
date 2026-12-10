@@ -1177,6 +1177,21 @@ export function customTabKey(ct) {
 }
 
 /**
+ * ETP-6590 — splits `customTabs` by placement ('footer' default, 'tab') and drops every item
+ * whose `visibleWhenCapability` the session does not hold, exactly as secondary tabs are gated
+ * (isCapabilityVisible: undeclared = visible, declared but absent = hidden). Filtering here, at the
+ * source, means a gated item is never in the tab strip, the customTabsAfterBottom strip, the footer
+ * chips or the panel list — so its component never mounts and never fetches.
+ */
+export function splitCustomTabsByPlacement(customTabs, capabilities) {
+  const visible = (customTabs || []).filter(ct => ct && isCapabilityVisible(capabilities, ct.visibleWhenCapability));
+  return {
+    footerCustomTabs: visible.filter(ct => (ct.placement ?? 'footer') === 'footer'),
+    tabCustomTabs: visible.filter(ct => ct.placement === 'tab'),
+  };
+}
+
+/**
  * ETP-5309 — a 'tab'-placement custom component may declare that it cannot work until the
  * record is persisted, through two statics on the component: `requiresSavedRecord` (true,
  * or a predicate over the tab's `props`) and `savedRecordHintKey` (the i18n key of the
@@ -1283,6 +1298,9 @@ export function buildInitialTabs(p) {
   if (!p.customTabsAfterBottom) {
     p.tabCustomTabs.forEach((ct, i) => {
       if (p.customTabVisibility[ct.key] === false) return;
+      // ETP-6590 — defence in depth: DetailView already drops capability-gated custom tabs in
+      // splitCustomTabsByPlacement, so this only matters for a caller passing raw customTabs.
+      if (!isCapabilityVisible(p.capabilities, ct?.visibleWhenCapability)) return;
       const resolvedLabel = ct.labelKey ? p.ui(ct.labelKey) : ct.label;
       entries.push({
         tab: {

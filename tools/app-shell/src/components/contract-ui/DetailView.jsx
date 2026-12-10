@@ -84,7 +84,7 @@ import {
   getAddLineWrapperStyle, buildDeleteRowHandler, getDraftModeCompleted, shouldRenderSaveActionsRow,
   onlySaveButtonForCompletedDoc, getDetailContentContainerClassName, getLinesTabsSectionClassName,
   computeIsDirty, shouldShowLinesEmptyState, DIMENSION_MACRO_KEYS, shouldShowLineActionButtons,
-  canShowAddLineArea, executeDetailProcessImpl, computeIsDirtyForGuard,
+  canShowAddLineArea, executeDetailProcessImpl, computeIsDirtyForGuard, splitCustomTabsByPlacement,
 } from './detailViewHelpers.jsx';
 
 // Re-exported for the suites that import these from 'DetailView.jsx'.
@@ -1758,9 +1758,8 @@ export function DetailView({
   // Split customTabs by placement: 'footer' (default) keeps the existing chip rendering,
   // 'tab' promotes the item to a first-class tab next to secondaryTabs. The footer block
   // and the main tab strip therefore consume disjoint slices of customTabs and never
-  // double-render the same entry.
-  const footerCustomTabs = customTabs.filter(ct => (ct?.placement ?? 'footer') === 'footer');
-  const tabCustomTabs = customTabs.filter(ct => ct?.placement === 'tab');
+  // double-render the same entry. Capability-gated items (visibleWhenCapability) are dropped here.
+  const { footerCustomTabs, tabCustomTabs } = splitCustomTabsByPlacement(customTabs, capabilities);
   const [customTabCounts, setCustomTabCounts] = useState({});
   // Custom-tab add form to auto-open after a save-header-first navigation,
   // optionally restoring an in-progress draft (+ error) across the remount
