@@ -510,9 +510,9 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
   - Líneas · {n} (`InvoiceInboxReviewLines.jsx`): columns Descripción | Cant. 62 | Precio 84 |
     IVA 78 | Importe 86 | 34, header 12/600; each line has a second full-width row: the product
     chip, a BUTTON (chevron at the right) that toggles an expandable panel. Chip: linked (package
-    icon, name, mono search key, "· Coincidencia exacta / Por similitud"; no "saved equivalence",
-    decision 2; collapsed by default). A product the OCR could not settle (several same-name
-    candidates, a tie or a similarity below 90 %) arrives linked too, with `matchedBy: suggested`
+    icon, name, mono search key, "· Coincidencia exacta / Por similitud"; collapsed by default).
+    A product resolved from invoice history displays its name and key in the linked chip.
+    A product the OCR could not settle can arrive linked with `matchedBy: suggested`
     (ETP-6051): the name and key on one row and, under them, the AI tag "Elegido por OCR · {n} %"
     (the similarity of the linked candidate, read from the candidate list; only the label when it has
     none). Opening it lists the candidates with the chosen one checked, each with its own similarity under
@@ -667,6 +667,25 @@ clears the blocker and does NOT mark the document adjusted. The shared picker ca
   history tab, source-region highlighting on the document.
 - The pure rules (totals, mismatch, neighbours, banners, vendor view, zoom) live in
   `invoiceInboxReviewModel.js`.
+
+### OCR product memory (ETP-6364)
+
+When confirmation creates a purchase invoice, OCR lines retain their original extracted text
+in the internal column configured on the purchase-invoice line entity. The invoice displays
+the reviewed description and stores the final product in its existing product field.
+Manually added lines have no source text to remember.
+
+When a new OCR line has the same normalized source text for the same supplier, the matcher
+can reuse the product from completed or closed purchase invoices in the current tenant.
+History assigns the product only if the eligible lines agree on one active product.
+Catalog matching handles absent or conflicting history. A history match is displayed as a
+linked product in the review drawer, and the reviewer can still choose another product.
+
+To verify, confirm an OCR invoice after changing both a line description and its product.
+Upload a second invoice from the same supplier with a different document number and the
+original text. Check that its product is linked and the first invoice displays the edited
+description. Repeat with a different supplier and with conflicting historical products to
+check that neither case receives an automatic link from history.
 
 ### Payment terms and due dates (ETP-6360)
 
