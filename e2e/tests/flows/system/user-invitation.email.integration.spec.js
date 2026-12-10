@@ -674,7 +674,8 @@ test.describe('Company User Invitations — email integration E2E — ETP-4894',
             const switchToCompany = async (targetName) => {
               await openSideMenu();
               await companySwitcher.click();
-              const options = page.locator('[data-testid^="company-option-"]');
+              // Company logos share the "company-option-" prefix, so exclude them.
+              const options = page.locator('[data-testid^="company-option-"]:not([data-testid^="company-option-logo-"])');
               await expect(options).toHaveCount(2, { timeout: 30_000 });
               await options.filter({ hasText: targetName }).click();
               await page.waitForURL('**/dashboard', { timeout: 60_000 });

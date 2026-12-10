@@ -1,0 +1,27 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Etp6583EditGoWebAcls",
+      "Effect": "Allow",
+      "Action": [
+        "wafv2:UpdateWebACL",
+        "wafv2:GetLoggingConfiguration",
+        "wafv2:ListResourcesForWebACL"
+      ],
+      "Resource": [
+        "arn:aws:wafv2:eu-west-3:278186107973:regional/webacl/etendo-waf-non-prod/30be4ff1-38cd-48c4-bcbd-92b9791a306d",
+        "arn:aws:wafv2:eu-west-3:278186107973:regional/webacl/etendo-waf-production/ebf3a164-c066-4b15-a327-7ac60656d499"
+      ]
+    },
+    {
+      "Sid": "Etp6583ManagedRuleGroupsReferencedByTheAcls",
+      "Effect": "Allow",
+      "Action": [
+        "wafv2:UpdateWebACL",
+        "wafv2:CheckCapacity"
+      ],
+      "Resource": "arn:aws:wafv2:eu-west-3:278186107973:regional/managedruleset/*/*"
+    }
+  ]
+}
