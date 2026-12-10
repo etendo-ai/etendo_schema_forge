@@ -954,8 +954,8 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   }),
   // ETP-6239 D8/D9: the "Personalizar informe" panel hidden or shown. `panelState`: 'collapsed' |
   // 'expanded'. `trigger`: 'user' (the button) | 'auto_columns' (hidden by choosing Mes/Trimestre) |
-  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`), or 'auto_comparison' (the Stock report's own
-  // fold: a comparison with both measures on a narrow screen, ETP-6417).
+  // 'auto_compare' (hidden by turning a comparison on, ETP-6511 `layout.autoCollapseOn`; the Stock report too, ETP-6417). The Stock report's
+  // first version emitted 'auto_comparison' (only with both measures on a narrow screen); it no longer does.
   REPORT_PANEL_TOGGLED: defineEvent('report_panel_toggled', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [

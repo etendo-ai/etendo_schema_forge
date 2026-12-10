@@ -16,8 +16,8 @@ import { chooseReportOption } from '../../helpers/selectors.js';
  * Inventory Stock report, interactive view (ETP-6417, flag `dynamic-reports`, mocked).
  *
  * Pins what only shows end to end: the grouped table and the KPI strip render and answer to the panel
- * (date shortcut, "Nivel", "Mostrar", the comparison), the comparison headers, the panel that folds only
- * below 1440 px, the URL that restores every selection, the exports that carry what the screen shows,
+ * (date shortcut, "Nivel", "Mostrar", the comparison), the comparison headers, the panel that folds by itself when a
+ * comparison is turned on, at any width and with any measure, the URL that restores every selection, the exports that carry what the screen shows,
  * and the drill from a product's units to its movements and to the source document. With the flag off the
  * old viewer still opens and runs the report.
  *
@@ -54,6 +54,8 @@ const MANIFEST = [{
   outputs: CONTRACT.outputs,
   parameters: CONTRACT.parameters || [],
   sections: CONTRACT.sections || [],
+  // The catalog serves the contract's `layout` (autoCollapseOn: the comparison folds the panel, CP-21).
+  ...(CONTRACT.layout !== undefined ? { layout: CONTRACT.layout } : {}),
 }];
 
 const fmtDate = (day) => {
@@ -74,32 +76,34 @@ const figs = (qty, value, compared) => ({
   valueVariationPct: compared ? (-20 / (value + 20)) * 100 : null,
   soldOut: false,
 });
-const group = (id, name, qty, value, childCount, compared) => ({
-  type: 'group', node_id: `warehouse:${id}`, id, name, level: 0, groupType: 'warehouse', parentId: null, childCount, itemCount: childCount, ...figs(qty, value, compared),
+// `uom` of a group: the unit all its items share, null when they mix several (core's report-groups.js): its quantity then means nothing.
+const group = (id, name, qty, value, childCount, compared, uom) => ({
+  type: 'group', node_id: `warehouse:${id}`, id, name, level: 0, groupType: 'warehouse', parentId: null, childCount, itemCount: childCount, uom, ...figs(qty, value, compared),
 });
-const item = (wh, whName, id, value, name, qty, amount, compared) => ({
+const item = (wh, whName, id, value, name, qty, amount, compared, uom = 'Ud') => ({
   type: 'item', node_id: `warehouse:${wh}|item:${wh}:${id}`, level: 1, parentId: `warehouse:${wh}`, warehouse_id: wh, warehouse_name: whName,
-  product_id: id, product_value: value, product_name: name, name, unit_cost: qty ? amount / qty : 0, ...figs(qty, amount, compared),
+  product_id: id, product_value: value, product_name: name, name, uom, unit_cost: qty ? amount / qty : 0, ...figs(qty, amount, compared),
 });
 
 function stockAnswer(params) {
   const compared = Boolean(params.compareDate);
   const zero = params.includeZeroStock === 'true';
   const rows = [
-    group('W1', 'Almacén 1', 10, 160, 2, compared),
+    // Almacén 1 mixes units (Silla: Ud) and kg (Mesa): its 10 is not a quantity, it shows "—". Almacén 2 is units only.
+    group('W1', 'Almacén 1', 10, 160, 2, compared, null),
     item('W1', 'Almacén 1', 'P1', 'SK-1', 'Silla', 7, 70, compared),
-    item('W1', 'Almacén 1', 'P2', 'SK-2', 'Mesa', 3, 90, compared),
-    group('W2', 'Almacén 2', 4, 40, zero ? 2 : 1, compared),
+    item('W1', 'Almacén 1', 'P2', 'SK-2', 'Mesa', 3, 90, compared, 'Kg'),
+    group('W2', 'Almacén 2', 4, 40, zero ? 2 : 1, compared, 'Ud'),
     item('W2', 'Almacén 2', 'P3', 'SK-3', 'Lámpara', 4, 40, compared),
     ...(zero ? [item('W2', 'Almacén 2', 'P4', 'SK-4', 'Taburete', 0, 0, compared)] : []),
   ];
   const sort = params.sortBy;
   return {
     kind: 'tree', shape: 'groups', groupBy: params.groupBy, thenBy: params.thenBy, compare: compared, sortBy: sort, rows,
-    totals: figs(14, 200, compared),
+    totals: { ...figs(14, 200, compared), uom: null },
     kpis: {
       stockValue: 200, units: 14, stockValueRef: compared ? 220 : null, unitsRef: compared ? 18 : null,
-      productCount: 4, productsWithStock: 3, productsWithStockRef: compared ? 3 : null, productsWithoutStock: 1, currency: 'EUR',
+      productCount: 4, productsWithStock: 3, productsWithStockRef: compared ? 3 : null, productsWithoutStock: 1, productsWithoutStockRef: compared ? 2 : null, currency: 'EUR',
     },
   };
 }
@@ -179,7 +183,7 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
   test.describe('flag on', () => {
     test.beforeEach(async ({ page }) => {
       test.skip(!FLAG_ON, SKIP_REASON);
-      // The Desktop Chrome device profile is 1280 wide; the panel fold threshold is 1440.
+      // A wide viewport on purpose: turning a comparison on folds the panel at any width (CP-21), this one included.
       await page.setViewportSize({ width: 1440, height: 900 });
     });
 
@@ -187,8 +191,9 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       const seen = await open(page);
       await expect(page.getByTestId('DynamicReportView')).toBeVisible();
       await expect(page.getByTestId('DynamicStockKpis')).toBeVisible();
-      await expect(page.getByTestId('DynamicStockKpis__units')).toContainText(t('stockReportKpiUnits'));
-      await expect(page.getByTestId('DynamicStockKpis__unitsValue')).toContainText('14');
+      // Three cards: no "Unidades" one, the stock mixes units of measure (CP-26).
+      await expect(page.getByTestId('DynamicStockKpis__units')).toHaveCount(0);
+      await expect(page.getByTestId('DynamicStockKpis').locator('> *')).toHaveCount(3);
       await expect(page.getByTestId('DynamicStockTable__totals')).toBeVisible();
       expect(seen.stock[0]).toMatchObject({ groupBy: 'warehouse', thenBy: 'none', compareDate: '', includeZeroStock: 'false' });
       // Two group-level options on load: the groups open down to their items.
@@ -236,7 +241,7 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(page.getByTestId('DynamicReportView__chip-compare')).toContainText(fmtDate('2023-02-28'));
       await expect(page.getByTestId('DynamicStockTable__units-cur')).toHaveText(fmtDate(LEAP_DAY));
       await expect(page.getByTestId('DynamicStockTable__units-ref')).toHaveText(fmtDate('2023-02-28'));
-      await expect(page.getByTestId('DynamicStockKpis__unitsRef')).toContainText(fmtDate('2023-02-28'));
+      await expect(page.getByTestId('DynamicStockKpis__stockValueRef')).toContainText(fmtDate('2023-02-28'));
     });
 
     test('comparison headers per measure; the average cost column is hidden while comparing', async ({ page }) => {
@@ -245,8 +250,11 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
       await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
       await expect(page.getByTestId('DynamicStockTable__avgCostHead')).toHaveCount(0);
+      // All three KPI cards compare, "Productos sin stock" too (CP-22): 1 now against 2 then.
+      await expect(page.getByTestId('DynamicStockKpis__withoutStockRef')).toContainText(fmtDate('2024-01-31'));
+      await expect(page.getByTestId('DynamicStockKpis__withoutStockDelta')).toContainText('1');
 
-      // Uds. y valor: units has date, compared date and Var.; value adds Var. € and Var. %
+      // Cantidad, unidad y valor: the quantity has date, compared date and Var. (and its unit after it); value adds Var. € and Var. %
       await expect(page.getByTestId('DynamicStockTable__units-var')).toHaveText(t('stockReportVariation'));
       await expect(page.getByTestId('DynamicStockTable__units-pct')).toHaveCount(0);
       await expect(page.getByTestId('DynamicStockTable__value-cur')).toHaveText(fmtDate(LEAP_DAY));
@@ -254,6 +262,9 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(page.getByTestId('DynamicStockTable__value-var')).toHaveText(t('stockReportVariationValue', { symbol: '€' }));
       await expect(page.getByTestId('DynamicStockTable__value-pct')).toHaveText(t('stockReportVariationPct'));
       await expect(page.locator('th:has([data-testid="DynamicStockTable__sort-value"])')).toContainText(t('stockReportValueCurrency', { symbol: '€' }));
+
+      // Turning the comparison on folded the panel (CP-21): open it again to change the measure.
+      await page.getByTestId('DynamicReportPanel__expand').click();
 
       // Only units: its Var. % column comes back, the value columns go.
       await chooseReportOption(page, 'DynamicReportPanel__measure', 'units');
@@ -267,32 +278,31 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(page.getByTestId('DynamicStockTable__value-pct')).toBeVisible();
     });
 
-    test('the panel folds with a toast only below 1440px and with both measures', async ({ page }) => {
-      // 1440: fits next to the open panel.
+    test('turning a comparison on folds the panel with a toast, at any width and with any measure, for the session only', async ({ page }) => {
+      // Wide, with both measures (the 1440 case that used to stay open).
       await open(page);
       await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
       await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
-      await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0);
-      await expect(page.getByText(t('stockReportPanelFolded'))).toHaveCount(0);
-      await chooseReportOption(page, 'DynamicReportPanel__compare', '');
-
-      // Narrow, but only one measure: still no fold.
-      await page.setViewportSize({ width: 1439, height: 900 });
-      await chooseReportOption(page, 'DynamicReportPanel__measure', 'units');
-      await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
-      await expect(page.getByTestId('DynamicStockTable__units-ref')).toBeVisible();
-      await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0);
-      await chooseReportOption(page, 'DynamicReportPanel__compare', '');
-
-      // Narrow with both measures: it folds, says so, and the next comparison does not fold it again.
-      await chooseReportOption(page, 'DynamicReportPanel__measure', 'both');
-      await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
       await expect(page.getByTestId('DynamicReportPanel__strip')).toBeVisible();
       await expect(page.getByText(t('stockReportPanelFolded'))).toBeVisible();
       await expect(page.getByTestId('DynamicReportPanel__expand')).toHaveAttribute('aria-expanded', 'false');
-      // Session only: nothing about the fold was stored.
+      // Session only: the automatic fold stored nothing. Checked here, before the user's own click below: a manual toggle
+      // is the user's choice and does persist (useReportLayout `autoCollapse` passes `persist: false`, `togglePanel` by hand does not).
       const saved = await page.evaluate(() => Object.keys(localStorage).filter((k) => k.startsWith('etendo.reports.panel.collapsed:')));
       expect(saved).toHaveLength(0);
+
+      // Open again: another comparison mode does not fold it a second time (the comparison was already on).
+      await page.getByTestId('DynamicReportPanel__expand').click();
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'same-last-year');
+      await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0);
+
+      // Turned off and on again, with a single measure and a narrow viewport: it folds too.
+      await chooseReportOption(page, 'DynamicReportPanel__compare', '');
+      await page.setViewportSize({ width: 1024, height: 900 });
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'units');
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
+      await expect(page.getByTestId('DynamicReportPanel__strip')).toBeVisible();
+
     });
 
     test('a reload keeps the date, the filters, the grouping, the measure and the comparison', async ({ page }) => {
@@ -340,7 +350,8 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
         visibleNodeIds: 'warehouse:W1,warehouse:W1|item:W1:P1,warehouse:W1|item:W1:P2,warehouse:W2,warehouse:W2|item:W2:P3',
       });
 
-      // Folded to the groups: nothing open, only the two group rows.
+      // Folded to the groups: nothing open, only the two group rows (the comparison folded the panel: open it to reach "Nivel").
+      await page.getByTestId('DynamicReportPanel__expand').click();
       await page.getByTestId('DynamicStockPanel__level-1').click();
       await expect(rows(page)).toHaveCount(2);
       await page.getByTestId('DynamicReportView__export-xlsx').click();
@@ -390,6 +401,43 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       // The product crumb goes back to the movements.
       await panel.getByTestId('DynamicStockDrill__crumb-product').click();
       await expect(panel.getByTestId('DynamicStockDrill__row')).toHaveCount(3);
+    });
+
+    // CP-26: the quantity is never summed across units of measure; every product shows its unit.
+    test('the quantity column is "Cantidad" with each product\'s unit; a group that mixes units shows "—" and its value still sums', async ({ page }) => {
+      await open(page);
+      await expect(page.locator('th:has([data-testid="DynamicStockTable__sort-qty"])')).toContainText(t('stockReportQuantity'));
+      await expect(page.getByTestId('DynamicStockTable__uomHead')).toHaveText(t('stockReportUom'));
+      const row = (name) => rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText(name, { exact: true }) });
+      await expect(row('Silla').getByTestId('DynamicStockTable__uom')).toHaveText('Ud');
+      await expect(row('Mesa').getByTestId('DynamicStockTable__uom')).toHaveText('Kg');
+      // Almacén 1 holds 7 Ud + 3 Kg: "—" instead of 10, no unit; 160 € is still its value.
+      await expect(row('Almacén 1').getByTestId('DynamicStockTable__unitsMixed')).toHaveText('—');
+      await expect(row('Almacén 1').getByTestId('DynamicStockTable__uom')).toHaveText('');
+      await expect(row('Almacén 1')).toContainText('160');
+      // Almacén 2 is units only: its quantity and unit show.
+      await expect(row('Almacén 2').getByTestId('DynamicStockTable__unitsDrill').or(row('Almacén 2').locator('td').nth(1))).toContainText('4');
+      await expect(row('Almacén 2').getByTestId('DynamicStockTable__uom')).toHaveText('Ud');
+      // The total mixes them too.
+      await expect(page.getByTestId('DynamicStockTable__totals').getByTestId('DynamicStockTable__unitsMixed')).toHaveText('—');
+      await expect(page.getByTestId('DynamicStockTable__totals')).toContainText('200');
+
+      // "Mostrar": the same three values, now worded Cantidad, unidad y valor / Cantidad y unidad / Valor.
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'units');
+      await expect(page.getByTestId('DynamicStockTable__uomHead')).toBeVisible();
+      await chooseReportOption(page, 'DynamicReportPanel__measure', 'value');
+      await expect(page.getByTestId('DynamicStockTable__uomHead')).toHaveCount(0);
+      await expect(page.getByTestId('DynamicStockTable__uom')).toHaveCount(0);
+    });
+
+    test('with a comparison a mixed group has "—" for the quantity, its compared figure and its change', async ({ page }) => {
+      await open(page, `&dateTo=${LEAP_DAY}`);
+      await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
+      const w1 = rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Almacén 1', { exact: true }) });
+      await expect(w1.getByTestId('DynamicStockTable__unitsMixed')).toHaveText('—');
+      await expect(w1.getByTestId('DynamicStockTable__unitsRef')).toHaveText('—');
+      await expect(w1.getByTestId('DynamicStockTable__unitsVariation')).toHaveText('—');
+      await expect(w1.getByTestId('DynamicStockTable__valueVariation')).not.toHaveText('—');
     });
 
     test('"Productos sin stock" offers to include them, and turns "Incluir productos sin stock" on', async ({ page }) => {

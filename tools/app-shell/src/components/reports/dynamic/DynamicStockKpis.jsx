@@ -43,8 +43,10 @@ function Compared({ id, current, previous, text, comparedLabel }) {
 }
 
 /**
- * ETP-6417 — the summary strip above the Stock report's table: stock value, units, products with stock (of N) and products
- * without stock. With a comparison the first three show the compared figure and the difference. "Productos con stock" is "of N"
+ * ETP-6417 — the summary strip above the Stock report's table: stock value, products with stock (of N) and products
+ * without stock. With a comparison all three show the compared figure and the difference. There is deliberately no units
+ * card: the stock mixes units of measure (units, kg, m) and their quantities cannot be added up (the table shows each row's
+ * quantity with its unit instead). "Productos con stock" is "of N"
  * with N = every product of the scope, and "Productos sin stock" is always counted (the answer carries the zero-stock products
  * the table leaves out): while the table leaves them out, a link under the count turns "Incluir productos sin stock" on.
  */
@@ -52,7 +54,7 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
   const ui = useUI();
   const money = moneyOf(kpis.currency);
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-5" data-testid="DynamicStockKpis">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5" data-testid="DynamicStockKpis">
       <Card
         id="stockValue"
         label={ui('stockReportKpiValue')}
@@ -65,19 +67,6 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
           text={money}
           comparedLabel={comparedLabel}
           data-testid="Compared__stockValue" />}
-      </Card>
-      <Card
-        id="units"
-        label={ui('stockReportKpiUnits')}
-        value={units(kpis.units)}
-        data-testid="Card__cf5f57">
-        {compare && <Compared
-          id="units"
-          current={kpis.units}
-          previous={kpis.unitsRef}
-          text={units}
-          comparedLabel={comparedLabel}
-          data-testid="Compared__units" />}
       </Card>
       <Card
         id="withStock"
@@ -104,6 +93,13 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
             {ui('stockReportKpiShowWithoutStock')}
           </Button>
         )}
+        {compare && <Compared
+          id="withoutStock"
+          current={kpis.productsWithoutStock}
+          previous={kpis.productsWithoutStockRef}
+          text={units}
+          comparedLabel={comparedLabel}
+          data-testid="Compared__withoutStock" />}
       </Card>
     </div>
   );

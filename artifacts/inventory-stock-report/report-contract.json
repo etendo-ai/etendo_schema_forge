@@ -331,15 +331,15 @@
         {
           "value": "both",
           "label": {
-            "en_US": "Units and value",
-            "es_ES": "Uds. y valor"
+            "en_US": "Quantity, unit and value",
+            "es_ES": "Cantidad, unidad y valor"
           }
         },
         {
           "value": "units",
           "label": {
-            "en_US": "Units",
-            "es_ES": "Unidades"
+            "en_US": "Quantity and unit",
+            "es_ES": "Cantidad y unidad"
           }
         },
         {
@@ -372,6 +372,11 @@
     "csv",
     "html"
   ],
+  "layout": {
+    "autoCollapseOn": [
+      "compare"
+    ]
+  },
   "summary": {
     "totalRows": true
   },
@@ -382,8 +387,16 @@
       "es_ES": "Concepto"
     },
     "groupsUnits": {
-      "en_US": "Units",
-      "es_ES": "Unidades"
+      "en_US": "Quantity",
+      "es_ES": "Cantidad"
+    },
+    "groupsUom": {
+      "en_US": "Unit",
+      "es_ES": "Unidad"
+    },
+    "groupsMixedUom": {
+      "en_US": "Mixed units of measure",
+      "es_ES": "Unidades de medida distintas"
     },
     "groupsAvgCost": {
       "en_US": "Average cost",
@@ -394,16 +407,16 @@
       "es_ES": "Valor"
     },
     "groupsUnitsRef": {
-      "en_US": "Units compared",
-      "es_ES": "Unidades comparadas"
+      "en_US": "Quantity compared",
+      "es_ES": "Cantidad comparada"
     },
     "groupsUnitsVar": {
-      "en_US": "Var. units",
-      "es_ES": "Var. unidades"
+      "en_US": "Var. quantity",
+      "es_ES": "Var. cantidad"
     },
     "groupsUnitsVarPct": {
-      "en_US": "Var. % units",
-      "es_ES": "Var. % unidades"
+      "en_US": "Var. % quantity",
+      "es_ES": "Var. % cantidad"
     },
     "groupsValueRef": {
       "en_US": "Value compared",
@@ -480,10 +493,6 @@
     "groupsKpiValue": {
       "en_US": "Stock value",
       "es_ES": "Valor del stock"
-    },
-    "groupsKpiUnits": {
-      "en_US": "Units",
-      "es_ES": "Unidades"
     },
     "groupsKpiWithStock": {
       "en_US": "Products with stock",

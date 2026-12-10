@@ -406,10 +406,15 @@ describe('inventory-stock-report — the dynamic view is added to the contract, 
   });
 
   it('declares the labels the groups templates print, in both languages', () => {
-    for (const key of ['groupsConcept', 'groupsUnits', 'groupsAvgCost', 'groupsValue', 'groupsTotal', 'groupsSoldOut', 'groupsNoCategory']) {
+    for (const key of ['groupsConcept', 'groupsUnits', 'groupsUom', 'groupsMixedUom', 'groupsAvgCost', 'groupsValue', 'groupsTotal', 'groupsSoldOut', 'groupsNoCategory']) {
       assert.ok(CONTRACT.labels[key]?.en_US && CONTRACT.labels[key]?.es_ES, key);
     }
     assert.equal(CONTRACT.labels.groupsAvgCost.es_ES, 'Coste medio');
+    // CP-26: "Cantidad" + "Unidad" instead of a summed "Unidades", and no units KPI card.
+    assert.deepEqual([CONTRACT.labels.groupsUnits.es_ES, CONTRACT.labels.groupsUom.es_ES, CONTRACT.labels.groupsUnits.en_US], ['Cantidad', 'Unidad', 'Quantity']);
+    assert.equal(CONTRACT.labels.groupsKpiUnits, undefined);
+    const measure = CONTRACT.parameters.find((p) => p.name === 'measure');
+    assert.deepEqual(measure.options.map((o) => [o.value, o.label.es_ES]), [['both', 'Cantidad, unidad y valor'], ['units', 'Cantidad y unidad'], ['value', 'Valor']]);
   });
 });
 
@@ -457,12 +462,12 @@ describe('inventory-stock-movements — the drill contract of the Stock report (
 
 const L = (extra) => ({
   warehouse: 'Almacén', category: 'Categoría', productSearchKey: 'Clave', product: 'Producto', uom: 'UdM',
-  groupsConcept: 'Concepto', groupsUnits: 'Unidades', groupsAvgCost: 'Coste medio', groupsValue: 'Valor',
+  groupsConcept: 'Concepto', groupsUnits: 'Cantidad', groupsUom: 'Unidad', groupsMixedUom: 'Unidades de medida distintas', groupsAvgCost: 'Coste medio', groupsValue: 'Valor',
   groupsUnitsRef: 'Uds. comp.', groupsUnitsVar: 'Var. uds.', groupsUnitsVarPct: 'Var. % uds.', groupsValueRef: 'Valor comp.',
   groupsValueVar: 'Var. valor', groupsValueVarPct: 'Var. % valor', groupsAvgCostRef: 'Coste medio comp.',
   groupsTotal: 'Total', groupsSoldOut: 'Agotado', groupsNoCategory: 'Sin categoría', groupsComparedWith: 'Comparado con',
   groupsVar: 'Var.', groupsVarPct: 'Var. %',
-  groupsKpiValue: 'Valor del stock', groupsKpiUnits: 'Unidades', groupsKpiWithStock: 'Productos con stock', groupsKpiWithoutStock: 'Productos sin stock', groupsKpiOf: 'de', groupsKpiVs: 'vs',
+  groupsKpiValue: 'Valor del stock', groupsKpiWithStock: 'Productos con stock', groupsKpiWithoutStock: 'Productos sin stock', groupsKpiOf: 'de', groupsKpiVs: 'vs',
   groupsValuationNote: 'Valoración a coste medio ponderado a la fecha del stock', groupsValuationNoteCompared: ' (y a la de comparación)',
   hdrGroup: 'Grupo', hdrDepth: 'Profundidad', hdrType: 'Tipo', hdrCode: 'Código', hdrName: 'Nombre', groupsTypeGroup: 'Grupo', groupsTypeProduct: 'Producto', ...extra,
 });
@@ -494,7 +499,7 @@ function groupsMeta(over = {}, rows = GROUP_ROWS) {
     title: 'Reporte de Stock', filters: [], labels: L(), isInteractive: false, groupsTree: true, groupsCompare: false, groupsMeasure: 'both',
     groupsGroupBy: 'warehouse', groupsThenBy: 'none', locale: 'es_ES', params: { dateTo: '2026-12-01', compareDate: '2026-10-31' }, groupsCurrencySymbol: '€',
     groupsHeaders: { unitsCur: 'Unidades (01/12/2026)', unitsRef: 'Uds. comp. (31/10/2026)', valueCur: 'Valor (01/12/2026)', valueRef: 'Valor comp. (31/10/2026)' },
-    groupsKpis: { stockValue: 120, units: 12, productCount: 3, productsWithStock: 2, productsWithoutStock: 1, stockValueRef: 80, unitsRef: 8, productsWithStockRef: 2 },
+    groupsKpis: { stockValue: 120, units: 12, productCount: 3, productsWithStock: 2, productsWithoutStock: 1, stockValueRef: 80, unitsRef: 8, productsWithStockRef: 2, productsWithoutStockRef: 1 },
     groupsTotals: withKinds({ ...figs(12, 120), itemCount: 1 }),
     groupsItems: rows.filter((r) => r.type === 'item'), ...over,
   };
@@ -509,14 +514,14 @@ const headers = (html) => [...html.matchAll(/<th[^>]*>([^<]*)<\/th>/g)].map((m) 
 describe('inventory-stock-report — template-groups.hbs (HTML/PDF of the interactive view, ETP-6417)', () => {
   it('prints a group row and its indented item, the product code before the product name, and the total', () => {
     const html = renderGroups('template-groups.hbs', groupsMeta(), GROUP_ROWS);
-    assert.deepEqual(headers(html), ['Concepto', 'Unidades', 'Coste medio', 'Valor (€)']);
+    assert.deepEqual(headers(html), ['Concepto', 'Cantidad', 'Unidad', 'Coste medio', 'Valor (€)']);
     assert.match(html, /<tr class="tree-row group">\s*<td style="padding-left: calc\(4px \+ 0 \* 12px\);">Almacén A<\/td>/);
     assert.match(html, /<tr class="tree-row item">\s*<td style="padding-left: calc\(4px \+ 1 \* 12px\);">SK-4 Queso<\/td>/);
     assert.match(html, /<tr class="total-row">\s*<td>Total<\/td>/);
   });
 
   it('the measure picks the columns: units only, value only', () => {
-    assert.deepEqual(headers(renderGroups('template-groups.hbs', groupsMeta({ groupsMeasure: 'units' }), GROUP_ROWS)), ['Concepto', 'Unidades']);
+    assert.deepEqual(headers(renderGroups('template-groups.hbs', groupsMeta({ groupsMeasure: 'units' }), GROUP_ROWS)), ['Concepto', 'Cantidad', 'Unidad']);
     assert.deepEqual(headers(renderGroups('template-groups.hbs', groupsMeta({ groupsMeasure: 'value' }), GROUP_ROWS)), ['Concepto', 'Valor (€)']);
   });
 
@@ -525,7 +530,7 @@ describe('inventory-stock-report — template-groups.hbs (HTML/PDF of the intera
     assert.ok(!plain.includes('Uds. comp.'));
     const html = renderGroups('template-groups.hbs', groupsMeta({ groupsCompare: true, groupsTotals: withKinds({ ...figs(12, 120, { qty: 20, value: 200 }), itemCount: 1 }) }), COMPARED_ROWS);
     // Two header rows like the screen: the dates under the measures, no average cost, the units % only when units is alone.
-    assert.deepEqual(headers(html), ['Concepto', 'Unidades', 'Valor (€)', '01/12/2026', '31/10/2026', 'Var.', '01/12/2026', '31/10/2026', 'Var. €', 'Var. %']);
+    assert.deepEqual(headers(html), ['Concepto', 'Cantidad', 'Unidad', 'Valor (€)', '01/12/2026', '31/10/2026', 'Var.', '01/12/2026', '31/10/2026', 'Var. €', 'Var. %']);
     assert.match(html, /Agotado/); // the sold-out item
     assert.match(html, /-100,00 %/);
     assert.doesNotMatch(html, /Coste medio/);
@@ -534,19 +539,24 @@ describe('inventory-stock-report — template-groups.hbs (HTML/PDF of the intera
   it('the header filters are printed as given (core adds the compared date to them), and the units % only shows when units is the only measure', () => {
     const meta = groupsMeta({ groupsCompare: true, filters: [{ label: 'Stock a fecha', value: '01/12/2026' }, { label: 'Comparado con', value: '31/10/2026' }] });
     assert.match(renderGroups('template-groups.hbs', meta, COMPARED_ROWS), /<span>Comparado con: <\/span><strong>31\/10\/2026<\/strong>/);
-    assert.deepEqual(headers(renderGroups('template-groups.hbs', { ...meta, groupsMeasure: 'units' }, COMPARED_ROWS)), ['Concepto', 'Unidades', '01/12/2026', '31/10/2026', 'Var.', 'Var. %']);
+    assert.deepEqual(headers(renderGroups('template-groups.hbs', { ...meta, groupsMeasure: 'units' }, COMPARED_ROWS)), ['Concepto', 'Cantidad', 'Unidad', '01/12/2026', '31/10/2026', 'Var.', 'Var. %']);
     assert.deepEqual(headers(renderGroups('template-groups.hbs', { ...meta, groupsMeasure: 'value' }, COMPARED_ROWS)), ['Concepto', 'Valor (€)', '01/12/2026', '31/10/2026', 'Var. €', 'Var. %']);
   });
 
   it('prints the headline cards and the valuation note, like the on-screen strip and the P&L PDF', () => {
     const plain = renderGroups('template-groups.hbs', groupsMeta(), GROUP_ROWS);
-    assert.deepEqual([...plain.matchAll(/<div class="kpi-label">([^<]*)<\/div>/g)].map((m) => m[1]), ['Valor del stock', 'Unidades', 'Productos con stock', 'Productos sin stock']);
+    assert.deepEqual([...plain.matchAll(/<div class="kpi-label">([^<]*)<\/div>/g)].map((m) => m[1]), ['Valor del stock', 'Productos con stock', 'Productos sin stock']);
     assert.match(plain, /<div class="kpi-value">120,00 €<\/div>/);
     assert.match(plain, /2 <span class="kpi-of">de 3<\/span>/);
     assert.doesNotMatch(plain, /class="kpi-sub"/); // the compared figures only with a comparison
     assert.match(plain, /<div class="stock-note">Valoración a coste medio ponderado a la fecha del stock\.<\/div>/);
     const cmp = renderGroups('template-groups.hbs', groupsMeta({ groupsCompare: true }), COMPARED_ROWS);
     assert.match(cmp, /<div class="kpi-sub">vs 80,00 €<\/div>/);
+    // Every card compares, "Productos sin stock" included (ETP-6417 CP-22).
+    assert.equal([...cmp.matchAll(/<div class="kpi-sub">vs /g)].length, 3);
+    // No units card: quantities of different units of measure cannot be added up (CP-26).
+    assert.doesNotMatch(cmp, /groupsKpiUnits|Unidades<\/div>/);
+    assert.match(cmp, /<div class="kpi-label">Productos sin stock<\/div>\s*<div class="kpi-value">1<\/div>\s*<div class="kpi-sub">vs 1<\/div>/);
     assert.match(cmp, /stock \(y a la de comparación\)\.<\/div>/);
   });
 
@@ -654,7 +664,7 @@ describe('inventory-stock-report — template-groups-excel.hbs and -csv.hbs (fla
     // Without a comparison the average cost is back, on an item with stock only.
     const plain = lines(csvOf(groupsMeta({}, GROUP_ROWS), flat(GROUP_ROWS.map((r, i) => ({ ...r, node_id: `n${i}`, parentId: i ? 'n0' : null })))));
     assert.match(plain[0], /Coste medio/);
-    assert.match(plain[2], /,12\.00,10\.00,120\.00$/);
+    assert.match(plain[2], /,12\.00,Unidad,10\.00,120\.00$/); // the quantity, its unit, then the average cost and the value
   });
 
   it('the machine formats carry the % the P&L way (round2: 12.5 for 12.50), a zero change is 0, no sign or arrow added', () => {
@@ -684,6 +694,109 @@ describe('inventory-stock-report — template-groups-excel.hbs and -csv.hbs (fla
         assert.doesNotMatch(src, new RegExp(`(\\{\\{[#~/^]?\\s*|\\()${name}(?=[\\s})])`), `${file} uses ${name}`);
       }
     }
+  });
+});
+
+// CP-26 — the quantity is never summed across units of measure: each product row prints its unit, a group (or the total) whose
+// items mix units has `uom` null and prints no quantity (the value, in money, still sums). Same rule in the PDF, Excel and CSV.
+describe('inventory-stock-report — the unit of measure in the groups templates (ETP-6417 CP-26)', () => {
+  const MIXED_RAW = [
+    { node_id: 'w', parentId: null, type: 'group', groupType: 'warehouse', name: 'Almacén A', indent: 0, product_value: '', uom: null, ...figs(3725.5, 3748, { qty: 8, value: 80 }) },
+    { node_id: 'w|a', parentId: 'w', type: 'item', name: 'Pan', product_value: 'SK-1', indent: 1, unit_cost: 1, uom: 'Ud', ...figs(3723, 3723, { qty: 5, value: 50 }) },
+    { node_id: 'w|b', parentId: 'w', type: 'item', name: 'Queso', product_value: 'SK-2', indent: 1, unit_cost: 10, uom: 'Kg', ...figs(2.5, 25, { qty: 3, value: 30 }) },
+    { node_id: 'v', parentId: null, type: 'group', groupType: 'warehouse', name: 'Almacén B', indent: 0, product_value: '', uom: 'Ud', ...figs(15, 20, { qty: 9, value: 10 }) },
+  ];
+  const MIXED = MIXED_RAW.map(withKinds).map((r) => ({ ...r, group: r.name, printCode: r.product_value, printName: r.name }));
+  const TOTALS_MIXED = withKinds({ ...figs(3740.5, 3768, { qty: 17, value: 90 }), itemCount: 3, uom: null });
+  const TOTALS_ONE = withKinds({ ...figs(15, 20, { qty: 9, value: 10 }), itemCount: 1, uom: 'Ud' });
+  const lines = (csv) => csv.split('\n').filter((l) => l.trim() !== '');
+  const metaOf = (over) => groupsMeta({ groupsTotals: TOTALS_MIXED, ...over }, MIXED);
+  const rowHtml = (html, name) => html.split(`${name}</td>`)[1].split('</tr>')[0];
+
+  for (const measure of ['both', 'units']) {
+    it(`PDF, measure ${measure}: a mixed group prints "—" for the quantity and no unit, a one-unit group its quantity and unit, the value sums`, () => {
+      const html = renderGroups('template-groups.hbs', metaOf({ groupsMeasure: measure }), MIXED);
+      const a = rowHtml(html, 'Almacén A');
+      assert.match(a, /<td class="cell-amount" title="Unidades de medida distintas">—<\/td>\s*<td><\/td>/);
+      assert.doesNotMatch(a, /3\.?725/);
+      if (measure === 'both') assert.match(a, /3\.748,00/); // the value still sums
+      assert.match(rowHtml(html, 'Pan'), /<td class="cell-amount">3\.723<\/td>\s*<td>Ud<\/td>/);
+      assert.match(rowHtml(html, 'Queso'), /<td class="cell-amount">2,5<\/td>\s*<td>Kg<\/td>/);
+      assert.match(rowHtml(html, 'Almacén B'), /<td class="cell-amount">15<\/td>\s*<td>Ud<\/td>/);
+      const total = html.split('<tr class="total-row">')[1].split('</tr>')[0];
+      assert.match(total, /<td class="cell-amount" title="Unidades de medida distintas">—<\/td>\s*<td><\/td>/);
+      assert.doesNotMatch(total, /3\.740/);
+    });
+  }
+
+  it('PDF with a comparison: the whole quantity block of a mixed row is "—" (current, compared, change, and the % when it is shown)', () => {
+    const cmp = (measure) => renderGroups('template-groups.hbs', metaOf({ groupsCompare: true, groupsMeasure: measure }), MIXED);
+    const dashes = (tr) => (tr.match(/<td class="cell-amount[^"]*"[^>]*>—<\/td>/g) || []).length;
+    // both: current, compared, change = 3 dashes; the value block has real figures (Var. € of the group is +3.668,00).
+    assert.equal(dashes(rowHtml(cmp('both'), 'Almacén A').split('<td class="cell-amount">3.748')[0]), 3);
+    // units alone: the % too = 4.
+    assert.equal(dashes(rowHtml(cmp('units'), 'Almacén A')), 4);
+    // The one-unit group keeps all its figures.
+    assert.doesNotMatch(rowHtml(cmp('units'), 'Almacén B'), /—/);
+    assert.match(cmp('both').split('<tr class="total-row">')[1], /<td class="cell-amount" title="Unidades de medida distintas">—<\/td>/);
+  });
+
+  it('PDF, value only: no quantity and no unit column at all', () => {
+    const html = renderGroups('template-groups.hbs', metaOf({ groupsMeasure: 'value' }), MIXED);
+    assert.deepEqual(headers(html), ['Concepto', 'Valor (€)']);
+    assert.doesNotMatch(html, /<td>Ud<\/td>|<td>Kg<\/td>|Unidades de medida distintas/);
+  });
+
+  it('PDF: the total of a single-unit answer prints its quantity and unit', () => {
+    const html = renderGroups('template-groups.hbs', metaOf({ groupsTotals: TOTALS_ONE }), MIXED);
+    const total = html.split('<tr class="total-row">')[1].split('</tr>')[0];
+    assert.match(total, /<td class="cell-amount">15<\/td>\s*<td>Ud<\/td>/);
+  });
+
+  it('CSV: the unit is its own column after the quantity; a mixed row has empty quantity and unit cells, the value still sums', () => {
+    const out = lines(renderGroups('template-groups-csv.hbs', metaOf({ groupsMeasure: 'both' }), MIXED));
+    assert.match(out[0], /,Cantidad,Unidad,Coste medio,Valor$/);
+    assert.match(out[1], /^Almacén A,0,Grupo,,Almacén A,,,,3748\.00$/); // quantity, unit and average cost empty; value summed
+    assert.match(out[2], /,Pan,3723\.00,Ud,1\.00,3723\.00$/);
+    assert.match(out[3], /,Queso,2\.50,Kg,10\.00,25\.00$/);
+    assert.match(out[4], /^Almacén B,0,Grupo,,Almacén B,15\.00,Ud,,20\.00$/);
+    assert.match(out.at(-1), /^,0,Total,,Total,,,,3768\.00$/);
+    // Never "—" or a bare sum in a numeric column.
+    assert.doesNotMatch(out.join('\n'), /—|3725|3740/);
+  });
+
+  it('CSV and Excel: header and every row keep the same number of columns, with mixed rows, per measure and with a comparison', () => {
+    for (const compare of [false, true]) {
+      for (const measure of ['both', 'units', 'value']) {
+        const meta = metaOf({ groupsCompare: compare, groupsMeasure: measure });
+        const rows = compare ? MIXED : MIXED.map(({ qty_ref, value_ref, qtyVariation, valueVariation, qtyVariationPct, valueVariationPct, ...r }) => r);
+        const out = lines(renderGroups('template-groups-csv.hbs', meta, rows));
+        const cols = (l) => l.replace(/"[^"]*"/g, 'x').split(',').length;
+        for (const l of out.slice(1)) assert.equal(cols(l), cols(out[0]), `csv ${compare}/${measure}: ${l}`);
+        const html = renderGroups('template-groups-excel.hbs', meta, rows);
+        const [head, ...body] = html.split('<tr>').slice(1).map((tr) => (tr.match(/<t[dh][ >]/g) || []).length);
+        for (const n of body) assert.equal(n, head, `xlsx ${compare}/${measure}`);
+        assert.doesNotMatch(html, /—|NaN/);
+      }
+    }
+  });
+
+  it('CSV with a comparison: a mixed row leaves quantity, compared quantity and change empty but prints the value block', () => {
+    const out = lines(renderGroups('template-groups-csv.hbs', metaOf({ groupsCompare: true, groupsMeasure: 'both' }), MIXED));
+    assert.match(out[0], /,Unidades \(01\/12\/2026\),Uds\. comp\. \(31\/10\/2026\),Var\. uds\.,Unidad,Valor \(01\/12\/2026\)/);
+    assert.match(out[1], /^Almacén A,0,Grupo,,Almacén A,,,,,3748\.00,80\.00,3668\.00,/);
+    assert.match(out[2], /,Pan,3723\.00,5\.00,3718\.00,Ud,3723\.00,50\.00,/);
+  });
+
+  it('Excel: a mixed row has empty string cells for the quantity and unit, a one-unit row its number and unit', () => {
+    const html = renderGroups('template-groups-excel.hbs', metaOf({ groupsMeasure: 'both' }), MIXED);
+    assert.ok(headers(html).includes('Cantidad') && headers(html).includes('Unidad'));
+    const trs = html.split('<tr>');
+    assert.match(trs[2], /<td>Almacén A<\/td>[\s\S]*<td data-cell-type="string"><\/td><td><\/td>/);
+    assert.match(trs[2], /<td data-cell-type="number">3748<\/td>/);
+    assert.match(trs[3], /<td data-cell-type="number">3723<\/td><td>Ud<\/td>/);
+    assert.match(trs[4], /<td data-cell-type="number">2\.5<\/td><td>Kg<\/td>/);
+    assert.match(trs.at(-1), /<td data-cell-type="string"><\/td><td><\/td>[\s\S]*<td data-cell-type="number">3768<\/td>/);
   });
 });
 

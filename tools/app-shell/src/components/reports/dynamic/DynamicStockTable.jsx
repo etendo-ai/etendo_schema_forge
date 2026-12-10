@@ -56,13 +56,42 @@ function FigureCell({ text, className, onOpen, testId }) {
   );
 }
 
+/** A group (or the total) whose items mix units of measure has `uom` null: its quantity is a sum of kg and units, shown as "—". */
+const hasMixedUom = (row) => row.uom === null;
+
+/** The "—" standing in for a quantity that cannot be read, with the reason on hover. */
+function MixedDash({ testId }) {
+  const ui = useUI();
+  return <td className={cn(NUM, 'text-muted-foreground')} title={ui('stockReportMixedUom')} data-testid={testId}>—</td>;
+}
+
+/** The unit of measure of a row, right after its quantity: the item's, the one a group's items all share, none when they mix. */
+function UomCell({ row }) {
+  return <td className="px-3 py-1.5 text-left whitespace-nowrap text-muted-foreground font-normal" data-testid="DynamicStockTable__uom">{row.uom || ''}</td>;
+}
+
 /**
  * The cells of one measure (`units` or `value`) of a row: the figure and, when comparing, the compared one, the change and,
- * for value or when units is the only measure shown (`showPct`), its %.
+ * for value or when units is the only measure shown (`showPct`), its %. The quantity of a row that mixes units of measure
+ * is "—" in every one of them (the value, in money, always has its figure).
  */
 function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   const ui = useUI();
   const isUnits = measure === 'units';
+  if (isUnits && hasMixedUom(row)) {
+    return (
+      <>
+        <MixedDash testId="DynamicStockTable__unitsMixed" />
+        {compare && (
+          <>
+            <MixedDash testId="DynamicStockTable__unitsRef" />
+            <MixedDash testId="DynamicStockTable__unitsVariation" />
+            {showPct && <MixedDash testId="DynamicStockTable__unitsVariationPct" />}
+          </>
+        )}
+      </>
+    );
+  }
   const current = isUnits ? row.qty : row.value;
   const ref = isUnits ? row.qty_ref : row.value_ref;
   const variation = isUnits ? row.qtyVariation : row.valueVariation;
@@ -162,7 +191,8 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
           onSort={onSort}
           colSpan={unitsSpan}
           className={cn(TH, compare ? group : right)}
-          data-testid="SortableTh__479680">{ui('stockReportUnits')}</SortableTh>}
+          data-testid="SortableTh__479680">{ui('stockReportQuantity')}</SortableTh>}
+        {showUnits && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, 'text-left whitespace-nowrap align-bottom')} data-testid="DynamicStockTable__uomHead">{ui('stockReportUom')}</th>}
         {showCost && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, right, 'align-bottom')} data-testid="DynamicStockTable__avgCostHead">{ui('stockReportAvgCost')}</th>}
         {showValue && <SortableTh
           field="value"
@@ -189,8 +219,9 @@ function HeaderRows({ showUnits, showValue, showCost, unitsPct, compare, dates, 
 
 /**
  * ETP-6417 — the Stock report's grouped table: a row per visible node (`rows` come from `visibleRows`, each with `depth`
- * and `hasChildren`), the units / average cost / value columns the chosen `measure` shows, and with a comparison the
- * compared date, its change and its % for each of units and value. Headers Concepto / Unidades / Valor sort. A figure of a
+ * and `hasChildren`), the quantity + unit / average cost / value columns the chosen `measure` shows, and with a comparison the
+ * compared date, its change and its % for each of quantity and value, the quantity followed by its unit of measure (a group
+ * whose items mix units shows "—" for the quantity). Headers Concepto / Cantidad / Valor sort. A figure of a
  * single product (an item, or a product group) opens its movements (`onDrill(row, 'units' | 'value')`).
  */
 export default function DynamicStockTable({ rows, expanded, onToggle, measure, compare, dates, sort, onSort, totals, drillable, onDrill, currency = null }) {
@@ -263,6 +294,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                   onOpen={opener('units')}
                   showPct={unitsPct}
                   data-testid="MeasureCells__stock" />}
+                {showUnits && <UomCell row={row} data-testid="UomCell__stock" />}
                 {showCost && <td className={NUM} data-testid="DynamicStockTable__avgCost">{isGroup || noStock ? '' : money(row.unit_cost)}</td>}
                 {showValue && <MeasureCells
                   row={row}
@@ -286,6 +318,7 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                 onOpen={null}
                 showPct={unitsPct}
                 data-testid="MeasureCells__stock" />}
+              {showUnits && <UomCell row={totals} data-testid="UomCell__stock" />}
               {showCost && <td className={NUM} />}
               {showValue && <MeasureCells
                 row={totals}
