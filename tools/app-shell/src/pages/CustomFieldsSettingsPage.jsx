@@ -136,17 +136,15 @@ export default function CustomFieldsSettingsPage() {
 
   /**
    * Shows `field` in the dialog with its options as the backend holds them. Save stays blocked while they
-   * load or when they failed to (`optionsError`): diffing against an empty list would recreate them.
+   * load, and for a list when they failed to (`optionsError`): diffing against an empty list would recreate them.
    */
   const showInDialog = async field => {
     const request = ++dialogRequest.current;
     setOptionsError('');
     setDialogOptions(NO_OPTIONS);
     setDialog({ open: true, field });
-    if (field.dataType !== 'L') {
-      setOptionsLoading(false);
-      return;
-    }
+    // Loaded whatever the stored type: a field that was a list keeps its options in the backend, and switching
+    // it back to a list must show and diff against them, not create colliding ones.
     setOptionsLoading(true);
     try {
       const options = await listOptions(apiFetch, ui, field.id);

@@ -27684,7 +27684,8 @@
     "customFieldsTypeLockedHintOne": "1 record already has a value for this field, so its type cannot change.",
     "customFieldsOptionsLoadFailed": "The options of this field could not be loaded. Retry before saving.",
     "customFieldsPartiallyCreated": "“{name}” may have been created without all its options. Check it in the list.",
-    "customFieldsTypeUnknown": "Unknown type ({type})"
+    "customFieldsTypeUnknown": "Unknown type ({type})",
+    "customFieldsOptionDuplicate": "Another option of this field already uses that value. Change the label and try again."
   },
   "menus": {
     "Public API Keys": {

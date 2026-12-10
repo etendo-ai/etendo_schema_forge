@@ -244,3 +244,28 @@ describe('swapOrder', () => {
     expect(calls[1].body.sequenceNumber).toBe(10);
   });
 });
+
+describe('request failures without a backend message', () => {
+  const statusOnly = status => ({ ok: false, status, json: async () => ({}) });
+
+  it('says the fields could not be loaded instead of a bare status', async () => {
+    const { apiFetch } = fakeFetch(() => statusOnly(500));
+    await expect(listFields(apiFetch, ui)).rejects.toThrow('customFieldsLoadFailed');
+  });
+
+  it('says the options could not be loaded instead of a bare status', async () => {
+    const { apiFetch } = fakeFetch(() => statusOnly(500));
+    await expect(listOptions(apiFetch, ui, 'f1')).rejects.toThrow('customFieldsOptionsLoadFailed');
+  });
+
+  it('keeps the backend message when there is one', async () => {
+    const { apiFetch } = fakeFetch(() => refused('Sin permiso', 403));
+    await expect(listFields(apiFetch, ui)).rejects.toThrow('Sin permiso');
+  });
+
+  it('turns a duplicate option conflict into a translated message, never the raw database text', async () => {
+    const { apiFetch } = fakeFetch(({ method }) => (method === 'POST'
+      ? refused('Enum Option con valor RED debe ser único', 409) : ok()));
+    await expect(saveOptions(apiFetch, ui, 'f1', [], [{ name: 'Red' }])).rejects.toThrow('customFieldsOptionDuplicate');
+  });
+});

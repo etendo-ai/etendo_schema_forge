@@ -23598,7 +23598,8 @@
     "customFieldsTypeLockedHintOne": "1 registro ya tiene un valor en este campo, así que su tipo no se puede cambiar.",
     "customFieldsOptionsLoadFailed": "No se pudieron cargar las opciones de este campo. Reintentá antes de guardar.",
     "customFieldsPartiallyCreated": "Puede que «{name}» se haya creado sin todas sus opciones. Revisalo en la lista.",
-    "customFieldsTypeUnknown": "Tipo desconocido ({type})"
+    "customFieldsTypeUnknown": "Tipo desconocido ({type})",
+    "customFieldsOptionDuplicate": "Otra opción de este campo ya usa ese valor. Cambiá la etiqueta y volvé a intentarlo."
   },
   "menus": {
     "Public API Keys": {

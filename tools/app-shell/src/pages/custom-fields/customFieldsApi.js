@@ -12,10 +12,13 @@
  * `attributeDefinition.valueCount` (ETP-6588); while the backend does not send it the page treats the count as
  * unknown (see `docs/generated-custom-windows/custom-fields.md`).
  */
-import { extractApiErrorMessage } from '@/lib/apiError.js';
+import {
+  extractBackendErrorCode, extractBackendMessageKeys, hasMappedMessageKey, isDuplicateConflict, translateBackendErrorBody,
+} from '@/lib/backendErrors.js';
 
 const DEFINITIONS = '/attribute-definition/attributeDefinition';
 const OPTIONS = '/attribute-definition/enumOption';
+const LOAD_FAILED = { fallbackKey: 'customFieldsLoadFailed' };
 
 /** The four field types the backend stores (`ConfigurableAttributeRules`). */
 export const FIELD_TYPES = Object.freeze(['T', 'N', 'D', 'L']);
@@ -34,19 +37,26 @@ export function rowsOf(payload) {
   return Array.isArray(rows) ? rows : [];
 }
 
-/** Throws an Error carrying the backend's (translated) message when the answer is not a success. */
-async function ensureOk(res, ui) {
+/**
+ * Throws an Error carrying the backend's (translated) message when the answer is not a success. A refusal with
+ * no message of its own gets `fallbackKey` (never a bare "Error 500"); an unmapped duplicate-key conflict gets
+ * `duplicateKey` (never the raw database sentence).
+ */
+async function ensureOk(res, ui, { fallbackKey = 'customFieldsRequestFailed', duplicateKey = null } = {}) {
   if (res.ok) {
     const payload = await res.json().catch(() => ({}));
     if (payload?.response?.status !== undefined && payload.response.status !== 0) {
       const message = payload.response?.error?.message || payload.response?.message;
-      const error = new Error(message || ui('customFieldsRequestFailed'));
+      const error = new Error(message || ui(fallbackKey));
       error.status = res.status;
       throw error;
     }
     return payload;
   }
-  const error = new Error(await extractApiErrorMessage(res, ui));
+  const body = await res.json().catch(() => null);
+  const duplicate = duplicateKey && isDuplicateConflict(res.status, extractBackendErrorCode(body))
+    && !hasMappedMessageKey(extractBackendMessageKeys(body));
+  const error = new Error(duplicate ? ui(duplicateKey) : translateBackendErrorBody(body, ui, ui(fallbackKey)));
   error.status = res.status;
   throw error;
 }
@@ -91,7 +101,7 @@ export function sortFields(fields) {
  * @returns {Promise<Array<{spec: string, specId: string, label: string}>>}
  */
 export async function listTargets(apiFetch, ui) {
-  const payload = await ensureOk(await apiFetch(`${DEFINITIONS}?attributeTargets=true`), ui);
+  const payload = await ensureOk(await apiFetch(`${DEFINITIONS}?attributeTargets=true`), ui, LOAD_FAILED);
   return rowsOf(payload).filter(row => row && row.spec && row.specId);
 }
 
@@ -99,7 +109,7 @@ export async function listTargets(apiFetch, ui) {
 export async function listFields(apiFetch, ui) {
   // The definition list answers active and inactive fields alike (the page reactivates them).
   const params = new URLSearchParams({ _startRow: '0', _endRow: '999' });
-  const payload = await ensureOk(await apiFetch(`${DEFINITIONS}?${params}`), ui);
+  const payload = await ensureOk(await apiFetch(`${DEFINITIONS}?${params}`), ui, LOAD_FAILED);
   return rowsOf(payload).map(toField);
 }
 
@@ -110,7 +120,7 @@ export async function listOptions(apiFetch, ui, fieldId) {
     _startRow: '0',
     _endRow: '499',
   });
-  const payload = await ensureOk(await apiFetch(`${OPTIONS}?${params}`), ui);
+  const payload = await ensureOk(await apiFetch(`${OPTIONS}?${params}`), ui, { fallbackKey: 'customFieldsOptionsLoadFailed' });
   return rowsOf(payload)
     .filter(row => idOf(row.attributeDefinition) === fieldId)
     .map(row => ({
@@ -152,7 +162,7 @@ export function nextSequence(fields) {
 async function write(apiFetch, ui, path, method, body) {
   const payload = await ensureOk(await apiFetch(path, {
     method, headers: JSON_HEADERS, body: body === undefined ? undefined : JSON.stringify(body),
-  }), ui);
+  }), ui, { duplicateKey: path.startsWith(OPTIONS) ? 'customFieldsOptionDuplicate' : null });
   return rowsOf(payload)[0] ?? null;
 }
 

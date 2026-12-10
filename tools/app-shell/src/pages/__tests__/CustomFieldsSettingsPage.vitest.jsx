@@ -261,6 +261,19 @@ describe('CustomFieldsSettingsPage', () => {
       expect(updateField).not.toHaveBeenCalled();
     });
 
+    it('loads the stored options of a non list field so switching back to a list diffs against them', async () => {
+      // A field that was a list and became text still holds its options in the backend (QA BUG-1).
+      listOptions.mockResolvedValue([{ id: 'o1', value: 'RED', name: 'Red', sequenceNumber: 10 }]);
+      const user = await renderLoaded([field({ dataType: 'T', name: 'Color' })]);
+      await user.click(screen.getByTestId('CustomFieldsSettingsPage__edit'));
+      await user.click(await screen.findByTestId('CustomFieldDialog__type-L'));
+      expect(await screen.findByDisplayValue('Red')).toBeInTheDocument();
+      await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+      await waitFor(() => expect(saveOptions).toHaveBeenCalledWith(
+        apiFetch, ui, 'f1', [expect.objectContaining({ id: 'o1', value: 'RED' })], [{ id: 'o1', name: 'Red' }],
+      ));
+    });
+
     it('does not create a list without options', async () => {
       const user = await renderLoaded([]);
       await user.click(screen.getByTestId('CustomFieldsSettingsPage__createFirst'));
