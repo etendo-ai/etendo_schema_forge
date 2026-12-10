@@ -16,7 +16,17 @@ Show treasury users how much each contact owes and how overdue it is: the open r
 - Route: `/report-viewer?category=treasury&report=aging-receivable`. An old link or favourite with `category=finance` is rewritten to `category=treasury` (see `app-shell-functional-flows.md`, breadcrumb section).
 - Breadcrumb: `Tesorería / Informes / Antigüedad de Cobros`; Informes links back to the treasury catalog.
 - Menu: a hidden `menu.json` row in the Treasury group (`reportId: "aging-receivable"`, `path: "report-viewer?category=treasury&report=aging-receivable"`). It never shows in the sidebar; the Informes entry (`report-viewer-treasury`) is the way in.
-- Implementation type: contract-driven report with `source: "neo"` — `POST /sws/neo/aging-receivable` with `{ "recOrPay": "RECEIVABLES" }`, served by `AgingReportHandler` (`@Named("agingReportHandler")`) in `com.etendoerp.go`. Classic report viewer, not the `dynamic-reports` interactive view.
+- Implementation type: contract-driven report with `source: "neo"` — `POST /sws/neo/aging-receivable` with `{ "recOrPay": "RECEIVABLES" }`, served by `AgingReportHandler` (`@Named("agingReportHandler")`) in `com.etendoerp.go`. It has **two viewers**, chosen by the frontend-only flag `treasury-aging-reports` (ETP-6631): flag off (default) = the classic viewer described above; flag on = the interactive view below. The handler and the exports' data are the same in both.
+
+## Interactive viewer (flag `treasury-aging-reports` on)
+- Opens **already loaded at today's date**; there is no "Generar informe". Changing the date, the contact or any of the four bracket limits recomputes the report after a short pause (a slower earlier request is cancelled). "Clear filters" returns to today, the default brackets and no contact; neither it nor the opening default counts as a user filter in usage metrics.
+- The date field is labelled **Hasta** / **Until**. Show Details is not a switch here: each contact row expands in place to its documents (document number, date, amounts, own balance); expand all / collapse all are available.
+- Search a contact name or a document number, sort by contact or by any amount column; the footer adds up the rows shown.
+- A document number opens the invoice in a **new tab** (sales invoice for this report).
+- PDF / Excel / CSV export uses the same filters. Documents are included when at least one contact is open, otherwise only the contact summary. Known limit: it prints the documents of every contact (not only the opened ones) and ignores the search text and the on-screen sort.
+- With the flag on, the Tesorería sidebar entry **Informes** sits right after **Condiciones de pago** (menu `flagPosition`); with it off the order is unchanged. The flag must stay off until Antigüedad de Pagos (ETP-6632) also ships.
+- Access: a role without access to the organization it asks for gets a "no access to this organization" error (HTTP 403, `ORG_ACCESS_DENIED`) instead of figures; the rule is in `com.etendoerp.go` `docs/neo-headless.md` §8 item 7.
+- Technical reference: `docs/dynamic-reports.md` § "Aging reports".
 
 ## Access
 - Backend: running the report requires the OBUIAPP process grant of Receivables Aging (`0D37A9F6109549DEB058373EF2DAEB6A`); without it the handler answers 403. Its catalog-level check (`isAccessibleForCurrentRole`, read by `NeoAccessHelper` for `etendo_discover` and the report tools) passes with either aging grant, receivables or payables.
@@ -24,6 +34,7 @@ Show treasury users how much each contact owes and how overdue it is: the open r
 - SPA: the treasury catalog opens with the Financial Reports window grant or a grant on either aging report, and its cards are filtered to the reports the role holds. The sidebar's Tesorería › Informes link needs a grant on an aging report (`requiresGroupReport`); the Financial Reports window alone does not show it.
 
 ## Manual verification
+(Steps 1-7 cover the classic viewer, flag off. With the flag on, also check: it opens loaded at today; editing a bracket limit recomputes without a button; expanding a contact lists its documents; the invoice number opens a new tab; PDF/Excel/CSV match the screen totals.)
 1. As a role with the Receivables Aging grant, open Tesorería › Informes and confirm the **Antigüedad de Cobros** card is there and no finance report is.
 2. Run it for today's date and confirm one row per contact with the bracket columns and a Total / Credits / Net that add up.
 3. Switch on **Show Details** and confirm one card per contact with its documents, a subtotal per card and a grand total at the end.

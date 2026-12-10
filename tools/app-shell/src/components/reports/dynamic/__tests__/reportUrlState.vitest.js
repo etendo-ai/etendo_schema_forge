@@ -333,3 +333,65 @@ describe('the General Ledger in the URL (ETP-6512)', () => {
     expect(urlStateSpec({ ...GL, body: 'entries' }).chart).toMatchObject({ toggles: [], groupBy: null });
   });
 });
+
+describe('aging report (body: "aging")', () => {
+  const AGING = {
+    body: 'aging',
+    parameters: [
+      { name: 'orgId', type: 'search', selector: 'org', hidden: true },
+      { name: 'currentDate', type: 'date' },
+      { name: 'bPartnerId', type: 'search', selector: 'bpartner' },
+      { name: 'column1', type: 'number', default: 30 }, { name: 'column2', type: 'number', default: 60 },
+      { name: 'column3', type: 'number', default: 90 }, { name: 'column4', type: 'number', default: 120 },
+    ],
+  };
+  const STATE = { orgId: 'ORG1', dateTo: '2026-12-09', bPartnerId: '', column1: '30', column2: '60', column3: '90', column4: '120' };
+  const OPENING = { orgId: 'ORG1', dateTo: '2026-12-09' };
+
+  it('persists the single date as dateTo, and only when it differs from the default', () => {
+    expect(writeReportUrlState('', STATE, AGING, OPENING)).toBe('');
+    expect(writeReportUrlState('', { ...STATE, dateTo: '2026-11-30' }, AGING, OPENING)).toBe('?dateTo=2026-11-30');
+    expect(readReportUrlState('?dateTo=2026-11-30', AGING, { orgIds: ORGS })).toMatchObject({ dateTo: '2026-11-30' });
+  });
+
+  it('a bracket at the default its contract declares is not written; a changed one is, and round-trips', () => {
+    expect(writeReportUrlState('?column1=45&column2=60', STATE, AGING, OPENING)).toBe('');
+    const search = writeReportUrlState('', { ...STATE, column1: '45' }, AGING, OPENING);
+    expect(Object.fromEntries(new URLSearchParams(search))).toEqual({ column1: '45' });
+    expect(readReportUrlState(search, AGING, { orgIds: ORGS })).toMatchObject({ column1: '45' });
+  });
+
+  it('a number with no declared default behaves as before: any value is written, an empty one is not', () => {
+    const noDefault = { parameters: [{ name: 'limit', type: 'number' }] };
+    expect(writeReportUrlState('', { limit: '25' }, noDefault, {})).toBe('?limit=25');
+    expect(writeReportUrlState('?limit=25', { limit: '' }, noDefault, {})).toBe('');
+  });
+
+  it('a report that is not aging never persists currentDate as dateTo', () => {
+    expect(writeReportUrlState('', { dateTo: '2026-11-30' }, { parameters: [{ name: 'currentDate', type: 'date' }] }, {})).toBe('');
+  });
+});
+
+describe('the aging report in the URL (ETP-6631)', () => {
+  const AGING = {
+    body: 'aging',
+    parameters: [
+      { name: 'orgId', type: 'search', selector: 'org', hidden: true },
+      { name: 'currentDate', type: 'date' },
+      { name: 'bPartnerId', type: 'search', selector: 'bpartner' },
+      { name: 'column1', type: 'number' }, { name: 'column2', type: 'number' }, { name: 'column3', type: 'number' }, { name: 'column4', type: 'number' },
+    ],
+  };
+
+  it('reads the date as dateTo, the contact and the four limits; ignores a made-up date and a non numeric limit', () => {
+    expect(readReportUrlState('?dateTo=2026-11-30&bPartnerId=B1&column1=45&column2=75&column3=100&column4=130', AGING, { orgIds: ORGS }))
+      .toMatchObject({ dateTo: '2026-11-30', bPartnerId: 'B1', column1: '45', column2: '75', column3: '100', column4: '130' });
+    const bad = readReportUrlState('?dateTo=2026-13-45&column1=abc', AGING, { orgIds: ORGS });
+    expect(bad.dateTo).toBeUndefined();
+    expect(bad.column1).toBeUndefined();
+  });
+
+  it('does not own dateFrom: a link carrying it restores nothing for it', () => {
+    expect(readReportUrlState('?dateFrom=2026-01-01', AGING, { orgIds: ORGS }).dateFrom).toBeUndefined();
+  });
+});

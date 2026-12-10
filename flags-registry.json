@@ -2774,6 +2774,119 @@
           }
         ]
       }
+    },
+    {
+      "id": "treasury-aging-reports",
+      "description": "Antigüedad de Cobros (aging-receivable, ETP-6631) on the dynamic report engine: DynamicAgingView (body 'aging') opens loaded at today's date and recomputes on every filter change (date, contact, the four bracket limits; debounced and aborting, no 'Generar informe'), each contact expands in place to its documents, the footer is added up on the front, the invoice number opens the invoice in a new tab (docWindow) and PDF / Excel / CSV export through /api/reports/:id/render with the same params. Also moves the Tesorería > Informes entry under Condiciones de pago in the sidebar (menu.json flagPosition). Frontend-only flag: AgingReportHandler answers the same whatever it says. Off (the default): today's classic viewer and today's menu, byte for byte. Visual gating only: the handler authorizes the process and the organization on its own. ETP-6632 adds Antigüedad de Pagos by declaring aging-payable in dynamicReports.js and its contract; the flag stays off for everyone until both ship.",
+      "owner": "Agustin-Calderon",
+      "jira": "ETP-6631",
+      "created": "2026-12-09",
+      "flag": {
+        "key": "treasury-aging-reports",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, same horizon as dynamic-reports; product sets the real date once both aging reports are validated with real clients. Retirement (ship it): make 'aging-receivable' (and 'aging-payable') open DynamicAgingView unconditionally (drop their REPORT_FLAG entries or key them on an always-true flag), delete TREASURY_AGING_REPORTS from flag-keys.js and useDynamicReportFlags, drop the dynamicOnly markers of the aging contracts only if the classic viewer is retired too, move the report-viewer-treasury entry of menu.json to sit after payment-term and delete its flagPosition (then applyFlaggedPositions and lib/menuFlaggedPositions.js if nothing else uses them, and the TREASURY_AGING_REPORTS value of SideMenu's featureFlagValues), delete the hosted setting; delete the flag object, keep this entry.",
+        "symbols": [
+          "treasury-aging-reports",
+          "TREASURY_AGING_REPORTS",
+          "DynamicAgingView",
+          "DynamicAgingPanel",
+          "DynamicAgingTable",
+          "agingReport",
+          "AGING_FILTER_TYPES",
+          "flagPosition",
+          "applyFlaggedPositions",
+          "menuFlaggedPositions"
+        ],
+        "$symbolsComment": "Toggle points in shared files: dynamicReports.js (REPORT_FLAG and NEEDS_DESCRIPTOR keyed on aging-receivable), ReportViewerPage.jsx (useDynamicReportFlags, DYNAMIC_BODY_VIEWS.aging, the lazy import), SideMenu.jsx (featureFlagValues and the applyFlaggedPositions call), menu.json (flagPosition on report-viewer-treasury), reportUrlState.js (the body 'aging' branch of groupsSpec) and reportTelemetry.js (AGING_FILTER_TYPES)."
+      },
+      "paths": [
+        "tools/app-shell/src/components/reports/dynamic/DynamicAgingView.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicAgingPanel.jsx",
+        "tools/app-shell/src/components/reports/dynamic/DynamicAgingTable.jsx",
+        "tools/app-shell/src/components/reports/dynamic/agingReport.js",
+        "tools/app-shell/src/lib/menuFlaggedPositions.js"
+      ],
+      "$pathsComment": "Owned code only: the aging view, its panel, its table, its pure helpers and the menu position helper. dynamicReports.js, ReportViewerPage.jsx, SideMenu.jsx, menu.json, reportUrlState.js, reportTelemetry.js, the locale files and the aging contracts are shared toggle points, not owned.",
+      "deferredItems": [
+        {
+          "id": "aging-enable-after-payable",
+          "kind": "precondition",
+          "note": "PROPOSED, not accepted. Do not enable this flag for anyone until ETP-6632 (aging-payable) ships: it covers Antigüedad de Cobros only, so enabling it alone leaves Tesorería with one interactive aging report and one classic one, while the Informes entry already moves in the sidebar. And therefore the flag stays off in every environment until both reports declare body 'aging'.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/dynamicReports.js — REPORT_FLAG"
+          ]
+        },
+        {
+          "id": "aging-export-fold-not-exact",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The export sends showDetails true when any contact is expanded and false otherwise; it cannot print only the contacts the user opened (that needs a core render, as buildRenderTaxes does for the Tax Report). The export also ignores the client-side search text and sort, and agingExportShowDetails looks at every row the handler returned, not only the rows shown. And therefore a user who expanded one contact exports the documents of every contact, and a user who searched or sorted exports the unfiltered, default-ordered report (a contact open only among rows the search hides still turns the details on).",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/DynamicAgingView.jsx — exportAs",
+            "tools/app-shell/src/components/reports/dynamic/agingReport.js — agingExportShowDetails"
+          ]
+        },
+        {
+          "id": "aging-single-call-response-size",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The view asks the handler for the documents on every request (showDetails true) so expanding is instant. That costs the second SQL of the handler (getOpenReceivablesAgingScheduleDetails) and about 200 bytes per open document on each filter change: estimated from the handler's row shape, ~0.1 MB for 600 open documents, ~1 MB for 5,000, ~4 MB for 20,000; the local DB holds at most 40 open receivables, so it could not be measured. And therefore a tenant with thousands of open documents pays that on every change; the fallback is to request the documents of one contact when it expands.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/agingReport.js — agingRequestBody"
+          ]
+        },
+        {
+          "id": "aging-descriptor-drops-neo-and-docwindow",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The report descriptor (core buildReportDescriptor, pinned by report-descriptor.test.js) forwards body, layout and parameters but not neo or docWindow, so the view derives the endpoint as /sws/neo/<report id>, sends no neo.body (the receivables handler defaults to receivables) and receives the invoice window through a hidden dynamicOnly parameter docWindow of the contract. And therefore a report whose NEO endpoint is not named after it cannot reuse the view until core forwards neo and docWindow; then the hidden parameter goes.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/agingReport.js — agingSource"
+          ]
+        },
+        {
+          "id": "aging-bracket-filter-type-undefined",
+          "kind": "open",
+          "note": "PROPOSED, not accepted. The KPI definition of report_filter_applied (etendo-kpis idea #20) has no filter type for the bracket limits, so a change of column1..4 sends its request but emits no report_filter_applied. And therefore bracket usage is invisible to the filter-usage KPI until product defines a type.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/reportTelemetry.js — AGING_FILTER_TYPES"
+          ]
+        },
+        {
+          "id": "aging-cleared-bracket-not-in-url",
+          "kind": "cosmetic",
+          "note": "PROPOSED, not accepted. A bracket limit the user clears (fewer brackets) is not written to the URL, which only carries digits; a reload brings the contract's default back. And therefore a shared link cannot carry a report with fewer than four brackets.",
+          "refs": [
+            "tools/app-shell/src/components/reports/dynamic/reportUrlState.js — writeReportUrlState"
+          ]
+        }
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/DynamicAgingView.vitest.jsx",
+            "expected": true,
+            "note": "ETP-6631: opens with today and no report_filter_applied; a filter change sends one request and one event; reset sends no event; brackets from meta; footer is the sum of the rows; expanding shows the documents; the invoice link uses docWindow; export params equal the query's."
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/agingReport.vitest.js",
+            "expected": true,
+            "note": "ETP-6631: the pure aging helpers (query params, bracket columns, totals, search, sort, fold, export showDetails)."
+          },
+          {
+            "path": "tools/app-shell/src/lib/__tests__/menuFlaggedPositions.test.js",
+            "expected": true,
+            "note": "ETP-6631: flagPosition moves the entry after its target with the flag on and leaves the list untouched with it off."
+          },
+          {
+            "path": "tools/app-shell/src/pages/__tests__/ReportViewerPage.dynamicSwitch.vitest.jsx",
+            "note": "The flag switch: aging-receivable opens the dynamic view only with the flag on and body 'aging' in the descriptor (ETP-6631)."
+          },
+          {
+            "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportUrlState.vitest.js",
+            "note": "ETP-6239: what a report persists in the URL; ETP-6631 adds the aging date (dateTo) and the bracket defaults not written."
+          }
+        ]
+      },
+      "$testSpecsComment": "No Playwright spec on purpose (product preference); the layout and the live behaviour are validated by hand per ETP-6631."
     }
   ]
 }

@@ -80,6 +80,8 @@ function chartSpec(report) {
  */
 function groupsSpec(report) {
   const none = { date: false, compare: false, thenBy: null, measure: false, sort: false };
+  // ETP-6631: the aging report (`body: 'aging'`) is a balance at one date: its `currentDate` is persisted as `dateTo`, nothing else of a grouped listing.
+  if (report?.body === 'aging') return { ...none, date: (report.parameters || []).some((p) => p.name === 'currentDate' && p.type === 'date') };
   if (report?.tree !== 'groups') return none;
   const params = report.parameters || [];
   return {
@@ -250,9 +252,17 @@ export function writeReportUrlState(search, state, report, defaults = {}) {
   for (const { name } of spec.pickers) put(name, state[name]);
   writeChartState(q, spec.chart, state, put);
   writeGroupsOptions(q, spec, state, defaults);
-  for (const name of [...spec.lists.map((l) => l.name), ...spec.numbers]) put(name, state[name]);
+  for (const name of spec.lists.map((l) => l.name)) put(name, state[name]);
+  // ETP-6631: a number at the default its contract declares (the aging brackets, 30 / 60 / 90 / 120) is not written, like every other default.
+  for (const name of spec.numbers) put(name, state[name], numberDefault(report, name));
   const out = q.toString();
   return out ? `?${out}` : '';
+}
+
+/** The default a `number` parameter declares, as text ('' when none). */
+function numberDefault(report, name) {
+  const declared = (report?.parameters || []).find((p) => p.name === name)?.default;
+  return declared == null ? '' : String(declared);
 }
 
 function writeGroupsOptions(q, spec, state, defaults) {

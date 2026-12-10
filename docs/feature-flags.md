@@ -286,6 +286,10 @@ section "`psd2-statement-import-settings` (ETP-6151)". Feature behaviour:
 [financial-account](generated-custom-windows/financial-account.md) and
 [financial-account-management](generated-custom-windows/financial-account-management.md).
 
+### Frontend-only flags
+
+`treasury-aging-reports` (ETP-6631, TTL placeholder 2027-03-31): web key `TREASURY_AGING_REPORTS` in `flag-keys.js`, **no backend evaluation** (`AgingReportHandler` answers the same either way). It opens `DynamicAgingView` for `aging-receivable` and moves the Tesorería "Informes" menu entry after "Condiciones de pago" (`flagPosition`). Visual gating only: access is enforced by the handler. Keep it off until ETP-6632 (aging-payable) also ships. Behaviour: [dynamic-reports](dynamic-reports.md) § "Aging reports" and [aging-receivable](generated-custom-windows/aging-receivable.md); retirement steps are in its `flags-registry.json` entry.
+
 **Ends can disagree.** SPA ON + backend OFF: link / createAndLink report success but the import-from date and
 grouping are not stored (the first sync imports everything), and delete shows the trash and notice but the
 backend answers the old 409. SPA OFF + backend ON: link / createAndLink with empty fields get a 400 whose
