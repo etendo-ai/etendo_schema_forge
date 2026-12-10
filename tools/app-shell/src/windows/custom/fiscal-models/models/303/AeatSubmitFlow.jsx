@@ -335,6 +335,27 @@ function InfoRow({ label, value }) {
   );
 }
 
+/**
+ * Whether "Enviar a la AEAT" can be pressed, and why not: the presenter NIF / name are mandatory
+ * in every mode (DIR-04) and the conformity check only for an adapter that asks for it (390).
+ * The hint names the first thing missing (presenter before conformity); `null` when nothing is.
+ */
+export function submitReadiness({ submitting, requireConformity, conform, presenterNif, presenterName }) {
+  const conformityMissing = !!requireConformity && !conform;
+  const presenterNifMissing = !presenterNif.trim();
+  const presenterNameMissing = !presenterName.trim();
+  const presenterMissing = presenterNifMissing || presenterNameMissing;
+  let submitHintKey = null;
+  if (presenterMissing) submitHintKey = 'fm.aeat.submit_hint.presenter';
+  else if (conformityMissing) submitHintKey = 'fm.aeat.submit_hint.conformity';
+  return {
+    presenterNifMissing,
+    presenterNameMissing,
+    submitDisabled: submitting || conformityMissing || presenterMissing,
+    submitHintKey,
+  };
+}
+
 // decl:      the declaration record (year, period, id, model, result?.kind, summary?.result)
 // orgIdent:  { nif, nombre } — declarant identity, fetched from /neo/session by FmModel303Page
 // identChecks: casillas identification state (tipo_declaracion, bank_iban, ...)
@@ -387,19 +408,15 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
   // "Declaro que los datos de esta declaración son conformes" — only for an adapter that asks
   // for it (390); the submit button stays disabled until it is checked.
   const [conform, setConform] = useState(false);
-  const conformityMissing = !!adapter.requireConformity && !conform;
   // "Enviar a la AEAT" looks disabled whenever it is (the `--active` modifier only when enabled,
   // as NewDeclModal's Crear), and its title says what is missing.
   // DIR-04 (ETP-5716) — the presenter (certificate holder) NIF and name are mandatory in every
   // mode: the backend answers MISSING_PRESENTER to a blank one, test mode included, so the
   // button must not offer a submission it would refuse. Trimmed like buildAeatSubmitBody.
-  const presenterNifMissing = !presenterNif.trim();
-  const presenterNameMissing = !presenterName.trim();
-  const presenterMissing = presenterNifMissing || presenterNameMissing;
-  const submitDisabled = submitting || conformityMissing || presenterMissing;
-  let submitHint = null;
-  if (presenterMissing) submitHint = t('fm.aeat.submit_hint.presenter');
-  else if (conformityMissing) submitHint = t('fm.aeat.submit_hint.conformity');
+  const { presenterNifMissing, presenterNameMissing, submitDisabled, submitHintKey } = submitReadiness({
+    submitting, requireConformity: adapter.requireConformity, conform, presenterNif, presenterName,
+  });
+  const submitHint = submitHintKey ? t(submitHintKey) : null;
 
   // Single source of truth for "the NRC must be filled": drives BOTH the required asterisk
   // on the field and the pre-flight guard in handleSubmit. Keeping them on one expression is

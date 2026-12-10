@@ -96,6 +96,12 @@ function CalcCell({ box, value, highlighted, ctx }) {
 // the page keeps the change until Guardar / Calcular / Generar / Presentar, as the 303 does with
 // its overrides. 390 specifics kept: the origin styles (calculated / manual / modified), ↺
 // "Restaurar" to the preloaded value, percent inputs and the locked state.
+/** The text an input cell shows: blank without a value, "21,00 %" for a percent, else the amount. */
+function inputCellDisplay(n, percent) {
+  if (n == null) return '';
+  return percent ? `${formatPercent(n)} %` : formatAmount(n);
+}
+
 function InputCell({ spec, inputs, preloaded, onInputChange, onRestore, readOnly, disabled, disabledTitle, blank = false, highlighted, ariaLabel, t }) {
   const key = spec.input;
   // The same input shown twice ([112]) keeps its test ids apart with the cell's `variant`.
@@ -107,8 +113,7 @@ function InputCell({ spec, inputs, preloaded, onInputChange, onRestore, readOnly
   const cancelled = useRef(false);
   const origin = inputOrigin(key, inputs, preloaded);
   const n = blank ? null : parseAmount(stored);
-  let shown = '';
-  if (n != null) shown = spec.percent ? `${formatPercent(n)} %` : formatAmount(n);
+  const shown = inputCellDisplay(n, spec.percent);
   const locked = readOnly || disabled;
   const label = spec.box != null ? `[${spec.box}] ${ariaLabel ?? ''}`.trim() : (ariaLabel ?? key);
 
