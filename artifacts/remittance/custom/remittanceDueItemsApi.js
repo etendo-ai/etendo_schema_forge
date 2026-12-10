@@ -63,7 +63,7 @@ export function dueItemsErrorMessage(body, ui, fallbackKey) {
 /**
  * One page of the due items the remittance can take.
  *
- * @returns {Promise<{ items: object[], total: number|null }>}
+ * @returns {Promise<{ items: object[], total: number|null, laterDues: number }>} `laterDues`: matching dues left out because they expire after the remittance's expected date (0 when none)
  * @throws {Error} with `body` when the backend refuses
  */
 export async function fetchDueItemsPage(apiFetch, remittanceId, { search = '', page = FIRST_PAGE, pageSize = DUE_ITEMS_PAGE_SIZE } = {}) {
@@ -77,7 +77,8 @@ export async function fetchDueItemsPage(apiFetch, remittanceId, { search = '', p
   const data = unwrap(await res.json());
   const items = Array.isArray(data) ? data : (data.items ?? []);
   const total = Number.isFinite(Number(data.total)) ? Number(data.total) : null;
-  return { items, total };
+  const laterDues = Number.isFinite(Number(data.laterDues)) ? Number(data.laterDues) : 0;
+  return { items, total, laterDues };
 }
 
 /**

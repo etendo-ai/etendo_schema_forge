@@ -45,6 +45,7 @@ import { getContactsTextFieldError } from './contactsFieldValidation.js';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { NUMERIC_FIELD_TYPES, TWO_DECIMAL_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
+import { formatCalendarDate, parseCalendarDate } from '@/lib/dateOnly.js';
 // ETP-4529 — shared "Dimensiones contables" expand-row UX (extracted from
 // AmortizationLinesTable.jsx). ETP-4610 moved the per-row entry point from a fixed
 // grid column (DimSummary, no longer used here) to a hover action + the existing
@@ -844,18 +845,12 @@ function renderBooleanCell(value, ui) {
   return <span className="text-muted-foreground">—</span>;
 }
 
+// ETP-6247: dd/mm/yyyy (2-digit day and month) through the canonical date-only formatter, so the
+// calendar day never shifts with the host timezone and every inline grid reads the same.
 function renderDateCell(raw, locale) {
   if (!raw) return <span className="text-muted-foreground">—</span>;
-  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(raw + 'T00:00:00') : new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return <span>{String(raw)}</span>;
-  const localeTag = typeof locale === 'string' && locale
-    ? locale.replace(/_/g, '-')
-    : undefined;
-  try {
-    return <span>{parsed.toLocaleDateString(localeTag)}</span>;
-  } catch {
-    return <span>{parsed.toLocaleDateString()}</span>;
-  }
+  if (!parseCalendarDate(raw)) return <span>{String(raw)}</span>;
+  return <span>{formatCalendarDate(raw, locale || undefined)}</span>;
 }
 
 // Line-level `amount` cells show no currency symbol by default — the currency belongs to the

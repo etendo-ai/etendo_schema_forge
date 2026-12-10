@@ -50,7 +50,7 @@ vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
 import DynamicReportBalance from '../DynamicReportBalance.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { LEDGER_LINE_CAP } from '../drillDown.js';
-import { filterTypeOf } from '../reportTelemetry.js';
+import { ReportOpeningContext, filterTypeOf } from '../reportTelemetry.js';
 
 const REPORT = {
   id: 'profit-loss',
@@ -698,6 +698,39 @@ describe('DynamicReportView — telemetry (F10, T9)', () => {
     const [first, second] = sent('report_opened');
     expect(second.specName).toBe('balance-sheet');
     expect(second.reportSessionId).not.toBe(first.reportSessionId);
+  });
+
+  // ETP-6512 CP-16: the page keeps the opening above the view; a remount of the view is not a second opening.
+  it('a remount under the same opening keeps its session and sends no second report_opened', async () => {
+    const opening = { reportId: 'profit-loss', source: 'drilldown', sessionId: 'opening-session-1', sent: false };
+    const withOpening = () => (
+      <ReportOpeningContext.Provider value={opening}>
+        <DynamicReportView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" source="drilldown" />
+      </ReportOpeningContext.Provider>
+    );
+    const first = render(withOpening());
+    await waitFor(() => expect(sent('report_opened')).toHaveLength(1));
+    expect(sent('report_opened')[0]).toMatchObject({ source: 'drilldown', reportSessionId: 'opening-session-1' });
+    expect(opening.sent).toBe(true);
+    first.unmount();
+    render(withOpening());
+    await settle();
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    await waitFor(() => expect(sent('report_filter_applied')).toHaveLength(1));
+    expect(sent('report_opened')).toHaveLength(1);
+    expect(sent('report_filter_applied')[0].reportSessionId).toBe('opening-session-1');
+  });
+
+  it("an opening of another report does not apply: the view opens its own session", async () => {
+    const opening = { reportId: 'balance-sheet', source: 'drilldown', sessionId: 'other', sent: false };
+    render(
+      <ReportOpeningContext.Provider value={opening}>
+        <DynamicReportView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" source="menu" />
+      </ReportOpeningContext.Provider>,
+    );
+    await waitFor(() => expect(sent('report_opened')).toHaveLength(1));
+    expect(sent('report_opened')[0].reportSessionId).not.toBe('other');
+    expect(opening.sent).toBe(false);
   });
 
   it('drill-down: ledger and entry timed, the document when its tab opens, no_document at a dead end', async () => {

@@ -117,6 +117,14 @@ describe('RemittanceStatusBanner — automated remittance (SEPA file)', () => {
       expect(json.genericLabels[key], key).toEqual(expect.stringMatching(/\S/));
     }
   });
+
+  // ETP-6247: the banner names the button the user really sees («Descargar fichero SEPA»), not «Fichero SEPA».
+  it.each([['en_US', enUS], ['es_ES', esES], ['es_AR', esAR]])('the file banners name the real download button in %s', (_loc, json) => {
+    const button = json.genericLabels.remittanceFileDownloadSepa;
+    for (const key of ['remittanceBannerCollectedFile', 'remittanceBannerPaidFile']) {
+      expect(json.genericLabels[key], key).toContain(button);
+    }
+  });
 });
 
 // ETP-6247 CP-14 — the PR and SB sentences name the settlement still to come («sin cobrar», «Pásala a
