@@ -2403,7 +2403,7 @@
     },
     {
       "id": "dynamic-tax-report",
-      "description": "The Tax Report on the dynamic report engine (ETP-6618): DynamicTaxView (body 'taxes') with the shared layout, KPI cards per transaction type (Diferencia with the form-303 disclaimer), a tree per side grouped by tax, category > tax or rate > contact > tax down to the invoices, tax / tax category multi filters, search and sort, Nº Doc. opening the invoice, and PDF / Excel / CSV exports of the tree as shown. All grouping, totals, filters, search, sort and KPIs are computed by TaxReportHandler (TaxReportView) and answered as response.data.view; the SPA and core's buildRenderTaxes only render it. Backend-only flag evaluated per account. On: the handler answers the view, generate_tax_report advertises groupBy / taxIds / taxCategoryIds / search / sort / sortDirection and drops bpNameType (the contact is always c_bpartner.name), and the SPA opens DynamicTaxView. Off (the default, and what an older backend that does not publish the capability means): the handler answers byte-for-byte as before, the MCP schema is the pre-ETP-6618 one and the Tax Report opens in the classic viewer. NOT gated: the doc_base_type / doc_is_rectificative columns read by the SQL (unused off), the tax-category selector and the tax ids lookup of ReportSelectorsServlet, the @NeoExtension migration of TaxReportHandler, whose one visible effect is that the MCP resource attribute reportHandler (McpResourceProvider, via NeoReportCallability.reportHandlerName) changes from taxReportHandler to TaxReportHandler whatever the flag says (same as ETP-5581); 'byte for byte when off' holds for the report answer and the MCP tool schema, not for that attribute.",
+      "description": "The Tax Report on the dynamic report engine (ETP-6618): DynamicTaxView (body 'taxes') with the shared layout, KPI cards per transaction type (Diferencia with the form-303 disclaimer), a tree per side grouped by tax, category > tax or rate > contact > tax down to the invoices, tax / tax category multi filters, search and sort, Nº Doc. opening the invoice, and PDF / Excel / CSV exports of the tree as shown. All grouping, totals, filters, search, sort and KPIs are computed by TaxReportHandler (TaxReportView) and answered as response.data.view; the SPA and core's buildRenderTaxes only render it. Backend-only flag evaluated per account. On: the handler answers the view, generate_tax_report advertises groupBy / taxIds / taxCategoryIds / search / sort / sortDirection and drops bpNameType (the contact is always c_bpartner.name), taxType (always the deductible taxes: istaxundeductable ones excluded) and currencyId (always the organization's currency), with transactionType defaulting to S, and the SPA opens DynamicTaxView (no Tipo Impuesto / Moneda selects). Off (the default, and what an older backend that does not publish the capability means): the handler answers byte-for-byte as before, the MCP schema is the pre-ETP-6618 one and the Tax Report opens in the classic viewer. NOT gated: every report multi-picker (Finanzas, Stock, classic viewer, Tax Report) paging as it scrolls (limit/offset, no dependency on this flag), the doc_base_type / doc_is_rectificative columns read by the SQL (unused off), the tax-category selector and the tax ids lookup of ReportSelectorsServlet, the tax / tax-category selectors listing active rows only (QA pass 1; an ids lookup still resolves an inactive row), the additive identifier key (the contact's tax id only, empty when it has none, never the search key) of the bpartner selector, which every report receives and only the Tax Report picker shows, the @NeoExtension migration of TaxReportHandler, whose one visible effect is that the MCP resource attribute reportHandler (McpResourceProvider, via NeoReportCallability.reportHandlerName) changes from taxReportHandler to TaxReportHandler whatever the flag says (same as ETP-5581); 'byte for byte when off' holds for the report answer and the MCP tool schema, not for that attribute.",
       "owner": "IrinaUrri",
       "jira": "ETP-6618",
       "created": "2026-12-07",
@@ -2465,7 +2465,7 @@
           "id": "tax-view-url-state",
           "kind": "open",
           "refs": ["DynamicTaxView.jsx, initialState"],
-          "note": "The grouping, sort, dateType, transactionType, taxType and currency are not written to the URL (urlStateSpec only persists org, period and pickers for body 'taxes'), so F5 or a shared link loses them and reopens on the defaults. Therefore a user sharing a link to the Compras view gets Ventas."
+          "note": "The grouping, sort, dateType and transactionType are not written to the URL (urlStateSpec only persists org, period and pickers for body 'taxes'), so F5 or a shared link loses them and reopens on the defaults. Therefore a user sharing a link to the Compras view gets Ventas."
         },
         {
           "id": "core-pin-bump",
@@ -2474,10 +2474,16 @@
           "note": "DynamicTaxView.jsx statically imports taxViewRows, taxGroupOpener and TAX_EXPAND_* from @etendo-ai/schema-forge-cli/src/report-grouping.js, which the pinned 0.3.143 lacks (they ship in core 0b59ffd38 / 6110c34f8, with buildRenderTaxes). Without LOCAL_CORE the SPA build fails on the missing exports; therefore core must be published first and this PR must carry the @etendo-ai/schema-forge-cli pin bump before merge (core first, docs/repo-topology.md)."
         },
         {
-          "id": "withholding-predicate",
+          "id": "classic-fallback-scope-selects",
           "kind": "open",
+          "refs": ["ReportViewerPage.jsx, useDynamicReportFlags / classicRenderParams", "artifacts/tax-report/report-contract.json, taxType / currencyId parameters"],
+          "note": "Flag on but the capability map fails (reads off): the classic viewer opens and its panel still offers Tipo Impuesto and Moneda, which the handler (flag on) ignores, so the user picks a value that changes nothing. Its export prints the view with its default fold (classicRenderParams sends expandedGroups 'default'), and if the panel sends taxType=withholding, core taxKpiLabel can print the withholding KPI labels over deductible-tax figures. Therefore that fallback shows inert selects and possibly wrong KPI labels until the classic viewer hides them when the answer carries view."
+        },
+        {
+          "id": "withholding-predicate",
+          "kind": "scope",
           "refs": ["TaxReportHandler, ReportParams.taxTypePredicate"],
-          "note": "Tipo Impuesto = Retención filters c_tax.istaxundeductable (as before) instead of iswithholdingtax, so real withholdings (IRPF) land under Impuesto. Kept on purpose pending Isa's answer (Jira comment 151787); therefore the withholding KPIs show non-deductible taxes until that is decided."
+          "note": "PO decision (QA pass 1): the dynamic view drops Tipo Impuesto (taxType is neither declared nor read with the flag on) and always applies the 'tax' predicate, so non-deductible taxes (istaxundeductable: RE in purchases, REBU, IGIC implicito) are excluded. Withholdings proper (iswithholdingtax, e.g. IRPF) are out of this report's scope: a separate bug. Flag off keeps Tipo Impuesto = Retencion on istaxundeductable, as before."
         }
       ]
     },

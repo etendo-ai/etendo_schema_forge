@@ -364,6 +364,7 @@ describe('tax-report — template-excel.hbs — dynamic view rows (meta.taxes)',
     });
     const body = html.slice(html.indexOf('<tbody>'), html.indexOf('</tbody>'));
     const rows = body.split('<tr>').slice(1);
+    // Every shown row is exported, the section total row included.
     assert.equal(rows.length, 4);
     for (const row of rows) assert.equal((row.match(/<td/g) || []).length, 15, row);
     assert.doesNotMatch(body, /data-cell-type="number">\s*</);
@@ -424,9 +425,12 @@ describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
     for (const [name, fn] of Object.entries(helpers)) hb.registerHelper(name, fn);
   };
 
-  for (const [groupBy, rows] of Object.entries(DYN_ROWS)) {
+  // Excel and CSV print every row the screen shows, section and group totals included.
+  const exported = (rows) => rows;
+  for (const [groupBy, allRows] of Object.entries(DYN_ROWS)) {
+    const rows = exported(allRows);
     it(`${groupBy}: Excel keeps 15 cells per row, no empty numeric cell, rate 0 numeric and a missing rate blank`, () => {
-      const body = renderDyn('template-excel.hbs', rows, htmlHelpers).split('<tbody>')[1].split('</tbody>')[0];
+      const body = renderDyn('template-excel.hbs', allRows, htmlHelpers).split('<tbody>')[1].split('</tbody>')[0];
       const trs = body.split('<tr>').slice(1);
       assert.equal(trs.length, rows.length);
       assert.doesNotMatch(body, /data-cell-type="number">\s*</);
@@ -440,7 +444,7 @@ describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
     });
 
     it(`${groupBy}: CSV keeps 15 fields per line, quotes via csvField, prints the doc type name and rate 0`, () => {
-      const csv = renderDyn('template-csv.hbs', rows, csvHelpers);
+      const csv = renderDyn('template-csv.hbs', allRows, csvHelpers);
       assert.doesNotMatch(csv, /&quot;/);
       const lines = csv.split('\n').filter((l) => l.trim() !== '');
       assert.equal(lines.length, rows.length + 1);
@@ -466,9 +470,123 @@ describe('tax-report — dynamic view rows (meta.taxes), per grouping', () => {
       assert.ok(tr, `${cls} row with ${needle}`);
       return [...tr.matchAll(/<td class="cell-amount">([^<]*)<\/td>/g)][0][1];
     };
-    assert.equal(rateOf('tax-invoice', 'F-0'), '0,00'); // formatNumber: instance separators, 2 decimals
-    assert.equal(rateOf('tax-group-sub', 'Exento'), '0,00');
-    assert.equal(rateOf('tax-invoice', 'F-21'), '21,00');
+    assert.equal(rateOf('tax-invoice', 'F-0'), '0,00 %'); // formatNumber: instance separators, 2 decimals, then the %
+    assert.equal(rateOf('tax-group-sub', 'Exento'), '0,00 %');
+    assert.equal(rateOf('tax-invoice', 'F-21'), '21,00 %');
     assert.equal(rateOf('tax-group"', 'General'), '');
+  });
+});
+
+// The exports print what the screen shows, with its section and group total rows. `open` marks a group the screen has
+// expanded; a closed group's children are not in meta.taxes.rows (core buildRenderTaxes emits shown rows only).
+const labelsOf = (locale) => Object.fromEntries(Object.entries(JSON.parse(readFileSync(resolve(ARTIFACT_DIR, 'report-contract.json'), 'utf8')).labels)
+  .map(([k, v]) => [k, v[locale]]));
+const amt = (taxBaseAmt, taxAmt) => ({ taxBaseAmt, taxAmt, totalAmt: taxBaseAmt + taxAmt });
+const sideOf = (base, tax) => ({ kind: 'side', side: 'sales', depth: 0, sideLabel: 'Ventas / Cobros', label: 'Ventas / Cobros', pathText: '', ...amt(base, tax) });
+const grp = (pathText, depth, open, base, tax) => ({ kind: 'group', level: 'tax', depth, open, rate: null, title: pathText, pathText, sideLabel: 'Ventas / Cobros', ...amt(base, tax) });
+const inv = (docNo, depth, base, tax) => ({ kind: 'invoice', depth, rate: 21, docNo, invoiceId: `id-${docNo}`, pathText: 'P', sideLabel: 'Ventas / Cobros', ...amt(base, tax) });
+const OPEN_CASES = [
+  {
+    name: 'open parent + open child: section total, both group totals and the invoices',
+    rows: [sideOf(300, 63), grp('General', 1, true, 300, 63), grp('General › IVA 21%', 2, true, 300, 63), inv('F-1', 3, 100, 21), inv('F-2', 3, 200, 42)],
+    expected: ['', 'General', 'General › IVA 21%', 'F-1', 'F-2'],
+  },
+  {
+    name: "open parent + closed child: section total, parent total and the child's total row",
+    rows: [sideOf(300, 63), grp('General', 1, true, 300, 63), grp('General › IVA 21%', 2, false, 300, 63)],
+    expected: ['', 'General', 'General › IVA 21%'],
+  },
+  {
+    name: 'closed top-level groups: section total and each group total',
+    rows: [sideOf(500, 84), grp('General', 1, false, 300, 63), grp('Reducido', 1, false, 200, 21)],
+    expected: ['', 'General', 'Reducido'],
+  },
+];
+
+describe('tax-report — dynamic exports print the shown rows with their total rows (open / closed groups)', () => {
+  const render = (file, locale, rows, register) => {
+    const hb = Handlebars.create();
+    register(hb);
+    return hb.compile(readFileSync(resolve(ARTIFACT_DIR, file), 'utf8'))({ css: '', meta: { ...META_BASE, labels: labelsOf(locale), taxes: { kpis: [], rows } }, rows: {} });
+  };
+  const htmlHelpers = (hb) => registerReportHelpers(hb, HELPERS_CODE);
+  const csvHelpers = (hb) => {
+    const built = buildJsreportHelpersString(HELPERS_CODE);
+    const names = [...built.matchAll(/^function\s+(\w+)\s*\(/gm)].map((m) => m[1]);
+    const helpers = new Function(`${built}\nreturn { ${names.join(', ')} };`)();
+    for (const [name, fn] of Object.entries(helpers)) hb.registerHelper(name, fn);
+  };
+  // [docNo or pathText, base, cuota] of every data row; the row kind decides which identifies it.
+  const excelRows = (rows) => {
+    const body = render('template-excel.hbs', 'es_ES', rows, htmlHelpers).split('<tbody>')[1].split('</tbody>')[0];
+    return body.split('<tr>').slice(1).map((tr) => {
+      const cells = [...tr.matchAll(/<td[^>]*>([^<]*)<\/td>/g)].map((m) => m[1]);
+      return [cells[2] === 'Factura' ? cells[3] : cells[1], Number(cells[12]), Number(cells[13])];
+    });
+  };
+  const csvRows = (rows) => render('template-csv.hbs', 'es_ES', rows, csvHelpers).split('\n').filter((l) => l.trim() !== '').slice(1)
+    .map(csvCells).map((c) => [c[2] === 'Factura' ? c[3] : c[1], Number(c[12]), Number(c[13])]);
+
+  for (const { name, rows, expected } of OPEN_CASES) {
+    for (const [format, read] of [['Excel', excelRows], ['CSV', csvRows]]) {
+      it(`${format} — ${name}; the section total row carries the section's Base and Cuota`, () => {
+        const printed = read(rows);
+        assert.deepEqual(printed.map(([id]) => id), expected);
+        const side = rows[0];
+        assert.deepEqual(printed[0].slice(1), [side.taxBaseAmt, side.taxAmt]);
+      });
+    }
+  }
+
+  for (const [locale, report, kpis] of [['es_ES', 'Informe de impuestos', 'Indicadores'], ['en_US', 'Tax report', 'Indicators']]) {
+    it(`Excel names its two sheets [${locale}]`, () => {
+      const html = render('template-excel.hbs', locale, OPEN_CASES[0].rows, htmlHelpers);
+      assert.deepEqual([...html.matchAll(/<table name="([^"]*)">/g)].map((m) => m[1]), [report, kpis]);
+    });
+  }
+});
+
+describe('tax-report — template.hbs (PDF) — dynamic counts and dates, classic branch unchanged', () => {
+  const renderPdf = (meta, rows = {}) => {
+    const hb = Handlebars.create();
+    registerReportHelpers(hb, HELPERS_CODE);
+    return hb.compile(expandBrandingPartial(readFileSync(resolve(ARTIFACT_DIR, 'template.hbs'), 'utf8')))({
+      css: '', meta: { ...META_BASE, ui: { ...META_BASE.ui, totals: 'Totales', printedOn: 'Impreso' }, filters: [], params: {}, ...meta }, rows,
+    });
+  };
+  const counts = (html) => [...html.matchAll(/<span class="tax-count">([^<]*)<\/span>/g)].map((m) => m[1]);
+
+  for (const [locale, expectedCounts, dates] of [
+    ['es_ES', ['1 factura', '2 facturas', '1 contacto'], ['01/08/2026', '02/08/2026']],
+    ['en_US', ['1 invoice', '2 invoices', '1 contact'], ['08/01/2026', '08/02/2026']],
+  ]) {
+    it(`counts in singular / plural and prints the dates in the screen's format [${locale}]`, () => {
+      const html = renderPdf({ locale, labels: labelsOf(locale), taxes: { kpis: [], rows: [
+        { ...sideOf(100, 21), invoiceCount: 1 },
+        { ...grp('IVA 21%', 1, true, 100, 21), invoiceCount: 2 },
+        { ...grp('21 %', 1, true, 100, 21), level: 'rate', contactCount: 1 },
+        { ...inv('F-1', 2, 100, 21), docDate: '2026-08-01', acctDate: '2026-08-02' },
+      ] } });
+      assert.deepEqual(counts(html), expectedCounts);
+      assert.deepEqual([...html.matchAll(/<td class="tax-date">([^<]*)<\/td>/g)].map((m) => m[1]), dates);
+    });
+  }
+
+  it('classic (no meta.taxes) rows render as before: dd-MM-yyyy dates and a rate with no %', () => {
+    const doc = { invoiceId: 'inv-1', docNo: 'INV-001', docType: 'API', docDate: '2026-08-01', acctDate: '2026-08-02', bPartner: 'Prov', bpCountry: 'ES', bpRegion: 'Madrid', taxBaseAmt: 100.5, taxAmt: 21.1, totalAmt: 121.6 };
+    const html = renderPdf({ locale: 'es_ES', labels: ES_LABELS, showDetails: true, params: { transactionType: 'P' } }, {
+      purchase: {
+        detail: [{ taxId: 't', taxName: 'IVA 21%', taxBaseAmt: 100.5, taxAmt: 21.1, totalAmt: 121.6, docs: [doc], bpGroups: [] }],
+        summaryByCategory: [{ taxCategoryId: 'c', taxCategoryName: 'General', taxes: [{ taxId: 't', taxName: 'IVA 21%', rate: 21, taxBaseAmt: 100.5, taxAmt: 21.1, totalAmt: 121.6, bpCount: 1 }] }],
+        summaryByRate: [],
+      },
+      sales: { detail: [], summaryByCategory: [], summaryByRate: [] },
+    });
+    const flat = html.replace(/\s+/g, ' ');
+    const snippet = (cls) => flat.slice(flat.indexOf(`<tr class="${cls}">`), flat.indexOf('</tr>', flat.indexOf(`<tr class="${cls}">`)) + 5);
+    // Rendered by the template before QA pass 1 (b6301a437~1), whitespace collapsed.
+    assert.equal(snippet('doc-row'), '<tr class="doc-row"> <td></td> <td><span class="doc-link" data-report-action="navigate-invoice" data-invoice-id="inv-1">INV-001</span></td> <td>API</td> <td>01-08-2026</td> <td>02-08-2026</td> <td>Prov</td> <td>ES</td> <td>Madrid</td> <td class="cell-amount">100,50</td> <td class="cell-amount">21,10</td> <td class="cell-amount">121,60</td> </tr>');
+    assert.equal(snippet('cat-row'), '<tr class="cat-row"> <td>IVA 21%</td> <td class="cell-amount">21,00</td> <td class="cell-amount">100,50</td> <td class="cell-amount">21,10</td> <td class="cell-amount">121,60</td> <td class="cell-amount">1</td> </tr>');
+    assert.deepEqual(counts(html), []);
   });
 });
