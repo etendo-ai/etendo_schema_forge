@@ -16,6 +16,7 @@ import VendorAccountingTable from './VendorAccountingTable';
 import VendorAccountingForm from './VendorAccountingForm';
 import ContactsFinancialPanel from '@/windows/custom/contacts/ContactsFinancialPanel';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import ContactTypeToggle from '@/windows/custom/contacts/ContactTypeToggle';
 import catalogs from './mockCatalogs';
 
@@ -736,7 +737,7 @@ export default function BusinessPartnerPage({ windowName, recordId, ...props }) 
         ]}
         hidePrint
         hideMoreMenu
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_BPartner", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_BPartner", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "contacts", tableName: "C_BPartner", config: {} } }]}
         topbarExtra={ContactTypeToggle}
         requiredHeaderFields={requiredHeaderFields}
         labelOverrides={labelOverrides}

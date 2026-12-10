@@ -22,6 +22,7 @@ Users should be able to:
 - **Record behavior:** opening a category record renders a detail view with the category header form plus the **Accounting** tab with `linesLayout="inlineEditable"`
 - **Accounting tab behavior:** shows one row per accounting schema. Each row exposes five ValidCombination FK selectors (Product Asset, Product Expense, Product Revenue, Product COGS, Invoice Price Variance — the fifth added in ETP-5222, see below). Rows are edited inline — hovering a row reveals a pencil (edit) and a trash (delete) icon. All five selector columns share the available width equally via `grow: true`.
 - An **Attachments** tab is available in the detail tab strip.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields; see `docs/decisions-reference.md` → Custom fields.
 
 ## Layout configuration
 

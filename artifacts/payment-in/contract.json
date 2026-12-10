@@ -1,8 +1,8 @@
 {
   "version": "0.17.0",
   "generatedAt": "2026-04-29T19:05:52.312Z",
-  "updatedAt": "2026-12-04T18:23:51.686Z",
-  "checksum": "9bd7d53e871d893b",
+  "updatedAt": "2026-12-10T16:41:32.004Z",
+  "checksum": "e9bc56b7c85ae35f",
   "frontendContract": {
     "window": {
       "id": "E547CE89D4C04429B6340FFA44E70716",
@@ -81,6 +81,7 @@
       "toolbarBorderBottom": true,
       "hideFormCard": true,
       "attachments": false,
+      "customFields": true,
       "layoutType": "default"
     },
     "entities": {
@@ -1032,7 +1033,8 @@
       },
       "toolbarBorderBottom": true,
       "hideFormCard": true,
-      "attachments": false
+      "attachments": false,
+      "customFields": true
     },
     "entities": {
       "finPayment": {

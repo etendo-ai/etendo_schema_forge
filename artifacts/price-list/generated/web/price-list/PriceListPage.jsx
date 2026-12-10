@@ -7,6 +7,7 @@ import PriceListForm from './PriceListForm';
 import PriceListVersionTable from './PriceListVersionTable';
 import PriceListVersionForm from './PriceListVersionForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import catalogs from './mockCatalogs';
 
 
@@ -222,7 +223,7 @@ export default function PriceListPage({ windowName, recordId, ...props }) {
       api={api}
         hidePrint
         hideMoreMenu
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_PriceList", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_PriceList", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "price-list", tableName: "M_PriceList", config: {} } }]}
         requiredHeaderFields={requiredHeaderFields}
         showDetailFooterTotals={false}
         labelOverrides={labelOverrides}

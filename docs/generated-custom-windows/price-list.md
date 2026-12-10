@@ -20,6 +20,7 @@ On `origin/develop`, the generated contract was expanded to model `priceListVers
 - **Implementation type:** custom window. `tools/app-shell/src/windows/registry.js` still registers both generated and custom loaders for `price-list`, and the custom loader takes precedence.
 - **Window shape:** master-child. The visible master entity is `priceList`, but the visible detail area is not the generated `Price List Version` grid. The custom wrapper disables the generated detail entity and injects a custom `Product Price` workspace instead.
 - An **Attachments** tab is available in the detail tab strip, allowing files to be attached to the current record.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields; see `docs/decisions-reference.md` → Custom fields.
 
 ## Reactive behavior and dependencies
 - The pricing area depends on the header being saved first. When the record has no persistent id yet, the UI shows a save-first message instead of allowing line maintenance.

@@ -7,6 +7,7 @@ import AssetCategoryForm from './AssetCategoryForm';
 import AccountingTable from './AccountingTable';
 import AccountingForm from './AccountingForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import catalogs from './mockCatalogs';
 
 
@@ -146,7 +147,7 @@ export default function AssetCategoryPage({ windowName, recordId, ...props }) {
         ]}
         hidePrint
         noHeaderBorder
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "A_Asset_Group", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "A_Asset_Group", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "asset-group", tableName: "A_Asset_Group", config: {} } }]}
         requiredHeaderFields={requiredHeaderFields}
         {...props} window={effectiveWindow}
       />

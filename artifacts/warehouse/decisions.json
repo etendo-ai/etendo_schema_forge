@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "category": "inventory",
     "name": "Warehouse",
     "detailEntity": null,

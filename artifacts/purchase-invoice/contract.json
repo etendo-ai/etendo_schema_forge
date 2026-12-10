@@ -1,8 +1,8 @@
 {
   "version": "0.14.0",
   "generatedAt": "2026-09-17T15:12:05.434Z",
-  "updatedAt": "2026-12-04T18:23:52.508Z",
-  "checksum": "5eed6af94c62f373",
+  "updatedAt": "2026-12-10T16:41:34.160Z",
+  "checksum": "590e349bb4aee0c4",
   "frontendContract": {
     "window": {
       "id": "183",
@@ -125,6 +125,7 @@
       "attachments": {
         "saveBeforeAttach": true
       },
+      "customFields": true,
       "sendDocument": {
         "allowEmail": false
       },
@@ -5656,6 +5657,7 @@
       "attachments": {
         "saveBeforeAttach": true
       },
+      "customFields": true,
       "sendDocument": {
         "allowEmail": false
       },

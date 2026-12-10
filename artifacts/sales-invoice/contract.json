@@ -1,8 +1,8 @@
 {
   "version": "0.97.0",
   "generatedAt": "2026-10-19T17:29:21.531Z",
-  "updatedAt": "2026-12-04T21:24:40.067Z",
-  "checksum": "dde87c233e3b73e6",
+  "updatedAt": "2026-12-10T16:41:36.248Z",
+  "checksum": "8e844c2a80d15053",
   "frontendContract": {
     "window": {
       "id": "167",
@@ -128,6 +128,7 @@
           "_note": "ETP-6002 (CP-26): shown only when the document type is a rectificative; an original invoice sees its rectificatives as related-documents chips instead (the ETP-5745 CP-12 in-tab view is dropped). An extraTabs entry is always visible unless its component reports onVisibilityChange(false); SalesRectificationsTab does that from the AR subtype (arInvoiceSubtype, or the selected document type on a new invoice). The reversedInvoices entity displayLogic below does NOT govern this tab (renderTab is false)."
         }
       ],
+      "customFields": true,
       "rowQuickActions": {
         "actions": {
           "email": {
@@ -3332,6 +3333,7 @@
           "_note": "ETP-6002 (CP-26): shown only when the document type is a rectificative; an original invoice sees its rectificatives as related-documents chips instead (the ETP-5745 CP-12 in-tab view is dropped). An extraTabs entry is always visible unless its component reports onVisibilityChange(false); SalesRectificationsTab does that from the AR subtype (arInvoiceSubtype, or the selected document type on a new invoice). The reversedInvoices entity displayLogic below does NOT govern this tab (renderTab is false)."
         }
       ],
+      "customFields": true,
       "rowQuickActions": {
         "actions": {
           "email": {

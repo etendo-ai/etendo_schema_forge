@@ -26,6 +26,7 @@ The depreciation policy fields are shown conditionally: they only appear when **
 - **List behavior:** the category list shows Name and Description. Both columns are visible in the grid.
 - **Record behavior:** opening a category record renders a detail view with the header form (Name, Description, Depreciate, plus conditional depreciation-policy fields), plus the **Accounting** tab showing one row per accounting schema. The tab is editable inline — hovering a row reveals pencil (edit) and trash (delete) icons.
 - An **Attachments** tab is available in the detail tab strip.
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields; see `docs/decisions-reference.md` → Custom fields.
 
 ## Header fields (`assetCategory` entity)
 
