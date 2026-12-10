@@ -183,26 +183,32 @@ export default function CustomFieldsSettingsPage() {
     toast.error(ui('customFieldsSaveFailed'), { description: saveError });
   };
 
-  const submitDialog = async ({ name, dataType, options }) => {
+  /** Writes the dialog's values: an update of `field` when given, otherwise a new field. */
+  const saveDialogValues = async (field, { name, dataType, options }) => {
+    if (!field) {
+      await createField(apiFetch, ui, {
+        specId: selectedWindow.specId, name, dataType, sequenceNumber: nextSequence(windowFields), options,
+      });
+      toast.success(ui('customFieldsCreated', { name }));
+      return;
+    }
+    const changes = {};
+    if (name !== field.name) changes.name = name;
+    if (dataType !== field.dataType) changes.dataType = dataType;
+    if (Object.keys(changes).length) await updateField(apiFetch, ui, field, changes);
+    if (dataType === 'L') await saveOptions(apiFetch, ui, field.id, dialogOptions, options);
+    toast.success(ui('customFieldsUpdated', { name }));
+  };
+
+  const submitDialog = async (values) => {
     if (!selectedWindow) return;
     const { field } = dialog;
+    const { name } = values;
     setBusy(true);
     setDialogError('');
     let saveError = '';
     try {
-      if (field) {
-        const changes = {};
-        if (name !== field.name) changes.name = name;
-        if (dataType !== field.dataType) changes.dataType = dataType;
-        if (Object.keys(changes).length) await updateField(apiFetch, ui, field, changes);
-        if (dataType === 'L') await saveOptions(apiFetch, ui, field.id, dialogOptions, options);
-        toast.success(ui('customFieldsUpdated', { name }));
-      } else {
-        await createField(apiFetch, ui, {
-          specId: selectedWindow.specId, name, dataType, sequenceNumber: nextSequence(windowFields), options,
-        });
-        toast.success(ui('customFieldsCreated', { name }));
-      }
+      await saveDialogValues(field, values);
       closeDialog();
     } catch (error) {
       saveError = error.message || ui('customFieldsSaveFailed');

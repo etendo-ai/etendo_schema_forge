@@ -136,22 +136,33 @@ export async function listOptions(apiFetch, ui, fieldId) {
 
 /** An option key from its label: upper-case ASCII, digits and underscores, never empty. */
 export function optionKey(label, taken = new Set()) {
-  const base = String(label ?? '')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
-    .slice(0, MAX_NAME_LENGTH - 4) || 'OPTION';
+  const base = slug(label).slice(0, MAX_NAME_LENGTH - 4) || 'OPTION';
   let key = base;
-  for (let n = 2; taken.has(key); n += 1) key = `${base}_${n}`;
+  let n = 1;
+  while (taken.has(key)) {
+    n += 1;
+    key = `${base}_${n}`;
+  }
   return key;
+}
+
+/**
+ * Upper-case ASCII letters and digits joined by single underscores, with no underscore at either end.
+ * The trim is done without a regex: `[^A-Z0-9]+` already collapses every run, so at most one remains per end.
+ */
+function slug(text) {
+  const joined = String(text ?? '')
+    .normalize('NFD').replace(/[̀-ͯ]/g, '')
+    .toUpperCase().replace(/[^A-Z0-9]+/g, '_');
+  const start = joined.startsWith('_') ? 1 : 0;
+  const end = joined.endsWith('_') ? joined.length - 1 : joined.length;
+  return joined.slice(start, Math.max(start, end));
 }
 
 /** The internal search key of a new field; unique per tenant, never shown to the user. */
 export function fieldSearchKey(name, now = Date.now()) {
-  const slug = String(name ?? '')
-    .normalize('NFD').replace(/[̀-ͯ]/g, '')
-    .toUpperCase().replace(/[^A-Z0-9]+/g, '_').replace(/^_+|_+$/g, '')
-    .slice(0, 40) || 'FIELD';
-  return `CF_${slug}_${now.toString(36).toUpperCase()}`;
+  const key = slug(name).slice(0, 40) || 'FIELD';
+  return `CF_${key}_${now.toString(36).toUpperCase()}`;
 }
 
 /** The sequence number that places a new field after every existing one. */
