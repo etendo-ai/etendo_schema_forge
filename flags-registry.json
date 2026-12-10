@@ -2734,6 +2734,29 @@
       "deferredItems": []
     },
     {
+      "id": "psd2-sync-refresh",
+      "description": "Refresh first on the manual bank sync (\"Sync now\") of PSD2-connected financial accounts in Etendo (ETP-6500). Off: the sync only reads what Salt Edge already stored, which the bank updates once a night, so a payment of today shows about 24 h later. On: the sync first asks Salt Edge to refresh the connection (a user-requested refresh is not charged and does not count against the PSD2 limit of 4 per day), waits at most 20 s inside the account's sync lock, then imports what Salt Edge holds. A refresh that is refused (cooldown), already running, still running after 20 s, failed or that needs a reconnect never blocks the import; the answer adds importedCount, refreshOutcome and nextRefreshInMinutes and a translated message with a code (BANK_SYNC_NO_NEW_TRANSACTIONS, BANK_REFRESH_IN_PROGRESS, BANK_REFRESH_COOLDOWN, BANK_REFRESH_FAILED, BANK_RECONNECT_REQUIRED). Each manual sync writes one PSD2_FINACC_LOG row with source MS (Manual sync). NOT gated: the five PSD2 module messages reworded by ClassicMessageRemap (group D) on every NEO and MCP exit whether the flag is on or off (intended), the scheduled process and Classic's Get Bank Statement (never refresh), duplicate detection (unchanged), pending movements (not imported), and the MS list value and the log row of the PSD2 module, which only a refresh-first sync writes. The MCP's syncBank calls the same endpoint, so it refreshes too.",
+      "owner": "Agustin-Calderon",
+      "jira": "ETP-6500",
+      "created": "2026-12-09",
+      "flag": {
+        "key": "psd2-sync-refresh",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027. Revisit once the refresh-first sync is validated against real banks (the 20 s wait and the cooldown wording). Retirement means every manual sync refreshes first: unwrap the Psd2SyncRefreshFlag check in FinancialAccountBankConnectionHandler.handleSync (always call fetchAccountTransactionsWithResult with refreshFirst true and drop the two-argument branch), delete Psd2SyncRefreshFlag.java (and its test), FLAG_PSD2_SYNC_REFRESH from GoFeatureFlags and the com.etendoerp.go docs section; the refreshFirst parameter of the PSD2 module's AccountTransactionsSync can then become unconditional.",
+        "symbols": [
+          "psd2-sync-refresh",
+          "PSD2_SYNC_REFRESH",
+          "Psd2SyncRefreshFlag"
+        ],
+        "$symbolsComment": "Backend-only flag: nothing in the browser evaluates it and no key is declared in flag-keys.js. The constant is GoFeatureFlags.FLAG_PSD2_SYNC_REFRESH and its one evaluator Psd2SyncRefreshFlag (com.etendoerp.go); retiring the flag is a grep for that class."
+      },
+      "$gatingComment": "Toggle point in com.etendoerp.go: FinancialAccountBankConnectionHandler.handleSync passes refreshFirst = Psd2SyncRefreshFlag.isEnabled() to the PSD2 module (com.etendoerp.psd2.bank.integration, which does not know the flag). Per account on a hosted arm, evaluated for the ETGO_ACCOUNT email of the request user.",
+      "paths": [],
+      "$pathsComment": "Owned files are in com.etendoerp.go (see its contribution). The PSD2 module's ConnectionRefresher, SaltEdgeApiException and AccountTransactionsSync.refreshFirst are in another repo and read no flag."
+    },
+    {
       "id": "custom-fields",
       "description": "Custom fields (etendo-ai/etendo-ai#12, epic ETP-3504; built on the ETP-5977 configurable attributes PoC): an admin defines extra fields (text, number, date, list) on the main windows, users fill them per record, and they show as a tab and as grid columns. Backend-only flag, evaluated per account. ETP-6587 registers it and gates the backend; ETP-6589 (settings page), ETP-6590 (tab), ETP-6591 (grid columns) and ETP-6592 (E2E, rollout) build on it. The ETGO_ATTR_* tables and their AD ship unconditionally: the flag gates behaviour, not schema.",
       "owner": "RomanMagnoli",

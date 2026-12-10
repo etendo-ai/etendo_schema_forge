@@ -903,7 +903,7 @@ page opens, alongside the existing `_precomputed` field.
 - A warning banner (`TriangleAlert`, warning colors, positioned like the `genError` banner) tells
   the user another declaration already exists for this period and that "Autoliquidación
   rectificativa" must be checked — `fm.duplicate_period.warning` in all 3 locale files.
-- Clicking **"Marcar como 'Presentado'"** does not open `PresentModal` — instead it shows the same
+- Clicking **"Registrar/Presentar"** does not open `PresentModal` — instead it shows the same
   message as a toast (`sonner`) and returns early. This is the only gate: the checkbox itself is
   never auto-checked for the user, and once it's genuinely checked (or the declaration reaches a
   submitted status), the banner disappears and the button opens `PresentModal` as normal.
@@ -1264,7 +1264,7 @@ the cause — surface it":
 `sectionVisibleWhen` matches — tipo `U`/`D`/`X`, or `rectificativa` checked). Before this fix
 `required` was purely decorative — it only drove the red asterisk in `FmBoxes303.jsx` (3 call
 sites: `{f.required && <span className="fm-aeat-required-mark">`) — nothing checked whether a
-required field was actually filled before "Generar fichero 303"/"Marcar como 'Presentado'" hit the
+required field was actually filled before "Generar fichero 303"/"Registrar/Presentar" hit the
 backend. You could leave "Tipo de declaración" on the placeholder and still generate + present.
 
 **Generic gate, not a hardcoded field check:** `fm303Layouts.js` exports `matchesVisibility(svw,
@@ -1289,7 +1289,7 @@ a computed array + inline warning + toast-and-return-early on the actions:
   opens) and again at the top of `handleGenerate` (so a future direct call is still covered) —
   `fm.validation.missing_required_generate`: *"Completá {fields} antes de generar el fichero."*
   ("Complete {fields} before generating the file." in `en_US`).
-- **"Marcar como 'Presentado'"** — same double-check pattern on the button `onClick` (before the
+- **"Registrar/Presentar"** — same double-check pattern on the button `onClick` (before the
   existing `requiresRectificativa` check) and at the top of `handlePresent`, which also covers the
   `'aeat_telematic'` sentinel path (opens `AeatSubmitFlow` instead of changing status directly) —
   `fm.validation.missing_required_present`: *"Completá {fields} antes de marcar la declaración como
@@ -1503,8 +1503,10 @@ real Classic source (evidence retained below for the historical record):
   biocarburantes…") — no reference to this concept (`gasolina`/`gasoleo`/`biocarburante`/
   `deposito`) exists anywhere in the AEAT303 Java source across any year override as a checkbox
   input. It corresponds conceptually to the real AEAT record position **box 112**, which Classic
-  hardcodes to `0` unconditionally (see "Manual box overrides" above) — there was never a live
-  input to wire this checkbox to.
+  hardcoded to `0` unconditionally at the time — there was no live input to wire this checkbox
+  to. Superseded since ETP-5716: the 2026 design reads box 112 as a manual amount (monthly
+  periods 02–12 only) and derives the page 1 position 130 flag from it, so the checkbox stays
+  removed — see "Casilla 112" below.
 - **`dep_foral`** ("tributa exclusivamente a una Administración tributaria Foral…") — a real
   param, `IVA_IMPORT_ADUANA_HFORAL`, existed and was read from input params in
   `AEAT303Report2018`. Starting with `AEAT303Report2019` (and unchanged through
@@ -1576,6 +1578,48 @@ box69 = box66 + box77 - box78 + box68 + box108
 box71 = box69 - box70 + box109 - box112        // Resultado de la liquidación (final result)
 ```
 
+#### Casilla 112 — pago a cuenta de gasolinas, gasóleos y biocarburantes (2026 design, ETP-5716)
+
+The 2026 record design (DR303e26v101, page 3 position 391) adds casilla 112, *pago a cuenta de
+entregas de gasolinas, gasóleos y biocarburantes posteriores a la ultimación del régimen de
+depósito distinto del aduanero atribuible a la Administración del Estado* — the sum of box 36 of
+the period's modelos 319. Etendo does not keep the modelo 319, so it is a **manual** box:
+
+- **Screen:** an editable row (`pago_cuenta_hidrocarburos`, `fm.box.row.pago_cuenta_hidrocarburos`)
+  in the Resultado bicolumn, right before casilla 71, whose label reads
+  `Resultado (69 - 70 + 109 - 112)`. Only the 2026 design (BASE layout, years ≥ 2026) has it:
+  `PATCHES['2025']` removes the row (`_RESULTADO_ROWS_PRE2026`) and 2024/2025 label casilla 71
+  `fm.box.row.resultado_declaracion_pre2026` (`Resultado (69 - 70 + 109)`).
+- **Unsigned:** member of `NEGATIVE_NOT_ALLOWED_BOXES` (clamp to 0 + toast on typing,
+  `clampNegativeOverrides` at hydration, `recomputeDerivedBoxes` floors it before the formula).
+- **Derivation:** `recomputeDerivedBoxes` takes it off casilla 71 (formula above), so the preview,
+  "Calcular", the list's Resultado column and the tipo-de-declaración restrictions all see the
+  result after it. `GET /fiscal303/boxes` does not compute it (like 70/109 it lives in
+  `manualOverrides`).
+- **File:** sent as `303FUEL_ADVANCE_PAYMENT` (`BOX_PARAM_MAP[112]`) to `/fiscal303/generate` and
+  `/fiscal303/submit`. The backend drops it before 2026 and answers 400 for a negative or
+  non-numeric value (`Fiscal303SubmissionSupport.normalizeFuelAdvancePayment`); classic
+  `AEAT303Report2026` writes it at position 391, rewrites [71] at 408 and sets the page 1 flag at
+  position 130 to `1` when it is greater than zero (`aeat-303-submit-endpoint.md`, "Box [112]").
+- **Modelo 390:** the 390 preloads the year's Σ [112] into its own [112] and block 9 carries each
+  303 after its [112], so both sides of PAR016 match (see `fiscal-models-390.md`).
+- **Only monthly 02–12:** the record design makes [112] available only to MONTHLY declarations
+  from period 02 on (DR303e26v101 page 3 [112] Nota 2 "Sólo para periodo 02 y siguientes"; page 1
+  position 130 Nota 8 "0 = Para los periodos 1T, 2T, 3T, 4T y 01"). For a quarter (`T1`–`T4`) or a
+  monthly `01`, one rule, `isBox112Unavailable303(period)` in `fm303Layouts.js`, drives every
+  layer: `getLayout303` keeps the row but locks it (`editable: false`, no pencil, muted cell) with
+  the reason as its tooltip (`disabledTitleKey` →
+  `fm.box.row.pago_cuenta_hidrocarburos_disabled_period`, "Solo en declaraciones mensuales a partir
+  del periodo 02 (febrero)", es_ES/en_US/es_AR); `recomputeDerivedBoxes(boxes, identChecks,
+  { period })` drops a stored [112] so it neither moves casilla 71 nor stays on screen;
+  `applyBoxParams(..., { period })` does not send it. Behind that, the backend answers 400
+  `INVALID_BOX_INPUT` for an amount (a zero is dropped), classic `AEAT303Report2026` throws and
+  writes the page 1 flag as `0`, and the 390 preload (`effectiveBoxes`) drops a [112] stored on
+  those periods, so it adds nothing to Σ [112]. `recomputeDerivedBoxes` and `applyBoxParams` also take the
+  declaration's `year` and drop a stored [112] for an exercise before 2026
+  (`isBox112Unavailable303(period, year)`), as the backend and the 390 preload do.
+
+
 **Bug 1 — mount-time hydration never applied saved overrides.** The mount `useEffect` that seeds
 `liveBoxes` from `decl._precomputed` (the raw, override-free payload `FmListPage`'s
 `useFiscalAutoCompute` already fetched before this page mounted — see "Auto-compute architecture"
@@ -1618,19 +1662,13 @@ source directly and that suite was out of scope for this consolidated fix. If `R
 reactivated, it must receive the identical override-merge treatment described here — it currently
 does not.
 
-**Boxes 111 and 112 — investigated and confirmed correct, not touched.** Both were suspected of a
+**Boxes 111 and 112 — investigated (box 112 since superseded, see below).** Both were suspected of a
 similar wiring gap during this audit; neither needed a fix, but the investigation is recorded here
 so it is not silently reopened later:
 - **Box 112** ("Pago a cuenta de entregas de gasolinas… régimen de depósito distinto del
-  aduanero") IS a real position in the AEAT `.303` record — confirmed directly in
-  `AEAT303Report2026.java` (`org.openbravo.module.aeat303.es`) — but Classic hardcodes it to
-  `NumericAmount303(BigDecimal.ZERO)` unconditionally; there is no regime implementation behind it
-  in Classic at all, for any year. `recomputeDerivedBoxes` above already treats it as `get(112)`
-  (defaults to 0 when absent, exactly matching Classic's own hardcoded zero) in the box 71 formula
-  — there is nothing more to wire, because there is no real computation on the other end to wire
-  it TO. This is the same underlying AEAT concept the removed `dep_aduanero` checkbox referred to
-  (see "Identification checkboxes" above, ETP-5272 pt.7) — both trace back to the same
-  never-implemented Classic regime.
+  aduanero") — superseded by ETP-5716: it is no longer a hardcoded zero. Classic
+  `AEAT303Report2026` now reads it as a manual input, and the screen, the file, the backend and
+  the 390 preload all handle it; see "Casilla 112" above for the full contract.
 - **Box 111** ("Rectificación de cuotas" — used on a rectificativa) is filed **independently** of
   the ordinary box 71 chain — confirmed against `AEAT303Report2014.java`'s
   `checkBox111MandatoryParams`/`checkIsDeclarationRMandatoryParams`, unchanged through the override
@@ -1743,7 +1781,7 @@ EDID065) — that part was correct and is unchanged. But for a rectificativa fil
 tipo (e.g. `I`), Classic's `checkBox111MandatoryParams` only requires the bank fields
 (IBAN/BIC/bank/address/city/country/SEPA) when box 111 (Rectificación – Importe) is non-zero — a
 rectificativa with box 111 == 0 does not need bank data at all. The static flag ignored box 111
-entirely, blocking "Generar fichero"/"Marcar como Presentado" on IBAN even when AEAT itself
+entirely, blocking "Generar fichero"/"Registrar/Presentar" on IBAN even when AEAT itself
 wouldn't require it.
 
 Fixed by making `required` conditional:
@@ -2205,7 +2243,7 @@ param straight off that map, bypassing `liveBoxes`/`recomputeDerivedBoxes` entir
 
 **Rule B — boxes 109 (`devoluciones_at`) and 70 (`a_deducir`) can never be negative.** Same
 existing mechanism boxes 111/77 already used (`NEGATIVE_NOT_ALLOWED_BOXES` in
-`fiscalModelsUtils.js`, now `{111, 77, 109, 70}`) — clamp to 0 + `fm.box.error.negative_not_allowed`
+`fiscalModelsUtils.js`, then `{111, 77, 109, 70}`; today also 78/110 and, since ETP-5716, 112) — clamp to 0 + `fm.box.error.negative_not_allowed`
 toast in `FmModel303Page.jsx`'s `handleBoxChange` (the `min="0"` hint `FmBoxes303.jsx` used to put on
 the input is gone since ETP-5597 CP-18 — the editor is a text `MaskedAmountInput`, see "Cell editor
 and decimal separators"). No new mechanism was needed; adding the two box numbers to the Set was
@@ -3031,9 +3069,11 @@ resurfaced the stale path-selection screen instead of returning to the main page
 3. **Result screen**, branching on `response.status`:
    - `SUCCESS` — CSV, presentation date, registry/justificante numbers; a PDF download button decodes `pdfBase64` client-side (`triggerBase64Download`, new export in `fiscalModelsUtils.js`) and triggers a browser download. If `pdfDownloadFailed` is true, a distinct message is shown instead ("submitted OK, PDF fetch failed") — never implying the submission itself failed. Also calls `onSuccess('submitted_ack')`, handled by `FmModel303Page#handleTelematicSuccess` — **not** by `handleStatusChange` (ETP-5438): the backend already persisted `submitted_ack`, `submissionMethod: 'aeat_telematic'` and the submission snapshot, and the old extra PUT re-asserting the status became a submitted → submitted transition that `rejectRepresentation` answers with `409`, so the list never learned about the filing. The page updates its own `status`/`submissionMethod` and calls `onSubmittedRemotely(id, 'submitted_ack')`; `FiscalModelsPage#handleSubmittedRemotely` patches the detail view and the list (`declStatusPatch`) immediately, then re-reads the declaration (`fetchDeclaration` → `GET /fiscal303/declarations`, filtered by id) and patches both again with `status`, `submissionMethod` and `submittedSnapshot`, so the list's "Resultado" freezes on the snapshot without a manual reload. No PUT is sent on this path.
    - `TEST_SUCCESS` — prominent "Envío de prueba — declaración NO presentada" banner; still offers the draft PDF if present. Declaration status is **not** changed.
-   - `ERROR` — renders `errors[]` as a list, except for three `errorCode` values that get a specific, actionable message instead (`resolveErrorCodeKey` in `AeatSubmitFlow.jsx`):
-     - `MISSING_PRESENTER` (`fm.aeat.error.missingPresenter`) — production submission missing presenter NIF/name.
+   - `ERROR` — renders `errors[]` as a list, except for the `errorCode` values that get a specific, actionable message instead (`resolveErrorCodeKey` in `AeatSubmitFlow.jsx`):
+     - `MISSING_PRESENTER` (`fm.aeat.error.missingPresenter`) — presenter NIF/name missing, production or test mode (DIR-04, ETP-5716). The confirm screen already keeps the submit button disabled while either is blank, so this is the server-side backstop.
      - `NO_CERTIFICATE` (`fm.aeat.error.noCertificate`) — the only one of the three that also renders a shortcut button to `/fiscal-config` (via `useNavigate`).
+     - `AEAT_UNAVAILABLE` (`fm.aeat.error.aeatUnavailable`, ETP-5716) — a real presentation the AEAT filing service could not take: it answered with its own outage (`EV0` with a service-failure marker such as "jdbc/… no disponible", "Error al generar el PDF") or could not be connected to (refused, unknown host, "Connect timed out"; `502`). Shown in an **amber** banner ("La declaración no se ha presentado: el servicio de la AEAT no está disponible en este momento… sigue en borrador y no se ha registrado ninguna incidencia. Vuelve a intentarlo más tarde."), never the red AEAT error list; the declaration stays a draft and the previous AEAT incidents are kept. A genuine rejection (real error codes) is unchanged: red list, incidents stored. 303 and 390 share it.
+     - `AEAT_UNCONFIRMED` (`fm.aeat.error.aeatUnconfirmed`, ETP-5716 review W1) — a real presentation that was SENT but got no answer (read timeout, reset after sending; `502`). The AEAT may have registered it, so it is never "try again": an **amber** banner titled `fm.aeat.result.unconfirmed.title` ("Presentación sin confirmar") tells the user to check the AEAT Sede and, if it appears as filed, record it with «Registrar presentación» (the `{action}` placeholder is filled from `fm.present.register_section.title`), otherwise send it again. Draft, no incident stored. A connect-phase failure (refused, unknown host, "Connect timed out") is `AEAT_UNAVAILABLE` instead.
      - `ALREADY_SUBMITTED` (`fm.aeat.error.alreadySubmitted`) — **added with the QA BUG-1 fix**: the declaration was already accepted by the AEAT in a prior production submission; the backend now blocks a silent resubmission (`409`, see the backend doc linked above for the full guard semantics — test-mode resubmission is still allowed and does not hit this branch). No "go to fiscal-config" button here — a certificate is not what's missing.
 
 **Gap (not addressed, flagged rather than guessed):** the response's own `declarationData` (server-parsed NIF/businessName/etc.) is returned but not re-displayed on the result screen — the confirm screen already shows the equivalent client-known data, so this was a deliberate scope trim, not an oversight.
@@ -3068,7 +3108,11 @@ redesigned modal's root, so the modal had double padding on top of the `.fm-conf
 **AEAT fields.** "NIF del presentador", "Nombre del presentador" and "NRC" are full-width,
 stacked (`.fm-aeat-fields` / `.fm-aeat-field`), each with its `<label htmlFor>`. The inputs are
 the shared `Input` (`@/components/ui/input`), so text and placeholder use the app's standard
-typography. They used to be fixed at 376px, and the NRC placeholder was monospace.
+typography. They used to be fixed at 376px, and the NRC placeholder was monospace. The presenter NIF
+and name are required in every mode (asterisk; `aria-invalid` plus an inline `.fm-aeat-field__error`
+with `fm.aeat.presenter.nif_required` / `fm.aeat.presenter.name_required` while blank); "Enviar a la
+AEAT" stays disabled with `fm.aeat.submit_hint.presenter` as its `title` until both are filled
+(DIR-04, ETP-5716).
 
 **Viewport (1280×720).** `.fm-config-modal` is capped at `calc(100dvh - 32px)` (16px gutter top and
 bottom; `100vh` is the fallback). Its header and footer have `flex-shrink: 0`, so only the body
@@ -3202,6 +3246,11 @@ presentado"/"Marcar como presentada" to **"Registrar/Presentar"** ("Register/Sub
 short-lived standalone-button key `fm.action.aeat_telematic` (added, then removed, in the same
 item's split-and-revert) was deleted from both locale files rather than left dangling.
 
+The `es_AR` locale had kept the old values ("Marcar presentado" / "Marcar como presentada") for
+`fm.action.submit` and `fm.present.title`; ETP-5716 aligned both with `es_ES`
+(**"Registrar/Presentar"**), so the amber "Presentación sin confirmar" hint pointing to the
+"Registrar presentación" section reads consistently in every Spanish locale.
+
 ### "Justificante" tab — AEAT receipt storage (ETP-4456)
 
 A tab (`receipt`, labeled via `fm.tab.receipt`) is the last tab on both models and shows a
@@ -3263,8 +3312,8 @@ detail-page mount, on top of the tab's own GET.
 **Refresh decoupled from `status` for test-mode successes.**
 - `AeatSubmitFlow` calls `onAttached` whenever the backend response carries `pdfBase64`, for both
   `SUCCESS` and `TEST_SUCCESS`.
-- 303's `handleAeatAttached` responds by announcing the attach on the attachments bus
-  (`notifyAttachmentsChanged`). The counter and, if it is mounted, the tab refresh without any
+- 303's `handleAeatAttached` (and the 390's `announceReceiptAttached`, DIR-05) responds by
+  announcing the attach on the attachments bus (`notifyAttachmentsChanged`). The counter and, if it is mounted, the tab refresh without any
   status change, so test mode still never alters `status`.
 - The tab also remounts on a status change (`key={status}`). The bus replaced a remount-key tick
   (ETP-5584); see "Modelo 349 detail page › Tabs › Tab counters".
@@ -4523,7 +4572,7 @@ confuse that 349 `genError` with the 303 hard guard, they belong to different pa
 guards; the 303 guard's own `genError`/`missingIaeGuard` React state, in particular, was **removed
 outright** by ETP-5432 pt.10 (see below), so it no longer exists to be confused with anything. The
 ETP-4975 guard is authoritative: it runs a real `GET /sws/neo/organization/actividadesDelIae` check
-right before "Generar fichero"/"Marcar como Presentado"/the two manual "Registrar/Presentar" paths
+right before "Generar fichero", the AEAT path and the two manual paths of "Registrar/Presentar"
 for the actual last-period declaration, and blocks the action when nothing qualifies. This reminder
 never blocks anything and never checks the backend — it is purely an earlier, informational nudge so
 the user isn't surprised later by the hard guard.

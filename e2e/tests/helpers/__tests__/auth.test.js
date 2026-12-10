@@ -1,7 +1,7 @@
 // @covers e2e/tests/helpers/auth.js
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
-import { describeLoginFailure, watchAuthFailures } from '../auth.js';
+import { describeLoginFailure, mockSessionPayload, watchAuthFailures, MOCK_ORG_ID } from '../auth.js';
 
 function fakePage() {
   const listeners = new Set();
@@ -75,5 +75,24 @@ describe('describeLoginFailure', () => {
 
     assert.match(message, /last URL: http:\/\/localhost:4173\/onboarding/);
     assert.match(message, /No \/sws\/ call was refused/);
+  });
+});
+
+describe('mockSessionPayload', () => {
+  it('is a bearer session by default: no csrfToken, one role with the mock org', () => {
+    const payload = mockSessionPayload();
+    assert.equal('csrfToken' in payload, false);
+    assert.equal(payload.environment.orgId, MOCK_ORG_ID);
+    assert.deepEqual(payload.roleList[0].orgList, [{ id: MOCK_ORG_ID, name: 'E2E Org' }]);
+    assert.equal(payload.environment.roleId, payload.roleList[0].id);
+  });
+
+  it('becomes a cookie session when given a csrfToken, and overrides win', () => {
+    assert.equal(mockSessionPayload({ csrfToken: 'tok' }).csrfToken, 'tok');
+    assert.deepEqual(mockSessionPayload({ account: { name: 'x' } }).account, { name: 'x' });
+  });
+
+  it('returns a fresh object each call', () => {
+    assert.notEqual(mockSessionPayload(), mockSessionPayload());
   });
 });

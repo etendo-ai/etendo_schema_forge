@@ -62,6 +62,11 @@ vi.mock('@/lib/flags', () => ({
   DOC_TEMPLATE_SELECTION: 'doc-template-selection',
 }));
 
+vi.mock('@/hooks/useNeoResource.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getApiBase: () => '/etendo',
+}));
+
 vi.mock('@/hooks/useEnvironmentSwitch.js', () => ({
   useEnvironmentSwitch: (...args) => mockUseEnvironmentSwitch(...args),
 }));
@@ -618,6 +623,73 @@ describe('SideMenu', () => {
     const paidChip = within(screen.getByTestId('company-option-prod-1')).getByText('environmentProductive');
     expect(paidChip).toHaveClass('bg-status-success', 'text-status-success-foreground');
     expect(paidChip).not.toHaveClass('bg-muted');
+  });
+
+  // ETP-6610: each company shows its own logo (relative `logoUrl` from /environments, prefixed
+  // with the API base), falling back to the Etendo icon.
+  describe('company logos', () => {
+    const ETENDO_ICON = '/logo-etendo-ai.png';
+    const imgOf = (el) => el.querySelector('img');
+
+    function renderWith(environments, currentClientId = 'a') {
+      mockUseEnvironmentSwitch.mockReturnValue({
+        environments, switchTo: vi.fn(), switching: null, currentClientId,
+      });
+      render(<SideMenu {...defaultProps} />);
+    }
+
+    it('shows each company its own logo on the button and on its row', () => {
+      renderWith([
+        { clientId: 'a', clientName: 'A', plan: 'productive', logoUrl: '/sws/portal/public-logo/a.sig' },
+        { clientId: 'b', clientName: 'B', plan: 'free', logoUrl: '/sws/portal/public-logo/b.sig' },
+      ]);
+
+      expect(imgOf(screen.getByTestId('company-switcher')))
+        .toHaveAttribute('src', '/etendo/sws/portal/public-logo/a.sig');
+      expect(imgOf(screen.getByTestId('company-option-a')))
+        .toHaveAttribute('src', '/etendo/sws/portal/public-logo/a.sig');
+      expect(imgOf(screen.getByTestId('company-option-b')))
+        .toHaveAttribute('src', '/etendo/sws/portal/public-logo/b.sig');
+    });
+
+    it('falls back to the Etendo icon for a company without logo', () => {
+      renderWith([
+        { clientId: 'a', clientName: 'A', plan: 'free', logoUrl: null },
+        { clientId: 'b', clientName: 'B', plan: 'free' },
+      ]);
+
+      expect(imgOf(screen.getByTestId('company-switcher'))).toHaveAttribute('src', ETENDO_ICON);
+      expect(imgOf(screen.getByTestId('company-option-a'))).toHaveAttribute('src', ETENDO_ICON);
+      expect(imgOf(screen.getByTestId('company-option-b'))).toHaveAttribute('src', ETENDO_ICON);
+    });
+
+    it('falls back to the Etendo icon when the logo image fails to load', () => {
+      renderWith([{ clientId: 'a', clientName: 'A', plan: 'free', logoUrl: '/sws/portal/public-logo/a.sig' }]);
+      const button = imgOf(screen.getByTestId('company-switcher'));
+      const row = imgOf(screen.getByTestId('company-option-a'));
+
+      fireEvent.error(button);
+      fireEvent.error(row);
+
+      expect(imgOf(screen.getByTestId('company-switcher'))).toHaveAttribute('src', ETENDO_ICON);
+      expect(imgOf(screen.getByTestId('company-option-a'))).toHaveAttribute('src', ETENDO_ICON);
+    });
+
+    it('ignores a logoUrl that is not a relative path', () => {
+      renderWith([
+        { clientId: 'a', clientName: 'A', plan: 'free', logoUrl: 'https://evil.example/x.png' },
+        { clientId: 'b', clientName: 'B', plan: 'free', logoUrl: '//evil.example/x.png' },
+      ]);
+
+      expect(imgOf(screen.getByTestId('company-option-a'))).toHaveAttribute('src', ETENDO_ICON);
+      expect(imgOf(screen.getByTestId('company-option-b'))).toHaveAttribute('src', ETENDO_ICON);
+    });
+
+    it('keeps the Etendo icon when no environment list is available', () => {
+      renderWith([], 'a');
+
+      expect(imgOf(screen.getByTestId('company-switcher'))).toHaveAttribute('src', ETENDO_ICON);
+    });
   });
 
   it('selecting the current company does not switch, selecting another one does', () => {

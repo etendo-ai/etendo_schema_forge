@@ -20,7 +20,7 @@ import {
 } from '@generated/remittance/custom/remittanceStatusFlow.js';
 import { FILE_STATUSES, downloadRemittanceFileNotifying } from '@generated/remittance/custom/remittanceFileApi.js';
 import { refreshLineAndUpdate } from '@generated/remittance/custom/RemittanceFileCard.jsx';
-import { useDueSettledLines } from '@generated/remittance/custom/dueSettledLinesStore.js';
+import { useConfirmBlockedByReadiness, useDueSettledLines } from '@generated/remittance/custom/dueSettledLinesStore.js';
 import RemittanceDownloadButton from '@generated/remittance/custom/RemittanceDownloadButton.jsx';
 import { REMITTANCE_CONFIRM_EVENT } from '@generated/remittance/custom/RemittanceStatusSelector.jsx';
 import RemittanceApp from '@generated/remittance/generated/web/remittance/index.jsx';
@@ -53,6 +53,9 @@ export const REMITTANCE_DRAFT_MODE = {
   disableWhenEmpty: true,
   disabledEmptyTitleKey: 'remittanceConfirmNeedsLines',
   onConfirm: () => window.dispatchEvent(new CustomEvent(REMITTANCE_CONFIRM_EVENT)),
+  // Disabled, with a tooltip pointing at «Resuelve esto para poder confirmar», while the readiness card reports
+  // problems; enabled while it loads or failed (the dialog's own check is the safety net).
+  useConfirmBlock: (record, ui) => (useConfirmBlockedByReadiness(record?.id) ? ui('remittanceConfirmBlockedByReadiness') : null),
 };
 
 /**
@@ -62,6 +65,14 @@ export const REMITTANCE_DRAFT_MODE = {
  * DocumentStatusPill reads) through the props the page spreads onto it. The caller's own props win.
  */
 export const REMITTANCE_STATUS_VARIANTS = decisions.entities.remittance.fields.remittanceStatus.enumVariants;
+
+/**
+ * The form's trash icon (DetailView `deletableStatuses`, on top of hideDeleteWhenComplete): PE, Pending,
+ * is the one remittance status that is not processed yet. It is declared here, per window, and not in
+ * the shared DELETABLE_DOC_STATUSES because 'PE' means «Accounting Error» in every other window's
+ * document-status list. The list row's trash follows `rowQuickActions.actions.delete.visibleWhen`.
+ */
+export const REMITTANCE_DELETABLE_STATUSES = ['PE'];
 
 // ETP-6247 — the grid's row menu (⋮): one «Cambiar estado» entry with a submenu that lists the flow's
 // statuses as chips (Pendiente de envío, Enviada al banco, Cobrada/Pagada), as Holded does. The steps are
@@ -203,6 +214,7 @@ export default function RemittanceRoute(props) {
           <RemittanceApp
             statusEnumVariants={REMITTANCE_STATUS_VARIANTS}
             statusShowIcon={false}
+            deletableStatuses={REMITTANCE_DELETABLE_STATUSES}
             draftMode={REMITTANCE_DRAFT_MODE}
             rowQuickActions={rowQuickActions}
             topbarSecondary={RemittanceDownloadButton}
