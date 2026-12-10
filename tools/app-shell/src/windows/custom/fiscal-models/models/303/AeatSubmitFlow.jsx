@@ -339,9 +339,29 @@ function InfoRow({ label, value }) {
 
 /** The body of the result step, one block per `classifySubmitOutcome` value. */
 function SubmitResultBody({ outcome, response, decl, adapter, t, navigate }) {
-  if (outcome === 'success') return <SubmitSuccessResult response={response} decl={decl} adapter={adapter} t={t} />;
-  if (outcome === 'test_success') return <SubmitTestResult response={response} decl={decl} adapter={adapter} t={t} />;
-  if (outcome === 'error') return <SubmitErrorResult response={response} t={t} navigate={navigate} />;
+  if (outcome === 'success') return (
+    <SubmitSuccessResult
+      response={response}
+      decl={decl}
+      adapter={adapter}
+      t={t}
+      data-testid="SubmitSuccessResult__fc2aac" />
+  );
+  if (outcome === 'test_success') return (
+    <SubmitTestResult
+      response={response}
+      decl={decl}
+      adapter={adapter}
+      t={t}
+      data-testid="SubmitTestResult__fc2aac" />
+  );
+  if (outcome === 'error') return (
+    <SubmitErrorResult
+      response={response}
+      t={t}
+      navigate={navigate}
+      data-testid="SubmitErrorResult__fc2aac" />
+  );
   if (outcome === 'unknown') {
     // Defensive fallback — should never trigger against the documented contract (status is
     // always SUCCESS/TEST_SUCCESS/ERROR), kept so an unexpected backend value degrades to a
@@ -385,8 +405,13 @@ function SubmitSuccessResult({ response, decl, adapter, t }) {
           value={response?.justificanteNumber}
           data-testid="InfoRow__fc2aac" />
       </div>
-      <SuccessReceiptPdf response={response} decl={decl} adapter={adapter} t={t} />
-      <SubmitWarnings warnings={response?.warnings} t={t} />
+      <SuccessReceiptPdf
+        response={response}
+        decl={decl}
+        adapter={adapter}
+        t={t}
+        data-testid="SuccessReceiptPdf__fc2aac" />
+      <SubmitWarnings warnings={response?.warnings} t={t} data-testid="SubmitWarnings__fc2aac" />
     </>
   );
 }
@@ -422,7 +447,7 @@ function SuccessReceiptPdf({ response, decl, adapter, t }) {
 }
 
 function SubmitWarnings({ warnings, t }) {
-  if (!(warnings?.length > 0)) return null;
+  if (!warnings?.length) return null;
   return (
     <div style={{ marginTop: 16, fontSize: 13, color: 'hsl(var(--muted-foreground))' }}>
       <div style={{ fontWeight: 600, marginBottom: 4 }}>{t('fm.aeat.warnings.title') ?? 'Warnings'}</div>
@@ -442,7 +467,12 @@ function SubmitTestResult({ response, decl, adapter, t }) {
         title={t('fm.aeat.result.test.title') ?? 'Test submission — declaration NOT filed'}
         body={t('fm.aeat.result.test.body') ?? 'This was a validation-only test against the AEAT test service. Nothing was actually submitted.'}
         data-testid="Banner__aeatTestSuccess" />
-      <TestDraftPdf response={response} decl={decl} adapter={adapter} t={t} />
+      <TestDraftPdf
+        response={response}
+        decl={decl}
+        adapter={adapter}
+        t={t}
+        data-testid="TestDraftPdf__fc2aac" />
     </>
   );
 }
@@ -468,7 +498,13 @@ function TestDraftPdf({ response, decl, adapter, t }) {
 function SubmitErrorResult({ response, t, navigate }) {
   const specificKey = resolveErrorCodeKey(response?.errorCode);
   const isNoCertificate = response?.errorCode === 'NO_CERTIFICATE';
-  const errorBody = <SubmitErrorBody response={response} specificKey={specificKey} t={t} />;
+  const errorBody = (
+    <SubmitErrorBody
+      response={response}
+      specificKey={specificKey}
+      t={t}
+      data-testid="SubmitErrorBody__fc2aac" />
+  );
   const { tone, icon } = errorBannerLook(response?.errorCode);
   return (
     <>
@@ -480,7 +516,7 @@ function SubmitErrorResult({ response, t, navigate }) {
         {errorBody}
       </Banner>
       <PreValidationNote response={response} t={t} presented={false} data-testid="AeatSubmitFlow__preValidationNoteFailure" />
-      {isNoCertificate && <GoToCertConfigButton t={t} navigate={navigate} />}
+      {isNoCertificate && <GoToCertConfigButton t={t} navigate={navigate} data-testid="GoToCertConfigButton__fc2aac" />}
     </>
   );
 }
@@ -782,7 +818,8 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
                   missing={presenterNifMissing}
                   value={presenterNif}
                   onChange={setPresenterNif}
-                  testIdSuffix="Nif" />
+                  testIdSuffix="Nif"
+                  data-testid="PresenterField__fc2aac" />
                 <PresenterField
                   kind="name"
                   label={t('fm.aeat.presenter.name') ?? 'Presenter name'}
@@ -790,7 +827,8 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
                   missing={presenterNameMissing}
                   value={presenterName}
                   onChange={setPresenterName}
-                  testIdSuffix="Name" />
+                  testIdSuffix="Name"
+                  data-testid="PresenterField__fc2aac" />
                 {nrcShown && (
                   <Field
                     label={t('fm.aeat.nrc.label') ?? 'NRC'}
@@ -866,7 +904,14 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
           )}
 
           {step === 'result' && (
-            <SubmitResultBody outcome={outcome} response={response} decl={decl} adapter={adapter} t={t} navigate={navigate} />
+            <SubmitResultBody
+              outcome={outcome}
+              response={response}
+              decl={decl}
+              adapter={adapter}
+              t={t}
+              navigate={navigate}
+              data-testid="SubmitResultBody__fc2aac" />
           )}
         </div>
 
@@ -882,7 +927,8 @@ export default function AeatSubmitFlow({ decl, orgIdent, identChecks, liveBoxes,
               submitting={submitting}
               submittingLabel={t(submittingKey) ?? 'Submitting to AEAT…'}
               t={t}
-              onClick={handleSubmit} />
+              onClick={handleSubmit}
+              data-testid="SubmitButton__fc2aac" />
           )}
         </div>
 
