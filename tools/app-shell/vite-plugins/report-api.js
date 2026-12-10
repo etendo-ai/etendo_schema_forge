@@ -570,6 +570,10 @@ export default function reportApiPlugin(options = {}) {
                   // ETP-6618: `identifier` (the tax id only) tells two contacts with the same name apart.
                   select: `SELECT c_bpartner_id AS id, name, name AS label, NULLIF(taxid, '') AS identifier`
                 },
+                // ETP-6631: flagged customers / vendors plus partners with open documents on that side (mirrors the servlet's bpartner-customer / bpartner-vendor;
+                // the flag narrows the list, never an `ids` lookup, which labels a restored selection).
+                'bpartner-customer': { fromWhere: `FROM c_bpartner WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`, roleWhere: `AND (iscustomer='Y' OR EXISTS (SELECT 1 FROM c_invoice i JOIN fin_payment_schedule ps ON ps.c_invoice_id = i.c_invoice_id WHERE i.c_bpartner_id = c_bpartner.c_bpartner_id AND i.ad_client_id = c_bpartner.ad_client_id AND i.issotrx='Y' AND i.processed='Y' AND i.docstatus <> 'VO' AND ps.outstandingamt <> 0))`, orderBy: 'ORDER BY name', select: `SELECT c_bpartner_id AS id, name, name AS label` },
+                'bpartner-vendor': { fromWhere: `FROM c_bpartner WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`, roleWhere: `AND (isvendor='Y' OR EXISTS (SELECT 1 FROM c_invoice i JOIN fin_payment_schedule ps ON ps.c_invoice_id = i.c_invoice_id WHERE i.c_bpartner_id = c_bpartner.c_bpartner_id AND i.ad_client_id = c_bpartner.ad_client_id AND i.issotrx='N' AND i.processed='Y' AND i.docstatus <> 'VO' AND ps.outstandingamt <> 0))`, orderBy: 'ORDER BY name', select: `SELECT c_bpartner_id AS id, name, name AS label` },
                 'product': productQuery,
                 // ETP-6080: same query without the stock clause below (mirrors the servlet's stockScoped=false).
                 // Scoped by the product's own org and the session's role orgs below, like the servlet.
@@ -673,7 +677,7 @@ export default function reportApiPlugin(options = {}) {
                 },
               };
               // The id column each `ids`-capable selector resolves by (the servlet's IDS_LOOKUP_TYPES).
-              const IDS_LOOKUP_COLUMNS = { 'bpartner': 'c_bpartner_id', 'product': 'm_product_id', 'product-all': 'm_product_id', 'warehouse': 'm_warehouse_id', 'product-category': 'm_product_category_id', 'tax': 'c_tax_id', 'tax-category': 'c_taxcategory_id' };
+              const IDS_LOOKUP_COLUMNS = { 'bpartner': 'c_bpartner_id', 'bpartner-customer': 'c_bpartner_id', 'bpartner-vendor': 'c_bpartner_id', 'product': 'm_product_id', 'product-all': 'm_product_id', 'warehouse': 'm_warehouse_id', 'product-category': 'm_product_category_id', 'tax': 'c_tax_id', 'tax-category': 'c_taxcategory_id' };
               const PRODUCT_SELECTORS = ['product', 'product-all'];
               const UNSTOCKED_PRODUCT_SELECTOR = PRODUCT_SELECTORS[1]; // the one with no stock clause, scoped by the product's own org
               const queryCfg = queries[type];
@@ -700,8 +704,9 @@ export default function reportApiPlugin(options = {}) {
                 }
               }
               const search = byIds ? '%' : `%${q}%`;
-              // `ids` ignores isactive like the servlet: a deactivated contact/product still resolves its name.
-              const whereFragments = [byIds ? queryCfg.fromWhere.replace("isactive='Y'", '1=1') : queryCfg.fromWhere];
+              // `ids` ignores isactive and the customer/vendor role predicate (`roleWhere`) like the servlet: a deactivated or
+              // role-less contact/product still resolves its name.
+              const whereFragments = [byIds ? queryCfg.fromWhere.replace("isactive='Y'", '1=1') : `${queryCfg.fromWhere}${queryCfg.roleWhere ? ` ${queryCfg.roleWhere}` : ''}`];
               // $1 = search; additional dynamic params start at $2
               const values = [search];
 

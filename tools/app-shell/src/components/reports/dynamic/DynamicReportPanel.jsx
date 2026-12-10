@@ -25,6 +25,13 @@ const END_SHORTCUTS = {
   lastQuarterEnd: 'dynamicReportLastQuarterEnd',
   lastFiscalYearEnd: 'dynamicReportLastFiscalYearEnd',
 };
+/** The compact end-date shortcut wording ("Fin mes ant.") of the single-date reports (Stock, Aging). */
+export const SHORT_END_SHORTCUT_KEYS = Object.freeze({
+  today: 'stockReportToday',
+  lastMonthEnd: 'stockReportLastMonthEnd',
+  lastQuarterEnd: 'stockReportLastQuarterEnd',
+  lastFiscalYearEnd: 'stockReportLastYearEnd',
+});
 const COMPARISONS = [
   ['', 'dynamicReportNoComparison'],
   ['same-last-year', 'dynamicReportSamePeriodLastYear'],
@@ -38,6 +45,8 @@ const COLUMN_OPTIONS = [
 ];
 
 const PANEL_ID = 'dynamic-report-panel';
+// The core Input fills with `bg-muted` (the grey of a form field on the page); inside this card the other controls (date, select) are white, so a number input there would read as read-only. Merged over the default by `cn`.
+export const PANEL_INPUT_CLASS = 'bg-card';
 const DEFAULT_PICKERS = Object.freeze([{ name: 'bPartnerId', selector: 'bpartner' }, { name: 'productId', selector: 'product' }]);
 // An account range bound is one account; every other filter (the ledger's account list too) takes a list.
 const maxItemsOf = ({ selector, multi }) => (selector === 'account' && !multi ? 1 : MAX_PICKER_IDS);
@@ -307,6 +316,7 @@ export default function DynamicReportPanel({
                   id={fieldId(name)}
                   type="text"
                   inputMode="numeric"
+                  className={PANEL_INPUT_CLASS}
                   value={state[name] ?? ''}
                   onChange={(e) => onChange({ [name]: e.target.value.replace(/\D/g, '').slice(0, 9) })}
                   data-testid={`DynamicReportPanel__number-${name}`}

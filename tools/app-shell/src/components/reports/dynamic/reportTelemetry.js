@@ -57,6 +57,12 @@ export const STOCK_FILTER_TYPES = [
   ['M_Product_ID', 'product'], ['includeZeroStock', 'include_zero'], ['groupBy', 'grouping'], ['thenBy', 'grouping'],
   ['measure', 'measure'], ['compare', 'comparison'], ['compareDate', 'comparison'],
 ];
+// ETP-6631: the aging report's filters, in the same KPI vocabulary (its single date is `period`, as the KPI's filter families
+// name it). The bracket limits (`column1..4`) have no type in the KPI definition (etendo-kpis idea #20): a change of one
+// sends its request but is not marked as a filter until product defines one, so none is invented here.
+export const AGING_FILTER_TYPES = [
+  ['dateTo', 'period'], ['orgId', 'organization'], ['bPartnerId', 'business_partner'],
+];
 /** The KPI filter type of a state patch (`table` = FILTER_TYPES, or the Stock report's STOCK_FILTER_TYPES). */
 export function filterTypeOf(patch, table = FILTER_TYPES) {
   return table.find(([key]) => key in patch)?.[1] ?? null;
