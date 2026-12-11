@@ -1096,6 +1096,34 @@
       }
     },
     {
+      "id": "invoice-inbox-email",
+      "description": "Shows organization email settings and reception history in Invoice Inbox. The backend independently enforces organization permissions and mailbox activation.",
+      "owner": "sebastianbarrozo",
+      "jira": "ETP-6522",
+      "created": "2026-12-10",
+      "flag": {
+        "key": "invoice-inbox-email",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "Provisional until rollout approval. Remove the UI flag and keep the organization authorization and activation controls.",
+        "symbols": ["invoice-inbox-email", "INVOICE_INBOX_EMAIL"]
+      },
+      "paths": [
+        "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxEmailSettings.jsx",
+        "tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx"
+      ],
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxPage.vitest.jsx"
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/invoice-inbox/__tests__/InvoiceInboxEmailSettings.vitest.jsx"
+          }
+        ]
+      }
+    },
+    {
       "id": "grid-column-views",
       "description": "Personal column views for list, lines and bespoke business grids: the user hides, reorders and resizes data columns and saves the result explicitly per user, spec and entity. TanStack Table (headless) holds the column state while the markup stays Schema Forge's own. Persistence is a user-scoped AD_Preference behind /sws/neo/grid-views/{spec}/{entity} in com.etendoerp.go.",
       "owner": "sebastianbarrozo",

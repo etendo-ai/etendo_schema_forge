@@ -39,6 +39,8 @@ export const IMPORT_BATCH_SIZE = 'import-batch-size';
 export const MY_COMPANIES_PAGE = 'my-companies-page';
 
 /** Enables personal column views on supported business grids (ETP-5835). */
+export const INVOICE_INBOX_EMAIL = 'invoice-inbox-email';
+
 export const GRID_COLUMN_VIEWS = 'grid-column-views';
 
 /**
@@ -122,6 +124,7 @@ export const FLAG_DEFAULTS = Object.freeze({
   [PUBLIC_API_KEYS]: false,
   [IMPORT_BATCH_SIZE]: 0,
   [MY_COMPANIES_PAGE]: false,
+  [INVOICE_INBOX_EMAIL]: false,
   [GRID_COLUMN_VIEWS]: false,
   [CONTACT_CATEGORY_TYPE]: false,
   [DOC_TEMPLATE_SELECTION]: false,
