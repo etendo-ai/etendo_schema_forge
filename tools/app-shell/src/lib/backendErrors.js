@@ -697,6 +697,11 @@ const BACKEND_ERROR_KEY_MAP = {
   // backend's localized text is shown — never a sentence without the number.
   ETGO_InvoiceInRemittance: 'backendError.invoiceInRemittance',
   ETGO_PaymentInRemittance: 'backendError.paymentInRemittance',
+  // ETP-6247 CP-54 — a manual receipt / payment confirmed with a remittance payment method (422,
+  // RemittanceMethodPaymentGuard): those payments are only generated from a remittance. The sentence
+  // carries no parameters, so the key route always renders it.
+  ETGO_ReceiptRemittanceMethodManual: 'backendError.receiptRemittanceMethodManual',
+  ETGO_PaymentRemittanceMethodManual: 'backendError.paymentRemittanceMethodManual',
   // The whole invoice is remitted: sent NEXT TO ETGO_InvoiceInRemittance (with error.fullyRemitted),
   // so "solo puedes registrar 0,00 €" is never shown. translateInvoiceFullyInRemittance picks it
   // ahead of the key route, which would otherwise take the first key.

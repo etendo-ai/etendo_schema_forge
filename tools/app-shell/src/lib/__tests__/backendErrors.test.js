@@ -1744,6 +1744,45 @@ describe('translateBackendError — SEPA remittance refusals (ETP-6148)', () => 
 
 });
 
+// ETP-6247 CP-54 — a manual receipt / payment confirmed with a remittance payment method is refused
+// (RemittanceMethodPaymentGuard in com.etendoerp.go, 422). The sentence has no parameters, so the key
+// route always renders it, in the language of the UI.
+describe('translateBackendError — manual payment with a remittance method (CP-54)', () => {
+  const LOCALES = ['en_US', 'es_ES', 'es_AR'];
+  const labels = Object.fromEntries(LOCALES.map((loc) => [
+    loc, JSON.parse(readFileSync(new URL(`../../locales/${loc}.json`, import.meta.url), 'utf8')).genericLabels,
+  ]));
+  const CASES = [
+    { messageKey: 'ETGO_ReceiptRemittanceMethodManual', uiKey: 'backendError.receiptRemittanceMethodManual', es: 'Los cobros con método de remesa solo se generan desde una remesa.' },
+    { messageKey: 'ETGO_PaymentRemittanceMethodManual', uiKey: 'backendError.paymentRemittanceMethodManual', es: 'Los pagos con método de remesa solo se generan desde una remesa.' },
+  ];
+
+  for (const { messageKey, uiKey, es } of CASES) {
+    it(`${messageKey}: maps to ${uiKey}`, () => {
+      assert.equal(hasMappedMessageKey([messageKey]), true);
+    });
+
+    it(`${messageKey}: translates every locale and never copies the English sentence into Spanish`, () => {
+      for (const loc of LOCALES) assert.ok(labels[loc][uiKey], `${loc} ${uiKey}`);
+      assert.notEqual(labels.es_ES[uiKey], labels.en_US[uiKey]);
+      assert.notEqual(labels.es_AR[uiKey], labels.en_US[uiKey]);
+      assert.ok(labels.es_ES[uiKey].startsWith(es));
+      assert.ok(labels.es_AR[uiKey].startsWith(es));
+    });
+
+    it(`${messageKey}: the key wins over the backend prose, in each locale`, () => {
+      for (const loc of LOCALES) {
+        assert.equal(translateBackendError('prose', localeTranslator(loc), { messageKeys: [messageKey] }), labels[loc][uiKey], loc);
+      }
+    });
+
+    it(`${messageKey}: reads the key out of the NEO 422 body`, () => {
+      const body = { error: { status: 422, message: 'prose', messageKeys: [messageKey] } };
+      assert.equal(translateBackendErrorBody(body, localeTranslator('es_ES'), 'fallback'), labels.es_ES[uiKey]);
+    });
+  }
+});
+
 // The invoice side of a confirmed remittance (InvoiceRemittance in com.etendoerp.go, 422). The
 // remittance number and the amount travel inside the backend text with no messageParams, so the
 // sentences take `{remittance}` / `{amount}`: without them the backend text is shown, never a

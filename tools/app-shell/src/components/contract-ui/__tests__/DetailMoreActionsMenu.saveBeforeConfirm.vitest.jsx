@@ -331,7 +331,8 @@ describe('DetailMoreActionsMenu — reactivation blocked by a fiscal-accepted re
     expect(message).toContain('backendError.invoiceReactivateInRemittance.pending');
     expect(message).toContain('"remittances":"1000028"');
     expect(options.action.label).toBe('viewRemittance');
-    expect(options.duration).toBe(10000);
+    expect(options.duration).toBe(Infinity);
+    expect(options.closeButton).toBe(true);
     expect(hook.handleSave).not.toHaveBeenCalled();
     expect(neoExecute).not.toHaveBeenCalled();
     expect(docAction.execute).not.toHaveBeenCalled();

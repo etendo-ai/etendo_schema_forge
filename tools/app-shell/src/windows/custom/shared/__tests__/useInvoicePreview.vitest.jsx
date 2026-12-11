@@ -297,6 +297,18 @@ describe('useInvoicePreview — confirmed remittance', () => {
     expect(result.current.freeToAllocate).toBe(200);
   });
 
+  // ETP-6247 CP-54: an RPAE payment is processed (awaiting execution), so it is not a draft either.
+  it('does not reserve an RPAE (awaiting execution) payment as a draft', async () => {
+    stubPlan({
+      installments: [{ id: 'i1', outstandingAmount: '500.00' }],
+      payments: [{ id: 'e1', amount: '300.00', status: 'RPAE', processed: false }],
+    });
+    const { result } = renderPreview();
+    await waitFor(() => expect(result.current.loadingPayments).toBe(false));
+
+    expect(result.current.freeToAllocate).toBe(500);
+  });
+
   it('falls back to the header etgoRemittedAmt when the payment plan is empty', async () => {
     const invoice = { id: 'inv-h', documentStatus: 'CO', grandTotalAmount: '500.00', etgoRemittedAmt: '500.00' };
     stubPlan({ installments: [] });
