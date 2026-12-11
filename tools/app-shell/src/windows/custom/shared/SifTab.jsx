@@ -21,8 +21,7 @@ import { isSifFieldRequired } from '@/windows/custom/shared/sifRequiredFields.js
 // ETP-6284: purchase imports with DUA, behind the siiImportDua capability (renders nothing when off).
 import { SiiLcPrefixHint } from '@/windows/custom/shared/SiiImportDuaSection.jsx';
 // ETP-6284: per-record SII state (an import is the forwarder F1 plus one F5 per DUA).
-import { getSiiRecords, isAnySiiRecordAccepted } from '@/windows/custom/shared/sifSending.js';
-import { InfoBanner } from '@/components/InfoBanner.jsx';
+import { isAnySiiRecordAccepted } from '@/windows/custom/shared/sifSending.js';
 
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { isVoidedStatus } from '../../../lib/docStatus.js';
@@ -331,45 +330,47 @@ function isErrorRegistralReadOnly(data, accessReadOnly) {
 
 /**
  * ETP-6284 — the SII record each attachment belongs to. Every `aeatsii_facturas` row is one send
- * attempt of one record (F1, F5…) and carries its request/response XML, so the backend stamps
+ * attempt of one record (F1, F5…) and carries its request and response XML, so the backend stamps
  * `aeatsiiFacturaRecords` (row id → type, number, status, AEAT error) and the Adjuntos table shows
- * them on each file instead of a separate records table. Keys are flat (`sifRecord*`) so the
- * table's client sort can read them. Empty when the invoice has none (never sent, or sent before
- * records were identified): the table then keeps its plain columns.
+ * the record type and state on each file instead of a separate records table. The AEAT error is
+ * the AEAT's answer, so it is set only on the row's last file (the "…_Respuesta…" XML, which
+ * `SifAttachmentsSection` lists right after its request); a row with a single file (no answer
+ * stored) shows it there. Each entry is therefore a per-file function (see
+ * `SifAttachmentsSection`'s `recordFields`). Keys are flat (`sifRecord*`) so the table's client
+ * sort can read them. Empty when the invoice has none (never sent, or sent before records were
+ * identified): the table then keeps its plain columns.
  */
 export function siiRecordFieldsById(invoice) {
   const rows = Array.isArray(invoice?.aeatsiiFacturaRecords) ? invoice.aeatsiiFacturaRecords : [];
   const byId = {};
   for (const row of rows) {
     if (!row?.id || (!row.recordType && !row.status)) continue;
-    byId[row.id] = {
-      sifRecordType: row.recordType || '',
-      sifRecordNumber: row.recordNumber || '',
-      sifRecordStatus: row.status || '',
-      sifRecordError: row.errorMessage || '',
-    };
+    const type = row.recordType || '';
+    const status = row.status || '';
+    const error = row.errorMessage || '';
+    byId[row.id] = (_file, index, recordFiles) => ({
+      sifRecordType: type,
+      sifRecordStatus: status,
+      sifRecordError: index === recordFiles.length - 1 ? error : '',
+    });
   }
   return byId;
 }
 
-/** Type cell: "F5 · 26ES…", the number muted so two F5 of the same invoice can be told apart. */
+/** Type cell: the record's invoice type (F1, F5…). */
 function SiiRecordTypeCell({ row }) {
   if (!row.sifRecordType) return null;
   return (
-    <span className="text-xs" data-testid={`SiiAttachmentRecordType__${row.id}`}>
-      <span className="font-medium text-foreground">{row.sifRecordType}</span>
-      {row.sifRecordNumber && (
-        <span className="text-muted-foreground break-all" data-testid={`SiiAttachmentRecordNumber__${row.id}`}>
-          {' · '}{row.sifRecordNumber}
-        </span>
-      )}
+    <span className="text-xs font-medium text-foreground" data-testid={`SiiAttachmentRecordType__${row.id}`}>
+      {row.sifRecordType}
     </span>
   );
 }
 
 /**
- * Status cell: the same badge as the panel header and, unless the record was accepted cleanly
- * (CO), the full AEAT error message under it.
+ * Status cell: the same badge as the panel header and, on the AEAT answer file only (see
+ * `siiRecordFieldsById`) and unless the record was accepted cleanly (CO), the full AEAT error
+ * message under it.
  */
 function SiiRecordStatusCell({ row, ui }) {
   if (!row.sifRecordStatus) return null;
@@ -402,22 +403,6 @@ function useSiiAttachmentColumns(ui) {
       render: (row) => <SiiRecordStatusCell row={row} ui={ui} data-testid="SiiRecordStatusCell__b99c8b" />,
     },
   ], [ui]);
-}
-
-/**
- * ETP-6284 (CP-42) — when an invoice was sent as several SII records and some never reached the
- * AEAT, explains that "Enviar a SII" re-sends those (and only those).
- */
-export function SiiPendingRecordsHint({ records, ui, 'data-testid': testId = 'SiiPendingRecordsHint' }) {
-  if (!Array.isArray(records) || records.length < 2) return null;
-  if (!records.some(record => record?.pending === true)) return null;
-  return (
-    <div className="col-span-2" data-testid={testId}>
-      <InfoBanner tone="warning" dismissible={false} data-testid="SiiPendingRecordsHint__banner">
-        {ui('sifDataTabs.siiRecords.pendingHint')}
-      </InfoBanner>
-    </div>
-  );
 }
 
 function applyCalloutMessages(messages) {
@@ -818,7 +803,6 @@ export default function SifTab({
                 </div>
               </Field>
             )}
-            <SiiPendingRecordsHint records={getSiiRecords(data)} ui={ui} data-testid="SiiPendingRecordsHint" />
             <SifAttachmentsSection
               tableName="aeatsii_facturas"
               recordId={data?.aeatsiiFacturaId}

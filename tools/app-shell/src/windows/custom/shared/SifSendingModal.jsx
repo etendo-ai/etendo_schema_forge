@@ -1,7 +1,10 @@
 import { useState, useEffect, useRef } from 'react';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
-import { getSifTbaiSuccessKey, getSifTbaiErrorKey } from './sifSending.js';
+import { InfoBanner } from '@/components/InfoBanner.jsx';
+import {
+  getSifTbaiSuccessKey, getSifTbaiErrorKey, readSiiSendOutcome, formatSiiRecordIssue,
+} from './sifSending.js';
 
 async function callProcess(apiFetch, specName, recordId, columnName) {
   const res = await apiFetch(
@@ -12,6 +15,44 @@ async function callProcess(apiFetch, specName, recordId, columnName) {
     const json = await res.json().catch(() => null);
     throw new Error(json?.response?.message || json?.message || `HTTP ${res.status}`);
   }
+  // The answer body is optional: an unreadable one is a plain success, as before.
+  try {
+    return await res.json();
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * ETP-6284 — the SII result when the AEAT rejected, or accepted with errors, some records of the
+ * invoice (see `readSiiSendOutcome`): a warning banner naming each record and its AEAT error.
+ * Without a record list it shows the backend's worded message.
+ */
+function SiiSendWarning({ warning, ui }) {
+  const issues = [...warning.rejected, ...warning.withErrors];
+  const headlineKey = warning.rejected.length > 0 || issues.length === 0
+    ? 'sendToSifPartialSii'
+    : 'sendToSifAcceptedWithErrorsSii';
+  return (
+    <InfoBanner tone="warning" dismissible={false} data-testid="SifSendingModal__siiWarning">
+      {issues.length === 0 ? (warning.message || ui(headlineKey)) : (
+        <>
+          <span className="block">{ui(headlineKey)}</span>
+          {warning.rejected.length > 0 && warning.withErrors.length > 0 && (
+            <span className="block">{ui('sendToSifAcceptedWithErrorsSii')}</span>
+          )}
+          {issues.map((issue, index) => (
+            <span
+              key={`${issue.type}-${issue.number}-${index}`}
+              className="block font-normal break-words"
+              data-testid={`SifSendingModal__siiIssue__${index}`}>
+              {formatSiiRecordIssue(issue)}
+            </span>
+          ))}
+        </>
+      )}
+    </InfoBanner>
+  );
 }
 
 export default function SifSendingModal({
@@ -89,8 +130,8 @@ export default function SifSendingModal({
 
     if (pendingTargets.sendSii) {
       try {
-        await callProcess(apiFetch, specName, recordId, 'Em_aeatsii_send');
-        next.sii = { ok: true };
+        // ETP-6284: a 2xx answer can still carry records the AEAT rejected (status 'warning').
+        next.sii = readSiiSendOutcome(await callProcess(apiFetch, specName, recordId, 'Em_aeatsii_send'));
       } catch (err) {
         next.sii = { ok: false, error: err.message };
       }
@@ -182,7 +223,10 @@ export default function SifSendingModal({
                   <span>{ui('sendToSifSaveError')}</span>
                 </div>
               )}
-              {!saveFailed && results.sii && (
+              {!saveFailed && results.sii?.warning && (
+                <SiiSendWarning warning={results.sii.warning} ui={ui} data-testid="SiiSendWarning__sifModal" />
+              )}
+              {!saveFailed && results.sii && !results.sii.warning && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
                   <span style={{ color: results.sii.ok ? 'var(--status-success-fg)' : 'hsl(var(--destructive))', fontWeight: 600 }}>
                     {results.sii.ok ? '✓' : '✗'}

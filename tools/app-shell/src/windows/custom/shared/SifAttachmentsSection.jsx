@@ -19,8 +19,10 @@ import AttachmentsTable from '@/components/attachments/AttachmentsTable';
  * invoice with DUA import lines is sent as one F1 plus one F5 per DUA, each an
  * `aeatsii_facturas` row with its own request/response XML. The backend then also stamps
  * the full list (`aeatsiiFacturaIds`, oldest first); pass it as `recordIds` and the section
- * shows the files of every record merged into ONE table, sorted by upload date then name.
- * A record with no files contributes nothing; the empty state shows only when the merged
+ * shows the files of every record merged into ONE table, grouped by record in the order of
+ * `recordIds` (so each send attempt's files stay together, attempts in chronological order) and,
+ * inside a record, by upload date then name (an SII request "…_Envio…" therefore sits right above
+ * its answer "…_Respuesta…"). A record with no files contributes nothing; the empty state shows only when the merged
  * list is empty. Each record is still read through the shared `useAttachments` hook (one
  * call per record, see `CollectAttachments`), and per-file download works for any of them
  * (the file endpoint is keyed on the attachment id alone). "Download all (ZIP)" is per
@@ -31,7 +33,10 @@ import AttachmentsTable from '@/components/attachments/AttachmentsTable';
  * ETP-6284 — each file can also show facts of the sub-record it hangs from: pass
  * `recordFields` (sub-record id → plain object of extra keys) and `extraColumns` (DataTable
  * columns reading those keys, inserted after the file name). Every file of a record gets that
- * record's keys merged in; the columns are shown only when at least one listed file got some,
+ * record's keys merged in. An entry can also be a function `(file, index, recordFiles)` returning
+ * the keys of one file, `recordFiles` being that record's files in display order: SifTab uses it
+ * to show the AEAT error only on the record's last file, the AEAT answer. A record with such an
+ * entry has its files sorted (upload date, then name) even when it is the only record; the columns are shown only when at least one listed file got some,
  * so a panel without such data (TBAI, Verifactu, an SII invoice sent before records were
  * identified) keeps the plain grid. SifTab uses it for the SII record type and state.
  *
@@ -45,8 +50,9 @@ import AttachmentsTable from '@/components/attachments/AttachmentsTable';
  * @param {string} [props.recordId]    - the sub-record's id, as stamped on the invoice header response.
  * @param {string[]} [props.recordIds] - every sub-record id of the invoice, oldest first; wins over
  *                                       `recordId` when it holds at least one id.
- * @param {Object<string, object>} [props.recordFields] - extra keys merged into every file of the
- *                                       sub-record with that id.
+ * @param {Object<string, object|Function>} [props.recordFields] - extra keys merged into every file
+ *                                       of the sub-record with that id, or a function
+ *                                       `(file, index, recordFiles) => object` per file.
  * @param {object[]} [props.extraColumns] - AttachmentsTable `extraColumns` reading those keys.
  * @param {string} props.token         - Bearer token for the API.
  * @param {string} props.apiBaseUrl    - Base URL for the NEO Headless API (same one SifTab already receives).
@@ -131,18 +137,26 @@ function compareAttachments(a, b) {
   return String(a.name || a.fileName || '').localeCompare(String(b.name || b.fileName || ''));
 }
 
-/** The files of one record, with that record's extra keys (if any) merged into each. */
-function itemsOf(result, recordFields) {
+/**
+ * The files of one record, with that record's extra keys (if any) merged into each. Sorted by
+ * upload date then name when `sort` is set or the record has extra keys.
+ */
+function itemsOf(result, recordFields, sort) {
   const fields = recordFields?.[result.recordId];
-  return fields ? result.items.map((item) => ({ ...item, ...fields })) : result.items;
+  const files = sort || fields ? [...result.items].sort(compareAttachments) : result.items;
+  if (!fields) return files;
+  return files.map((item, index) => ({
+    ...item,
+    ...(typeof fields === 'function' ? fields(item, index, files) : fields),
+  }));
 }
 
-/** One read-only table with the files of every record. */
+/** One read-only table with the files of every record, grouped by record in `results` order. */
 function MergedAttachmentsTable({ results, recordFields, extraColumns }) {
   const [first] = results;
   const items = results.length === 1
-    ? itemsOf(first, recordFields)
-    : results.flatMap((r) => itemsOf(r, recordFields)).sort(compareAttachments);
+    ? itemsOf(first, recordFields, false)
+    : results.flatMap((r) => itemsOf(r, recordFields, true));
   const decorated = results.some((r) => r.items.length > 0 && recordFields?.[r.recordId]);
   const owners = results.filter((r) => r.items.length > 0);
   const downloadAll = owners.length === 1 ? owners[0].downloadAll : undefined;

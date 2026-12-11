@@ -151,6 +151,41 @@ export function getSifButtonLabelKey(specName, { sendSii, sendTbai } = {}) {
 }
 
 /**
+ * ETP-6284 — the outcome of an "Enviar a SII" call that answered 2xx. The Classic process counts
+ * successes per AEAT response line, so a send whose F1 was rejected and whose F5 was accepted used
+ * to read as a plain success. `com.etendoerp.go` (`SiiSendOutcome`) now answers
+ * `status: 'warning'` with `siiRecordIssues` (`[{type, number, estado, motivo}]`, rejected `IN`
+ * first, then accepted-with-errors `AE`) and a worded `message`. The body is read at the top level
+ * or under `response`, the two shapes a NEO action answer takes.
+ *
+ * @param {object|null|undefined} body the parsed response body
+ * @returns {{ok: true, warning?: {rejected: object[], withErrors: object[], message: string}}}
+ *   `ok` is always true (the invoice was sent); `warning` is present when the AEAT rejected, or
+ *   accepted with errors, at least one record
+ */
+export function readSiiSendOutcome(body) {
+  const payload = body?.response && typeof body.response === 'object' ? body.response : body;
+  if (payload?.status !== 'warning') return { ok: true };
+  const issues = Array.isArray(payload.siiRecordIssues) ? payload.siiRecordIssues : [];
+  return {
+    ok: true,
+    warning: {
+      rejected: issues.filter(issue => issue?.estado === 'IN'),
+      withErrors: issues.filter(issue => issue?.estado !== 'IN'),
+      message: typeof payload.message === 'string' ? payload.message : '',
+    },
+  };
+}
+
+/** ETP-6284 — one issue as the modal lists it: "F1: <AEAT error>". */
+export function formatSiiRecordIssue(issue) {
+  const type = issue?.type || '';
+  const motivo = issue?.motivo || '';
+  if (!type) return motivo;
+  return motivo ? `${type}: ${motivo}` : type;
+}
+
+/**
  * ETP-5087: the RESULT copy must follow the same purchase/sales split the
  * confirmation copy already applies — a purchase invoice that was just sent to
  * Batuz used to report "Enviado a TicketBAI correctamente.", contradicting the

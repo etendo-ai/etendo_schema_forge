@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/windows/custom/shared/SifSendingModal.jsx
+// @covers tools/app-shell/src/windows/custom/shared/sifSending.js
 // ETP-5087: the SIF result copy must follow the same purchase/sales split the
 // confirmation copy already applies.
 //
@@ -97,6 +99,69 @@ describe('SifSendingModal — TBAI result copy is purchase/sales aware (ETP-5087
     });
 
     expect(screen.getByText('Enviado al SII correctamente.')).toBeInTheDocument();
+  });
+});
+
+// ETP-6284: MultiEnvioFactura counts successes per AEAT response line, so an import invoice sent
+// as F1 + F5 whose F1 the AEAT rejected came back 200 and the modal said "Enviado al SII
+// correctamente." The backend (SiiSendOutcome) now answers status "warning" with the records the
+// AEAT rejected or accepted with errors; the modal must show that, never the success copy.
+describe('SifSendingModal — SII send the AEAT only partly accepted (ETP-6284)', () => {
+  const F1_ERROR = 'Error en el bloque de la Contraparte. El NIF no esta identificado.';
+  const siiTargets = { pendingTargets: { sendSii: true, sendTbai: false }, bodyKey: 'sendToSifBodySii' };
+
+  function answer(body) {
+    apiFetchMock.mockReset();
+    apiFetchMock.mockResolvedValue({ ok: true, json: () => Promise.resolve(body) });
+  }
+
+  it('warns and lists each rejected record with its AEAT error', async () => {
+    answer({
+      status: 'warning',
+      message: 'Enviada al SII, pero la AEAT rechazó algunos registros: F1: ' + F1_ERROR,
+      siiRecordIssues: [{ type: 'F1', number: '3242342342', estado: 'IN', motivo: F1_ERROR }],
+    });
+    const onAfterSend = vi.fn();
+
+    await sendAndAwaitResults('purchase-invoice', { ...siiTargets, onAfterSend });
+
+    expect(screen.queryByText('Enviado al SII correctamente.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('SifSendingModal__siiWarning')).toHaveTextContent(
+      esES.genericLabels.sendToSifPartialSii);
+    expect(screen.getByTestId('SifSendingModal__siiIssue__0')).toHaveTextContent(`F1: ${F1_ERROR}`);
+    // The invoice was sent: callers still refresh.
+    expect(onAfterSend.mock.calls[0][0].sii.ok).toBe(true);
+  });
+
+  it('warns, not succeeds, when the AEAT accepted a record with errors', async () => {
+    answer({
+      status: 'warning',
+      siiRecordIssues: [{ type: 'F1', number: 'A-1', estado: 'AE', motivo: 'Aviso de la AEAT' }],
+    });
+
+    await sendAndAwaitResults('sales-invoice', siiTargets);
+
+    expect(screen.queryByText('Enviado al SII correctamente.')).not.toBeInTheDocument();
+    expect(screen.getByTestId('SifSendingModal__siiWarning')).toHaveTextContent(
+      esES.genericLabels.sendToSifAcceptedWithErrorsSii);
+    expect(screen.getByTestId('SifSendingModal__siiIssue__0')).toHaveTextContent('F1: Aviso de la AEAT');
+  });
+
+  it('falls back to the backend message when the answer lists no record', async () => {
+    answer({ status: 'warning', message: 'Enviada al SII, pero la AEAT rechazó algunos registros: X' });
+
+    await sendAndAwaitResults('sales-invoice', siiTargets);
+
+    expect(screen.getByTestId('SifSendingModal__siiWarning')).toHaveTextContent('rechazó algunos registros: X');
+  });
+
+  it('keeps the success copy when every record was accepted', async () => {
+    answer({ status: 'success', message: 'Factura enviada con éxito.' });
+
+    await sendAndAwaitResults('sales-invoice', siiTargets);
+
+    expect(screen.getByText('Enviado al SII correctamente.')).toBeInTheDocument();
+    expect(screen.queryByTestId('SifSendingModal__siiWarning')).not.toBeInTheDocument();
   });
 });
 
