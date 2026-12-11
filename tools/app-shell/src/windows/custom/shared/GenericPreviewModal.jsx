@@ -1,3 +1,4 @@
+import { previewCardLayout } from './previewCardLayout.js';
 import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
 import {
   XIcon,
@@ -14,7 +15,6 @@ import UploadedFileViewer from './UploadedFileViewer.jsx';
 import { ACCEPTED_TYPES, ACCEPT_ATTR } from './attachmentFileTypes.js';
 
 // ETP-6655 — key of the phone-only tab that carries the document panel.
-const DOCUMENT_TAB_KEY = '__document';
 
 function getBackdropClass(animState) {
   if (animState === 'opening') return 'opacity-0';
@@ -402,15 +402,14 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
   // ETP-6655 — on a phone (< 768 px) the card is the whole screen and the document panel (PDF /
   // stored file / drop zone) cannot sit beside the 380 px column, so it becomes a "Document" tab.
   const isMobile = useIsMobile();
-  const hasDocumentTab = isMobile && resolvedLeftPanel != null;
-  const documentTab = hasDocumentTab
-    ? [{ key: DOCUMENT_TAB_KEY, label: ui('previewDocumentTab'), content: null }]
-    : [];
-  const visibleTabs = [...documentTab, ...tabs];
-  // Fall back to the first visible tab when the current key is gone (e.g. viewport crossed 768 px).
-  const shownTab = visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0]?.key;
+  const { hasDocumentTab, visibleTabs, shownTab, showSidePanel, cardStyle, rightColumnClass, documentWrapperClass } = previewCardLayout({
+    isMobile,
+    hasLeftPanel: resolvedLeftPanel != null,
+    tabs,
+    activeTab,
+    documentLabel: ui('previewDocumentTab'),
+  });
   const activeContent = visibleTabs.find((t) => t.key === shownTab)?.content ?? null;
-  const showSidePanel = resolvedLeftPanel != null && !isMobile;
 
   return (
     <div
@@ -429,9 +428,7 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
       <div
         data-testid="generic-preview-modal"
         className={`absolute bg-card shadow-2xl overflow-hidden flex flex-col ${getCardClass(animState)}`}
-        style={isMobile
-          ? { top: 0, right: 0, bottom: 0, left: 0, width: '100vw', borderRadius: 0 }
-          : { top: 8, right: 8, bottom: 8, width: resolvedLeftPanel != null ? 'min(calc(100vw - 308px), 1400px)' : 380, borderRadius: 12 }}
+        style={cardStyle}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="flex flex-1 min-h-0">
@@ -447,7 +444,7 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
           )}
 
           {/* Right panel */}
-          <div className={isMobile ? 'w-full min-w-0 flex-1 flex flex-col relative' : 'w-[380px] shrink-0 flex flex-col relative'}>
+          <div className={rightColumnClass}>
 
             <button
               onClick={triggerClose}
@@ -477,8 +474,8 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
                 `> 0` guard drew a single pill that was already active: it looked pressable
                 and did nothing. The bar only earns its space once there is something to
                 switch to. `activeContent` below is unaffected — it resolves from
-                `activeTab`, which still defaults to `tabs[0].key`, so the single tab's
-                content keeps rendering with the bar hidden. */}
+                `shownTab` (`previewCardLayout`: `activeTab`, or the first visible tab when
+                that key is gone), so the single tab's content keeps rendering with the bar hidden. */}
             {visibleTabs.length > 1 && (
               <div className="px-3 pt-3 pb-2 shrink-0">
                 <div
@@ -504,7 +501,7 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
             <div className="flex-1 overflow-y-auto">
               {hasDocumentTab && (
                 <div
-                  className={shownTab === DOCUMENT_TAB_KEY ? 'flex h-full min-h-[60vh] flex-col px-3 pt-3' : 'hidden'}
+                  className={documentWrapperClass}
                   data-testid="preview-document-tab"
                 >
                   {resolvedLeftPanel}

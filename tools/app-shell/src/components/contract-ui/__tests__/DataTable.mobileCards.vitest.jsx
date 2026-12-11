@@ -100,12 +100,15 @@ describe('DataTable — mobileLayout cards', () => {
     expect(within(card).getByTestId('card-date')).toBeInTheDocument();
   });
 
-  it('activates the row on tap and on Enter, like a table row click', () => {
+  it('activates the row from the card and from its full-card button, like a table row click', () => {
     const onNavigate = vi.fn();
     render(<DataTable columns={COLUMNS} data={DATA} mobileLayout onNavigate={onNavigate} />);
     fireEvent.click(screen.getByTestId('row-card-r1'));
     expect(onNavigate).toHaveBeenCalledWith(DATA[0]);
-    fireEvent.keyDown(screen.getByTestId('row-card-r2'), { key: 'Enter' });
+    const button = screen.getByTestId('row-card-activate-r2');
+    expect(button.tagName).toBe('BUTTON');
+    expect(screen.getByRole('button', { name: 'INV-002' })).toBe(button);
+    fireEvent.click(button);
     expect(onNavigate).toHaveBeenCalledWith(DATA[1]);
   });
 

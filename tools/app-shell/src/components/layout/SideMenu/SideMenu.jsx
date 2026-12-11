@@ -1,3 +1,4 @@
+import { sideMenuNavProps, sideMenuNavClass, collapseButtonProps } from './drawerProps.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 // ETP-5073 / DOC-08: the side menu is the "another window" half of the unsaved-changes guard —
@@ -872,18 +873,7 @@ export default function SideMenu({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isDrawer, open, onClose]);
 
-  // The app runs React 18, which passes unknown attributes through: `inert=""` sets the boolean
-  // attribute (React 19 would need `inert: !open`).
-  const drawerProps = isDrawer
-    ? {
-      id: 'sidebar-drawer',
-      'data-testid': 'sidebar-drawer',
-      'aria-hidden': !open || undefined,
-      inert: open ? undefined : '',
-      // A tap on any link closes the drawer, even when it points at the current route.
-      onClickCapture: (e) => { if (e.target.closest?.('a[href]')) onClose?.(); },
-    }
-    : {};
+  const drawerProps = sideMenuNavProps({ isDrawer, open, onClose });
   const drawerCloseRef = useRef(null);
   useEffect(() => {
     if (isDrawer && open) drawerCloseRef.current?.focus();
@@ -903,9 +893,7 @@ export default function SideMenu({
         aria-label={ui('navigation')}
         className={cn(
           'fixed inset-y-0 left-0 flex flex-col bg-page-bg overflow-hidden',
-          isDrawer
-            ? cn('z-50 shadow-xl transition-transform duration-200 ease-in-out', open ? 'translate-x-0' : '-translate-x-full')
-            : 'z-40 transition-[width] duration-200 ease-in-out'
+          sideMenuNavClass({ isDrawer, open })
         )}
         style={{ width: isDrawer ? EXPANDED_W : width }}
         {...drawerProps}
@@ -1008,9 +996,7 @@ export default function SideMenu({
             <button
               type="button"
               ref={drawerCloseRef}
-              onClick={isDrawer ? onClose : onToggle}
-              aria-label={isDrawer ? ui('closeNavigation') : ui('collapseMenu')}
-              data-testid={isDrawer ? 'sidebar-drawer-close' : 'sidebar-collapse'}
+              {...collapseButtonProps({ isDrawer, onClose, onToggle, ui })}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
             >
               <ArrowLineLeft className="h-4 w-4" data-testid="PanelLeftClose__247c75" />

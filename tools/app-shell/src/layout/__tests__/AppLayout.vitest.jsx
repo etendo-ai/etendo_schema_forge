@@ -229,6 +229,7 @@ vi.mock('@/components/layout/TopBar', () => ({
     <div data-testid="top-bar" data-navigation-open={String(navigationOpen)}>
       {title}
       <button type="button" data-testid="top-bar-open-nav" onClick={onOpenNavigation}>menu</button>
+      <button type="button" data-testid="topbar-open-navigation">hamburger</button>
       {onPageHelp && <button data-testid="top-bar-help" onClick={onPageHelp}>Help</button>}
     </div>
   ),
@@ -425,6 +426,7 @@ describe('AppLayout — normal mode', () => {
       expect(screen.getByTestId('top-bar')).toHaveAttribute('data-navigation-open', 'true');
       fireEvent.click(screen.getByTestId('side-menu-close'));
       expect(screen.getByTestId('side-menu')).toHaveAttribute('data-open', 'false');
+      expect(screen.getByTestId('topbar-open-navigation')).toHaveFocus();
     });
 
     it('closes the drawer when the route changes', () => {

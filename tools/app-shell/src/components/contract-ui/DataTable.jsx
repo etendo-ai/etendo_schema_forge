@@ -1,3 +1,4 @@
+import { shouldRenderMobileCards } from './shouldRenderMobileCards.js';
 import React, { useState, useMemo, useRef, useEffect, useCallback, forwardRef, useImperativeHandle } from 'react';
 import { createPortal } from 'react-dom';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow, TableFooter } from '@/components/ui/table';
@@ -3609,7 +3610,7 @@ export function DataTable({
       </div>
     );
   }
-  if (mobileLayout && !hideHeader && !hideDataRows && linesLayout !== 'inlineEditable') {
+  if (shouldRenderMobileCards({ mobileLayout, hideHeader, hideDataRows, linesLayout })) {
     return (
       <DataTableMobileCards
         rows={filteredData}
