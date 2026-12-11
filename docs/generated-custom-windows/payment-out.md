@@ -229,13 +229,13 @@ the invoice preview card) now share one rule, `paymentDisplayState` in
 which is how the same transfer read "Pago en progreso" in the invoice modal and "Pago depositado"
 here at the same time. `PaymentDetailSidebarBase`'s copy was also missing `RPAE`, so an
 "Awaiting Execution" payment showed as a draft in the timeline while every other surface showed it
-as confirmed; adopting the shared rule fixes that too.
+as confirmed; adopting the shared rule fixes that too. (Since ETP-6247 CP-54 `RPAE` is its own
+`awaitingExecution` state on both sides, see the last section.)
 
 **Scope:** payments out only. `PPM` is an outbound status — a receipt confirms to `RPR`/`RDNC` — so
-Payment In keeps its previous labels and its previous `RPAE` reading, and the two direction-scoped
-guards live in `PaymentHeaderTableBase` (`isOut`) and `PaymentDetailSidebarBase` (`isIn`). The
-`RPAE`-in-the-timeline inconsistency therefore still stands on the collections side, deliberately
-left for its own task.
+Payment In keeps its previous labels, and the direction-scoped guard for `PPM` lives in
+`PaymentHeaderTableBase` (`isOut`). (The `RPAE`-in-the-timeline inconsistency on the collections side was closed by
+ETP-6247 CP-54: `RPAE` is the same state on both sides now.)
 
 Nothing about *processing* changed: a `PPM` payment is still processed, so it keeps its **Reactivar**
 action, is not offered for deletion, and still counts toward the sidebar's confirmed totals.
@@ -531,3 +531,16 @@ The list opens with the date filter on "Últimos 30 días" (`window.listViewOpti
 ## Rate and cost fields are numeric — ETP-6342
 
 Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The header **Exchange Rate** (`financialTransactionConvertRate`, `Finacc_Txn_Convert_Rate`) is now `decimal` in the contract (`tsType: number`).
+
+## «A ejecutar» (`RPAE`) is its own state, not «Pago depositado» — ETP-6247 CP-54
+
+A payment registered by hand with a remittance payment method (Classic «Remesa de pago») used to sit in `RPAE`
+and read as deposited / paid on every surface. `RPAE` is now the `awaitingExecution` display state of
+`paymentDisplayState` (`windows/custom/shared/paymentStatuses.js`), exactly as on the collections side (see
+`payment-in.md`): processed (no edit, no delete, not reserved against the outstanding), not deposited (so the list
+summary, `PaymentListSummary`, does not count it as paid), grid label «Pendiente de ejecución», amber pill in the
+invoice modal and preview card, timeline «Pago confirmado · a ejecutar» (`pagoConfirmadoAEjecutar`), **Reactivar**
+still offered. A PIS transfer sits in `PPM`, never `RPAE`, so the Salt Edge flow is unaffected.
+
+The backend refuses to confirm such a manual payment (422 `ETGO_PaymentRemittanceMethodManual`, translated as
+`backendError.paymentRemittanceMethodManual`).

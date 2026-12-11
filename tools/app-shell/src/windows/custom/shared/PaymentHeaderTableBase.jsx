@@ -8,7 +8,7 @@ import PaymentLifecycleConfirmModal from './PaymentLifecycleConfirmModal';
 import PaymentEditModalLauncher from './PaymentEditModalLauncher';
 import { AmountText, CurrencyBreakdown, InfoTooltipButton, buildBalanceDisplay } from '@/components/currency-summary';
 import { buildPeriodSubtitle } from './paymentSummaryPeriod.js';
-import { DEPOSITED_STATUSES, DEPOSITED_STATUSES_LIST, PAYMENT_STATUS_ERROR, STATUS_PAYMENT_MADE } from './paymentStatuses';
+import { DEPOSITED_STATUSES, DEPOSITED_STATUSES_LIST, PAYMENT_STATUS_ERROR, STATUS_AWAITING_EXECUTION, STATUS_PAYMENT_MADE } from './paymentStatuses';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 
 const ENTITY_BY_SPEC = { 'payment-in': 'finPayment', 'payment-out': 'header' };
@@ -40,6 +40,8 @@ function buildColumns(dir, ui, locale) {
       enumLabels: {
         ...depositedEnum,
         RPPC: 'conciliado',
+        // ETP-6247 CP-54 — confirmed but not executed: its own label, never "depositado".
+        [STATUS_AWAITING_EXECUTION]: 'statusAwaitingExecution',
         ...(isOut ? {
           [STATUS_PAYMENT_MADE]: 'cpPaymentStateInProgress',
           // Without this the grid printed the raw code: ETGOERR is this module's own status and
@@ -470,7 +472,9 @@ export default function PaymentHeaderTableBase({ dir, specName, data, onNavigate
     if (row.pisLocked === true) {
       return [];
     }
-    if (DEPOSITED_STATUSES.has(status)) {
+    // RPAE is processed but no longer "deposited" (ETP-6247 CP-54): it keeps its Reactivar, the one
+    // way a manual payment registered with the wrong method can be taken back.
+    if (DEPOSITED_STATUSES.has(status) || status === STATUS_AWAITING_EXECUTION) {
       return [{
         key: 'etprReactivatePayment',
         label: ui('reactivar'),
