@@ -371,7 +371,15 @@ async function installInboxMock(page, state) {
 async function openInbox(page, state) {
   await login(page);
   await installInboxMock(page, state);
-  await page.getByTestId('menu-group-purchases').hover();
+  const hamburger = page.getByTestId('topbar-open-navigation');
+  if (await hamburger.isVisible()) {
+    // Phone widths: the menu is a closed drawer, so open it and expand the group by click.
+    await hamburger.click();
+    const group = page.getByTestId('menu-group-purchases');
+    if ((await group.getAttribute('aria-expanded')) === 'false') await group.click();
+  } else {
+    await page.getByTestId('menu-group-purchases').hover();
+  }
   await page.getByTestId('menu-item-invoice-inbox').click();
   await page.mouse.move(900, 700);
   await expect(page).toHaveURL(/\/invoice-inbox/);
