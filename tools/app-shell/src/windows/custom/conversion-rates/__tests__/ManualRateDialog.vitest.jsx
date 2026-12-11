@@ -296,13 +296,21 @@ describe('ManualRateDialog — Modificar tasa confirmation', () => {
 });
 
 describe('ManualRateDialog — times in the viewer zone', () => {
-  // Server in UTC, browser in Buenos Aires (GMT-3): the server's 10:00 is the viewer's 07:00.
+  // Server in UTC, browser in Buenos Aires (3 h behind): the server's 10:00 is the viewer's 07:00.
   // Spanish names, so the lowercase sentence label and the capitalised field hint differ.
   const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires', new Date('2026-11-20T10:00:00Z'), 'es_ES');
   const sentenceUi = (key, params) => {
     if (key === 'convRateWithZone') return `${params.text} (${params.zone})`;
     return params ? `${key}${JSON.stringify(params)}` : key;
   };
+
+  it('the rate in force of the Monedas block names the readable zone, never a GMT offset', async () => {
+    renderDialog(DIALOG_MODES.NEW_RATE, { zone, ui: sentenceUi });
+    const since = await screen.findByTestId('convrate-dialog-current-since');
+    // USD.validFrom 2026-11-01 00:00 UTC is 31/10/2026 21:00 in Buenos Aires.
+    expect(since).toHaveTextContent(`31/10/2026 · 21:00 (${zone.label})`);
+    expect(since).not.toHaveTextContent(/GMT/);
+  });
 
   it('with no known server zone, the Zona horaria field is not shown', async () => {
     renderDialog(DIALOG_MODES.NEW_RATE);

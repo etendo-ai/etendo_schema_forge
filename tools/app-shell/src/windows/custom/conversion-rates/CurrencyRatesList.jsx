@@ -63,19 +63,28 @@ export function currencySubtitle(entry, ui, today = wallClockDate(nowWallClock()
 }
 
 /**
- * "Vigente desde" cell: the date and, below, the time with the SHORT zone (manual) or the last
- * download (automatic, {@link currencySubtitle}).
+ * "Vigente desde" cell: the date and, below, the time with the readable zone name
+ * (`07:00 (hora de Argentina)`, `convRateWithZone`) on ONE line — truncated with the full text as
+ * its tooltip when it does not fit the column, never wrapped. An automatic currency's last
+ * download ({@link currencySubtitle}) is the cell's tooltip.
  */
 function SinceCell({ entry, iso, zone, ui }) {
   const shown = entry.validFrom ? zone.show(entry.validFrom) : null;
-  const detail = shown ? [wallClockTime(shown), zone.shortLabelAt(shown)].filter(Boolean).join(' ') : null;
+  const detail = shown ? withZone(wallClockTime(shown), zone.labelAt(shown), ui) : null;
   // The download sentence of an automatic currency is the tooltip, not a third line of the cell.
   const title = entry.automatic ? currencySubtitle(entry, ui, undefined, zone) : undefined;
   return (
-    <div className="flex flex-col gap-0.5" title={title || undefined} data-testid={`convrate-currency-since-${iso}`}>
+    <div className="flex min-w-0 flex-col gap-0.5" title={title || undefined} data-testid={`convrate-currency-since-${iso}`}>
       <span className="text-sm leading-5 text-foreground">{shown ? formatWallClockDate(shown) : '—'}</span>
       {detail && (
-        <span className="text-xs leading-4 text-muted-foreground" data-testid={`convrate-currency-subtitle-${iso}`}>{detail}</span>
+        <span
+          className="truncate whitespace-nowrap text-xs leading-4 text-muted-foreground"
+          // Full text on hover when truncated; an automatic currency keeps its download sentence
+          // (which already names the time and the zone) as the tooltip.
+          title={title || detail}
+          data-testid={`convrate-currency-subtitle-${iso}`}>
+          {detail}
+        </span>
       )}
     </div>
   );
@@ -273,7 +282,8 @@ function RateRow({ row, last = false, iso, orgIso, onEdit, onDelete, deleting, z
  *
  * Built with the shared `Table` / `TableRow` / `TableHead` / `TableCell` primitives
  * (`@/components/ui/table`) and `RowExpandToggle` (compact), inside the shared `Card`. Datetimes are
- * shown in the viewer's zone, the short zone name after the time; headers never name the zone.
+ * shown in the viewer's zone, the readable zone name in parentheses after the time; headers never
+ * name the zone.
  */
 export function CurrencyRatesList({
   entries, orgIso, expanded, onToggle, loading, loaded, error,

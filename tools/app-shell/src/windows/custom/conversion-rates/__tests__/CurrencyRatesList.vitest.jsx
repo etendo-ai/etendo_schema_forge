@@ -39,7 +39,7 @@ const ENTRY = {
   rate: 1.1, validFrom: MANUAL_ROW.validFromDate, lastDownloadAt: null, rows: [MANUAL_ROW, SYNCED_ROW],
 };
 
-function renderList({ onToggle = vi.fn(), onNewRate = vi.fn(), entry = ENTRY } = {}) {
+function renderList({ onToggle = vi.fn(), onNewRate = vi.fn(), entry = ENTRY, zone, ui = (key) => key } = {}) {
   render(
     <CurrencyRatesList
       entries={[entry]}
@@ -53,7 +53,8 @@ function renderList({ onToggle = vi.fn(), onNewRate = vi.fn(), entry = ENTRY } =
       onEdit={vi.fn()}
       onDelete={vi.fn()}
       deletingId={null}
-      ui={(key) => key} />,
+      zone={zone}
+      ui={ui} />,
   );
 }
 
@@ -196,6 +197,19 @@ describe('CurrencyRatesList — hovered row inside the rounded card', () => {
     renderList({ entry: { ...ENTRY, rows: [MANUAL_ROW, SYNCED_ROW] } });
     expect(paintedRadius(MANUAL_ROW.id)).toEqual({ table: true, firstCell: false, lastCell: false, actions: false });
     expect(edgeRadius(false)).toEqual({ row: '', firstCell: '', lastCell: '', actions: '' });
+  });
+});
+
+describe('CurrencyRatesList — Vigente desde cell', () => {
+  it('names the readable zone after the time, on one truncated line with the full text as tooltip', () => {
+    const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires', new Date('2026-11-26T15:00:00Z'), 'es_ES');
+    const ui = (key, p) => (key === 'convRateWithZone' ? `${p.text} (${p.zone})` : key);
+    renderList({ entry: { ...ENTRY, validFrom: '2026-11-18T14:30:00' }, zone, ui });
+    const line = screen.getByTestId('convrate-currency-subtitle-USD');
+    expect(line).toHaveTextContent(`11:30 (${zone.label})`);
+    expect(line).not.toHaveTextContent(/GMT/);
+    expect(line).toHaveAttribute('title', line.textContent);
+    expect(line.classList.contains('truncate')).toBe(true);
   });
 });
 

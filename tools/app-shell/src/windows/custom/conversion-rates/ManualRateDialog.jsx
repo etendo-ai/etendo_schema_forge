@@ -700,15 +700,12 @@ function ValidFromField({ value, onChange, onBlur, max, inError, error, ui }) {
   );
 }
 
-/**
- * "Zona horaria": the viewer's (browser) zone, read-only — globe icon and name, no asterisk, not a
- * dropdown. Dates are typed in it and sent as the server's wall clock ({@link ManualRateDialog}).
- */
 const ZONE_INPUT_ID = 'convrate-dialog-zone-input';
 
 /**
  * "Zona horaria" of the create dialogs: the shared `Input`, read-only, holding the browser zone name
- * (globe icon inside, on the left), labelled by its `Field`. Not rendered when the zone view is
+ * (globe icon inside, on the left), labelled by its `Field`; no asterisk, not a dropdown. Dates are
+ * typed in that zone and sent as the server's wall clock. Not rendered when the zone view is
  * inactive (the server zone is unknown, so nothing is converted and no zone is in use to name).
  */
 function ZoneField({ zone, ui }) {
@@ -846,12 +843,13 @@ function DestinationField({ isNewCurrency, dest, destId, setDestId, options, opt
 
 /**
  * Third column of the "Monedas" table in Nueva tasa: the rate in force (Tasa + Vigente badge,
- * `1 EUR = X ARS`, since when with the short zone). Nothing when the currency carries no rate.
+ * `1 EUR = X ARS`, since when — `dd/MM/yyyy · HH:mm (hora de Argentina)`, the readable zone name).
+ * Nothing when the currency carries no rate.
  */
 function CurrentRateColumn({ currency, orgIso, destIso, zone, ui }) {
   if (currency?.rate == null) return null;
   const shown = currency.validFrom ? zone.show(currency.validFrom) : null;
-  const since = shown ? [dateDotTime(formatWallClock(shown)), zone.shortLabelAt(shown)].filter(Boolean).join(' ') : null;
+  const since = shown ? withZone(dateDotTime(formatWallClock(shown)), zone.labelAt(shown), ui) : null;
   return (
     <div className={`${CURRENCY_COLUMN} border-l border-border`} data-testid="Field__convrate-current">
       <div className="flex items-center gap-1">
