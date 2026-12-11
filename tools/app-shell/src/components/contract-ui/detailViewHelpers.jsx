@@ -1177,6 +1177,48 @@ export function customTabKey(ct) {
 }
 
 /**
+ * ETP-6590 — splits `customTabs` by placement ('footer' default, 'tab') and drops every item
+ * whose `visibleWhenCapability` the session does not hold, exactly as secondary tabs are gated
+ * (isCapabilityVisible: undeclared = visible, declared but absent = hidden). Filtering here, at the
+ * source, means a gated item is never in the tab strip, the customTabsAfterBottom strip, the footer
+ * chips or the panel list — so its component never mounts and never fetches.
+ */
+export function splitCustomTabsByPlacement(customTabs, capabilities) {
+  const visible = (customTabs || []).filter(ct => ct && isCapabilityVisible(capabilities, ct.visibleWhenCapability));
+  return {
+    footerCustomTabs: visible.filter(ct => (ct.placement ?? 'footer') === 'footer'),
+    tabCustomTabs: visible.filter(ct => ct.placement === 'tab'),
+  };
+}
+
+/**
+ * ETP-6590 — whether a 'tab'-placement custom tab is offered in a tab strip (the main one or the
+ * customTabsAfterBottom one — both ask here, so the two modes cannot drift). Hidden when the component
+ * reported `onVisibilityChange(false)`, or while the record is new and the component declares the
+ * static `hiddenWhileNew` (it has nothing to show until the record exists). Structural only: the
+ * component describes itself. Its panel stays mounted either way, so it can report visibility again.
+ */
+export function isCustomTabShown(ct, customTabVisibility, isNew) {
+  if (customTabVisibility?.[ct.key] === false) return false;
+  return !(isNew && ct?.Component?.hiddenWhileNew);
+}
+
+/** ETP-6590 — the customTabsAfterBottom strip's buttons: the custom tabs `isCustomTabShown` keeps. */
+export function belowStripTabs(tabCustomTabs, customTabVisibility, isNew) {
+  return tabCustomTabs.filter(ct => isCustomTabShown(ct, customTabVisibility, isNew));
+}
+
+/**
+ * ETP-6590 — whether `ct` is the active tab of the customTabsAfterBottom strip. `activeIndex` indexes
+ * the SHOWN tabs (`belowStripTabs`) and is matched by key, so a tab hiding itself never shifts the
+ * panel onto a different tab; an index past the end (the active tab just hid) falls back to the first.
+ */
+export function isActiveBelowTab(ct, shownTabs, activeIndex) {
+  const index = activeIndex < shownTabs.length ? activeIndex : 0;
+  return shownTabs[index]?.key === ct.key;
+}
+
+/**
  * ETP-5309 — a 'tab'-placement custom component may declare that it cannot work until the
  * record is persisted, through two statics on the component: `requiresSavedRecord` (true,
  * or a predicate over the tab's `props`) and `savedRecordHintKey` (the i18n key of the
@@ -1282,7 +1324,10 @@ export function buildInitialTabs(p) {
   // default) resolves after secondaryTabs/lines, matching customs' default position.
   if (!p.customTabsAfterBottom) {
     p.tabCustomTabs.forEach((ct, i) => {
-      if (p.customTabVisibility[ct.key] === false) return;
+      if (!isCustomTabShown(ct, p.customTabVisibility, p.isNew)) return;
+      // ETP-6590 — defence in depth: DetailView already drops capability-gated custom tabs in
+      // splitCustomTabsByPlacement, so this only matters for a caller passing raw customTabs.
+      if (!isCapabilityVisible(p.capabilities, ct?.visibleWhenCapability)) return;
       const resolvedLabel = ct.labelKey ? p.ui(ct.labelKey) : ct.label;
       entries.push({
         tab: {

@@ -739,6 +739,25 @@ The handler delegates to the standard Etendo `AttachImplementationManager` and s
 
 ---
 
+### 7.c `window.customFields` — administrator-defined fields tab (ETP-6590)
+
+Adds a generic **Custom fields** tab (*Campos personalizables*) to the detail view, next to Attachments. It shows the fields an administrator defined for the window in **Settings › Custom fields** (`docs/generated-custom-windows/custom-fields.md`) with the current record's values, and lets the user fill them. Unlike `attachments`, it is **off by default on every layout**: a window gets the tab only when its `decisions.json` says so.
+
+```jsonc
+{ "window": { "customFields": true } }                // short form
+{ "window": { "customFields": { "tabOrder": 50 } } }  // options object (any object without enabled: false)
+```
+
+- **Who sees it:** fail-closed. The tab is emitted with `visibleWhenCapability: 'customFields'`, so DetailView shows it only when `SFWindowAccessMap` answers `capabilities.customFields === true` (the per-account `custom-fields` flag, evaluated by the backend). Otherwise the component never mounts and sends no request.
+- **When it shows:** only on a saved record (hidden while the record is new) and only when the window has active custom fields (the tab hides itself otherwise), in the main tab strip and in the `customTabsAfterBottom` strip alike.
+- **Read-only** is decided by the server (`editable`, the window's lock rule `DOCUMENT` / `PROCESSED` / `NONE`), not by the document status in the browser.
+- **Saving** is the tab's own Save / Discard (the values are a separate write from the header's Save); unsaved edits are covered by the unsaved-changes guard.
+- `layoutType: "list-modal"` has no detail view: enabling it there is a validator BLOCK (F25).
+
+Full reference — generated item, options, runtime behaviour, known limitations: `docs/decisions-reference.md` → *Custom fields (`window.customFields`)*. Component: `tools/app-shell/src/components/custom-fields/CustomFieldsTab.jsx`.
+
+---
+
 ### 8. `window.notesField` — notes panel
 
 Renders a designated field as an expandable notes panel in the detail view footer.
@@ -3713,11 +3732,12 @@ I need to customize the UI of a window
 │   └─ Secondary document actions (cancel, reverse, duplicate)
 │       └─ → window.menuActions
 │
-└─ Cross-cutting behavior (notes, delete protection, related docs, attachments)
+└─ Cross-cutting behavior (notes, delete protection, related docs, attachments, custom fields)
     ├─ → window.notesField
     ├─ → window.hideDeleteWhenComplete
     ├─ → window.relatedDocuments
     ├─ → window.attachments (auto-on; set to false to opt out, object to tune limits)
+    ├─ → window.customFields (off by default; true to opt in — tab gated by the customFields capability)
     ├─ Empty state when lines tab is empty → linesEmptyState prop + addLineGuard
     ├─ Gate add-line button on header field → addLineGuard prop
     ├─ Cap line count / disable manual line creation (import-only lines) → window.maxDetailLines (0 = import-only)

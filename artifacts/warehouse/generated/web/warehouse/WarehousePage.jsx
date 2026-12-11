@@ -8,6 +8,7 @@ import WarehouseTransactionsTable from '@/windows/custom/warehouse/WarehouseTran
 import AccountingTable from './AccountingTable';
 import AccountingForm from './AccountingForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import catalogs from './mockCatalogs';
 
 
@@ -283,7 +284,7 @@ export default function WarehousePage({ windowName, recordId, ...props }) {
           { key: 'accounting', label: 'Accounting', Table: AccountingTable, Form: AccountingForm, tabOrder: 2, visibleWhenCapability: 'showAccountingFields' },
         ]}
         hidePrint
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Warehouse", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Warehouse", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "warehouse", tableName: "M_Warehouse", config: {} } }]}
         requiredHeaderFields={requiredHeaderFields}
         {...props} window={effectiveWindow}
       />

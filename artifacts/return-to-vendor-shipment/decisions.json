@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "customFields": true,
     "category": "purchases",
     "name": "Return to Vendor Shipment",
     "agentPrompt": "#REF#agent-prompts/return-to-vendor-shipment/spec.md",

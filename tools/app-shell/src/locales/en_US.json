@@ -27816,7 +27816,10 @@
     "customFieldsOptionsLoadFailed": "The options of this field could not be loaded. Retry before saving.",
     "customFieldsPartiallyCreated": "“{name}” may have been created without all its options. Check it in the list.",
     "customFieldsTypeUnknown": "Unknown type ({type})",
-    "customFieldsOptionDuplicate": "Another option of this field already uses that value. Change the label and try again."
+    "customFieldsOptionDuplicate": "Another option of this field already uses that value. Change the label and try again.",
+    "customFields": "Custom fields",
+    "customFieldsTabSaved": "Custom fields saved",
+    "customFieldsTabLockedHint": "This record no longer accepts changes to its custom fields."
   },
   "menus": {
     "Public API Keys": {

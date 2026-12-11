@@ -10,6 +10,7 @@ Maintain a minimal Service Project master — a simplified view of the AD window
 - Open an existing service project and update those same fields.
 - Delete a service project through the standard generated entity flow.
 - Deactivate a service project via the Active checkbox, shown as a Yes/No badge in the list. Inactive projects disappear from document Project selectors; since ETP-5681 a save here (and in the `project` window, same `C_Project` table) marks every cached selector page stale, so the change shows on the next selector open in the same session (changes made elsewhere within 30 s, `selectorRevalidation.js`).
+- A **Custom fields** tab (ETP-6590, `window.customFields: true`) is generated in the detail tab strip. It is shown only when the account has the `customFields` capability and the window has active custom fields, and only on a saved record (hidden while the record is new); values are read-only once the window's lock rule closes the record; see `docs/decisions-reference.md` → Custom fields.
 
 ## Interaction model
 - Route: `/service-project` for the list and `/service-project/:recordId` for the detail form.

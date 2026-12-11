@@ -2,7 +2,7 @@
   "version": "0.14.0",
   "generatedAt": "2026-04-29T18:12:11.134Z",
   "updatedAt": "2026-07-23T13:43:58.733Z",
-  "contractChecksum": "93ad7ca664a9a837",
+  "contractChecksum": "29e6af4102cdf569",
   "apiPrediction": {
     "specName": "price-list",
     "baseUrl": "/sws/neo/price-list",
