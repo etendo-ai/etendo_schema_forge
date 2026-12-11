@@ -21,6 +21,24 @@ const IS_MOCK_MODE = MOCK_MODE_OVERRIDE === '1' || (MOCK_MODE_OVERRIDE !== '0' &
 // org existing) must read it from here.
 export const MOCK_ORG_ID = 'e2e-mock-org';
 
+/**
+ * Body of the mocked `GET /sws/go/session`. Without `csrfToken` (the default) the session
+ * resolves to the bearer scheme; passing one makes it a cookie session.
+ */
+export function mockSessionPayload({ csrfToken, ...overrides } = {}) {
+  return {
+    account: { name: 'admin', email: 'admin@e2e.test' },
+    environment: { clientId: 'e2e-mock-client', roleId: 'e2e-mock-role', orgId: MOCK_ORG_ID },
+    roleList: [{
+      id: 'e2e-mock-role',
+      name: 'Administrator',
+      orgList: [{ id: MOCK_ORG_ID, name: 'E2E Org' }],
+    }],
+    ...(csrfToken === undefined ? {} : { csrfToken }),
+    ...overrides,
+  };
+}
+
 export const DEFAULT_USER = process.env.E2E_USER || 'goadmin@etendo.software';
 export const DEFAULT_LOGIN_PASS = process.env.E2E_PASSWORD || '';
 
@@ -138,16 +156,7 @@ export async function declareCookieSession(page, { csrfToken = 'e2e-cookie-csrf-
     await route.fulfill({
       status: 200,
       contentType: 'application/json',
-      body: JSON.stringify({
-        account: { name: 'admin', email: 'admin@e2e.test' },
-        environment: { clientId: 'e2e-mock-client', roleId: 'e2e-mock-role', orgId: MOCK_ORG_ID },
-        roleList: [{
-          id: 'e2e-mock-role',
-          name: 'Administrator',
-          orgList: [{ id: MOCK_ORG_ID, name: 'E2E Org' }],
-        }],
-        csrfToken,
-      }),
+      body: JSON.stringify(mockSessionPayload({ csrfToken })),
     });
   });
   await page.reload();
@@ -278,7 +287,10 @@ export async function login(page, {
       const windowAccess = new Proxy({}, {
         get: (_target, key) => (typeof key === 'string' && overrides[key]) || "full",
       });
-      const capabilities = new Proxy({}, { get: () => true });
+      // ETP-3504: the unified help+support Copilot is a per-account opt-in, OFF by default; an
+      // all-true map would turn it on and replace the legacy help bubble every mocked spec expects.
+      const OPT_IN_OFF = new Set(['unifiedSupportCopilot', 'copilotNativeSupport']);
+      const capabilities = new Proxy({}, { get: (_target, key) => !OPT_IN_OFF.has(key) });
       window.fetch = (input, init) => {
         const url = typeof input === 'string' ? input : input?.url;
         if (url && url.includes('/sws/neo/windowaccessmap')) {
@@ -345,18 +357,10 @@ export async function login(page, {
         return route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({
-            // No csrfToken on purpose: its presence is what resolves the scheme to `cookie`,
-            // and the mocked suite exercises the shipped default, which is still the bearer
-            // path. A cookie-scheme run is the job of the dual-scheme suites, not of every spec.
-            account: { name: 'admin', email: 'admin@e2e.test' },
-            environment: { clientId: 'e2e-mock-client', roleId: 'e2e-mock-role', orgId: MOCK_ORG_ID },
-            roleList: [{
-              id: 'e2e-mock-role',
-              name: 'Administrator',
-              orgList: [{ id: MOCK_ORG_ID, name: 'E2E Org' }],
-            }],
-          }),
+          // No csrfToken on purpose: its presence is what resolves the scheme to `cookie`,
+          // and the mocked suite exercises the shipped default, which is still the bearer
+          // path. A cookie-scheme run is the job of the dual-scheme suites, not of every spec.
+          body: JSON.stringify(mockSessionPayload()),
         });
       }
       // SFListMenu is reached via `/sws/neo/listmenu` now (ETP-4513 — moved off the Webhooks

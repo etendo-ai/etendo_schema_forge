@@ -4,6 +4,7 @@ import {
   CircleNotchIcon,
   MagnifyingGlassIcon,
   CheckSquareIcon,
+  CheckCircleIcon,
   XIcon,
 } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
@@ -69,6 +70,12 @@ function isScrolledToEnd(el) {
  * - `onConfirm({ add, update, remove })` receives the difference with the committed set
  *   (diffSelection) and may be async; the modal stays open and disabled while it runs.
  *
+ * Optional presentation props (defaults keep the original look): `selectAllPlacement: 'header'` puts the
+ * select-all checkbox (checked / mixed / unchecked) in the table header row and drops the toolbar «Select all»
+ * button, so the search takes the full width; `footerCountKey` (`{count}` only) switches the footer to a
+ * outline check-circle icon in the neutral grey (Figma; not the green fill) + bold count + « · <total>» (a middle dot, regular weight; the total through formatCurrency),
+ * instead of `footerKey`; `footerCountOneKey` is the same key's singular, used when exactly one row is selected.
+ *
  * The primary button is disabled while nothing changed, while any selected amount is invalid, and
  * while the confirm runs. The footer counts the selected rows and totals their amounts.
  *
@@ -82,10 +89,14 @@ export function DocumentPickerModal({
   subtitle,
   searchPlaceholderKey,
   emptyKey,
+  emptyMessage = null,
   noticeTitleKey,
   noticeBodyKey,
   confirmKey,
   footerKey,
+  footerCountKey,
+  footerCountOneKey,
+  selectAllPlacement = 'toolbar',
   rows = [],
   loading = false,
   loadingMore = false,
@@ -128,6 +139,10 @@ export function DocumentPickerModal({
     setSelected((prev) => new Map([...prev, ...initial]));
   }, [rows, amounts, getRowId, isCommitted, getInitialAmount]);
 
+  // The notice explains committed (already-included) rows: with none in the list it is noise, and
+  // under the empty state it is wrong. Pickers without `isCommitted` keep showing it as before.
+  const showNotice = Boolean(noticeTitleKey) && (!isCommitted || rows.some((row) => isCommitted(row)));
+
   const rowById = useMemo(() => new Map(rows.map((row) => [String(getRowId(row)), row])), [rows, getRowId]);
   const invalidIds = useMemo(() => [...selected.keys()].filter((id) => {
     const row = rowById.get(id);
@@ -140,6 +155,7 @@ export function DocumentPickerModal({
   const confirmDisabled = confirming || !changed || invalidIds.length > 0;
 
   const allSelected = rows.length > 0 && rows.every((row) => selected.has(String(getRowId(row))));
+  const someSelected = rows.some((row) => selected.has(String(getRowId(row))));
 
   const toggle = (row) => {
     const id = String(getRowId(row));
@@ -275,12 +291,19 @@ export function DocumentPickerModal({
       );
     }
     if (rows.length === 0) {
-      return <p className="p-6 text-center text-sm text-muted-foreground" data-testid="document-picker-empty">{ui(emptyKey)}</p>;
+      return <p className="p-6 text-center text-sm text-muted-foreground" data-testid="document-picker-empty">{emptyMessage || ui(emptyKey)}</p>;
     }
     return (
       <>
         <div className="sticky top-0 z-10 flex items-center gap-3 border-b bg-card px-3 py-2 text-xs font-medium text-muted-foreground" data-testid="document-picker-header">
-          <span className="w-4 shrink-0" aria-hidden="true" />
+          {selectAllPlacement === 'header' ? (
+            <Checkbox
+              checked={allSelected}
+              indeterminate={!allSelected && someSelected}
+              onChange={toggleAll}
+              aria-label={ui(allSelected ? 'deselectAll' : 'selectAll')}
+              data-testid="document-picker-select-all" />
+          ) : <span className="w-4 shrink-0" aria-hidden="true" />}
           {columns.map((col) => (
             <span
               key={col.key}
@@ -351,21 +374,23 @@ export function DocumentPickerModal({
                 data-testid="document-picker-search"
               />
             </label>
-            <button
-              type="button"
-              onClick={toggleAll}
-              disabled={loading || rows.length === 0}
-              className="inline-flex h-10 shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium leading-6 transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
-              data-testid="document-picker-select-all"
-            >
-              <CheckSquareIcon size={20} aria-hidden="true" className={ICON} data-testid="SquareCheck__document-picker" />
-              {ui(allSelected ? 'deselectAll' : 'selectAll')}
-            </button>
+            {selectAllPlacement !== 'header' && (
+              <button
+                type="button"
+                onClick={toggleAll}
+                disabled={loading || rows.length === 0}
+                className="inline-flex h-10 shrink-0 items-center gap-1 rounded-lg px-3 py-2 text-sm font-medium leading-6 transition-colors hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
+                data-testid="document-picker-select-all"
+              >
+                <CheckSquareIcon size={20} aria-hidden="true" className={ICON} data-testid="SquareCheck__document-picker" />
+                {ui(allSelected ? 'deselectAll' : 'selectAll')}
+              </button>
+            )}
           </div>
           <div ref={listRef} onScroll={handleScroll} className="min-h-0 flex-1 overflow-y-auto rounded-lg border border-[hsl(var(--border-subtle))]" data-testid="document-picker-list">
             {renderList()}
           </div>
-          {noticeTitleKey && (
+          {showNotice && (
             <div className="box-border shrink-0 pt-3" style={{ height: NOTICE_HEIGHT }} data-testid="document-picker-notice">
               <ImportNotice tone="neutral" title={ui(noticeTitleKey)} body={noticeBodyKey ? ui(noticeBodyKey) : undefined} data-testid="ImportNotice__document-picker" />
             </div>
@@ -373,7 +398,14 @@ export function DocumentPickerModal({
         </div>
         <footer className="flex h-16 shrink-0 items-center justify-between gap-3 px-7 py-3">
           <span className="min-w-0 truncate text-sm leading-5 text-status-neutral-foreground" data-testid="document-picker-status">
-            {ui(footerKey, { count: selected.size, total: formatCurrency(currency, total) })}
+            {footerCountKey ? (
+              <span className="inline-flex items-center gap-1.5">
+                <CheckCircleIcon size={20} weight="regular" aria-hidden="true" className="shrink-0 text-status-neutral-foreground" data-testid="CheckCircle__document-picker" />
+                <strong className="font-semibold text-foreground" data-testid="document-picker-status-count">{ui(footerCountOneKey && selected.size === 1 ? footerCountOneKey : footerCountKey, { count: selected.size })}</strong>
+                {/* A middle dot, not a hyphen: «- 243,21 €» reads as a negative amount. Regular weight. */}
+                <span className="font-normal" data-testid="document-picker-status-total">{`· ${formatCurrency(currency, total)}`}</span>
+              </span>
+            ) : ui(footerKey, { count: selected.size, total: formatCurrency(currency, total) })}
           </span>
           <div className="flex shrink-0 gap-2">
             <button type="button" onClick={onClose} className={cn(PILL, 'border bg-card hover:bg-muted', CONTROL)} data-testid="document-picker-cancel">

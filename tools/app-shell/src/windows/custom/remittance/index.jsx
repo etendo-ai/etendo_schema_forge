@@ -1,9 +1,11 @@
-import { useCallback, useMemo, useState } from 'react';
+import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
+import './remittance-lines.css';
 import { ClockIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
-import { toast } from 'sonner';
+import { toast, useNotificationStyle } from '@/lib/notify.jsx';
 import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { useUI } from '@/i18n';
+import { formatCurrency } from '@/lib/formatCurrency.js';
 import { useWindowAccess } from '@/auth/AuthContext.jsx';
 import { ListProgressBar } from '@/components/contract-ui/ListProgressBar.jsx';
 import { AccessDeniedMessage } from '@/components/access/ProcessAccessGuard.jsx';
@@ -17,9 +19,17 @@ import {
   isStepAllowed,
 } from '@generated/remittance/custom/remittanceStatusFlow.js';
 import { FILE_STATUSES, downloadRemittanceFileNotifying } from '@generated/remittance/custom/remittanceFileApi.js';
+import { refreshLineAndUpdate } from '@generated/remittance/custom/RemittanceFileCard.jsx';
+import { useConfirmBlockedByReadiness, useDueSettledLines } from '@generated/remittance/custom/dueSettledLinesStore.js';
 import RemittanceDownloadButton from '@generated/remittance/custom/RemittanceDownloadButton.jsx';
 import { REMITTANCE_CONFIRM_EVENT } from '@generated/remittance/custom/RemittanceStatusSelector.jsx';
 import RemittanceApp from '@generated/remittance/generated/web/remittance/index.jsx';
+import { InPlaceAmountOverrideContext } from '@/components/contract-ui/InPlaceAmountOverrideContext.js';
+import { RecordPreviewContext } from '@/components/contract-ui/RecordPreviewContext.js';
+import { parseInvoicePreviewTarget } from '@/components/contract-ui/invoicePreviewTarget.js';
+
+// Loaded when the first preview opens: the drawer brings the PDF viewer, which the list and the form never need.
+const InvoicePreviewDrawer = lazy(() => import('@/components/contract-ui/InvoicePreviewDrawer.jsx'));
 
 /**
  * Classic "Remittance" AD window (module org.openbravo.module.remittance): the page's access
@@ -43,6 +53,9 @@ export const REMITTANCE_DRAFT_MODE = {
   disableWhenEmpty: true,
   disabledEmptyTitleKey: 'remittanceConfirmNeedsLines',
   onConfirm: () => window.dispatchEvent(new CustomEvent(REMITTANCE_CONFIRM_EVENT)),
+  // Disabled, with a tooltip pointing at «Resuelve esto para poder confirmar», while the readiness card reports
+  // problems; enabled while it loads or failed (the dialog's own check is the safety net).
+  useConfirmBlock: (record, ui) => (useConfirmBlockedByReadiness(record?.id) ? ui('remittanceConfirmBlockedByReadiness') : null),
 };
 
 /**
@@ -52,6 +65,14 @@ export const REMITTANCE_DRAFT_MODE = {
  * DocumentStatusPill reads) through the props the page spreads onto it. The caller's own props win.
  */
 export const REMITTANCE_STATUS_VARIANTS = decisions.entities.remittance.fields.remittanceStatus.enumVariants;
+
+/**
+ * The form's trash icon (DetailView `deletableStatuses`, on top of hideDeleteWhenComplete): PE, Pending,
+ * is the one remittance status that is not processed yet. It is declared here, per window, and not in
+ * the shared DELETABLE_DOC_STATUSES because 'PE' means «Accounting Error» in every other window's
+ * document-status list. The list row's trash follows `rowQuickActions.actions.delete.visibleWhen`.
+ */
+export const REMITTANCE_DELETABLE_STATUSES = ['PE'];
 
 // ETP-6247 — the grid's row menu (⋮): one «Cambiar estado» entry with a submenu that lists the flow's
 // statuses as chips (Pendiente de envío, Enviada al banco, Cobrada/Pagada), as Holded does. The steps are
@@ -79,10 +100,12 @@ export function buildRowMenuActions(row, openStep, downloadFile, apiBaseUrl) {
     actions.push({
       key: 'changeStatus',
       labelKey: 'remittanceChangeStatus',
+      submenuTitleKey: 'selectStatus',
       icon: ClockIcon,
       submenu: REMITTANCE_STATUS_STEPS.map(({ status, process }) => ({
         key: status,
         content: <RemittanceFlowChip status={status} record={row} apiBaseUrl={apiBaseUrl} data-testid="RemittanceFlowChip__row" />,
+        selected: row?.remittanceStatus === status,
         disabled: !isStepAllowed(process, row),
         onClick: ({ row: clicked }) => openStep({ name: process, row: clicked }),
       })),
@@ -116,8 +139,25 @@ export function buildRowMenuActions(row, openStep, downloadFile, apiBaseUrl) {
  * with an older core that does not publish `accessLoaded`, the maps are taken as loaded.
  */
 export default function RemittanceRoute(props) {
+  // ETP-6516 (Figma): this window's notifications are the centred design-system Alert, not the bottom-right toast.
+  useNotificationStyle('centered');
   const [rowStep, setRowStep] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
+  // ETP-6516 — an invoice link (a line's Factura, a row of «Seleccionar desde factura») opens the
+  // invoice as a preview drawer over the remittance instead of navigating away. Every RecordLink
+  // under this route asks the context; only invoice routes are previewed, any other link (a
+  // contact, the account) navigates as it always did. «Abrir factura» in the drawer is the way to
+  // the full invoice window.
+  const [invoicePreview, setInvoicePreview] = useState(null);
+  const recordPreview = useMemo(() => ({
+    open: (to) => {
+      const target = parseInvoicePreviewTarget(to);
+      if (!target) return false;
+      setInvoicePreview(target);
+      return true;
+    },
+  }), []);
+  const closeInvoicePreview = useCallback(() => setInvoicePreview(null), []);
   // decisions.json's own rowQuickActions config is re-stated here because the props the route passes
   // replace the generated page's `rowQuickActions` object as a whole.
   const ui = useUI();
@@ -128,6 +168,20 @@ export default function RemittanceRoute(props) {
     (row) => downloadRemittanceFileNotifying(apiFetch, row.id, ui, toast),
     [apiFetch, ui],
   );
+  // ETP-6516 — the ↺ inside «A remesar» of a line that «Antes de confirmar» flags (a payment arrived after it was
+  // added) is the only way to refresh it (the panel only names the problem): the shared refresh (same API call, in-place refresh of lines + check and the toast, error handling), labelled with the free amount. Any other line keeps the normal reset.
+  const dueSettled = useDueSettledLines();
+  const amountOverride = useCallback((row, { currency } = {}) => {
+    const flagged = dueSettled.lines[row?.id];
+    if (!flagged) return null;
+    const label = flagged.amount == null
+      ? ui('remittanceLineRefresh')
+      : ui('remittanceLineRefreshFromPending', { amount: formatCurrency(currency, flagged.amount) });
+    return {
+      label,
+      onReset: () => refreshLineAndUpdate({ apiFetch, remittanceId: dueSettled.remittanceId, lineId: row.id, ui }),
+    };
+  }, [dueSettled, apiFetch, ui]);
   const rowQuickActions = useMemo(() => ({
     ...(decisions.window.rowQuickActions ?? {}),
     menuActions: ({ row }) => buildRowMenuActions(row, setRowStep, downloadRowFile, props.apiBaseUrl),
@@ -151,17 +205,35 @@ export default function RemittanceRoute(props) {
   // already follows Guardar). Procesar is a declared process, which DetailView renders before
   // the save actions unless the window opts in. Order only: no saveBeforeProcesses.
   const StepDialog = rowStep ? REMITTANCE_STEP_DIALOGS[rowStep.name] : null;
+  // ETP-6516 — `remittance-lines-figma` scopes remittance-lines.css (the Figma type scale of the lines
+  // grid) to this window; `contents` keeps the wrapper out of the layout.
   return (
-    <>
-      <RemittanceApp
-        statusEnumVariants={REMITTANCE_STATUS_VARIANTS}
-        draftMode={REMITTANCE_DRAFT_MODE}
-        rowQuickActions={rowQuickActions}
-        topbarSecondary={RemittanceDownloadButton}
-        {...props}
-        refreshTrigger={(props.refreshTrigger ?? 0) + refreshKey}
-        saveActionsFirst
-        data-testid="RemittanceApp__6148a1" />
+    <div className="contents remittance-lines-figma" data-testid="remittance-window">
+      <RecordPreviewContext.Provider value={recordPreview}>
+        <InPlaceAmountOverrideContext.Provider value={amountOverride}>
+          <RemittanceApp
+            statusEnumVariants={REMITTANCE_STATUS_VARIANTS}
+            statusShowIcon={false}
+            deletableStatuses={REMITTANCE_DELETABLE_STATUSES}
+            draftMode={REMITTANCE_DRAFT_MODE}
+            rowQuickActions={rowQuickActions}
+            topbarSecondary={RemittanceDownloadButton}
+            {...props}
+            refreshTrigger={(props.refreshTrigger ?? 0) + refreshKey}
+            saveActionsFirst
+            data-testid="RemittanceApp__6148a1" />
+        </InPlaceAmountOverrideContext.Provider>
+      </RecordPreviewContext.Provider>
+      {invoicePreview && (
+        <Suspense fallback={null} data-testid="Suspense__412719">
+          <InvoicePreviewDrawer
+            spec={invoicePreview.spec}
+            recordId={invoicePreview.id}
+            apiBaseUrl={props.apiBaseUrl}
+            onClose={closeInvoicePreview}
+            data-testid="InvoicePreviewDrawer__remittance" />
+        </Suspense>
+      )}
       {StepDialog && (
         <StepDialog
           record={rowStep.row}
@@ -170,6 +242,6 @@ export default function RemittanceRoute(props) {
           onClose={() => setRowStep(null)}
           data-testid="StepDialog__remittance-row" />
       )}
-    </>
+    </div>
   );
 }

@@ -3,7 +3,7 @@ import { DataTable } from '@/components/contract-ui';
 import { useLocale } from '@/i18n';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
-import { getInvoiceFiscalTargets, isSifEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
+import { getInvoiceFiscalTargets, isSiiInvoiceEligibleByDate } from '@/windows/custom/shared/fiscalTargets.js';
 import { FiscalStatusBadge } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
 
 const BASE_COLUMNS = [
@@ -54,7 +54,7 @@ export default function InvoiceHeaderTable(props) {
         key: '_siiStatus', type: 'custom', label: siiColLabel,
         render: (row) => (
           <FiscalStatusBadge
-            status={isSifEligibleByDate(row.accountingDate, earliestSiiCutoverDate) ? (row.aeatsiiEstado ?? 'PE') : null}
+            status={isSiiInvoiceEligibleByDate(row, false, earliestSiiCutoverDate) ? (row.aeatsiiEstado ?? 'PE') : null}
           />
         ),
       });

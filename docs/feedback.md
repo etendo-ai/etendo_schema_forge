@@ -3437,3 +3437,56 @@ were found and deliberately left out of scope:
 - **144 active leftover taxes from ETP-4944 on pre-ETP-4944 installs.** Environments installed from
   dataset 1.0.x still hold active System taxes that ETP-4944 dropped from the XML; R59 links their
   BP category but does not deactivate them.
+
+---
+
+## [2026-10-19] ETP-5673 — A form stays dirty forever after a save: two patterns
+
+**Component:** NEO callout responses (`com.etendoerp.go`) and the post-save merge in
+`tools/app-shell/src/hooks/useEntity.js`.
+
+**Symptom:** after a save the header still reports unsaved changes, and a second save PATCHes
+only `{"updated": ...}`. `dirtyHeaderFieldKeys` names a key the user never touched.
+
+**Pattern 1 — a core callout returns a key that is not a column of the tab's table.**
+`NeoCalloutService.inpToCleanName` finds no column for it, keeps the raw name
+(`inpismulticurrencyenabled` → `ismulticurrencyenabled`) and emits it in `updates`.
+`applyCalloutFieldUpdates` applies it to `editing`, and the saved record never has it. ETP-5673
+fixed it in a targeted way in the contacts customizations (`ContactsCalloutSupport`), not in
+shared code. **If it repeats on another window, generalize:** drop unmapped callout keys
+structurally in `NeoCalloutService` (a key with no column on the tab's table) instead of adding
+per-entity lists.
+
+**Pattern 2 — a cleared FK keeps its `$_identifier` through the save.** Core serialises no
+`<fk>$_identifier` for a null FK, so the save response for a cleared FK omits the label key.
+The ETP-5101 merge (`{ ...prev, ...saved }`, "an omitted field keeps its value") kept the stale
+label, which diverged from the `null` the form had set. Fixed generically:
+`mergeSavedRecord` nulls the companion of any FK the response set to empty without a label. In
+ETP-5673 the clear came from a custom form (`BillingPreferencesForm`), not from the callout. The
+callout's own clear path (`handleEntryIdentifierChange`) is guarded by the empty-skip rule in
+`applyCalloutFieldUpdates` and was not on the failing path.
+
+**Known residual (out of scope, not fixed):** the line save path has the same latent merge:
+`DetailView.jsx` (`setSelectedLine(prev => ({ ...prev, ...freshLine }))`, around line 2448) and
+`RecordCreateModal.jsx` (around line 239). If core omits a null FK's label there too, the stale
+label survives the same way. The fix, when it is picked up, is to merge through
+`mergeSavedRecord` instead of a plain spread.
+
+**Lesson:** when a record "stays dirty", print `dirtyHeaderFieldKeys` first. The key it names
+tells you which pattern it is. A plain key means a foreign callout key; a `$_identifier` key means
+the merge kept a stale label. Check the real save response (`curl` the PATCH) before trusting any
+reading of which layer cleared the value.
+
+---
+
+## [2026-12-10] ETP-6361 — Inbox list: shared DataTable 320 px grow floor forces horizontal scroll at 1280 px
+
+**Component:** `tools/app-shell/src/lib/linesColumnWidth.js` (`GROW_COLUMN_MIN_PX`, `listTableMinWidthPx`), shared `DataTable`
+
+**Symptom:** The Invoice Inbox list needs 1337 px, so at a 1280 px viewport (1183 px scroller) it scrolls horizontally by 154 px and the end of the Total column is off screen.
+
+**Root cause:** Every `grow` column is floored at 320 px and a column `minWidth` cannot lower it. Documento is the only growing column; the other columns already take 1017 px.
+
+**Proposal (not done, shared change):** an opt-in column property `growMinWidth` read by `listTableMinWidthPx` in place of `GROW_COLUMN_MIN_PX`. Documento at 166 px or less would fit 1280 px exactly; a 200 px floor still scrolls by 34 px.
+
+**Lesson:** Fixed floors in shared table code leak into every window that has one growing column; expose them as opt-in column properties. See `docs/generated-custom-windows/invoice-inbox.md` ("Rows and cells").

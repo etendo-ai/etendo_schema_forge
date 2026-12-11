@@ -157,6 +157,13 @@ describe('ActionChoiceModal — loading and error', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Something failed');
   });
 
+  it('keeps the line breaks of a multi-line error (one line per failed step)', () => {
+    renderModal({ error: 'First failed\nSecond failed' });
+    const alert = screen.getByRole('alert');
+    expect(alert.textContent).toBe('First failed\nSecond failed');
+    expect(alert.style.whiteSpace).toBe('pre-line');
+  });
+
   it('renders no error block without an error', () => {
     renderModal();
     expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -301,6 +308,24 @@ describe('ActionChoiceModal — single option', () => {
     expect(visited).toEqual([close, cancel, primary(), close]);
     await user.tab({ shift: true });
     expect(primary()).toHaveFocus();
+  });
+
+  // ETP-6516 — a preview drawer stacked on a picker: while focus is inside another aria-modal layer
+  // the trap of the modal underneath must neither move focus nor swallow Tab.
+  it('does not pull focus back while it is inside another aria-modal layer stacked on top', () => {
+    renderSingle();
+    const layer = document.createElement('div');
+    layer.setAttribute('role', 'dialog');
+    layer.setAttribute('aria-modal', 'true');
+    const inner = document.createElement('button');
+    layer.appendChild(inner);
+    document.body.appendChild(layer);
+    inner.focus();
+    const event = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    window.dispatchEvent(event);
+    expect(event.defaultPrevented).toBe(false);
+    expect(inner).toHaveFocus();
+    layer.remove();
   });
 });
 
@@ -576,5 +601,206 @@ describe.each(MODES)('ActionChoiceModal — %s: focus when loading ends', (_, mo
     expect(screen.getByTestId('extra-body')).toBeInTheDocument();
     fireEvent.click(screen.getByTestId(CONTINUE_TEST_ID));
     expect(props.onContinue).toHaveBeenCalledWith(undefined);
+  });
+});
+
+// ETP-6516 — optional primary-button variants (`primaryTone`, `primaryIcon`) and dialog width (`width`).
+// The defaults stay as they were: blue/dark primary, arrow when there are options, 720px.
+describe('ActionChoiceModal — primary tone, icon and width', () => {
+  const primary = () => screen.getByTestId(CONTINUE_TEST_ID);
+  const dialog = () => screen.getByRole('dialog');
+
+  it('keeps the default primary: neutral background, the arrow icon and the 720px dialog', () => {
+    renderModal();
+    expect(primary().style.background).toContain('var(--foreground)');
+    expect(within(primary()).getByTestId('ArrowRight__6f7a22')).toBeInTheDocument();
+    expect(within(primary()).queryByTestId('Check__6f7a22')).toBeNull();
+    expect(dialog().style.width).toBe('720px');
+  });
+
+  it("primaryTone 'danger' paints the primary with the destructive colours", () => {
+    renderModal({ primaryTone: 'danger' });
+    expect(primary().style.background).toContain('var(--destructive)');
+    expect(primary().style.color).toContain('var(--destructive-foreground)');
+  });
+
+  it("primaryTone 'primary' paints the primary with the blue primary token", () => {
+    renderModal({ primaryTone: 'primary' });
+    expect(primary().style.background).toContain('var(--primary)');
+    expect(primary().style.color).toContain('var(--primary-foreground)');
+  });
+
+  // ETP-6516 — `optionTone: 'primary'` (selected card border + radio in blue) and `aboveOptions` (a slot above the cards).
+  it("optionTone 'primary' paints only the selected card's border blue; the default stays dark", () => {
+    const { unmount } = renderModal({ optionTone: 'primary' });
+    const selected = screen.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true');
+    const idle = screen.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'false');
+    expect(selected.style.border).toContain('var(--primary)');
+    expect(idle.style.border).not.toContain('var(--primary)');
+    unmount();
+    renderModal({});
+    const dark = screen.getAllByRole('radio').find((r) => r.getAttribute('aria-checked') === 'true');
+    expect(dark.style.border).toContain('var(--foreground)');
+  });
+
+  it('aboveOptions renders before the choice cards', () => {
+    renderModal({ aboveOptions: <div data-testid="above-slot">above</div> });
+    const slot = screen.getByTestId('above-slot');
+    const firstRadio = screen.getAllByRole('radio')[0];
+    expect(slot.compareDocumentPosition(firstRadio) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it('the default tone stays the dark foreground button', () => {
+    renderModal({});
+    expect(primary().style.background).toContain('var(--foreground)');
+  });
+
+  it("primaryTone 'danger' also applies to a label-only primary (no options)", () => {
+    renderModal({ options: [], defaultOptionId: undefined, primaryLabel: 'Go', primaryTone: 'danger' });
+    expect(primary().style.background).toContain('var(--destructive)');
+    expect(primary()).toHaveTextContent('Go');
+  });
+
+  it("primaryIcon 'check' swaps the arrow for the check icon", () => {
+    renderModal({ primaryIcon: 'check' });
+    expect(within(primary()).getByTestId('Check__6f7a22')).toBeInTheDocument();
+    expect(within(primary()).queryByTestId('ArrowRight__6f7a22')).toBeNull();
+  });
+
+  it('shows the spinner instead of the custom icon while loading', () => {
+    renderModal({ primaryIcon: 'check', loading: true });
+    expect(within(primary()).getByTestId('Loader2__6f7a22')).toBeInTheDocument();
+    expect(within(primary()).queryByTestId('Check__6f7a22')).toBeNull();
+  });
+
+  it('width replaces the dialog width', () => {
+    renderModal({ width: 600 });
+    expect(dialog().style.width).toBe('600px');
+  });
+});
+
+const MULTI = [
+  { id: 'a', label: 'A', description: 'First', testId: 'option-a' },
+  { id: 'b', label: 'B', description: 'Second', testId: 'option-b' },
+  { id: 'c', label: 'C', description: 'Third', testId: 'option-c' },
+];
+const LOCKED_A = [{ ...MULTI[0], locked: true }, MULTI[1], MULTI[2]];
+
+function renderMulti(overrides = {}) {
+  return renderModal({ options: MULTI, defaultOptionId: undefined, selectionMode: 'multiple', ...overrides });
+}
+
+const card = (id) => screen.getByTestId(`option-${id}`);
+
+describe('ActionChoiceModal — multiple selection mode', () => {
+  it('renders a labelled group of checkboxes (no radios), each one its own Tab stop', () => {
+    renderMulti();
+    expect(screen.queryByRole('radiogroup')).toBeNull();
+    expect(screen.queryByRole('radio')).toBeNull();
+    expect(screen.getByRole('group', { name: QUESTION })).toBeInTheDocument();
+    const boxes = screen.getAllByRole('checkbox');
+    expect(boxes).toHaveLength(MULTI.length);
+    for (const box of boxes) {
+      expect(box).toHaveAttribute('aria-checked', 'false');
+      expect(box.tabIndex).toBe(0);
+    }
+  });
+
+  it('toggles a card on and off with clicks when uncontrolled, reporting each change', () => {
+    const onSelectionChange = vi.fn();
+    renderMulti({ onSelectionChange });
+    fireEvent.click(card('b'));
+    expect(card('b')).toHaveAttribute('aria-checked', 'true');
+    expect(onSelectionChange).toHaveBeenLastCalledWith(['b']);
+    fireEvent.click(card('b'));
+    expect(card('b')).toHaveAttribute('aria-checked', 'false');
+    expect(onSelectionChange).toHaveBeenLastCalledWith([]);
+  });
+
+  it('starts from defaultSelectedIds when uncontrolled', () => {
+    renderMulti({ defaultSelectedIds: ['c'] });
+    expect(card('c')).toHaveAttribute('aria-checked', 'true');
+    expect(card('a')).toHaveAttribute('aria-checked', 'false');
+  });
+
+  it('when controlled, a click only reports: the ticks follow selectedIds', () => {
+    const onSelectionChange = vi.fn();
+    const { props, rerender } = renderMulti({ selectedIds: [], onSelectionChange });
+    fireEvent.click(card('a'));
+    expect(onSelectionChange).toHaveBeenCalledWith(['a']);
+    expect(card('a')).toHaveAttribute('aria-checked', 'false');
+    rerender(<ActionChoiceModal {...props} selectedIds={['a']} />);
+    expect(card('a')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('passes onContinue the checked ids in option order, locked ones included', () => {
+    const { props } = renderMulti({ options: LOCKED_A });
+    fireEvent.click(card('c'));
+    fireEvent.click(card('b'));
+    fireEvent.click(primary());
+    expect(props.onContinue).toHaveBeenCalledWith(['a', 'b', 'c']);
+  });
+
+  it('renders a locked card checked and disabled, and a click on it changes nothing', () => {
+    const onSelectionChange = vi.fn();
+    renderMulti({ options: LOCKED_A, onSelectionChange });
+    expect(card('a')).toHaveAttribute('aria-checked', 'true');
+    expect(card('a')).toBeDisabled();
+    fireEvent.click(card('a'));
+    expect(onSelectionChange).not.toHaveBeenCalled();
+    expect(card('a')).toHaveAttribute('aria-checked', 'true');
+  });
+
+  it('Space toggles the focused card; Enter on a card neither toggles nor submits', async () => {
+    const user = userEvent.setup();
+    const { props } = renderMulti();
+    card('b').focus();
+    await user.keyboard(' ');
+    expect(card('b')).toHaveAttribute('aria-checked', 'true');
+    await user.keyboard('{Enter}');
+    expect(card('b')).toHaveAttribute('aria-checked', 'true');
+    expect(props.onContinue).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['the first card when none is locked', MULTI, () => card('a')],
+    ['the first toggleable card, skipping a locked one', LOCKED_A, () => card('b')],
+    ['the primary button when every card is locked', MULTI.map(o => ({ ...o, locked: true })), () => primary()],
+  ])('focuses %s on open', (_, options, expected) => {
+    renderMulti({ options });
+    expect(expected()).toHaveFocus();
+  });
+
+  it('hands the checked ids to primaryDisabled and to a children function', () => {
+    const primaryDisabled = vi.fn(ids => ids.length === 0);
+    const children = vi.fn(ids => <span data-testid={EXTRA}>{ids.join(',')}</span>);
+    renderMulti({ options: LOCKED_A, primaryDisabled, children, defaultSelectedIds: [] });
+    expect(primaryDisabled).toHaveBeenLastCalledWith(['a']);
+    expect(screen.getByTestId(EXTRA)).toHaveTextContent('a');
+    fireEvent.click(card('c'));
+    expect(primaryDisabled).toHaveBeenLastCalledWith(['a', 'c']);
+    expect(screen.getByTestId(EXTRA)).toHaveTextContent('a,c');
+  });
+
+  it('gates the primary on primaryDisabled until a card is ticked', () => {
+    renderMulti({ primaryDisabled: ids => ids.length === 0 });
+    expect(primary()).toBeDisabled();
+    fireEvent.click(card('a'));
+    expect(primary()).toBeEnabled();
+  });
+
+  it('with ONE option falls back to the static single-option card and continues with [id]', () => {
+    const { props } = renderMulti({ options: [SINGLE] });
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    expect(screen.getByTestId(SINGLE.testId).tagName).toBe('DIV');
+    expect(primary()).toHaveFocus();
+    fireEvent.click(primary());
+    expect(props.onContinue).toHaveBeenCalledWith([SINGLE.id]);
+  });
+
+  it('primaryTestId replaces the default test id of the primary button', () => {
+    renderMulti({ primaryTestId: 'custom-submit' });
+    expect(screen.getByTestId('custom-submit')).toHaveTextContent('continue');
+    expect(screen.queryByTestId(CONTINUE_TEST_ID)).toBeNull();
   });
 });

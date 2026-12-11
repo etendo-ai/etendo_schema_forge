@@ -1,17 +1,25 @@
 import { useState, useEffect } from 'react';
 
+// Each error status opens its own Resolve Error modal flow: IN (invalid) and AE (partially
+// accepted) carry an action; ER (rejected) is informational only, because a rejected invoice is
+// never resent — it is corrected with a corrective invoice. Only a mix of statuses is refused.
+const RESOLVABLE_ERROR_STATUSES = ['IN', 'AE', 'ER'];
+
 function getSelectedErrorType(rows) {
   if (!rows.length) return null;
-  if (rows.every(r => r.verifactuSendingStatus === 'IN')) return 'IN';
-  if (rows.every(r => r.verifactuSendingStatus === 'AE')) return 'AE';
+  const status = rows[0].verifactuSendingStatus;
+  if (RESOLVABLE_ERROR_STATUSES.includes(status) && rows.every(r => r.verifactuSendingStatus === status)) {
+    return status;
+  }
   return 'mixed';
 }
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { neoBase } from '@/components/related-documents/helpers.js';
 import { Checkbox } from '@/components/ui/checkbox';
-import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, PAGE_SIZE, ExportIcon, useFmSelection, buildCsvAndDownload, fetchCsvAndDownload, selectedRowClassName } from './FmPrimitives.jsx';
+import { StatusPill, NumFactura, ScrollSentinel, isErrorStatus, ExportIcon, useFmSelection, buildCsvAndDownload, fetchCsvAndDownload, selectedRowClassName, statusLabel } from './FmPrimitives.jsx';
 import { mapVfStatus } from '../shared/useFiscalStatus.js';
+import { pageRange, splitPage, usePagedList, fetchAllListRows } from './fmPaging.js';
 import {
   VF_SPEC,
   VF_ACEPTADAS_ENTITY,
@@ -27,14 +35,18 @@ const FILTER_PROBLEMS = 'problems';
 
 const INVOICE_FK_FIELD = 'invoice';
 
-const VF_CORRECT_EXPORT_COLS = [
-  { label: 'Invoice No.',    get: r => r['invoice$documentNo'] ?? r['invoice$_identifier']?.split(/\s[–-]\s/)[0]?.trim() ?? r.invoice ?? '' },
-  { label: 'Operation Type', get: r => r['typeOperation$_identifier'] ?? r.typeOperation ?? '' },
-  { label: 'CSV',            get: r => r.cSV ?? '' },
-  { label: 'Status',         get: r => mapVfStatus(r.verifactuSendingStatus ?? '') },
-  { label: 'Error Code',     get: r => r.codeError ?? '' },
-  { label: 'Error Reason',   get: r => r.errorReason ?? '' },
-];
+// One column definition for both exports (correct tab: server fetch; problems tab: loaded
+// rows). Headers use the grid's keys; status carries the StatusPill label (ETP-6598).
+function buildVfExportCols(ui) {
+  return [
+    { label: ui('fiscalMonitor.col.invoiceNumber'), get: r => r['invoice$documentNo'] ?? r['invoice$_identifier']?.split(/\s[–-]\s/)[0]?.trim() ?? r.invoice ?? '' },
+    { label: ui('fiscalMonitor.col.operationType'), get: r => r['typeOperation$_identifier'] ?? r.typeOperation ?? '' },
+    { label: ui('fiscalMonitor.col.csv'),           get: r => r.cSV ?? '' },
+    { label: ui('fiscalMonitor.col.status'),        get: r => statusLabel(ui, mapVfStatus(r.verifactuSendingStatus ?? '')) ?? '' },
+    { label: ui('fiscalMonitor.col.errorCode'),     get: r => r.codeError ?? '' },
+    { label: ui('fiscalMonitor.col.errorReason'),   get: r => r.errorReason ?? '' },
+  ];
+}
 
 // Extract human-readable invoice number from a row.
 // NEO includes $documentNo / $_identifier companion fields for FK columns.
@@ -59,38 +71,28 @@ function parseTypeLabel(row) {
  * counts above it.
  */
 async function fetchCorrect(apiFetch, orgId, page, earliestCutoverDate) {
-  const params = new URLSearchParams({
-    _org:      orgId,
-    _startRow: String((page - 1) * PAGE_SIZE),
-    _endRow:   String(page * PAGE_SIZE),
-  });
+  // Inclusive range + one peek row (fmPaging, ETP-6598).
+  const params = new URLSearchParams({ _org: orgId, ...pageRange(page) });
   const criteria = buildCutoverCriteria(earliestCutoverDate, VF_DATE_FIELD);
   if (criteria.length) params.set('criteria', JSON.stringify(criteria));
   const res = await apiFetch(`/${VF_SPEC}/${encodeURIComponent(VF_ACEPTADAS_ENTITY)}?${params}`);
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   const json = await res.json();
-  return { data: json?.response?.data ?? [], totalRows: json?.response?.totalRows ?? 0 };
+  return splitPage(json?.response?.data);
 }
 
 async function fetchProblems(apiFetch, orgId, earliestCutoverDate) {
   const criteria = buildCutoverCriteria(earliestCutoverDate, VF_DATE_FIELD);
   const base = { _org: orgId };
   if (criteria.length) base.criteria = JSON.stringify(criteria);
+  // All rows of each problem entity: a read without a range is capped at NEO's default
+  // 0..100, so they are read chunk by chunk (ETP-6598).
   const [partial, rejected, invalid] = await Promise.all([
-    apiFetch(`/${VF_SPEC}/${encodeURIComponent(VF_PARCIAL_ENTITY)}?${new URLSearchParams(base)}`).then(r => r.json()),
-    apiFetch(`/${VF_SPEC}/${encodeURIComponent(VF_RECHAZADAS_ENTITY)}?${new URLSearchParams(base)}`).then(r => r.json()),
-    apiFetch(`/${VF_SPEC}/${encodeURIComponent(VF_INVALIDAS_ENTITY)}?${new URLSearchParams(base)}`).then(r => r.json()),
+    fetchAllListRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_PARCIAL_ENTITY)}`, base),
+    fetchAllListRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_RECHAZADAS_ENTITY)}`, base),
+    fetchAllListRows(apiFetch, `/${VF_SPEC}/${encodeURIComponent(VF_INVALIDAS_ENTITY)}`, base),
   ]);
-  const data  = [
-    ...(partial?.response?.data  ?? []),
-    ...(rejected?.response?.data ?? []),
-    ...(invalid?.response?.data  ?? []),
-  ];
-  const totalRows =
-    (partial?.response?.totalRows  ?? 0) +
-    (rejected?.response?.totalRows ?? 0) +
-    (invalid?.response?.totalRows  ?? 0);
-  return { data, totalRows };
+  return { data: [...partial, ...rejected, ...invalid], hasMore: false };
 }
 
 export default function VerifactuMonitorSection({
@@ -104,8 +106,7 @@ export default function VerifactuMonitorSection({
   const apiFetch = useApiFetch(neoBase(apiBaseUrl));
   const [activeTab, setActiveTab] = useState(FILTER_CORRECT);
   const [page, setPage]           = useState(1);
-  const [rows, setRows]           = useState([]);
-  const [totalRows, setTotalRows] = useState(0);
+  const { rows, hasMore, setList, applyPage } = usePagedList();
   const [loading, setLoading]     = useState(true);
   const [error, setError]         = useState(null);
   const { selectedIds, setSelectedIds, allSelected, someSelected, handleToggleAll, handleToggleRow } = useFmSelection(rows);
@@ -121,8 +122,7 @@ export default function VerifactuMonitorSection({
       const filtered = activeTab === FILTER_PROBLEMS
         ? mockRows.filter(r => mapVfStatus(r.verifactuSendingStatus) !== 'accepted')
         : mockRows.filter(r => mapVfStatus(r.verifactuSendingStatus) === 'accepted');
-      setRows(filtered);
-      setTotalRows(filtered.length);
+      setList(filtered);
       setLoading(false);
       setError(null);
       return;
@@ -134,17 +134,16 @@ export default function VerifactuMonitorSection({
       ? fetchProblems(apiFetch, orgId, earliestCutoverDate)
       : fetchCorrect(apiFetch, orgId, page, earliestCutoverDate);
     fetcher
-      .then(({ data, totalRows }) => {
+      .then(({ data, hasMore: more }) => {
         // Problems tab loads all at once; correct tab accumulates on scroll
-        setRows(prev => (activeTab === FILTER_PROBLEMS || page === 1) ? data : [...prev, ...data]);
-        setTotalRows(totalRows);
+        applyPage(activeTab === FILTER_PROBLEMS ? 1 : page, { data, hasMore: more });
       })
       .catch(e => setError(e.message))
       .finally(() => setLoading(false));
-  }, [orgId, activeTab, page, apiFetch, mockRows, refreshKey, earliestCutoverDate]);
+  }, [orgId, activeTab, page, apiFetch, mockRows, refreshKey, earliestCutoverDate, setList, applyPage]);
 
   // Reset to first page, rows and selection when tab changes
-  useEffect(() => { setPage(1); setRows([]); setSelectedIds(new Set()); }, [activeTab, setSelectedIds]);
+  useEffect(() => { setPage(1); setList([]); setSelectedIds(new Set()); }, [activeTab, setList, setSelectedIds]);
 
   async function handleExport() {
     if (exporting) return;
@@ -159,18 +158,11 @@ export default function VerifactuMonitorSection({
           `/${VF_SPEC}/${encodeURIComponent(VF_ACEPTADAS_ENTITY)}`,
           params,
           'verifactu_correct',
-          VF_CORRECT_EXPORT_COLS,
+          buildVfExportCols(ui),
         );
       } else {
         // Problems tab loads all rows at once (no pagination) — client-side export is complete
-        buildCsvAndDownload('verifactu_problems', [
-          { label: 'Invoice No.',    get: r => parseInvoiceNo(r) },
-          { label: 'Operation Type', get: r => parseTypeLabel(r) },
-          { label: 'CSV',            get: r => r.cSV ?? '' },
-          { label: 'Status',         get: r => mapVfStatus(r.verifactuSendingStatus ?? '') },
-          { label: 'Error Code',     get: r => r.codeError ?? '' },
-          { label: 'Error Reason',   get: r => r.errorReason ?? '' },
-        ], rows);
+        buildCsvAndDownload('verifactu_problems', buildVfExportCols(ui), rows);
       }
     } finally {
       setExporting(false);
@@ -291,7 +283,7 @@ export default function VerifactuMonitorSection({
             </tbody>
           </table>
           <ScrollSentinel
-            hasMore={rows.length < totalRows}
+            hasMore={hasMore}
             loading={loading}
             onVisible={() => setPage(p => p + 1)}
             data-testid="ScrollSentinel__8c1785" />

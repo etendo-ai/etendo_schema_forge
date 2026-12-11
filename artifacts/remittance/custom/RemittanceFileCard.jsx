@@ -3,13 +3,17 @@ import { WarningIcon, ArrowsClockwiseIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { Button } from '@/components/ui/button';
+import { toast, notifyAfterReload } from '@/lib/notify.jsx';
 import { RecordLink } from '@/components/contract-ui/RecordLink.jsx';
 import {
   fetchFileReadiness,
+  fileActionErrorMessage,
   groupReadinessProblems,
   isCreditorIdProblem,
   readinessProblemText,
+  refreshRemittanceLine,
 } from './remittanceFileApi.js';
+import { clearDueSettledLines, refreshRemittanceInPlace, registerReadinessRecheck, setConfirmBlockedByReadiness, setDueSettledLines } from './dueSettledLinesStore.js';
 
 // ETP-6247 — light and consistent with the app's notices (InfoBanner tokens): a left-accented strip, not a
 // card with a header, so it does not dominate the page. Problems: warning strip; ready: one discreet line.
@@ -26,6 +30,30 @@ export function problemFixRoute(scope, ids) {
   if (scope === 'account') return ids.accountId ? `/financial-account/${encodeURIComponent(ids.accountId)}?edit=true` : null;
   if (scope === 'org') return ids.organizationId ? `/organization/${encodeURIComponent(ids.organizationId)}` : null;
   return null;
+}
+
+/**
+ * ETP-6516 — the one refresh: `refreshLine` for the line, then the success toast «Línea actualizada.» and an
+ * IN-PLACE refresh of the data (the record's lines, total and count, and the readiness check) through the callbacks
+ * the window registered in dueSettledLinesStore: no page reload, so scroll and form state survive. Only when none is
+ * registered (no detail view mounted) does it fall back to parking the toast and reloading the page. A refusal is
+ * toasted and nothing is refreshed. Used by the ↺ inside «A remesar» of the flagged line in the grid (the remittance route).
+ * Resolves to true when the refresh succeeded, false when it failed.
+ */
+export async function refreshLineAndUpdate({ apiFetch, remittanceId, lineId, ui }) {
+  try {
+    await refreshRemittanceLine(apiFetch, remittanceId, lineId);
+  } catch (err) {
+    toast.error(fileActionErrorMessage(err, ui, 'remittanceLineRefreshError'));
+    return false;
+  }
+  if (refreshRemittanceInPlace(remittanceId)) {
+    toast.success(ui('remittanceLineRefreshed'));
+  } else {
+    notifyAfterReload('success', ui('remittanceLineRefreshed'));
+    window.location.reload();
+  }
+  return true;
 }
 
 // The sentence as the backend wrote it: it already names the contact or the invoice, and a contact
@@ -151,6 +179,13 @@ function ReadinessCard({ data, apiBaseUrl, creditorValid = false }) {
   }, [apiFetch, remittanceId]);
 
   useEffect(() => { load(); }, [load, data.updated, data.financialAccount]);
+  // ETP-6516 — the ↺ of a flagged line re-runs this check after refreshing the line (refreshRemittanceInPlace), without a reload.
+  useEffect(() => registerReadinessRecheck(remittanceId, load), [remittanceId, load]);
+
+  // ETP-6516 — the grid's ↺ of a line flagged «due settled» is the only way to refresh it (dueSettledLinesStore); the panel just names the problem.
+  const fetchedProblems = state.readiness?.problems;
+  useEffect(() => { setDueSettledLines(remittanceId, fetchedProblems); }, [remittanceId, fetchedProblems]);
+  useEffect(() => () => clearDueSettledLines(remittanceId), [remittanceId]);
 
   // ETP-6247 — the creditor identifier is an input of «Datos para el fichero SEPA» saved with the header; here a
   // creditor-id problem (none valid or computable, or an invalid own one) is a plain sentence that points to it.
@@ -165,6 +200,10 @@ function ReadinessCard({ data, apiBaseUrl, creditorValid = false }) {
   const { loading, failed } = state;
   const problems = (state.readiness?.problems ?? []).filter((problem) => !(creditorValid && isCreditorIdProblem(problem)));
   const readiness = state.readiness && { ...state.readiness, problems, ready: state.readiness.ready || problems.length === 0 };
+  // The header's «Confirmar» follows the same state as the strip below: disabled exactly while it shows problems.
+  const blocked = !failed && Boolean(readiness) && !readiness.ready;
+  useEffect(() => { setConfirmBlockedByReadiness(remittanceId, blocked); }, [remittanceId, blocked]);
+  useEffect(() => () => setConfirmBlockedByReadiness(remittanceId, false), [remittanceId]);
   const recheck = (
     <Button
       type="button"

@@ -656,3 +656,11 @@ for the shared rate rules, completed-document lock, line conversion and pricing 
 ## Rate and cost fields are numeric — ETP-6342
 
 Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. `eTGOCurrencyRate` (`EM_ETGO_Currency_Rate`) on the `quotation` entity is now `decimal` in the contract (`tsType: number`).
+
+## Responsive record toolbar — ETP-5612
+
+`window.recordToolbarOverflow: true` (see `docs/ui-customization.md` §9g and `docs/decisions-reference.md`).
+At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
+⋮, above the existing menu items. Overflowable secondaries: print/send icon, delete, copy link, clone, send. Primary: confirm / send to evaluation.
+Left badges (status pill (no extra badges)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
+panel is "Otros estados". Above 1280 px at most 5 buttons stay.

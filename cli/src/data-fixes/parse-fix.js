@@ -31,7 +31,7 @@
  * `@apply`, no ledger row, and its ledger rows never move a tenant's watermark. It runs only when
  * an operator names it with `--fix <id>`, and then only for a tenant whose chain is already current
  * up to the fix's own date (see run.js `optInChainGate`). For a switch an environment makes once,
- * at a moment the operator chooses — e.g. R37-tenant-subscription-backfill. Absent (or `false`) =>
+ * at a moment the operator chooses — e.g. R37-tenant-subscription-backfill (retired by ETP-6515). Absent (or `false`) =>
  * an ordinary chain fix. Any other value is rejected, so a typo never silently re-enters the chain.
  *
  * The `fix_id` is the file name without the `.sql` extension (the leading

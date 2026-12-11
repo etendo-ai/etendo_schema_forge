@@ -1,6 +1,7 @@
 import React, {
   forwardRef,
   useCallback,
+  useContext,
   useEffect,
   useImperativeHandle,
   useLayoutEffect,
@@ -10,7 +11,7 @@ import React, {
 } from 'react';
 import { StackIcon, MagnifyingGlassIcon, PencilSimpleIcon, TrashIcon } from '@phosphor-icons/react';
 import { QUICK_ACTIONS_PILL_CLASS } from './quickActionsStyle.js';
-import { toast } from 'sonner';
+import { toast } from '@/lib/notify.jsx';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -26,6 +27,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { resolveLookupDrawer } from './lookupDrawers.js';
 import { resolveColumnLink } from './fkNavigation.js';
 import { ResettableAmountInput } from './ResettableAmountInput.jsx';
+import { InPlaceAmountOverrideContext } from './InPlaceAmountOverrideContext.js';
 import { RecordLink } from './RecordLink.jsx';
 import { committedItemFromRow } from './selectorSelection.js';
 import { renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
@@ -43,6 +45,7 @@ import { getContactsTextFieldError } from './contactsFieldValidation.js';
 import { MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { NUMERIC_FIELD_TYPES, TWO_DECIMAL_FIELD_TYPES } from '@/lib/numericFieldTypes.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
+import { formatCalendarDate, parseCalendarDate } from '@/lib/dateOnly.js';
 // ETP-4529 — shared "Dimensiones contables" expand-row UX (extracted from
 // AmortizationLinesTable.jsx). ETP-4610 moved the per-row entry point from a fixed
 // grid column (DimSummary, no longer used here) to a hover action + the existing
@@ -644,8 +647,16 @@ function computeLineCellStyle({ editable, isNumeric, col, idx }) {
  * edit; a refused value is toasted and stays on screen.
  */
 function renderInPlaceAmountCell({ col, row, locale, t, onCommit }) {
+  return <InPlaceAmountCell col={col} row={row} locale={locale} t={t} onCommit={onCommit} data-testid="InPlaceAmountCell__6516" />;
+}
+
+// A component (not a plain function) only so it can read InPlaceAmountOverrideContext: a window route may
+// swap the ↺ of some rows (opt-in, null by default → the normal reset).
+function InPlaceAmountCell({ col, row, locale, t, onCommit }) {
+  const overrideFor = useContext(InPlaceAmountOverrideContext);
   const { resetToField, maxField } = col.editInPlace;
   const currency = col.currencyField ? resolveRowCurrency(row, col, undefined) : undefined;
+  const override = overrideFor?.(row, { currency }) ?? null;
   // ETP-6247 CP-20 — an `amount` column is money with 2 decimals: a pasted value is rounded to them.
   return (
     <ResettableAmountInput
@@ -657,6 +668,9 @@ function renderInPlaceAmountCell({ col, row, locale, t, onCommit }) {
       onInvalid={(message) => toast.error(message)}
       ariaLabel={resolveColumnLabel(col, locale, t)}
       pasteMaxDecimals={col.type === 'amount' ? 2 : null}
+      onResetOverride={override?.onReset}
+      resetLabel={override?.label}
+      tone={override?.tone}
       data-testid={`line-in-place-${col.key}-${row.id}`} />
   );
 }
@@ -831,18 +845,12 @@ function renderBooleanCell(value, ui) {
   return <span className="text-muted-foreground">—</span>;
 }
 
+// ETP-6247: dd/mm/yyyy (2-digit day and month) through the canonical date-only formatter, so the
+// calendar day never shifts with the host timezone and every inline grid reads the same.
 function renderDateCell(raw, locale) {
   if (!raw) return <span className="text-muted-foreground">—</span>;
-  const parsed = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? new Date(raw + 'T00:00:00') : new Date(raw);
-  if (Number.isNaN(parsed.getTime())) return <span>{String(raw)}</span>;
-  const localeTag = typeof locale === 'string' && locale
-    ? locale.replace(/_/g, '-')
-    : undefined;
-  try {
-    return <span>{parsed.toLocaleDateString(localeTag)}</span>;
-  } catch {
-    return <span>{parsed.toLocaleDateString()}</span>;
-  }
+  if (!parseCalendarDate(raw)) return <span>{String(raw)}</span>;
+  return <span>{formatCalendarDate(raw, locale || undefined)}</span>;
 }
 
 // Line-level `amount` cells show no currency symbol by default — the currency belongs to the

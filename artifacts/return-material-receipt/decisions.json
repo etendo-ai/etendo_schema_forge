@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "recordToolbarOverflow": true,
     "category": "sales",
     "name": "Return Material Receipt",
     "agentPrompt": "#REF#agent-prompts/return-material-receipt/spec.md",

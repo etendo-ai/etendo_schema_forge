@@ -101,6 +101,11 @@ function classify(part) {
   return TEXT_MEDIA_TYPES.has(mediaType) || TEXT_EXTENSIONS.test(filename) ? 'text' : null;
 }
 
+/** True when the file part is a table this module reads (csv, tsv, txt, xlsx); the rest it reports as unsupported. */
+export function isTabularAttachment(part) {
+  return classify(part) !== null;
+}
+
 function textToSection(filename, bytes, limits) {
   const lines = bytes.toString('utf8').replace(/^\uFEFF/, '').split(/\r?\n/);
   while (lines.length && lines.at(-1) === '') lines.pop();

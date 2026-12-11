@@ -1,4 +1,5 @@
 // @covers artifacts/remittance/custom/RemittanceFileCard.jsx
+// @covers artifacts/remittance/custom/dueSettledLinesStore.js
 //
 // The SEPA file block of a remittance: «Antes de confirmar» while pending (fileReadiness and its
 // problems, each group linked to where it is fixed) (a processed remittance shows nothing here). Rendered with the real remittanceFileApi, RecordLink,
@@ -22,13 +23,15 @@ vi.mock('@/windows/custom/shared/pdfUtils.js', async (importOriginal) => ({
 }));
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
-const mockDictionary = { 'backendError.remittanceFileNotProcessed': 'T:fileNotProcessed' };
+const mockDictionary = {
+  'backendError.remittanceFileNotProcessed': 'T:fileNotProcessed',
+};
 const mockUi = (key, params) => mockDictionary[key] ?? (params ? `${key}:${JSON.stringify(params)}` : key);
 vi.mock('@/i18n', () => ({ useUI: () => mockUi }));
 
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { toast } from 'sonner';
-import RemittanceFileCard, { isProcessedRemittance, problemFixRoute } from '@generated/remittance/custom/RemittanceFileCard.jsx';
+import { getDueSettledLines, setDueSettledLines, clearDueSettledLines, dueSettledFreeAmount, registerRecordRefresh, refreshRemittanceInPlace, useConfirmBlockedByReadiness } from '@generated/remittance/custom/dueSettledLinesStore.js';
+import RemittanceFileCard, { isProcessedRemittance, problemFixRoute, refreshLineAndUpdate } from '@generated/remittance/custom/RemittanceFileCard.jsx';
 
 const API = '/sws/neo/remittance';
 const PENDING = { id: 'rem-1', processed: false, updated: 'T1', financialAccount: 'acc-1' };
@@ -162,6 +165,60 @@ describe('RemittanceFileCard — «Antes de confirmar» (pending)', () => {
   });
 });
 
+// The header's «Confirmar» (route draftMode.useConfirmBlock) reads this flag; the probe stands in for it.
+function ConfirmProbe({ id = 'rem-1' }) {
+  return <span data-testid="confirm-probe">{useConfirmBlockedByReadiness(id) ? 'blocked' : 'enabled'}</span>;
+}
+function renderCardWithProbe(data = PENDING) {
+  return render(<><ConfirmProbe /><RemittanceFileCard data={data} apiBaseUrl={API} /></>);
+}
+
+describe('RemittanceFileCard — header «Confirmar» follows the readiness', () => {
+  const PROBLEMS = { problems: [{ scope: 'org', organizationId: 'org-1', message: 'Sin NIF' }] };
+
+  it('is blocked while the card lists problems', async () => {
+    mockApiFetch.mockResolvedValue(readiness(PROBLEMS));
+    renderCardWithProbe();
+    await screen.findByTestId('remittance-file-readiness-problems');
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('blocked');
+  });
+
+  it('stays enabled when the remittance is ready', async () => {
+    mockApiFetch.mockResolvedValue(readiness({ ready: true }));
+    renderCardWithProbe();
+    await waitFor(() => expect(actionCalls('fileReadiness')).toHaveLength(1));
+    await act(async () => {});
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled');
+  });
+
+  it('stays enabled while the check is loading and when it failed to load', async () => {
+    const pending = deferred();
+    mockApiFetch.mockReturnValueOnce(pending.promise);
+    const { unmount } = renderCardWithProbe();
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled');
+    unmount();
+    mockApiFetch.mockResolvedValue(jsonResponse({}, { ok: false, status: 500 }));
+    renderCardWithProbe();
+    await screen.findByTestId('remittance-file-readiness-error');
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled');
+  });
+
+  it('is re-enabled when «Volver a comprobar» finds the problems cleared, and cleared when the card goes away', async () => {
+    mockApiFetch.mockResolvedValueOnce(readiness(PROBLEMS)).mockResolvedValueOnce(readiness({ ready: true }));
+    const { rerender } = renderCardWithProbe();
+    await screen.findByTestId('remittance-file-readiness-problems');
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('blocked');
+    await act(async () => { fireEvent.click(screen.getByTestId('remittance-file-readiness-recheck')); });
+    await waitFor(() => expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled'));
+
+    mockApiFetch.mockResolvedValue(readiness(PROBLEMS));
+    rerender(<><ConfirmProbe /><RemittanceFileCard data={{ ...PENDING, updated: 'T2' }} apiBaseUrl={API} /></>);
+    await waitFor(() => expect(screen.getByTestId('confirm-probe')).toHaveTextContent('blocked'));
+    rerender(<><ConfirmProbe /><RemittanceFileCard data={PROCESSED} apiBaseUrl={API} /></>);
+    expect(screen.getByTestId('confirm-probe')).toHaveTextContent('enabled');
+  });
+});
+
 describe('RemittanceFileCard — creditor identifier problem', () => {
   const NO_ID = { scope: 'account', accountId: 'acc-1', code: 'ETGO_RemittanceFileAccountNoCreditorId', message: 'Falta el identificador', suggestedCreditorId: null };
   const INVALID = { scope: 'account', accountId: 'acc-1', code: 'ETGO_RemittanceFileAccountInvalidCreditorId', message: 'El identificador es incorrecto' };
@@ -209,5 +266,145 @@ describe('RemittanceFileCard — processed', () => {
     expect(container).toBeEmptyDOMElement();
     expect(mockApiFetch).not.toHaveBeenCalled();
     expect(mockRootFetch).not.toHaveBeenCalled();
+  });
+});
+
+// ETP-6516 — a payment registered on the invoice after its line was added: the panel only names the problem; the
+// refresh is the ↺ inside «A remesar» of the line (remittance route), fed by the flagged-lines store.
+describe('RemittanceFileCard — due settled', () => {
+  const SETTLED = {
+    scope: 'line', lineId: 'line-1', businessPartnerId: 'bp-1', businessPartnerName: 'Acme', documentNo: 'FV1000103',
+    code: 'ETGO_RemittanceFileLineDueSettled', message: 'La factura FV1000103 recibió un cobro después de añadirla.',
+  };
+  const AMOUNT = { scope: 'line', lineId: 'line-2', businessPartnerId: 'bp-2', code: 'ETGO_RemittanceFileLineAmountInvalid', message: 'El importe es mayor que el pendiente.' };
+
+  it('shows the message and offers no refresh button next to it (the ↺ of the line does the refresh)', async () => {
+    mockApiFetch.mockResolvedValue(readiness({ ready: false, problems: [SETTLED, AMOUNT] }));
+    renderCard(PENDING);
+    await screen.findByTestId('remittance-file-readiness-problems');
+    const sentence = screen.getAllByTestId('remittance-file-problem').find((el) => el.getAttribute('data-code') === 'ETGO_RemittanceFileLineDueSettled');
+    expect(sentence).toHaveTextContent('La factura FV1000103 recibió un cobro después de añadirla.');
+    expect(screen.queryByTestId('remittance-file-refresh-line')).toBeNull();
+    expect(sentence.querySelector('button')).toBeNull();
+    expect(actionCalls('refreshLine')).toHaveLength(0);
+  });
+
+  // The grid's ↺ of a flagged line reads these (dueSettledLinesStore → the remittance route).
+  describe('flagged lines store (read by the grid\'s ↺)', () => {
+    const FLAGGED = { ...SETTLED, params: ['Acme', 'FV1000103', '9.52'] };
+
+    afterEach(() => { clearDueSettledLines('rem-1'); });
+
+    it('is written from the readiness the card already fetched: only due-settled lines, with the free amount', async () => {
+      mockApiFetch.mockResolvedValue(readiness({ ready: false, problems: [FLAGGED, AMOUNT] }));
+      renderCard(PENDING);
+      await screen.findByTestId('remittance-file-readiness-problems');
+      expect(getDueSettledLines()).toEqual({ remittanceId: 'rem-1', lines: { 'line-1': { amount: 9.52 } } });
+    });
+
+    it('is cleared when the card goes away, so a stale flag never survives the window', async () => {
+      mockApiFetch.mockResolvedValue(readiness({ ready: false, problems: [FLAGGED] }));
+      const { unmount } = renderCard(PENDING);
+      await screen.findByTestId('remittance-file-readiness-problems');
+      expect(Object.keys(getDueSettledLines().lines)).toEqual(['line-1']);
+      unmount();
+      expect(getDueSettledLines().lines).toEqual({});
+    });
+
+    it('is cleared when a re-check no longer reports the problem', async () => {
+      mockApiFetch.mockResolvedValueOnce(readiness({ ready: false, problems: [FLAGGED] }))
+        .mockResolvedValueOnce(readiness({ ready: true, problems: [] }));
+      renderCard(PENDING);
+      await screen.findByTestId('remittance-file-readiness-problems');
+      await act(async () => { fireEvent.click(screen.getByTestId('remittance-file-readiness-recheck')); });
+      await waitFor(() => expect(getDueSettledLines().lines).toEqual({}));
+    });
+
+    it('keeps the amount null when the problem carries no usable free amount', () => {
+      expect(dueSettledFreeAmount({ params: ['Acme', 'FV1'] })).toBeNull();
+      expect(dueSettledFreeAmount({ params: ['Acme', 'FV1', 'abc'] })).toBeNull();
+      expect(dueSettledFreeAmount({})).toBeNull();
+      setDueSettledLines('rem-1', [SETTLED]);
+      expect(getDueSettledLines().lines['line-1']).toEqual({ amount: null });
+    });
+
+    it('an older card\'s cleanup does not wipe the flags of another remittance', () => {
+      setDueSettledLines('rem-2', [FLAGGED]);
+      clearDueSettledLines('rem-1');
+      expect(getDueSettledLines().remittanceId).toBe('rem-2');
+      clearDueSettledLines('rem-2');
+      expect(getDueSettledLines().lines).toEqual({});
+    });
+  });
+});
+
+// ETP-6516 — the ↺ refresh, in place: the line refresh, then the registered record refetch + this card's re-check.
+describe('refreshLineAndUpdate / refreshRemittanceInPlace', () => {
+  const ui = (key) => key;
+  const FLAGGED = {
+    scope: 'line', lineId: 'line-1', businessPartnerId: 'bp-1', businessPartnerName: 'Acme', documentNo: 'FV1',
+    code: 'ETGO_RemittanceFileLineDueSettled', message: 'Cobro posterior.', params: ['Acme', 'FV1', '9.52'],
+  };
+  let originalLocation;
+  beforeEach(() => {
+    originalLocation = window.location;
+    Object.defineProperty(window, 'location', { configurable: true, writable: true, value: { ...originalLocation, reload: vi.fn() } });
+    window.sessionStorage.clear();
+  });
+  afterEach(() => {
+    Object.defineProperty(window, 'location', { configurable: true, writable: true, value: originalLocation });
+    clearDueSettledLines('rem-1');
+  });
+
+  it('refreshes the line, re-reads the record and re-runs the readiness check of the mounted card, with no reload', async () => {
+    mockApiFetch
+      .mockResolvedValueOnce(readiness({ ready: false, problems: [FLAGGED] }))
+      .mockResolvedValueOnce(jsonResponse({ response: { data: { refreshed: true, amount: 9.52 } } }))
+      .mockResolvedValueOnce(readiness({ ready: true, problems: [] }));
+    const refreshRecord = vi.fn();
+    const unregister = registerRecordRefresh('rem-1', refreshRecord);
+    renderCard(PENDING);
+    await screen.findByTestId('remittance-file-readiness-problems');
+    await act(async () => {
+      expect(await refreshLineAndUpdate({ apiFetch: mockApiFetch, remittanceId: 'rem-1', lineId: 'line-1', ui })).toBe(true);
+    });
+    expect(refreshRecord).toHaveBeenCalledTimes(1);
+    expect(actionCalls('refreshLine')).toHaveLength(1);
+    await waitFor(() => expect(actionCalls('fileReadiness')).toHaveLength(2));
+    await waitFor(() => expect(screen.queryByTestId('remittance-file-readiness')).toBeNull());
+    expect(window.location.reload).not.toHaveBeenCalled();
+    expect(window.sessionStorage.getItem('sf.pendingNotifications')).toBeNull();
+    unregister();
+  });
+
+  it('a failed refresh toasts the error and refreshes nothing', async () => {
+    mockApiFetch.mockResolvedValue(jsonResponse({ error: { message: 'raw', messageKeys: ['ETGO_RemittanceLineRefreshNoDue'] } }, { ok: false, status: 422 }));
+    const refreshRecord = vi.fn();
+    const unregister = registerRecordRefresh('rem-1', refreshRecord);
+    expect(await refreshLineAndUpdate({ apiFetch: mockApiFetch, remittanceId: 'rem-1', lineId: 'line-1', ui })).toBe(false);
+    expect(refreshRecord).not.toHaveBeenCalled();
+    expect(window.location.reload).not.toHaveBeenCalled();
+    unregister();
+  });
+
+  it('falls back to the page reload (toast parked) when no record refresh is registered', async () => {
+    mockApiFetch.mockResolvedValue(jsonResponse({ response: { data: { refreshed: true } } }));
+    expect(await refreshLineAndUpdate({ apiFetch: mockApiFetch, remittanceId: 'rem-1', lineId: 'line-1', ui })).toBe(true);
+    expect(window.location.reload).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(window.sessionStorage.getItem('sf.pendingNotifications'))[0]).toMatchObject({ tone: 'success' });
+  });
+
+  it('the registry is keyed by remittance and unregistering (or a newer registration) wins', () => {
+    const first = vi.fn();
+    const second = vi.fn();
+    const offFirst = registerRecordRefresh('rem-1', first);
+    expect(refreshRemittanceInPlace('rem-2')).toBe(false);
+    const offSecond = registerRecordRefresh('rem-1', second);
+    offFirst(); // an older registration's cleanup must not drop the newer one
+    expect(refreshRemittanceInPlace('rem-1')).toBe(true);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    offSecond();
+    expect(refreshRemittanceInPlace('rem-1')).toBe(false);
   });
 });

@@ -13,6 +13,12 @@ export const ATTACHED_NOTE = /^\[Archivo adjunto "(.*)"\]$/;
 export const attachedNote = name => `[Archivo adjunto "${name}"]`;
 
 /**
+ * Text parts of one message belong to different agent steps (text, tool calls, more text): they
+ * are separate paragraphs. Deltas of a single part are already one string, so streaming is unaffected.
+ */
+export const TEXT_PARTS_SEPARATOR = '\n\n';
+
+/**
  * Text of a UIMessage: only `text` parts, never tool inputs, outputs or attachment notes.
  * A message typed literally as `[Archivo adjunto "x"]` is treated as a note and left out.
  */
@@ -21,7 +27,8 @@ export function uiMessageText(message) {
   return (message?.parts || [])
     .filter(part => part.type === 'text' && !ATTACHED_NOTE.test(part.text))
     .map(part => part.text)
-    .join('');
+    .filter(text => text && text.trim())
+    .join(TEXT_PARTS_SEPARATOR);
 }
 
 /** Conversation title from the first user message, single-line and truncated. */
@@ -53,7 +60,9 @@ export function unsavedMessages(uiMessages, savedIds) {
     if (savedIds.has(message.id)) continue;
     if (message.role !== 'user' && message.role !== 'assistant') continue;
     const text = uiMessageText(message).trim();
-    if (!text) continue;
+    // A user message with only files has no text but is still part of the history.
+    const hasFiles = message.role === 'user' && (message.parts || []).some(part => part.type === 'file');
+    if (!text && !hasFiles) continue;
     out.push({ id: message.id, role: message.role, text, external_id: message.id });
   }
   return out;
@@ -68,6 +77,30 @@ function toUiRole(role) {
   return null;
 }
 
+/**
+ * Id of a stored message in the chat: its `external_id` (the UIMessage id it was saved with, and
+ * what the rating endpoint addresses), or the row id for a message saved without one.
+ */
+export function storedMessageId(msg) {
+  return msg?.external_id || msg?.id;
+}
+
+/**
+ * Server timestamps ("2026-11-26 15:18:07.123" from Copilot, ISO without zone from support), as
+ * epoch millis (zoneless ones read as UTC, the server clock); null when missing or unreadable. Used to place the
+ * replies of a person from support in time order among the chat's own messages (11-26).
+ */
+export function parseServerTime(value) {
+  if (typeof value !== 'string' || !value.trim()) return null;
+  let iso = value.trim().replace(' ', 'T');
+  // The core sends naive timestamps in the server's clock (UTC), not the browser's. Reading them as
+  // browser-local shifted them by the browser's offset against live messages (Date.now()), which put
+  // a user's message above an earlier reply from support (12-03).
+  if (/T\d{2}:\d{2}/.test(iso) && !/(Z|[+-]\d{2}(:?\d{2})?)$/i.test(iso)) iso += 'Z';
+  const t = Date.parse(iso);
+  return Number.isFinite(t) ? t : null;
+}
+
 /** Backend message -> UIMessage for `chat.setMessages`. Unknown roles (error/system) are dropped. */
 export function toUiMessages(backendMessages) {
   const out = [];
@@ -76,7 +109,29 @@ export function toUiMessages(backendMessages) {
     const uiRole = toUiRole(role);
     const text = msg.text || msg.content || msg.message || '';
     if (!uiRole || !text) continue;
-    out.push({ id: msg.id, role: uiRole, parts: [{ type: 'text', text }] });
+    const at = parseServerTime(msg.timestamp);
+    out.push({ id: storedMessageId(msg), role: uiRole, parts: [{ type: 'text', text }], ...(at ? { metadata: { at } } : {}) });
   }
   return out;
+}
+
+const RATING_VALUES = ['up', 'down'];
+
+/**
+ * What can be rated in a stored conversation: the assistant replies saved with an `external_id`
+ * (a reply without one cannot be addressed by the rating endpoint), and the rating each already has.
+ *
+ * @param {Array} backendMessages — the conversation's stored messages
+ * @returns {{rateableIds: Set<string>, ratings: Record<string, {value: 'up'|'down', comment: string|null}>}}
+ */
+export function storedRatings(backendMessages) {
+  const rateableIds = new Set();
+  const ratings = {};
+  for (const msg of backendMessages || []) {
+    if (toUiRole(String(msg.role || '').toLowerCase()) !== 'assistant' || !msg.external_id) continue;
+    rateableIds.add(msg.external_id);
+    const value = msg.rating?.value;
+    if (RATING_VALUES.includes(value)) ratings[msg.external_id] = { value, comment: msg.rating.comment ?? null };
+  }
+  return { rateableIds, ratings };
 }

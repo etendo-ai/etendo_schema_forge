@@ -160,6 +160,8 @@ describe('FollowUpDocumentButton — visibility', () => {
     const button = screen.getByTestId(BUTTON);
     expect(button).toHaveTextContent(label);
     expect(button).toHaveAttribute('data-follow-up-keys', keys);
+    // ETP-5612: record-toolbar standard, 40px tall with 8px radius.
+    expect(button).toHaveClass('h-10', 'rounded-lg');
     expect(screen.queryByTestId(MODAL)).toBeNull();
   });
 });

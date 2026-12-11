@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxConfirmDialog.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxPage.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxTable.jsx
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxRowActions.jsx
@@ -112,6 +113,7 @@ function applyOp(doc, op, catalog) {
     case 'setHeader':
       if ('documentNo' in op) header.documentNo = op.documentNo;
       if ('invoiceDate' in op) { if (op.invoiceDate) header.invoiceDate = op.invoiceDate; else delete header.invoiceDate; }
+      if ('discount' in op) { if (op.discount) header.discount = op.discount; else delete header.discount; }
       break;
     case 'setLine': {
       const l = lineAt(op.index);
@@ -267,6 +269,12 @@ async function handleConfirm(state, id, body) {
   if (state.confirmHold) await state.confirmHold;
   const forced = state.confirmRefuse?.[id];
   if (forced) return forced;
+  const failure = state.confirmFail?.[id];
+  if (failure && doc) {
+    // The server stores the reason as an identifier on the row (ERROR / CONFIRM_FAILED) and refuses with it.
+    state.docs[id] = { ...structuredClone(doc), status: 'ERROR', errorCode: 'CONFIRM_FAILED', errorInfo: failure, updated: `T${++state.tokens}` };
+    return refusal(422, 'confirm_failed', { detailCode: failure.code, detailParams: failure.params });
+  }
   if (!doc) return refusal(404, 'not_found');
   if (body?.updated != null && body.updated !== doc.updated) return refusal(409, 'stale_document');
   const retry = doc.status === 'ERROR' && ['CONFIRM_FAILED', 'MISSING_FIELDS'].includes(doc.errorCode);
@@ -556,6 +564,8 @@ test.describe('Invoice Inbox — review panel', () => {
 // ── ETP-6050 S2: editing, autosave, resolution of vendor / product, mark as reviewed ──────────────
 
 const tid = (page, id) => page.getByTestId(id);
+/** The rate a line's compact tax selector shows (ETP-6361: the tax cell is a selector chip, not a read-only input). */
+const taxChip = (page, position) => tid(page, `invoice-inbox-review-line-${position}-tax-picker`).locator('[data-testid$="-tax-chip"]');
 const applied = (state) => (state.applied ?? []).filter((w) => w.kind === 'apply');
 const ops = (state) => applied(state).flatMap((w) => w.body.operations);
 
@@ -564,6 +574,11 @@ async function typeInto(page, testId, text) {
   const input = tid(page, testId);
   await input.fill(text);
   await input.blur();
+}
+
+async function acceptInvoiceConfirmation(page) {
+  await tid(page, 'invoice-inbox-review-confirm').click();
+  await tid(page, 'invoice-inbox-confirm-confirm').click();
 }
 
 async function openDoc(page, state, id, filter = null) {
@@ -633,7 +648,7 @@ test.describe('Invoice Inbox — review panel editing (S2)', () => {
       rev1: review('rev1', 'PENDING_REVIEW', {}, {
         lines: [
           { index: 0, description: 'Uno', quantity: 1, unitPrice: 10, taxRate: 21, product: { state: 'linked', details: { name: 'A' } } },
-          { index: 3, description: 'Dos', quantity: 1, unitPrice: 20, taxRate: 10, product: { state: 'linked', details: { name: 'B' } } },
+          { index: 3, description: 'Dos', quantity: 1, unitPrice: 20, taxRate: 10, tax: { state: 'resolved', matchedBy: 'rate', id: 'T10', name: 'IVA 10%', rate: 10 }, product: { state: 'linked', details: { name: 'B' } } },
         ],
       }),
     };
@@ -641,14 +656,15 @@ test.describe('Invoice Inbox — review panel editing (S2)', () => {
     await tid(page, 'invoice-inbox-review-add-line').click();
     await expect(tid(page, 'invoice-inbox-review-lines-title')).toHaveText('Líneas · 3');
     await expect(tid(page, 'invoice-inbox-review-line-2-description')).toBeFocused();
-    await expect(tid(page, 'invoice-inbox-review-line-2-tax')).toHaveValue('10%');
+    await expect(taxChip(page, 2)).toHaveText('10%');
     await tid(page, 'invoice-inbox-review-line-0').hover();
     await tid(page, 'invoice-inbox-review-line-delete-0').click();
     await expect(tid(page, 'invoice-inbox-review-lines-title')).toHaveText('Líneas · 2');
     await typeInto(page, 'invoice-inbox-review-line-0-quantity', '5');
-    await expect.poll(() => ops(state).length).toBe(3);
+    await expect.poll(() => ops(state).length).toBe(4);
+    // The new line inherits the previous line's tax BY ID (a setLine right after the addLine).
     expect(ops(state)).toEqual([
-      { op: 'addLine' }, { op: 'removeLine', index: 0 }, { op: 'setLine', index: 3, quantity: 5 },
+      { op: 'addLine' }, { op: 'setLine', index: 4, taxId: 'T10' }, { op: 'removeLine', index: 0 }, { op: 'setLine', index: 3, quantity: 5 },
     ]);
   });
 
@@ -898,16 +914,16 @@ test.describe('Invoice Inbox — review panel: tax, currency scale and validator
 
   test('picking a tax by id: the rate shows "…" until the server answers, then the VAT row and the total follow', async ({ page }) => {
     await openDoc(page, state, 'rev1');
-    await expect(tid(page, 'invoice-inbox-review-line-0-tax')).toHaveValue('21%');
+    await expect(taxChip(page, 0)).toHaveText('21%');
     let release;
     state.hold = new Promise((resolve) => { release = resolve; });
     await tid(page, 'invoice-inbox-review-line-0-tax-picker').getByTestId('inline-add-field-inbox-line-0-tax-chip').click();
     await tid(page, 'inline-add-option-inbox-line-0-tax-T10').click();
-    await expect(tid(page, 'invoice-inbox-review-line-0-tax')).toHaveValue('…');
+    await expect(taxChip(page, 0)).toHaveText('…');
     await expect(tid(page, 'invoice-inbox-review-total-tax-21')).toHaveCount(0);
     state.hold = null;
     release();
-    await expect(tid(page, 'invoice-inbox-review-line-0-tax')).toHaveValue('10%');
+    await expect(taxChip(page, 0)).toHaveText('10%');
     await expect(tid(page, 'invoice-inbox-review-total-tax-10')).toContainText('10,00');
     await expect(tid(page, 'invoice-inbox-review-total')).toContainText('110,00');
     expect(ops(state)).toEqual([{ op: 'setLine', index: 0, taxId: 'T10' }]);
@@ -927,7 +943,7 @@ test.describe('Invoice Inbox — review panel: tax, currency scale and validator
     await tid(page, 'invoice-inbox-review-add-line').click();
     await expect.poll(() => ops(state).length).toBe(2);
     expect(ops(state)).toEqual([{ op: 'addLine' }, { op: 'setLine', index: 1, taxId: 'T21' }]);
-    await expect(tid(page, 'invoice-inbox-review-line-1-tax')).toHaveValue('21%');
+    await expect(taxChip(page, 1)).toHaveText('21%');
   });
 
   test('a USD document (2 decimals) and a JPY one (0 decimals) format lines and totals with their scale; the currency selector shows the document currency', async ({ page }) => {
@@ -1058,7 +1074,7 @@ test.describe('Invoice Inbox — review panel: tax, currency scale and validator
     await tid(page, 'invoice-inbox-review-line-0-tax-picker').getByTestId('inline-add-field-inbox-line-0-tax-chip').click();
     await tid(page, 'inline-add-option-inbox-line-0-tax-T4').click();
     await expect(tid(page, 'invoice-inbox-review-save-error')).toContainText('El impuesto elegido no está disponible para esta línea');
-    await expect(tid(page, 'invoice-inbox-review-line-0-tax')).toHaveValue('21%');
+    await expect(taxChip(page, 0)).toHaveText('21%');
   });
 });
 
@@ -1109,7 +1125,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
 
   test('confirm sends the token, toasts with the new number and jumps to the next pending document; the confirmed one leaves the counter', async ({ page }) => {
     await openDoc(page, state, 'rdy1');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev1.pdf');
     expect(state.confirms).toEqual([{ id: 'rdy1', body: { updated: 'T0' } }]);
     await expect(toasts(page).filter({ hasText: 'Factura registrada en Etendo' })).toContainText('FC1000143');
@@ -1120,7 +1136,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
 
   test('on the last pending document the panel closes and the list reloads', async ({ page }) => {
     await openDoc(page, state, 'rev2');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(drawer(page)).toHaveCount(0);
     expect(state.confirms.map((c) => c.id)).toEqual(['rev2']);
     await expect(tid(page, 'invoice-inbox-filter-count-confirmed')).toHaveText('2');
@@ -1131,7 +1147,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     await openInbox(page, state);
     await rowOf(page, 'b049').getByTestId('invoice-inbox-document-b049').click();
     await expect(tid(page, 'invoice-inbox-review-form')).toBeVisible();
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('b050.pdf');
     expect(state.confirms.map((c) => c.id)).toEqual(['b049']);
   });
@@ -1140,7 +1156,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     let release;
     state.confirmHold = new Promise((resolve) => { release = resolve; });
     await openDoc(page, state, 'rdy1');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
     await expect(tid(page, 'invoice-inbox-review-next')).toBeDisabled();
     await expect(tid(page, 'invoice-inbox-review-prev')).toBeDisabled();
@@ -1154,7 +1170,8 @@ test.describe('Invoice Inbox — review panel confirm', () => {
 
   test('a double click sends ONE confirm', async ({ page }) => {
     await openDoc(page, state, 'rdy1');
-    await tid(page, 'invoice-inbox-review-confirm').dblclick();
+    await tid(page, 'invoice-inbox-review-confirm').click();
+    await tid(page, 'invoice-inbox-confirm-confirm').dblclick();
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev1.pdf');
     expect(state.confirms).toHaveLength(1);
   });
@@ -1163,7 +1180,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     await openDoc(page, state, 'rdy1');
     await typeInto(page, 'invoice-inbox-review-line-0-quantity', '3');
     await expect(tid(page, 'invoice-inbox-review-save-state')).toHaveAttribute('data-state', 'saved');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev1.pdf');
     expect(ops(state)).toEqual([{ op: 'setLine', index: 0, quantity: 3 }]);
     expect(state.confirms).toEqual([{ id: 'rdy1', body: { updated: 'T1' } }]);
@@ -1182,6 +1199,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     expect(state.confirms).toEqual([]);
     state.hold = null;
     release();
+    await tid(page, 'invoice-inbox-confirm-confirm').click();
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev1.pdf');
     expect(ops(state)).toEqual([{ op: 'setLine', index: 0, quantity: 3 }]);
     expect(state.confirms).toEqual([{ id: 'rdy1', body: { updated: 'T1' } }]);
@@ -1191,7 +1209,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     state.applyDelayMs = 600;
     await openDoc(page, state, 'rdy1');
     await tid(page, 'invoice-inbox-review-line-0-quantity').fill('3');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev1.pdf');
     expect(applied(state)).toHaveLength(1);
     expect(ops(state)).toEqual([{ op: 'setLine', index: 0, quantity: 3 }]);
@@ -1204,11 +1222,99 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     await openDoc(page, state, 'rdy1');
     await tid(page, 'invoice-inbox-review-line-0-quantity').fill('3');
     await tid(page, 'invoice-inbox-review-confirm').click();
+    await expect(tid(page, 'invoice-inbox-confirm-dialog')).toHaveCount(0);
     await expect(tid(page, 'invoice-inbox-review-save-error')).toBeVisible();
     expect(state.confirms).toEqual([]);
     await expect(tid(page, 'invoice-inbox-review-save-error')).toBeVisible();
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rdy1.pdf');
   });
+
+  // BUG-A: the single dialog opened from the panel totals the panel's live Total band, not the list row's saved total.
+  const staleListTotal = (id, total) => { Object.assign(state.rows.find((r) => r.id === id), { grandTotalAmount: total, currency: 'EUR' }); };
+
+  test('the single confirm dialog shows the panel live Total after a quantity edit, not the stale list total', async ({ page }) => {
+    staleListTotal('rdy1', 100);
+    await openDoc(page, state, 'rdy1');
+    await typeInto(page, 'invoice-inbox-review-line-0-quantity', '3');
+    await expect(tid(page, 'invoice-inbox-review-save-state')).toHaveAttribute('data-state', 'saved');
+    await expect(tid(page, 'invoice-inbox-review-total')).toContainText('181,50');
+    const panelTotal = (await tid(page, 'invoice-inbox-review-total').innerText()).trim();
+    await tid(page, 'invoice-inbox-review-confirm').click();
+    const amount = tid(page, 'invoice-inbox-confirm-total-EUR');
+    await expect(amount).toBeVisible();
+    await expect(amount).toContainText(panelTotal);
+    await expect(amount).not.toContainText('100,00');
+  });
+
+  test('the single confirm dialog shows the discounted total after a 10 % global discount, equal to the panel total', async ({ page }) => {
+    staleListTotal('rdy1', 100);
+    await openDoc(page, state, 'rdy1');
+    await typeInto(page, 'invoice-inbox-review-discount-input', '10');
+    await expect(tid(page, 'invoice-inbox-review-save-state')).toHaveAttribute('data-state', 'saved');
+    // base 100 - 10 % = 90; VAT 21 % = 18,90; total 108,90.
+    await expect(tid(page, 'invoice-inbox-review-total')).toContainText('108,90');
+    const panelTotal = (await tid(page, 'invoice-inbox-review-total').innerText()).trim();
+    await tid(page, 'invoice-inbox-review-confirm').click();
+    const amount = tid(page, 'invoice-inbox-confirm-total-EUR');
+    await expect(amount).toBeVisible();
+    await expect(amount).toContainText(panelTotal);
+    await expect(amount).not.toContainText('100,00');
+  });
+
+  test('the batch dialog (rows selected, panel closed) still shows the list rows saved totals', async ({ page }) => {
+    staleListTotal('rdy1', 100);
+    staleListTotal('rev1', 40);
+    await openInbox(page, state);
+    await expect(tid(page, 'invoice-inbox-total-rev1')).toContainText('40,00');
+    // The checkbox is visually hidden (sr-only): a DOM click avoids the viewport check that raced the list layout.
+    await rowOf(page, 'rdy1').getByRole('checkbox').evaluate((el) => el.click());
+    await rowOf(page, 'rev1').getByRole('checkbox').evaluate((el) => el.click());
+    await expect(tid(page, 'invoice-inbox-selection-bar')).toBeVisible();
+    await page.getByTestId('invoice-inbox-bulk-confirm').click();
+    await expect(tid(page, 'invoice-inbox-confirm-total-EUR')).toContainText('140,00');
+  });
+
+  test('the confirm dialog follows the LIVE review: a stale list-row mismatch flag does not warn when the lines match the printed total', async ({ page }) => {
+    state.rows.find((r) => r.id === 'rdy1').totalMismatch = 'Y';
+    state.reviews = { rdy1: review('rdy1', 'READY', {}, { header: { totalAmount: 121, totalSource: 'printed' } }) };
+    await openDoc(page, state, 'rdy1');
+    await tid(page, 'invoice-inbox-review-confirm').click();
+    await expect(tid(page, 'invoice-inbox-confirm-dialog')).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-confirm-mismatch')).toHaveCount(0);
+  });
+
+  test('the confirm dialog warns on a real divergence and stops warning once an edit makes the lines match, without reloading', async ({ page }) => {
+    state.reviews = { rdy1: review('rdy1', 'READY', {}, { header: { totalAmount: 181.5, totalSource: 'printed' } }) };
+    await openDoc(page, state, 'rdy1');
+    await tid(page, 'invoice-inbox-review-confirm').click();
+    await expect(tid(page, 'invoice-inbox-confirm-mismatch')).toBeVisible();
+    await tid(page, 'invoice-inbox-confirm-cancel').click();
+    await expect(tid(page, 'invoice-inbox-confirm-dialog')).toHaveCount(0);
+    // 3 x 50 + 21 % = 181,50: the lines now match the printed total.
+    await typeInto(page, 'invoice-inbox-review-line-0-quantity', '3');
+    await expect(tid(page, 'invoice-inbox-review-save-state')).toHaveAttribute('data-state', 'saved');
+    const reads = state.reviewReads.length;
+    await tid(page, 'invoice-inbox-review-confirm').click();
+    await expect(tid(page, 'invoice-inbox-confirm-dialog')).toBeVisible();
+    await expect(tid(page, 'invoice-inbox-confirm-mismatch')).toHaveCount(0);
+    expect(state.reviewReads.length).toBe(reads);
+  });
+
+  for (const [name, info, text] of [
+    ['closed accounting period', { code: 'refused', params: { message: 'The Period does not exist or it is not opened', messageKeys: ['PeriodNotAvailable'] } }, 'El período contable de la fecha del documento no está abierto.'],
+    ['invalid tax id of the new supplier', { code: 'step_failed', params: { step: 'vendor', reason: 'The tax ID check digit does not match. Review the number.' } }, 'Nuevo proveedor: El dígito de control no coincide. Revisa el número.'],
+  ]) {
+    test(`a confirm refused with ${name} shows the localized reason in the panel banner, in Spanish`, async ({ page }) => {
+      state.confirmFail = { rdy1: info };
+      await openDoc(page, state, 'rdy1');
+      await acceptInvoiceConfirmation(page);
+      const banner = tid(page, 'invoice-inbox-review-banner-confirm-failed');
+      await expect(banner).toContainText(text);
+      await expect(banner).not.toContainText('The Period');
+      await expect(banner).not.toContainText('check digit');
+      await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rdy1.pdf');
+    });
+  }
 
   test('a failed confirm reads "Reintentar", shows the stored reason, and retrying confirms', async ({ page }) => {
     state.reviews = { rev1: review('rev1', 'ERROR', { errorCode: 'CONFIRM_FAILED', errorDetail: 'No hay un período contable abierto' }) };
@@ -1217,7 +1323,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
     await openDoc(page, state, 'rev1');
     await expect(tid(page, 'invoice-inbox-review-confirm')).toHaveText('Reintentar');
     await expect(tid(page, 'invoice-inbox-review-banner-confirm-failed')).toContainText('No hay un período contable abierto');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(toasts(page).filter({ hasText: 'Factura registrada en Etendo' })).toBeVisible();
     expect(state.confirms.map((c) => c.id)).toEqual(['rev1']);
   });
@@ -1225,7 +1331,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
   test('a total mismatch is mentioned in the toast and keeps the success tone', async ({ page }) => {
     state.mismatch = new Set(['rdy1']);
     await openDoc(page, state, 'rdy1');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(toasts(page).filter({ hasText: '1 con total distinto al impreso' })).toBeVisible();
     await expect(toasts(page).filter({ hasText: '1 con total distinto al impreso' })).toHaveAttribute('data-type', 'success');
   });
@@ -1233,7 +1339,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
   test('stale_document on the confirm reloads the document with a notice and does not move on', async ({ page }) => {
     state.confirmRefuse = { rdy1: refusal(409, 'stale_document') };
     await openDoc(page, state, 'rdy1');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-notice')).toBeVisible();
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rdy1.pdf');
   });
@@ -1268,7 +1374,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
       state.confirmRefuse = { rdy1: refusal(status, code) };
       await page.setViewportSize({ width: 1568, height: 900 });
       await openDoc(page, state, 'rdy1');
-      await tid(page, 'invoice-inbox-review-confirm').click();
+      await acceptInvoiceConfirmation(page);
       const banner = tid(page, 'invoice-inbox-review-refusal');
       await expect(banner).toContainText(text);
       await expect(banner).toContainText('No se pudo confirmar la factura');
@@ -1288,7 +1394,7 @@ test.describe('Invoice Inbox — review panel confirm', () => {
       state.confirmRefuse = { rdy1: refusal(409, 'duplicate_invoice') };
       await page.setViewportSize({ width, height: 800 });
       await openDoc(page, state, 'rdy1');
-      await tid(page, 'invoice-inbox-review-confirm').click();
+      await acceptInvoiceConfirmation(page);
       await expect(tid(page, 'invoice-inbox-review-refusal')).toBeVisible();
       const close = await tid(page, 'invoice-inbox-review-close').boundingBox();
       expect(close.x).toBeGreaterThanOrEqual(0);
@@ -1297,7 +1403,8 @@ test.describe('Invoice Inbox — review panel confirm', () => {
       expect(pageOverflow).toBeLessThanOrEqual(0);
       const scrollOverflow = await tid(page, 'invoice-inbox-review-scroll').evaluate((el) => el.scrollWidth - el.clientWidth);
       expect(scrollOverflow).toBeLessThanOrEqual(0);
-      for (const field of ['quantity', 'price', 'discount', 'tax']) {
+      // The editable tax cell is the selector (`-tax-picker`); `-tax` is only the read-only input of a locked panel.
+      for (const field of ['quantity', 'price', 'discount', 'tax-picker']) {
         const box = await tid(page, `invoice-inbox-review-line-0-${field}`).boundingBox();
         expect(box, field).not.toBeNull();
         expect(box.x, field).toBeGreaterThanOrEqual(0);
@@ -1354,7 +1461,8 @@ test.describe('Invoice Inbox — review panel: double activation', () => {
     let release;
     state.confirmHold = new Promise((resolve) => { release = resolve; });
     await openDoc(page, state, 'rev1');
-    await tid(page, 'invoice-inbox-review-confirm').dblclick();
+    await tid(page, 'invoice-inbox-review-confirm').click();
+    await tid(page, 'invoice-inbox-confirm-confirm').dblclick();
     await expect.poll(() => state.confirms.length).toBe(1);
     release();
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev2.pdf');
@@ -1374,7 +1482,7 @@ test.describe('Invoice Inbox — review panel: double activation', () => {
     release();
     await expect(tid(page, 'invoice-inbox-review-reviewed')).toHaveText('Revisada por ti');
     expect(state.confirms).toEqual([]);
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev2.pdf');
     expect(state.confirms).toEqual([{ id: 'rev1', body: { updated: 'T1' } }]);
   });
@@ -1383,7 +1491,7 @@ test.describe('Invoice Inbox — review panel: double activation', () => {
     let release;
     state.confirmHold = new Promise((resolve) => { release = resolve; });
     await openDoc(page, state, 'rev1');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect.poll(() => state.confirms.length).toBe(1);
     await expect(tid(page, 'invoice-inbox-review-mark-reviewed')).toBeDisabled();
     await tid(page, 'invoice-inbox-review-mark-reviewed').click({ force: true });
@@ -1396,10 +1504,10 @@ test.describe('Invoice Inbox — review panel: double activation', () => {
   test('after a stale_document refusal a second click on Confirmar sends again with the re-read token', async ({ page }) => {
     state.confirmRefuse = { rev1: refusal(409, 'stale_document') };
     await openDoc(page, state, 'rev1');
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-notice')).toBeVisible();
     state.confirmRefuse = {};
-    await tid(page, 'invoice-inbox-review-confirm').click();
+    await acceptInvoiceConfirmation(page);
     await expect(tid(page, 'invoice-inbox-review-title')).toHaveText('rev2.pdf');
     expect(state.confirms).toHaveLength(2);
     expect(state.confirms[1].body).toEqual({ updated: 'T0' });

@@ -1,3 +1,4 @@
+// @covers artifacts/report-general-ledger/report-contract.json
 /**
  * ETP-5376 — regression guard for Debe/Haber row ordering in Libro Mayor
  * (report-general-ledger).
@@ -71,7 +72,7 @@ describe('report-general-ledger — dc_priority CASE expression (ETP-5376)', () 
     );
   });
 
-  it('the final ORDER BY sorts by dc_priority, positioned after fact_acct_group_id and before the seqno tiebreak', () => {
+  it('the final ORDER BY sorts by dc_priority, positioned after fact_acct_group_id and before the seqno tiebreak (over the je CTE)', () => {
     const idx = SQL.lastIndexOf('ORDER BY');
     assert.notEqual(idx, -1, 'expected an ORDER BY clause');
     const clause = SQL.slice(idx + 'ORDER BY'.length).trim();
@@ -79,8 +80,8 @@ describe('report-general-ledger — dc_priority CASE expression (ETP-5376)', () 
 
     assert.deepEqual(
       columns,
-      ['ev.value', 'ev.name', 'fa.dateacct', 'fa.fact_acct_group_id', 'dc_priority', 'fa.seqno'],
-      'expected the final ORDER BY to be ev.value, ev.name, fa.dateacct, fa.fact_acct_group_id, dc_priority, fa.seqno — in that order'
+      ['je.value', 'je.name', 'je.dateacct', 'je.fact_acct_group_id', 'je.dc_priority', 'je.seqno'],
+      'expected the final ORDER BY to be je.value, je.name, je.dateacct, je.fact_acct_group_id, je.dc_priority, je.seqno — in that order'
     );
   });
 

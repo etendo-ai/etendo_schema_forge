@@ -1,3 +1,6 @@
+// @covers artifacts/report-general-ledger/template.hbs
+// @covers artifacts/report-general-ledger/template-excel.hbs
+// @covers artifacts/report-general-ledger/template-csv.hbs
 /**
  * ETP-5013 — bug: `report-general-ledger`'s `template-excel.hbs` and
  * `template-csv.hbs` rendered the 4 dimension columns (Contacto/Producto/
@@ -147,5 +150,157 @@ describe('report-general-ledger — template-csv.hbs dimension columns (ETP-5013
     assert.match(csv, /DIM COST CENTER VALUE/);
     const [headerLine, dataLine] = csv.trim().split('\n');
     assert.equal(headerLine.split(',').length, dataLine.split(',').length);
+  });
+});
+
+// ETP-6512 — the three templates have a `{{#if meta.ledger}}` branch for the interactive view's export
+// (meta.ledger is built by the engine's buildRenderLedger in schema_forge_core); without it they render the
+// legacy rows exactly as before.
+const BRANDING = readFileSync(resolve(import.meta.dirname, '../../../templates/reports/document-branding.hbs'), 'utf8');
+const LEGACY = { ...ROWS[0], name: 'LEGACY-ACCT' };
+const L = (over) => ({ date: '2026-01-10', entryNo: 7, document: 'Doc INV-1', detail: 'Acme, Inc · =Rent', debit: 100, credit: 0, runningBalance: 160,
+  bpName: 'DIM CONTACT VALUE', productName: '', projectName: '', costCenterName: '', ...over });
+const account = (over) => ({
+  value: '4300', name: 'Clientes', expanded: true, showLines: true, opening: { amtacctdr: 60, amtacctcr: 0, total: 60 },
+  groups: [{ key: '', label: '', opening: { total: 60 }, lines: [L({}), L({ entryNo: 8, document: 'CN-1', detail: 'Refund', debit: 0, credit: 30, runningBalance: 130 })], closing: { total: 130 }, debit: 100, credit: 30 }],
+  debit: 100, credit: 30, movement: 70, closing: { amtacctdr: 160, amtacctcr: 30, total: 130 }, ...over,
+});
+const LABELS = { ...META_BASE.labels, ledgerEntryNo: 'ENTRYNO-LBL', ledgerDocument: 'DOC-LBL', ledgerGroupBy: 'GROUP-LBL', total: 'Saldo',
+  ledgerAccounts: 'ACCOUNTS-LBL', ledgerBalanceHidden: 'BALANCE-HIDDEN-LBL' };
+const meta = (ledger, params = { showDimensions: 'false', groupBy: '' }) => ({
+  ...META_BASE, labels: LABELS, params, generatedAt: '2026-01-15', filters: [], locale: 'es_ES',
+  ui: { ...META_BASE.ui, initialBalance: 'INITIAL-UI', subtotal: 'SUBTOTAL-UI', total: 'TOTAL-UI', printedOn: 'x' },
+  // The legacy (non-ledger) cards read meta.groups.
+  groups: [{ dimensionValue: null, accounts: [{ value: '1', name: 'LEGACY-ACCT', opening: { amtacctdr: 0, amtacctcr: 0, total: 0 }, rows: [], subtotal: {}, total: {} }] }],
+  ...(ledger ? { ledger } : {}),
+});
+const ledger = (accounts, extra = {}) => ({ by: '', sort: 'date', accounts, totals: {}, ...extra });
+
+function renderHtml(file, m) {
+  const hb = Handlebars.create();
+  registerReportHelpers(hb, readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8'));
+  return hb.compile(readFileSync(resolve(ARTIFACT_DIR, file), 'utf8').replace(/\{\{>\s*document-branding\s*\}\}/g, BRANDING))({ css: '', rows: [LEGACY], meta: m });
+}
+
+function renderCsvMeta(m) {
+  const built = buildJsreportHelpersString(readFileSync(resolve(ARTIFACT_DIR, 'helpers.js'), 'utf8'));
+  const names = [...built.matchAll(/^function\s+(\w+)\s*\(/gm)].map((x) => x[1]);
+  // eslint-disable-next-line no-new-func
+  const helpers = new Function(`${built}\nreturn { ${names.join(', ')} };`)();
+  const hb = Handlebars.create();
+  for (const [n, fn] of Object.entries(helpers)) hb.registerHelper(n, fn);
+  return hb.compile(readFileSync(resolve(ARTIFACT_DIR, 'template-csv.hbs'), 'utf8'))({ rows: [LEGACY], meta: m });
+}
+
+describe('report-general-ledger template.hbs — meta.ledger branch (ETP-6512)', () => {
+  it('prints one card per account with the opening, the lines, the running balance and the closing', () => {
+    const out = renderHtml('template.hbs', meta(ledger([account({})])));
+    assert.match(out, /Clientes/);
+    assert.match(out, /INITIAL-UI/);
+    assert.match(out, /Doc INV-1/);
+    assert.doesNotMatch(out, /SUBTOTAL-UI/);
+    assert.match(out, /TOTAL-UI/);
+    assert.doesNotMatch(out, /LEGACY-ACCT/);
+  });
+
+  // CP-17: the PDF shows what the screen shows. Opening = balance only; one total per account with the
+  // period debit / credit and the closing balance (no cumulative opening + period row); the screen's footer.
+  it('prints the opening as a balance only and one total row per account, as the screen', () => {
+    const opening = { amtacctdr: 4643.5, amtacctcr: 4643.5, total: 0 };
+    const acct = account({ opening, debit: 11311.5, credit: 569.5, closing: { amtacctdr: 15955, amtacctcr: 5213, total: 10742 } });
+    const out = renderHtml('template.hbs', meta(ledger([acct], { totals: { accounts: 1, debit: 11311.5, credit: 569.5, closing: 10742 } })));
+    const card = out.slice(out.indexOf('acct-card"'), out.indexOf('report-table ledger-totals'));
+    const openingRow = card.match(/<tr class="acct-open">[\s\S]*?<\/tr>/)[0];
+    assert.equal((openingRow.match(/cell-amount/g) || []).length, 1);
+    assert.doesNotMatch(card, /4\.643,50/);
+    assert.doesNotMatch(card, /15\.955,00|5\.213,00/);
+    const totals = card.match(/<tr class="acct-total acct-grand-total">[\s\S]*?<\/tr>/g);
+    assert.equal(totals.length, 1);
+    assert.match(totals[0], /11\.311,50[\s\S]*569,50[\s\S]*10\.742,00/);
+    const footer = out.slice(out.indexOf('report-table ledger-totals'));
+    assert.match(footer, /TOTAL-UI · 1 ACCOUNTS-LBL/);
+    assert.match(footer, /11\.311,50[\s\S]*569,50[\s\S]*10\.742,00/);
+  });
+
+  it('under the amount order prints the note that the running balance is hidden', () => {
+    assert.match(renderHtml('template.hbs', meta(ledger([account({})], { sort: 'amount' }))), /BALANCE-HIDDEN-LBL/);
+    assert.doesNotMatch(renderHtml('template.hbs', meta(ledger([account({})]))), /BALANCE-HIDDEN-LBL/);
+  });
+
+  it('a closed account prints only its opening and totals, not its lines', () => {
+    const out = renderHtml('template.hbs', meta(ledger([account({ expanded: false })])));
+    assert.match(out, /INITIAL-UI/);
+    assert.doesNotMatch(out, /Doc INV-1/);
+  });
+
+  it('under the amount order the running balance cell is blank', () => {
+    const date = renderHtml('template.hbs', meta(ledger([account({})])));
+    const amount = renderHtml('template.hbs', meta(ledger([account({})], { sort: 'amount' })));
+    const balanceCells = (h) => (h.match(/<td class="cell-amount">[^<]*<\/td>\s*<\/tr>/g) || []).filter((c) => /\d/.test(c)).length;
+    assert.ok(balanceCells(date) > balanceCells(amount));
+  });
+
+  it('shows a group row per group when the view groups the lines', () => {
+    const grouped = account({ groups: [{ ...account({}).groups[0], key: 'Acme', label: 'GROUP-ACME' }] });
+    assert.match(renderHtml('template.hbs', meta(ledger([grouped], { by: 'bpartner' }))), /GROUP-ACME/);
+  });
+
+  it('without meta.ledger renders the legacy cards unchanged', () => {
+    const out = renderHtml('template.hbs', meta(null));
+    assert.match(out, /LEGACY-ACCT/);
+    assert.doesNotMatch(out, /Doc INV-1/);
+  });
+});
+
+describe('report-general-ledger template-excel.hbs — meta.ledger branch (ETP-6512)', () => {
+  it('gives one row per line for an open account, with the raw numbers', () => {
+    const out = renderHtml('template-excel.hbs', meta(ledger([account({})])));
+    assert.match(out, /ENTRYNO-LBL/);
+    assert.match(out, /Doc INV-1/);
+    assert.match(out, /<td data-cell-type="number">100<\/td>/);
+    assert.equal((out.match(/<tbody>[\s\S]*<\/tbody>/)[0].match(/<tr>/g) || []).length, 2);
+    assert.doesNotMatch(out, /LEGACY-ACCT/);
+  });
+
+  it('gives a single sums row for a closed account and adds the group column when grouped', () => {
+    const out = renderHtml('template-excel.hbs', meta(ledger([account({ showLines: false })], { by: 'bpartner' })));
+    assert.equal((out.match(/<tbody>[\s\S]*<\/tbody>/)[0].match(/<tr>/g) || []).length, 1);
+    assert.match(out, /GROUP-LBL/);
+    assert.doesNotMatch(out, /Doc INV-1/);
+  });
+
+  it('without meta.ledger renders the legacy rows unchanged', () => {
+    const out = renderHtml('template-excel.hbs', meta(null));
+    assert.match(out, /LEGACY-ACCT/);
+    assert.doesNotMatch(out, /ENTRYNO-LBL/);
+  });
+});
+
+describe('report-general-ledger template-csv.hbs — meta.ledger branch (ETP-6512)', () => {
+  it('prints a header and one line per ledger line, neutralizing formula triggers and quoting commas (triple-stash csvField)', () => {
+    const csv = renderCsvMeta(meta(ledger([account({})])));
+    const [header, first] = csv.trim().split('\n');
+    assert.match(header, /ENTRYNO-LBL/);
+    assert.match(first, /"Acme, Inc · =Rent"|'=Rent/);
+    assert.doesNotMatch(csv, /&quot;|&#x27;|&amp;/);
+    assert.doesNotMatch(csv, /LEGACY-ACCT/);
+  });
+
+  it('prints one row per closed account and a group column when grouped', () => {
+    const csv = renderCsvMeta(meta(ledger([account({ showLines: false })], { by: 'bpartner' })));
+    const rows = csv.trim().split('\n');
+    assert.equal(rows.length, 2);
+    assert.match(rows[0], /GROUP-LBL/);
+  });
+
+  it('without meta.ledger renders the legacy rows unchanged', () => {
+    const csv = renderCsvMeta(meta(null));
+    assert.match(csv, /LEGACY-ACCT/);
+    assert.doesNotMatch(csv, /ENTRYNO-LBL/);
+  });
+
+  it('every csvField call in the template is triple-stashed', () => {
+    const src = readFileSync(resolve(ARTIFACT_DIR, 'template-csv.hbs'), 'utf8');
+    assert.doesNotMatch(src, /(?<!\{)\{\{(?!\{)\s*csvField/);
   });
 });

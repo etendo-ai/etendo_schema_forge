@@ -35,16 +35,14 @@ function resolveId(value) {
 }
 
 // ─── Blocking toggle (canonical PillToggle switch — ON = true = blocked) ─────
-// Same switch as the Assets "Depreciar" toggle, laid out as `[switch] Bloquear` (ETP-5519
-// design): the product's form-switch pattern (EntityForm's `toggle` renderer — switch first,
-// clickable label to its right). `pt-7` skips the label line of the neighbouring selector
-// cells (their input starts 28px below the cell top) and the `h-9` row (= FIELD_HEIGHT)
-// centres the switch on that input line, level with the Condiciones de pago selector.
+// `[switch] Bloquear modificaciones` + helper line below the label (ETP-6516 Figma). It sits at
+// the top of its grid cell, level with the neighbouring selectors' label line (Figma), with the
+// label row h-6 so the switch centres on it.
 
-function BlockingToggle({ id, label, value, onCheckedChange, disabled = false, 'data-testid': testId }) {
+function BlockingToggle({ id, label, helper, value, onCheckedChange, disabled = false, 'data-testid': testId }) {
   return (
-    <div className="pt-7">
-      <div className="flex items-center gap-2 h-9">
+    <div className="flex items-start gap-2">
+      <div className="flex items-center h-6">
         <PillToggle
           id={id}
           checked={value}
@@ -52,9 +50,14 @@ function BlockingToggle({ id, label, value, onCheckedChange, disabled = false, '
           disabled={disabled}
           aria-label={label}
           data-testid={testId ?? 'PillToggle__7f0756'} />
-        <label htmlFor={id} className="text-sm font-medium text-[hsl(var(--foreground))] cursor-pointer">
+      </div>
+      <div className="flex flex-col min-w-0">
+        <label htmlFor={id} className="flex items-center h-6 text-sm font-medium text-[hsl(var(--foreground))] cursor-pointer">
           {label}
         </label>
+        {helper && (
+          <span className="text-xs leading-4 text-[hsl(var(--muted-foreground))]" data-testid="contacts-blocking-helper">{helper}</span>
+        )}
       </div>
     </div>
   );
@@ -389,6 +392,7 @@ export default function BillingPreferencesForm(props) {
                     <BlockingToggle
                       id="contacts-customer-blocking"
                       label={ui('customerBlockField')}
+                      helper={ui('billingBlockHelper')}
                       value={data?.customerBlocking}
                       onCheckedChange={(next) => onChange?.('customerBlocking', next, 'Customer_Blocking')}
                       disabled={readOnly}
@@ -422,6 +426,7 @@ export default function BillingPreferencesForm(props) {
                     <BlockingToggle
                       id="contacts-vendor-blocking"
                       label={ui('vendorBlockField')}
+                      helper={ui('billingBlockHelper')}
                       value={data?.vendorBlocking}
                       onCheckedChange={(next) => onChange?.('vendorBlocking', next, 'Vendor_Blocking')}
                       disabled={readOnly}

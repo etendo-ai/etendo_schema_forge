@@ -128,6 +128,8 @@ const {
   reportMissingRequiredFields,
   shouldRefetchAfterSave,
   resolveSavedRecordAfterSave,
+  mergeSavedRecord,
+  computeDirtyHeaderFieldKeys,
   showSaveSuccessToast,
   isEmailField,
 } = mod;
@@ -1022,6 +1024,15 @@ describe('getSaveSuccessMessage / showSaveSuccessToast', () => {
     assert.equal(getSaveSuccessMessage(false, interpolatingUi()), 'recordSaved');
   });
 
+  // ETP-6516 — a spec words its own confirmation through a `recordCreated.<spec>` locale entry; without one the
+  // generic text is used.
+  it('a spec-specific locale entry wins over the generic text, and a missing one falls back', () => {
+    const ui = (key) => (key === 'recordCreated.remittance' ? 'Remesa creada correctamente.' : key);
+    assert.equal(getSaveSuccessMessage(true, ui, 'remittance'), 'Remesa creada correctamente.');
+    assert.equal(getSaveSuccessMessage(true, ui, 'sales-order'), 'recordCreated');
+    assert.equal(getSaveSuccessMessage(false, ui, 'remittance'), 'recordSaved');
+  });
+
   it('resolves the message only when not silent', () => {
     const ui = spy((key) => key);
     showSaveSuccessToast(true, true, ui);
@@ -1037,6 +1048,91 @@ describe('shouldRefetchAfterSave', () => {
     assert.ok(!shouldRefetchAfterSave({ id: '1' }, false));
     assert.ok(!shouldRefetchAfterSave({}, true));
     assert.ok(!shouldRefetchAfterSave(null, true));
+  });
+});
+
+describe('mergeSavedRecord', () => {
+  // ETP-5673: core omits `<fk>$_identifier` for a null FK, so the companion of an FK the save
+  // just emptied must be cleared instead of surviving the merge.
+  it('clears the companion of an FK the response set to null and whose label it omits', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja', name: 'A' }, { account: null });
+    assert.equal(merged.account, null);
+    assert.equal(merged['account$_identifier'], null);
+    assert.equal(merged.name, 'A');
+  });
+
+  it('treats an empty-string FK the same as null', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja' }, { account: '' });
+    assert.equal(merged['account$_identifier'], null);
+  });
+
+  it('keeps the companion of an FK the response omits entirely (ETP-5101)', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja' }, { name: 'B' });
+    assert.equal(merged['account$_identifier'], 'Caja');
+  });
+
+  it('keeps the companion of an FK the response returns with a value but no label', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja' }, { account: 'acc-1' });
+    assert.equal(merged['account$_identifier'], 'Caja');
+  });
+
+  it('lets a companion the response does carry win', () => {
+    const merged = mergeSavedRecord({ account: 'acc-1', 'account$_identifier': 'Caja' }, { account: null, 'account$_identifier': '' });
+    assert.equal(merged['account$_identifier'], '');
+  });
+
+  it('does not invent a companion key for a plain null field', () => {
+    const merged = mergeSavedRecord({ description: 'x' }, { description: null });
+    assert.equal('description$_identifier' in merged, false);
+  });
+
+  it('merges onto a missing previous state', () => {
+    assert.deepEqual(mergeSavedRecord(null, { id: '1', account: null }), { id: '1', account: null });
+  });
+});
+
+describe('computeDirtyHeaderFieldKeys', () => {
+  describe('saved record', () => {
+    it('is empty when editing matches selected', () => {
+      const rec = { id: '1', businessPartner: 'BP1', paymentTerms: 'NET30' };
+      assert.deepEqual(computeDirtyHeaderFieldKeys({ ...rec }, rec), []);
+    });
+
+    it('lists every key that diverges, in editing key order, and never the id', () => {
+      const selected = { id: '1', businessPartner: 'BP1', paymentTerms: 'NET30', warehouse: 'W1' };
+      const editing = { id: '999', businessPartner: 'BP2', paymentTerms: 'NET30', warehouse: 'W2' };
+      assert.deepEqual(computeDirtyHeaderFieldKeys(editing, selected), ['businessPartner', 'warehouse']);
+    });
+
+    it('lists a key that gained a value or lost one', () => {
+      const selected = { id: '1', notes: null, account: 'acc-1' };
+      const editing = { id: '1', notes: 'some note', account: null };
+      assert.deepEqual(computeDirtyHeaderFieldKeys(editing, selected), ['notes', 'account']);
+    });
+
+    // ETP-5673 (third cause): core sends an empty FK as `account: null` with no
+    // `account$_identifier` key; the form clears the label to null (or '' from a selector clear).
+    it('treats null, an absent key and an empty string as the same empty value', () => {
+      const selected = { id: '1', account: null, notes: null };
+      const editing = { id: '1', account: null, 'account$_identifier': null, notes: '', 'pOFinancialAccount$_identifier': '' };
+      assert.deepEqual(computeDirtyHeaderFieldKeys(editing, selected), []);
+    });
+
+    it('keeps 0 and false as values distinct from empty', () => {
+      const selected = { id: '1', creditLimit: null, active: null };
+      assert.deepEqual(computeDirtyHeaderFieldKeys({ id: '1', creditLimit: 0, active: false }, selected), ['creditLimit', 'active']);
+    });
+  });
+
+  describe('new record (no selected)', () => {
+    it('lists every non-id key that holds a value, 0 and false included', () => {
+      const editing = { id: '1', businessPartner: 'BP1', notes: '', warehouse: null, qty: 0, active: false };
+      assert.deepEqual(computeDirtyHeaderFieldKeys(editing, null), ['businessPartner', 'qty', 'active']);
+    });
+
+    it('is empty with no editing state', () => {
+      assert.deepEqual(computeDirtyHeaderFieldKeys(undefined, null), []);
+    });
   });
 });
 

@@ -12,6 +12,8 @@
  * `discard` action).
  */
 
+import { translateBackendError } from '../../../lib/backendErrors.js';
+
 export const STATUS_LABEL_KEYS = Object.freeze({
   PROCESSING: 'invoiceInboxStatusProcessing',
   PENDING_REVIEW: 'invoiceInboxStatusPendingReview',
@@ -21,14 +23,18 @@ export const STATUS_LABEL_KEYS = Object.freeze({
   DISCARDED: 'invoiceInboxStatusDiscarded',
 });
 
-/** `StatusTag` tone per status. */
+/**
+ * `StatusTag` tone per status (ETP-6361, the design's tag colours): Pendiente de revisión yellow, Con error red (the TAG text; the list's TAB is "Con errores"),
+ * Procesando grey (the list also draws a small spinner in it), Lista para confirmar blue, Confirmada green,
+ * Descartada grey. `blue` and `gray` are the Figma Badge tones of the shared tag.
+ */
 export const STATUS_TONES = Object.freeze({
-  PROCESSING: 'info',
+  PROCESSING: 'gray',
   PENDING_REVIEW: 'warning',
   ERROR: 'destructive',
-  READY: 'success',
+  READY: 'blue',
   CONFIRMED: 'success',
-  DISCARDED: 'neutral',
+  DISCARDED: 'gray',
 });
 
 export const ERROR_CODE_LABEL_KEYS = Object.freeze({
@@ -104,6 +110,76 @@ export function discardReasonKey(code) {
 }
 
 /**
+ * ETP-6361 — why ONE document of a reprocess was left alone (`results[].reason`, outcome `skipped`), as a
+ * fragment shown after a colon in the toast. The status of the row is the reason in the other words, so
+ * an unknown reason falls back to a generic text.
+ */
+export const REPROCESS_SKIP_LABEL_KEYS = Object.freeze({
+  processing: 'invoiceInboxReprocessSkipProcessing',
+  confirmed: 'invoiceInboxReprocessSkipConfirmed',
+  discarded: 'invoiceInboxReprocessSkipDiscarded',
+  not_found: 'invoiceInboxReprocessSkipNotFound',
+  org_not_allowed: 'invoiceInboxReprocessSkipOrg',
+});
+export const REPROCESS_SKIP_FALLBACK_KEY = 'invoiceInboxReprocessSkipOther';
+
+export function reprocessSkipKey(reason) {
+  return REPROCESS_SKIP_LABEL_KEYS[reason] ?? REPROCESS_SKIP_FALLBACK_KEY;
+}
+
+/** Whole-request refusal of a reprocess (`error.code`; nothing was queued). */
+export const REPROCESS_ERROR_LABEL_KEYS = Object.freeze({
+  too_many_documents: 'invoiceInboxReprocessErrorTooMany',
+  invalid_request: 'invoiceInboxReprocessErrorGeneric',
+  feature_disabled: 'invoiceInboxDiscardReasonFeatureDisabled',
+  access_denied: 'invoiceInboxDiscardReasonAccess',
+});
+export const REPROCESS_ERROR_FALLBACK_KEY = 'invoiceInboxReprocessErrorGeneric';
+
+export function reprocessErrorKey(code) {
+  return REPROCESS_ERROR_LABEL_KEYS[code] ?? REPROCESS_ERROR_FALLBACK_KEY;
+}
+
+/**
+ * The toast of a finished reprocess (pure). `result` is `{total, queued: string[], skipped: [{id, reason}],
+ * failed: {code}|{reasonText}|null}` (`useInvoiceInboxReprocess`). `reasons` are `genericLabels` keys (the
+ * distinct reasons of the documents left alone, in order), or `{reasonText}` / `{reasonKey}` for a refused
+ * request; the caller translates them and fills `params.reasons` / `params.reason`.
+ *
+ * @returns {{tone: 'success'|'warning'|'error', key: string, params: object, reasonKeys: string[],
+ *   reason: {reasonKey?: string, reasonText?: string}|null}}
+ */
+export function reprocessToast(result) {
+  if (result.failed) {
+    const { code, reasonText } = result.failed;
+    return {
+      tone: 'error',
+      key: 'invoiceInboxReprocessFailed',
+      params: {},
+      reasonKeys: [],
+      reason: reasonText ? { reasonText } : { reasonKey: reprocessErrorKey(code) },
+    };
+  }
+  const queued = result.queued.length;
+  const reasonKeys = [...new Set(result.skipped.map((entry) => reprocessSkipKey(entry.reason)))];
+  if (queued === result.total) {
+    return queued === 1
+      ? { tone: 'success', key: 'invoiceInboxReprocessQueuedOne', params: {}, reasonKeys, reason: null }
+      : { tone: 'success', key: 'invoiceInboxReprocessQueuedMany', params: { count: queued }, reasonKeys, reason: null };
+  }
+  if (queued === 0) return { tone: 'warning', key: 'invoiceInboxReprocessNone', params: {}, reasonKeys, reason: null };
+  const skipped = result.total - queued;
+  return {
+    tone: 'warning',
+    // One key per grammatical number of the documents left alone (ETP-6361, QA D7).
+    key: skipped === 1 ? 'invoiceInboxReprocessPartialOne' : 'invoiceInboxReprocessPartialMany',
+    params: { queued, total: result.total, skipped },
+    reasonKeys,
+    reason: null,
+  };
+}
+
+/**
  * Refusal of one confirm (`error.code` of the action's answer), as a reason fragment shown after a
  * colon in the toast (ETP-6051). `access_denied` and `not_found` are derived from a code-less 403 /
  * 404 (`discardFailureCode`, shared).
@@ -155,6 +231,7 @@ export const CONFIRM_FAILED_DETAIL_KEYS = Object.freeze({
   total_mismatch: 'invoiceInboxConfirmDetailTotalMismatch',
   step_failed: 'invoiceInboxConfirmDetailStepFailed',
   search_key_exists: 'invoiceInboxConfirmDetailSearchKeyExists',
+  payment_term_mismatch: 'invoiceInboxConfirmDetailPaymentTermMismatch',
   refused: 'invoiceInboxConfirmDetailRefused',
   step_refused_status: 'invoiceInboxConfirmDetailStepRefusedStatus',
 });
@@ -166,6 +243,7 @@ export const CONFIRM_STEP_KEYS = Object.freeze({
   header: 'invoiceInboxConfirmStepHeader',
   line: 'invoiceInboxConfirmStepLine',
   product: 'invoiceInboxConfirmStepProduct',
+  paymentTerm: 'invoiceInboxConfirmStepPaymentTerm',
   creation: 'invoiceInboxConfirmStepCreation',
 });
 
@@ -175,6 +253,29 @@ function stepText(ui, params) {
 
 function nonEmpty(value) {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
+}
+
+/**
+ * A raw backend reason in the user's language (ETP-6361, live QA: "The tax ID check digit does not
+ * match..." and "The Period does not exist or it is not opened" reached the UI in English).
+ *
+ * The reason text comes from other layers (the contacts handlers, the completion process), so it is
+ * translated with the app's shared backend-error table, the same one every other window uses: FIRST
+ * by `messageKeys` (the AD message keys the backend named, a stable identity, e.g. `PeriodNotAvailable`),
+ * then by the exact known text (e.g. the tax id check digit). An unknown text, or none, is returned
+ * as it came (the English reason) rather than hidden.
+ *
+ * @param {Function} ui the `useUI()` translator
+ * @param {string|null|undefined} raw the backend's reason text
+ * @param {string[]} [messageKeys] the AD message keys the backend named for it
+ * @returns {string|null} `null` when there is no text and no key to translate
+ */
+export function localizeBackendReason(ui, raw, messageKeys = undefined) {
+  const text = nonEmpty(raw) ?? '';
+  const keys = Array.isArray(messageKeys) ? messageKeys.filter((key) => typeof key === 'string' && key !== '') : [];
+  if (!text && keys.length === 0) return null;
+  const translated = translateBackendError(text, ui, keys.length > 0 ? { messageKeys: keys } : {});
+  return nonEmpty(translated);
 }
 
 /**
@@ -189,15 +290,20 @@ function nonEmpty(value) {
  */
 export function confirmFailedDetail(ui, info, legacy = null) {
   const code = info?.code;
-  if (!code) return nonEmpty(legacy);
+  if (!code) return localizeBackendReason(ui, legacy);
   const params = info.params ?? {};
   const key = CONFIRM_FAILED_DETAIL_KEYS[code];
-  if (!key) return nonEmpty(params.reason) ?? nonEmpty(params.message) ?? nonEmpty(info.text) ?? nonEmpty(legacy);
+  if (!key) {
+    return localizeBackendReason(ui, nonEmpty(params.reason) ?? nonEmpty(params.message) ?? nonEmpty(info.text), params.messageKeys)
+      ?? nonEmpty(legacy);
+  }
   if (code === 'step_failed' || code === 'search_key_exists') {
     const missing = Array.isArray(params.missing) && params.missing.length > 0 ? ` (${params.missing.join(', ')})` : '';
-    return ui(key, { step: stepText(ui, params), reason: params.reason ?? '', missing });
+    const reason = localizeBackendReason(ui, params.reason, params.messageKeys) ?? '';
+    return ui(key, { step: stepText(ui, params), reason, missing });
   }
   if (code === 'step_refused_status') return ui(key, { step: stepText(ui, params), status: params.status ?? '' });
+  if (code === 'refused') return ui(key, { ...params, message: localizeBackendReason(ui, params.message, params.messageKeys) ?? '' });
   return ui(key, { ...params });
 }
 

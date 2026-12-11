@@ -61,6 +61,8 @@ const addLineFields = {
     { key: 'listPrice', column: 'PriceList', type: 'number', required: true, label: 'Net List Price' },
     { key: 'discount', column: 'Discount', type: 'number', label: 'Discount', defaultValue: 0, min: 0, max: 100 },
     { key: 'tax', column: 'C_Tax_ID', type: 'selector', required: true, label: 'Tax', reference: 'Tax', inputMode: 'selector', forceCalloutFields: ["lineGrossAmount","grossUnitPrice","lineNetAmount"] },
+    { key: 'project', column: 'C_Project_ID', type: 'search', label: 'Project', reference: 'Project', inputMode: 'search' },
+    { key: 'costcenter', column: 'C_Costcenter_ID', type: 'selector', label: 'Cost Center', reference: 'Costcenter', inputMode: 'selector' },
   ],
   derived: [
 
@@ -189,6 +191,35 @@ export const api = {
       "url": "/sws/neo/sales-order/header/selectors/currency"
     },
     {
+      "entity": "header",
+      "field": "project",
+      "column": "C_Project_ID",
+      "reference": "Project",
+      "inputMode": "search",
+      "url": "/sws/neo/sales-order/header/selectors/project",
+      "context": {
+        "required": [
+          {
+            "param": "IsSOTrx",
+            "source": "windowCategory"
+          },
+          {
+            "param": "C_BPartner_ID",
+            "source": "field",
+            "field": "businessPartner"
+          }
+        ]
+      }
+    },
+    {
+      "entity": "header",
+      "field": "costcenter",
+      "column": "C_Costcenter_ID",
+      "reference": "Costcenter",
+      "inputMode": "selector",
+      "url": "/sws/neo/sales-order/header/selectors/costcenter"
+    },
+    {
       "entity": "lines",
       "field": "product",
       "column": "M_Product_ID",
@@ -225,6 +256,22 @@ export const api = {
       "reference": "UOM",
       "inputMode": "selector",
       "url": "/sws/neo/sales-order/lines/selectors/uOM"
+    },
+    {
+      "entity": "lines",
+      "field": "project",
+      "column": "C_Project_ID",
+      "reference": "Project",
+      "inputMode": "search",
+      "url": "/sws/neo/sales-order/lines/selectors/project"
+    },
+    {
+      "entity": "lines",
+      "field": "costcenter",
+      "column": "C_Costcenter_ID",
+      "reference": "Costcenter",
+      "inputMode": "selector",
+      "url": "/sws/neo/sales-order/lines/selectors/costcenter"
     },
     {
       "entity": "lines",
@@ -491,7 +538,9 @@ export default function HeaderPage({ windowName, recordId, ...props }) {
         hideDeleteWhenComplete
         hidePrintWhen={{"documentStatus":{"notEquals":"CO"}}}
         noHeaderBorder
+        recordToolbarOverflow
         notesField="description"
+        dimensionsPanelFieldKeys={["project","costcenter"]}
         customTabs={[{ key: 'related', labelKey: 'relatedDocuments', Component: RelatedDocuments }, { key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "C_Order", config: {} } }]}
         bottomSection={OrderBottomPanel}
         topbarRight={OrderCreateInvoice}

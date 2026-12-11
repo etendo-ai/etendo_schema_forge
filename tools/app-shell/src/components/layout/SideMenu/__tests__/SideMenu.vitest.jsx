@@ -62,6 +62,11 @@ vi.mock('@/lib/flags', () => ({
   DOC_TEMPLATE_SELECTION: 'doc-template-selection',
 }));
 
+vi.mock('@/hooks/useNeoResource.js', async (importOriginal) => ({
+  ...(await importOriginal()),
+  getApiBase: () => '/etendo',
+}));
+
 vi.mock('@/hooks/useEnvironmentSwitch.js', () => ({
   useEnvironmentSwitch: (...args) => mockUseEnvironmentSwitch(...args),
 }));
@@ -620,6 +625,73 @@ describe('SideMenu', () => {
     expect(paidChip).not.toHaveClass('bg-muted');
   });
 
+  // ETP-6610: each company shows its own logo (relative `logoUrl` from /environments, prefixed
+  // with the API base), falling back to the Etendo icon.
+  describe('company logos', () => {
+    const ETENDO_ICON = '/logo-etendo-ai.png';
+    const imgOf = (el) => el.querySelector('img');
+
+    function renderWith(environments, currentClientId = 'a') {
+      mockUseEnvironmentSwitch.mockReturnValue({
+        environments, switchTo: vi.fn(), switching: null, currentClientId,
+      });
+      render(<SideMenu {...defaultProps} />);
+    }
+
+    it('shows each company its own logo on the button and on its row', () => {
+      renderWith([
+        { clientId: 'a', clientName: 'A', plan: 'productive', logoUrl: '/sws/portal/public-logo/a.sig' },
+        { clientId: 'b', clientName: 'B', plan: 'free', logoUrl: '/sws/portal/public-logo/b.sig' },
+      ]);
+
+      expect(imgOf(screen.getByTestId('company-switcher')))
+        .toHaveAttribute('src', '/etendo/sws/portal/public-logo/a.sig');
+      expect(imgOf(screen.getByTestId('company-option-a')))
+        .toHaveAttribute('src', '/etendo/sws/portal/public-logo/a.sig');
+      expect(imgOf(screen.getByTestId('company-option-b')))
+        .toHaveAttribute('src', '/etendo/sws/portal/public-logo/b.sig');
+    });
+
+    it('falls back to the Etendo icon for a company without logo', () => {
+      renderWith([
+        { clientId: 'a', clientName: 'A', plan: 'free', logoUrl: null },
+        { clientId: 'b', clientName: 'B', plan: 'free' },
+      ]);
+
+      expect(imgOf(screen.getByTestId('company-switcher'))).toHaveAttribute('src', ETENDO_ICON);
+      expect(imgOf(screen.getByTestId('company-option-a'))).toHaveAttribute('src', ETENDO_ICON);
+      expect(imgOf(screen.getByTestId('company-option-b'))).toHaveAttribute('src', ETENDO_ICON);
+    });
+
+    it('falls back to the Etendo icon when the logo image fails to load', () => {
+      renderWith([{ clientId: 'a', clientName: 'A', plan: 'free', logoUrl: '/sws/portal/public-logo/a.sig' }]);
+      const button = imgOf(screen.getByTestId('company-switcher'));
+      const row = imgOf(screen.getByTestId('company-option-a'));
+
+      fireEvent.error(button);
+      fireEvent.error(row);
+
+      expect(imgOf(screen.getByTestId('company-switcher'))).toHaveAttribute('src', ETENDO_ICON);
+      expect(imgOf(screen.getByTestId('company-option-a'))).toHaveAttribute('src', ETENDO_ICON);
+    });
+
+    it('ignores a logoUrl that is not a relative path', () => {
+      renderWith([
+        { clientId: 'a', clientName: 'A', plan: 'free', logoUrl: 'https://evil.example/x.png' },
+        { clientId: 'b', clientName: 'B', plan: 'free', logoUrl: '//evil.example/x.png' },
+      ]);
+
+      expect(imgOf(screen.getByTestId('company-option-a'))).toHaveAttribute('src', ETENDO_ICON);
+      expect(imgOf(screen.getByTestId('company-option-b'))).toHaveAttribute('src', ETENDO_ICON);
+    });
+
+    it('keeps the Etendo icon when no environment list is available', () => {
+      renderWith([], 'a');
+
+      expect(imgOf(screen.getByTestId('company-switcher'))).toHaveAttribute('src', ETENDO_ICON);
+    });
+  });
+
   it('selecting the current company does not switch, selecting another one does', () => {
     const switchTo = vi.fn();
     const environments = [
@@ -1061,6 +1133,38 @@ describe('SideMenu in a support session', () => {
     applySupportSessionFromServer(null, { storage: localStorage });
     render(<SideMenu {...props} />);
     expect(screen.getByTestId('help-menu-open-chat')).toBeInTheDocument();
+  });
+});
+
+describe('SideMenu — "Ayuda y soporte" with unified help (ETP-3504, 11-30): menu with 3 options', () => {
+  const props = { menuGroups: MENU_GROUPS, onToggle: vi.fn(), helpOpensDirectly: true };
+
+  it.each([true, false])('expanded=%s: shows ValerIA, support panel and docs, in that order', (expanded) => {
+    render(<SideMenu {...props} expanded={expanded} onHelpClick={vi.fn()} />);
+    const ids = ['help-open-copilot', 'help-menu-report-bug', 'help-menu-docs'];
+    const nodes = ids.map((id) => screen.getByTestId(id));
+    expect(nodes[0].compareDocumentPosition(nodes[1]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(nodes[1].compareDocumentPosition(nodes[2]) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.queryByTestId('help-menu-open-chat')).toBeNull();
+  });
+
+  it('the ValerIA item opens the Copilot', () => {
+    const onHelpClick = vi.fn();
+    render(<SideMenu {...props} expanded onHelpClick={onHelpClick} />);
+    fireEvent.click(screen.getByTestId('help-open-copilot'));
+    expect(onHelpClick).toHaveBeenCalledTimes(1);
+  });
+
+  it('the support panel and docs items are external links opening in a new tab', () => {
+    render(<SideMenu {...props} expanded onHelpClick={vi.fn()} />);
+    const portal = screen.getByTestId('help-menu-report-bug');
+    expect(portal.getAttribute('href')).toContain('servicedesk/customer/portals');
+    expect(portal.getAttribute('target')).toBe('_blank');
+    expect(portal.getAttribute('rel')).toBe('noopener noreferrer');
+    const docs = screen.getByTestId('help-menu-docs');
+    expect(docs.getAttribute('href')).toBe('https://help.etendo.ai');
+    expect(docs.getAttribute('target')).toBe('_blank');
+    expect(docs.getAttribute('rel')).toBe('noopener noreferrer');
   });
 });
 

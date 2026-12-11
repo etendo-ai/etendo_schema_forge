@@ -145,8 +145,8 @@ All commits MUST follow Etendo Git Police conventions as defined by the `/etendo
 - Branch naming: `feature/ETP-1234`, `hotfix/#N-ETP-1234`, `epic/ETP-1234`
 
 ## Resolving GitHub Issues
-Create a Jira task inside the current epic, then delegate branch + PR creation to Clerk. PR must reference the GitHub issue (e.g., `Fixes etendosoftware/etendo-ai#141`; plain `#141` only for a same-repo issue).
-Only public ideas/bugs/features get a GitHub issue (internal work stays Jira-only). Etendo-product issues (schema_forge, schema_forge_core, com.etendoerp.go) are filed in `etendosoftware/etendo-ai`, Classic ones in their own repo; every one lands on the Etendo Roadmap with Product set. An accepted issue gets one or more cross-linked Jira tasks; a Jira task needs no issue. Procedure and IDs: the `etendo-roadmap` skill.
+Create a Jira task inside the current epic, then delegate branch + PR creation to Clerk. PR must reference the GitHub issue (e.g., `Fixes etendo-ai/etendo-ai#141`; plain `#141` only for a same-repo issue).
+Only public ideas/bugs/features get a GitHub issue (internal work stays Jira-only). Etendo-product issues (schema_forge, schema_forge_core, com.etendoerp.go) are filed in `etendo-ai/etendo-ai`, Classic ones in their own repo; every one lands on the Etendo Roadmap with Product set. An accepted issue gets one or more cross-linked Jira tasks; a Jira task needs no issue. Procedure and IDs: the `etendo-roadmap` skill.
 
 </pipeline_rules>
 
@@ -391,7 +391,7 @@ Before writing or asking `tester-functional` to write a Playwright spec, the age
 **Three integration points:**
 - **Manual:** `make validate-pipeline` (whole repo, published bin) or `npx sf-validate-pipeline --scope=<window>` (single window). Core developers running from local source (`LOCAL_CORE=1`, see `docs/repo-topology.md`) use `./cli/sf-local sf-validate-pipeline --scope=<window>` instead.
 - **Pre-commit:** `make install` activates `.githooks/pre-commit` — runs only on staged artifact/generator/registry files
-- **CI:** `.github/workflows/pipeline-validate.yml` runs `npx sf-validate-pipeline` in shadow mode (annotates, doesn't block) until P3 backfill lands
+- **CI:** The `validate` job of `.github/workflows/pr-guards.yml` runs `npx sf-validate-pipeline` in shadow mode (annotates, doesn't block) until P3 backfill lands
 
 **Bypass:** none for agents. `git commit --no-verify` (and its short form `-n`) is
 **forbidden** — it does not skip the validation, it relocates it to a more expensive

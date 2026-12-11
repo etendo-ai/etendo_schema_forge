@@ -67,7 +67,7 @@ The Contacts window should let users maintain a shared business-partner master r
   - customer billing fields appear only when the customer flag is enabled;
   - vendor billing fields appear only when the vendor flag is enabled;
   - the Customer and Vendor flags are rendered by the shared `SquareCheckbox` (`windows/custom/shared/SquareCheckbox.jsx`: square box, label to its right, one row), each heading its own muted card (`bg-muted rounded-lg p-3`) that holds that side's billing fields;
-  - customer and vendor blocking are rendered as a `PillToggle` switch labelled **"Bloquear"** (label to the right of the switch), placed right after Condiciones de pago, not as checkboxes or radios (ETP-5519, see below);
+  - customer and vendor blocking are rendered as a `PillToggle` switch labelled **"Bloquear modificaciones"** / "Lock changes" (`customerBlockField` / `vendorBlockField`, ETP-6516; label to the right of the switch, level with the neighbouring selectors' label line) with the helper line **"Impide cambiar estas preferencias al generar una factura."** below the label (`billingBlockHelper`, `data-testid="contacts-blocking-helper"`), placed right after Condiciones de pago, not as checkboxes or radios (ETP-5519, see below);
   - the billing fields per side (Price List, Payment Method, Account, Condiciones de pago and the Bloquear switch — on both the customer and the vendor side) are rendered by ONE EntityForm in its default 3-column grid, Bloquear being the grid's `trailing` cell, so all five controls share the same column width and stay aligned (ETP-5519). The third selector in the top row uses `FIN_Financial_Account_ID` for customer and `PO_Financial_Account_ID` for vendor. Both are labelled **"Cuenta" / "Account"** (ETP-5328 reverted ETP-4017's vendor-side rename to "Cuenta contable de gastos" / "Expense Account"). The two labels are declared independently in `decisions.json → window.labelOverrides` and happen to share copy — they are still two different AD columns, so changing one does not change the other.
   - the vendor side has one more selector after Condiciones de pago: **"Categoría de impuestos de proveedor" / "Vendor Tax Category"** (`taxCategory`, `PO_BP_TaxCategory_ID`, ETP-6428), so its grid reads Tarifa de compra, Método de pago, Cuenta / Condiciones de pago, Categoría de impuestos de proveedor, Bloquear. C_GETTAX reads it to propose the withholding tax on purchase documents (e.g. "Servicios Profesionales Normal" proposes "21% -15%R"); the options are the System-level BP tax categories. The panel writes through the `businessPartner` entity, so `decisions.json → entities.businessPartner.fields.taxCategory` is `editable` (`form: false`, rendered only by `BillingPreferencesForm`) and the label comes from `window.labelOverrides.PO_BP_TaxCategory_ID`. The customer counterpart (`sOBPTaxCategory`, `SO_Bp_Taxcategory_ID`) is still not shown in this panel.
 - Before the header is saved, the financial panel suppresses effective billing-preference editing and clears prefilled billing values from the unsaved draft so those values are not posted too early.
@@ -340,7 +340,7 @@ Explicit **Refresh** still forces a network revalidation (bypasses freshness).
 
 **What changed.** The derivation of the two AD-mandatory `AD_User` columns that this window does not expose as editable fields moved out of the app-shell's generic `useEntity` hook into a dedicated `NeoHandler`. The hook used to branch on hardcoded entity names (`contact` / `adUser` / `user` / `businessPartner` / `bpartner`) inside `applyContactsRequiredFields`, violating the "no window-specific logic in generic services" principle — the metadata-driven runtime must stay entity-agnostic.
 
-**New handler.** `ContactHandler` (`@Named("contactHandler")`, `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/handlers/ContactHandler.java`) is a `handle()` pre-hook on the contacts spec's `contact` entity, routed via `entities.contact.javaQualifier` in `decisions.json`:
+**New handler.** `ContactHandler` (`@NeoExtension(spec = "contacts", entity = "contact")`, `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/handlers/ContactHandler.java`) is a `handle()` pre-hook on the contacts spec's `contact` entity, bound by the annotation (no `javaQualifier` in `decisions.json` since ETP-6455):
 
 - **`name`** (`AD_User.Name`, mandatory, declared `readOnly / form: false`) — derived as `firstName + " " + lastName` when the effective name is blank: the body value on POST, the persisted `ad_user.name` on PATCH/PUT (merging body and persisted parts for whichever half the body omits, mirroring `BusinessPartnerHandler#deriveNameFromPerson`). An explicit name always wins.
 - **`username`** (`AD_User.Username`, AD-mandatory, not declared as a Schema Forge field at all) — derived from `name` on **POST only**, when blank. `NeoHiddenMandatoryDefaultsResolver` cannot cover it: that resolver only handles mandatory columns that are *not* exposed as SF fields **and** have an AD default, and it runs on the `/defaults` pre-fill path, so it cannot see values the user just typed.
@@ -360,7 +360,9 @@ Both are truncated to the column length — `AD_User.Name` and `AD_User.Username
 
 **Regeneration side effect.** The `make regen` this change required also brought `oBTIKVIESStatus` up to date in `contract.json` / `contract.mcp.json` / `BusinessPartnerForm.jsx` (`defaultValue: 'P'`, `maxLength` 10 → 60). That is not stray drift: it completes the contacts artifact regeneration called for by ETP-4144 (see `schema_forge_core/docs/plans/ETP-4144-cross-domain.md` § `window:contacts` — artifact regeneration), whose output never reached this repo's committed artifacts. Re-running the regen reproduces it, since it is a faithful read of AD.
 
-**Automated evidence.** `ContactHandlerTest.java` — 16 JUnit 5 tests covering the method guards, POST name derivation (both parts, one part, explicit name wins, 60-char truncation), POST username derivation (from derived name, from explicit name, existing username respected, truncation), PATCH derivation from persisted parts, the persisted-name and blank-record-id guards, and the regression that PATCH never touches `username`. `BusinessPartnerHandlerTest#testHandlePostTruncatesInjectedSearchKeyToColumnLength` covers the 40-char guard. On the front end, the obsolete `applyContactNameDefaults` / `applyContactsRequiredFields` suites were removed and `buildPatchPayload`'s now-unused `entity` parameter dropped; `buildPatchPayload` gained a test asserting a contact PATCH carries only the changed fields.
+**Name required on create (ETP-6455).** A contact created with no name and no first or last name is refused by the pre-hook with `400 MISSING_REQUIRED_FIELDS ["name"]` before any insert (the same body the database not-null fallback returned, without the Hibernate SQL ERROR). `PATCH`/`PUT` are never refused by this check.
+
+**Automated evidence.** `ContactHandlerTest.java` — JUnit 5 tests (plus, since ETP-6455, the empty/blank/null-name refusals on POST, the valid-create fall-through and the PATCH that is not refused) covering the method guards, POST name derivation (both parts, one part, explicit name wins, 60-char truncation), POST username derivation (from derived name, from explicit name, existing username respected, truncation), PATCH derivation from persisted parts, the persisted-name and blank-record-id guards, and the regression that PATCH never touches `username`. `BusinessPartnerHandlerTest#testHandlePostTruncatesInjectedSearchKeyToColumnLength` covers the 40-char guard. On the front end, the obsolete `applyContactNameDefaults` / `applyContactsRequiredFields` suites were removed and `buildPatchPayload`'s now-unused `entity` parameter dropped; `buildPatchPayload` gained a test asserting a contact PATCH carries only the changed fields.
 
 **Contact persons vs Go users — email (ETP-5194).** A contact person (the Persona tab, entity `contact`) is an `AD_User` row, the same table the Users window edits. Its email is edited here, through spec `contacts`, entity `contact`: `ContactHandler` applies no email lock and never sends an invitation, so a contact person's address can be changed freely and a contact is never invited by any flow. **One exception:** any `AD_User` linked to the business partner is listed here, so an Etendo user (the tenant owner, or a user with an invitation of its own) can show up as a contact person if it was given a business partner (through MCP/REST or the classic backend). Changing such a record's email here is refused with the 400 `This contact is an Etendo user: change its email through spec 'user', entity 'user'` (SPA key `backendError.contactEmailIsGoUser`), so it cannot bypass the Users window's correction window, username re-derivation and re-invite (`UserEmailCorrection#rejectContactPathEmailChangeOnGoUser`, called from `ContactHandler` on PATCH/PUT; fails closed with a 500 on a lookup error). Other fields, and the email of a real contact person, are unaffected. The Users window (spec `user`, entity `user`, `UserRoleAssignmentHandler`) is the opposite: its email is locked except during the ETP-5194 correction window, and every correction re-invites. A record that was never invited (a contact) reached through `user/user` is refused with the 400 `This user was never invited to Etendo (for example, a business partner contact person): edit its email through spec 'contacts', entity 'contact'` (SPA key `backendError.userEmailNotAGoUser`), so an MCP agent that picked the wrong spec is pointed here. Full rule: `user.md`, "Email correction window" under "Invite-on-create flow".
 
@@ -2040,12 +2042,81 @@ field an `order` before `etgoIdentifier`, or the collapse will start reordering 
 mandatory flag changed; the form `order` is not pushed to NEO (`push-to-neo` only pushes grid order).
 
 **Address popup inside "Nuevo contacto".** The Dirección tab's "+ Añadir dirección" opens
-`LocationEditorModal` (`windows/custom/shared/`), a hand-rolled `position: fixed` overlay rendered in place,
-not portaled. Inside the "Nuevo contacto" popup (`RecordCreateModal`, the Contacts window embedded from a
-document's Contacto selector) its fixed positioning resolves against the Radix `DialogContent`, which is
-centred with a CSS translate. The box was capped at `calc(100vh - 64px)` only, so it was taller than the dialog
-and the dialog clipped its title, X and the Calle field (only the buttons could be reached by scrolling).
-The box is now capped at `min(calc(100vh - 64px), calc(100% - 32px))`: at page level `100%` is the viewport,
-so nothing changes there; nested, the box fits the dialog and only its body scrolls. Header (title + X) and
-footer (Cancelar / Guardar) sit outside the scrolling body and stay visible. The "Nuevo contacto" dialog
-itself keeps its size.
+`LocationEditorModal` (`windows/custom/shared/`), a hand-rolled `position: fixed` overlay. Rendered in place
+inside the "Nuevo contacto" popup (`RecordCreateModal`, the Contacts window embedded from a document's
+Contacto selector), its fixed positioning resolved against the Radix `DialogContent`, which is centred with a
+CSS translate. The box was clipped by that dialog (first pass, ETP-6474: title, X and Calle hidden) and, once
+capped to the dialog, still scrolled at 1920x1080 although the screen had room (QA round 1). The overlay is
+now portaled to `document.body`, so `100vh` is the real viewport and the popup is the same size nested or at
+page level; header (title + X) and footer (Cancelar / Guardar) stay outside the scrolling body.
+`pointerEvents: 'auto'` on the overlay is required because an open Radix modal sets `pointer-events: none` on
+`<body>`; React-tree events still bubble to the parent dialog, so Radix does not treat clicks as outside.
+Focus needs one more piece: a modal Radix Dialog traps focus by DOM containment, so inputs in a portaled
+overlay lost focus on every keystroke and could not be typed in. The overlay is therefore portaled into its own
+container (`getOverlayPortalRoot`) that stops `focusin`/`focusout` from reaching the `document` listeners
+Radix uses (React's own `onFocus`/`onBlur` are unaffected). Covered by the "inside a Radix modal Dialog" test.
+The "Nuevo contacto" dialog itself keeps its size.
+
+**Financial tab aligned to Figma (ETP-6516 follow-up).** (1) The "Sin datos del período anterior" text of the KPI strip is now a neutral `StatusTag` chip (same 24px Badge as the variation chips; `data-testid="contacts-summary-no-trend"` wraps it). (2) The period selector is also rendered in the tabs bar next to General / Financiero (`ContactsTabsBarPeriod`, passed as `tabsBarAfter` in `index.jsx`; hidden for an unsaved record and in the chromeless quick-create popup); it is the same `ContactsFinanceContext` period as the one inside the strip, so changing either updates both. This supersedes the older "Nothing sits to the right of the General/Financial tabs" note. (3) In the Financial tab the strip is pinned (`ContactsSummaryWidget` opt-in `sticky` prop, `sticky top-0 z-10 bg-card`) so the Credit / Billing / Mandato SEPA sections scroll under it; the tab row is already outside the scroll area. The General tab is unchanged. (4) The Mandato SEPA fields use a 3-column, 20px-gap grid (ID de mandato, Fecha de firma, empty third slot) and the autofill hint wraps inside one column (12/20). Known gap vs Figma: the ID de mandato field stays a plain text input (Figma draws a chevron).
+
+## ETP-5673 — Changing the payment method left the form permanently dirty
+
+**Symptom.** After changing the customer or vendor payment method in "Preferencias de
+facturación" and saving, the form still said it had unsaved changes. Saving again only sent
+`{"updated": ...}`. There were three independent causes, and all are fixed.
+
+**Cause 1 — backend: a callout key that is not a column.** Core's `SE_PaymentMethod_FinAccount`
+callout (on `paymentMethod` / `pOPaymentMethod`) always returns `inpismulticurrencyenabled`.
+That key is not a column of `C_BPartner`, so NEO passes it through as `ismulticurrencyenabled`.
+The SPA applied it to the form, and since a saved record never carries it, the form never
+compared clean. `com.etendoerp.go` drops the key from the callout response for
+`businessPartner` (`BusinessPartnerHandler.afterHandle`, CALLOUT branch), `customer`
+(`ContactsCustomerHandler`) and `vendorCreditor` (`ContactsVendorCreditorHandler`), all through
+`ContactsCalloutSupport`. The other callout updates are untouched.
+
+**Cause 2 — SPA: the cleared account kept its old label.** Changing the payment method clears the
+financial account: `BillingPreferencesForm` sets `account`/`pOFinancialAccount` and their
+`$_identifier` to `null`. The callout does not clear them. Core's save response then returns
+`account: null` and **no** `account$_identifier` key at all, because core serialises no label for
+a null FK. The post-save merge in `useEntity` kept the previous label ("Caja") next to the
+cleared value, so `dirtyHeaderFieldKeys` reported `account$_identifier` /
+`pOFinancialAccount$_identifier`, and the read view kept showing the old account. Fixed
+generically in `useEntity.mergeSavedRecord`: when a save response sets an FK to empty and
+carries no label for it, the label becomes `null` too. This applies to every window.
+
+**Cause 3 — SPA: an account that was already empty counted as changed.** Cause 2 only covers an
+account that HAD a value. A contact with no account (every contact whose payment method is set
+for the first time, and any method used without an account) loads from core as `account: null`
+with **no** `account$_identifier` key. Changing the payment method still runs the clear above,
+which writes `account$_identifier: null` into the form. The save response omits the key again,
+so the form held `null` where the saved record held no key at all, and the dirty check
+(`null !== undefined`) reported `account$_identifier` / `pOFinancialAccount$_identifier` after
+every save. Fixed generically in `useEntity.computeDirtyHeaderFieldKeys`: `null`, a missing key
+and `''` are the same empty value, so two empty values never make a field dirty. `0` and `false`
+are still values. This applies to every window.
+
+The production report of 2026-12-04 (Juan Perez, saved at 15:35:18Z) predates the front that
+carries cause 2's fix: `etendo-prod` #187 promoted the backend first (so the callout already came
+back without `ismulticurrencyenabled`) and published the front `c0b48ff81` only at 15:42:10Z;
+the front it replaced (`712d98205`) did not have the `mergeSavedRecord` fix.
+
+**Residual (LOW, latent, not fixed).** The `/defaults` callout cascade runs the same core
+callout. A new contact whose defaults include a payment method could still receive
+`ismulticurrencyenabled` from `/defaults`. On a new record this does not show as a dirty
+existing record, so it is left as-is. Treat it as the same pattern if it ever surfaces.
+
+**Manual verification.** Open an existing contact with a customer payment method and financial
+account set. Change the payment method and save. The form must be clean right away, the Save
+button disabled, and the account empty. Repeat with a contact whose account is already empty
+(e.g. "Efectivo" with no account), and for the vendor payment method.
+
+**Tests.** Backend: `BusinessPartnerHandlerTest` (CALLOUT strip, write path skipped on
+callouts) and `ContactsCalloutSupportTest` (customer/vendorCreditor), plus `NeoHookDispatcherTest` (the
+`@NeoExtension` binding and a CALLOUT through the dispatcher) as the end-to-end guard for the
+backend half. SPA:
+`hooks/__tests__/useEntity.vitest.jsx` ("post-save merge of a nulled FK identifier"),
+`hooks/__tests__/useEntity-save-helpers.test.js` (`mergeSavedRecord`,
+`computeDirtyHeaderFieldKeys`), and
+`windows/custom/contacts/__tests__/BillingPreferencesForm.accountClear.vitest.jsx` (the real
+form + selector + `useEntity` chain, from payment method change to a clean header after save,
+with the account set and with the account already empty).

@@ -8,7 +8,7 @@ import { useInvoiceInboxReview } from './useInvoiceInboxReview.js';
 
 /** "Guardado" fades back to nothing after this long. */
 const SAVED_VISIBLE_MS = 2000;
-const IDLE = Object.freeze({ status: 'idle', errorKey: null, errorText: null, code: null });
+const IDLE = Object.freeze({ status: 'idle', errorKey: null, errorText: null, code: null, params: null });
 const NO_ENTRIES = Object.freeze([]);
 
 /**
@@ -119,8 +119,13 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     pendingRef.current.clear();
     if (!mountedRef.current) return;
     syncPending();
-    setSave({ status: 'error', errorKey: error.errorKey ?? null, errorText: error.errorText ?? null, code: error.code ?? null });
+    setSave({ status: 'error', errorKey: error.errorKey ?? null, errorText: error.errorText ?? null, code: error.code ?? null, params: error.params ?? null });
   }, [syncPending]);
+
+  /** Hides a refusal shown in the save slot once the input it belongs to moved on (ETP-6361: the discount's 422). */
+  const dismissSaveError = useCallback((code) => {
+    setSave((prev) => (prev.status === 'error' && prev.code === code ? IDLE : prev));
+  }, []);
 
   /** The document changed under us: reload it, drop the local edits, tell the user. */
   const reloadAfter = useCallback(async (code) => {
@@ -143,7 +148,7 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     if (isReloadCode(outcome.code)) {
       await reloadAfter(outcome.code);
     } else {
-      rollback({ errorKey: saveErrorKey(outcome.code), code: outcome.code });
+      rollback({ errorKey: saveErrorKey(outcome.code), code: outcome.code, params: outcome.params ?? null });
     }
     return false;
   }, [reloadAfter, rollback]);
@@ -392,6 +397,7 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     refusal,
     dismissRefusal,
     commit,
+    dismissSaveError,
     registerFlush,
     flush,
     markReviewed: markReviewedNow,

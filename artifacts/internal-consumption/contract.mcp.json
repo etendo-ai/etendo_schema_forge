@@ -1,8 +1,8 @@
 {
-  "version": "0.22.0",
+  "version": "0.23.0",
   "generatedAt": "2026-06-26T00:48:58.290Z",
   "updatedAt": "2026-10-15T19:36:08.581Z",
-  "contractChecksum": "737b7730478ad363",
+  "contractChecksum": "1e342a42520f7aa5",
   "apiPrediction": {
     "specName": "internal-consumption",
     "baseUrl": "/sws/neo/internal-consumption",

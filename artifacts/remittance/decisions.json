@@ -48,12 +48,21 @@
       }
     ],
     "hidePrint": true,
+    "listViewOptions": {
+      "filterButtonVariant": "icon"
+    },
     "summaryFields": [],
     "sendDocument": {
       "enabled": false
     },
+    "hideDeleteWhenComplete": true,
+    "_hideDeleteWhenCompleteNote": "ETP-6247 (CP-30 follow-up) — the trash icon is hidden on a processed remittance in the form (DetailView: hideDeleteWhenComplete + the record's processed flag; the remittance route passes deletableStatuses=['PE'] to DetailView, since PE, Pending, is the one unprocessed status and the shared DELETABLE_DOC_STATUSES must not treat PE as deletable: elsewhere it means Accounting Error) and in the list row via rowQuickActions.actions.delete.visibleWhen below (the generator does not forward this flag to the list).",
     "rowQuickActions": {
       "actions": {
+        "delete": {
+          "show": true,
+          "visibleWhen": "@RemittanceStatus@='PE'"
+        },
         "duplicate": {
           "show": false
         },
@@ -206,6 +215,7 @@
           "visibility": "readOnly",
           "grid": true,
           "gridOrder": 5,
+          "columnWidth": 120,
           "form": true,
           "section": "principal",
           "seq": 50,
@@ -214,8 +224,9 @@
         "remittanceType": {
           "visibility": "editable",
           "grid": true,
+          "display": "singleLine",
           "gridOrder": 3,
-          "columnWidth": 260,
+          "columnWidth": 240,
           "form": true,
           "section": "principal",
           "seq": 20,
@@ -229,20 +240,22 @@
         "name": {
           "visibility": "editable",
           "grid": true,
+          "display": "singleLine",
           "gridOrder": 2,
-          "grow": true,
+          "columnWidth": 200,
           "form": true,
           "section": "principal",
           "seq": 40,
           "required": true,
           "readOnlyLogic": "@Processed@='Y'",
-          "reason": "ETP-6148 — 'Nombre' (Name). Mandatory, max 60 characters (validated by the remittance handler). The AD field has no read-only logic, so readOnlyLogic @Processed@='Y' locks it on a processed remittance like the other header fields; the remittance handler already refuses that edit (422 ETGO_RemittanceProcessedNotEditable)."
+          "reason": "ETP-6516 — 'Nombre' is marked required (asterisk, as in the Figma), yet the form starts it empty and shows the suggestion («Cobros diciembre 2026») as a grey placeholder (the server's `name$_placeholder`, EntityForm). The generic required-field validation treats an empty required field with a non-blank `<field>$_placeholder` as satisfied (lib/requiredFields.js): it is the server's promise to store the suggestion on create (RemittanceHeaderWrites / RemittanceNameCallout.fillSuggestedName), and the payload still omits the empty field. The AD column is mandatory. ETP-6148 — 'Nombre' (Name), max 60 characters (validated by the remittance handler). The AD field has no read-only logic, so readOnlyLogic @Processed@='Y' locks it on a processed remittance like the other header fields; the remittance handler already refuses that edit (422 ETGO_RemittanceProcessedNotEditable)."
         },
         "financialAccount": {
           "visibility": "editable",
           "grid": true,
           "gridOrder": 4,
-          "columnWidth": 290,
+          "grow": true,
+          "display": "singleLine",
           "form": true,
           "section": "principal",
           "seq": 10,
@@ -252,7 +265,7 @@
             "equals": false,
             "labelKey": "remittanceAccountNoIbanBadge"
           },
-          "reason": "ETP-6148 — 'Cuenta' (FIN_Financial_Account_ID). Remittance account: an active Bank account. Accounts set up for SEPA remittances (created with the sepa-remittances flag on) are listed, and so are older Bank accounts that never had the remittance payment methods. Picking one calls the header action prepareRemittanceAccount, which sets the account (and the client, if needed) up so the remittance types are offered; the header save does the same as a fallback. An account whose remittance links were deactivated when it stopped being Bank is not offered. EUR only (ETP-6247, product decision 2026-11-30): only accounts in euros are listed by the selector and get the remittance types; a header write, prepareRemittanceAccount or sepaFileData naming an account in another currency answers 422 ETGO_RemittanceAccountNotEur (nothing is set up), and process/confirm of a draft saved on such an account answers the same 422 before any payment is created. Invoices follow the account currency; there is no conversion. In the SPA, RemittanceSepaFileData calls prepareRemittanceAccount on every account pick (NOT_NEEDED is cheap); on PROVISIONED it asks the remittanceType dependent selector to re-read its options (lib/dependentSelectorRefresh.js); a 422 ETGO_RemittanceAccountNotAllowed / NotBank / NotEur is toasted and the account cleared. Accounts WITHOUT a valid IBAN are listed too: their items carry `ibanValid: false` and show a «Sin IBAN» badge (optionBadge); their IBAN is entered in the «Datos para el fichero SEPA» block, and the header refuses the save (422 ETGO_RemittanceAccountIbanRequired) until it is valid. There is no per-account «Admite remesas» switch. Placed first in the form because remittanceType depends on it. List: columnWidth 290 fits a typical account name («Cuenta Remesa ETP-6148 - EUR»); `name` absorbs the leftover width (grow), not the account or the type (user decision 2026-11-06)."
+          "reason": "ETP-6148 — 'Cuenta' (FIN_Financial_Account_ID). Remittance account: an active Bank account. Accounts set up for SEPA remittances (created with the sepa-remittances flag on) are listed, and so are older Bank accounts that never had the remittance payment methods. Picking one calls the header action prepareRemittanceAccount, which sets the account (and the client, if needed) up so the remittance types are offered; the header save does the same as a fallback. An account whose remittance links were deactivated when it stopped being Bank is not offered. EUR only (ETP-6247, product decision 2026-11-30): only accounts in euros are listed by the selector and get the remittance types; a header write, prepareRemittanceAccount or sepaFileData naming an account in another currency answers 422 ETGO_RemittanceAccountNotEur (nothing is set up), and process/confirm of a draft saved on such an account answers the same 422 before any payment is created. Invoices follow the account currency; there is no conversion. In the SPA, RemittanceSepaFileData calls prepareRemittanceAccount on every account pick (NOT_NEEDED is cheap); on PROVISIONED it asks the remittanceType dependent selector to re-read its options (lib/dependentSelectorRefresh.js); a 422 ETGO_RemittanceAccountNotAllowed / NotBank / NotEur is toasted and the account cleared. Accounts WITHOUT a valid IBAN are listed too: their items carry `ibanValid: false` and show a «Sin IBAN» badge (optionBadge); their IBAN is entered in the «Datos para el fichero SEPA» block, and the header refuses the save (422 ETGO_RemittanceAccountIbanRequired) until it is valid. There is no per-account «Admite remesas» switch. Placed first in the form because remittanceType depends on it. List: columnWidth 290 fits a typical account name («Cuenta Remesa ETP-6148 - EUR»); the account absorbs the leftover width (grow, ETP-6516) so its identifier stays on one line instead of being capped at 200px and wrapped to two; `name` has a fixed 200px, the type 240px."
         },
         "dueDate": {
           "dot": false,
@@ -260,6 +273,7 @@
           "visibility": "editable",
           "grid": true,
           "gridOrder": 6,
+          "columnWidth": 120,
           "form": true,
           "section": "principal",
           "seq": 30,
@@ -271,7 +285,8 @@
         "etgoLineCount": {
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 7,
+          "gridOrder": 8,
+          "columnWidth": 110,
           "form": false,
           "label": "Documents",
           "labels": {
@@ -285,7 +300,8 @@
         "etgoTotalAmt": {
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 8,
+          "gridOrder": 9,
+          "columnWidth": 120,
           "form": false,
           "columnType": "amount",
           "summable": false,
@@ -301,7 +317,8 @@
         "remittanceStatus": {
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 9,
+          "gridOrder": 7,
+          "columnWidth": 170,
           "form": false,
           "section": "principal",
           "seq": 70,
@@ -320,23 +337,29 @@
           "enumVariants": {
             "PE": "neutral",
             "PR": "warning",
-            "SB": "info",
+            "SB": "blue",
             "CT": "success",
             "PT": "success",
-            "CP": "warning",
-            "PP": "warning",
+            "CP": "caution",
+            "PP": "caution",
             "AN": "destructive"
           },
-          "reason": "ETP-6148 — 'Estado' (Remittance_Status, DAL property remittanceStatus, list REM_RemittanceStatus: PE, PR, CT, PT, CP, PP, AN). A column of the remittance module itself (added in ETP-6148 on feature/ETP-6148; the remittance PR must be merged and its module built before this change is deployed), set by REM's own processes; never written by the user. form:false: the header shows the status only as the top-bar pill (statusField), not as a form field. enumValues points every code at an i18n key (genericLabels remittanceStatusPe…An), because the AD list ships English names only and the read-only form select would otherwise show 'Pending' in Spanish; window.statusEnumLabels does the same for the detail status pill. enumVariants gives the grid badge and the status quick filter their per-code tones (PE neutral, PR info, CT/PT success, CP/PP warning, AN destructive); the codes are too ambiguous across windows for the global getStatusTone catalog."
+          "reason": "ETP-6148 — 'Estado' (Remittance_Status, DAL property remittanceStatus, list REM_RemittanceStatus: PE, PR, CT, PT, CP, PP, AN). A column of the remittance module itself (added in ETP-6148 on feature/ETP-6148; the remittance PR must be merged and its module built before this change is deployed), set by REM's own processes; never written by the user. form:false: the header shows the status only as the top-bar pill (statusField), not as a form field. enumValues points every code at an i18n key (genericLabels remittanceStatusPe…An), because the AD list ships English names only and the read-only form select would otherwise show 'Pending' in Spanish; window.statusEnumLabels does the same for the detail status pill. enumVariants gives the grid badge and the status quick filter their per-code tones (PE neutral, PR warning, SB info, CT/PT success, CP/PP caution (orange, ETP-6516 Figma), AN destructive); the codes are too ambiguous across windows for the global getStatusTone catalog."
         },
         "documentNo": {
           "visibility": "readOnly",
           "grid": true,
           "gridOrder": 1,
+          "searchable": true,
+          "multiField": {
+            "parts": [
+              { "field": "documentNo" }
+            ]
+          },
           "form": true,
           "section": "principal",
           "seq": 5,
-          "reason": "ETP-6148 — «Nº documento» (DocumentNo): assigned by the server from the REM_REM document type sequence; shown, never typed. First list column (a real column: sorts and filters on the server) and first header field, by user decision (2026-11-06)."
+          "reason": "ETP-6148 — «Nº documento» (DocumentNo): assigned by the server from the REM_REM document type sequence; shown, never typed. First list column (a real column: sorts and filters on the server) and first header field, by user decision (2026-11-06). No columnWidth (ETP-6516): the generator emits no minWidth for a multiField column, and a title-only multiField takes the plain string basis (224px) from linesColumnWidth.js, so a declared width would be dead."
         },
         "documentType": {
           "visibility": "system",
@@ -451,7 +474,7 @@
           "currencyField": "currency",
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 5,
+          "gridOrder": 6,
           "form": false,
           "labels": {
             "es_ES": "Total factura",
@@ -467,15 +490,14 @@
           "column": "OutstandingAmt",
           "currencyField": "currency",
           "visibility": "readOnly",
-          "grid": true,
-          "gridOrder": 6,
+          "grid": false,
           "form": false,
           "labels": {
             "es_ES": "Pendiente",
             "es_AR": "Pendiente",
             "en_US": "Outstanding"
           },
-          "reason": "ETP-6148 — 'Pendiente': the invoice's outstanding amount (C_Invoice.OutstandingAmt, DAL outstandingAmount), read through a property path; formatted with the line currency."
+          "reason": "ETP-6148 — the invoice's outstanding amount (C_Invoice.OutstandingAmt, DAL outstandingAmount), read through a property path; formatted with the line currency. ETP-6247: no longer a grid column — the lines grid's «Pendiente» is dueOutstanding (the due's free amount, the same value as the picker dialog's maximum); the whole invoice's outstanding is wrong for an invoice with several dues."
         },
         "invoiceDocumentNo": {
           "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice.documentNo",
@@ -560,7 +582,8 @@
         "amount": {
           "visibility": "editable",
           "grid": true,
-          "gridOrder": 7,
+          "gridOrder": 8,
+          "_gridOrderNote": "ETP-6516 — product-owner decision (2026-12-02), a deliberate deviation from Figma (which keeps «Total factura» last): the money columns read Total factura, Pendiente, A remesar (A remesar LAST), because the lines footer «Total» row sums «A remesar», not the invoice total, so its amount must sit under «A remesar».",
           "currencyField": "currency",
           "editInPlace": {
             "resetToField": "dueOutstanding",
@@ -576,12 +599,19 @@
         "dueOutstanding": {
           "propertyPath": "paymentScheduleDetail.amount",
           "type": "amount",
-          "label": "Due Outstanding",
+          "label": "Outstanding",
           "column": "Amount",
+          "currencyField": "currency",
           "visibility": "readOnly",
-          "grid": false,
+          "grid": true,
+          "gridOrder": 7,
           "form": false,
-          "reason": "ETP-6148 round 3 — decisions-only path field: the amount of the payment schedule detail the line points to, i.e. the due's outstanding (the bound REM itself checks, REM_OutOfRangeAmount). It is the reset value and the maximum of «A remesar» (amount.editInPlace). Not invoiceOutstanding, which is the whole invoice's outstanding and is wrong for an invoice with several dues. Not a column."
+          "labels": {
+            "es_ES": "Pendiente",
+            "es_AR": "Pendiente",
+            "en_US": "Outstanding"
+          },
+          "reason": "ETP-6148 round 3 — decisions-only path field: the amount of the payment schedule detail the line points to, i.e. the due's outstanding (the bound REM itself checks, REM_OutOfRangeAmount). It is the reset value and the maximum of «A remesar» (amount.editInPlace). ETP-6247: also the lines grid's «Pendiente» column (grid, order 7, line currency) — what is still free on THIS due, the value the dialog caps «A remesar» at. Not invoiceOutstanding, which is the whole invoice's outstanding and is wrong for an invoice with several dues. Not a column in the Classic sense (a path field)."
         },
         "invoice": {
           "propertyPath": "paymentScheduleDetail.invoicePaymentSchedule.invoice",
@@ -626,7 +656,7 @@
           "propertyPath": "payment.status",
           "visibility": "readOnly",
           "grid": true,
-          "gridOrder": 8,
+          "gridOrder": 5,
           "form": false,
           "label": "Receipt Status",
           "labels": {

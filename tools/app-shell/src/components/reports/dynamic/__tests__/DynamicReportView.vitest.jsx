@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/reports/dynamic/reportChrome.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/useReportPanelCollapsed.js
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
@@ -28,21 +29,28 @@ vi.mock('@/components/ui/date-field', () => ({
     <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />
   ),
 }));
-// The old viewer's multi picker: a stub that commits one contact when clicked.
-vi.mock('@/pages/ReportViewerPage.jsx', () => ({
-  PopupMultiSelector: ({ label, onChange, displayNames, displayValue, 'data-testid': testId }) => (
+// The multi picker (ETP-6417: its own module now, no longer inside the page): a stub that commits one contact when clicked.
+vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
+  PopupMultiSelector: ({ label, onChange, displayNames, displayValue, items, paged, 'data-testid': testId }) => (
     <>
-      <button type="button" data-testid={testId} onClick={() => onChange('B1', 'Acme', ['Acme'])}>{label}</button>
+      <button type="button" data-testid={testId} data-paged={String(paged)} onClick={() => onChange('B1', 'Acme', ['Acme'], [{ id: 'B1', name: 'Acme', active: 'N' }])}>{label}</button>
       {(displayNames ?? (displayValue ? displayValue.split(', ') : [])).map((n) => <span key={n} data-testid="PickerChip">{n}</span>)}
+      {(items ?? []).filter((i) => i.active === 'N').map((i) => <span key={i.id} data-testid="PickerInactive">{i.id}</span>)}
     </>
   ),
-  buildReportFilename: (id, format) => `${id}.${format}`,
 }));
 
+// Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
+
 import DynamicReportView from '../DynamicReportView.jsx';
+// Radix Select cannot be driven by jsdom: a native <select> double (the trigger's data-testid/id/data-value reach it).
+vi.mock('@/components/ui/select', () => import('@/test/nativeSelectMock.jsx'));
+
 import DynamicReportBalance from '../DynamicReportBalance.jsx';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { LEDGER_LINE_CAP } from '../drillDown.js';
+import { ReportOpeningContext, filterTypeOf } from '../reportTelemetry.js';
 
 const REPORT = {
   id: 'profit-loss',
@@ -101,7 +109,7 @@ const queries = () => queriesTo('profit-loss');
 function route(url, init) {
   if (url.includes('/report-selectors/acctschema')) return Promise.resolve(json({ items: [{ id: 'S1', name: 'Schema' }] }));
   if (url.includes('/report-selectors/bpartner')) {
-    const all = [{ id: 'BP1', name: 'Acme' }, { id: 'BP2', name: 'Beta' }, { id: 'BP3', name: 'Smith, John' }, { id: 'BP4', name: 'A, B' }, { id: 'BP5', name: 'Acme, S.L.' }];
+    const all = [{ id: 'BP1', name: 'Acme' }, { id: 'BP2', name: 'Beta' }, { id: 'BP3', name: 'Smith, John', active: 'N' }, { id: 'BP4', name: 'A, B' }, { id: 'BP5', name: 'Acme, S.L.' }];
     const ids = new URL(url, 'http://x').searchParams.get('ids');
     // `ids` answers exactly those rows (as the servlet does); without it, the usual search page.
     return Promise.resolve(json({ items: ids === null ? all.slice(0, 2) : all.filter((b) => ids.split(',').includes(b.id)) }));
@@ -215,7 +223,7 @@ describe('DynamicReportView — opening (§19)', () => {
     // The selector keeps the year; a shortcut that leaves the year clears it.
     expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('Y25');
     fireEvent.click(screen.getByTestId('DynamicReportPanel__shortcut-month'));
-    await waitFor(() => expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue(''));
+    await waitFor(() => expect(screen.getByTestId('DynamicReportPanel__year')).toHaveValue('__empty__'));
   });
 
   it('opens with the current fiscal year shown in the selector', async () => {
@@ -277,7 +285,7 @@ describe('DynamicReportView — comparison and chips', () => {
     expect(screen.getAllByTestId('DynamicReportTable__variation')[0].className).toContain('status-success');
     // Headline figures over the top-level line only (1000 now, 800 compared): income up is good news.
     expect(screen.getByTestId('DynamicReportKpis__incomeValue')).toHaveTextContent('1.000,00');
-    expect(screen.getByTestId('DynamicReportKpis__incomeTrend').className).toContain('status-success');
+    expect(screen.getByTestId('DynamicReportKpis__incomeTrend').className).toContain('tag--green');
     expect(screen.getByTestId('DynamicReportKpis__marginValue')).toHaveTextContent('100,00 %');
     // Each card names how it is computed, for the hover tooltip and screen readers.
     expect(screen.getByTestId('DynamicReportKpis__marginInfo')).toHaveAttribute('aria-label', expect.stringMatching(/\S/));
@@ -290,9 +298,11 @@ describe('DynamicReportView — comparison and chips', () => {
     fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
     await waitFor(() => expect(queries().at(-1).bPartnerId).toBe('B1'));
     expect(screen.getByTestId('DynamicReportView__chip-bp')).toHaveTextContent('Acme');
+    expect(screen.getAllByTestId('PickerInactive').map((c) => c.textContent)).toEqual(['B1']); // the picked rows reach the picker
     fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-bp'));
     await waitFor(() => expect(queries().at(-1).bPartnerId).toBe(''));
     expect(screen.queryByTestId('DynamicReportView__chip-bp')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('PickerInactive')).toBeNull(); // the chip clears the picked rows with the ids
   });
 
   it('wraps each picker in DynamicReportPanel__picker-<name>, the hook the report-adjust benchmark uses', async () => {
@@ -320,6 +330,7 @@ describe('DynamicReportView — comparison and chips', () => {
     await waitFor(() => expect(queries().at(-1)).toMatchObject({ dateFrom: '2026-11-01', bPartnerId: 'B1' }));
     fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
     await waitFor(() => expect(queries().at(-1)).toMatchObject({ dateFrom: '2026-07-01', dateTo: '2026-11-03', bPartnerId: '' }));
+    expect(screen.queryByTestId('PickerInactive')).toBeNull();
   });
 });
 
@@ -687,6 +698,39 @@ describe('DynamicReportView — telemetry (F10, T9)', () => {
     const [first, second] = sent('report_opened');
     expect(second.specName).toBe('balance-sheet');
     expect(second.reportSessionId).not.toBe(first.reportSessionId);
+  });
+
+  // ETP-6512 CP-16: the page keeps the opening above the view; a remount of the view is not a second opening.
+  it('a remount under the same opening keeps its session and sends no second report_opened', async () => {
+    const opening = { reportId: 'profit-loss', source: 'drilldown', sessionId: 'opening-session-1', sent: false };
+    const withOpening = () => (
+      <ReportOpeningContext.Provider value={opening}>
+        <DynamicReportView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" source="drilldown" />
+      </ReportOpeningContext.Provider>
+    );
+    const first = render(withOpening());
+    await waitFor(() => expect(sent('report_opened')).toHaveLength(1));
+    expect(sent('report_opened')[0]).toMatchObject({ source: 'drilldown', reportSessionId: 'opening-session-1' });
+    expect(opening.sent).toBe(true);
+    first.unmount();
+    render(withOpening());
+    await settle();
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    await waitFor(() => expect(sent('report_filter_applied')).toHaveLength(1));
+    expect(sent('report_opened')).toHaveLength(1);
+    expect(sent('report_filter_applied')[0].reportSessionId).toBe('opening-session-1');
+  });
+
+  it("an opening of another report does not apply: the view opens its own session", async () => {
+    const opening = { reportId: 'balance-sheet', source: 'drilldown', sessionId: 'other', sent: false };
+    render(
+      <ReportOpeningContext.Provider value={opening}>
+        <DynamicReportView report={REPORT} onBack={vi.fn()} selectedOrgId="O1" source="menu" />
+      </ReportOpeningContext.Provider>,
+    );
+    await waitFor(() => expect(sent('report_opened')).toHaveLength(1));
+    expect(sent('report_opened')[0].reportSessionId).not.toBe('other');
+    expect(opening.sent).toBe(false);
   });
 
   it('drill-down: ledger and entry timed, the document when its tab opens, no_document at a dead end', async () => {
@@ -1435,12 +1479,25 @@ describe('DynamicReportView — selections in the URL (ETP-6239)', () => {
     expect(window.location.search).not.toContain('_display');
   });
 
+  it('hands every multi picker the paged default (only an explicit paged:false opts out)', async () => {
+    renderView();
+    const contact = await screen.findAllByTestId(/bPartnerId|PopupMultiSelector/);
+    expect(contact.some((el) => el.getAttribute('data-paged') === 'true')).toBe(true);
+    expect(contact.every((el) => el.getAttribute('data-paged') !== 'false')).toBe(true);
+  });
+
   it('resolves restored names with one ?ids= lookup, one chip per contact', async () => {
     link('bPartnerId=BP1,BP3');
     renderView();
     await waitFor(() => expect(screen.getAllByTestId('PickerChip').map((c) => c.textContent)).toEqual(['Acme', 'Smith, John']));
     const lookups = apiFetchMock.mock.calls.map(([u]) => u).filter((u) => u.includes('/report-selectors/bpartner'));
     expect(lookups).toEqual(['/sws/report-selectors/bpartner?ids=BP1%2CBP3']);
+    // The lookup's `active` reaches the picker as `items`, so the restored inactive contact is marked (ETP-6618) ...
+    expect(screen.getAllByTestId('PickerInactive').map((c) => c.textContent)).toEqual(['BP3']);
+    // ... and those items stay view state: not in the link, nor in the query.
+    await waitFor(() => expect(queries().length).toBeGreaterThan(0));
+    expect(window.location.search).not.toContain('_items');
+    expect(Object.keys(queries().at(-1)).some((k) => k.startsWith('_items'))).toBe(false);
   });
 
   it('resolves a restored product through the contract selector (product-all), not the stock-scoped one', async () => {
@@ -1461,6 +1518,7 @@ describe('DynamicReportView — selections in the URL (ETP-6239)', () => {
     await waitFor(() => expect(apiFetchMock.mock.calls.some(([u]) => u.endsWith('/render'))).toBe(true));
     const [, init] = apiFetchMock.mock.calls.find(([u]) => u.endsWith('/render'));
     expect(JSON.parse(init.body).params._display_bPartnerId).toBe('A, B, Acme, S.L.');
+    expect(Object.keys(JSON.parse(init.body).params).some((k) => k.startsWith('_items'))).toBe(false); // the export never carries them
   });
 
   it('drops an id the lookup does not know when others resolve, but never clears a filter whose ids all fail to resolve', async () => {
@@ -1583,7 +1641,7 @@ describe('DynamicReportView — Organización split and chip (ETP-6080)', () => 
     queryAnswer = periodAnswer;
     renderView({ roleOrgs: [{ id: 'O1', name: 'Spain' }] });
     await waitFor(() => expect(rowIds()).toEqual(['E1', 'C1']));
-    expect(screen.getByTestId('DynamicReportPanel__splitBy')).toHaveValue('');
+    expect(screen.getByTestId('DynamicReportPanel__splitBy')).toHaveValue('__empty__');
     expect(screen.queryByTestId('DynamicReportView__chip-split')).toBeNull();
   });
 });
@@ -1884,7 +1942,7 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       await waitFor(() => expect(bsQueries()).toHaveLength(1));
       const options = [...screen.getByTestId('DynamicReportPanel__compare').querySelectorAll('option')].map((o) => [o.value, o.textContent]);
       expect(options).toEqual([
-        ['', 'dynamicReportNoComparison'],
+        ['__empty__', 'dynamicReportNoComparison'],
         ['same-last-year', 'dynamicReportSameDateLastYear:03/11/2025'],
         ['previous', 'dynamicReportPreviousFiscalYearClose:30/06/2026'],
       ]);
@@ -2306,5 +2364,35 @@ describe('DynamicReportBalance — both balance shapes (ETP-6083, ETP-6084)', ()
     expect(screen.getByTestId('DynamicReportBalance__partial')).toHaveTextContent('dynamicReportSheetProductNote');
     rerender(<DynamicReportBalance balance={{ balanced: true, activo: 5, pnPasivo: 5, diff: 0 }} />);
     expect(screen.getByTestId('DynamicReportBalance__ok')).toHaveTextContent('dynamicReportSheetBalanced');
+  });
+});
+
+describe('filterTypeOf — the Journal filters (ETP-6513)', () => {
+  it('maps the type family to document_type and both entry-range bounds to entry_number', () => {
+    expect(filterTypeOf({ entryFamily: 'invoice' })).toBe('document_type');
+    expect(filterTypeOf({ fromEntryNo: '1' })).toBe('entry_number');
+    expect(filterTypeOf({ toEntryNo: '9' })).toBe('entry_number');
+    expect(filterTypeOf({ somethingElse: 1 })).toBeNull();
+  });
+});
+
+describe('filterTypeOf — the General Ledger filters (ETP-6512)', () => {
+  it('maps the account list to account and "include accounts with no movements" to include_zero', () => {
+    expect(filterTypeOf({ accountIds: '700' })).toBe('account');
+    expect(filterTypeOf({ includeZero: true })).toBe('include_zero');
+  });
+
+  it('maps the closing-entries toggle to closing_entries and "show dimensions" to show_dimensions', () => {
+    expect(filterTypeOf({ includeClosingEntries: true })).toBe('closing_entries');
+    expect(filterTypeOf({ showDimensions: true })).toBe('show_dimensions');
+  });
+});
+
+describe('filterTypeOf — the Tax Report filters', () => {
+  it.each([
+    ['taxIds', 'tax'], ['taxCategoryIds', 'tax_category'], ['taxType', 'tax_type'],
+    ['transactionType', 'transaction_type'], ['dateType', 'date_type'], ['currencyId', 'currency'],
+  ])('maps %s to %s', (key, type) => {
+    expect(filterTypeOf({ [key]: 'x' })).toBe(type);
   });
 });

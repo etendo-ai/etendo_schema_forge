@@ -4,7 +4,7 @@
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  computeTotals, documentTotal, totalMismatch, missingSet, lineKey, unresolvedProductCount, hasMissingTax,
+  computeTotals, documentTotal, totalMismatch, reviewTotalMismatch, reviewDocumentTotal, missingSet, lineKey, unresolvedProductCount, hasMissingTax,
   pendingCount, vendorView, productView, linkedProductSimilarity, candidateSimilarity, joinMeta, extractedCountry, isReviewReadOnly, isOpenableRow,
   isSettledStatus, reviewBanners, reviewNeighbors, reviewErrorKey, lineAmount, lineRate,
   initialZoom, stepZoom, PAPER_WIDTH, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP,
@@ -12,6 +12,7 @@ import {
   applyPendingToReview, newProductComplete, newProductName, saveErrorKey, isReloadCode, canMarkReviewed,
   SAVE_ERROR_LABEL_KEYS, NUMBER_FIELDS, currencyScale, lineFieldMissing, hasMissingLineField,
   canConfirm, isConfirmRetry, confirmBlockers, isManualLine, manualPricingOf,
+  normalizeGlobalDiscount, discountOutOfRange, GLOBAL_DISCOUNT_MAX,
 } from '../invoiceInboxReviewModel.js';
 import { readFileSync } from 'node:fs';
 
@@ -77,6 +78,47 @@ describe('documentTotal', () => {
   });
   it('zero lines give zero', () => {
     assert.equal(documentTotal({ linesTotal: 0 }), 0);
+  });
+});
+
+describe('reviewDocumentTotal (what the panel Total band and the single confirm dialog show)', () => {
+  const doc = (lines, header = {}, over = {}) => ({ currency: { isoCode: 'EUR', scale: 2 }, document: { header, lines }, ...over });
+  const lines = (quantity) => [{ quantity, unitPrice: 50, taxRate: 21 }];
+  it('follows the lines of the document it holds (an edited quantity counts)', () => {
+    assert.equal(reviewDocumentTotal(doc(lines(2))), 121);
+    assert.equal(reviewDocumentTotal(doc(lines(21))), 1270.5);
+  });
+  it('includes the global discount', () => {
+    assert.equal(reviewDocumentTotal(doc(lines(2), { discount: 10 })), 108.9);
+  });
+  it('ignores the server totals of the read and uses the invoice grand total once confirmed', () => {
+    assert.equal(reviewDocumentTotal({ ...doc(lines(2)), document: { header: {}, lines: lines(2), totals: { grandTotal: 999 } } }), 121);
+    assert.equal(reviewDocumentTotal(doc(lines(2), {}, { invoice: { grandTotal: 130 } })), 130);
+  });
+  it('is 0 without a review', () => {
+    assert.equal(reviewDocumentTotal(null), 0);
+  });
+});
+
+describe('reviewTotalMismatch (the single verdict of the banner and the confirm dialog)', () => {
+  const review = (totalAmount, lines = [{ quantity: 1, unitPrice: 100, taxRate: 21 }], over = {}) => ({
+    currency: { isoCode: 'EUR', scale: 2 }, document: { header: { totalSource: 'printed', totalAmount }, lines }, ...over,
+  });
+  it('is null when the printed total equals the lines total (121 / 121)', () => {
+    assert.equal(reviewTotalMismatch(review(121)), null);
+  });
+  it('reports the divergence of lines vs the printed total', () => {
+    assert.deepEqual(reviewTotalMismatch(review(150)), { lines: 121, document: 150 });
+  });
+  it('is null without a review, without a printed total source or with a one-cent difference', () => {
+    assert.equal(reviewTotalMismatch(null), null);
+    assert.equal(reviewTotalMismatch({ document: { header: { totalSource: 'lines', totalAmount: 5 }, lines: [] } }), null);
+    assert.equal(reviewTotalMismatch(review(121.01)), null);
+  });
+  it('uses the header discount of the document', () => {
+    assert.equal(reviewTotalMismatch(review(108.9, [{ quantity: 1, unitPrice: 100, taxRate: 21 }], {
+      document: { header: { totalSource: 'printed', totalAmount: 108.9, discount: 10 }, lines: [{ quantity: 1, unitPrice: 100, taxRate: 21 }] },
+    })), null);
   });
 });
 
@@ -313,15 +355,21 @@ describe('zoom', () => {
 const FIXTURE = JSON.parse(readFileSync(new URL('../../../../../__tests__/fixtures/invoice-inbox-totals.json', import.meta.url), 'utf8'));
 
 describe('totals fixture (SPA copy; Java keeps its own, a rounding change updates both)', () => {
-  it('carries the 22 agreed cases', () => {
-    assert.equal(FIXTURE.cases.length, 22);
+  it('carries the 30 agreed cases', () => {
+    assert.equal(FIXTURE.cases.length, 30);
   });
   for (const c of FIXTURE.cases) {
     it(`computeTotals: ${c.name}`, () => {
       const scale = c.scale ?? 2;
-      const totals = computeTotals(c.lines, scale);
+      const totals = computeTotals(c.lines, scale, c.globalDiscount);
       assert.equal(totals.base, Number(c.expected.base ?? 0));
       assert.equal(totals.linesTotal, Number(c.expected.linesTotal));
+      if (c.globalDiscount !== undefined) {
+        assert.equal(totals.discount, Number(c.expected.discount));
+        assert.equal(totals.linesBase, Number(c.expected.linesBase));
+      } else {
+        assert.equal(totals.discount, undefined);
+      }
       assert.deepEqual(
         totals.taxes.map((t) => [t.rate, t.docTaxAmount ?? 'D', t.base, t.amount]),
         (c.expected.taxes ?? []).map((t) => [t.rate, t.docTaxAmount ?? 'D', Number(t.base), Number(t.amount)]),
@@ -407,6 +455,11 @@ describe('buildOp', () => {
     assert.deepEqual(buildOp.newProduct(3, { categoryId: 'C', uomId: undefined }), { op: 'newProduct', index: 3, categoryId: 'C' });
     assert.deepEqual(buildOp.newProduct(3), { op: 'newProduct', index: 3 });
   });
+  it('setHeader carries newPaymentTermDays alone, and keeps a 0 value', () => {
+    assert.deepEqual(buildOp.setHeader({ newPaymentTermDays: 45 }), { op: 'setHeader', newPaymentTermDays: 45 });
+    assert.deepEqual(buildOp.setHeader({ newPaymentTermDays: 45, paymentTermId: undefined }), { op: 'setHeader', newPaymentTermDays: 45 });
+    assert.deepEqual(buildOp.setHeader({ newPaymentTermDays: 0 }), { op: 'setHeader', newPaymentTermDays: 0 });
+  });
   it('newVendor carries fields only when there are some', () => {
     assert.deepEqual(buildOp.newVendor(), { op: 'newVendor' });
     assert.deepEqual(buildOp.newVendor({}), { op: 'newVendor' });
@@ -435,6 +488,32 @@ describe('applyOperationLocally', () => {
     assert.equal(next.header.documentNo, 'Y');
     assert.equal('invoiceDate' in next.header, false);
     assert.equal(applyOperationLocally(doc(), buildOp.setHeader({ invoiceDate: '2026-02-02' })).header.invoiceDate, '2026-02-02');
+  });
+  it('setHeader: a typed due date is remembered and the previous shift explanation is dropped until the server answers', () => {
+    const d = doc();
+    d.header.dueDateShifted = true;
+    d.header.requestedDueDate = '2026-01-10';
+    const typed = applyOperationLocally(d, buildOp.setHeader({ dueDate: '2026-01-20' })).header;
+    assert.equal(typed.dueDate, '2026-01-20');
+    assert.equal(typed.requestedDueDate, '2026-01-20');
+    assert.equal(typed.dueDateShifted, false);
+    assert.equal(typed.paymentError, null);
+    const picked = applyOperationLocally(d, buildOp.setHeader({ paymentTermId: 'PT1' }), { name: 'Net 1' }).header;
+    assert.equal(picked.requestedDueDate, null);
+    assert.equal(picked.dueDateShifted, false);
+    const redated = applyOperationLocally(d, buildOp.setHeader({ invoiceDate: '2026-02-02' })).header;
+    assert.equal(redated.requestedDueDate, null);
+    assert.equal(redated.dueDateShifted, false);
+    const untouched = applyOperationLocally(d, buildOp.setHeader({ documentNo: 'Z' })).header;
+    assert.equal(untouched.dueDateShifted, true);
+    assert.equal(untouched.requestedDueDate, '2026-01-10');
+  });
+  it('setHeader: an explicit due date or term edit ends the "printed date could not be used" notice (D22)', () => {
+    const d = doc();
+    d.header.printedDueUnreachable = true;
+    assert.equal(applyOperationLocally(d, buildOp.setHeader({ dueDate: '2026-01-20' })).header.printedDueUnreachable, false);
+    assert.equal(applyOperationLocally(d, buildOp.setHeader({ paymentTermId: 'PT1' }), { name: 'Net 1' }).header.printedDueUnreachable, false);
+    assert.equal(applyOperationLocally(d, buildOp.setHeader({ documentNo: 'Z' })).header.printedDueUnreachable, true);
   });
   it('setLine addresses the line by its stable index, not its position', () => {
     const next = applyOperationLocally(doc(), buildOp.setLine(4, { quantity: 7, description: 'Z', unitPrice: 1 }));
@@ -613,6 +692,9 @@ describe('saveErrorKey / isReloadCode / canMarkReviewed', () => {
   it('maps every known code to its label key and falls back to the generic one', () => {
     for (const [code, key] of Object.entries(SAVE_ERROR_LABEL_KEYS)) assert.equal(saveErrorKey(code), key, code);
     assert.equal(saveErrorKey('stale_document'), 'invoiceInboxSaveErrorStale');
+    assert.equal(saveErrorKey('due_date_unreachable'), 'invoiceInboxSaveErrorDueDateUnreachable');
+    assert.equal(saveErrorKey('payment_term_installments'), 'invoiceInboxSaveErrorPaymentTermInstallments');
+    assert.equal(saveErrorKey('payment_term_out_of_org'), 'invoiceInboxSaveErrorPaymentTermOutOfOrg');
     assert.equal(saveErrorKey('request_too_large'), 'invoiceInboxSaveErrorTooLarge');
     assert.equal(saveErrorKey('missing_updated'), 'invoiceInboxSaveErrorGeneric');
     assert.equal(saveErrorKey('something_else'), 'invoiceInboxSaveErrorGeneric');
@@ -1081,5 +1163,100 @@ describe('manual lines (ETP-6051)', () => {
       assert.equal(out.priceListId, null);
       assert.equal(out.orgIso, null);
     });
+  });
+});
+
+describe('global discount (ETP-6361)', () => {
+  describe('normalizeGlobalDiscount', () => {
+    it('accepts a valid percent as it is', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: 10, isValid: true }), { ok: true, value: 10 });
+    });
+    it('rounds HALF_UP to 4 decimals', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: 12.34565, isValid: true }), { ok: true, value: 12.3457 });
+    });
+    it('an empty input is valid and removes the discount (null)', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: null, isValid: true }), { ok: true, value: null });
+    });
+    it('text that is not a number is refused', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: null, isValid: false }), { ok: false });
+      assert.deepEqual(normalizeGlobalDiscount(undefined), { ok: false });
+    });
+    it('a number outside 0..100 is NOT refused here: the server owns the range (422 invalid_discount)', () => {
+      assert.deepEqual(normalizeGlobalDiscount({ value: 150, isValid: true }), { ok: true, value: 150 });
+      assert.deepEqual(normalizeGlobalDiscount({ value: -5, isValid: true }), { ok: true, value: -5 });
+    });
+  });
+
+  describe('discountOutOfRange', () => {
+    it('is false for no discount and for the bounds', () => {
+      for (const v of [null, undefined, '', 0, 100, '50', 0.0001]) assert.equal(discountOutOfRange(v), false, String(v));
+    });
+    it('is true outside 0..100', () => {
+      for (const v of [-0.01, 100.01, 150, '101']) assert.equal(discountOutOfRange(v), true, String(v));
+    });
+    it('a non-numeric value is not "out of range"', () => {
+      assert.equal(discountOutOfRange('abc'), false);
+    });
+    it('the maximum is 100', () => {
+      assert.equal(GLOBAL_DISCOUNT_MAX, 100);
+    });
+  });
+
+  describe('computeTotals with a global discount', () => {
+    const lines = [line(2, 50, 21)];
+    it('without the third argument there is no discount and no extra figures', () => {
+      const t = computeTotals(lines);
+      assert.equal(t.discount, undefined);
+      assert.equal(t.linesBase, undefined);
+      assert.equal(t.base, 100);
+    });
+    it('passing 0 adds the figures with a zero discount', () => {
+      const t = computeTotals(lines, 2, 0);
+      assert.equal(t.discount, 0);
+      assert.equal(t.linesBase, 100);
+      assert.equal(t.base, 100);
+    });
+    it('a discount lowers the base, the tax base and the total', () => {
+      const t = computeTotals(lines, 2, 10);
+      assert.equal(t.discount, 10);
+      assert.equal(t.linesBase, 100);
+      assert.equal(t.base, 90);
+      assert.deepEqual(t.taxes.map((x) => [x.rate, x.base, x.amount]), [[21, 90, 18.9]]);
+      assert.equal(t.linesTotal, 108.9);
+    });
+    it('null and an out-of-range percent count as no discount', () => {
+      for (const v of [null, '', 150, -3, 'abc']) {
+        const t = computeTotals(lines, 2, v);
+        assert.equal(t.discount, 0, String(v));
+        assert.equal(t.base, 100, String(v));
+      }
+    });
+  });
+
+  describe('applyOperationLocally setHeader discount', () => {
+    const doc = { header: { documentNo: 'F-1', discount: 5 }, lines: [] };
+    it('sets the discount', () => {
+      assert.equal(applyOperationLocally(doc, buildOp.setHeader({ discount: 12.5 })).header.discount, 12.5);
+    });
+    it('null removes the key', () => {
+      const next = applyOperationLocally(doc, buildOp.setHeader({ discount: null }));
+      assert.equal('discount' in next.header, false);
+    });
+    it('0 removes the key too', () => {
+      assert.equal('discount' in applyOperationLocally(doc, buildOp.setHeader({ discount: 0 })).header, false);
+    });
+    it('does not mutate its input and leaves the other header fields alone', () => {
+      const next = applyOperationLocally(doc, buildOp.setHeader({ discount: 20 }));
+      assert.equal(doc.header.discount, 5);
+      assert.equal(next.header.documentNo, 'F-1');
+    });
+    it('an operation without a discount key keeps the discount', () => {
+      assert.equal(applyOperationLocally(doc, buildOp.setHeader({ documentNo: 'F-2' })).header.discount, 5);
+    });
+  });
+
+  it('invalid_discount maps to the range message', () => {
+    assert.equal(SAVE_ERROR_LABEL_KEYS.invalid_discount, 'invoiceInboxReviewDiscountRange');
+    assert.equal(saveErrorKey('invalid_discount'), 'invoiceInboxReviewDiscountRange');
   });
 });

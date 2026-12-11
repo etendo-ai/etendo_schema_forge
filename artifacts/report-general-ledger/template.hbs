@@ -38,6 +38,8 @@
 .acct-open td { font-style: italic; font-weight: 700; color: #64748b; background: #f8fafc; border-bottom: 1px solid #e2e8f0 !important; }
 .acct-total td { font-weight: 700; background: #f1f5f9; border-top: 1px solid #cbd5e1 !important; }
 .acct-grand-total td { border-top: 1px solid #1a1a2e !important; }
+.ledger-totals { margin-top: 3mm; }
+.ledger-note { margin-top: 2mm; font-size: 8pt; color: #64748b; }
 /* ETP-5013 follow-up (re-added): the grayscale unification made screen and
    PDF colors match everywhere ELSE, but a drill-down link is a genuine
    exception — it's real-clickable in the interactive preview (isInteractive)
@@ -70,6 +72,89 @@
   {{/if}}
 
 
+  {{#if meta.ledger}}
+  {{!-- ETP-6512: the interactive view's export (meta.ledger): one card per account shown, in the screen's
+        order; an open account prints its lines (grouped within the account when the view groups them), a
+        closed one only its opening and totals. Under the amount order the running balance is left blank. --}}
+  <div class="acct-cards">
+    {{#each meta.ledger.accounts}}
+    <div class="acct-card">
+      <div class="acct-card-head">
+        {{#if this.value}}<span class="code">{{this.value}}</span>{{/if}}
+        <span class="name">{{this.name}}</span>
+      </div>
+      <table class="report-table">
+        <thead><tr>
+          <th style="width: 9%">{{@root.meta.labels.dateacct}}</th>
+          <th style="width: 7%">{{@root.meta.labels.ledgerEntryNo}}</th>
+          <th style="width: 16%">{{@root.meta.labels.ledgerDocument}}</th>
+          <th>{{@root.meta.descriptionLabel}}</th>
+          <th class="cell-amount" style="width: 12%">{{@root.meta.labels.amtacctdr}}</th>
+          <th class="cell-amount" style="width: 12%">{{@root.meta.labels.amtacctcr}}</th>
+          <th class="cell-amount" style="width: 12%">{{@root.meta.labels.total}}</th>
+        </tr></thead>
+        <tbody>
+          {{!-- ETP-6512 CP-17: as the screen, the opening is a balance only (no gross debit / credit of the opening entry). --}}
+          <tr class="acct-open">
+            <td colspan="6">{{@root.meta.ui.initialBalance}}</td>
+            <td class="cell-amount">{{formatCurrency this.opening.total}}</td>
+          </tr>
+          {{#if this.expanded}}
+          {{#each this.groups}}
+          {{#if @root.meta.ledger.by}}
+          <tr class="acct-open">
+            <td colspan="6">{{this.label}} · {{@root.meta.ui.initialBalance}}</td>
+            <td class="cell-amount">{{formatCurrency this.opening.total}}</td>
+          </tr>
+          {{/if}}
+          {{#each this.lines}}
+          <tr>
+            <td>{{formatDate this.date}}</td>
+            <td>{{this.entryNo}}</td>
+            <td>{{this.document}}</td>
+            <td>{{this.detail}}{{#ifCond @root.meta.params.showDimensions '===' 'true'}}{{#if this.productName}} · {{this.productName}}{{/if}}{{#if this.projectName}} · {{this.projectName}}{{/if}}{{#if this.costCenterName}} · {{this.costCenterName}}{{/if}}{{/ifCond}}</td>
+            <td class="cell-amount">{{#if this.debit}}{{formatCurrency this.debit}}{{/if}}</td>
+            <td class="cell-amount">{{#if this.credit}}{{formatCurrency this.credit}}{{/if}}</td>
+            <td class="cell-amount">{{#ifCond @root.meta.ledger.sort '!==' 'amount'}}{{formatCurrency this.runningBalance}}{{/ifCond}}</td>
+          </tr>
+          {{/each}}
+          {{#if @root.meta.ledger.by}}
+          <tr class="acct-total">
+            <td colspan="4">{{this.label}}</td>
+            <td class="cell-amount">{{formatCurrency this.debit}}</td>
+            <td class="cell-amount">{{formatCurrency this.credit}}</td>
+            <td class="cell-amount">{{formatCurrency this.closing.total}}</td>
+          </tr>
+          {{/if}}
+          {{/each}}
+          {{/if}}
+          {{!-- ETP-6512 CP-17: one total per account, the screen's account row: period debit and credit, closing balance. --}}
+          <tr class="acct-total acct-grand-total">
+            <td colspan="4">{{@root.meta.ui.total}}</td>
+            <td class="cell-amount">{{formatCurrency this.debit}}</td>
+            <td class="cell-amount">{{formatCurrency this.credit}}</td>
+            <td class="cell-amount">{{formatCurrency this.closing.total}}</td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
+    {{/each}}
+  </div>
+  {{!-- The screen's footer: the accounts shown, their period sums and closing balance. --}}
+  <table class="report-table ledger-totals">
+    <tbody>
+      <tr class="acct-total acct-grand-total">
+        <td>{{@root.meta.ui.total}} · {{meta.ledger.totals.accounts}} {{@root.meta.labels.ledgerAccounts}}</td>
+        <td class="cell-amount" style="width: 12%">{{formatCurrency meta.ledger.totals.debit}}</td>
+        <td class="cell-amount" style="width: 12%">{{formatCurrency meta.ledger.totals.credit}}</td>
+        <td class="cell-amount" style="width: 12%">{{formatCurrency meta.ledger.totals.closing}}</td>
+      </tr>
+    </tbody>
+  </table>
+  {{#ifCond meta.ledger.sort '===' 'amount'}}
+  <p class="ledger-note">{{@root.meta.labels.ledgerBalanceHidden}}</p>
+  {{/ifCond}}
+  {{else}}
   {{#ifCond meta.params.groupBy '!==' ''}}
   <div class="dim-groups">
     {{#each meta.groups}}
@@ -106,7 +191,7 @@
               </tr>
               {{#each this.rows}}
               <tr>
-                <td><span class="gl-date-link" onclick="window.parent.postMessage({type:'gl-entry-drilldown',factAcctGroupId:'{{lookup this 'fact_acct_group_id'}}',dateDisplay:'{{formatDate (lookup this 'dateacct')}}'},'*')">{{formatDate (lookup this 'dateacct')}}</span></td>
+                <td><span class="gl-date-link" data-report-action="gl-entry-drilldown" data-fact-acct-group-id="{{lookup this 'fact_acct_group_id'}}" data-date-display="{{formatDate (lookup this 'dateacct')}}">{{formatDate (lookup this 'dateacct')}}</span></td>
                 <td class="cell-amount">{{formatCurrency (lookup this 'amtacctdr')}}</td>
                 <td class="cell-amount">{{formatCurrency (lookup this 'amtacctcr')}}</td>
                 <td class="cell-amount">{{formatCurrency (lookup this 'runningBalance')}}</td>
@@ -185,7 +270,7 @@
             </tr>
             {{#each this.rows}}
             <tr>
-              <td><span class="gl-date-link" onclick="window.parent.postMessage({type:'gl-entry-drilldown',factAcctGroupId:'{{lookup this 'fact_acct_group_id'}}',dateDisplay:'{{formatDate (lookup this 'dateacct')}}'},'*')">{{formatDate (lookup this 'dateacct')}}</span></td>
+              <td><span class="gl-date-link" data-report-action="gl-entry-drilldown" data-fact-acct-group-id="{{lookup this 'fact_acct_group_id'}}" data-date-display="{{formatDate (lookup this 'dateacct')}}">{{formatDate (lookup this 'dateacct')}}</span></td>
               <td class="cell-amount">{{formatCurrency (lookup this 'amtacctdr')}}</td>
               <td class="cell-amount">{{formatCurrency (lookup this 'amtacctcr')}}</td>
               <td class="cell-amount">{{formatCurrency (lookup this 'runningBalance')}}</td>
@@ -219,6 +304,7 @@
     {{/each}}
   </div>
   {{/ifCond}}
+  {{/if}}
 
   {{#if meta.isInteractive}}
   <div class="print-only-footer-note">{{meta.ui.printedOn}} {{formatDate meta.generatedAt}}</div>

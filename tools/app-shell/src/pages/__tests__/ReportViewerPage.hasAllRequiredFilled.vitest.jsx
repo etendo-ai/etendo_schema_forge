@@ -1,3 +1,5 @@
+// @covers tools/app-shell/src/pages/ReportViewerPage.jsx
+// @covers artifacts/inventory-stock-report/report-contract.json
 // ETP-5013: ReportSidebar's "Generate Report" button is now disabled while
 // any non-hidden required parameter is still empty (`hasAllRequiredFilled`),
 // on top of the pre-existing `loading` guard. This suite covers the new
@@ -72,6 +74,7 @@ vi.mock('@/components/ui/dialog', () => ({
 }));
 
 import ReportViewerPage from '../ReportViewerPage.jsx';
+import stockContract from '@generated/inventory-stock-report/report-contract.json';
 
 function makeReportsListResponse(reports) {
   return { ok: true, json: () => Promise.resolve(reports) };
@@ -112,6 +115,18 @@ const REQUIRED_HIDDEN_REPORT = {
   parameters: [
     { name: 'visibleField', type: 'text', label: { en_US: 'Visible Field' }, section: 'primary' },
     { name: 'hiddenRequiredField', type: 'text', label: { en_US: 'Hidden Required Field' }, section: 'primary', required: true, hidden: true },
+  ],
+};
+
+// ETP-6417: a required param only the interactive view acts on (the Stock report's `dateTo`) is not shown here.
+const REQUIRED_DYNAMIC_ONLY_REPORT = {
+  id: 'report-required-dynamic-only',
+  title: { en_US: 'Required Dynamic-Only Report' },
+  type: 'listing',
+  outputs: ['pdf'],
+  parameters: [
+    { name: 'visibleField', type: 'text', label: { en_US: 'Visible Field' }, section: 'primary' },
+    { name: 'stockDate', type: 'date', label: { en_US: 'Stock Date' }, section: 'primary', required: true, dynamicOnly: true },
   ],
 };
 
@@ -215,6 +230,54 @@ describe('ReportViewerPage — ReportSidebar "Generate Report" button gating (ha
 
     expect(screen.queryByText('Hidden Required Field')).not.toBeInTheDocument();
     expect(screen.getByText('runReport')).not.toBeDisabled();
+  });
+
+  it('does not block the button on a required parameter only the interactive view acts on (dynamicOnly)', async () => {
+    mockSearchParams = new URLSearchParams({ report: 'report-required-dynamic-only' });
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      if (url === '/api/reports') return Promise.resolve(makeReportsListResponse([REQUIRED_DYNAMIC_ONLY_REPORT]));
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [] }) });
+    });
+
+    render(<ReportViewerPage />);
+    await waitFor(() => expect(screen.getByText('Visible Field')).toBeInTheDocument());
+
+    expect(screen.queryByText('Stock Date')).not.toBeInTheDocument();
+    expect(screen.getByText('runReport')).not.toBeDisabled();
+  });
+
+  it('flag off: the real Stock report contract keeps "Generar informe" and every export enabled (ETP-6417)', async () => {
+    mockSearchParams = new URLSearchParams({ report: stockContract.reportId });
+    const stock = {
+      id: stockContract.reportId,
+      title: stockContract.title,
+      type: stockContract.type,
+      tree: stockContract.tree,
+      category: stockContract.category,
+      outputs: stockContract.outputs,
+      parameters: stockContract.parameters,
+      sections: stockContract.sections,
+    };
+    globalThis.fetch = vi.fn().mockImplementation((url) => {
+      if (url === '/api/reports') return Promise.resolve(makeReportsListResponse([stock]));
+      if (url === '/sws/neo/myreportaccess') {
+        const body = { reportAccess: { [stockContract.reportId]: 'full' } };
+        return Promise.resolve({ ok: true, status: 200, text: () => Promise.resolve(JSON.stringify(body)), json: () => Promise.resolve(body) });
+      }
+      if (typeof url === 'string' && url.includes('/render')) return Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve({}) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ items: [] }) });
+    });
+
+    render(<ReportViewerPage />);
+
+    // Nothing only the interactive view acts on (the stock date) blocks the run or the exports.
+    await waitFor(() => expect(screen.getByText('runReport')).toBeInTheDocument());
+    expect(screen.queryByTestId('DynamicReportView')).not.toBeInTheDocument();
+    expect(screen.getByText('runReport')).not.toBeDisabled();
+    for (const format of ['PDF', 'Excel', 'CSV']) expect(screen.getByText(format).closest('button')).not.toBeDisabled();
+
+    await userEvent.setup().click(screen.getByText('runReport'));
+    await waitFor(() => expect(globalThis.fetch.mock.calls.some(([url]) => String(url).includes(`/api/reports/${stockContract.reportId}/render`))).toBe(true));
   });
 
   it('keeps the button disabled while loading, even with all required fields filled', async () => {

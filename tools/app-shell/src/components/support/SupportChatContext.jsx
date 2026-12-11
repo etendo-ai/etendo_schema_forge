@@ -5,6 +5,12 @@ import { getStoredLocale } from '@/i18n';
 import { track } from '@/lib/observability.js';
 import { OBSERVABILITY_EVENTS, buildObservabilityEvent } from '@/lib/observability/events.js';
 import { playReceiveSound } from './chatSounds.js';
+import { useCurrentWindowContext } from '@/components/CurrentWindowContext';
+import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
+import { isUnifiedSupportEnabled } from '@/lib/capabilityVisibility.js';
+import {
+  buildSupportContext, installSupportActionCapture, installSupportFetchCapture,
+} from '@/lib/supportContext.js';
 
 const TEXT_MIME_TYPES = new Set([
   'text/plain', 'text/csv', 'text/html', 'text/xml', 'text/markdown',
@@ -179,6 +185,12 @@ function reducer(state, action) {
         conversations: merged.sort((a, b) => new Date(b.lastActivity || 0) - new Date(a.lastActivity || 0)),
       };
     }
+    case 'REMOVE_CONVERSATION':
+      return {
+        ...state,
+        conversations: state.conversations.filter((c) => c.id !== action.id),
+        activeConversationId: state.activeConversationId === action.id ? null : state.activeConversationId,
+      };
     case 'DISMISS_RATING':
       return {
         ...state,
@@ -221,6 +233,23 @@ export function SupportChatProvider({ children }) {
   isSupportModeRef.current = isSupportMode;
   const stateRef = React.useRef(state);
   React.useEffect(() => { stateRef.current = state; }, [state]);
+  // ValerIA "capa 1": what the user is looking at (CurrentWindowContext, the same source the
+  // Copilot widget uses) + last actions/failed calls (lib/supportContext.js), sent as `context`
+  // with every message. Read through a ref so the send callbacks keep a stable identity.
+  const { current: currentWindow } = useCurrentWindowContext();
+  const currentWindowRef = React.useRef(currentWindow);
+  currentWindowRef.current = currentWindow;
+  // Epic ETP-3504: all of it only with the backend flag `unified-support-copilot` (served as a
+  // capability). Off: no capture, no X-Request-Id header and no context, exactly as before.
+  const appContextEnabled = isUnifiedSupportEnabled(useCapabilitiesSafe());
+  const appContextEnabledRef = React.useRef(appContextEnabled);
+  appContextEnabledRef.current = appContextEnabled;
+  React.useEffect(() => (appContextEnabled ? installSupportActionCapture() : undefined), [appContextEnabled]);
+  // Failed calls to our backend + X-Request-Id on each, for every caller (see supportContext.js).
+  React.useEffect(() => (appContextEnabled ? installSupportFetchCapture() : undefined), [appContextEnabled]);
+  const appContext = React.useCallback(
+    () => (appContextEnabledRef.current ? buildSupportContext(currentWindowRef.current) : undefined), [],
+  );
   const apiFetchRef = React.useRef(apiFetch);
   React.useEffect(() => { apiFetchRef.current = apiFetch; }, [apiFetch]);
 
@@ -302,7 +331,10 @@ export function SupportChatProvider({ children }) {
     dispatch({ type: 'CLEAR_PENDING_FILES' });
     try {
       const attachments = await serializeFiles(files);
-      const body = { message: text, attachments, locale: getStoredLocale() };
+      const body = {
+        message: text, attachments, locale: getStoredLocale(),
+        context: appContext(),
+      };
       const res = await apiFetch('/sws/support/conversations', {
         method: 'POST',
         body: JSON.stringify(body),
@@ -337,7 +369,7 @@ export function SupportChatProvider({ children }) {
       const attachments = await serializeFiles(files);
       const res = await apiFetch(`/sws/support/conversations/${conversationId}/messages`, {
         method: 'POST',
-        body: JSON.stringify({ text, attachments }),
+        body: JSON.stringify({ text, attachments, context: appContext() }),
       });
       if (!res.ok) throw new Error('Failed to send message');
       const data = await res.json();
@@ -382,6 +414,37 @@ export function SupportChatProvider({ children }) {
       }
     } catch (e) {
       dispatch({ type: 'SET_ERROR', error: e.message });
+    }
+  }, [apiFetch]);
+
+  // Cases with no Copilot chat behind them are renamed / deleted from the Copilot's history.
+  const renameConversation = React.useCallback(async (conversationId, subject) => {
+    try {
+      const res = await apiFetch(`/sws/support/conversations/${conversationId}/rename`, {
+        method: 'POST',
+        body: JSON.stringify({ subject }),
+      });
+      if (!res.ok) throw new Error('Failed to rename conversation');
+      const data = await res.json();
+      if (data.conversation) dispatch({ type: 'UPDATE_CONVERSATION', conversation: data.conversation });
+      return true;
+    } catch (e) {
+      dispatch({ type: 'SET_ERROR', error: e.message });
+      return false;
+    }
+  }, [apiFetch]);
+
+  /** Resolves 'ok', 'busy' (a person is handling it, 409) or 'error'. */
+  const deleteConversation = React.useCallback(async (conversationId) => {
+    try {
+      const res = await apiFetch(`/sws/support/conversations/${conversationId}/delete`, { method: 'POST' });
+      if (res.status === 409) return 'busy';
+      if (!res.ok) throw new Error('Failed to delete conversation');
+      dispatch({ type: 'REMOVE_CONVERSATION', id: conversationId });
+      return 'ok';
+    } catch (e) {
+      dispatch({ type: 'SET_ERROR', error: e.message });
+      return 'error';
     }
   }, [apiFetch]);
 
@@ -573,6 +636,8 @@ export function SupportChatProvider({ children }) {
       sendMessage,
       closeConversation,
       reopenConversation,
+      renameConversation,
+      deleteConversation,
       submitRating,
       dismissRating,
       selectConversation,
@@ -584,7 +649,7 @@ export function SupportChatProvider({ children }) {
   }), [
     state, unreadCount, openChat, closeChat, dismissFab, setTab,
     loadConversations, loadMessages, startConversation, sendMessage,
-    closeConversation, reopenConversation,
+    closeConversation, reopenConversation, renameConversation, deleteConversation,
     submitRating, dismissRating, selectConversation, setInput, addPendingFile, removePendingFile,
     getLocalImageUrl,
   ]);
@@ -623,6 +688,8 @@ export function useSupportChatSafe() {
         sendMessage: () => {},
         closeConversation: () => {},
         reopenConversation: () => {},
+        renameConversation: () => {},
+        deleteConversation: () => {},
         submitRating: () => {},
         dismissRating: () => {},
         selectConversation: () => {},

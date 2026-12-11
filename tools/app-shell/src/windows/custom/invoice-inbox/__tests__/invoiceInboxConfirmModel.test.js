@@ -5,7 +5,7 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   summarizeConfirm, contiguousRange, numberingText, confirmToastText, nextPendingRow, singleConfirmResult,
-  isTotalMismatch, rowCurrencyCode, TOAST_LISTED_NUMBERS,
+  isTotalMismatch, rowCurrencyCode, TOAST_LISTED_NUMBERS, countNewPaymentTerms, countReactivatedPaymentTerms,
 } from '../invoiceInboxConfirmModel.js';
 
 /** ui stub: the key plus its params, so the tests assert the key and the numbers the toast passes. */
@@ -292,5 +292,46 @@ describe('nextPendingRow / singleConfirmResult', () => {
     assert.equal(empty.ok[0].documentNo, null);
     assert.equal(empty.ok[0].createdProducts, 0);
     assert.equal(empty.ok[0].totalMismatch, false);
+  });
+});
+
+describe('countNewPaymentTerms', () => {
+  it('counts days per client and ignores rows without a proposal', () => {
+    assert.equal(countNewPaymentTerms([
+      { proposedPaymentTerms: { days: 30, scopeKey: 'A' } },
+      { proposedPaymentTerms: { days: 30, scopeKey: 'A', name: 'Net 30' } },
+      { proposedPaymentTerms: { days: 30, scopeKey: 'B' } },
+      { proposedPaymentTerms: { days: 0, scopeKey: 'A' } },
+      { proposedPaymentTerms: null },
+    ]), 3);
+  });
+
+  it('counts one term for sibling organizations of the same client (one simple term per days and client)', () => {
+    assert.equal(countNewPaymentTerms([
+      { proposedPaymentTerms: { days: 10, scopeKey: 'C1:O1' } },
+      { proposedPaymentTerms: { days: 10, scopeKey: 'C1:O2' } },
+      { proposedPaymentTerms: { days: 10, scopeKey: 'C2:O1' } },
+      { proposedPaymentTerms: { days: 15, scopeKey: 'C1:O2' } },
+    ]), 3);
+  });
+});
+
+describe('reactivated payment terms (D24)', () => {
+  it('counts a reactivation apart from a creation', () => {
+    const rows = [
+      { proposedPaymentTerms: { days: 45, scopeKey: 'C1:O1', reactivate: true } },
+      { proposedPaymentTerms: { days: 45, scopeKey: 'C1:O2', reactivate: true } },
+      { proposedPaymentTerms: { days: 25, scopeKey: 'C1:O1' } },
+      { proposedPaymentTerms: { days: 90, scopeKey: 'C1:O1', reactivate: true } },
+      { proposedPaymentTerms: { days: 7, scopeKey: 'C1:O1', reactivate: false } },
+      { proposedPaymentTerms: null },
+    ];
+    assert.equal(countReactivatedPaymentTerms(rows), 2, 'one per client and days');
+    assert.equal(countNewPaymentTerms(rows), 2, 'only the real creations: 25 and 7 days');
+  });
+
+  it('counts nothing for a batch without proposals', () => {
+    assert.equal(countReactivatedPaymentTerms([{ proposedPaymentTerms: null }, {}]), 0);
+    assert.equal(countNewPaymentTerms([{ proposedPaymentTerms: { days: 5, scopeKey: 'C:O', reactivate: true } }]), 0);
   });
 });

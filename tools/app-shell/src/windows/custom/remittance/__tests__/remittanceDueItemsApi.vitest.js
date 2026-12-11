@@ -41,25 +41,31 @@ describe('fetchDueItemsPage', () => {
   it('reads the items and total out of the NEO `response.data` envelope', async () => {
     const items = [{ id: 'psd-1', documentNo: 'FAC-1' }];
     const apiFetch = vi.fn().mockResolvedValue(jsonResponse({ response: { data: { items, total: 7 } } }));
-    expect(await fetchDueItemsPage(apiFetch, 'rem-1')).toEqual({ items, total: 7 });
+    expect(await fetchDueItemsPage(apiFetch, 'rem-1')).toEqual({ items, total: 7, laterDues: 0 });
   });
 
   it('reads an envelope with no `response` wrapper (plain `data`)', async () => {
     const items = [{ id: 'psd-2' }];
     const apiFetch = vi.fn().mockResolvedValue(jsonResponse({ data: { items, total: '3' } }));
-    expect(await fetchDueItemsPage(apiFetch, 'rem-1')).toEqual({ items, total: 3 });
+    expect(await fetchDueItemsPage(apiFetch, 'rem-1')).toEqual({ items, total: 3, laterDues: 0 });
   });
 
   it('accepts a bare payload with no envelope at all', async () => {
     const items = [{ id: 'psd-3' }];
     const apiFetch = vi.fn().mockResolvedValue(jsonResponse({ items, total: 1 }));
-    expect(await fetchDueItemsPage(apiFetch, 'rem-1')).toEqual({ items, total: 1 });
+    expect(await fetchDueItemsPage(apiFetch, 'rem-1')).toEqual({ items, total: 1, laterDues: 0 });
   });
 
   it('treats an array payload as the items, with an unknown total', async () => {
     const items = [{ id: 'psd-4' }];
     const apiFetch = vi.fn().mockResolvedValue(jsonResponse({ response: { data: items } }));
-    expect(await fetchDueItemsPage(apiFetch, 'rem-1')).toEqual({ items, total: null });
+    expect(await fetchDueItemsPage(apiFetch, 'rem-1')).toEqual({ items, total: null, laterDues: 0 });
+  });
+
+  // ETP-6247: the backend's count of matching dues left out because they expire after the expected date.
+  it('passes the laterDues count through', async () => {
+    const apiFetch = vi.fn().mockResolvedValue(jsonResponse({ response: { data: { items: [], total: 0, laterDues: 4, hint: 'x' } } }));
+    expect(await fetchDueItemsPage(apiFetch, 'rem-1')).toEqual({ items: [], total: 0, laterDues: 4 });
   });
 
   it('reports an unknown total (null) when the payload has none or a non-numeric one', async () => {
