@@ -151,6 +151,11 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
   const matches = clickedUnits != null && sameAmount(summary.closing, clickedUnits);
   const meta = [target.categoryName, warehouseText, `${ui('stockReportDrillPeriod', { from: dateText(period.dateFrom), to: dateText(period.dateTo) })}${period.sinceCompare ? ui('stockReportDrillSince') : ''}`].filter(Boolean).join(' · ');
   const title = [target.productValue, target.productTitle || target.productName].filter(Boolean).join(' · ');
+  const totalCount = formatGroupedNumber(rows.length);
+  const totalKey = rows.length === 1 ? 'stockReportMovementsCountOne' : 'stockReportMovementsCountMany';
+  const countText = shown.length === rows.length
+    ? ui(totalKey, { count: totalCount })
+    : ui('stockReportMovementsCountFiltered', { shown: formatGroupedNumber(shown.length), count: totalCount });
   return (
     <div className="flex flex-col gap-3 min-h-0" data-testid="DynamicStockDrill__movements">
       <div>
@@ -211,9 +216,7 @@ function Movements({ params, target, period, warehouseText, clickedUnits, showWa
               search or the type filter on, the count is of the rows shown out of all the product's movements ("2 de 35 movimientos"). */}
           {shown.length > 0 && (
             <p className="text-xs text-muted-foreground" data-testid="DynamicStockDrill__count">
-              {shown.length === rows.length
-                ? ui(rows.length === 1 ? 'stockReportMovementsCountOne' : 'stockReportMovementsCountMany', { count: formatGroupedNumber(rows.length) })
-                : ui('stockReportMovementsCountFiltered', { shown: formatGroupedNumber(shown.length), count: formatGroupedNumber(rows.length) })}
+              {countText}
             </p>
           )}
         </>

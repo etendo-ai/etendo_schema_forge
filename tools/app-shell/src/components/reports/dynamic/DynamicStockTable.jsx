@@ -85,12 +85,16 @@ function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   if (isUnits && hasMixedUom(row)) {
     return (
       <>
-        <MixedDash testId="DynamicStockTable__unitsMixed" />
+        <MixedDash testId="DynamicStockTable__unitsMixed" data-testid="MixedDash__479680" />
         {compare && (
           <>
-            <MixedDash testId="DynamicStockTable__unitsRef" />
-            <MixedDash testId="DynamicStockTable__unitsVariation" />
-            {showPct && <MixedDash testId="DynamicStockTable__unitsVariationPct" />}
+            <MixedDash testId="DynamicStockTable__unitsRef" data-testid="MixedDash__479680" />
+            <MixedDash
+              testId="DynamicStockTable__unitsVariation"
+              data-testid="MixedDash__479680" />
+            {showPct && <MixedDash
+              testId="DynamicStockTable__unitsVariationPct"
+              data-testid="MixedDash__479680" />}
           </>
         )}
       </>
