@@ -150,6 +150,21 @@ make flags ARGS="stage grid-column-views beta"
 make flags ARGS="env grid-column-views Experimental"
 ```
 
+### Creating a flag in Datadog
+
+A flag registered in `flags-registry.json` does not exist in Datadog until someone creates it. Until
+then every evaluation falls back to the code default and the backend's
+`etendo-go · Feature flags: la app usa un flag que no existe en Datadog` monitor opens a pre-ticket
+(etendo-ai#310, #329).
+
+| Command | Description |
+|---------|-------------|
+| `create <key> [--team <team>] [--env Production,Experimental]` | **Dry run**: says what it would create |
+| `create <key> --yes` | Create the flag in its safe state: boolean, the code default for everyone, no rules, enabled in the given environments (default `Production,Experimental`). Nobody sees a change until a ring is applied |
+
+It is a write to Datadog: run it only with the human's OK. It refuses a flag that already exists
+(also archived ones: unarchive those in Datadog) and a non-boolean flag (create those by hand).
+
 ### Apply and check
 
 | Command | Description |
@@ -347,4 +362,5 @@ forward `Remote-Name`; use `--assignee <name>` then.
 | `No Datadog client token for <env>` (`check`, `apply`) | `gh` is missing or not logged in, so the GitHub variable could not be read | `gh auth login`, or set `ETENDO_FLAGS_DD_CLIENT_TOKEN` |
 | `Someone loses access or a rule is removed. Re-run with --yes --force to confirm.` | `apply` guard | Read the printed plan, then add `--force` if intended |
 | `<key> is pending in the panel: testers may not have access yet.` | `notify` guard | `apply <key> --yes` first, or `--force` |
-| `Unknown flag "<key>". Try: list --search <key>` | Typo in the flag key | Search with `list --search` |
+| `Unknown flag "<key>". Try: list --search <key>` | Typo in the flag key, or the key is registered but not in Datadog and the panel's own `flags-registry.json` copy (its schema_forge checkout) is behind `origin/main` | Search with `list --search`. If the key is on `origin/main`, ask the panel owner to update that checkout, or create the flag by hand in Datadog |
+| `"<key>" is not in the panel. …` (`create`) | Same as above: the panel's registry copy lacks the key | Same as above |

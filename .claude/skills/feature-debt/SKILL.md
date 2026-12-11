@@ -139,6 +139,26 @@ Report only — it never fails a build. Read the output and ask the governing qu
 **would each entry survive thirty seconds of a reviewer checking it?** If not, fix the
 entry — do not soften the wording.
 
+## Step 5b — Before the code reaches `main`: the flag exists in Datadog
+
+Registering the flag in code does not create it in Datadog. Until someone does, every evaluation
+falls back to the code default and the backend's "la app usa un flag que no existe en Datadog"
+monitor opens a pre-ticket for it (`mcp-batch-steps`, etendo-ai#329; `custom-fields`, #310). The
+feature is safe but nobody can test it, and the gap stays invisible until the monitor fires.
+
+Once the registry entry is on `origin/develop` (the panel reads the registry, not your branch):
+
+```bash
+make flags ARGS="show <key>"          # "Unknown flag" or not in Datadog → create it
+make flags ARGS="create <key>"        # dry run: what it would create
+make flags ARGS="create <key> --yes"  # after the human's OK: boolean, code default, no rules
+```
+
+`create` writes to Datadog, so it needs the human's yes like any other Datadog write
+(`feature-flag-rollout`). It changes nobody's access. "Unknown flag" for a key already on
+`origin/main` means the panel's registry copy is behind: see `docs/flags-cli.md` → Troubleshooting.
+Rings and the move to alpha are the `feature-flag-rollout` skill.
+
 ## Step 6 — Retiring a flag
 
 **Use the `retire-flag` skill — it owns this step.** Its first action is the blocking gate
@@ -180,6 +200,7 @@ backend and the flag still retires.
 
 - Register a flag at delivery time instead of day one.
 - List a shared file under `paths` (inflates coverage, hides removal cost).
+- Deliver a flag (or let it reach `main`) without checking it exists in Datadog (Step 5b).
 - Mark `acceptedDebt` without an explicit human yes.
 - Cite a bare line number in a `ref`.
 - Bundle components without a promotion condition.
