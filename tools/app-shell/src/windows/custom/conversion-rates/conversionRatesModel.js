@@ -160,6 +160,11 @@ export function validToWallClock(row) {
  * @param {{show: (raw: string) => string}} [zone]
  * @returns {string|null}
  */
+/** `18/11/2026 14:30` → `18/11/2026 · 14:30` (the design's date and time separator). */
+export function dateDotTime(text) {
+  return text ? text.replace(/^(\S+) (\S+)$/, '$1 · $2') : text;
+}
+
 export function displayValidTo(row, zone) {
   const end = validToWallClock(row);
   if (end == null) return null;

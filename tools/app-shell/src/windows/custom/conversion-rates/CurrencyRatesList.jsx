@@ -12,7 +12,7 @@ import { ROW_LIFT_HOVER_BORDERS } from '@/components/contract-ui/rowVisuals.js';
 import { OriginBadge, RateStatusBadge, CurrencyIsoAvatar } from './ConversionRateBadges.jsx';
 import { formatRate } from './conversionRatesFormat.js';
 import {
-  NO_ZONE, displayValidTo, formatInZone, formatWallClock, formatWallClockDate, isEditableRate, nowWallClock,
+  NO_ZONE, dateDotTime, displayValidTo, formatInZone, formatWallClock, formatWallClockDate, isEditableRate, nowWallClock,
   wallClockDate, wallClockTime, withZone,
 } from './conversionRatesModel.js';
 
@@ -46,11 +46,6 @@ function currencyRowClassName(expanded) {
 /** A click (or press) on a control of the row belongs to the control, never to the row toggle. */
 function ownedByControl(event) {
   return Boolean(event.target?.closest?.(INTERACTIVE_SELECTOR));
-}
-
-/** `18/11/2026 14:30` → `18/11/2026 · 14:30` (the design's date and time separator). */
-function dateDotTime(text) {
-  return text ? text.replace(/^(\S+) (\S+)$/, '$1 · $2') : text;
 }
 
 /**

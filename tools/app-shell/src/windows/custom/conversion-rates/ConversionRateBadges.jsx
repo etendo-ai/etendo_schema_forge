@@ -9,12 +9,13 @@ import { RATE_STATUS } from './conversionRatesModel.js';
  */
 
 /** Origin pill: "Automática" (downloaded, `blue` tone) / "Manual" (`gray` tone). */
-export function OriginBadge({ automatic, ui, 'data-testid': testId }) {
+export function OriginBadge({ automatic, ui, radius, 'data-testid': testId }) {
   return (
     <span className="inline-flex" data-testid={testId}>
       <StatusTag
         tone={automatic ? 'blue' : 'gray'}
         label={ui(automatic ? 'convRateOriginAuto' : 'convRateOriginManual')}
+        style={radius ? { borderRadius: radius } : undefined}
         data-testid="StatusTag__convrate-origin" />
     </span>
   );
@@ -41,7 +42,10 @@ export function RateStatusBadge({ status, ui, 'data-testid': testId }) {
  * in the dialog. `size="sm"` is the compact variant of the dialog's currency cards.
  */
 export function CurrencyIsoAvatar({ iso, size = 'md', 'data-testid': testId = 'convrate-currency-avatar' }) {
-  const box = size === 'sm' ? 'h-8 w-8 text-[10px] leading-4' : 'h-10 w-10 text-xs leading-4';
+  const box = {
+    xs: 'h-6 w-6 text-[8px] leading-3',
+    sm: 'h-8 w-8 text-[10px] leading-4',
+  }[size] ?? 'h-10 w-10 text-xs leading-4';
   return (
     <span
       aria-hidden="true"
