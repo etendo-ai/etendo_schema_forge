@@ -4204,6 +4204,16 @@ option's name, plus the badge when `item[field] === equals`. Fields without the 
 default row. The committed-value marking of the picker is untouched; only the row content changes.
 First consumer: remittance's Cuenta («Sin IBAN»).
 
+### Leading icon on selector options and chip (`optionLeading`) — ETP-6365
+
+`CreatableSearchSelect` takes an optional `optionLeading(option) => ReactNode` (a JSX prop, not a
+`decisions.json` key): a decorative node rendered before the label of every option row (after the
+committed-value check) and of the chip, when the selected option is among the loaded options. It
+composes with `renderOption` / `chipLabel`; `SelectorChip` gained the matching optional `leading`
+prop. Callers that omit it render exactly as before, and the committed-selection wiring
+(`aria-selected`, check icon, centring) is unchanged. First consumer: the Nueva divisa destination
+of Currency Conversion (currency flag via `CurrencyIsoAvatar`).
+
 ### Document picker modal (`DocumentPickerModal`) — ETP-6148
 
 `components/contract-ui/DocumentPickerModal.jsx` picks documents (or their dues) from a server-driven

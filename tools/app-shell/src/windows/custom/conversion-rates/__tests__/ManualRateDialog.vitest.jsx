@@ -24,10 +24,11 @@ vi.mock('@/components/ui/date-time-field', () => ({
 }));
 
 vi.mock('@/components/contract-ui/CreatableSearchSelect.jsx', () => ({
-  CreatableSearchSelect: ({ staticOptions, onChange }) => (
+  CreatableSearchSelect: ({ staticOptions, onChange, optionLeading }) => (
     <div>
       {staticOptions.map((o) => (
         <button key={o.id} type="button" data-testid={`stub-dest-${o.id}`} onClick={() => onChange(o.id)}>
+          {optionLeading?.(o)}
           {o.name}
         </button>
       ))}
@@ -45,7 +46,7 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../conversionRatesApi.js', () => api);
 
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { ManualRateDialog, DIALOG_MODES, isEnterSubmitKey } from '../ManualRateDialog.jsx';
 import { createZoneView } from '../conversionRatesModel.js';
@@ -237,6 +238,13 @@ describe('ManualRateDialog — "Monedas" avatars', () => {
     expect(screen.getByTestId('convrate-dialog-origin-avatar')).toHaveAttribute('data-flag', 'EU');
     expect(await screen.findByTestId('convrate-flag-USD')).toHaveAttribute('src');
     expect(screen.getByTestId('convrate-dialog-destination-avatar')).toHaveAttribute('data-flag', 'US');
+  });
+
+  it('Nueva divisa: each destination option leads with its currency avatar (flag)', async () => {
+    renderDialog(DIALOG_MODES.NEW_CURRENCY);
+    const option = await screen.findByTestId('stub-dest-gbp-id');
+    expect(await within(option).findByTestId('convrate-flag-GBP')).toHaveAttribute('alt', '');
+    expect(within(option).getByTestId('convrate-dest-avatar-GBP')).toHaveAttribute('data-flag', 'GB');
   });
 
   it('Nueva tasa: a non-country (X…) destination keeps the ISO square', async () => {

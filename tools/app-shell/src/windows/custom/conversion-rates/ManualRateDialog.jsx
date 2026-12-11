@@ -789,11 +789,16 @@ function CurrencyCell({ iso, name, testId }) {
   );
 }
 
+/** The 24px currency avatar (flag, or ISO fallback) before each destination option and the chip. */
+function destinationOptionLeading(option) {
+  return <CurrencyIsoAvatar iso={option.isoCode} size="xs" data-testid={`convrate-dest-avatar-${option.isoCode}`} />;
+}
+
 /** Destino: picked among the options (Nueva divisa), else the fixed currency, read-only. */
 function DestinationField({ isNewCurrency, dest, destId, setDestId, options, optionsLoaded, ui }) {
   const destText = dest ? [dest.isoCode, dest.name].filter(Boolean).join(' · ') : '';
   const destinationOptions = useMemo(
-    () => options.map((o) => ({ id: o.id, name: [o.isoCode, o.name].filter(Boolean).join(' · ') })),
+    () => options.map((o) => ({ id: o.id, isoCode: o.isoCode, name: [o.isoCode, o.name].filter(Boolean).join(' · ') })),
     [options],
   );
   if (isNewCurrency) {
@@ -815,6 +820,7 @@ function DestinationField({ isNewCurrency, dest, destId, setDestId, options, opt
             resolvedLabel={ui('convRateDestinationCurrency')}
             placeholderOverride={ui('convRateSelectCurrency')}
             staticOptions={destinationOptions}
+            optionLeading={destinationOptionLeading}
             disabled={optionsLoaded && options.length === 0}
             data-testid="CreatableSearchSelect__convrate-dest" />
         </div>
