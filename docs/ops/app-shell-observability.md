@@ -984,6 +984,18 @@ on the next load after the milestone, not on the action itself. GA attributes it
 the delay does not change the attribution. The 30-day limit keeps accounts active before the event
 shipped from reporting old milestones as new conversions.
 
+**Internal traffic (ETP-6648).** GA4's "Internal Traffic" filter drops events carrying
+`traffic_type = internal`. The backend decides who is internal (`com.etendoerp.go`
+`InternalAccounts`: the internal domains of `etendo.go.kpi.internal.email.domains`, a `+qa…`/`+test…`
+alias or `mailinator.com`, or the server-side list `etendo.go.internal.test.accounts`) and `/me`
+returns only the answer, `isInternal`. On that read (`useSupportSessionSync`) the app pushes
+`{ traffic_type: 'internal' }` once per load, every later event repeats it, and the logout clears it
+(`{ traffic_type: undefined }`). It also writes the cookie `etendo_internal=1` (`Domain=.etendo.ai`,
+`Path=/`, 90 days, `Secure`, `SameSite=Lax`, not `HttpOnly`) so the website's GTM leaves the team's
+browsers out too; it holds nothing else and survives the logout, since it marks the browser. A real
+account gets neither. Not covered: `sign_up` and `login` themselves, pushed by the register step of
+`etendo-go-core` before `/me` is read.
+
 
 ## Feature usage and backend correlation (ETP-5646)
 

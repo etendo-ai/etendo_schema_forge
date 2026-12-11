@@ -2102,6 +2102,14 @@ document type gets it for free.
 Tests: `ocr/__tests__/hasExtractedData.test.js`, `useOcrExtraction.vitest.jsx`,
 `OcrInlineUploader.vitest.jsx`.
 
+## OCR product memory for Invoice Inbox — ETP-6364
+
+`artifacts/purchase-invoice/decisions.json` maps `entities.lines.ocrMemory.sourceTextColumn`
+to `C_InvoiceLine.EM_Etgo_OcrMemory`. This backend mapping lets Invoice Inbox confirmation
+retain the original text for an OCR line alongside the selected product. The invoice line
+continues to show the reviewed description in its existing Description field. The source
+text stays internal to the matcher. See the [Invoice Inbox product memory flow](invoice-inbox.md#ocr-product-memory-etp-6364).
+
 ## OCR reader — product matching assigns only exact or near-identical matches silently
 
 Line products are looked up with `simSearch` (Product, `minSimPercent: 50`, `qtyResults: 3`; raised from 30 in ETP-5654 to cut low-similarity noise from the suggestions).
@@ -2128,8 +2136,7 @@ Line products are looked up with `simSearch` (Product, `minSimPercent: 50`, `qty
   tie at the highest value (e.g. "talla L" and "talla M" both at 96.7) nothing is assigned and the
   first candidate returned by the search is only suggested; a tie lower down (96, 94, 94) does not
   block. A missing, blank or non-numeric similarity (`undefined`, `''`, `NaN`, `"96.7%"`) never
-  qualifies. Two products with the same exact name stay ambiguous. The Java OCR review
-  (`OcrProductMatch`, `auto_matched` state) applies the same rule.
+  qualifies. Two products with the same exact name stay ambiguous. This threshold applies to the standalone purchase-invoice reader.
 - **Any other candidate** (highest similarity below 90, a tie at the top, or two products with the same
   exact name) → the line goes to the "Asociar productos" popup, where the best candidate is only **suggested**
   (ETP-5654): the row starts undecided and the suggestion shows as a one-click chip below the

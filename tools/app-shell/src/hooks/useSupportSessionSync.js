@@ -6,10 +6,14 @@ import {
   applySupportSessionFromServer,
   fetchSupportSession,
 } from '@/lib/supportSession.js';
-import { pushFirstKeyAction } from '@/lib/marketing/dataLayer.js';
+import { markInternalTraffic, pushFirstKeyAction } from '@/lib/marketing/dataLayer.js';
 
 // ETP-6363 — the first key action rides on the same `/me` read (a no-op where GTM is not loaded).
-const reportFirstKeyAction = (account) => pushFirstKeyAction(account?.id, account?.firstKeyAction);
+// ETP-6648 — so does the internal-traffic marker, first, so the events after it carry it.
+const reportAccount = (account) => {
+  markInternalTraffic(account?.isInternal);
+  pushFirstKeyAction(account?.id, account?.firstKeyAction);
+};
 
 /**
  * ETP-5351 — keeps the support-session store (lib/supportSession.js) in step with `GET /sws/go/me`: once per authenticated session and again when the
@@ -28,7 +32,7 @@ export function useSupportSessionSync() {
   useEffect(() => {
     if (!isAuthenticated || onHandoffPage) return undefined;
     let cancelled = false;
-    fetchSupportSession({ onAccount: reportFirstKeyAction })
+    fetchSupportSession({ onAccount: reportAccount })
       .then((session) => {
         if (!cancelled) applySupportSessionFromServer(session);
       })
