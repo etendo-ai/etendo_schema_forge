@@ -18,6 +18,29 @@
  * viewer's previous evening west of the server, and is shown so (QA decision, ETP-6365).
  */
 
+// The package root only exports `hasFlag` + the country list (~2 KB, plain ESM): safe under
+// `node --test` and cheap in the bundle. The SVGs themselves are loaded per flag elsewhere.
+import { hasFlag } from 'country-flag-icons';
+
+/**
+ * Country flag of an ISO 4217 currency code, as a `country-flag-icons` code, or `null` when there
+ * is none and the ISO avatar is shown instead.
+ *
+ * - `EUR` → `EU` (the European Union flag).
+ * - Any `X…` code → `null`: supranational and non-country units (XOF, XAF, XCD, XPF, XAU, XDR…).
+ * - Otherwise the first two letters, which ISO 4217 takes from the ISO 3166 country (ARS → AR,
+ *   USD → US, GBP → GB), and `null` when the library has no flag for them (ANG → AN, a dissolved
+ *   country).
+ */
+export function currencyFlagCode(iso) {
+  const code = String(iso ?? '').trim().toUpperCase();
+  if (!/^[A-Z]{3}$/.test(code)) return null;
+  if (code === 'EUR') return 'EU';
+  if (code.startsWith('X')) return null;
+  const country = code.slice(0, 2);
+  return hasFlag(country) ? country : null;
+}
+
 /** A validity end at or after this year means "no end date" (the open range, `9999-12-31`). */
 export const OPEN_END_YEAR = 2999;
 

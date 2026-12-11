@@ -230,6 +230,24 @@ describe.each([
   });
 });
 
+describe('ManualRateDialog — "Monedas" avatars', () => {
+  it('Nueva tasa: the EUR origin shows the EU flag and the USD destination the US one', async () => {
+    renderDialog(DIALOG_MODES.NEW_RATE);
+    expect(await screen.findByTestId('convrate-flag-EUR')).toHaveAttribute('alt', '');
+    expect(screen.getByTestId('convrate-dialog-origin-avatar')).toHaveAttribute('data-flag', 'EU');
+    expect(await screen.findByTestId('convrate-flag-USD')).toHaveAttribute('src');
+    expect(screen.getByTestId('convrate-dialog-destination-avatar')).toHaveAttribute('data-flag', 'US');
+  });
+
+  it('Nueva tasa: a non-country (X…) destination keeps the ISO square', async () => {
+    renderDialog(DIALOG_MODES.NEW_RATE, { currency: { ...USD, isoCode: 'XOF', name: 'Franco CFA' } });
+    await screen.findByTestId('convrate-flag-EUR');
+    const avatar = screen.getByTestId('convrate-dialog-destination-avatar');
+    expect(avatar).toHaveTextContent('XOF');
+    expect(avatar.querySelector('img')).toBeNull();
+  });
+});
+
 describe('ManualRateDialog — Modificar tasa confirmation', () => {
   async function openConfirmation(user) {
     const handlers = renderDialog(DIALOG_MODES.EDIT);

@@ -4,8 +4,23 @@ import assert from 'node:assert/strict';
 // @covers tools/app-shell/src/windows/custom/conversion-rates/conversionRatesModel.js
 import {
   isOpenEnded, displayValidTo, formatWallClock, formatInZone, convertWallClock, createZoneView,
-  zoneName, overlapMessage, capitalizeZoneName,
+  zoneName, overlapMessage, capitalizeZoneName, currencyFlagCode,
 } from '../conversionRatesModel.js';
+
+describe('currencyFlagCode', () => {
+  for (const [iso, expected] of [
+    ['EUR', 'EU'],
+    ['ARS', 'AR'],
+    ['usd', 'US'],
+    ['XOF', null],
+    ['ANG', null],
+    [null, null],
+  ]) {
+    it(`${JSON.stringify(iso)} → ${expected}`, () => {
+      assert.equal(currencyFlagCode(iso), expected);
+    });
+  }
+});
 
 describe('isOpenEnded', () => {
   for (const [validTo, expected] of [

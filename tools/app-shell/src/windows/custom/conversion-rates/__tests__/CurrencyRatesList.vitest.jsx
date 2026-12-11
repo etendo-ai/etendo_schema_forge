@@ -116,6 +116,25 @@ describe('CurrencyRatesList — "+ Nueva tasa" on an expanded currency', () => {
   });
 });
 
+describe('CurrencyRatesList — currency avatar', () => {
+  it('a country currency shows its flag, decorative and cropped to a circle', async () => {
+    renderList({ entry: { ...ENTRY, isoCode: 'ARS', name: 'Peso argentino' } });
+    const flag = await screen.findByTestId('convrate-flag-ARS');
+    expect(flag).toHaveAttribute('src');
+    expect(flag).toHaveAttribute('alt', '');
+    const avatar = screen.getByTestId('convrate-currency-avatar-ARS');
+    expect(avatar).toHaveAttribute('data-flag', 'AR');
+    expect(avatar.className).toContain('rounded-full');
+  });
+
+  it('a non-country (X…) currency keeps the ISO square', () => {
+    renderList({ entry: { ...ENTRY, isoCode: 'XOF', name: 'Franco CFA' } });
+    const avatar = screen.getByTestId('convrate-currency-avatar-XOF');
+    expect(avatar).toHaveTextContent('XOF');
+    expect(avatar.querySelector('img')).toBeNull();
+  });
+});
+
 describe('CurrencyRatesList — separators around an open currency', () => {
   it('no line under the open row; the expanded block closes with its own', () => {
     renderList();
