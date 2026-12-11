@@ -3503,4 +3503,4 @@ reading of which layer cleared the value.
 
 **Fix:** The box text is mirrored to `sessionStorage['etendo-go.copilot.draft']`; a sent message is kept in `etendo-go.copilot.pendingMessage` until its turn finishes (kept on `error` and on a tool round-trip). On reload the draft, or else the pending message, is put back in the box and is NEVER resent (agent tools write records). A new or selected conversation clears the pending key (the draft follows the box: `CopilotWidget` calls `setInput('')`); logout clears both. Only text is stored, never attachments.
 
-**Lesson:** Persist what the user typed on the client until the server has confirmed it. Open items are marked `follow-up:` in the hook.
+**Lesson:** Keep what the user typed on the client until its turn has finished (the history save is async and still best-effort). Open items are marked `follow-up:` in the hook.

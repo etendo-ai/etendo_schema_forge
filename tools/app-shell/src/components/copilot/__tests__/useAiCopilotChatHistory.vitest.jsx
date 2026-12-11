@@ -5,7 +5,7 @@
  * `useChat` is replaced by a small controllable fake so turns can be scripted.
  */
 import { act, renderHook, waitFor } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 // Created at module level so a describe block can run on its own.
 globalThis.__chatApi ??= { sendMessage: vi.fn(), regenerate: vi.fn() };
@@ -65,6 +65,7 @@ vi.mock('../agentChatApi.js', () => ({
 }));
 
 import * as api from '../agentChatApi.js';
+import { COPILOT_DRAFT_KEY, COPILOT_PENDING_KEY } from '../copilotDraftStorage.js';
 import { useAiCopilotChat, AGENT_REQUEST_MAX_CHARS } from '../useAiCopilotChat.js';
 
 const text = (t) => ({ type: 'text', text: t });
@@ -314,8 +315,8 @@ describe('agent chat history', () => {
   });
 });
 
-const DRAFT = 'etendo-go.copilot.draft';
-const PENDING = 'etendo-go.copilot.pendingMessage';
+const DRAFT = COPILOT_DRAFT_KEY;
+const PENDING = COPILOT_PENDING_KEY;
 
 // ETP-6666: the text of the box survives a reload; a sent message whose turn never ended returns to the
 // box and is never resent. The draft-clear on conversation switch lives in CopilotWidget
@@ -326,6 +327,9 @@ describe('agent chat draft persistence', () => {
     api.getAgentConversationMessages.mockResolvedValue([]);
     vi.spyOn(console, 'warn').mockImplementation(() => {});
   });
+
+  // Restored here so a failing assertion cannot leak the throwing Storage spies into later tests.
+  afterEach(() => { vi.restoreAllMocks(); });
 
   it('restores an unsent draft after a remount', async () => {
     const first = setup();
@@ -385,6 +389,27 @@ describe('agent chat draft persistence', () => {
     expect(sessionStorage.getItem(DRAFT)).toBeNull();
   });
 
+  it('native attachments: only the text is stored as pending, never file or message data', async () => {
+    const { result } = renderHook(() => useAiCopilotChat({ onOpenCopilot: vi.fn(), menuGroups: [], attachmentsEnabled: true }));
+    await act(async () => { await result.current.actions.attachFiles([new File(['a,b'], 'c.csv', { type: 'text/csv' })]); });
+    await act(async () => { await result.current.actions.sendMessage('importa'); });
+    expect(sessionStorage.getItem(PENDING)).toBe('importa');
+    expect(Object.keys(sessionStorage).sort()).toEqual([PENDING]);
+    // a files-only send has no text to put back
+    sessionStorage.clear();
+    await act(async () => { await result.current.actions.attachFiles([new File(['a,b'], 'd.csv', { type: 'text/csv' })]); });
+    await act(async () => { await result.current.actions.sendMessage(''); });
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+  });
+
+  it('a stopped turn drops the pending message', async () => {
+    const { result } = setup();
+    await act(async () => { await result.current.actions.sendMessage('hola'); });
+    await act(async () => { globalThis.__chat.setMessages([user('u1', 'hola')]); globalThis.__chat.setStatus('submitted'); });
+    await act(async () => { result.current.actions.stop(); });
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+  });
+
   it('works when sessionStorage throws', async () => {
     const boom = () => { throw new Error('denied'); };
     vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom);
@@ -395,7 +420,6 @@ describe('agent chat draft persistence', () => {
     await act(async () => { result.current.actions.setInput('hola'); });
     await act(async () => { await result.current.actions.sendMessage('hola'); });
     expect(globalThis.__chatApi.sendMessage).toHaveBeenCalled();
-    vi.restoreAllMocks();
   });
 });
 

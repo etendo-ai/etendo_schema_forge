@@ -4,6 +4,7 @@
 export const COPILOT_DRAFT_KEY = 'etendo-go.copilot.draft';
 export const COPILOT_PENDING_KEY = 'etendo-go.copilot.pendingMessage';
 
+/** Returns the stored text, or `''` when the key is missing or storage throws. */
 export function readStoredText(key) {
   try {
     return sessionStorage.getItem(key) || '';

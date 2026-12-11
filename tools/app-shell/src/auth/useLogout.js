@@ -9,7 +9,7 @@ import { setEnvironmentAccessDecision } from '@/lib/environmentAccessGate.js';
 
 /**
  * Returns a logout function that resets session-scoped UI state (the dashboard
- * period filter, the environment-access block) before delegating to the core logout.
+ * period filter, the Copilot draft and unconfirmed message, the environment-access block) before delegating to the core logout.
  *
  * Use this everywhere instead of `useAuth().logout` so that EVERY exit path —
  * the user menu, the post-password-change flow, and the automatic 401

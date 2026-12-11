@@ -19,6 +19,7 @@ import {
   setEnvironmentAccessDecision,
 } from '@/lib/environmentAccessGate.js';
 
+import { COPILOT_DRAFT_KEY, COPILOT_PENDING_KEY } from '@/components/copilot/copilotDraftStorage.js';
 import { SUPPORT_SESSION_STORAGE_KEY } from '@/lib/supportSession.js';
 
 const STORAGE_KEY = 'dashboard_date_range';
@@ -80,13 +81,13 @@ describe('useLogout', () => {
 
   // ETP-6666 — the Copilot's draft and unconfirmed message must not reach the next session.
   it('clears the Copilot draft and pending message on logout', () => {
-    sessionStorage.setItem('etendo-go.copilot.draft', 'borrador');
-    sessionStorage.setItem('etendo-go.copilot.pendingMessage', 'enviado');
+    sessionStorage.setItem(COPILOT_DRAFT_KEY, 'borrador');
+    sessionStorage.setItem(COPILOT_PENDING_KEY, 'enviado');
     let draftAtLogout = 'unset';
     let pendingAtLogout = 'unset';
     coreLogout.mockImplementation(() => {
-      draftAtLogout = sessionStorage.getItem('etendo-go.copilot.draft');
-      pendingAtLogout = sessionStorage.getItem('etendo-go.copilot.pendingMessage');
+      draftAtLogout = sessionStorage.getItem(COPILOT_DRAFT_KEY);
+      pendingAtLogout = sessionStorage.getItem(COPILOT_PENDING_KEY);
     });
     const { result } = renderHook(() => useLogout());
     act(() => result.current());
