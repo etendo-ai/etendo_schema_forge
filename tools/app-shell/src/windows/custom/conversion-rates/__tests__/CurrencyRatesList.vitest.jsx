@@ -146,13 +146,31 @@ describe('CurrencyRatesList — separators around an open currency', () => {
 });
 
 describe('CurrencyRatesList — hovered row inside the rounded card', () => {
-  it('a single rate row is rounded on both outer edges; the first and last only on theirs', () => {
-    renderList({ entry: { ...ENTRY, rows: [MANUAL_ROW] } });
-    const cls = screen.getByTestId(`convrate-row-${MANUAL_ROW.id}`).classList;
-    expect(cls.contains('rounded-t-[7px]') && cls.contains('rounded-b-[7px]')).toBe(true);
-    expect(edgeRadius(true, false)).toBe('rounded-t-[7px]');
-    expect(edgeRadius(false, true)).toBe('rounded-b-[7px]');
-    expect(edgeRadius(false, false)).toBe('');
+  /** Radius classes on the painted parts of a rate row: its corner cells and the sticky actions block. */
+  function paintedRadius(id) {
+    const row = screen.getByTestId(`convrate-row-${id}`);
+    const actionsCell = within(row).getByTestId('TableCell__convrate-actions');
+    const actionsBlock = actionsCell.firstElementChild;
+    return {
+      table: row.closest('table').classList.contains('border-separate'),
+      firstCell: within(row).getByTestId('TableCell__convrate-from').classList.contains('rounded-bl-[7px]'),
+      lastCell: actionsCell.classList.contains('rounded-br-[7px]'),
+      actions: actionsBlock ? actionsBlock.classList.contains('rounded-br-[7px]') : null,
+    };
+  }
+
+  it.each([
+    ['a single rate row', [MANUAL_ROW], MANUAL_ROW.id],
+    ['the last of several rows', [SYNCED_ROW, MANUAL_ROW], MANUAL_ROW.id],
+  ])('%s rounds its bottom corner cells and its actions block to the card radius', (_label, rows, id) => {
+    renderList({ entry: { ...ENTRY, rows } });
+    expect(paintedRadius(id)).toEqual({ table: true, firstCell: true, lastCell: true, actions: true });
+  });
+
+  it('a row that is not the last keeps square corners', () => {
+    renderList({ entry: { ...ENTRY, rows: [MANUAL_ROW, SYNCED_ROW] } });
+    expect(paintedRadius(MANUAL_ROW.id)).toEqual({ table: true, firstCell: false, lastCell: false, actions: false });
+    expect(edgeRadius(false)).toEqual({ row: '', firstCell: '', lastCell: '', actions: '' });
   });
 });
 

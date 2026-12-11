@@ -153,7 +153,7 @@ function CurrencyRow({ entry, orgIso, expanded, onToggle, onNewRate, zone, ui })
 /** Header of the rate table inside an expanded currency; its columns are fixed by `RatesColgroup`. */
 function RatesHeader({ entry, orgIso, ui }) {
   return (
-    <TableRow className={HEADER_ROW} data-testid={`convrate-rates-header-${entry.isoCode}`}>
+    <TableRow className={RATES_HEADER_ROW} data-testid={`convrate-rates-header-${entry.isoCode}`}>
       <TableHead data-testid="TableHead__convrate-from">{ui('convRateValidFrom')}</TableHead>
       <TableHead data-testid="TableHead__convrate-to">{ui('convRateValidTo')}</TableHead>
       <TableHead data-testid="TableHead__convrate-status">{ui('convRateStatus')}</TableHead>
@@ -184,12 +184,24 @@ function RatesColgroup() {
  * A rate row (40px): transparent at rest; on hover the shared lift of the app's lists (opaque card
  * background, shadow, its own bottom line hidden) — on every row, automatic or manual. Only a
  * manual row adds the hover Modificar / Eliminar of `ListModalRowActions`.
+ *
+ * The rate table is `border-separate` (see `RATES_TABLE`) so the last row's corner cells can take
+ * the card's radius: a radius on a `<tr>`, or on cells of a `border-collapse` table, never paints.
+ * In that model a `<tr>` paints no border either, so the hairline and the hover background live on
+ * the cells (`[&>td]`), with the same colours the shared `TableRow` puts on the row.
  */
 const RATE_ROW = [
-  'group/row relative h-10 transition-none hover:z-10 hover:bg-card [--row-hover-bg:hsl(var(--card))]',
+  'group/row relative h-10 transition-none hover:z-10 hover:bg-transparent [--row-hover-bg:hsl(var(--card))]',
+  '[&>td]:border-b [&>td]:border-border-subtle hover:[&>td]:bg-card hover:[&>td]:border-transparent last:[&>td]:border-b-0',
   ROW_SHADOW_LG,
   ROW_LIFT_HOVER_BORDERS,
 ].join(' ');
+
+/** The rate table: separate borders with no spacing, so cell radii paint and nothing moves. */
+const RATES_TABLE = 'w-full table-fixed caption-bottom border-separate border-spacing-0';
+
+/** Header row of the rate table: its line is drawn by the cells (a `<tr>` border does not paint here). */
+const RATES_HEADER_ROW = `${HEADER_ROW} [&>th]:border-b [&>th]:border-border`;
 
 /** "Sticky Acciones" of the Fila tasa hover: 136px at the row's right end over a white fade, shown on hover / focus. */
 const STICKY_ACTIONS = 'absolute inset-y-0 right-0 w-[136px] justify-end px-3 bg-[linear-gradient(90deg,rgba(255,255,255,0)_0%,#FFFFFF_10.58%)]';
@@ -197,19 +209,27 @@ const STICKY_ACTIONS = 'absolute inset-y-0 right-0 w-[136px] justify-end px-3 bg
 const RATE_CELL = 'px-3 py-2 text-sm leading-5 text-foreground';
 
 /**
- * Outer-corner radius of the first / last rate row: the card's 8px radius minus its 1px border, so
- * the hovered (white, lifted) row follows the card's rounded inner edge instead of painting square
- * corners over it. Exported for the test.
+ * Bottom-corner radius of the LAST rate row — the card's 8px radius minus its 1px border — on the
+ * elements that actually paint: the first and last cell (hover background), the sticky actions block
+ * (its white fade) and the row itself (the hover shadow). The first row needs none: the header row
+ * sits above it. Every other row gets empty strings. Exported for the test.
  */
-export function edgeRadius(first, last) {
-  return [first ? 'rounded-t-[7px]' : '', last ? 'rounded-b-[7px]' : ''].filter(Boolean).join(' ');
+export function edgeRadius(last) {
+  if (!last) return { row: '', firstCell: '', lastCell: '', actions: '' };
+  return {
+    row: 'rounded-b-[7px]',
+    firstCell: 'rounded-bl-[7px]',
+    lastCell: 'rounded-br-[7px]',
+    actions: 'rounded-br-[7px]',
+  };
 }
 
-function RateRow({ row, first = false, last = false, iso, orgIso, onEdit, onDelete, deleting, zone, ui }) {
+function RateRow({ row, last = false, iso, orgIso, onEdit, onDelete, deleting, zone, ui }) {
   const validTo = dateDotTime(displayValidTo(row, zone));
+  const radius = edgeRadius(last);
   return (
-    <TableRow className={`${RATE_ROW} ${edgeRadius(first, last)}`} data-testid={`convrate-row-${row.id}`}>
-      <TableCell className={RATE_CELL} data-testid="TableCell__convrate-from">{dateDotTime(formatWallClock(zone.show(row.validFromDate)))}</TableCell>
+    <TableRow className={`${RATE_ROW} ${radius.row}`} data-testid={`convrate-row-${row.id}`}>
+      <TableCell className={`${RATE_CELL} ${radius.firstCell}`} data-testid="TableCell__convrate-from">{dateDotTime(formatWallClock(zone.show(row.validFromDate)))}</TableCell>
       <TableCell className={`${RATE_CELL} ${validTo ? '' : 'text-muted-foreground'}`} data-testid="TableCell__convrate-to">{validTo ?? '—'}</TableCell>
       <TableCell className={RATE_CELL} data-testid="TableCell__convrate-status">
         <RateStatusBadge status={row.etgoRateStatus} ui={ui} data-testid={`convrate-row-status-${row.id}`} />
@@ -224,14 +244,14 @@ function RateRow({ row, first = false, last = false, iso, orgIso, onEdit, onDele
         {' '}
         <span>{orgIso}</span>
       </TableCell>
-      <TableCell className="relative w-[90px] overflow-visible p-0" data-testid="TableCell__convrate-actions">
+      <TableCell className={`relative w-[90px] overflow-visible p-0 ${radius.lastCell}`} data-testid="TableCell__convrate-actions">
         {isEditableRate(row) && (
           <ListModalRowActions
             row={row}
             onEdit={onEdit}
             onDelete={onDelete}
             deleting={deleting}
-            className={STICKY_ACTIONS}
+            className={`${STICKY_ACTIONS} ${radius.actions}`}
             editLabel={ui('convRateEditAction')}
             deleteLabel={ui('convRateDeleteAction')}
             testIdPrefix="convrate"
@@ -300,7 +320,7 @@ export function CurrencyRatesList({
                     <TableRow className="!border-b border-border bg-muted hover:bg-muted" data-testid={`convrate-expanded-${entry.isoCode}`}>
                       <TableCell colSpan={COL_COUNT} className="overflow-visible whitespace-normal bg-muted px-11 pb-7 pt-0" data-testid="TableCell__convrate-expanded">
                         <div className="rounded-lg border border-border bg-card shadow-sm" data-testid={`convrate-rates-card-${entry.isoCode}`}>
-                          <table aria-label={ui('convRateListRegion')} className="w-full table-fixed caption-bottom" data-testid={`convrate-rates-table-${entry.isoCode}`}>
+                          <table aria-label={ui('convRateListRegion')} className={RATES_TABLE} data-testid={`convrate-rates-table-${entry.isoCode}`}>
                             <RatesColgroup />
                             <TableHeader>
                               <RatesHeader entry={entry} orgIso={orgIso} ui={ui} data-testid="RatesHeader__c0495c" />
@@ -310,7 +330,6 @@ export function CurrencyRatesList({
                                 <RateRow
                                   key={row.id}
                                   row={row}
-                                  first={index === 0}
                                   last={index === entry.rows.length - 1}
                                   iso={entry.isoCode}
                                   orgIso={orgIso}
