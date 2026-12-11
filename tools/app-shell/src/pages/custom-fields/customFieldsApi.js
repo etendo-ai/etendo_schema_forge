@@ -9,8 +9,8 @@
  * - `enumOption` — one option of a list field (`value` is the stored key, `name` the label);
  *
  * `attributeValue` (the values themselves) is not read by the Settings page. Whether a field has values comes from
- * `attributeDefinition.valueCount` (ETP-6588); while the backend does not send it the page treats the count as
- * unknown (see `docs/generated-custom-windows/custom-fields.md`).
+ * `attributeDefinition.valueCount`, which the backend sends since ETP-6588. A row without it (an unexpected answer)
+ * is treated as an unknown count, a defensive fallback only (see `docs/generated-custom-windows/custom-fields.md`).
  *
  * ETP-6590 — the record-level calls (`readRecordFields` / `writeRecordFields`) back the generic "Custom fields" tab
  * of a window's detail (`components/custom-fields/CustomFieldsTab.jsx`): one record's definitions, values and
@@ -81,8 +81,8 @@ export async function ensureOk(res, ui, { fallbackKey = 'customFieldsRequestFail
 const idOf = (reference) => (reference && typeof reference === 'object' ? reference.id : reference) ?? null;
 
 /**
- * How many records hold a value of the field: `definition.valueCount` (ETP-6588), or `null` while the backend
- * does not send it. The page then falls back to warning on delete instead of deciding for the user.
+ * How many records hold a value of the field: `definition.valueCount` (sent since ETP-6588), or `null` when the
+ * row unexpectedly lacks a usable count — a defensive fallback: the page then warns on delete instead of deciding.
  */
 export function valueCountOf(raw) {
   const count = typeof raw === 'string' && raw.trim() !== '' ? Number(raw) : raw;
@@ -229,8 +229,8 @@ export function updateField(apiFetch, ui, field, changes) {
 }
 
 /**
- * Deletes a field. Before ETP-6588 the backend deletes the values with it (the page warns); with ETP-6588 it
- * refuses a field that has values (422), and the page only offers deleting a field with `valueCount === 0`.
+ * Deletes a field. The backend refuses a field that has values (422, ETP-6588), and the page only offers deleting
+ * a field with `valueCount === 0`.
  */
 export function deleteField(apiFetch, ui, field) {
   return write(apiFetch, ui, `${DEFINITIONS}/${field.id}`, 'DELETE');

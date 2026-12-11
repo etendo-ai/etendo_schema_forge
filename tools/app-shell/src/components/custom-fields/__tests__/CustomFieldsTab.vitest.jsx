@@ -156,6 +156,38 @@ describe('CustomFieldsTab (ETP-6590)', () => {
   });
 
   describe('re-read triggers', () => {
+    // QA BUG-2 — DetailView hands the tab `data = {}` first and the record a render later (and the lock of a
+    // completed document flips with it); that used to change the re-read key once and send a second GET.
+    it('reads once per open while the header record arrives (data {} → record, lock settling)', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      const { rerender } = render(<CustomFieldsTab {...props({ data: {}, isDocumentReadOnly: false })} />);
+      rerender(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't1' }, isDocumentReadOnly: true })} />);
+      await screen.findByTestId('cf-T1');
+      rerender(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't1' }, isDocumentReadOnly: true })} />);
+      await act(async () => {});
+      expect(readCalls()).toHaveLength(1);
+    });
+
+    it('reads once when the record is already loaded on open', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      render(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't1' } })} />);
+      await screen.findByTestId('cf-T1');
+      await act(async () => {});
+      expect(readCalls()).toHaveLength(1);
+    });
+
+    it('reads once for a record switch even when the previous record\'s data is still on screen', async () => {
+      mockApiFetch.mockResolvedValueOnce(ok(record()));
+      const { rerender } = render(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't1' } })} />);
+      await screen.findByTestId('cf-T1');
+      mockApiFetch.mockResolvedValueOnce(ok(record({ id: 'R2' })));
+      rerender(<CustomFieldsTab {...props({ recordId: 'R2', data: { id: 'R1', updated: 't1' } })} />);
+      rerender(<CustomFieldsTab {...props({ recordId: 'R2', data: { id: 'R2', updated: 'u1' } })} />);
+      await act(async () => {});
+      expect(readCalls()).toHaveLength(2);
+      expect(readCalls()[1][0]).toContain('attrRecord=R2');
+    });
+
     it('re-reads when data.updated changes and keeps showing the record meanwhile', async () => {
       mockApiFetch.mockResolvedValueOnce(ok(record()));
       const { rerender } = render(<CustomFieldsTab {...props({ data: { id: 'R1', updated: 't1' } })} />);

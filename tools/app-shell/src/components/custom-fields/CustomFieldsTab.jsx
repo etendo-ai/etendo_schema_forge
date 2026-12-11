@@ -90,10 +90,26 @@ export default function CustomFieldsTab({
     setLoadError(null);
   }, [recordId]);
 
-  // Read on open and again when the record changes on the server (a save bumps `updated`; completing or
-  // reactivating a document flips DetailView's lock), so `editable` follows the record's state.
-  const refreshKey = `${recordId}|${data?.updated ?? ''}|${Boolean(isDocumentReadOnly)}`;
-  useEffect(() => { load(); }, [load, refreshKey]);
+  // One read per open: `load` changes only with the record (id, spec), so this runs once per record.
+  useEffect(() => { load(); }, [load]);
+
+  // Re-read when the record changes on the server after it was read (a save bumps `updated`; completing or
+  // reactivating a document flips DetailView's lock), so `editable` follows the record's state. While the
+  // header record is still arriving (`data` is `{}`, then the record) the version only settles: the first
+  // version seen for the record is adopted without a request — that was the duplicate GET on every open.
+  const version = data?.id === recordId ? `${data?.updated ?? ''}|${Boolean(isDocumentReadOnly)}` : null;
+  const readVersion = useRef(null);
+  useEffect(() => { readVersion.current = null; }, [recordId]);
+  useEffect(() => {
+    if (version === null) return;
+    if (readVersion.current === null) {
+      readVersion.current = version;
+      return;
+    }
+    if (readVersion.current === version) return;
+    readVersion.current = version;
+    load();
+  }, [version, load]);
 
   const onVisibilityChangeRef = useRef(onVisibilityChange);
   useEffect(() => { onVisibilityChangeRef.current = onVisibilityChange; });
