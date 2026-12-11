@@ -31,26 +31,26 @@ export function DataTableMobileCards({
           <div
             key={id}
             role="listitem"
-            tabIndex={0}
             data-testid={`row-card-${id}`}
             data-row-status={row.documentStatus}
             aria-current={selectedId != null && row.id === selectedId ? 'true' : undefined}
             onClick={activate}
-            onKeyDown={(e) => {
-              if (e.target !== e.currentTarget) return;
-              if (e.key === 'Enter' || e.key === ' ') {
-                e.preventDefault();
-                activate();
-              }
-            }}
             className={cn(
-              'flex min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-border/50 bg-card px-3 py-2.5',
-              'active:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
+              'relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-border/50 bg-card px-3 py-2.5',
+              'active:bg-muted/60 focus-within:ring-2 focus-within:ring-ring',
               selectedId != null && row.id === selectedId && 'bg-primary/10'
             )}
           >
+            {/* Full-card activation control: the listitem wrapper is not announced as actionable. */}
+            <button
+              type="button"
+              className="absolute inset-0 rounded-lg focus-visible:outline-none"
+              aria-labelledby={`row-card-title-${id}`}
+              data-testid={`row-card-activate-${id}`}
+              onClick={(e) => { e.stopPropagation(); activate(); }}
+            />
             <div className="flex min-w-0 items-start justify-between gap-2">
-              <div className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground" data-testid="card-title">
+              <div id={`row-card-title-${id}`} className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground" data-testid="card-title">
                 {title ? renderCellValue(row, title) : null}
               </div>
               {amount && (

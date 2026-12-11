@@ -1710,7 +1710,10 @@ export function ListView({
                         <PlusIcon
                           className="h-5 w-5 text-white/90 group-hover:text-[hsl(var(--accent-highlight-foreground))]"
                           data-testid="Plus__620cbc" />
-                        <span className="min-w-0 truncate max-md:max-w-[55vw]">
+                        <span
+                          className="min-w-0 truncate max-md:max-w-[55vw]"
+                          title={newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord')}
+                        >
                           {newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord')}
                         </span>
                       </Button>

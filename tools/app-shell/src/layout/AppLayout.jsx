@@ -573,7 +573,11 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
   // ETP-6655 — below 768 px the sidebar is an off-canvas drawer opened from the top bar.
   const isMobile = useIsMobile();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
-  const closeMobileNav = useCallback(() => setMobileNavOpen(false), []);
+  const closeMobileNav = useCallback(() => {
+    setMobileNavOpen(false);
+    // Return focus to the hamburger that opened the drawer.
+    document.querySelector('[data-testid="topbar-open-navigation"]')?.focus();
+  }, []);
   const openMobileNav = useCallback(() => setMobileNavOpen(true), []);
   useEffect(() => {
     setMobileNavOpen(false);

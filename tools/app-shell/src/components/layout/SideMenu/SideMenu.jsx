@@ -866,15 +866,28 @@ export default function SideMenu({
   useEffect(() => {
     if (!isDrawer || !open || typeof onClose !== 'function') return undefined;
     const onKeyDown = (e) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isDrawer, open, onClose]);
 
+  // The app runs React 18, which passes unknown attributes through: `inert=""` sets the boolean
+  // attribute (React 19 would need `inert: !open`).
   const drawerProps = isDrawer
-    ? { 'data-testid': 'sidebar-drawer', 'aria-hidden': !open || undefined, inert: open ? undefined : '' }
+    ? {
+      id: 'sidebar-drawer',
+      'data-testid': 'sidebar-drawer',
+      'aria-hidden': !open || undefined,
+      inert: open ? undefined : '',
+      // A tap on any link closes the drawer, even when it points at the current route.
+      onClickCapture: (e) => { if (e.target.closest?.('a[href]')) onClose?.(); },
+    }
     : {};
+  const drawerCloseRef = useRef(null);
+  useEffect(() => {
+    if (isDrawer && open) drawerCloseRef.current?.focus();
+  }, [isDrawer, open]);
 
   return (
     <TooltipProvider data-testid="TooltipProvider__247c75">
@@ -994,6 +1007,7 @@ export default function SideMenu({
                 renaming either one breaks a shipped tour, not just a test. */}
             <button
               type="button"
+              ref={drawerCloseRef}
               onClick={isDrawer ? onClose : onToggle}
               aria-label={isDrawer ? ui('closeNavigation') : ui('collapseMenu')}
               data-testid={isDrawer ? 'sidebar-drawer-close' : 'sidebar-collapse'}

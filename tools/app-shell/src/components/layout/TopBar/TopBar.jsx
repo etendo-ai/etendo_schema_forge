@@ -432,6 +432,11 @@ function DemoTrialIndicator({ ui }) {
   );
 }
 
+// ETP-6655 — on a phone only the back button and the title "⋯" menu survive; the title text goes.
+function showLeftBlock(isMobile, title, onBack, hasMenu) {
+  return isMobile ? Boolean(onBack || hasMenu) : Boolean(title || onBack);
+}
+
 export default function TopBar({
   onBack,
   title,
@@ -536,7 +541,7 @@ export default function TopBar({
         >
         {/* Left: back button + title + breadcrumb + 3-dot menu. Stretches over the whole left
             column (min-w-0) so the title block can use all of it and shrink below it. */}
-        {isMobile && (
+        {isMobile && typeof onOpenNavigation === 'function' && (
           <button
             type="button"
             onClick={onOpenNavigation}
@@ -549,8 +554,8 @@ export default function TopBar({
             <ListIcon className="h-6 w-6" aria-hidden="true" data-testid="ListIcon__133e64" />
           </button>
         )}
-        {!isMobile && (title || onBack) && (
-          <div className="relative z-10 col-start-1 flex min-w-0 items-center gap-1">
+        {showLeftBlock(isMobile, title, onBack, hasMenu) && (
+          <div className={cn('relative z-10 flex min-w-0 items-center gap-1', !isMobile && 'col-start-1')}>
             {onBack && (
               <button
                 type="button"
@@ -571,26 +576,26 @@ export default function TopBar({
                 beside this block — so a long breadcrumb or title reaches the column edge (20px
                 before the search) instead of stopping a kebab's width short of it. */}
             <div
-              className="flex flex-col justify-center min-w-0 h-12"
+              className={cn('flex flex-col justify-center min-w-0 h-12', isMobile && 'shrink-0')}
               data-testid="topbar-title-block"
             >
               <div className="flex min-w-0 items-center gap-2">
-                <Tooltip delayDuration={300} data-testid="Tooltip__topbar-title">
+                {!isMobile && <Tooltip delayDuration={300} data-testid="Tooltip__topbar-title">
                   <TooltipTrigger asChild data-testid="TooltipTrigger__topbar-title">
                     <span className="min-w-0 truncate text-xl font-semibold leading-8 text-text-primary">
                       {title}
                     </span>
                   </TooltipTrigger>
                   <TooltipContent data-testid="TooltipContent__topbar-title">{title}</TooltipContent>
-                </Tooltip>
-                {recordCount != null && (
+                </Tooltip>}
+                {!isMobile && recordCount != null && (
                   <span
                     className="inline-flex items-center justify-center w-7 h-6 px-2 py-1 text-xs font-medium text-muted-foreground bg-page-bg border border-[hsl(var(--border-control))] rounded-lg shrink-0"
                     data-testid="topbar-record-count">
                     {recordCount}
                   </span>
                 )}
-                {titleExtra && (
+                {!isMobile && titleExtra && (
                   <span className="flex items-center shrink-0">{titleExtra}</span>
                 )}
                 {hasMenu && (
@@ -645,7 +650,7 @@ export default function TopBar({
                   </DropdownMenu>
                 )}
               </div>
-              {breadcrumb && (
+              {!isMobile && breadcrumb && (
                 <TopBarBreadcrumb breadcrumb={breadcrumb} ui={ui} data-testid="TopBarBreadcrumb__133e64" />
               )}
             </div>

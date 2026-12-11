@@ -377,7 +377,7 @@ describe('GenericPreviewModal on a phone (< 768 px)', () => {
     renderModal();
     expect(screen.getByText('previewDocumentTab')).toBeInTheDocument();
     expect(screen.getByText('Body of general')).toBeInTheDocument();
-    expect(screen.queryByTestId('left-doc')).toBeNull();
+    expect(screen.getByTestId('preview-document-tab')).toHaveClass('hidden');
     fireEvent.click(screen.getByText('previewDocumentTab'));
     expect(screen.getByTestId('preview-document-tab')).toBeInTheDocument();
     expect(screen.getByTestId('left-doc')).toBeInTheDocument();

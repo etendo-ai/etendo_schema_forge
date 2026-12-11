@@ -1220,6 +1220,8 @@ describe('SideMenu drawer variant (ETP-6655)', () => {
     const drawer = screen.getByTestId('sidebar-drawer');
     expect(drawer.className).toContain('-translate-x-full');
     expect(drawer).toHaveAttribute('aria-hidden', 'true');
+    expect(drawer).toHaveAttribute('inert');
+    expect(drawer).toHaveAttribute('id', 'sidebar-drawer');
     expect(screen.queryByTestId('sidebar-drawer-backdrop')).toBeNull();
     unmount();
     render(<SideMenu {...props} />);
@@ -1235,6 +1237,7 @@ describe('SideMenu drawer variant (ETP-6655)', () => {
     expect(screen.getByTestId('sidebar-drawer-backdrop')).toBeInTheDocument();
     expect(screen.getByTestId('sidebar-drawer-close')).toBeInTheDocument();
     expect(screen.queryByTestId('sidebar-collapse')).toBeNull();
+    expect(screen.getByTestId('sidebar-drawer-close')).toHaveFocus();
   });
 
   it('closes from the backdrop, the close button and Escape — and Escape only while open', () => {

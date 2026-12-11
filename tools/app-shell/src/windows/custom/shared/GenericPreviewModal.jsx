@@ -402,19 +402,14 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
   // ETP-6655 — on a phone (< 768 px) the card is the whole screen and the document panel (PDF /
   // stored file / drop zone) cannot sit beside the 380 px column, so it becomes a "Document" tab.
   const isMobile = useIsMobile();
-  const documentTab = isMobile && resolvedLeftPanel != null
-    ? [{
-      key: DOCUMENT_TAB_KEY,
-      label: ui('previewDocumentTab'),
-      content: (
-        <div className="flex h-full min-h-[60vh] flex-col px-3 pt-3" data-testid="preview-document-tab">
-          {resolvedLeftPanel}
-        </div>
-      ),
-    }]
+  const hasDocumentTab = isMobile && resolvedLeftPanel != null;
+  const documentTab = hasDocumentTab
+    ? [{ key: DOCUMENT_TAB_KEY, label: ui('previewDocumentTab'), content: null }]
     : [];
   const visibleTabs = [...documentTab, ...tabs];
-  const activeContent = visibleTabs.find((t) => t.key === activeTab)?.content ?? null;
+  // Fall back to the first visible tab when the current key is gone (e.g. viewport crossed 768 px).
+  const shownTab = visibleTabs.some((t) => t.key === activeTab) ? activeTab : visibleTabs[0]?.key;
+  const activeContent = visibleTabs.find((t) => t.key === shownTab)?.content ?? null;
   const showSidePanel = resolvedLeftPanel != null && !isMobile;
 
   return (
@@ -495,7 +490,7 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
                       key={tab.key}
                       onClick={() => setActiveTab(tab.key)}
                       className={`flex-1 h-8 px-2 py-1 text-sm font-medium rounded-lg transition-colors text-[hsl(var(--foreground))] ${
-                        activeTab === tab.key ? 'bg-card shadow-sm' : 'hover:bg-card/50'
+                        shownTab === tab.key ? 'bg-card shadow-sm' : 'hover:bg-card/50'
                       }`}
                     >
                       {tab.label}
@@ -507,6 +502,14 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
 
             {/* Tab content */}
             <div className="flex-1 overflow-y-auto">
+              {hasDocumentTab && (
+                <div
+                  className={shownTab === DOCUMENT_TAB_KEY ? 'flex h-full min-h-[60vh] flex-col px-3 pt-3' : 'hidden'}
+                  data-testid="preview-document-tab"
+                >
+                  {resolvedLeftPanel}
+                </div>
+              )}
               {activeContent}
             </div>
 

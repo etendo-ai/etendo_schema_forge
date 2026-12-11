@@ -997,13 +997,27 @@ describe('TopBar on a phone (ETP-6655)', () => {
     expect(screen.getByTestId('topbar-open-navigation')).toHaveAttribute('aria-expanded', 'true');
   });
 
-  it('gives the search the whole row with the short placeholder, and drops the title block', () => {
+  it('gives the search the whole row with the short placeholder, and drops the title text', () => {
     phone.on = true;
     render(<TopBar title="Facturas" onOpenNavigation={vi.fn()} />);
     expect(screen.getByTestId('global-search-trigger').className).toContain('w-full');
     expect(screen.getByTestId('global-search-trigger').className).not.toContain('392');
     expect(screen.getByTestId('global-search-input')).toHaveAttribute('placeholder', 'searchPlaceholderShort');
-    expect(screen.queryByTestId('topbar-title-block')).toBeNull();
+    expect(screen.queryByText('Facturas')).toBeNull();
+  });
+
+  it('keeps the back button and the ⋯ menu on a phone, with no title text', () => {
+    phone.on = true;
+    render(<TopBar title="Facturas" onBack={vi.fn()} onPageHelp={vi.fn()} onOpenNavigation={vi.fn()} />);
+    expect(screen.getByTestId('topbar-back')).toBeInTheDocument();
+    expect(screen.getByTestId('topbar-more-actions')).toBeInTheDocument();
+    expect(screen.queryByText('Facturas')).toBeNull();
+  });
+
+  it('renders no hamburger without an onOpenNavigation handler', () => {
+    phone.on = true;
+    render(<TopBar title="Facturas" />);
+    expect(screen.queryByTestId('topbar-open-navigation')).toBeNull();
   });
 });
 
