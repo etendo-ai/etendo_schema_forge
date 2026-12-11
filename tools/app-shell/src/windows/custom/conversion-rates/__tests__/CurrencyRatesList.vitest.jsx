@@ -83,7 +83,7 @@ describe('CurrencyRatesList — rate rows', () => {
     const row = screen.getByTestId(`convrate-row-${id}`);
     expect(within(row).getByTestId('TableCell__convrate-from')).toHaveTextContent(from);
     expect(within(row).getByTestId('TableCell__convrate-to')).toHaveTextContent(to);
-    expect(within(row).getByTestId('TableCell__convrate-rate')).toHaveTextContent(`${rate} $`);
+    expect(within(row).getByTestId('TableCell__convrate-rate')).toHaveTextContent(`${rate} USD`);
   });
 });
 

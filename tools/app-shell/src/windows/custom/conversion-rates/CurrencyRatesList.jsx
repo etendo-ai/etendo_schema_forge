@@ -20,7 +20,7 @@ import {
 const COL_COUNT = 6;
 
 /** Header row of the list and of the per-currency rate table: 40px, 12/16 semibold labels (Figma). */
-const HEADER_ROW = 'h-10 border-b border-border hover:bg-transparent [&_th]:h-10 [&_th]:px-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:leading-4 [&_th]:tracking-[-0.005em] [&_th]:text-foreground';
+const HEADER_ROW = 'h-10 !border-b border-border hover:bg-transparent [&_th]:h-10 [&_th]:px-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:leading-4 [&_th]:tracking-[-0.005em] [&_th]:text-foreground';
 
 /** Elements inside the currency row that handle their own click: the row must not toggle on them. */
 const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"]';
@@ -32,7 +32,7 @@ const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"
 function currencyRowClassName(expanded) {
   return [
     'group relative h-[62px] cursor-pointer border-b border-border',
-    expanded ? 'bg-muted hover:bg-muted' : 'bg-card hover:bg-card',
+    expanded ? 'bg-muted hover:bg-muted' : `bg-card hover:z-10 hover:bg-card hover:border-transparent ${ROW_LIFT_SHADOW}`,
   ].join(' ');
 }
 
@@ -68,11 +68,11 @@ export function currencySubtitle(entry, ui, today = wallClockDate(nowWallClock()
  */
 function SinceCell({ entry, iso, zone, ui }) {
   const shown = entry.validFrom ? zone.show(entry.validFrom) : null;
-  let detail = null;
-  if (entry.automatic) detail = currencySubtitle(entry, ui, undefined, zone);
-  else if (shown) detail = [wallClockTime(shown), zone.shortLabelAt(shown)].filter(Boolean).join(' ');
+  const detail = shown ? [wallClockTime(shown), zone.shortLabelAt(shown)].filter(Boolean).join(' ') : null;
+  // The download sentence of an automatic currency is the tooltip, not a third line of the cell.
+  const title = entry.automatic ? currencySubtitle(entry, ui, undefined, zone) : undefined;
   return (
-    <div className="flex flex-col gap-0.5" data-testid={`convrate-currency-since-${iso}`}>
+    <div className="flex flex-col gap-0.5" title={title || undefined} data-testid={`convrate-currency-since-${iso}`}>
       <span className="text-sm leading-5 text-foreground">{shown ? formatWallClockDate(shown) : '—'}</span>
       {detail && (
         <span className="text-xs leading-4 text-muted-foreground" data-testid={`convrate-currency-subtitle-${iso}`}>{detail}</span>
@@ -191,7 +191,7 @@ const RATE_ROW = [
 
 const RATE_CELL = 'px-3 py-2 text-sm leading-5 text-foreground';
 
-function RateRow({ row, symbol, orgSymbol, onEdit, onDelete, deleting, zone, ui }) {
+function RateRow({ row, iso, orgIso, onEdit, onDelete, deleting, zone, ui }) {
   const validTo = dateDotTime(displayValidTo(row, zone));
   return (
     <TableRow className={RATE_ROW} data-testid={`convrate-row-${row.id}`}>
@@ -203,12 +203,12 @@ function RateRow({ row, symbol, orgSymbol, onEdit, onDelete, deleting, zone, ui 
       <TableCell className={`${RATE_CELL} text-right tabular-nums`} data-testid="TableCell__convrate-rate">
         {formatRate(row.multipleRateBy)}
         {' '}
-        <span>{symbol}</span>
+        <span>{iso}</span>
       </TableCell>
       <TableCell className={`${RATE_CELL} text-right tabular-nums`} data-testid="TableCell__convrate-inverse">
         {formatRate(row.divideRateBy)}
         {' '}
-        <span>{orgSymbol}</span>
+        <span>{orgIso}</span>
       </TableCell>
       <TableCell className="w-[90px] px-3 py-1 text-right" data-testid="TableCell__convrate-actions">
         {isEditableRate(row) && (
@@ -243,7 +243,7 @@ function RateRow({ row, symbol, orgSymbol, onEdit, onDelete, deleting, zone, ui 
  * shown in the viewer's zone, the short zone name after the time; headers never name the zone.
  */
 export function CurrencyRatesList({
-  entries, orgIso, orgSymbol, expanded, onToggle, loading, loaded, error,
+  entries, orgIso, expanded, onToggle, loading, loaded, error,
   onNewRate, onEdit, onDelete, deletingId, ui, zone = NO_ZONE,
 }) {
   const dimWhileRefreshing = loading && loaded ? 'opacity-70 transition-opacity duration-200' : 'transition-opacity duration-200';
@@ -271,7 +271,6 @@ export function CurrencyRatesList({
           <TableBody data-testid="TableBody__convrate">
             {entries.map((entry) => {
               const isOpen = expanded.has(entry.currencyId);
-              const symbol = entry.symbol || entry.isoCode;
               return (
                 <Fragment key={entry.currencyId}>
                   <CurrencyRow
@@ -286,8 +285,8 @@ export function CurrencyRatesList({
                   {isOpen && (
                     <TableRow className="border-b border-border bg-muted hover:bg-muted" data-testid={`convrate-expanded-${entry.isoCode}`}>
                       <TableCell colSpan={COL_COUNT} className="whitespace-normal bg-muted px-11 pb-7 pt-0" data-testid="TableCell__convrate-expanded">
-                        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm" data-testid={`convrate-rates-card-${entry.isoCode}`}>
-                          <Table aria-label={ui('convRateListRegion')} className="w-full table-fixed" data-testid={`convrate-rates-table-${entry.isoCode}`}>
+                        <div className="rounded-lg border border-border bg-card shadow-sm" data-testid={`convrate-rates-card-${entry.isoCode}`}>
+                          <table aria-label={ui('convRateListRegion')} className="w-full table-fixed caption-bottom" data-testid={`convrate-rates-table-${entry.isoCode}`}>
                             <RatesColgroup />
                             <TableHeader>
                               <RatesHeader entry={entry} orgIso={orgIso} ui={ui} data-testid="RatesHeader__c0495c" />
@@ -297,8 +296,8 @@ export function CurrencyRatesList({
                                 <RateRow
                                   key={row.id}
                                   row={row}
-                                  symbol={symbol}
-                                  orgSymbol={orgSymbol}
+                                  iso={entry.isoCode}
+                                  orgIso={orgIso}
                                   onEdit={onEdit}
                                   onDelete={onDelete}
                                   deleting={deletingId === row.id}
@@ -314,7 +313,7 @@ export function CurrencyRatesList({
                                 </TableRow>
                               )}
                             </TableBody>
-                          </Table>
+                          </table>
                         </div>
                       </TableCell>
                     </TableRow>
