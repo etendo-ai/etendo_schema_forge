@@ -138,13 +138,26 @@ vi.mock('@/components/ui/select', () => {
 // test suite — so it's stubbed out here to a simple marker exposing its props as data
 // attributes.
 vi.mock('@/windows/custom/shared/SifAttachmentsSection.jsx', () => ({
-  default: ({ tableName, recordId, recordIds }) => (
+  // ETP-6284: it also renders each extra column for every decorated record (one fake file per
+  // record id), so the SII Tipo / Estado cells can be asserted without the real table.
+  default: ({ tableName, recordId, recordIds, recordFields, extraColumns }) => (
     <div
       data-testid="mock-sif-attachments-section"
       data-table-name={tableName}
       data-record-id={recordId ?? ''}
       data-record-ids={(recordIds ?? []).join(',')}
-    />
+      data-record-field-ids={Object.keys(recordFields ?? {}).join(',')}
+    >
+      {Object.entries(recordFields ?? {}).map(([id, fields]) => (
+        <div key={id} data-testid={`mock-sif-attachment-${id}`}>
+          {(extraColumns ?? []).map(col => (
+            <div key={col.key} data-testid={`mock-sif-attachment-${id}-${col.key}`} data-label={col.label}>
+              {col.render({ id: `file-${id}`, ...fields })}
+            </div>
+          ))}
+        </div>
+      ))}
+    </div>
   ),
 }));
 
@@ -410,27 +423,62 @@ describe('SifTab', () => {
       aeatsiiRecords: records, ...extra,
     });
 
-    it('lists each record with its type, number, status and AEAT error', () => {
-      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO]) })} />);
-      expect(screen.getByTestId('SiiRecordsList')).toBeInTheDocument();
-      const f1 = screen.getByTestId('SiiRecordsList__row-F1-FWD-77');
-      expect(f1).toHaveTextContent('FWD-77');
-      expect(f1).toHaveTextContent('sifDataTabs.status.sii.incorrect');
-      expect(f1).toHaveTextContent('1117 NIF no identificado');
-      const f5 = screen.getByTestId('SiiRecordsList__row-F5-26ES01');
-      expect(f5).toHaveTextContent('sifDataTabs.status.sii.correct');
-      expect(screen.getByTestId('SiiRecordsList__pendingHint')).toBeInTheDocument();
-    });
+    // ETP-6284: the separate "Registros SII" table is gone; each attachment carries the type and
+    // state of the aeatsii_facturas row (send attempt) it hangs from.
+    const FACTURA_RECORDS = [
+      { id: 'row-f1', recordType: 'F1', recordNumber: 'FWD-77', status: 'IN', errorMessage: '1117 NIF no identificado' },
+      { id: 'row-f5', recordType: 'F5', recordNumber: '26ES01', status: 'CO', errorMessage: '' },
+    ];
 
-    it('does not render the list for an invoice with a single record', () => {
-      render(<SifTab {...makeProps({ data: sentImport([F5_OK], { aeatsiiEstado: 'CO' }) })} />);
+    it('does not render a separate SII records table', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO]) })} />);
       expect(screen.queryByTestId('SiiRecordsList')).not.toBeInTheDocument();
     });
 
-    it('hides the pending hint once every record is accepted', () => {
+    it('shows on each attachment the type, number, state and AEAT error of its record', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO], {
+        aeatsiiFacturaIds: ['row-f1', 'row-f5'], aeatsiiFacturaRecords: FACTURA_RECORDS,
+      }) })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section'))
+        .toHaveAttribute('data-record-field-ids', 'row-f1,row-f5');
+
+      const f1Type = screen.getByTestId('mock-sif-attachment-row-f1-sifRecordType');
+      expect(f1Type).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.type');
+      expect(f1Type).toHaveTextContent('F1 · FWD-77');
+      const f1Status = screen.getByTestId('mock-sif-attachment-row-f1-sifRecordStatus');
+      expect(f1Status).toHaveAttribute('data-label', 'sifDataTabs.siiRecords.status');
+      expect(f1Status).toHaveTextContent('sifDataTabs.status.sii.incorrect');
+      expect(screen.getByTestId('SiiAttachmentRecordError__file-row-f1'))
+        .toHaveTextContent('1117 NIF no identificado');
+
+      expect(screen.getByTestId('mock-sif-attachment-row-f5-sifRecordType')).toHaveTextContent('F5 · 26ES01');
+      expect(screen.getByTestId('mock-sif-attachment-row-f5-sifRecordStatus'))
+        .toHaveTextContent('sifDataTabs.status.sii.correct');
+      expect(screen.queryByTestId('SiiAttachmentRecordError__file-row-f5')).not.toBeInTheDocument();
+    });
+
+    it('passes no record data for an invoice sent before records were identified', () => {
+      render(<SifTab {...makeProps({ data: sentImport([], {
+        aeatsiiFacturaIds: ['row-old'],
+        aeatsiiFacturaRecords: [{ id: 'row-old', recordType: '', recordNumber: '', status: '', errorMessage: '' }],
+      }) })} />);
+      expect(screen.getByTestId('mock-sif-attachments-section')).toHaveAttribute('data-record-field-ids', '');
+    });
+
+    it('shows the resend hint while a record of a multi-record invoice is pending', () => {
+      render(<SifTab {...makeProps({ apiBaseUrl: '/sws/neo/purchase-invoice', data: sentImport([F5_OK, F1_KO]) })} />);
+      expect(screen.getByTestId('SiiPendingRecordsHint')).toHaveTextContent('sifDataTabs.siiRecords.pendingHint');
+    });
+
+    it('does not show the resend hint for an invoice with a single record', () => {
+      render(<SifTab {...makeProps({ data: sentImport([F1_KO]) })} />);
+      expect(screen.queryByTestId('SiiPendingRecordsHint')).not.toBeInTheDocument();
+    });
+
+    it('hides the resend hint once every record is accepted', () => {
       const f1Ok = { ...F1_KO, estado: 'CO', motivo: '', accepted: true, pending: false };
       render(<SifTab {...makeProps({ data: sentImport([F5_OK, f1Ok], { aeatsiiEstado: 'CO' }) })} />);
-      expect(screen.queryByTestId('SiiRecordsList__pendingHint')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('SiiPendingRecordsHint')).not.toBeInTheDocument();
     });
 
     it('enables "Modificada error registral" when a record is accepted even if the header is IN', () => {

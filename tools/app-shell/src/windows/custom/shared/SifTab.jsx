@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
@@ -330,50 +330,92 @@ function isErrorRegistralReadOnly(data, accessReadOnly) {
 }
 
 /**
- * ETP-6284 (CP-42) — one row per SII record of an invoice sent as several records: type,
- * number, status and the AEAT error. Rendered only when there is more than one record, so an
- * ordinary invoice keeps showing just the header status.
+ * ETP-6284 — the SII record each attachment belongs to. Every `aeatsii_facturas` row is one send
+ * attempt of one record (F1, F5…) and carries its request/response XML, so the backend stamps
+ * `aeatsiiFacturaRecords` (row id → type, number, status, AEAT error) and the Adjuntos table shows
+ * them on each file instead of a separate records table. Keys are flat (`sifRecord*`) so the
+ * table's client sort can read them. Empty when the invoice has none (never sent, or sent before
+ * records were identified): the table then keeps its plain columns.
  */
-export function SiiRecordsList({ records, ui, 'data-testid': testId = 'SiiRecordsList' }) {
-  if (!Array.isArray(records) || records.length < 2) return null;
-  const anyPending = records.some(record => record?.pending === true);
+export function siiRecordFieldsById(invoice) {
+  const rows = Array.isArray(invoice?.aeatsiiFacturaRecords) ? invoice.aeatsiiFacturaRecords : [];
+  const byId = {};
+  for (const row of rows) {
+    if (!row?.id || (!row.recordType && !row.status)) continue;
+    byId[row.id] = {
+      sifRecordType: row.recordType || '',
+      sifRecordNumber: row.recordNumber || '',
+      sifRecordStatus: row.status || '',
+      sifRecordError: row.errorMessage || '',
+    };
+  }
+  return byId;
+}
+
+/** Type cell: "F5 · 26ES…", the number muted so two F5 of the same invoice can be told apart. */
+function SiiRecordTypeCell({ row }) {
+  if (!row.sifRecordType) return null;
   return (
-    <div className="col-span-2 flex flex-col gap-2" data-testid={testId}>
-      <Label className="text-xs font-medium text-muted-foreground" data-testid="Label__b99c8b">{ui('sifDataTabs.siiRecords.title')}</Label>
-      <div className="border border-border/40 rounded-md overflow-hidden">
-        <table className="w-full text-xs">
-          <thead className="bg-muted/40 text-muted-foreground">
-            <tr>
-              <th className="text-left font-medium px-2 py-1.5">{ui('sifDataTabs.siiRecords.type')}</th>
-              <th className="text-left font-medium px-2 py-1.5">{ui('sifDataTabs.siiRecords.number')}</th>
-              <th className="text-left font-medium px-2 py-1.5">{ui('sifDataTabs.siiRecords.status')}</th>
-              <th className="text-left font-medium px-2 py-1.5">{ui('sifDataTabs.siiRecords.error')}</th>
-            </tr>
-          </thead>
-          <tbody>
-            {records.map(record => (
-              <tr
-                key={`${record.type}|${record.number}`}
-                className="border-t border-border/40"
-                data-testid={`SiiRecordsList__row-${record.type}-${record.number}`}>
-                <td className="px-2 py-1.5 font-medium">{record.type}</td>
-                <td className="px-2 py-1.5 font-mono break-all">{record.number}</td>
-                <td className="px-2 py-1.5">
-                  <SiiStatusBadge estado={record.estado} eligible ui={ui} size="sm" data-testid="SiiStatusBadge__b99c8b" />
-                </td>
-                <td className="px-2 py-1.5 text-muted-foreground break-words">
-                  {record.accepted && record.estado === 'CO' ? '' : (record.motivo || '')}
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
-      {anyPending && (
-        <InfoBanner tone="warning" dismissible={false} data-testid="SiiRecordsList__pendingHint">
-          {ui('sifDataTabs.siiRecords.pendingHint')}
-        </InfoBanner>
+    <span className="text-xs" data-testid={`SiiAttachmentRecordType__${row.id}`}>
+      <span className="font-medium text-foreground">{row.sifRecordType}</span>
+      {row.sifRecordNumber && (
+        <span className="text-muted-foreground break-all" data-testid={`SiiAttachmentRecordNumber__${row.id}`}>
+          {' · '}{row.sifRecordNumber}
+        </span>
       )}
+    </span>
+  );
+}
+
+/**
+ * Status cell: the same badge as the panel header and, unless the record was accepted cleanly
+ * (CO), the full AEAT error message under it.
+ */
+function SiiRecordStatusCell({ row, ui }) {
+  if (!row.sifRecordStatus) return null;
+  const error = row.sifRecordStatus === 'CO' ? '' : row.sifRecordError; // doc-status-ok: SII estado code, not a document status
+  return (
+    <div className="flex flex-col items-start gap-1 py-1 whitespace-normal" data-testid={`SiiAttachmentRecordStatus__${row.id}`}>
+      <SiiStatusBadge estado={row.sifRecordStatus} eligible ui={ui} size="sm" data-testid="SiiStatusBadge__b99c8b" />
+      {error && (
+        <span className="text-xs text-muted-foreground break-words" data-testid={`SiiAttachmentRecordError__${row.id}`}>
+          {error}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** The Tipo / Estado columns the SII Adjuntos table adds after the file name. */
+function useSiiAttachmentColumns(ui) {
+  return useMemo(() => [
+    {
+      key: 'sifRecordType',
+      label: ui('sifDataTabs.siiRecords.type'),
+      type: 'string',
+      render: (row) => <SiiRecordTypeCell row={row} data-testid="SiiRecordTypeCell__b99c8b" />,
+    },
+    {
+      key: 'sifRecordStatus',
+      label: ui('sifDataTabs.siiRecords.status'),
+      type: 'string',
+      render: (row) => <SiiRecordStatusCell row={row} ui={ui} data-testid="SiiRecordStatusCell__b99c8b" />,
+    },
+  ], [ui]);
+}
+
+/**
+ * ETP-6284 (CP-42) — when an invoice was sent as several SII records and some never reached the
+ * AEAT, explains that "Enviar a SII" re-sends those (and only those).
+ */
+export function SiiPendingRecordsHint({ records, ui, 'data-testid': testId = 'SiiPendingRecordsHint' }) {
+  if (!Array.isArray(records) || records.length < 2) return null;
+  if (!records.some(record => record?.pending === true)) return null;
+  return (
+    <div className="col-span-2" data-testid={testId}>
+      <InfoBanner tone="warning" dismissible={false} data-testid="SiiPendingRecordsHint__banner">
+        {ui('sifDataTabs.siiRecords.pendingHint')}
+      </InfoBanner>
     </div>
   );
 }
@@ -416,6 +458,7 @@ export default function SifTab({
     siiTaxType,
   } = useSifFieldPatcher({ data, recordId, token, apiBaseUrl, onChange, locked: accessReadOnly });
   const apiFetch = useApiFetch(apiBaseUrl);
+  const siiAttachmentColumns = useSiiAttachmentColumns(ui);
 
   // ETP-4751 (Block B): exempt-tax signal served by the invoice-header NeoHandler
   // (AbstractInvoiceHeaderHandler#enrichHasExemptTaxes). Refreshed on every line
@@ -775,11 +818,13 @@ export default function SifTab({
                 </div>
               </Field>
             )}
-            <SiiRecordsList records={getSiiRecords(data)} ui={ui} data-testid="SiiRecordsList" />
+            <SiiPendingRecordsHint records={getSiiRecords(data)} ui={ui} data-testid="SiiPendingRecordsHint" />
             <SifAttachmentsSection
               tableName="aeatsii_facturas"
               recordId={data?.aeatsiiFacturaId}
               recordIds={data?.aeatsiiFacturaIds}
+              recordFields={siiRecordFieldsById(data)}
+              extraColumns={siiAttachmentColumns}
               token={token}
               apiBaseUrl={apiBaseUrl}
               data-testid="SifAttachmentsSection__sii" />

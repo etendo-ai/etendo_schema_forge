@@ -28,6 +28,13 @@ import AttachmentsTable from '@/components/attachments/AttachmentsTable';
  * record; with files from several records it is hidden. With one record the output is
  * identical to the single-`recordId` form.
  *
+ * ETP-6284 — each file can also show facts of the sub-record it hangs from: pass
+ * `recordFields` (sub-record id → plain object of extra keys) and `extraColumns` (DataTable
+ * columns reading those keys, inserted after the file name). Every file of a record gets that
+ * record's keys merged in; the columns are shown only when at least one listed file got some,
+ * so a panel without such data (TBAI, Verifactu, an SII invoice sent before records were
+ * identified) keeps the plain grid. SifTab uses it for the SII record type and state.
+ *
  * Renders nothing when no sub-record id has been resolved yet (e.g. the invoice has
  * never been sent to that fiscal target), keeping every panel's layout stable — `AttachmentsTable`
  * would otherwise still show its own empty state, which reads as "no files" a bit too eagerly
@@ -38,10 +45,15 @@ import AttachmentsTable from '@/components/attachments/AttachmentsTable';
  * @param {string} [props.recordId]    - the sub-record's id, as stamped on the invoice header response.
  * @param {string[]} [props.recordIds] - every sub-record id of the invoice, oldest first; wins over
  *                                       `recordId` when it holds at least one id.
+ * @param {Object<string, object>} [props.recordFields] - extra keys merged into every file of the
+ *                                       sub-record with that id.
+ * @param {object[]} [props.extraColumns] - AttachmentsTable `extraColumns` reading those keys.
  * @param {string} props.token         - Bearer token for the API.
  * @param {string} props.apiBaseUrl    - Base URL for the NEO Headless API (same one SifTab already receives).
  */
-export default function SifAttachmentsSection({ tableName, recordId, recordIds, token, apiBaseUrl }) {
+export default function SifAttachmentsSection({
+  tableName, recordId, recordIds, recordFields, extraColumns, token, apiBaseUrl,
+}) {
   const ui = useUI();
   const ids = resolveRecordIds(recordIds, recordId);
 
@@ -56,7 +68,13 @@ export default function SifAttachmentsSection({ tableName, recordId, recordIds, 
         ids={ids}
         hookArgs={{ tableName, token, apiBaseUrl }}
         data-testid="CollectAttachments__ec5f20">
-        {(results) => <MergedAttachmentsTable results={results} data-testid="MergedAttachmentsTable__ec5f20" />}
+        {(results) => (
+          <MergedAttachmentsTable
+            results={results}
+            recordFields={recordFields}
+            extraColumns={extraColumns}
+            data-testid="MergedAttachmentsTable__ec5f20" />
+        )}
       </CollectAttachments>
     </div>
   );
@@ -113,12 +131,19 @@ function compareAttachments(a, b) {
   return String(a.name || a.fileName || '').localeCompare(String(b.name || b.fileName || ''));
 }
 
+/** The files of one record, with that record's extra keys (if any) merged into each. */
+function itemsOf(result, recordFields) {
+  const fields = recordFields?.[result.recordId];
+  return fields ? result.items.map((item) => ({ ...item, ...fields })) : result.items;
+}
+
 /** One read-only table with the files of every record. */
-function MergedAttachmentsTable({ results }) {
+function MergedAttachmentsTable({ results, recordFields, extraColumns }) {
   const [first] = results;
   const items = results.length === 1
-    ? first.items
-    : results.flatMap((r) => r.items).sort(compareAttachments);
+    ? itemsOf(first, recordFields)
+    : results.flatMap((r) => itemsOf(r, recordFields)).sort(compareAttachments);
+  const decorated = results.some((r) => r.items.length > 0 && recordFields?.[r.recordId]);
   const owners = results.filter((r) => r.items.length > 0);
   const downloadAll = owners.length === 1 ? owners[0].downloadAll : undefined;
 
@@ -130,6 +155,7 @@ function MergedAttachmentsTable({ results }) {
       onDownload={first.download}
       onDownloadAll={items.length > 0 ? downloadAll : undefined}
       formatBytes={first.formatBytes}
+      extraColumns={decorated ? extraColumns : undefined}
       data-testid="AttachmentsTable__sif" />
   );
 }

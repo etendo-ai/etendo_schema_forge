@@ -161,6 +161,55 @@ describe('SifAttachmentsSection', () => {
     expect(downloadAllByRecord['sub-001']).not.toHaveBeenCalled();
   });
 
+  // ETP-6284: each file shows facts of the record it hangs from (SII type / state).
+  const recordColumn = {
+    key: 'recordTag',
+    label: 'Record',
+    type: 'string',
+    render: (row) => <span data-testid={`record-tag-${row.id}`}>{row.recordTag}</span>,
+  };
+
+  it('merges each record\'s fields into its files and shows the extra columns', () => {
+    stubPerRecord({
+      'sub-001': [{ id: 'a', name: 'a.xml', size: 1 }],
+      'sub-002': [{ id: 'b', name: 'b.xml', size: 1 }],
+    });
+    render(
+      <SifAttachmentsSection
+        {...baseProps}
+        recordIds={['sub-001', 'sub-002']}
+        recordFields={{ 'sub-001': { recordTag: 'F1' }, 'sub-002': { recordTag: 'F5' } }}
+        extraColumns={[recordColumn]} />,
+    );
+    expect(screen.getByText('Record')).toBeInTheDocument();
+    expect(screen.getByTestId('record-tag-a')).toHaveTextContent('F1');
+    expect(screen.getByTestId('record-tag-b')).toHaveTextContent('F5');
+  });
+
+  it('decorates the files of a single record too', () => {
+    hookState.items = [{ id: 'a', name: 'a.xml', size: 1 }];
+    render(
+      <SifAttachmentsSection
+        {...baseProps}
+        recordFields={{ 'sub-001': { recordTag: 'F1' } }}
+        extraColumns={[recordColumn]} />,
+    );
+    expect(screen.getByTestId('record-tag-a')).toHaveTextContent('F1');
+  });
+
+  it('hides the extra columns when no listed file has record fields', () => {
+    stubPerRecord({ 'sub-001': [{ id: 'a', name: 'a.xml', size: 1 }] });
+    render(
+      <SifAttachmentsSection
+        {...baseProps}
+        recordIds={['sub-001', 'sub-002']}
+        recordFields={{ 'sub-002': { recordTag: 'F5' } }}
+        extraColumns={[recordColumn]} />,
+    );
+    expect(screen.queryByText('Record')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('record-tag-a')).not.toBeInTheDocument();
+  });
+
   it('falls back to recordId when recordIds is empty', () => {
     render(<SifAttachmentsSection {...baseProps} recordIds={[]} />);
     expect(useAttachmentsSpy).toHaveBeenCalledWith(expect.objectContaining({ recordId: 'sub-001' }));
