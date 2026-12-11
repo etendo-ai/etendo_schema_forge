@@ -120,3 +120,22 @@ No per-row detail reaches the frontend — the message gives no hint of the real
 - Separately, `importEngine.js`'s `isDuplicateKeyError()` check was reading the wrong field for any `/batch`-routed operation: `BatchService.processOperation()` always wraps a rejected op as `error.message = "Operation 'x' rejected by server"` (a constant, generic wrapper) with the real diagnostic text nested one level deeper at `error.detail.error.message`. So the "must be unique" regex could never match for a real batch failure, regardless of any backend fix — every duplicate-key conflict from the Contacts import was structurally guaranteed to misclassify as a hard failure. Fixed `sendRow()` to extract `error.detail?.error?.message` first, falling back to the wrapper only when absent, and to surface that same message to the review queue (not just for classification) — so the user now sees the real Etendo message ("There is already a Business Partner...") instead of the generic wrapper text either way.
 
 Files: `modules/com.etendoerp.go/src/com/etendoerp/go/schemaforge/{util/NeoErrorSanitizer.java,NeoCrudHandler.java}`, `schema_forge_core`'s `packages/app-shell-core/src/lib/import/importEngine.js`.
+
+## 2026-12-10 — ETP-6361: shared DataTable calls `onSelectionChange` inside a state updater (React "Cannot update a component while rendering a different component")
+
+**Symptom (live QA, Invoice Inbox):** console error `Cannot update a component (InvoiceInboxPage) while rendering a different component (DataTable)` with the stack `InvoiceInboxTable -> DataTable`, while ticking rows or running a bulk discard.
+
+**Root cause (code, shared component, NOT fixed here):** `tools/app-shell/src/components/contract-ui/DataTable.jsx` `toggleRow` calls the parent's `onSelectionChange` INSIDE the `setSelectedRows(prev => ...)` updater:
+
+```js
+setSelectedRows(prev => {
+  const next = new Set(prev);
+  ...
+  onSelectionChange?.(filteredData.filter(r => next.has(r.id)));   // parent setState inside an updater
+  return next;
+});
+```
+
+React runs an updater eagerly only when the component has no other pending update; otherwise it runs it lazily DURING DataTable's render (also twice under StrictMode). Then the parent's `setState` (the inbox page's `setSelectedRows`) happens in the render phase of another component, which React reports. It is pre-existing and generic: every list that passes `onSelectionChange` can hit it. It is NOT caused by the inbox poller or by `acceptedIds` (neither touches the selection). It is not reproducible in jsdom with the real DataTable (updates are flushed per event), so there is no automated guard.
+
+**Proposed fix (shared, not applied; needs the DataTable owner):** compute `next` outside the updater (from a ref or the current `selectedRows`), call `setSelectedRows(next)` and then `onSelectionChange?.(...)` from the event handler (or from an effect on `selectedRows`), never from inside the updater. An inbox-side workaround (deferring the page's `setSelectedRows` with `queueMicrotask`) was rejected: it makes the selection asynchronous and would change many existing tests for a cosmetic console error.

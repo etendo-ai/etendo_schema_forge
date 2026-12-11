@@ -2,19 +2,18 @@
  * ETP-6049 — Invoice Inbox list filters, as NEO `criteria` (pure, no React, no `@/` imports, so
  * plain `node --test` can cover it).
  *
- * The status codes are the `ETGO_INCOMING_DOCUMENT.Status` reference list. Filters are fixed
- * views, not user-built conditions:
- *   - all        every status except DISCARDED, with ERROR rows first (two streams, see below)
+ * The status codes are the `ETGO_INCOMING_DOCUMENT.Status` reference list. The status tabs are
+ * fixed views, not user-built conditions:
+ *   - all        every status except DISCARDED (ONE request, `status inSet` of the five)
  *   - pending    PROCESSING + PENDING_REVIEW + READY (work in progress, not yet failed)
  *   - error      ERROR
  *   - confirmed  CONFIRMED
  *   - discarded  DISCARDED
  *
- * "Errors first" in `all`: `_sortBy` only accepts property paths, and sorting by `status`
- * alphabetically does not put ERROR first. So `all` reads two disjoint streams in order, each
- * newest first: ERROR rows, then the rest. Paging walks the first stream until it runs out, then
- * the second. A stored sort-priority column would collapse this into one request (next step N3 in
- * docs/generated-custom-windows/invoice-inbox.md).
+ * ETP-6361: the order is the server's (`_sortBy`, see `sortParam`): PROCESSING rows first, then the
+ * requested sort with the empty values last, newest first by default. "ERROR first" is gone with its
+ * two-stream workaround. On top of the tab the user can narrow the list with a VIEW (vendor,
+ * upload date range, origin: `EMPTY_VIEW`, `composeCriteria`), all of it server side.
  */
 
 export const STATUS = Object.freeze({
@@ -28,10 +27,38 @@ export const STATUS = Object.freeze({
 
 const STATUS_FIELD = 'status';
 const PENDING_STATUSES = [STATUS.PROCESSING, STATUS.PENDING_REVIEW, STATUS.READY];
-const ALL_BUT_ERROR_STATUSES = [...PENDING_STATUSES, STATUS.CONFIRMED];
+const ALL_STATUSES = [...PENDING_STATUSES, STATUS.CONFIRMED, STATUS.ERROR];
 
 /** Newest first. `created` is always readable on a NEO entity (alias of creationDate). */
 export const SORT_NEWEST_FIRST = '-created';
+
+/**
+ * The sortable API keys (contract ETP-6361 1.1; an unknown key is ignored by the server). They are
+ * also the column keys of the table, so a header click is `onSort(key)`.
+ */
+export const SORT_KEYS = Object.freeze([
+  'created', 'fileName', 'source', 'sender', 'businessPartner', 'extractedName', 'orderReference',
+  'invoiceDate', 'grandTotalAmount', 'status', 'errorCode',
+]);
+
+/** The sort of an untouched list: the upload date, newest first. */
+export const DEFAULT_SORT = Object.freeze({ key: 'created', dir: 'desc' });
+
+/** Columns whose first click sorts descending (newest / biggest first); the others start ascending. */
+const DESC_FIRST_KEYS = new Set(['created', 'invoiceDate', 'grandTotalAmount']);
+
+/** `_sortBy` value of a sort: the key, `-` prefixed when descending. */
+export function sortParam(sort) {
+  const key = SORT_KEYS.includes(sort?.key) ? sort.key : DEFAULT_SORT.key;
+  const dir = SORT_KEYS.includes(sort?.key) ? sort.dir : DEFAULT_SORT.dir;
+  return dir === 'desc' ? `-${key}` : key;
+}
+
+/** The sort after a click on a column header: the same column flips, another one starts in its natural direction. */
+export function nextSort(sort, key) {
+  if (sort?.key === key) return { key, dir: sort.dir === 'asc' ? 'desc' : 'asc' };
+  return { key, dir: DESC_FIRST_KEYS.has(key) ? 'desc' : 'asc' };
+}
 
 /** Rows per page of the list. */
 export const PAGE_SIZE = 50;
@@ -53,7 +80,7 @@ function statusIn(values) {
 
 /** The filter tabs, in display order. `labelKey` is a `genericLabels` key. */
 export const INBOX_FILTERS = Object.freeze([
-  { key: 'all', labelKey: 'invoiceInboxFilterAll', streams: [[equalsStatus(STATUS.ERROR)], [statusIn(ALL_BUT_ERROR_STATUSES)]] },
+  { key: 'all', labelKey: 'invoiceInboxFilterAll', streams: [[statusIn(ALL_STATUSES)]] },
   { key: 'pending', labelKey: 'invoiceInboxFilterPending', streams: [[statusIn(PENDING_STATUSES)]] },
   { key: 'error', labelKey: 'invoiceInboxFilterError', streams: [[equalsStatus(STATUS.ERROR)]] },
   { key: 'confirmed', labelKey: 'invoiceInboxFilterConfirmed', streams: [[equalsStatus(STATUS.CONFIRMED)]] },
@@ -65,6 +92,19 @@ export const DEFAULT_FILTER = 'all';
 /** The filter definition for a key; unknown keys fall back to `all`. */
 export function filterByKey(key) {
   return INBOX_FILTERS.find((f) => f.key === key) ?? INBOX_FILTERS[0];
+}
+
+/**
+ * Whether a row (by its `status`) belongs to a filter tab: the tab's status criterion, the only part of the query a status change can break
+ * (the vendor / date / origin view does not depend on it). A row with no status is taken as belonging (nothing to compare).
+ */
+export function rowInFilter(row, key) {
+  const status = row?.status;
+  if (!status) return true;
+  return filterByKey(key).streams.every((stream) => stream.every((leaf) => {
+    if (leaf.fieldName !== STATUS_FIELD) return true;
+    return leaf.operator === 'inSet' ? leaf.value.includes(status) : leaf.value === status;
+  }));
 }
 
 /**
@@ -127,25 +167,72 @@ export function isProcessingRow(row) {
 }
 
 /**
+ * The view the user builds on top of a status tab (ETP-6361): one vendor, the upload date
+ * range and the origin. `from` / `to` are date-only values (`yyyy-mm-dd`, the whole `to` day is
+ * included); `dateRange` is the value of the shared date-range popover the two were resolved from
+ * (kept only to draw its label); `vendorName` is the label of the vendor shown in the selector.
+ */
+export const EMPTY_VIEW = Object.freeze({
+  vendorId: '', vendorName: '', origin: '', dateRange: null, from: '', to: '',
+});
+
+/** True when the view narrows the list (a vendor, an origin or an upload date range). */
+export function isViewActive(view) {
+  if (!view) return false;
+  return Boolean(view.vendorId || view.origin || view.from || view.to);
+}
+
+/** The ORIGIN values of the filter: `ETGO_INCOMING_DOCUMENT.Source`. */
+export const ORIGINS = Object.freeze(['UPLOAD', 'EMAIL']);
+
+/** The leaves of the view that are ANDed with the tab (vendor, origin, upload date range). */
+function viewLeaves(view) {
+  const leaves = [];
+  if (view.vendorId) leaves.push({ fieldName: 'businessPartner', operator: 'equals', value: view.vendorId });
+  if (ORIGINS.includes(view.origin)) leaves.push({ fieldName: 'source', operator: 'equals', value: view.origin });
+  // The upload date is `creationDate` (a `created` criterion is silently ignored by the server).
+  if (view.from) leaves.push({ fieldName: 'creationDate', operator: 'greaterOrEqual', value: view.from });
+  if (view.to) leaves.push({ fieldName: 'creationDate', operator: 'lessOrEqual', value: view.to });
+  return leaves;
+}
+
+/**
+ * The criteria of a list read: the status tab's leaves plus the view's (vendor, origin, upload date range),
+ * one flat array (implicit AND).
+ *
+ * @param {Array<object>} tabCriteria the leaves of the status tab (one stream)
+ * @param {object} [view] `EMPTY_VIEW` shape
+ * @returns {Array<object>}
+ */
+export function composeCriteria(tabCriteria, view = EMPTY_VIEW) {
+  return [...(tabCriteria ?? []), ...viewLeaves(view ?? EMPTY_VIEW)];
+}
+
+function hasCriteria(criteria) {
+  return Array.isArray(criteria) ? criteria.length > 0 : Boolean(criteria);
+}
+
+/**
  * Query string of a list read.
  *
  * @param {object} opts
- * @param {Array<object>} opts.criteria
+ * @param {Array<object>|object} opts.criteria leaves (implicit AND) or one AdvancedCriteria
  * @param {number} opts.startRow
  * @param {number} opts.endRow
  * @param {boolean} [opts.exactCount] `_noCount=false`: core runs a real count (a counter needs
  *   it; without it totalRows is an estimate of rows read + 1)
+ * @param {{key: string, dir: 'asc'|'desc'}} [opts.sort] the user's sort (default: newest first)
  * @returns {string}
  */
-export function buildListQuery({ criteria, startRow, endRow, exactCount = false }) {
+export function buildListQuery({ criteria, startRow, endRow, exactCount = false, sort = DEFAULT_SORT }) {
   const params = new URLSearchParams({
     _startRow: String(startRow),
     _endRow: String(endRow),
-    _sortBy: SORT_NEWEST_FIRST,
+    _sortBy: sortParam(sort),
   });
   if (exactCount) params.set('_noCount', 'false');
   else params.set('_extraProperties', EXTRA_PROPERTIES);
-  if (criteria?.length) params.set('criteria', JSON.stringify(criteria));
+  if (hasCriteria(criteria)) params.set('criteria', JSON.stringify(criteria));
   return params.toString();
 }
 
