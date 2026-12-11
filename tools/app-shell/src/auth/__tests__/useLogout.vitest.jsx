@@ -19,6 +19,7 @@ import {
   setEnvironmentAccessDecision,
 } from '@/lib/environmentAccessGate.js';
 
+import { COPILOT_DRAFT_KEY, COPILOT_PENDING_KEY } from '@/components/copilot/copilotDraftStorage.js';
 import { SUPPORT_SESSION_STORAGE_KEY } from '@/lib/supportSession.js';
 
 const STORAGE_KEY = 'dashboard_date_range';
@@ -76,6 +77,22 @@ describe('useLogout', () => {
     expect(sessionStorage.getItem(STORAGE_KEY)).toBeNull();
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
     expect(coreLogout).toHaveBeenCalledTimes(1);
+  });
+
+  // ETP-6666 — the Copilot's draft and unconfirmed message must not reach the next session.
+  it('clears the Copilot draft and pending message on logout', () => {
+    sessionStorage.setItem(COPILOT_DRAFT_KEY, 'borrador');
+    sessionStorage.setItem(COPILOT_PENDING_KEY, 'enviado');
+    let draftAtLogout = 'unset';
+    let pendingAtLogout = 'unset';
+    coreLogout.mockImplementation(() => {
+      draftAtLogout = sessionStorage.getItem(COPILOT_DRAFT_KEY);
+      pendingAtLogout = sessionStorage.getItem(COPILOT_PENDING_KEY);
+    });
+    const { result } = renderHook(() => useLogout());
+    act(() => result.current());
+    expect(draftAtLogout).toBeNull();
+    expect(pendingAtLogout).toBeNull();
   });
 
   // ETP-5351 — a support session's persisted marker must not outlive an explicit logout.
