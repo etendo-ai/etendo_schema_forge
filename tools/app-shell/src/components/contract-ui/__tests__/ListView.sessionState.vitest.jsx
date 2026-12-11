@@ -37,12 +37,17 @@ vi.mock('@/i18n', () => ({
 // Real useState for the sort pair: the restored sort must be observable as the
 // hook's LIVE state, not merely as the option it was handed.
 let capturedEntityOptions = null;
+// ETP-6654 — every options object the hook was handed, in render order (the FIRST one is what
+// the first list request is built from).
+let entityOptionsLog = [];
+let authValue = null;
 const refreshMock = vi.fn();
 vi.mock('@/hooks/useEntity', async () => {
   const { useState } = await import('react');
   return {
     useEntity: (entity, id, options) => {
       capturedEntityOptions = options;
+      entityOptionsLog.push(options);
       const [sortColumn, setSortColumn] = useState(options?.initialSortColumn ?? 'creationDate');
       const [sortDirection, setSortDirection] = useState(options?.initialSortDirection ?? 'desc');
       return {
@@ -61,6 +66,13 @@ vi.mock('@/hooks/useEntity', async () => {
     },
   };
 });
+
+vi.mock('@/auth/AuthContext.jsx', () => ({
+  useAuth: () => {
+    if (!authValue) throw new Error('useAuth must be used within AuthProvider');
+    return authValue;
+  },
+}));
 
 vi.mock('@/hooks/useRowDelete', () => ({
   useRowDelete: () => ({ requestDelete: vi.fn(), deleteDialog: null }),
@@ -188,6 +200,8 @@ async function openSortPopover(user) {
 beforeEach(() => {
   window.sessionStorage.clear();
   capturedEntityOptions = null;
+  entityOptionsLog = [];
+  authValue = null;
   tableProps = null;
   filterBarProps = null;
   vi.clearAllMocks();
@@ -907,5 +921,116 @@ describe('ListView session state — gallery view after List -> Form -> List', (
     window.localStorage.setItem('viewMode:testEntity', 'list');
     render(<ListView {...defaultProps} galleryRenderer={gallery} />);
     expect(screen.queryByTestId('list-columns-probe')).toBeNull();
+  });
+});
+
+// ─── ETP-6654 — columns known on the first render ──────────────────────────
+
+describe('ListView session state — static columns reach the first request (ETP-6654)', () => {
+  const STATIC_COLUMNS = [
+    { key: 'documentNo', column: 'AD_DocumentNo', label: 'Doc No' },
+    { key: 'salePrice', column: 'AD_SalePrice', label: 'Sale', backendSortKey: 'eTGOSalePrice' },
+  ];
+  // A Table that declares its columns and ALSO reports them, exactly like DataTable does.
+  function StaticTable(props) {
+    tableProps = props;
+    const { onColumnsReady } = props;
+    useEffect(() => { onColumnsReady?.(StaticTable.listColumns); }, [onColumnsReady]);
+    return <table data-testid="mock-table"><tbody /></table>;
+  }
+  StaticTable.listColumns = STATIC_COLUMNS;
+
+  const seed = (extra = {}) => window.sessionStorage.setItem(listStateKey(WINDOW), JSON.stringify({
+    v: 1, advancedFilter: { token: 'zz' }, sortColumn: 'salePrice', sortDirection: 'asc', ...extra,
+  }));
+
+  it('the very first options carry the restored advanced filter as criteria and the backend sort key', () => {
+    seed();
+    render(<ListView {...defaultProps} Table={StaticTable} />);
+
+    const first = entityOptionsLog[0];
+    expect(first.trailingFilter).toContain('criteria=');
+    expect(first.columnDefs.salePrice.backendSortKey).toBe('eTGOSalePrice');
+    expect(first.initialSortColumn).toBe('salePrice');
+  });
+
+  it('the options do not change once the table reports the same columns (no second query)', () => {
+    seed();
+    render(<ListView {...defaultProps} Table={StaticTable} />);
+
+    const first = entityOptionsLog[0];
+    const last = entityOptionsLog[entityOptionsLog.length - 1];
+    expect(last.trailingFilter).toBe(first.trailingFilter);
+    expect(last.columnDefs).toEqual(first.columnDefs);
+  });
+
+  it('a Table without listColumns keeps the previous path: no criteria until it reports its columns', () => {
+    seed();
+    render(<ListView {...defaultProps} />);
+
+    expect(entityOptionsLog[0].trailingFilter).toBeNull();
+    expect(capturedEntityOptions.trailingFilter).toContain('criteria=');
+  });
+
+  it('an explicit initialColumns prop wins over Table.listColumns', () => {
+    seed();
+    const explicit = [{ key: 'documentNo', column: 'AD_DocumentNo', label: 'Doc No', backendSortKey: 'explicitKey' }];
+    render(<ListView {...defaultProps} Table={StaticTable} initialColumns={explicit} />);
+
+    expect(entityOptionsLog[0].columnDefs.documentNo.backendSortKey).toBe('explicitKey');
+    expect(entityOptionsLog[0].columnDefs.salePrice).toBeUndefined();
+  });
+
+  it('mounts the hidden probe only when the columns are not known statically', () => {
+    window.localStorage.setItem('viewMode:testEntity', 'gallery');
+    const gallery = () => <div data-testid="gallery" />;
+    const { unmount } = render(<ListView {...defaultProps} Table={StaticTable} galleryRenderer={gallery} />);
+    expect(screen.queryByTestId('list-columns-probe')).toBeNull();
+    unmount();
+
+    render(<ListView {...defaultProps} galleryRenderer={gallery} />);
+    expect(screen.getByTestId('list-columns-probe')).toBeInTheDocument();
+    window.localStorage.removeItem('viewMode:testEntity');
+  });
+
+  describe('capability-gated static columns', () => {
+    const GATED = [
+      ...STATIC_COLUMNS,
+      { key: 'acct', column: 'AD_Acct', label: 'Acct', visibleWhenCapability: 'showAccountingFields' },
+    ];
+    function GatedTable(props) {
+      tableProps = props;
+      return <table data-testid="mock-table"><tbody /></table>;
+    }
+    GatedTable.listColumns = GATED;
+    const seedAcct = () => window.sessionStorage.setItem(listStateKey(WINDOW), JSON.stringify({
+      v: 1, columnFilters: { acct: { operator: 'equals', value: '1' } },
+    }));
+
+    it('keeps a gated column out of columnDefs and drops its restored filter once access is loaded without the capability', () => {
+      authValue = { capabilities: {}, accessLoaded: true };
+      seedAcct();
+      render(<ListView {...defaultProps} Table={GatedTable} />);
+
+      expect(entityOptionsLog[0].columnDefs.acct).toBeUndefined();
+      expect(capturedEntityOptions.columnFilters).toEqual({});
+    });
+
+    it('keeps the restored filter while access is still loading', () => {
+      authValue = { capabilities: {}, accessLoaded: false };
+      seedAcct();
+      render(<ListView {...defaultProps} Table={GatedTable} />);
+
+      expect(capturedEntityOptions.columnFilters).toEqual({ acct: { operator: 'equals', value: '1' } });
+    });
+
+    it('keeps the filter and the column when the role has the capability', () => {
+      authValue = { capabilities: { showAccountingFields: true }, accessLoaded: true };
+      seedAcct();
+      render(<ListView {...defaultProps} Table={GatedTable} />);
+
+      expect(entityOptionsLog[0].columnDefs.acct).toBeDefined();
+      expect(capturedEntityOptions.columnFilters).toEqual({ acct: { operator: 'equals', value: '1' } });
+    });
   });
 });

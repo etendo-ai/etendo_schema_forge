@@ -31,5 +31,10 @@ const EmployeeAccountingTable = forwardRef(function EmployeeAccountingTable(prop
   return <DataTable columns={columns} filters={filters} {...props} />;
 });
 
+// ETP-6654 — the module-level columns, readable before the table renders: ListView seeds its
+// column state from it, so a restored sort/filter is resolved against the real backend keys
+// (and permissions gating) in the FIRST list request instead of after onColumnsReady.
+EmployeeAccountingTable.listColumns = columns;
+
 export default EmployeeAccountingTable;
 // @sf-generated-end component:EmployeeAccountingTable
