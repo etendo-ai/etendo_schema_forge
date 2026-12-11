@@ -880,9 +880,12 @@ export function ListView({
 
   // ETP-6654 — while the role's access is still loading every gated column reads as hidden: keep a
   // restored filter on one out of the request (the drop effect below decides once it loads).
-  const requestColumnFilters = accessLoaded
-    ? columnFilters
-    : Object.fromEntries(Object.entries(columnFilters).filter(([key]) => !gatedColumnKeys.has(key)));
+  const requestColumnFilters = useMemo(
+    () => (accessLoaded
+      ? columnFilters
+      : Object.fromEntries(Object.entries(columnFilters).filter(([key]) => !gatedColumnKeys.has(key)))),
+    [accessLoaded, columnFilters, gatedColumnKeys],
+  );
 
   const hook = useEntity(entity, null, {
     token,

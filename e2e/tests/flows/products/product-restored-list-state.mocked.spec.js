@@ -1,3 +1,6 @@
+// @covers tools/app-shell/src/components/contract-ui/ListView.jsx
+// @covers tools/app-shell/src/hooks/useEntity.js
+// @covers tools/app-shell/src/windows/custom/product/ProductCustomTable.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
@@ -89,9 +92,11 @@ test.describe('Product list — restored list state (ETP-6654)', () => {
     expect(new Set(requests.map((r) => r.sortBy))).toEqual(new Set(['eTGOSalePrice']));
     // The first page is requested once: no second page-0 request to "fix up" the sort.
     expect(requests.filter((r) => r.start === 0)).toHaveLength(1);
-    // Pages do not overlap, so no record is repeated or omitted.
-    const starts = requests.map((r) => r.start);
-    expect(new Set(starts).size).toBe(starts.length);
+    // The pages are contiguous 75-row windows that start at 0 and cover every row once: no record
+    // is repeated (no overlap) and none is omitted (no gap before the 114th row).
+    const starts = requests.map((r) => r.start).sort((a, b) => a - b);
+    expect(starts).toEqual(Array.from({ length: starts.length }, (_, i) => i * 75));
+    expect(starts.length * 75).toBeGreaterThanOrEqual(TOTAL);
   });
 
   test('a restored advanced filter travels in the first list request', async ({ page }) => {
