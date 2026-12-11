@@ -1,8 +1,8 @@
 {
   "version": "0.9.0",
   "generatedAt": "2026-09-16T11:53:10.457Z",
-  "updatedAt": "2026-12-10T13:40:39.756Z",
-  "checksum": "d76f739252e632b4",
+  "updatedAt": "2026-12-11T14:28:22.529Z",
+  "checksum": "63cd7a2b589c9de2",
   "frontendContract": {
     "window": {
       "id": "123271B9AD60469BAE8A924841456B63",
@@ -68,6 +68,7 @@
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
       "recordToolbarOverflow": true,
+      "customFields": true,
       "layoutType": "default",
       "linesLayout": "inlineEditable",
       "maxDetailLines": 0,
@@ -773,6 +774,7 @@
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
       "recordToolbarOverflow": true,
+      "customFields": true,
       "linesLayout": "inlineEditable",
       "maxDetailLines": 0,
       "statusPills": [

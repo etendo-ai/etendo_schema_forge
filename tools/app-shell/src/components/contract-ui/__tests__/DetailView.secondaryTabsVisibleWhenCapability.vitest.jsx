@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/detailViewHelpers.jsx
 // ETP-5116 — secondaryTabs.visibleWhenCapability gating, mirroring the
 // field-level visibleWhenCapability pattern (ETP-4520). buildInitialTabs
 // (detailViewHelpers.jsx, re-exported from DetailView.jsx) is the derived,
@@ -11,6 +12,9 @@
 // into the original, untouched `secondaryTabs` array.
 import { describe, it, expect, vi } from 'vitest';
 import { buildInitialTabs } from '../DetailView.jsx';
+import {
+  belowStripTabs, isActiveBelowTab, isCustomTabShown, splitCustomTabsByPlacement,
+} from '../detailViewHelpers.jsx';
 
 describe('buildInitialTabs — visibleWhenCapability gating (ETP-5116)', () => {
   const baseParams = (overrides = {}) => ({
@@ -95,5 +99,85 @@ describe('buildInitialTabs — visibleWhenCapability gating (ETP-5116)', () => {
     ];
     const tabs = buildInitialTabs(baseParams({ secondaryTabs, capabilities: undefined }));
     expect(tabs.map((t) => t.key)).toEqual(['notes']);
+  });
+});
+
+// ETP-6590 — custom tabs (e.g. the generator's `customFields` item) honor visibleWhenCapability
+// exactly as secondary tabs do: dropped at the source so the component never mounts.
+describe('custom tabs — visibleWhenCapability gating (ETP-6590)', () => {
+  const Comp = () => null;
+  const gated = { key: 'customFields', labelKey: 'customFields', Component: Comp, placement: 'tab', visibleWhenCapability: 'customFields' };
+  const footer = { key: 'notesChip', label: 'Notes', Component: Comp, visibleWhenCapability: 'customFields' };
+  const plain = { key: 'attachments', label: 'Attachments', Component: Comp, placement: 'tab' };
+
+  it('splitCustomTabsByPlacement drops gated tab and footer items when the capability is not granted', () => {
+    const { tabCustomTabs, footerCustomTabs } = splitCustomTabsByPlacement([gated, footer, plain], {});
+    expect(tabCustomTabs.map((ct) => ct.key)).toEqual(['attachments']);
+    expect(footerCustomTabs).toEqual([]);
+  });
+
+  it('splitCustomTabsByPlacement keeps gated items when the capability is granted', () => {
+    const { tabCustomTabs, footerCustomTabs } = splitCustomTabsByPlacement([gated, footer, plain], { customFields: true });
+    expect(tabCustomTabs.map((ct) => ct.key)).toEqual(['customFields', 'attachments']);
+    expect(footerCustomTabs.map((ct) => ct.key)).toEqual(['notesChip']);
+  });
+
+  it('splitCustomTabsByPlacement fails closed on a missing capabilities map and tolerates undefined customTabs', () => {
+    expect(splitCustomTabsByPlacement([gated], undefined).tabCustomTabs).toEqual([]);
+    expect(splitCustomTabsByPlacement(undefined, {})).toEqual({ footerCustomTabs: [], tabCustomTabs: [] });
+  });
+
+  it('buildInitialTabs also drops a gated custom tab passed to it directly', () => {
+    const base = {
+      secondaryTabs: [], secondaryHooks: [], panelCounts: {}, DetailTable: null, hook: {},
+      CustomLines: null, customTabsAfterBottom: false, ui: (k) => k, customTabCounts: {}, customTabVisibility: {},
+      tabCustomTabs: [gated, plain],
+    };
+    expect(buildInitialTabs({ ...base, capabilities: {} }).map((t) => t.key)).toEqual(['custom:attachments']);
+    expect(buildInitialTabs({ ...base, capabilities: { customFields: true } }).map((t) => t.key))
+      .toEqual(['custom:customFields', 'custom:attachments']);
+  });
+});
+
+// ETP-6590 — one visibility rule for both tab strips: onVisibilityChange(false) and the
+// `hiddenWhileNew` static hide the tab in the main strip AND the customTabsAfterBottom strip.
+describe('custom tab visibility — main and below-bottom strips (ETP-6590)', () => {
+  const Plain = () => null;
+  const NewHidden = () => null;
+  NewHidden.hiddenWhileNew = true;
+  const a = { key: 'a', label: 'A', Component: Plain, placement: 'tab' };
+  const cf = { key: 'customFields', label: 'CF', Component: NewHidden, placement: 'tab' };
+  const c = { key: 'c', label: 'C', Component: Plain, placement: 'tab' };
+
+  it('isCustomTabShown: reported-hidden and hiddenWhileNew-on-new are hidden, everything else shown', () => {
+    expect(isCustomTabShown(a, {}, false)).toBe(true);
+    expect(isCustomTabShown(a, { a: false }, false)).toBe(false);
+    expect(isCustomTabShown(cf, {}, true)).toBe(false);
+    expect(isCustomTabShown(cf, {}, false)).toBe(true);
+    expect(isCustomTabShown(a, {}, true)).toBe(true);
+  });
+
+  it('buildInitialTabs hides a hiddenWhileNew tab on a new record only', () => {
+    const base = {
+      secondaryTabs: [], secondaryHooks: [], panelCounts: {}, DetailTable: null, hook: {},
+      CustomLines: null, customTabsAfterBottom: false, ui: (k) => k, customTabCounts: {}, customTabVisibility: {},
+      tabCustomTabs: [a, cf], capabilities: {},
+    };
+    expect(buildInitialTabs({ ...base, isNew: true }).map((t) => t.key)).toEqual(['custom:a']);
+    expect(buildInitialTabs({ ...base, isNew: false }).map((t) => t.key)).toEqual(['custom:a', 'custom:customFields']);
+  });
+
+  it('belowStripTabs honors onVisibilityChange(false) and hiddenWhileNew', () => {
+    expect(belowStripTabs([a, cf, c], { customFields: false }, false).map((t) => t.key)).toEqual(['a', 'c']);
+    expect(belowStripTabs([a, cf, c], {}, true).map((t) => t.key)).toEqual(['a', 'c']);
+    expect(belowStripTabs([a, cf, c], {}, false).map((t) => t.key)).toEqual(['a', 'customFields', 'c']);
+  });
+
+  it('isActiveBelowTab matches by key over the shown tabs and falls back to the first past the end', () => {
+    const shown = belowStripTabs([a, cf, c], { customFields: false }, false);
+    expect(isActiveBelowTab(c, shown, 1)).toBe(true);
+    expect(isActiveBelowTab(cf, shown, 1)).toBe(false);
+    expect(isActiveBelowTab(a, shown, 5)).toBe(true);
+    expect(isActiveBelowTab(a, [], 0)).toBe(false);
   });
 });

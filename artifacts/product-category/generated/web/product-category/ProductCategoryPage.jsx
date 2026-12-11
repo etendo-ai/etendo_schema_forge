@@ -7,6 +7,7 @@ import ProductCategoryForm from './ProductCategoryForm';
 import AccountingTable from './AccountingTable';
 import AccountingForm from './AccountingForm';
 import { AttachmentsTab } from '@/components/attachments';
+import { CustomFieldsTab } from '@/components/custom-fields';
 import catalogs from './mockCatalogs';
 
 
@@ -199,7 +200,7 @@ export default function ProductCategoryPage({ windowName, recordId, ...props }) 
         formCardPadding="p-2"
         formScrollPaddingX="px-2"
         detailVisibleWhenCapability="showAccountingFields"
-        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Product_Category", config: {} } }]}
+        customTabs={[{ key: 'attachments', labelKey: 'attachments', Component: AttachmentsTab, placement: 'tab', props: { tableName: "M_Product_Category", config: {} } }, { key: 'customFields', labelKey: 'customFields', Component: CustomFieldsTab, placement: 'tab', visibleWhenCapability: 'customFields', props: { spec: "product-category", tableName: "M_Product_Category", config: {} } }]}
         requiredHeaderFields={requiredHeaderFields}
         addLineGuard={(_, children) => children.length < 1}
         {...props} window={effectiveWindow}

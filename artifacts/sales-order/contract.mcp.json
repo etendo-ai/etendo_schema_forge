@@ -2,7 +2,7 @@
   "version": "0.45.0",
   "generatedAt": "2026-05-12T16:47:39.614Z",
   "updatedAt": "2026-12-10T13:40:40.337Z",
-  "contractChecksum": "5ac644a07b70c569",
+  "contractChecksum": "625a5e008b44271d",
   "apiPrediction": {
     "specName": "sales-order",
     "baseUrl": "/sws/neo/sales-order",

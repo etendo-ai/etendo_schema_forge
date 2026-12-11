@@ -1,8 +1,8 @@
 {
   "version": "0.40.0",
   "generatedAt": "2026-07-30T22:14:36.474Z",
-  "updatedAt": "2026-12-10T13:40:38.851Z",
-  "checksum": "bc01ed607a88b6ea",
+  "updatedAt": "2026-12-11T14:28:21.590Z",
+  "checksum": "19cdf11ad77e313e",
   "frontendContract": {
     "window": {
       "id": "184",
@@ -50,6 +50,7 @@
       },
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
+      "customFields": true,
       "sendDocument": {
         "enabled": false
       },
@@ -1156,6 +1157,7 @@
       },
       "dateFilterKey": "movementDate",
       "noHeaderBorder": true,
+      "customFields": true,
       "sendDocument": {
         "enabled": false
       },
