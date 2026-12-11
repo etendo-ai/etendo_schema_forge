@@ -31,8 +31,9 @@ const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"
  */
 function currencyRowClassName(expanded) {
   return [
-    'group relative h-[62px] cursor-pointer border-b border-border',
-    expanded ? 'bg-muted hover:bg-muted' : `bg-card hover:z-10 hover:bg-card hover:border-transparent ${ROW_LIFT_SHADOW}`,
+    'group relative h-[62px] cursor-pointer border-border',
+    // An open row has no separator: the expanded block follows flush and closes with its own line.
+    expanded ? 'border-b-0 bg-muted hover:bg-muted' : `border-b bg-card hover:z-10 hover:bg-card hover:border-transparent ${ROW_LIFT_SHADOW}`,
   ].join(' ');
 }
 
@@ -283,7 +284,7 @@ export function CurrencyRatesList({
                     ui={ui}
                     data-testid="CurrencyRow__c0495c" />
                   {isOpen && (
-                    <TableRow className="border-b border-border bg-muted hover:bg-muted" data-testid={`convrate-expanded-${entry.isoCode}`}>
+                    <TableRow className="!border-b border-border bg-muted hover:bg-muted" data-testid={`convrate-expanded-${entry.isoCode}`}>
                       <TableCell colSpan={COL_COUNT} className="whitespace-normal bg-muted px-11 pb-7 pt-0" data-testid="TableCell__convrate-expanded">
                         <div className="rounded-lg border border-border bg-card shadow-sm" data-testid={`convrate-rates-card-${entry.isoCode}`}>
                           <table aria-label={ui('convRateListRegion')} className="w-full table-fixed caption-bottom" data-testid={`convrate-rates-table-${entry.isoCode}`}>

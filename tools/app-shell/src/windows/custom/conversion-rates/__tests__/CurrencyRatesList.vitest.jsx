@@ -116,6 +116,16 @@ describe('CurrencyRatesList — "+ Nueva tasa" on an expanded currency', () => {
   });
 });
 
+describe('CurrencyRatesList — separators around an open currency', () => {
+  it('no line under the open row; the expanded block closes with its own', () => {
+    renderList();
+    const open = screen.getByTestId('convrate-currency-USD');
+    expect(open.classList.contains('border-b-0')).toBe(true);
+    expect(open.classList.contains('border-b')).toBe(false);
+    expect(screen.getByTestId('convrate-expanded-USD').className).toContain('!border-b');
+  });
+});
+
 describe('currencySubtitle — Desde of the rate in force', () => {
   // Server in UTC, viewer in Buenos Aires: 00:00 UTC of the 26th is 21:00 of the 25th there.
   const zone = createZoneView('UTC', 'America/Argentina/Buenos_Aires', new Date('2026-11-26T15:00:00Z'), 'es_ES');
