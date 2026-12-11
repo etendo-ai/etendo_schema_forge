@@ -51,7 +51,7 @@ default moved:
    Only `product`, `product-category`, `goods-movements` and `warehouse` change; `physical-inventory`
    and `internal-consumption` regenerate byte-identical (they carried no override).
 3. **Regression tests.**
-   - `windows/custom/__tests__/inventoryListToolbarGeneric.vitest.js`: none of the six windows
+   - `windows/custom/__tests__/listToolbarInheritsGenericPadding.vitest.js`: none of the six windows
      re-declares `listbarPaddingX/Y` in `decisions.json`, in its generated page, or (Warehouse)
      in its custom wrapper.
    - `windows/custom/warehouse/__tests__/index.vitest.jsx`: `WarehousePage` receives no

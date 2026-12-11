@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "recordToolbarOverflow": true,
     "category": "sales",
     "name": "Sales Quotation",
     "documentDateField": "orderDate",

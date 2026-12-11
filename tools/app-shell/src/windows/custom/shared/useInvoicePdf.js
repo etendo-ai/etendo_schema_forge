@@ -18,9 +18,42 @@ import { computeDocumentQrDataUrl } from '../../../../../../templates/reports/he
 // ---------------------------------------------------------------------------
 // Build invoice data for the template
 // ---------------------------------------------------------------------------
+// ETP-6598 — the TicketBAI QR URL and identifier (C_Invoice.EM_Tbai_Url / EM_Tbai_Idtbai,
+// com.smf.ticketbai) have no AD field on the invoice tab, so the sales-invoice spec does not
+// serve them by default. NEO serves any property a GET names in `_extraProperties`
+// (NeoFieldFilter, ETP-5432), so the printable asks for exactly these two. The Java port
+// (SalesInvoicePrintableData) sends the same parameter.
+export const INVOICE_PDF_HEADER_EXTRA_PROPERTIES = 'tbaiUrl,tbaiIdtbai';
+
+/**
+ * Which fiscal QR the invoice prints, from what its header carries — never both.
+ *
+ * - TicketBAI (ETP-6598) when `tbaiUrl` is filled: the QR encodes that URL verbatim and the
+ *   TicketBAI identifier (`tbaiIdtbai`) is printed with it.
+ * - Otherwise VERI*FACTU (ETP-4912) when `etvfacQRURL` is filled.
+ * - Otherwise none.
+ *
+ * TicketBAI wins when both are present: the two systems are mutually exclusive by territory
+ * (an invoice under a Basque foral regime is outside VERI*FACTU), and `EM_Tbai_Url` is only
+ * written once the invoice was actually sent to a Diputacion Foral, so it is the stronger
+ * evidence of which system the invoice belongs to. Mirrored by
+ * `SalesInvoicePrintableData#fiscalQr` and by the print-sales-invoice contract SQL.
+ *
+ * @param {object} [header] The `sales-invoice/header` record.
+ * @returns {{mode: 'ticketbai'|'verifactu', url: string, id: string|null}|null}
+ */
+export function selectInvoiceFiscalQr(header) {
+  const text = (v) => (typeof v === 'string' ? v.trim() : '');
+  const tbaiUrl = text(header?.tbaiUrl);
+  if (tbaiUrl) return { mode: 'ticketbai', url: tbaiUrl, id: text(header?.tbaiIdtbai) || null };
+  const vfUrl = text(header?.etvfacQRURL);
+  if (vfUrl) return { mode: 'verifactu', url: vfUrl, id: null };
+  return null;
+}
+
 export async function buildInvoiceData(invoiceId, base, token) {
   const [header, linesRaw, session] = await Promise.all([
-    fetchJson(`${base}/sales-invoice/header/${invoiceId}`, token),
+    fetchJson(`${base}/sales-invoice/header/${invoiceId}?_extraProperties=${INVOICE_PDF_HEADER_EXTRA_PROPERTIES}`, token),
     fetchAll(`${base}/sales-invoice/lines?parentId=${invoiceId}`, token),
     fetchOptionalJson(`${base}/session`, token),
   ]);
@@ -58,21 +91,30 @@ export async function buildInvoiceData(invoiceId, base, token) {
   const hasAnyDiscount = hasLineDiscount || etgoTotalDiscount > 0;
   const hasTotalDiscount = etgoTotalDiscount > 0;
 
-  // ETP-4912 — Verifactu tax QR. The AEAT validation URL is computed and stored by
-  // the classic Verifactu module when the Registro de Facturacion is generated
-  // (C_Invoice.EM_Etvfac_Qr_Url); we only encode it. Reuses the SAME helper the
-  // print-* pipeline uses, so the QR is byte-identical on every render path.
-  // Empty until the RF exists -> no QR block at all, never a non-AEAT QR on a
-  // Verifactu invoice. A QR failure must not break the whole PDF.
+  // ETP-4912 / ETP-6598 — fiscal QR. The URL is computed and stored by the classic fiscal
+  // module (Verifactu: C_Invoice.EM_Etvfac_Qr_Url when the Registro de Facturacion is
+  // generated; TicketBAI: C_Invoice.EM_Tbai_Url when the invoice is sent); we only encode it.
+  // Reuses the SAME helper the print-* pipeline uses, so the QR is byte-identical on every
+  // render path. No URL -> no QR block at all, never a non-fiscal QR on a fiscal invoice.
+  // A QR failure must not break the whole PDF.
   let verifactuQrDataUrl = null;
-  if (header.etvfacQRURL) {
+  let ticketbaiQrDataUrl = null;
+  let ticketbaiId = null;
+  const fiscalQr = selectInvoiceFiscalQr(header);
+  if (fiscalQr) {
     try {
-      verifactuQrDataUrl = await computeDocumentQrDataUrl({
-        qr_mode: 'verifactu',
-        verifactu_qr_url: header.etvfacQRURL,
+      const dataUrl = await computeDocumentQrDataUrl({
+        qr_mode: fiscalQr.mode,
+        [`${fiscalQr.mode}_qr_url`]: fiscalQr.url,
       }) || null;
+      if (fiscalQr.mode === 'ticketbai') {
+        ticketbaiQrDataUrl = dataUrl;
+        ticketbaiId = dataUrl ? fiscalQr.id : null;
+      } else {
+        verifactuQrDataUrl = dataUrl;
+      }
     } catch (err) {
-      console.warn('[useInvoicePdf] Verifactu QR generation failed:', err?.message);
+      console.warn('[useInvoicePdf] fiscal QR generation failed:', err?.message);
     }
   }
 
@@ -103,6 +145,8 @@ export async function buildInvoiceData(invoiceId, base, token) {
     hasAnyDiscount,
     hasTotalDiscount,
     verifactuQrDataUrl,
+    ticketbaiQrDataUrl,
+    ticketbaiId,
   };
 }
 

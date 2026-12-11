@@ -21,7 +21,8 @@ import { useReportLayout } from './useReportLayout.js';
 import { useReportState } from './useReportState.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
 import { urlStateSpec } from './reportUrlState.js';
-import { ERROR_KEYS, ExportButtons, ListTableHead, ReportChips, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ListTableHead, REPORT_TABLE, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
+import ReportSelect from './ReportSelect.jsx';
 
 /** Lines rendered at first and per "Mostrar más": a year of the biggest client is ~1,300 lines (ETP-6512 §3). */
 const PAGE = 300;
@@ -29,7 +30,7 @@ const SORTS = [['date', 'ledgerSortDate'], ['amount', 'ledgerSortAmount']];
 /** Toggles that change nothing in the query: applied on screen (and in the export), so no request and no timing. */
 const SCREEN_TOGGLES = new Set(['includeZero', 'showDimensions']);
 const amount = (v) => formatCurrency(null, v);
-const cell = 'px-2 py-1.5';
+const cell = REPORT_TABLE.cell;
 const num = `${cell} text-right tabular-nums`;
 const LEDGER_COLUMNS = [['dynamicReportDate'], ['journalEntryNo'], ['journalDocument'], ['dynamicReportDescription'], ['dynamicReportDebit', true], ['dynamicReportCredit', true], ['ledgerBalance', true]];
 const COLUMNS = LEDGER_COLUMNS.length + 1; // + the caret column
@@ -37,7 +38,7 @@ const COLUMNS = LEDGER_COLUMNS.length + 1; // + the caret column
 /** Filters the view starts on, and goes back to with "Limpiar filtros". */
 function initialState(defaultOrgId, period, pickers, toggles) {
   const state = { orgId: defaultOrgId || '', dateFrom: period?.dateFrom || '', dateTo: period?.dateTo || '', groupBy: '' };
-  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null });
+  for (const { name } of pickers) Object.assign(state, { [name]: '', [`_display_${name}`]: '', [`_names_${name}`]: null, [`_items_${name}`]: null });
   for (const t of toggles) state[t.name] = t.default;
   return state;
 }
@@ -75,20 +76,21 @@ function lineDetail(line, showDimensions) {
 function LineRow({ line, accountValue, onOpenEntry, dateText, showDimensions, ui }) {
   const no = line.entryNo ?? '';
   return (
-    <tr className="border-b border-border/20 hover:bg-muted/40" data-testid="DynamicLedgerView__line">
+    <tr className={REPORT_TABLE.row} data-testid="DynamicLedgerView__line">
       <td className={cell} />
       <td className={cell}>{dateText(line.date)}</td>
       <td className={cn(cell, 'tabular-nums')}>
         {onOpenEntry && no !== '' ? (
-          <button
+          <Button
             type="button"
-            className="text-primary hover:underline"
+            variant="link"
+            className={REPORT_TABLE.link}
             aria-label={ui('journalOpenEntry', { entry: no })}
             onClick={() => onOpenEntry(line, accountValue)}
             data-testid="DynamicLedgerView__openEntry"
           >
             {no}
-          </button>
+          </Button>
         ) : no}
       </td>
       <td className={cell}>{line.documentType}{line.documentNo && <span className="text-muted-foreground"> {line.documentNo}</span>}</td>
@@ -121,16 +123,18 @@ function AccountRows({ account, open, budget, onToggle, rowProps, by, groupLabel
     <>
       <tr className="bg-muted/50 font-semibold border-b border-border/40" data-account-key={account.key} data-testid="DynamicLedgerView__account">
         <td className={cn(cell, 'w-8')}>
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon"
+            className={REPORT_TABLE.toggle}
             aria-expanded={open}
             aria-label={ui(open ? 'ledgerCollapseAccount' : 'ledgerExpandAccount', { account: account.value })}
-            className="w-6 h-6 rounded flex items-center justify-center hover:bg-muted"
             onClick={() => onToggle(account.key)}
             data-testid="DynamicLedgerView__toggle"
           >
             <Caret className="w-3.5 h-3.5" data-testid="Caret__ledger" />
-          </button>
+          </Button>
         </td>
         <td className={cell} colSpan={COLUMNS - 4}>{account.value} · {account.name}</td>
         <td className={num}>{amount(account.debit)}</td>
@@ -359,7 +363,10 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
       </div>
       <ReportChips chips={chips} ui={ui} onClear={userChange} enabled={layout.chips} data-testid="ReportChips__ledger" />
-      {shownError && <p role="alert" className="text-sm text-destructive mb-3" data-testid="DynamicReportView__error">{shownError}</p>}
+      {shownError && <ReportError
+        className="mb-3"
+        testId="DynamicReportView__error"
+        data-testid="ReportError__9d07f5">{shownError}</ReportError>}
       <div className="flex flex-wrap items-center gap-2 mb-3">
         <Input
           value={text}
@@ -369,15 +376,14 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
           className="max-w-md"
           data-testid="DynamicLedgerView__search"
         />
-        <select
-          className="h-9 rounded-lg border border-[hsl(var(--border-control))] bg-card px-2 text-sm"
+        <ReportSelect
+          className="w-auto min-w-40"
           value={sort}
-          onChange={(e) => setSort(e.target.value)}
-          aria-label={ui('journalSort')}
-          data-testid="DynamicLedgerView__sort"
-        >
-          {SORTS.map(([value, key]) => <option key={value} value={value}>{ui(key)}</option>)}
-        </select>
+          onChange={setSort}
+          options={SORTS.map(([value, key]) => ({ value, label: ui(key) }))}
+          ariaLabel={ui('journalSort')}
+          testId="DynamicLedgerView__sort"
+          data-testid="ReportSelect__9d07f5" />
         {sort === 'amount' && <span className="text-xs text-muted-foreground" data-testid="DynamicLedgerView__balanceHidden">{ui('ledgerBalanceHidden')}</span>}
       </div>
       {(noSchema || (data && !ledger.accounts.length)) && <p className="text-sm text-muted-foreground" data-testid="DynamicReportView__empty">{ui('noResults')}</p>}

@@ -122,6 +122,11 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     setSave({ status: 'error', errorKey: error.errorKey ?? null, errorText: error.errorText ?? null, code: error.code ?? null, params: error.params ?? null });
   }, [syncPending]);
 
+  /** Hides a refusal shown in the save slot once the input it belongs to moved on (ETP-6361: the discount's 422). */
+  const dismissSaveError = useCallback((code) => {
+    setSave((prev) => (prev.status === 'error' && prev.code === code ? IDLE : prev));
+  }, []);
+
   /** The document changed under us: reload it, drop the local edits, tell the user. */
   const reloadAfter = useCallback(async (code) => {
     failuresRef.current += 1;
@@ -392,6 +397,7 @@ export function useInvoiceInboxReviewEditor(apiFetch, id) {
     refusal,
     dismissRefusal,
     commit,
+    dismissSaveError,
     registerFlush,
     flush,
     markReviewed: markReviewedNow,

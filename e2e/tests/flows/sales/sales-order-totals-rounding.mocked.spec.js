@@ -1,6 +1,7 @@
 // @covers tools/app-shell/src/components/contract-ui/DocumentTotalsPanel.jsx
 // @covers tools/app-shell/src/lib/documentTotals.js
 // @covers artifacts/sales-order/custom/OrderCreateInvoice.jsx
+// @covers tools/app-shell/src/components/contract-ui/ActionChoiceModal.jsx
 // @covers artifacts/purchase-order/custom/PurchaseOrderActions.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
@@ -627,13 +628,21 @@ test.describe('Sales Order — totals rounding', () => {
 
     const modalTitle = page.getByText(/Confirmar pedido.*SO-MOCK-RND-001/);
     await expect(modalTitle).toBeVisible({ timeout: 10_000 });
-    const modalCard = modalTitle.locator('xpath=ancestor::div[contains(@style,"width")][1]');
+    const modalCard = page.getByTestId('sales-order-confirm-modal');
+    await expect(modalCard).toBeVisible();
 
     // Headline total must be 40.94 (fixed formula), never 40.95 (pre-fix bug).
-    await expect(modalCard).toContainText(/40[.,]94/, { timeout: 10_000 });
+    const grandTotal = modalCard.getByTestId('sales-order-confirm-grand-total');
+    await expect(grandTotal).toContainText(/40[.,]94/, { timeout: 10_000 });
     await expect(modalCard).not.toContainText(/40[.,]95/);
-    // Subtotal line shows "Subtotal 37,22" (or 37.22 depending on locale).
-    await expect(modalCard).toContainText(/Subtotal\s+37[.,]22/);
+    // The summary strip (ActionChoiceModal) renders each column as a label
+    // element followed by a separate value element, so the concatenated text
+    // has no separator ("Subtotal37,22 €"). Assert on the value element that
+    // follows the "Subtotal" label instead of on text adjacency.
+    const subtotalValue = modalCard
+      .locator('span', { hasText: /^Subtotal$/ })
+      .locator('xpath=following-sibling::span[1]');
+    await expect(subtotalValue).toContainText(/37[.,]22/);
   });
 });
 
@@ -688,7 +697,7 @@ test.describe('Purchase Order — total discount rounding on confirmation', () =
     }).toPass({ timeout: 10_000 });
 
     // Open the Confirm modal — the listener attaches after mount, so retry
-    // the dispatch a few times (same pattern as the confirm-idempotency specs).
+    // the dispatch a few times (same pattern as sales-purchases/order-confirm.mocked.spec.js).
     const confirmButton = page.getByTestId('action-confirm-modal');
     for (let attempt = 0; attempt < 5; attempt++) {
       await page.evaluate(() => {

@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from 'react';
+import { ToolbarAction } from '@/components/contract-ui/record-toolbar/ToolbarItem.jsx';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
@@ -11,6 +12,7 @@ import { emitSurveyTrigger } from '@/lib/surveys/survey-engine.js';
 import { useOrderPdf } from '@/windows/custom/shared/useOrderPdf.js';
 import { readOrderPendingDocs, readPendingInvoiceAmount, PENDING_INVOICE_AMOUNT } from '@/windows/custom/shared/orderPendingDocs.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
+import { isDraftStatus } from '@/lib/docStatus.js';
 import { ETGO_DTO_PRODUCT_ID } from '@/lib/documentTotals.js';
 import { translateBackendError, translateBackendErrorBody, translateQuotaRefusalBody } from '@/lib/backendErrors.js';
 // ETP-5024 x ETP-4576: this modal used to hand-build its headers, and they were missing
@@ -21,7 +23,10 @@ import { translateBackendError, translateBackendErrorBody, translateQuotaRefusal
 // instead, which owns that header along with the credential and the CSRF proof, so there is
 // no longer any header-building in this file to get wrong.
 import { useApiFetch } from '@/auth/useApiFetch.js';
-import { useInvoiceSifStep, InvoiceSifStepPanel, withSifFields, SIF_STEP_DIALOG_WIDTH } from '@/windows/custom/shared/InvoiceSifStep.jsx';
+import { useInvoiceSifStep, InvoiceSifStepModal, withSifFields } from '@/windows/custom/shared/InvoiceSifStep.jsx';
+import ActionChoiceModal from '@/components/contract-ui/ActionChoiceModal.jsx';
+import { InfoBanner } from '@/components/InfoBanner.jsx';
+import { PackageIcon, ReceiptIcon, WarningIcon } from '@phosphor-icons/react';
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -42,6 +47,73 @@ const manageDocsLabel = (ui, needsShip, needsInvoice) => {
   if (needsInvoice) return ui('soManageInvoice');
   return null;
 };
+
+// ETP-6575 — option ids of the two document cards (ActionChoiceModal, multiple mode).
+const OPTION_SHIPMENT = 'shipment';
+const OPTION_INVOICE = 'invoice';
+// Shown in the summary while the line count is still being fetched.
+const LINE_COUNT_PENDING = '…';
+
+/**
+ * Subtotal and total shown in the popups' summary strip.
+ *
+ * Apply etgoTotalDiscount client-side only while the order is still in DR — at
+ * that point TotalDiscountService has not yet materialized the ETGO_DTO line, so
+ * the server totals are pre-discount and we show the user what the totals WILL be
+ * once the order transitions to CO. After CO the totals already reflect the
+ * discount and any extra factor would double-apply it.
+ */
+function orderSummaryAmounts(d) {
+  const discountPct    = Number(d.etgoTotalDiscount ?? 0);
+  const isPreCompletion = isDraftStatus(d.documentStatus);
+  const discountFactor = (isPreCompletion && discountPct > 0) ? (1 - discountPct / 100) : 1;
+  // Same accounting rule as DocumentTotalsPanel: the displayed total must equal
+  // round(net × factor) + round(tax × factor), not round(gross × factor).
+  // Avoids the 1-cent double-rounding drift versus the order's right panel and
+  // the printed invoice (AEAT/Modelo 303 rule "base + IVA = total").
+  const round2        = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
+  const grossBase     = Number(d.grandTotalAmount) || 0;
+  const netBase       = Number(d.summedLineAmount ?? d.totalLines ?? grossBase) || 0;
+  const totalLines    = round2(netBase * discountFactor);
+  // ETP-5132 (confirm-modal regression) — grandTotal must be grossBase as-is, NOT
+  // totalLines + a client-recomputed tax delta. grossBase (grandTotalAmount) is
+  // ALREADY GET-time-compensated for the pending total discount by
+  // AbstractOrderHeaderHandler.applyTotalDiscountToRecord() (ETP-4029) whenever
+  // isPreCompletion is true, so re-applying discountFactor here double-discounts
+  // it. Only netBase (summedLineAmount) is never backend-compensated, which is
+  // why totalLines above still needs the client-side discountFactor.
+  const grandTotal    = grossBase;
+  return { totalLines, grandTotal };
+}
+
+/**
+ * ETP-6575 — the summary strip both popups share (same 5 columns as the quotation confirm
+ * popup): Pedido, Contacto, Líneas, Subtotal, Total.
+ */
+function orderSummary(ui, d, lineCount, totalTestId) {
+  const currency = d['currency$_identifier'] || '';
+  const { totalLines, grandTotal } = orderSummaryAmounts(d);
+  return {
+    columns: [
+      { key: 'documentNo', label: ui('order') },
+      { key: 'contact', label: ui('contact') },
+      { key: 'lines', label: ui('lines') },
+      { key: 'subtotal', label: ui('subtotal') },
+      { key: 'total', label: ui('total'), testId: totalTestId },
+    ],
+    data: {
+      documentNo: d.documentNo || '',
+      contact: d['businessPartner$_identifier'] || '',
+      lines: lineCount ?? LINE_COUNT_PENDING,
+      subtotal: formatCurrency(currency, totalLines),
+      total: formatCurrency(currency, grandTotal),
+    },
+  };
+}
+
+/** Checked option ids from the two booleans each popup keeps. */
+const selectedDocIds = (shipment, invoice) =>
+  [shipment && OPTION_SHIPMENT, invoice && OPTION_INVOICE].filter(Boolean);
 
 function Spinner() {
   return (
@@ -161,9 +233,10 @@ export default function OrderCreateInvoice({ data, recordId, token, apiBaseUrl, 
         // deliveredQuantity and invoicedQuantity are system fields on order lines —
         // Etendo updates them when shipments/invoices are confirmed, so they are
         // the authoritative source. No need to fetch shipment lines separately.
-        if (!cancelled) setFetched({ shipments, invoices, orderLines });
+        // ETP-6575 — `linesLoaded` tells the popup's «Líneas» column a real 0 from a failed fetch.
+        if (!cancelled) setFetched({ shipments, invoices, orderLines, linesLoaded: linesRes.ok });
       } catch {
-        if (!cancelled) setFetched({ shipments: [], invoices: [], orderLines: [] });
+        if (!cancelled) setFetched({ shipments: [], invoices: [], orderLines: [], linesLoaded: false });
       }
     })();
 
@@ -250,7 +323,7 @@ export default function OrderCreateInvoice({ data, recordId, token, apiBaseUrl, 
   let currency = '';
   // `fetched` can be null here now that the loading return above yields to an open modal.
   if (isCompleted && fetched) {
-    const { shipments, invoices, orderLines } = fetched;
+    const { shipments, invoices, orderLines, linesLoaded } = fetched;
 
     const shipmentsDraft    = shipments.filter(s => s.documentStatus === 'DR');
     const shipmentsComplete = shipments.filter(s => s.documentStatus === 'CO');
@@ -301,6 +374,9 @@ export default function OrderCreateInvoice({ data, recordId, token, apiBaseUrl, 
       qtyOrdered, qtyDelivered, qtyPending,
       totalOrder, totalInvoiced, totalPending,
       needsShip, needsInvoice,
+      // ETP-6575 — the popup's «Líneas» column: goods lines only (the ETGO_DTO total-discount line
+      // is not a product line); null (pending placeholder) when the lines fetch failed.
+      lineCount: linesLoaded ? goodsLines.length : null,
     };
   }
 
@@ -308,16 +384,19 @@ export default function OrderCreateInvoice({ data, recordId, token, apiBaseUrl, 
     <>
       {/* Main action button — only shown when action is still pending */}
       {isCompleted && buttonLabel && (
+        // ETP-5612 — the primary action of a responsive record toolbar (never moves into ⋮).
+        <ToolbarAction id="manageDocs" kind="primary" label={buttonLabel} onSelect={() => openModal(null)} data-testid="ToolbarAction__manageDocs">
         <button
           type="button"
           data-testid="sales-order-manage-docs"
           onClick={() => openModal(null)}
           // ETP-5601 — record-toolbar primary button (Figma): 40px, 8px radius, text-sm/leading-6,
-          // #121217. Own classes rather than `btnPrimaryStyle`, which the modals below still use.
+          // #121217. Own classes (the modals below are ActionChoiceModal since ETP-6575).
           className="inline-flex items-center justify-center gap-2 h-10 px-3 rounded-lg bg-[#121217] text-white text-sm leading-6 font-medium hover:bg-[#121217]/90 transition-colors"
         >
           {buttonLabel}
         </button>
+        </ToolbarAction>
       )}
       {/* ETP-5260 — Clone/Copy-link/Send moved to the topbarSecondary slot
           (OrderCreateInvoiceSecondaryActions). This component now only renders the
@@ -409,32 +488,6 @@ export function ConfirmModal({ orderId, data, apiBaseUrl, onClose, onConfirmed, 
   // arrives, or if `data` is genuinely empty.
   const d              = data || freshData || {};
   const documentNo     = d.documentNo || '';
-  const bpName         = d['businessPartner$_identifier'] || '';
-  // Apply etgoTotalDiscount client-side only while the order is still in DR — at
-  // that point TotalDiscountService has not yet materialized the ETGO_DTO line, so
-  // the server totals are pre-discount and we show the user what the totals WILL be
-  // once the order transitions to CO. After CO the totals already reflect the
-  // discount and any extra factor would double-apply it.
-  const discountPct    = Number(d.etgoTotalDiscount ?? 0);
-  const isPreCompletion = d.documentStatus === 'DR';
-  const discountFactor = (isPreCompletion && discountPct > 0) ? (1 - discountPct / 100) : 1;
-  // Same accounting rule as DocumentTotalsPanel: the displayed total must equal
-  // round(net × factor) + round(tax × factor), not round(gross × factor).
-  // Avoids the 1-cent double-rounding drift versus the order's right panel and
-  // the printed invoice (AEAT/Modelo 303 rule "base + IVA = total").
-  const round2        = (n) => Math.round((n + Number.EPSILON) * 100) / 100;
-  const grossBase     = Number(d.grandTotalAmount) || 0;
-  const netBase       = Number(d.summedLineAmount ?? d.totalLines ?? grossBase) || 0;
-  const totalLines    = round2(netBase * discountFactor);
-  // ETP-5132 (confirm-modal regression) — grandTotal must be grossBase as-is, NOT
-  // totalLines + a client-recomputed tax delta. grossBase (grandTotalAmount) is
-  // ALREADY GET-time-compensated for the pending total discount by
-  // AbstractOrderHeaderHandler.applyTotalDiscountToRecord() (ETP-4029) whenever
-  // isPreCompletion is true, so re-applying discountFactor here double-discounts
-  // it. Only netBase (summedLineAmount) is never backend-compensated, which is
-  // why totalLines above still needs the client-side discountFactor.
-  const grandTotal    = grossBase;
-  const currency       = d['currency$_identifier'] || '';
 
   const handleConfirm = async () => {
     if (loading) return;
@@ -590,11 +643,13 @@ export function ConfirmModal({ orderId, data, apiBaseUrl, onClose, onConfirmed, 
     });
   };
 
+  // ETP-6575 — Sales-only keys (the soConfirmAction* ones are shared with purchase-order and
+  // still carry a trailing arrow there).
   const primaryLabel = (() => {
-    if (createShipment && createInvoice) return ui('soConfirmActionBoth');
-    if (createShipment)                  return ui('soConfirmActionShipment');
-    if (createInvoice)                   return ui('soConfirmActionInvoice');
-    return ui('soConfirmActionOnly');
+    if (createShipment && createInvoice) return ui('soConfirmOrderActionBoth');
+    if (createShipment)                  return ui('soConfirmOrderActionShipment');
+    if (createInvoice)                   return ui('soConfirmOrderActionInvoice');
+    return ui('soConfirmOrderActionOnly');
   })();
 
   // If the user closes the modal AFTER step 1 succeeded (or any document was
@@ -602,8 +657,6 @@ export function ConfirmModal({ orderId, data, apiBaseUrl, onClose, onConfirmed, 
   // modal opens with whatever exists and the page reloads on its own close.
   // Otherwise the order is silently in CO state but the UI keeps showing DR,
   // and reopening the modal would re-attempt step 1 → @AlreadyPosted@.
-  const confirmDisabled = loading || sif.loading || (sif.active && !sif.valid);
-
   const handleClose = () => {
     if (orderConfirmed || shipmentResult || invoiceResult) {
       // ETP-4779 — covers the partial-failure path: e.g. the shipment POST
@@ -624,152 +677,73 @@ export function ConfirmModal({ orderId, data, apiBaseUrl, onClose, onConfirmed, 
     onClose();
   };
 
+  // ETP-6575 — the "Datos fiscales" step is a dialog of its own (same as the quotation's
+  // QuotationConfirmModal), not a body swapped inline. «Atrás» (sif.back) returns to the choice
+  // popup below; the checked cards survive because they live in this component's state.
+  if (sif.active) {
+    return (
+      <InvoiceSifStepModal
+        sif={sif}
+        confirmLabel={primaryLabel}
+        loading={loading}
+        error={error}
+        onConfirm={handleConfirm}
+        onClose={handleClose}
+        data-testid="InvoiceSifStepModal__18d1f0" />
+    );
+  }
+
+  const summary = orderSummary(ui, d, lineCount, 'sales-order-confirm-grand-total');
+  const options = [
+    {
+      id: OPTION_SHIPMENT,
+      label: ui('soCreateShipmentTitle'),
+      description: shipmentResult ? ui('soAlreadyCreated') : ui('soCreateShipmentCheckDesc'),
+      icon: PackageIcon,
+      locked: Boolean(shipmentResult),
+      testId: 'sales-order-confirm-shipment-card',
+    },
+    {
+      id: OPTION_INVOICE,
+      label: ui('soCreateInvoiceTitle'),
+      description: invoiceResult ? ui('soAlreadyCreated') : ui('soCreateInvoiceCheckDesc'),
+      icon: ReceiptIcon,
+      locked: Boolean(invoiceResult),
+      testId: 'sales-order-confirm-invoice-card',
+    },
+  ];
+
   return (
-    <div data-testid="sales-order-confirm-modal" onClick={handleClose} style={overlayStyle}>
-      <div onClick={e => e.stopPropagation()} style={{ ...cardStyle, width: sif.active ? SIF_STEP_DIALOG_WIDTH : 460, maxWidth: 'calc(100vw - 32px)' }}>
-
-        {/* Title row */}
-        <div style={{ padding: '16px 20px 14px', borderBottom: '0.5px solid hsl(var(--card))', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ fontSize: 15, fontWeight: 600, color: 'hsl(var(--foreground))' }}>
-            {sif.active ? ui('invoiceSifStep.title') : ui('soConfirmTitle', { number: documentNo })}
-          </div>
-          <button type="button" onClick={handleClose} style={closeBtn}>&times;</button>
-        </div>
-
-        {sif.active && (
-          <div style={{ padding: '14px 20px', overflowY: 'auto', minHeight: 0 }}>
-            <InvoiceSifStepPanel sif={sif} data-testid="InvoiceSifStepPanel__18d1f0" />
-          </div>
-        )}
-
-        {/* Blue summary card */}
-        {!sif.active && <div style={{ padding: '14px 20px' }}>
-          <div style={{ background: 'var(--status-info-bg)', border: '0.5px solid var(--status-info-border)', borderRadius: 10, padding: '14px 16px' }}>
-            {bpName && (
-              <div style={{ fontSize: 11, color: 'var(--status-info-fg)' }}>
-                {bpName}
-              </div>
-            )}
-            <div data-testid="sales-order-confirm-grand-total" style={{ fontSize: 28, fontWeight: 500, color: 'var(--status-info-fg)', lineHeight: 1, marginTop: 4, marginBottom: 6 }}>
-              {formatCurrency(currency, grandTotal)}
-            </div>
-            <div style={{ fontSize: 11, color: 'var(--status-info-fg)', marginBottom: 10 }}>
-              {lineCount != null ? (lineCount === 1 ? ui('soLine') : ui('soLines', { count: lineCount })) : '…'}
-              {' '}<span style={{ color: 'var(--status-info-fg)' }}>·</span>{' '}
-              {ui('soSubtotal')}{' '}
-              <span style={{ fontWeight: 500, color: 'var(--status-info-fg)' }}>
-                {formatCurrency(currency, totalLines)}
-              </span>
-            </div>
-            <div style={{ borderRadius: 6, background: 'var(--status-warning-bg)', border: '1px solid var(--status-warning-border)', padding: '8px 12px', display: 'flex', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 17, lineHeight: 1, flexShrink: 0 }}>🔒</span>
-              <span style={{ fontSize: 12, color: 'var(--status-warning-fg)', lineHeight: 1.4 }}>
-                {ui('soConfirmWarning')}
-              </span>
-            </div>
-          </div>
-        </div>}
-
-        {/* Checkboxes — both optional, both can be selected simultaneously */}
-        {!sif.active && <div style={{ padding: '0 20px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: 12, fontWeight: 500, color: 'hsl(var(--muted-foreground))', marginBottom: 2 }}>
-            {ui('soGenerateDocs')}
-          </div>
-          <SoCheckboxCard
-            checked={createShipment || Boolean(shipmentResult)}
-            onChange={() => !shipmentResult && setCreateShipment(v => !v)}
-            icon="🚚"
-            title={ui('soCreateShipmentTitle')}
-            subtitle={shipmentResult ? ui('soAlreadyCreated') : ui('soCreateShipmentCheckDesc')}
-            disabled={Boolean(shipmentResult)}
-            testId="sales-order-confirm-shipment-card" />
-          <SoCheckboxCard
-            checked={createInvoice || Boolean(invoiceResult)}
-            onChange={() => !invoiceResult && setCreateInvoice(v => !v)}
-            icon="🧾"
-            title={ui('soCreateInvoiceTitle')}
-            subtitle={invoiceResult ? ui('soAlreadyCreated') : ui('soCreateInvoiceCheckDesc')}
-            disabled={Boolean(invoiceResult)}
-            testId="sales-order-confirm-invoice-card" />
-        </div>}
-
-        {error && (
-          <div style={{ padding: '8px 20px', fontSize: 12, color: 'hsl(var(--destructive))', background: 'hsl(var(--card))', borderTop: '0.5px solid hsl(var(--destructive))', whiteSpace: 'pre-line' }}>
-            {error}
-          </div>
-        )}
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, padding: '12px 20px', borderTop: '0.5px solid hsl(var(--card))' }}>
-          <button type="button" onClick={handleClose} disabled={loading} style={{ whiteSpace: 'nowrap', ...btnSecondary, opacity: loading ? 0.5 : 1 }}>
-            {ui('cancel')}
-          </button>
-          {sif.active && (
-            <button type="button" data-testid="sales-order-confirm-sif-back" onClick={sif.back} disabled={loading} style={{ whiteSpace: 'nowrap', ...btnSecondary, opacity: loading ? 0.5 : 1 }}>
-              {ui('back')}
-            </button>
-          )}
-          <button type="button" data-testid="sales-order-confirm-submit" onClick={() => sif.start(handleConfirm)} disabled={confirmDisabled}
-            style={{ whiteSpace: 'nowrap', ...btnPrimaryStyle, opacity: confirmDisabled ? 0.6 : 1, cursor: confirmDisabled ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {loading && <Spinner data-testid="Spinner__18d1f0" />}
-            {(loading || sif.loading) ? ui('soProcessing') : primaryLabel}
-          </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── SoCheckboxCard ─────────────────────────────────────────────────────────────
-
-/**
- * @param implied the action is the only one available, so there is nothing to choose: the card
- *     states what will happen instead of asking. It keeps the selected styling (this IS what the
- *     dialog will do) but drops the tick box and the click handler, because a control that cannot
- *     change anything invites a click that does nothing.
- */
-function SoCheckboxCard({ checked, onChange, icon, title, subtitle, disabled, implied, testId }) {
-  const interactive = !disabled && !implied;
-  return (
-    <div
-      data-testid={testId}
-      data-implied={implied ? 'true' : 'false'}
-      onClick={interactive ? onChange : undefined}
-      style={{
-        display: 'flex', alignItems: 'center', gap: 12,
-        padding: checked ? '11px 13px' : '12px 14px', borderRadius: 8,
-        cursor: interactive ? 'pointer' : 'default',
-        border: disabled ? '2px solid var(--status-success-border)' : (checked ? '2px solid var(--status-info-border)' : '1px solid hsl(var(--border-subtle))'),
-        background: disabled ? 'var(--status-success-bg)' : (checked ? 'var(--status-info-bg)' : 'hsl(var(--card))'),
-        opacity: disabled ? 0.85 : 1,
-        transition: 'border-color 0.15s, background 0.15s',
-      }}
-    >
-      <span style={{ fontSize: 15, lineHeight: 1, flexShrink: 0 }}>{icon}</span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 13, fontWeight: 500, color: disabled ? 'var(--status-success-fg)' : (checked ? 'var(--status-info-border)' : 'hsl(var(--foreground))') }}>
-          {title}
-        </div>
-        <div style={{ fontSize: 12, color: 'hsl(var(--muted-foreground))', marginTop: 3, lineHeight: 1.4 }}>
-          {subtitle}
-        </div>
-      </div>
-      {/* Checkbox indicator — omitted entirely when the action is implied (see `implied`). */}
-      {!implied && (
-        <div style={{
-          width: 18, height: 18, borderRadius: 4, flexShrink: 0,
-          border: (checked || disabled) ? 'none' : '1.5px solid hsl(var(--border-subtle))',
-          background: disabled ? 'var(--status-success-fg)' : (checked ? 'var(--status-info-fg)' : 'hsl(var(--card))'),
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          transition: 'background 0.15s',
-        }}>
-          {(checked || disabled) && (
-            <svg width="11" height="9" viewBox="0 0 11 9" fill="none" stroke="hsl(var(--card))" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-              <polyline points="1 4 4 7.5 10 1" />
-            </svg>
-          )}
-        </div>
+    <ActionChoiceModal
+      title={ui('soConfirmTitle', { number: documentNo })}
+      summaryColumns={summary.columns}
+      summaryData={summary.data}
+      aboveOptions={(
+        <InfoBanner
+          tone="warning"
+          icon={WarningIcon}
+          dismissible={false}
+          data-testid="sales-order-confirm-warning">
+          {ui('soConfirmLockWarning')}
+        </InfoBanner>
       )}
-    </div>
+      question={ui('soGenerateDocs')}
+      options={options}
+      selectionMode="multiple"
+      selectedIds={selectedDocIds(createShipment, createInvoice)}
+      onSelectionChange={(ids) => {
+        setCreateShipment(ids.includes(OPTION_SHIPMENT));
+        setCreateInvoice(ids.includes(OPTION_INVOICE));
+      }}
+      onCancel={handleClose}
+      onContinue={() => sif.start(handleConfirm)}
+      loading={loading || sif.loading}
+      error={error}
+      primaryLabel={primaryLabel}
+      primaryIcon="check"
+      primaryTestId="sales-order-confirm-submit"
+      testId="sales-order-confirm-modal"
+      data-testid="ActionChoiceModal__so6575-confirm" />
   );
 }
 
@@ -781,7 +755,8 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   const {
     needsShip, needsInvoice,
     qtyOrdered, qtyDelivered, qtyPending,
-    totalOrder, totalInvoiced, totalPending,
+    totalOrder, totalPending,
+    lineCount,
   } = derived;
 
   const [createShipment, setCreateShipment] = useState(false);
@@ -790,9 +765,6 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   const [error,          setError]          = useState(null);
 
   const d          = data || {};
-  const documentNo = d.documentNo || '';
-  const bpName     = d['businessPartner$_identifier'] || '';
-  const grandTotal = Number(d.grandTotalAmount) || 0;
 
   // Contextual subtitles: show pending qty/amount so the user knows what's outstanding
   const shipmentSubtitle = qtyOrdered !== 0
@@ -805,11 +777,12 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   // backend with the action's own rule (net of draft invoices, shipment-scoped, global discount)
   // and annotated on the order's single-record GET. Without it (a list row, a legacy backend) the
   // old derivation stays: order total − completed invoices.
+  // The card shows only the pending figure, even when part of the order is already invoiced: an
+  // «X / total invoiced» prefix read as a sum the pending figure does not always complete (the
+  // invoicing rule is not uniform per line), so the one amount shown is the one that gets invoiced.
   const pendingToInvoice = readPendingInvoiceAmount(d) ?? totalPending;
   const invoiceSubtitle = totalOrder !== 0
-    ? (totalInvoiced > 0
-        ? ui('soAmountInvoicedOf', { invoiced: formatCurrency(currency, totalInvoiced), total: formatCurrency(currency, totalOrder), pending: formatCurrency(currency, pendingToInvoice) })
-        : ui('soAmountPendingInvoice', { pending: formatCurrency(currency, pendingToInvoice) }))
+    ? ui('soAmountPendingInvoice', { pending: formatCurrency(currency, pendingToInvoice) })
     : ui('soCreateInvoiceCheckDesc');
 
   // ETP-5381: with only ONE action left, the tick is a confirmation of a confirmation. The user
@@ -873,135 +846,70 @@ export function CreateDocsModal({ orderId, data, base, currency, derived, onClos
   };
 
   const canCreate = shipWanted || invoiceWanted;
-  const submitDisabled = loading || !canCreate || sif.loading || (sif.active && !sif.valid);
+
+  // ETP-6575 — the "Datos fiscales" step is a dialog of its own; «Atrás» returns to the choice
+  // popup with the checked cards kept (they live in this component's state).
+  if (sif.active) {
+    return (
+      <InvoiceSifStepModal
+        sif={sif}
+        confirmLabel={ui('create')}
+        loading={loading}
+        error={error}
+        onConfirm={handleCreate}
+        onClose={onClose}
+        data-testid="InvoiceSifStepModal__manageDocs" />
+    );
+  }
+
+  // Only the pending actions get a card; the description shows the outstanding qty/amount.
+  // With ONE card ActionChoiceModal renders its single-option mode (static card, no checkbox,
+  // primary live on open); with both it is a checkbox choice.
+  const options = [
+    needsShip && {
+      id: OPTION_SHIPMENT,
+      label: ui('soCreateShipmentTitle'),
+      description: shipmentSubtitle,
+      icon: PackageIcon,
+      testId: 'sales-order-manage-shipment-card',
+    },
+    needsInvoice && {
+      id: OPTION_INVOICE,
+      label: ui('soCreateInvoiceTitle'),
+      description: invoiceSubtitle,
+      icon: ReceiptIcon,
+      testId: 'sales-order-manage-invoice-card',
+    },
+  ].filter(Boolean);
+  const summary = orderSummary(ui, d, lineCount);
 
   return (
-    <div data-testid="sales-order-manage-docs-modal" onClick={onClose} style={overlayStyle}>
-      <div onClick={e => e.stopPropagation()} style={{ ...cardStyle, width: sif.active ? SIF_STEP_DIALOG_WIDTH : 460, maxWidth: 'calc(100vw - 32px)' }}>
-
-        {/* Title row */}
-        <div style={{ padding: '16px 20px 14px', borderBottom: '0.5px solid hsl(var(--card))', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
-          <div style={{ fontSize: 15, fontWeight: 600, color: 'hsl(var(--foreground))' }}>
-            {sif.active ? ui('invoiceSifStep.title') : (manageDocsLabel(ui, needsShip, needsInvoice) ?? ui('soManageDocsTitle'))}
-          </div>
-          <button type="button" onClick={onClose} style={closeBtn}>&times;</button>
-        </div>
-
-        {sif.active && (
-          <div style={{ padding: '14px 20px', overflowY: 'auto', minHeight: 0 }}>
-            <InvoiceSifStepPanel sif={sif} data-testid="InvoiceSifStepPanel__manageDocs" />
-          </div>
-        )}
-
-        {/* Blue summary card — no warning since order is already confirmed */}
-        {!sif.active && <div style={{ padding: '14px 20px' }}>
-          <div style={{ background: 'var(--status-info-bg)', border: '0.5px solid var(--status-info-border)', borderRadius: 10, padding: '14px 16px' }}>
-            {bpName && (
-              <div style={{ fontSize: 11, color: 'var(--status-info-fg)' }}>
-                {bpName}
-              </div>
-            )}
-            <div style={{ fontSize: 28, fontWeight: 500, color: 'var(--status-info-fg)', lineHeight: 1, marginTop: 4 }}>
-              {formatCurrency(currency, grandTotal)}
-            </div>
-          </div>
-        </div>}
-
-        {/* Only show cards for pending actions; subtitle shows outstanding qty/amount */}
-        {!sif.active && <div style={{ padding: '0 20px 16px', display: 'flex', flexDirection: 'column', gap: 8 }}>
-          <div style={{ fontSize: 12, fontWeight: 500, color: 'hsl(var(--muted-foreground))', marginBottom: 2 }}>
-            {/* "(optional)" is only true while there is something to opt out of. With one action
-                left it is not optional — it is what the button does. */}
-            {soleAction ? ui('soGenerateDocsImplied') : ui('soGenerateDocs')}
-          </div>
-          {needsShip && (
-            <SoCheckboxCard
-              checked={shipWanted}
-              onChange={() => setCreateShipment(v => !v)}
-              icon="🚚"
-              title={ui('soCreateShipmentTitle')}
-              subtitle={shipmentSubtitle}
-              implied={soleAction}
-            testId="sales-order-manage-shipment-card" />
-          )}
-          {needsInvoice && (
-            <SoCheckboxCard
-              checked={invoiceWanted}
-              onChange={() => setCreateInvoice(v => !v)}
-              icon="🧾"
-              title={ui('soCreateInvoiceTitle')}
-              subtitle={invoiceSubtitle}
-              implied={soleAction}
-            testId="sales-order-manage-invoice-card" />
-          )}
-        </div>}
-
-        {error && (
-          <div style={{ padding: '8px 20px', fontSize: 12, color: 'hsl(var(--destructive))', background: 'hsl(var(--card))', borderTop: '0.5px solid hsl(var(--destructive))', whiteSpace: 'pre-line' }}>
-            {error}
-          </div>
-        )}
-
-        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 8, padding: '12px 20px', borderTop: '0.5px solid hsl(var(--card))' }}>
-          <button type="button" onClick={onClose} disabled={loading} style={{ whiteSpace: 'nowrap', ...btnSecondary, opacity: loading ? 0.5 : 1 }}>
-            {ui('cancel')}
-          </button>
-          {sif.active && (
-            <button type="button" data-testid="sales-order-manage-docs-sif-back" onClick={sif.back} disabled={loading} style={{ whiteSpace: 'nowrap', ...btnSecondary, opacity: loading ? 0.5 : 1 }}>
-              {ui('back')}
-            </button>
-          )}
-          <button type="button" data-testid="sales-order-manage-docs-submit" onClick={() => sif.start(handleCreate)} disabled={submitDisabled}
-            style={{ whiteSpace: 'nowrap', ...btnPrimaryStyle, opacity: submitDisabled ? 0.6 : 1, cursor: submitDisabled ? 'not-allowed' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: 6 }}>
-            {loading && <Spinner data-testid="Spinner__18d1f0" />}
-            {(loading || sif.loading) ? ui('soProcessing') : ui('soCreateDocsBtn')}
-          </button>
-        </div>
-      </div>
-    </div>
+    <ActionChoiceModal
+      title={manageDocsLabel(ui, needsShip, needsInvoice) ?? ui('soManageDocsTitle')}
+      summaryColumns={summary.columns}
+      summaryData={summary.data}
+      // "(optional)" is only true while there is something to opt out of. With one action
+      // left it is not optional — it is what the button does.
+      question={soleAction ? ui('soGenerateDocsImplied') : ui('soGenerateDocs')}
+      options={options}
+      selectionMode="multiple"
+      selectedIds={selectedDocIds(createShipment, createInvoice)}
+      onSelectionChange={(ids) => {
+        setCreateShipment(ids.includes(OPTION_SHIPMENT));
+        setCreateInvoice(ids.includes(OPTION_INVOICE));
+      }}
+      primaryDisabled={!canCreate}
+      onCancel={onClose}
+      onContinue={() => sif.start(handleCreate)}
+      loading={loading || sif.loading}
+      error={error}
+      primaryLabel={ui('create')}
+      primaryIcon="check"
+      primaryTestId="sales-order-manage-docs-submit"
+      testId="sales-order-manage-docs-modal"
+      data-testid="ActionChoiceModal__so6575-manageDocs" />
   );
 }
-
-// ── Shared styles ──────────────────────────────────────────────────────────────
-
-const overlayStyle = {
-  position: 'fixed', top: 0, left: 0, right: 0, bottom: 0, zIndex: 50,
-  display: 'flex', alignItems: 'center', justifyContent: 'center',
-  backgroundColor: 'hsl(var(--foreground) / 0.3)',
-};
-
-const cardStyle = {
-  width: 480, maxHeight: '85vh', display: 'flex', flexDirection: 'column',
-  overflow: 'hidden', borderRadius: 12, backgroundColor: 'hsl(var(--card))',
-  boxShadow: '0 8px 30px hsl(var(--foreground) / 0.12)', border: '0.5px solid hsl(var(--border-subtle))',
-};
-
-const btnPrimaryStyle = {
-  padding: '5px 14px', borderRadius: 6, border: 'none',
-  // Fix (not part of ETP-5260): was `var(--status-info-fg)` — a badge-text token,
-  // not a button-background token — which rendered a saturated blue instead of
-  // the dark gray used by the real `Confirmar` button. Same pattern as ETP-4781.
-  background: 'hsl(var(--primary))', color: 'hsl(var(--primary-foreground))', fontWeight: 500, fontSize: 13,
-  cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: 5,
-};
-
-const btnSecondary = {
-  fontSize: 12, padding: '7px 14px', borderRadius: 6,
-  border: '1px solid hsl(var(--border-subtle))', background: 'transparent', color: 'hsl(var(--muted-foreground))', cursor: 'pointer',
-};
-
-const iconBtnStyle = {
-  display: 'inline-flex', alignItems: 'center', justifyContent: 'center',
-  width: 32, height: 32, borderRadius: 6,
-  border: '1px solid var(--color-border, hsl(var(--foreground)))',
-  background: 'transparent', color: 'var(--color-muted-foreground, hsl(var(--muted)))',
-  cursor: 'pointer',
-};
-
-const closeBtn = {
-  fontSize: 18, lineHeight: 1, padding: '2px 6px', borderRadius: 4,
-  background: 'none', border: 'none', cursor: 'pointer', color: 'hsl(var(--muted-foreground))',
-};
 
 // ── ManageDocsLauncher ──────────────────────────────────────────────────────
 // Self-contained mount point for the "Gestionar envío/factura" flow from the
@@ -1060,9 +968,10 @@ export function ManageDocsLauncher({ orderId, data, apiBaseUrl, token, onClose, 
         const shipments  = shipRes.ok  ? ((await shipRes.json())?.response?.data  ?? []) : [];
         const orderLines = linesRes.ok ? ((await linesRes.json())?.response?.data ?? []) : [];
         const invoices   = invRes.ok   ? ((await invRes.json())?.response?.data   ?? []) : [];
-        if (!cancelled) setFetched({ shipments, invoices, orderLines, pendingInvoiceAmount });
+        // ETP-6575 — `linesLoaded` tells the popup's «Líneas» column a real 0 from a failed fetch.
+        if (!cancelled) setFetched({ shipments, invoices, orderLines, pendingInvoiceAmount, linesLoaded: linesRes.ok });
       } catch {
-        if (!cancelled) setFetched({ shipments: [], invoices: [], orderLines: [] });
+        if (!cancelled) setFetched({ shipments: [], invoices: [], orderLines: [], linesLoaded: false });
       }
     })();
     return () => { cancelled = true; };
@@ -1075,7 +984,7 @@ export function ManageDocsLauncher({ orderId, data, apiBaseUrl, token, onClose, 
   // was skipped on the first (loading) render and only registered once `fetched` arrived — React
   // then saw a different number of hooks between renders ("Rendered more hooks than during the
   // previous render") and unmounted the entire app (no ErrorBoundary anywhere catches it).
-  const { shipments, invoices, orderLines } = fetched ?? { shipments: [], invoices: [], orderLines: [] };
+  const { shipments, invoices, orderLines, linesLoaded } = fetched ?? { shipments: [], invoices: [], orderLines: [] };
   const shipmentsDraft   = shipments.filter(s => s.documentStatus === 'DR');
   const shipmentsComplete = shipments.filter(s => s.documentStatus === 'CO');
   const invoiceDraft     = invoices.find(i => i.documentStatus === 'DR') ?? null;
@@ -1136,6 +1045,9 @@ export function ManageDocsLauncher({ orderId, data, apiBaseUrl, token, onClose, 
     qtyOrdered, qtyDelivered, qtyPending,
     totalOrder, totalInvoiced, totalPending,
     needsShip, needsInvoice,
+    // ETP-6575 — the popup's «Líneas» column: goods lines only (the ETGO_DTO total-discount line
+    // is not a product line); null (pending placeholder) when the lines fetch failed.
+    lineCount: linesLoaded ? goodsLines.length : null,
   };
 
   return createPortal(

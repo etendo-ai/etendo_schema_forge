@@ -4,7 +4,7 @@ import { useUI } from '@/i18n';
 import { formatMoney } from './invoiceInboxMoney.js';
 import { confirmFailedDetail, errorCodeLabelKey } from './invoiceInboxMessages.js';
 import {
-  computeTotals, currencyScale, isSettledStatus, reviewBanners, totalMismatch,
+  currencyScale, isSettledStatus, reviewBanners, reviewTotalMismatch,
 } from './invoiceInboxReviewModel.js';
 import { ambiguousCurrencyNotices, unavailableCurrencyCode } from './invoiceInboxCurrency.js';
 import { ReviewBanner } from './InvoiceInboxReviewParts.jsx';
@@ -150,7 +150,7 @@ export function InvoiceInboxReviewMismatchBanner({ review, currency }) {
   const ui = useUI();
   if (isSettledStatus(review.status)) return null;
   const scale = currencyScale(review.currency);
-  const mismatch = totalMismatch(review.document?.header, computeTotals(review.document?.lines, scale), scale);
+  const mismatch = reviewTotalMismatch(review);
   if (!mismatch) return null;
   return (
     <ReviewBanner

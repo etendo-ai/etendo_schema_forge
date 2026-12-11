@@ -4,6 +4,7 @@ import { useUI } from '@/i18n';
 import { WarningIcon, ArrowUpRightIcon, UploadSimpleIcon } from '@phosphor-icons/react';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { neutralizeSpreadsheetCell } from '../../../../../../templates/reports/helpers/report-html-helpers.js';
+import { fetchAllListRows, PAGE_SIZE } from './fmPaging.js';
 
 export const ERROR_STATUSES = new Set([
   'IN', 'EE', 'AE',                            // SII
@@ -42,11 +43,21 @@ const STATUS_CONFIG = {
   vf_pending:         { cls: 'pending', labelKey: 'fiscalMonitor.status.vf.pending' },
 };
 
+/**
+ * The translated label StatusPill shows for a status code (SII code, TBAI estado or a
+ * mapVfStatus key). Unknown codes are returned as-is. Shared with the CSV exports so the
+ * file carries the same text as the screen, never the raw code (ETP-6598).
+ */
+export function statusLabel(ui, estado) {
+  const cfg = STATUS_CONFIG[estado];
+  return cfg ? ui(cfg.labelKey) : estado;
+}
+
 export const StatusPill = ({ estado, onClick, title: titleProp }) => {
   const ui = useUI();
   const cfg = STATUS_CONFIG[estado];
   const cls  = cfg?.cls  ?? 'pending';
-  const text = cfg ? ui(cfg.labelKey) : (estado ?? '—');
+  const text = statusLabel(ui, estado) ?? '—';
   if (onClick) {
     return (
       <button
@@ -112,7 +123,7 @@ export const RowActionBtn = ({ onClick, title }) => (
   </button>
 );
 
-export const PAGE_SIZE = 20;
+export { PAGE_SIZE };
 
 export { fmtDate } from './fmtDateUtils.js';
 
@@ -145,19 +156,15 @@ export function useFmSelection(rows) {
 }
 
 /**
- * Fetches ALL rows from a NEO list endpoint (no pagination) via the section's
- * own apiFetch, then builds and downloads a CSV client-side using columnDefs.
+ * Fetches ALL rows from a NEO list endpoint via the section's own apiFetch, then builds and
+ * downloads a CSV client-side using columnDefs.
  * columnDefs: Array<{ label: string, get: (row) => string }>
+ *
+ * A read without a range is capped at NEO's default 0..100, so the rows are read chunk by
+ * chunk with fetchAllListRows (ETP-6598: an export of 109 invoices used to carry 101).
  */
 export async function fetchCsvAndDownload(apiFetch, path, params, filename, columnDefs) {
-  const search = new URLSearchParams();
-  Object.entries(params || {}).forEach(([k, v]) => {
-    if (v !== undefined && v !== null && v !== '') search.append(k, v);
-  });
-  const res = await apiFetch(`${path}?${search}`);
-  if (!res.ok) throw new Error(`HTTP ${res.status}`);
-  const json = await res.json();
-  const rows = json?.response?.data ?? [];
+  const rows = await fetchAllListRows(apiFetch, path, params);
   buildCsvAndDownload(filename, columnDefs, rows);
 }
 

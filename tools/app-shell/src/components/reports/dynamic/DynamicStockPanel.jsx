@@ -1,18 +1,16 @@
-import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DateField } from '@/components/ui/date-field';
+import { Field } from '@/components/forms/fields.jsx';
+import SegmentedTabs from '@/components/contract-ui/SegmentedTabs.jsx';
 import { PopupMultiSelector } from '@/components/reports/PopupMultiSelector.jsx';
 import { useUI } from '@/i18n';
-import { cn } from '@/lib/utils';
-import DynamicReportPanel, { Section, selectClass } from './DynamicReportPanel.jsx';
+import DynamicReportPanel, { EndShortcuts, FoldButtons, SHORT_END_SHORTCUT_KEYS, Section, orgOptions } from './DynamicReportPanel.jsx';
+import ReportSelect from './ReportSelect.jsx';
 import { MAX_PICKER_IDS } from './reportUrlState.js';
 
-// The end-date shortcuts a contract offers on the stock date (`dateTo.shortcuts`), worded for the Stock report.
-const SHORTCUT_KEYS = {
-  today: 'stockReportToday',
-  lastMonthEnd: 'stockReportLastMonthEnd',
-  lastQuarterEnd: 'stockReportLastQuarterEnd',
-  lastFiscalYearEnd: 'stockReportLastYearEnd',
-};
+const fieldId = (name) => `DynamicStockPanel__field-${name}`;
+
+const SHORTCUT_KEYS = SHORT_END_SHORTCUT_KEYS;
 const MEASURE_KEYS = { both: 'stockReportMeasureBoth', units: 'stockReportMeasureUnits', value: 'stockReportMeasureValue' };
 
 /** The query string that narrows the product picker to the chosen categories (and warehouses, and the org): `&categoryIds=…`. */
@@ -33,8 +31,8 @@ function ScopeSection({ state, onChange, pickers, label, sectionLabel, includeZe
         const { name } = picker;
         const named = state[`_display_${name}`] ? '-named' : '';
         return (
-          <div key={name} className="text-xs">
-            <span>{label(name)}</span>
+          <div key={name} className="space-y-1.5">
+            <span className="text-sm font-medium text-foreground">{label(name)}</span>
             <PopupMultiSelector
               // Remounts when the restored names land (the selector seeds its chips from props only once).
               key={`${state[name] ? 'set' : 'empty'}${named}-${selectorFor(picker, state)}`}
@@ -43,44 +41,39 @@ function ScopeSection({ state, onChange, pickers, label, sectionLabel, includeZe
               value={state[name]}
               displayValue={state[`_display_${name}`]}
               displayNames={state[`_names_${name}`]}
+              items={state[`_items_${name}`]}
               maxItems={MAX_PICKER_IDS}
               extraQuery={picker.selector === 'product' ? productPickerQuery(state) : ''}
-              onChange={(ids, names, list) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list })}
+              onChange={(ids, names, list, items) => onChange({ [name]: ids, [`_display_${name}`]: names, [`_names_${name}`]: list, [`_items_${name}`]: items ?? null })}
               data-testid={`DynamicReportPanel__${name}`}
             />
           </div>
         );
       })}
-      <label className="flex items-start gap-2 text-xs">
-        <input type="checkbox" className="mt-0.5" checked={Boolean(state.includeZeroStock)} onChange={(e) => onChange({ includeZeroStock: e.target.checked })} data-testid="DynamicReportPanel__toggle-includeZeroStock" />
-        <span>{includeZeroLabel}</span>
-      </label>
+      <Checkbox className="text-sm" checked={Boolean(state.includeZeroStock)} onChange={(e) => onChange({ includeZeroStock: e.target.checked })} data-testid="DynamicReportPanel__toggle-includeZeroStock">
+        {includeZeroLabel}
+      </Checkbox>
     </Section>
   );
 }
 
 function DateSection({ state, onChange, onShortcut, shortcut, shortcutDates, shortcuts, label, sectionLabel }) {
-  const ui = useUI();
   return (
     <Section title={sectionLabel('fecha')} data-testid="Section__stockDate">
-      <label className="text-xs">{label('dateTo')}
-        <DateField value={state.dateTo} onChange={(v) => onChange({ dateTo: v })} data-testid="DynamicReportPanel__dateTo" />
-      </label>
-      <div className="grid grid-cols-2 gap-1" role="group">
-        {shortcuts.filter((kind) => SHORTCUT_KEYS[kind]).map((kind) => (
-          <button
-            key={kind}
-            type="button"
-            aria-pressed={shortcut === kind}
-            disabled={!shortcutDates[kind]}
-            className={cn('py-1 px-1 text-xs rounded-lg border border-border disabled:opacity-50', shortcut === kind && 'bg-foreground text-background')}
-            onClick={() => onShortcut(kind)}
-            data-testid={`DynamicReportPanel__shortcut-${kind}`}
-          >
-            {ui(SHORTCUT_KEYS[kind])}
-          </button>
-        ))}
-      </div>
+      <Field
+        label={label('dateTo')}
+        htmlFor={fieldId('dateTo')}
+        data-testid="Field__4b7aaa">
+        <DateField id={fieldId('dateTo')} value={state.dateTo} onChange={(v) => onChange({ dateTo: v })} data-testid="DynamicReportPanel__dateTo" />
+      </Field>
+      <EndShortcuts
+        kinds={shortcuts.filter((kind) => SHORTCUT_KEYS[kind])}
+        keys={SHORTCUT_KEYS}
+        shortcut={shortcut}
+        dates={shortcutDates}
+        onShortcut={onShortcut}
+        ariaLabel={label('dateTo')}
+        data-testid="EndShortcuts__4b7aaa" />
     </Section>
   );
 }
@@ -89,23 +82,17 @@ function DateSection({ state, onChange, onShortcut, shortcut, shortcutDates, sho
 function LevelControl({ levels, level, onLevel }) {
   const ui = useUI();
   return (
-    <div className="text-xs">
-      <span id="DynamicStockPanel__levelLabel">{ui('stockReportLevel')}</span>
-      <div className="mt-1 flex rounded-lg border border-border overflow-hidden" role="group" aria-labelledby="DynamicStockPanel__levelLabel" data-testid="DynamicStockPanel__level">
-        {Array.from({ length: levels }, (_, i) => i + 1).map((k) => (
-          <button
-            key={k}
-            type="button"
-            aria-pressed={level === k}
-            aria-label={ui('stockReportLevelN', { level: k })}
-            className={cn('flex-1 py-1 px-2 text-xs border-r border-border last:border-r-0', level === k && 'bg-foreground text-background')}
-            onClick={() => onLevel(k)}
-            data-testid={`DynamicStockPanel__level-${k}`}
-          >
-            {k}
-          </button>
-        ))}
-      </div>
+    <div className="space-y-1.5">
+      <span id="DynamicStockPanel__levelLabel" className="block text-sm font-medium text-foreground">{ui('stockReportLevel')}</span>
+      <SegmentedTabs
+        toggle
+        fill
+        ariaLabelledby="DynamicStockPanel__levelLabel"
+        testId="DynamicStockPanel__level"
+        items={Array.from({ length: levels }, (_, i) => i + 1).map((k) => ({ key: String(k), label: String(k), ariaLabel: ui('stockReportLevelN', { level: k }), testId: `DynamicStockPanel__level-${k}` }))}
+        active={level - 1}
+        onChange={(i) => onLevel(i + 1)}
+        data-testid="SegmentedTabs__4b7aaa" />
     </div>
   );
 }
@@ -116,27 +103,50 @@ function GroupingSection({ state, onChange, groupByOptions, thenByOptions, measu
   const thenBy = thenByOptions.filter((o) => o.value === 'none' || o.value !== state.groupBy);
   return (
     <Section title={sectionLabel('agrupacion')} data-testid="Section__stockGrouping">
-      <label className="text-xs">{label('groupBy')}
-        <select className={selectClass} value={state.groupBy} onChange={(e) => onChange({ groupBy: e.target.value })} data-testid="DynamicReportPanel__groupBy">
-          {groupByOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      </label>
+      <Field
+        label={label('groupBy')}
+        htmlFor={fieldId('groupBy')}
+        data-testid="Field__4b7aaa">
+        <ReportSelect
+          id={fieldId('groupBy')}
+          value={state.groupBy}
+          onChange={(v) => onChange({ groupBy: v })}
+          options={groupByOptions}
+          testId="DynamicReportPanel__groupBy"
+          data-testid="ReportSelect__4b7aaa" />
+      </Field>
       {/* Always there: without a first level there is nothing to refine, so it is disabled, not hidden. */}
-      <label className="text-xs">{label('thenBy')}
-        <select className={selectClass} value={state.groupBy === 'none' ? 'none' : state.thenBy} disabled={state.groupBy === 'none'} onChange={(e) => onChange({ thenBy: e.target.value })} data-testid="DynamicReportPanel__thenBy">
-          {thenBy.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      </label>
+      <Field
+        label={label('thenBy')}
+        htmlFor={fieldId('thenBy')}
+        data-testid="Field__4b7aaa">
+        <ReportSelect
+          id={fieldId('thenBy')}
+          value={state.groupBy === 'none' ? 'none' : state.thenBy}
+          disabled={state.groupBy === 'none'}
+          onChange={(v) => onChange({ thenBy: v })}
+          options={thenBy}
+          testId="DynamicReportPanel__thenBy"
+          data-testid="ReportSelect__4b7aaa" />
+      </Field>
       <LevelControl levels={levels} level={level} onLevel={onLevel} data-testid="LevelControl__stock" />
-      <div className="flex gap-2">
-        <Button variant="outline" className="h-8 px-2 text-xs" onClick={onExpandAll} data-testid="DynamicReportPanel__expandAll">{ui('expandAll')}</Button>
-        <Button variant="outline" className="h-8 px-2 text-xs" onClick={onCollapseAll} data-testid="DynamicReportPanel__collapseAll">{ui('collapseAll')}</Button>
-      </div>
-      <label className="text-xs">{label('measure')}
-        <select className={selectClass} value={state.measure} onChange={(e) => onChange({ measure: e.target.value })} data-testid="DynamicReportPanel__measure">
-          {measureOptions.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
-        </select>
-      </label>
+      <FoldButtons
+        ui={ui}
+        onExpandAll={onExpandAll}
+        onCollapseAll={onCollapseAll}
+        data-testid="FoldButtons__4b7aaa" />
+      <Field
+        label={label('measure')}
+        htmlFor={fieldId('measure')}
+        data-testid="Field__4b7aaa">
+        <ReportSelect
+          id={fieldId('measure')}
+          value={state.measure}
+          onChange={(v) => onChange({ measure: v })}
+          options={measureOptions}
+          testId="DynamicReportPanel__measure"
+          data-testid="ReportSelect__4b7aaa" />
+      </Field>
     </Section>
   );
 }
@@ -145,16 +155,26 @@ function CompareSection({ state, onChange, compareOptions, compareHint, sectionL
   const ui = useUI();
   return (
     <Section title={sectionLabel('comparacion')} data-testid="Section__stockCompare">
-      <label className="text-xs">{ui('stockReportCompareWith')}
-        <select className={selectClass} value={state.compare} onChange={(e) => onChange({ compare: e.target.value })} data-testid="DynamicReportPanel__compare">
-          {compareOptions.map(([value, text]) => <option key={value} value={value}>{text}</option>)}
-        </select>
-      </label>
+      <Field
+        label={ui('stockReportCompareWith')}
+        htmlFor={fieldId('compare')}
+        data-testid="Field__4b7aaa">
+        <ReportSelect
+          id={fieldId('compare')}
+          value={state.compare}
+          onChange={(v) => onChange({ compare: v })}
+          options={compareOptions.map(([value, text]) => ({ value, label: text }))}
+          testId="DynamicReportPanel__compare"
+          data-testid="ReportSelect__4b7aaa" />
+      </Field>
       {state.compare === 'custom' && (
-        <label className="text-xs">{ui('stockReportCompareDate')}
+        <Field
+          label={ui('stockReportCompareDate')}
+          htmlFor={fieldId('compareDate')}
+          data-testid="Field__4b7aaa">
           {/* DateField has no upper bound: the view brings a later day back to the stock date and says so below. */}
-          <DateField value={state.compareDate} onChange={(v) => onChange({ compareDate: v })} data-testid="DynamicReportPanel__compareDate" />
-        </label>
+          <DateField id={fieldId('compareDate')} value={state.compareDate} onChange={(v) => onChange({ compareDate: v })} data-testid="DynamicReportPanel__compareDate" />
+        </Field>
       )}
       {compareHint && <p role="status" className="text-xs text-muted-foreground" data-testid="DynamicReportPanel__compareHint">{compareHint}</p>}
     </Section>
@@ -180,9 +200,13 @@ export default function DynamicStockPanel({
     <>
       {orgs.length > 1 && (
         <Section title={label('orgId')} data-testid="Section__stockOrg">
-          <select className={selectClass} value={state.orgId} onChange={(e) => onChange({ orgId: e.target.value })} aria-label={label('orgId')} data-testid="DynamicReportPanel__org">
-            {orgs.map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}
-          </select>
+          <ReportSelect
+            value={state.orgId}
+            onChange={(v) => onChange({ orgId: v })}
+            options={orgOptions(orgs)}
+            ariaLabel={label('orgId')}
+            testId="DynamicReportPanel__org"
+            data-testid="ReportSelect__4b7aaa" />
         </Section>
       )}
       <DateSection

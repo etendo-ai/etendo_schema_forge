@@ -87,6 +87,7 @@ vi.mock('@/components/ui/dialog', () => ({
   DialogContent: ({ children }) => <div>{children}</div>,
   DialogHeader: ({ children }) => <div>{children}</div>,
   DialogTitle: ({ children }) => <h2>{children}</h2>,
+  DialogFooter: ({ children }) => <div>{children}</div>,
 }));
 
 import ReportViewerPage, {

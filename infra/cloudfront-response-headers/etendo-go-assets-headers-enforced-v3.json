@@ -1,0 +1,46 @@
+{
+  "Comment": "Etendo Go edge headers v3 for the content-hashed asset path: same CSP and hardening as the document policy, but no Cache-Control override. The CSP stays because a SPA fallback (custom error response) served under the asset path matches this behavior and is an HTML document; caching of real assets comes from the origin object metadata (immutable) and error responses use the error TTL, so a missing asset is never pinned (ETP-4574).",
+  "Name": "etendo-go-assets-headers-enforced-v3",
+  "SecurityHeadersConfig": {
+    "ContentSecurityPolicy": {
+      "Override": true,
+      "ContentSecurityPolicy": "{{CSP}}"
+    },
+    "StrictTransportSecurity": {
+      "Override": true,
+      "IncludeSubdomains": true,
+      "Preload": true,
+      "AccessControlMaxAgeSec": 31536000
+    },
+    "ContentTypeOptions": {
+      "Override": true
+    },
+    "FrameOptions": {
+      "Override": true,
+      "FrameOption": "DENY"
+    },
+    "ReferrerPolicy": {
+      "Override": true,
+      "ReferrerPolicy": "strict-origin-when-cross-origin"
+    }
+  },
+  "RemoveHeadersConfig": {
+    "Quantity": 1,
+    "Items": [{ "Header": "Content-Security-Policy-Report-Only" }]
+  },
+  "CustomHeadersConfig": {
+    "Quantity": 2,
+    "Items": [
+      {
+        "Header": "Permissions-Policy",
+        "Value": "camera=(), geolocation=(), microphone=()",
+        "Override": true
+      },
+      {
+        "Header": "Reporting-Endpoints",
+        "Value": "{{CSP_REPORTING_ENDPOINTS}}",
+        "Override": true
+      }
+    ]
+  }
+}

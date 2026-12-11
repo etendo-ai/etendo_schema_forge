@@ -1,12 +1,82 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { DotsThreeVerticalIcon } from '@phosphor-icons/react';
 import { toast } from 'sonner';
-import { translateBackendError, joinWithConjunction } from '@/lib/backendErrors.js';
+import { translateBackendError, joinWithConjunction, formatReactivateInRemittance } from '@/lib/backendErrors.js';
+import { useOptionalNavigate } from '@/hooks/useOptionalNavigate.js';
 import { documentPeriodDate, periodNotAvailableToastOptions } from '@/lib/periodNotAvailable.js';
 import { resolveHideMoreMenu } from './DetailView.jsx';
 import { maybeSaveBeforeConfirm } from './detailViewHelpers.jsx';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { filterPostingActions } from '@/lib/capabilityVisibility.js';
+import { useRecordToolbar, useRecordToolbarOverflow } from './record-toolbar/RecordToolbarContext.js';
+import OverflowMenuItems from './record-toolbar/OverflowMenuItems.jsx';
+
+/**
+ * How long the remittance-block toast stays up: until the user closes it (ETP-6247 QA), so there is
+ * time to read it and press "View remittance". It carries a close button for that reason.
+ */
+const REMITTANCE_BLOCK_TOAST_MS = Infinity;
+
+// ETP-6247 CP-43: blocked because the invoice sits in a remittance (not fiscal). Same rule:
+// nothing is un-posted or saved; the toast names the remittance and offers to open it.
+function notifyRemittanceReactivationBlocked(data, ui, navigate) {
+  const remittances = Array.isArray(data.reactivationBlockedRemittances) ? data.reactivationBlockedRemittances : [];
+  const message = formatReactivateInRemittance(remittances, remittances[0]?.status, ui);
+  const firstId = remittances[0]?.id;
+  toast.error(message ?? ui('actionFailed'), firstId && navigate
+    ? { duration: REMITTANCE_BLOCK_TOAST_MS, closeButton: true, action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${firstId}`) } }
+    : undefined);
+}
+
+// ETP-5745: reactivationBlockedFiscalSystem is a real array (like the live 422's own
+// messageParams.fiscalSystem) — joined with the same locale-aware conjunction so this
+// preview reads identically to the action's own refusal ("SII y TicketBAI", not a comma).
+function notifyFiscalReactivationBlocked(data, ui) {
+  toast.error(ui('backendError.invoiceReactivateFiscalRectified', {
+    fiscalSystem: Array.isArray(data.reactivationBlockedFiscalSystem)
+      ? joinWithConjunction(data.reactivationBlockedFiscalSystem, ui)
+      : data.reactivationBlockedFiscalSystem,
+    rectificativas: Array.isArray(data.reactivationBlockedRectificativas)
+      ? data.reactivationBlockedRectificativas.join(', ')
+      : data.reactivationBlockedRectificativas,
+  }));
+}
+
+function notifyReactivationBlocked(data, ui, navigate) {
+  if (data.reactivationBlockedReason === 'remittance') {
+    notifyRemittanceReactivationBlocked(data, ui, navigate);
+    return;
+  }
+  notifyFiscalReactivationBlocked(data, ui);
+}
+
+/**
+ * Role of the kebab wrapper inside a responsive record toolbar (ETP-5612): `own` when the menu
+ * has entries of its own, `overflow` when it only lists actions that did not fit. Outside a
+ * responsive toolbar the attribute is not rendered.
+ */
+function kebabRole(responsiveToolbar, hasOwnItems) {
+  if (!responsiveToolbar) return undefined;
+  return hasOwnItems ? 'own' : 'overflow';
+}
+
+/**
+ * The menu's own action entries: `menuActions` resolved for the current record, minus what the
+ * window or the role may not run. Empty when the window hides its own items.
+ */
+function resolveOwnMenuActions({ menuActions, data, statusField, windowReadOnly, capabilities, ownItemsHidden }) {
+  // ETP-5116: a read-only window (window.readOnly) must not expose ANY write
+  // action through the kebab menu — filter the whole list out, mirroring the
+  // same "!windowReadOnly && ..." pattern DetailView.jsx already applies to
+  // renderSaveActions/processes/detailProcesses (see ETP-5116 sibling commit).
+  if (ownItemsHidden || windowReadOnly) return [];
+  const resolvedActions = typeof menuActions === 'function'
+    ? menuActions({ data, status: data?.[statusField] })
+    : menuActions;
+  const normalizedActions = Array.isArray(resolvedActions) ? resolvedActions : [];
+  // ETP-5684: a role without "Show Accounting Fields" sees no post/unpost action.
+  return filterPostingActions(normalizedActions, capabilities).filter(a => a.visible !== false);
+}
 
 /**
  * Kebab ("more actions") menu of the detail toolbar.
@@ -34,6 +104,11 @@ export function DetailMoreActionsMenu({
 }) {
   const [showMoreMenu, setShowMoreMenu] = useState(false);
   const capabilities = useCapabilitiesSafe();
+  const navigate = useOptionalNavigate();
+  // ETP-5612 — responsive record toolbar: actions that did not fit are listed first. Both are
+  // inert outside an opted-in toolbar (no context → no anchor, no overflow).
+  const responsiveToolbar = useRecordToolbar() != null;
+  const overflowed = useRecordToolbarOverflow();
   const moreMenuRef = useRef(null);
   // Probe to detect whether customMenuContent actually renders anything for the
   // current record. A custom kebab component may return null based on status
@@ -72,26 +147,21 @@ export function DetailMoreActionsMenu({
     setProbeVerdict(prev => (prev.key === probeKey && prev.has === has ? prev : { key: probeKey, has }));
   });
 
-  // More actions — only render the button when there is something to show
-  if (resolveHideMoreMenu(hideMoreMenu, data)) return null;
-  const resolvedActions = typeof menuActions === 'function'
-    ? menuActions({ data, status: data?.[statusField] })
-    : menuActions;
-  // ETP-5116: a read-only window (window.readOnly) must not expose ANY write
-  // action through the kebab menu — filter the whole list out, mirroring the
-  // same "!windowReadOnly && ..." pattern DetailView.jsx already applies to
-  // renderSaveActions/processes/detailProcesses (see ETP-5116 sibling commit).
-  const normalizedActions = Array.isArray(resolvedActions) ? resolvedActions : [];
-  // ETP-5684: a role without "Show Accounting Fields" sees no post/unpost action.
-  const visibleActions = windowReadOnly
-    ? []
-    : filterPostingActions(normalizedActions, capabilities).filter(a => a.visible !== false);
+  // More actions — only render the button when there is something to show. In a responsive record
+  // toolbar an invisible anchor stays in its place so the layout knows where ⋮ goes.
+  const kebabAnchor = responsiveToolbar ? <span data-rt-kebab="anchor" hidden /> : null;
+  const ownItemsHidden = resolveHideMoreMenu(hideMoreMenu, data);
+  if (ownItemsHidden && overflowed.length === 0) return kebabAnchor;
+  const ownActions = resolveOwnMenuActions({
+    menuActions, data, statusField, windowReadOnly, capabilities, ownItemsHidden,
+  });
   // Every existing customMenuContent implementation (GoodsShipmentMoreMenu,
   // InventoryMenuContent, InternalConsumptionActions) fires a write action
   // (post/void/update quantities) on click, so it must be gated the same way
   // rather than assumed read-only.
-  const hasCustomContent = !windowReadOnly && customMenuContent && customMenuHasContent !== false;
-  if (visibleActions.length === 0 && !hasCustomContent) return null;
+  const hasCustomContent = !ownItemsHidden && !windowReadOnly && customMenuContent && customMenuHasContent !== false;
+  const hasOwnItems = ownActions.length > 0 || hasCustomContent;
+  if (!hasOwnItems && overflowed.length === 0) return kebabAnchor;
   const currentId = data?.id || recordId;
   const runDocumentAction = async (action) => {
     // ETP-5745 follow-up (PM decision: "if it can't reactivate, it must not do anything"):
@@ -103,17 +173,7 @@ export function DetailMoreActionsMenu({
     // exact same condition the backend 422 enforces — so this is a prediction of that same
     // refusal, not a separate rule.
     if (action.documentAction === 'RE' && data?.reactivationBlocked) {
-      // ETP-5745: reactivationBlockedFiscalSystem is a real array (like the live 422's own
-      // messageParams.fiscalSystem) — joined with the same locale-aware conjunction so this
-      // preview reads identically to the action's own refusal ("SII y TicketBAI", not a comma).
-      toast.error(ui('backendError.invoiceReactivateFiscalRectified', {
-        fiscalSystem: Array.isArray(data.reactivationBlockedFiscalSystem)
-          ? joinWithConjunction(data.reactivationBlockedFiscalSystem, ui)
-          : data.reactivationBlockedFiscalSystem,
-        rectificativas: Array.isArray(data.reactivationBlockedRectificativas)
-          ? data.reactivationBlockedRectificativas.join(', ')
-          : data.reactivationBlockedRectificativas,
-      }));
+      notifyReactivationBlocked(data, ui, navigate);
       return false;
     }
     // ETP-4783 / ETP-4940: Flush any pending header edit before running the document
@@ -181,7 +241,7 @@ export function DetailMoreActionsMenu({
     }
   };
   return (
-    <div className="relative" ref={moreMenuRef}>
+    <div className="relative" ref={moreMenuRef} data-rt-kebab={kebabRole(responsiveToolbar, hasOwnItems)}>
       <button
         data-testid="action-more"
         onClick={() => setShowMoreMenu(v => !v)}
@@ -213,7 +273,10 @@ export function DetailMoreActionsMenu({
             '0px 0px 0px 1px hsl(var(--foreground) / 0.1), 0px 24px 48px hsl(var(--foreground) / 0.03), 0px 10px 18px hsl(var(--foreground) / 0.03), 0px 5px 8px hsl(var(--foreground) / 0.04), 0px 2px 4px hsl(var(--foreground) / 0.04)',
         }}
       >
-        {visibleActions.map((action, i) => {
+        {overflowed.length > 0 && (
+          <OverflowMenuItems actions={overflowed} withSeparator={hasOwnItems} onClose={() => setShowMoreMenu(false)} data-testid="OverflowMenuItems__fa3275" />
+        )}
+        {ownActions.map((action, i) => {
           const ActionIcon = action.icon;
           return (
             <button
@@ -255,7 +318,7 @@ export function DetailMoreActionsMenu({
             </button>
           );
         })}
-        {customMenuContent && (() => {
+        {customMenuContent && !ownItemsHidden && (() => {
           const CustomMenuContent = customMenuContent;
           return (
             <CustomMenuContent

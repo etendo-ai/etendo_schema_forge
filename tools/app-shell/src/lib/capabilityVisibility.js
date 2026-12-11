@@ -94,9 +94,27 @@ export const SII_IMPORT_DUA_CAPABILITY = 'siiImportDua';
 export const CURRENCY_CONVERSION_V2_CAPABILITY = 'currencyConversionV2';
 
 /**
+ * ETP-6618 — the capability that opens the Tax Report's interactive view (`DynamicTaxView`). Served by
+ * `SFWindowAccessMap` as `capabilities.dynamicTaxReport`: the backend evaluates the per-account feature flag
+ * `dynamic-tax-report` (the same evaluator that makes the handler answer the view and the MCP advertise its
+ * parameters), and the browser never does. Fails closed: off, the Tax Report opens in the classic viewer.
+ */
+export const DYNAMIC_TAX_REPORT_CAPABILITY = 'dynamicTaxReport';
+
+/**
+ * ETP-6589 — the capability that switches on custom fields: the Settings › Custom fields entry and page
+ * (together with `isAdminOrClientAdmin`), and later the record tab and the grid columns. Served by
+ * `SFWindowAccessMap` as `capabilities.customFields`: the backend evaluates the per-account feature flag
+ * `custom-fields` (`CustomFieldsFlag`, the same evaluator that gates the `attribute-definition` spec) and
+ * the browser never does. Fails closed.
+ */
+export const CUSTOM_FIELDS_CAPABILITY = 'customFields';
+
+/**
  * The capability axes of one menu.json item (ETP-4513 + ETP-6365):
  * - `"capability": "<key>"` shows the item only when `capabilities[key] === true` (fails CLOSED:
- *   a null / not-yet-loaded map hides it);
+ *   a null / not-yet-loaded map hides it). It may also be a list, `["<key>", "<key>"]` (ETP-6589):
+ *   the item shows only when EVERY key is `true` — a flag capability plus `isAdminOrClientAdmin`;
  * - `"hideWhenCapability": "<key>"` is the negation: it HIDES the item when
  *   `capabilities[key] === true`, and shows it while the map is null / loading or the key is off.
  *
@@ -111,7 +129,8 @@ export const CURRENCY_CONVERSION_V2_CAPABILITY = 'currencyConversionV2';
  * @returns {boolean} true when the capability axes hide the item
  */
 export function isHiddenByCapability(item, capabilities) {
-  if (item?.capability && capabilities?.[item.capability] !== true) return true;
+  const required = Array.isArray(item?.capability) ? item.capability : [item?.capability].filter(Boolean);
+  if (required.some(key => capabilities?.[key] !== true)) return true;
   return Boolean(item?.hideWhenCapability) && capabilities?.[item.hideWhenCapability] === true;
 }
 

@@ -281,8 +281,17 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   oversized history is simply not stored.
 - **Tool output growth:** results of previous turns larger than
   `AI_BFF_HISTORY_TOOL_RESULT_BUDGET` chars (default 4000) are replaced by
-  `[elided N chars]`. The call/result pair is always kept, and the latest turn
-  is never elided.
+  a marker that says the result was really read and trimmed, keeps its first 600
+  chars and tells the model to call the tool again if it needs it. The
+  call/result pair is always kept, and the latest turn is never elided.
+- **Native support:** the fingerprint of the assistant turn also accepts the
+  cleaned text the user saw (answerSanitizer), and the extracted text of attached
+  files is remembered per chat (24000 chars) and re-sent only when the cache
+  misses. `AI_BFF_REASONING_EFFORT` (none|minimal|low|medium|high, unset by
+  default) sets the reasoning effort of chat turns; each step logs `step-timing`
+  (ms since the previous step, tokens, reasoning tokens, tool result chars).
+  Not every value is accepted by every model through LiteLLM: `minimal` (and
+  others) may return a 400, so try it on one replica first.
 - **Consistency rule:** the cache is used only when the incoming messages are
   exactly the cached turns (same roles and whitespace-normalized text; ids are
   not compared because the client generates its own) followed by one or more new
@@ -296,6 +305,32 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   replicas, so behind a load balancer use session affinity or accept the
   fallback to the DB history on a cache miss.
 
+## Logs (request and error lines)
+
+The BFF writes **one JSON object per line** (no ANSI, no multi-line output) so CloudWatch keeps each
+event whole. Info and below go to stdout; `error` goes to stderr. Fields common to every line:
+`time`, `level`, `service:"ai-bff"`, `msg`.
+
+| `msg` | Level | Extra fields |
+|---|---|---|
+| `request` | `info`, or `error` when `status >= 500` | `method`, `route` (`/api/ai/chat` or `unmatched`, never the raw URL or query), `status`, `duration_ms`, `request_id`; `aborted:true` if the client left; `stream_error:true` if the model stream failed after the headers were sent (the status is then 200) |
+| `chat request failed` | `error` | `request_id`, `error` `{name,message,stack,statusCode?,url?}` |
+| `model stream error` | `error` | same as above |
+| `bad request` | `warn` | `request_id`, `error` `{name,message}` |
+| `trace` | `info` | `stage`, `payload` (see *Tracing a conversation*) |
+| `listening` | `info` | `port` |
+
+- `GET /health` writes no line (it is the target group's health check).
+- Every response carries `X-Request-Id`: a valid incoming `x-request-id` or ALB `x-amzn-trace-id`
+  (`^[\w.:=;-]{1,128}$`) is reused, otherwise a UUID is generated. The error lines and the request
+  line of the same call share it.
+- Never logged: bodies, `Authorization`, `Cookie`, API keys or the model provider's `responseBody`
+  (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`; after the SDK's retries those two come from the
+  `AI_RetryError`'s `lastError`).
+- `LOG_LEVEL` (`debug`, `info` default, `warn`, `error`) sets the minimum level.
+- This replaces the old text lines, such as `[ai-bff] model stream error:`. Any CloudWatch filter or
+  Datadog rule that matched that text must match `"msg":"model stream error"` instead.
+
 ## Tracing a conversation
 
 Both halves of the loop are traced, and both are needed: MCP tools (`etendo_list`,
@@ -305,9 +340,10 @@ never reach this process.
 
 | Where | Output | Shows |
 |---|---|---|
-| BFF stdout | `[ai-bff:tools]`, `[ai-bff:step]` | which tools were offered, and every tool call + result the model made |
+| BFF stdout | JSON lines `msg:"trace"` with `stage` `tools` / `step` | which tools were offered, and every tool call + result the model made |
 | Browser console (DEV only) | `[copilot:tool] call/result/error/turn` | the args the browser received, what it answered, and the assistant turn's parts |
 
+Each trace is one single-line JSON object whose `payload` is a string, so CloudWatch keeps it as one event.
 Silence them with `AI_BFF_TRACE=off` (server) or
 `window.__ETENDO_COPILOT_TRACE__ = false` (browser). Server payloads are
 truncated to `AI_BFF_TRACE_MAX` characters (default 1500) because a single

@@ -21,7 +21,9 @@ const { apiFetchMock } = vi.hoisted(() => ({ apiFetchMock: vi.fn() }));
 vi.mock('@etendo-ai/app-shell-core/auth/api', () => ({ apiFetch: apiFetchMock }));
 
 import { renderDocumentPdf, buildOrderData } from '../documentPdf.js';
-import { buildInvoiceData, buildInvoicePdfLabels } from '../useInvoicePdf.js';
+import {
+  buildInvoiceData, buildInvoicePdfLabels, selectInvoiceFiscalQr, INVOICE_PDF_HEADER_EXTRA_PROPERTIES,
+} from '../useInvoicePdf.js';
 import { buildSalesOrderPdfLabels } from '../useOrderPdf.js';
 import { buildPurchaseOrderPdfLabels } from '../usePurchaseOrderPdf.js';
 import { buildQuotationData, buildQuotationPdfLabels } from '../useQuotationPdf.js';
@@ -208,7 +210,77 @@ describe('buildInvoiceData — the shared parity fixture of the server-side port
       grossAmount: 110, grossSubtotal: 110, discountPerProduct: -10,
       etgoTotalDiscount: null, totalDiscountPct: null, totalDiscountAmt: null,
       hasAnyDiscount: true, hasTotalDiscount: false, verifactuQrDataUrl: null,
+      ticketbaiQrDataUrl: null, ticketbaiId: null,
     });
+  });
+
+  // ETP-6598 — mirrored by PrintableDataTest's ticketbai* cases (SalesInvoicePrintableData#fiscalQr).
+  it('asks NEO for the TicketBAI columns through _extraProperties, as the Java port does', async () => {
+    await buildInvoiceData('INV1', '/sws/neo', 'tok');
+    const headerUrl = apiFetchMock.mock.calls.map(([url]) => String(url)).find((u) => u.includes('/header/'));
+    expect(headerUrl).toContain(`_extraProperties=${INVOICE_PDF_HEADER_EXTRA_PROPERTIES}`);
+    expect(INVOICE_PDF_HEADER_EXTRA_PROPERTIES).toBe('tbaiUrl,tbaiIdtbai');
+  });
+});
+
+describe('selectInvoiceFiscalQr — TicketBAI or Verifactu, never both (ETP-6598)', () => {
+  const TBAI_URL = 'https://batuz.eus/QRTBAI/?id=TBAI-B12345678-301026-abc-237&s=F&nf=1&i=121.00&cr=007';
+  const AEAT_URL = 'https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR?nif=B123&numserie=F1&fecha=30-10-2026&importe=121.00';
+
+  it('picks TicketBAI, with its identifier, when the TicketBAI URL is filled', () => {
+    expect(selectInvoiceFiscalQr({ tbaiUrl: TBAI_URL, tbaiIdtbai: ' TBAI-1 ' }))
+      .toEqual({ mode: 'ticketbai', url: TBAI_URL, id: 'TBAI-1' });
+  });
+
+  it('prefers TicketBAI when both URLs are filled', () => {
+    expect(selectInvoiceFiscalQr({ tbaiUrl: TBAI_URL, tbaiIdtbai: 'TBAI-1', etvfacQRURL: AEAT_URL }).mode)
+      .toBe('ticketbai');
+  });
+
+  it('falls back to Verifactu when the TicketBAI URL is absent or blank', () => {
+    expect(selectInvoiceFiscalQr({ tbaiUrl: '  ', tbaiIdtbai: 'TBAI-1', etvfacQRURL: AEAT_URL }))
+      .toEqual({ mode: 'verifactu', url: AEAT_URL, id: null });
+    expect(selectInvoiceFiscalQr({ etvfacQRURL: AEAT_URL }).mode).toBe('verifactu');
+  });
+
+  it('trims the Verifactu URL like the TicketBAI one', () => {
+    expect(selectInvoiceFiscalQr({ etvfacQRURL: `  ${AEAT_URL}\n` }))
+      .toEqual({ mode: 'verifactu', url: AEAT_URL, id: null });
+  });
+
+  it('returns null when neither URL is filled', () => {
+    expect(selectInvoiceFiscalQr({ tbaiUrl: null, etvfacQRURL: '' })).toBeNull();
+    expect(selectInvoiceFiscalQr(undefined)).toBeNull();
+  });
+});
+
+describe('buildInvoiceData — fiscal QR data (ETP-6598)', () => {
+  const TBAI_URL = 'https://batuz.eus/QRTBAI/?id=TBAI-B12345678-301026-abc-237&s=F&nf=1&i=121.00&cr=007';
+  const AEAT_URL = 'https://prewww2.aeat.es/wlpl/TIKE-CONT/ValidarQR?nif=B123&numserie=F1&fecha=30-10-2026&importe=121.00';
+
+  function mockHeader(header) {
+    apiFetchMock.mockReset();
+    apiFetchMock.mockImplementation((url) => {
+      const body = String(url).includes('/header/') ? { response: { data: [header] } }
+        : { response: { data: [] } };
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+    });
+  }
+
+  it('fills only the TicketBAI QR and identifier when both URLs are present', async () => {
+    mockHeader({ documentNo: 'F1', tbaiUrl: TBAI_URL, tbaiIdtbai: 'TBAI-1', etvfacQRURL: AEAT_URL });
+    const data = await buildInvoiceData('INV1', '/sws/neo', 'tok');
+    expect(data.ticketbaiQrDataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(data.ticketbaiId).toBe('TBAI-1');
+    expect(data.verifactuQrDataUrl).toBeNull();
+  });
+
+  it('keeps the Verifactu QR when there is no TicketBAI URL', async () => {
+    mockHeader({ documentNo: 'F1', etvfacQRURL: AEAT_URL });
+    const data = await buildInvoiceData('INV1', '/sws/neo', 'tok');
+    expect(data.verifactuQrDataUrl).toMatch(/^data:image\/png;base64,/);
+    expect(data.ticketbaiQrDataUrl).toBeNull();
+    expect(data.ticketbaiId).toBeNull();
   });
 });
 

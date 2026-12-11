@@ -98,3 +98,166 @@ describe('useInvoiceInboxList', () => {
     expect(result.current.rows).toHaveLength(2);
   });
 });
+
+describe('useInvoiceInboxList — stale answers and the active tab (ETP-6361)', () => {
+  const deferred = () => {
+    let resolve;
+    const promise = new Promise((res) => { resolve = res; });
+    return { promise, resolve };
+  };
+  const ERROR_STREAMS = [[{ fieldName: 'status', operator: 'equals', value: 'ERROR' }]];
+  const DISCARDED_STREAMS = [[{ fieldName: 'status', operator: 'equals', value: 'DISCARDED' }]];
+  const answer = (...ids) => ({ rows: rows(...ids), cursor: { index: 1, offset: 0 }, more: false });
+
+  it('a late answer of the previous tab never overwrites the current tab', async () => {
+    const slow = deferred();
+    mockNextPage.mockReturnValueOnce(slow.promise).mockResolvedValueOnce(answer('d1'));
+    const { result, rerender } = renderHook(({ f }) => useInvoiceInboxList(apiFetch, f), { initialProps: { f: 'error' } });
+    rerender({ f: 'discarded' });
+    await waitFor(() => expect(result.current.rows.map((r) => r.id)).toEqual(['d1']));
+    await act(async () => { slow.resolve(answer('e1', 'e2')); await slow.promise; });
+    expect(result.current.rows.map((r) => r.id)).toEqual(['d1']);
+  });
+
+  it('a reload made through a callback captured on the OLD tab fetches the CURRENT tab (a discard answered after a tab change)', async () => {
+    mockNextPage.mockResolvedValueOnce(answer('e1')).mockResolvedValueOnce(answer('d1')).mockResolvedValueOnce(answer('d1', 'd2'));
+    const { result, rerender } = renderHook(({ f }) => useInvoiceInboxList(apiFetch, f), { initialProps: { f: 'error' } });
+    await waitFor(() => expect(result.current.rows.map((r) => r.id)).toEqual(['e1']));
+    const staleReload = result.current.reload;
+    rerender({ f: 'discarded' });
+    await waitFor(() => expect(result.current.rows.map((r) => r.id)).toEqual(['d1']));
+
+    act(() => staleReload());
+
+    await waitFor(() => expect(result.current.rows.map((r) => r.id)).toEqual(['d1', 'd2']));
+    expect(mockNextPage.mock.calls[0][1]).toEqual(ERROR_STREAMS);
+    expect(mockNextPage.mock.calls[1][1]).toEqual(DISCARDED_STREAMS);
+    expect(mockNextPage.mock.calls[2][1]).toEqual(DISCARDED_STREAMS);
+  });
+
+  it('a tab change drops the previous tab rows at once (the first-load state shows until the new answer)', async () => {
+    const slow = deferred();
+    mockNextPage.mockResolvedValueOnce(answer('e1')).mockReturnValueOnce(slow.promise);
+    const { result, rerender } = renderHook(({ f }) => useInvoiceInboxList(apiFetch, f), { initialProps: { f: 'error' } });
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+
+    rerender({ f: 'discarded' });
+
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.rows).toEqual([]);
+    expect(result.current.loaded).toBe(false);
+    await act(async () => { slow.resolve(answer('d1')); await slow.promise; });
+    await waitFor(() => expect(result.current.rows.map((r) => r.id)).toEqual(['d1']));
+    expect(result.current.loaded).toBe(true);
+  });
+
+  it('an explicit reload keeps the rows on screen while it loads', async () => {
+    const slow = deferred();
+    mockNextPage.mockResolvedValueOnce(answer('e1')).mockReturnValueOnce(slow.promise);
+    const { result } = renderHook(() => useInvoiceInboxList(apiFetch, 'error'));
+    await waitFor(() => expect(result.current.rows).toHaveLength(1));
+
+    act(() => result.current.reload());
+
+    await waitFor(() => expect(result.current.loading).toBe(true));
+    expect(result.current.rows.map((r) => r.id)).toEqual(['e1']);
+    expect(result.current.loaded).toBe(true);
+    await act(async () => { slow.resolve(answer('e1', 'e2')); await slow.promise; });
+    await waitFor(() => expect(result.current.rows).toHaveLength(2));
+  });
+
+  describe('a stale loadMore after a tab change (cursor and hasMore are read through refs)', () => {
+    const more = (cursor, ...ids) => ({ rows: rows(...ids), cursor, more: true });
+
+    it('does not fetch while the new tab is still loading its first page, and that first page starts at the START cursor', async () => {
+      const slow = deferred();
+      mockNextPage.mockResolvedValueOnce(more({ index: 0, offset: 5 }, 'e1')).mockReturnValueOnce(slow.promise);
+      const { result, rerender } = renderHook(({ f }) => useInvoiceInboxList(apiFetch, f), { initialProps: { f: 'error' } });
+      await waitFor(() => expect(result.current.hasMore).toBe(true));
+      const staleLoadMore = result.current.loadMore;
+
+      rerender({ f: 'discarded' });
+      await waitFor(() => expect(mockNextPage).toHaveBeenCalledTimes(2));
+      act(() => staleLoadMore());
+
+      expect(mockNextPage).toHaveBeenCalledTimes(2);
+      expect(mockNextPage.mock.calls[1][1]).toEqual(DISCARDED_STREAMS);
+      expect(mockNextPage.mock.calls[1][2]).toEqual({ index: 0, offset: 0 });
+      await act(async () => { slow.resolve(answer('d1')); await slow.promise; });
+    });
+
+    it('once the new tab answered, a stale loadMore pages the NEW tab from the NEW cursor (never the old one)', async () => {
+      mockNextPage
+        .mockResolvedValueOnce(more({ index: 0, offset: 5 }, 'e1'))
+        .mockResolvedValueOnce(more({ index: 0, offset: 3 }, 'd1'))
+        .mockResolvedValueOnce(answer('d2'));
+      const { result, rerender } = renderHook(({ f }) => useInvoiceInboxList(apiFetch, f), { initialProps: { f: 'error' } });
+      await waitFor(() => expect(result.current.hasMore).toBe(true));
+      const staleLoadMore = result.current.loadMore;
+      rerender({ f: 'discarded' });
+      await waitFor(() => expect(result.current.rows.map((r) => r.id)).toEqual(['d1']));
+
+      act(() => staleLoadMore());
+
+      await waitFor(() => expect(result.current.rows.map((r) => r.id)).toEqual(['d1', 'd2']));
+      expect(mockNextPage.mock.calls[2][1]).toEqual(DISCARDED_STREAMS);
+      expect(mockNextPage.mock.calls[2][2]).toEqual({ index: 0, offset: 3 });
+    });
+
+    it('a stale loadMore does nothing when the new tab has no more pages', async () => {
+      mockNextPage.mockResolvedValueOnce(more({ index: 0, offset: 5 }, 'e1')).mockResolvedValueOnce(answer('d1'));
+      const { result, rerender } = renderHook(({ f }) => useInvoiceInboxList(apiFetch, f), { initialProps: { f: 'error' } });
+      await waitFor(() => expect(result.current.hasMore).toBe(true));
+      const staleLoadMore = result.current.loadMore;
+      rerender({ f: 'discarded' });
+      await waitFor(() => expect(result.current.rows.map((r) => r.id)).toEqual(['d1']));
+
+      act(() => staleLoadMore());
+
+      expect(mockNextPage).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('reloadIfLeftTab', () => {
+    const setup = async (tab, listed) => {
+      mockNextPage.mockResolvedValue({ rows: listed, cursor: { index: 1, offset: 0 }, more: false });
+      const hook = renderHook(() => useInvoiceInboxList(apiFetch, tab));
+      await waitFor(() => expect(hook.result.current.loaded).toBe(true));
+      mockNextPage.mockClear();
+      return hook;
+    };
+
+    it('refetches the list when a row on screen now has a status outside the tab (PROCESSING -> ERROR in Pendientes)', async () => {
+      const { result } = await setup('pending', [{ id: 'a', status: 'PROCESSING' }, { id: 'b', status: 'READY' }]);
+      const fresh = [{ id: 'a', status: 'ERROR' }];
+      let left;
+      act(() => { result.current.replaceRows(fresh); left = result.current.reloadIfLeftTab(fresh); });
+      expect(left).toBe(true);
+      await waitFor(() => expect(mockNextPage).toHaveBeenCalledTimes(1));
+      expect(mockCounts).toHaveBeenCalled();
+    });
+
+    it('does nothing when every swapped row still belongs to the tab', async () => {
+      const { result } = await setup('pending', [{ id: 'a', status: 'PROCESSING' }]);
+      const fresh = [{ id: 'a', status: 'PENDING_REVIEW' }];
+      let left;
+      act(() => { result.current.replaceRows(fresh); left = result.current.reloadIfLeftTab(fresh); });
+      expect(left).toBe(false);
+      expect(mockNextPage).not.toHaveBeenCalled();
+    });
+
+    it('ignores rows that are not on screen (an upload watched from another tab must not reload every poll)', async () => {
+      const { result } = await setup('error', [{ id: 'e1', status: 'ERROR' }]);
+      const left = result.current.reloadIfLeftTab([{ id: 'NEW1', status: 'PENDING_REVIEW' }]);
+      expect(left).toBe(false);
+      expect(mockNextPage).not.toHaveBeenCalled();
+    });
+
+    it('the Todas tab holds every status but DISCARDED: a row discarded while listed there leaves it', async () => {
+      const { result } = await setup('all', [{ id: 'a', status: 'ERROR' }]);
+      expect(result.current.reloadIfLeftTab([{ id: 'a', status: 'READY' }])).toBe(false);
+      expect(result.current.reloadIfLeftTab([{ id: 'a', status: 'DISCARDED' }])).toBe(true);
+    });
+  });
+});
+

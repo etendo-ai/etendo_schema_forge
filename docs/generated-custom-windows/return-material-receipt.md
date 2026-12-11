@@ -580,7 +580,7 @@ and verify the title, the «Completada» badge and that «Ver factura» opens th
 **Automated evidence.** `tools/app-shell/src/windows/custom/return-material-receipt/__tests__/ConfirmWithCreditButton.spec.jsx`,
 `tools/app-shell/src/windows/custom/return-material-receipt/__tests__/index.test.js`,
 `e2e/tests/flows/purchases/return-material-receipt.mocked.spec.js`,
-`e2e/tests/flows/sales-purchases/return-row-confirm-rectify.mocked.spec.js`.
+`e2e/tests/flows/sales-purchases/return-bulk-unpost.mocked.spec.js` (row-hover Confirmar describe).
 
 ## Accounting visibility — "Show Accounting Fields" (ETP-5684)
 
@@ -839,3 +839,11 @@ doc-type filter".
 
 Manual check: Ventas → Albarán de devolución → Nuevo, note the number, pick a customer. The number and the doc type stay the
 same, and Save stores that number.
+
+## Responsive record toolbar — ETP-5612
+
+`window.recordToolbarOverflow: true` (see `docs/ui-customization.md` §9g and `docs/decisions-reference.md`).
+At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + secondary); the rest move into
+⋮, above the existing menu items. Overflowable secondaries: utility icons, save. Primaries: confirm, "Crear factura rectificativa" (`action-create-return-invoice`).
+Left badges (status pill, invoiced badge (`ReturnMaterialReceiptInvoicedBadge`)): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
+panel is "Otros estados". Above 1280 px at most 5 buttons stay.
