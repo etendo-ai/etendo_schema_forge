@@ -90,7 +90,7 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   **Dependency:** the first two rows need ETP-6588 merged. Until then the third row applies, so this page does
   not depend on the merge order. With ETP-6588 the backend also refuses deleting a definition with values
   (422, keyed), which the page shows as it comes if a stale count lets the user try.
-- **Mandatory (ETP-6693)**: a *Obligatorio* switch on create and edit, with a hint that records already saved
+- **Mandatory (ETP-6693)**: each mandatory field shows an *Obligatorio* badge on its row (next to *Inactivo*); a *Obligatorio* switch on create and edit, with a hint that records already saved
   are not filled in automatically. The backend enforces it (record writes, clearing a value, completion) — see
   `com.etendoerp.go/docs/product-attributes.md` → *Mandatory fields*. The backend refuses a mandatory list
   without an active option, so `customFieldsApi.js` creates a mandatory list optional and marks it mandatory

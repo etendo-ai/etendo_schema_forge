@@ -193,6 +193,13 @@ describe('CustomFieldsSettingsPage', () => {
     });
   });
 
+  it('marks the mandatory fields in the list and only those (ETP-6693)', async () => {
+    await renderLoaded([field({ id: 'f1', name: 'Zona', mandatory: true }), field({ id: 'f2', name: 'Serie', sequenceNumber: 20 })]);
+    const badges = screen.getAllByTestId('CustomFieldsSettingsPage__mandatory');
+    expect(badges).toHaveLength(1);
+    expect(badges[0]).toHaveTextContent('customFieldsMandatory');
+  });
+
   describe('deactivate and reactivate', () => {
     it('confirms before deactivating', async () => {
       const user = await renderLoaded();

@@ -364,6 +364,7 @@ export default function CustomFieldsSettingsPage() {
                     {hasValues(field) && <span className="ml-1" data-testid="CustomFieldsSettingsPage__valueCount">{ui(field.valueCount === 1 ? 'customFieldsValueCountOne' : 'customFieldsValueCount', { count: field.valueCount })}</span>}
                   </p>
                 </div>
+                {field.mandatory && <Badge variant="secondary" data-testid="CustomFieldsSettingsPage__mandatory">{ui('customFieldsMandatory')}</Badge>}
                 {!field.active && <Badge variant="outline" data-testid="CustomFieldsSettingsPage__inactive">{ui('inactive')}</Badge>}
               </div>
               {!field.active && (
