@@ -96,6 +96,9 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   without an active option, so `customFieldsApi.js` creates a mandatory list optional and marks it mandatory
   after its options (rolling the field back if that fails), the edit marks a list mandatory after saving its
   options, and `saveOptions` deletes removed options last so a mandatory list never drops to zero mid-save.
+  Turning a mandatory text/number/date field into a list drops mandatory in the first update; if the options then
+  fail, the page puts the type and mandatory back, and if that fails too it toasts that the field is no longer
+  mandatory (`customFieldsMandatoryCleared`).
 
 Explicitly **not** on this page (V1 scope):
 

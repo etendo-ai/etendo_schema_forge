@@ -28039,6 +28039,7 @@
     "customFieldsTypeChangeHint": "El tipo no se puede cambiar cuando ya hay registros con un valor en este campo.",
     "customFieldsMandatory": "Obligatorio",
     "customFieldsMandatoryHint": "Cada registro necesita un valor en este campo para guardar sus campos personalizados o completarse. Los registros que ya existen no se rellenan automáticamente.",
+    "customFieldsMandatoryCleared": "«{name}» ha dejado de ser obligatorio: vuelve a activar Obligatorio cuando sus opciones se guarden.",
     "customFieldsOptions": "Opciones",
     "customFieldsOptionPlaceholder": "Opción {number}",
     "customFieldsOptionLabel": "Opción {number}",

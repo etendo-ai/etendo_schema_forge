@@ -277,6 +277,34 @@ describe('CustomFieldsSettingsPage', () => {
       await waitFor(() => expect(order).toEqual(['options', 'update {"mandatory":true}']));
     });
 
+    async function convertMandatoryTextToList() {
+      const user = await renderLoaded([field({ mandatory: true })]);
+      await user.click(screen.getByTestId('CustomFieldsSettingsPage__edit'));
+      await user.click(await screen.findByTestId('CustomFieldDialog__type-L'));
+      await user.type((await screen.findAllByTestId('CustomFieldDialog__option'))[0], 'Red');
+      await user.click(screen.getByTestId('CustomFieldDialog__submit'));
+    }
+
+    it('restores a mandatory field turned into a list when its options fail (ETP-6693)', async () => {
+      saveOptions.mockRejectedValue(new Error('Bad option'));
+      updateField.mockImplementation(async (_f, _u, target) => ({ ...target, updated: 'u2' }));
+      await convertMandatoryTextToList();
+      await waitFor(() => expect(updateField).toHaveBeenCalledTimes(2));
+      expect(updateField.mock.calls[0][3]).toEqual({ dataType: 'L', mandatory: false });
+      expect(updateField.mock.calls[1][2]).toMatchObject({ id: 'f1', updated: 'u2' });
+      expect(updateField.mock.calls[1][3]).toEqual({ dataType: 'T', mandatory: true });
+      expect(toast.error).not.toHaveBeenCalledWith(ui('customFieldsMandatoryCleared', { name: 'Serie' }), expect.anything());
+    });
+
+    it('says the field is no longer mandatory when that restore fails too (ETP-6693)', async () => {
+      saveOptions.mockRejectedValue(new Error('Bad option'));
+      updateField.mockResolvedValueOnce({ updated: 'u2' }).mockRejectedValueOnce(new Error('cannot restore'));
+      await convertMandatoryTextToList();
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith(
+        ui('customFieldsMandatoryCleared', { name: 'Serie' }), { description: 'Bad option' },
+      ));
+    });
+
     it('turns a non list field mandatory or optional in the same update as its other changes (ETP-6693)', async () => {
       const user = await renderLoaded([field({ mandatory: true })]);
       await user.click(screen.getByTestId('CustomFieldsSettingsPage__edit'));

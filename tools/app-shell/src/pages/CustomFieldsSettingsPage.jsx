@@ -203,7 +203,19 @@ export default function CustomFieldsSettingsPage() {
       changes.mandatory = mandatory;
     }
     const updated = Object.keys(changes).length ? await updateField(apiFetch, ui, field, changes) : null;
-    if (dataType === 'L') await saveOptions(apiFetch, ui, field.id, dialogOptions, options);
+    if (dataType === 'L') {
+      try {
+        await saveOptions(apiFetch, ui, field.id, dialogOptions, options);
+      } catch (error) {
+        // A mandatory non-list field turned into a list lost mandatory in the first update: put both back.
+        if (changes.mandatory === false) {
+          const restore = { ...field, updated: updated?.updated ?? field.updated };
+          error.mandatoryCleared = await updateField(apiFetch, ui, restore, { dataType: field.dataType, mandatory: true })
+            .then(() => false, () => true);
+        }
+        throw error;
+      }
+    }
     if (markAfterOptions) {
       await updateField(apiFetch, ui, { ...field, updated: updated?.updated ?? field.updated }, { mandatory: true });
     }
@@ -224,6 +236,7 @@ export default function CustomFieldsSettingsPage() {
       saveError = error.message || ui('customFieldsSaveFailed');
       setDialogError(saveError);
       if (error.partialCreate) toast.error(ui('customFieldsPartiallyCreated', { name }), { description: error.message });
+      if (error.mandatoryCleared) toast.error(ui('customFieldsMandatoryCleared', { name }), { description: error.message });
     } finally {
       const freshFields = await load();
       if (saveError && field) await reloadDialog(field.id, freshFields, saveError);
