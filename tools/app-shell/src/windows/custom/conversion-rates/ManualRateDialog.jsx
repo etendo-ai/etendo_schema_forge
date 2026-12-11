@@ -617,7 +617,7 @@ function closeHandler(blocked, onClose) {
   };
 }
 
-function DialogFooterButtons({ submitting, canSubmit, submitLabel, onClose, ui }) {
+function DialogFooterButtons({ submitting, canSubmit, submitLabel, submitWidth = 'min-w-[110px]', onClose, ui }) {
   return (
     <div className="flex h-16 items-center justify-between px-7 py-3">
       <Button
@@ -632,7 +632,7 @@ function DialogFooterButtons({ submitting, canSubmit, submitLabel, onClose, ui }
       <Button
         type="submit"
         disabled={!canSubmit}
-        className="h-10 min-w-[110px] rounded-full px-5 text-sm font-medium leading-6"
+        className={`h-10 ${submitWidth} rounded-full px-5 text-sm font-medium leading-6`}
         data-testid="convrate-dialog-submit">
         {submitting ? ui('saving') : submitLabel}
       </Button>
@@ -796,10 +796,14 @@ function DestinationField({ isNewCurrency, dest, destId, setDestId, options, opt
     () => options.map((o) => ({ id: o.id, name: [o.isoCode, o.name].filter(Boolean).join(' · ') })),
     [options],
   );
-  return (
-    <div className={`${CURRENCY_COLUMN} border-l border-border`} data-testid="Field__convrate-destination">
-      <span className={COLUMN_LABEL}>{ui('convRateDestination')}</span>
-      {isNewCurrency ? (
+  if (isNewCurrency) {
+    // Nueva divisa: the destination is a form field (label + select), vertically centered.
+    return (
+      <Field
+        label={ui('convRateDestinationCurrency')}
+        required
+        className="flex min-w-0 flex-col justify-center !space-y-0 gap-2 border-l border-border px-6 pb-2"
+        data-testid="Field__convrate-destination">
         <div data-testid="convrate-dialog-destination">
           <CreatableSearchSelect
             // Seeds its options from staticOptions on mount only: remount once they load.
@@ -814,9 +818,13 @@ function DestinationField({ isNewCurrency, dest, destId, setDestId, options, opt
             disabled={optionsLoaded && options.length === 0}
             data-testid="CreatableSearchSelect__convrate-dest" />
         </div>
-      ) : (
-        <CurrencyCell iso={dest?.isoCode ?? ''} name={dest?.name} testId="convrate-dialog-destination" />
-      )}
+      </Field>
+    );
+  }
+  return (
+    <div className={`${CURRENCY_COLUMN} border-l border-border`} data-testid="Field__convrate-destination">
+      <span className={COLUMN_LABEL}>{ui('convRateDestination')}</span>
+      <CurrencyCell iso={dest?.isoCode ?? ''} name={dest?.name} testId="convrate-dialog-destination" />
     </div>
   );
 }
@@ -857,11 +865,15 @@ function CurrentRateColumn({ currency, orgIso, destIso, zone, ui }) {
  */
 function CurrenciesSection({ mode, noneAvailable, destinationField, orgIso, orgName, currency, destIso, zone, ui }) {
   const withRate = mode === DIALOG_MODES.NEW_RATE && currency?.rate != null;
+  const isNewCurrency = mode === DIALOG_MODES.NEW_CURRENCY;
+  let columns = 'grid-cols-[252px_minmax(0,1fr)]';
+  if (withRate) columns = 'grid-cols-[252px_252px_minmax(0,1fr)]';
+  else if (isNewCurrency) columns = 'grid-cols-2';
   return (
     <section className="flex flex-col gap-2" data-testid="convrate-dialog-currencies">
       <div className="rounded-lg bg-muted p-1">
         <h3 className="m-0 px-2 pb-1.5 pt-1 text-sm font-medium leading-5 text-foreground">{ui('convRateCurrenciesSection')}</h3>
-        <div className={`relative grid ${withRate ? 'grid-cols-[252px_252px_minmax(0,1fr)]' : 'grid-cols-[252px_minmax(0,1fr)]'} rounded-lg border border-border bg-card shadow-sm`}>
+        <div className={`relative grid ${columns} rounded-lg border border-border bg-card shadow-sm`}>
           <div className={CURRENCY_COLUMN} data-testid="Field__convrate-origin">
             <span className={COLUMN_LABEL}>{ui('convRateOrigin')}</span>
             <CurrencyCell iso={orgIso} name={orgName} testId="convrate-dialog-origin" />
@@ -871,17 +883,18 @@ function CurrenciesSection({ mode, noneAvailable, destinationField, orgIso, orgN
             <CurrentRateColumn currency={currency} orgIso={orgIso} destIso={destIso} zone={zone} ui={ui} data-testid="CurrentRateColumn__51f9a2" />
           )}
           <span
-            className="pointer-events-none absolute left-[252px] top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-[hsl(var(--border-control))] bg-card text-muted-foreground shadow-sm"
+            className={`pointer-events-none absolute ${isNewCurrency ? 'left-1/2' : 'left-[252px]'} top-1/2 flex h-8 w-8 -translate-x-1/2 -translate-y-1/2 items-center justify-center rounded-full border border-[hsl(var(--border-control))] bg-card text-muted-foreground shadow-sm`}
             data-testid="convrate-dialog-arrow">
             <ArrowRightIcon className="h-5 w-5" aria-hidden="true" data-testid="ArrowRightIcon__convrate" />
           </span>
         </div>
+        {isNewCurrency && (
+          <div className="flex items-start gap-1 px-1 py-2" data-testid="convrate-dialog-hint">
+            <InfoIcon className="h-4 w-4 shrink-0 text-muted-foreground" aria-hidden="true" data-testid="InfoIcon__convrate-hint" />
+            <span className={HELPER_TEXT}>{noneAvailable ? ui('convRateNoCurrencyAvailable') : ui('convRateNewCurrencyHint')}</span>
+          </div>
+        )}
       </div>
-      {mode === DIALOG_MODES.NEW_CURRENCY && (
-        <div className={HELPER_TEXT} data-testid="convrate-dialog-hint">
-          {noneAvailable ? ui('convRateNoCurrencyAvailable') : ui('convRateNewCurrencyHint')}
-        </div>
-      )}
     </section>
   );
 }
@@ -1116,6 +1129,7 @@ export function ManualRateDialog({
             submitting={writes.submitting}
             canSubmit={canSubmit}
             submitLabel={submitLabel}
+            submitWidth={isNewCurrency ? 'min-w-[120px]' : undefined}
             onClose={onClose}
             ui={ui}
             data-testid="DialogFooterButtons__51f9a2" />
