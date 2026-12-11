@@ -934,7 +934,7 @@ export default function SideMenu({
         {/* Header (ETP-6610, Figma Etendo AI 2026 node 2260-28849): the Etendo brand is fixed at
             the top in both states and the current company sits below it, never in its place. */}
         {expanded ? (
-          <div className="relative flex shrink-0 flex-col gap-2 px-3 pt-3 pb-3">
+          <div className="flex shrink-0 flex-col gap-2 px-3 pt-3">
             <div className="flex items-center gap-2">
               <img
                 src={logoSrc}
@@ -957,9 +957,9 @@ export default function SideMenu({
                 onClick={onToggle}
                 aria-label={ui('collapseMenu')}
                 data-testid="sidebar-collapse"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors"
               >
-                <ArrowLineLeft className="h-4 w-4" data-testid="PanelLeftClose__247c75" />
+                <ArrowLineLeft className="h-5 w-5" data-testid="PanelLeftClose__247c75" />
               </button>
             </div>
             <DropdownMenu data-testid="DropdownMenu__247c75">
@@ -995,10 +995,9 @@ export default function SideMenu({
               </DropdownMenuTrigger>
               {companyMenu('bottom')}
             </DropdownMenu>
-            <div className="absolute bottom-0 left-3 right-3 border-t border-border/50" />
           </div>
         ) : (
-          <div className="flex shrink-0 flex-col items-center gap-2 py-3 border-b border-[hsl(var(--border-subtle))]">
+          <div className="flex shrink-0 flex-col items-center gap-2 py-3">
             <img
               src={logoSrc}
               alt="Etendo AI"
@@ -1011,7 +1010,7 @@ export default function SideMenu({
                   onClick={onToggle}
                   aria-label={ui('expandMenu')}
                   data-testid="sidebar-expand"
-                  className="flex h-8 w-8 items-center justify-center rounded-lg bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:text-foreground transition-colors"
                 >
                   <ArrowLineRight className="h-5 w-5" data-testid="PanelLeftOpen__247c75" />
                 </button>
@@ -1048,7 +1047,7 @@ export default function SideMenu({
         )}
 
         {/* Menu groups */}
-        <div className={cn('flex-1 overflow-auto sidebar-scroll', expanded ? 'py-2' : 'flex flex-col py-2 px-2 gap-3')}>
+        <div className={cn('flex-1 overflow-auto sidebar-scroll', expanded ? 'pb-2' : 'flex flex-col py-2 px-2 gap-3')}>
           {resolvedMenuGroups.map((g, gIdx) => {
             const {
               showSectionLabel,

@@ -436,17 +436,19 @@ describe('SideMenu', () => {
     expect(nav.querySelectorAll('[data-weight="regular"]')).toHaveLength(0);
   });
 
-  it('toggles from the collapse and expand buttons (grey rounded, arrow icons)', () => {
+  // ETP-6610 design QA: the collapse and expand buttons are plain icons, no grey background.
+  it('toggles from the collapse and expand buttons (plain arrow icons)', () => {
     const onToggle = vi.fn();
     const { unmount } = render(<SideMenu {...defaultProps} expanded onToggle={onToggle} />);
     const collapse = screen.getByTestId('sidebar-collapse');
-    expect(collapse.className).toMatch(/bg-muted/);
-    expect(collapse.className).toMatch(/rounded-lg/);
+    expect(collapse.className).not.toMatch(/\bbg-/);
     fireEvent.click(collapse);
     expect(onToggle).toHaveBeenCalledTimes(1);
     unmount();
     render(<SideMenu {...defaultProps} expanded={false} onToggle={onToggle} />);
-    fireEvent.click(screen.getByTestId('sidebar-expand'));
+    const expand = screen.getByTestId('sidebar-expand');
+    expect(expand.className).not.toMatch(/\bbg-/);
+    fireEvent.click(expand);
     expect(onToggle).toHaveBeenCalledTimes(2);
   });
 
