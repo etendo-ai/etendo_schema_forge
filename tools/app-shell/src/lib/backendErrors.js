@@ -150,6 +150,9 @@ const BACKEND_ERROR_MAP = {
   // caught it.
   'The tax ID is not a valid NIF, CIF or NIE.': 'backendError.taxIdInvalidFormat',
   'The tax ID check digit does not match. Review the number.': 'backendError.taxIdInvalidCheckDigit',
+  // ETP-6361 — core AD_MESSAGE `PeriodNotAvailable` as an exact English text: the invoice inbox
+  // stored it before it recorded the message keys, so those rows are recognised by their text.
+  'The Period does not exist or it is not opened': 'backendError.periodNotAvailable',
   // ETP-5031 — BusinessPartnerHandler validates the Contacts `TaxID` server-side too, and there
   // the document type can be a passport (EM_OBTIK_Tax_ID_Key = '3'), which the two rules above
   // do not cover. Same principle as them: the wording must match what the browser-side
