@@ -207,7 +207,7 @@ function PanelChip({ tone, testId, children }) {
 
 const CHIP_TONES = {
   info: 'bg-status-info/20 text-status-info-foreground',
-  error: 'bg-status-warning/20 text-status-warning-foreground',
+  failed: 'bg-status-warning/20 text-status-warning-foreground',
   success: 'bg-status-success/20 text-status-success-foreground',
 };
 
@@ -259,7 +259,7 @@ export default function InvoiceInboxUploadTray({ items, finished, pending = 0, o
             </span>
           )}
           {errors > 0 && (
-            <span className={`${CHIP} tabular-nums ${CHIP_TONES.error}`} data-testid="invoice-inbox-upload-errors">
+            <span className={`${CHIP} tabular-nums ${CHIP_TONES.failed}`} data-testid="invoice-inbox-upload-errors">
               {ui(errors === 1 ? 'invoiceInboxUploadErrorsOne' : 'invoiceInboxUploadErrorsMany', { count: errors })}
             </span>
           )}
