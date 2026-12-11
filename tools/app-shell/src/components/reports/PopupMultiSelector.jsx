@@ -31,8 +31,8 @@ export const POPUP_MULTI_PAGE_SIZE = 20;
 
 const optionsOf = (data) => (Array.isArray(data) ? data : (data?.items ?? []));
 
-// The rows the open popup lists. Unpaged (the default): one request per search, the server's first page, exactly
-// as before. Paged (ETP-6618, opt-in): the same first request plus `limit` / `offset`, and `loadMore()` asks for the
+// The rows the open popup lists. Unpaged (`paged={false}`): one request per search, the server's first page, exactly
+// as before. Paged (ETP-6618, the default): the same first request plus `limit` / `offset`, and `loadMore()` asks for the
 // next page while the server answers `hasMore`. A new search, a reopen or another selector starts again from the
 // first page; an answer that arrives after that belongs to an old list and is dropped.
 function useSelectorOptions({ open, selector, query, extraQuery, paged, apiFetch }) {
@@ -151,9 +151,11 @@ function useEndOfList({ active, onVisible }) {
 // (the page re-exports it). `extraQuery` (ETP-6417, optional, e.g. `&categoryIds=a,b`) narrows the list the selector offers.
 // Multi-select popup: shows selected tags + a "+" button that opens a modal with
 // a searchable list and checkboxes. Used for Business Partner, Product, Project.
-// `paged` (ETP-6618, optional, default off): the list loads further pages as it scrolls to the end, so every row is
-// reachable without typing. Off, the list is the server's first page, as before.
-export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, items = null, maxItems = Infinity, extraQuery = '', paged = false }) {
+// `paged` (ETP-6618, optional, default ON): the list loads further pages as it scrolls to the end, so every row is
+// reachable without typing. `paged={false}`: the list is the server's first page only.
+// `secondaryKey` (ETP-6618, optional): an item key the selector answers that tells two rows with the same name apart
+// (e.g. the contact's tax id, `identifier`); shown muted after the name. Unset, or blank on a row: the name alone.
+export function PopupMultiSelector({ selector, label, onChange, value = '', displayValue = '', displayNames = null, items = null, maxItems = Infinity, extraQuery = '', paged = true, secondaryKey = null }) {
   const ui = useUI();
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
@@ -263,6 +265,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
             text={o.name}
             className="text-sm min-w-0"
             data-testid="TruncatedText__PopupMultiSelector" />
+          {secondaryKey && o[secondaryKey] && <span className="text-xs text-muted-foreground shrink-0" data-testid="PopupMultiSelector__secondary">{o[secondaryKey]}</span>}
           {/* A selector that also lists inactive rows flags them (`active: 'N'`, e.g. a since-deactivated tax still on invoices). */}
           {o.active === 'N' && <span className="text-xs text-muted-foreground shrink-0" data-testid="PopupMultiSelector__inactive">{ui('selectorOptionInactive')}</span>}
         </Checkbox>
@@ -320,7 +323,7 @@ export function PopupMultiSelector({ selector, label, onChange, value = '', disp
           <DialogHeader
             className="px-4 py-3 border-b border-border-subtle"
             data-testid="DialogHeader__3060aa">
-            <DialogTitle className="text-sm" data-testid="DialogTitle__3060aa">{ui('selectLabelPrefix')} {label}</DialogTitle>
+            <DialogTitle className="text-sm" data-testid="DialogTitle__3060aa">{`${ui('selectLabelPrefix')} ${label}`}</DialogTitle>
           </DialogHeader>
           <div className="px-4 py-2 border-b border-border-subtle">
             <Input

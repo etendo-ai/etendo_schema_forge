@@ -1,5 +1,7 @@
 // @covers artifacts/aging-payable/template.hbs
 // @covers artifacts/aging-receivable/template.hbs
+// @covers artifacts/aging-payable/report-contract.json
+// @covers artifacts/aging-receivable/report-contract.json
 /**
  * ETP-4900 — the detail view (`meta.showDetails: true`) of aging-payable and
  * aging-receivable was restructured from one shared `<table>` with a bold
@@ -317,3 +319,51 @@ for (const { id: reportId, docWindow } of REPORTS) {
     });
   });
 }
+
+/**
+ * ETP-6632 — contract parity guard: the two aging contracts are twins and drive the same generic view
+ * (DynamicAgingView). Only identity (reportId, title, NEO endpoint/body/handler), the contact selector
+ * (customer vs vendor) and the docWindow default may differ; any other drift means duplicated logic.
+ */
+describe('aging report-contract parity (payable vs receivable)', () => {
+  const load = (id) => JSON.parse(readFileSync(resolve(import.meta.dirname, `../../../artifacts/${id}/report-contract.json`), 'utf8'));
+  const rec = load('aging-receivable');
+  const pay = load('aging-payable');
+  const byName = (c) => Object.fromEntries(c.parameters.map((p) => [p.name, p]));
+
+  it('declares the same interactive body and sections', () => {
+    assert.equal(pay.body, 'aging');
+    assert.equal(pay.body, rec.body);
+    assert.deepEqual(pay.sections, rec.sections);
+  });
+
+  it('declares the same parameter names, types, shortcuts and dynamicOnly flags', () => {
+    assert.deepEqual(pay.parameters.map((p) => p.name), rec.parameters.map((p) => p.name));
+    for (const name of Object.keys(byName(rec))) {
+      const [a, b] = [byName(pay)[name], byName(rec)[name]];
+      assert.equal(a.type, b.type, `${name}.type`);
+      assert.deepEqual(a.shortcuts, b.shortcuts, `${name}.shortcuts`);
+      assert.equal(a.dynamicOnly, b.dynamicOnly, `${name}.dynamicOnly`);
+    }
+  });
+
+  // The deepEqual below also compares labels on purpose: translating one contract's label alone must fail, so the twins stay in sync.
+  it('differs only in identity, the contact selector and the docWindow default', () => {
+    const strip = (c) => {
+      const copy = structuredClone(c);
+      for (const k of ['reportId', 'title']) delete copy[k];
+      for (const k of ['endpoint', 'body', 'handler']) delete copy.neo[k];
+      for (const p of copy.parameters) {
+        if (p.name === 'bPartnerId') delete p.selector;
+        if (p.name === 'docWindow') delete p.default;
+      }
+      return copy;
+    };
+    assert.deepEqual(strip(pay), strip(rec));
+    assert.equal(byName(pay).bPartnerId.selector, 'bpartner-vendor');
+    assert.equal(byName(rec).bPartnerId.selector, 'bpartner-customer');
+    assert.equal(byName(pay).docWindow.default, 'purchase-invoice');
+    assert.equal(byName(rec).docWindow.default, 'sales-invoice');
+    assert.equal(byName(pay).docWindow.hidden, true);
+  });
+});

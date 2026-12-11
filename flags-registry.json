@@ -2403,7 +2403,7 @@
     },
     {
       "id": "dynamic-tax-report",
-      "description": "The Tax Report on the dynamic report engine (ETP-6618): DynamicTaxView (body 'taxes') with the shared layout, KPI cards per transaction type (Diferencia with the form-303 disclaimer), a tree per side grouped by tax, category > tax or rate > contact > tax down to the invoices, tax / tax category multi filters, search and sort, Nº Doc. opening the invoice, and PDF / Excel / CSV exports of the tree as shown. All grouping, totals, filters, search, sort and KPIs are computed by TaxReportHandler (TaxReportView) and answered as response.data.view; the SPA and core's buildRenderTaxes only render it. Backend-only flag evaluated per account. On: the handler answers the view, generate_tax_report advertises groupBy / taxIds / taxCategoryIds / search / sort / sortDirection and drops bpNameType (the contact is always c_bpartner.name), and the SPA opens DynamicTaxView. Off (the default, and what an older backend that does not publish the capability means): the handler answers byte-for-byte as before, the MCP schema is the pre-ETP-6618 one and the Tax Report opens in the classic viewer. NOT gated: the doc_base_type / doc_is_rectificative columns read by the SQL (unused off), the tax-category selector and the tax ids lookup of ReportSelectorsServlet, the @NeoExtension migration of TaxReportHandler, whose one visible effect is that the MCP resource attribute reportHandler (McpResourceProvider, via NeoReportCallability.reportHandlerName) changes from taxReportHandler to TaxReportHandler whatever the flag says (same as ETP-5581); 'byte for byte when off' holds for the report answer and the MCP tool schema, not for that attribute.",
+      "description": "The Tax Report on the dynamic report engine (ETP-6618): DynamicTaxView (body 'taxes') with the shared layout, KPI cards per transaction type (Diferencia with the form-303 disclaimer), a tree per side grouped by tax, category > tax or rate > contact > tax down to the invoices, tax / tax category multi filters, search and sort, Nº Doc. opening the invoice, and PDF / Excel / CSV exports of the tree as shown. All grouping, totals, filters, search, sort and KPIs are computed by TaxReportHandler (TaxReportView) and answered as response.data.view; the SPA and core's buildRenderTaxes only render it. Backend-only flag evaluated per account. On: the handler answers the view, generate_tax_report advertises groupBy / taxIds / taxCategoryIds / search / sort / sortDirection and drops bpNameType (the contact is always c_bpartner.name), taxType (always the deductible taxes: istaxundeductable ones excluded) and currencyId (always the organization's currency), with transactionType defaulting to S, and the SPA opens DynamicTaxView (no Tipo Impuesto / Moneda selects). Off (the default, and what an older backend that does not publish the capability means): the handler answers byte-for-byte as before, the MCP schema is the pre-ETP-6618 one and the Tax Report opens in the classic viewer. NOT gated: every report multi-picker (Finanzas, Stock, classic viewer, Tax Report) paging as it scrolls (limit/offset, no dependency on this flag), the doc_base_type / doc_is_rectificative columns read by the SQL (unused off), the tax-category selector and the tax ids lookup of ReportSelectorsServlet, the tax / tax-category selectors listing active rows only (QA pass 1; an ids lookup still resolves an inactive row), the additive identifier key (the contact's tax id only, empty when it has none, never the search key) of the bpartner selector, which every report receives and only the Tax Report picker shows, the @NeoExtension migration of TaxReportHandler, whose one visible effect is that the MCP resource attribute reportHandler (McpResourceProvider, via NeoReportCallability.reportHandlerName) changes from taxReportHandler to TaxReportHandler whatever the flag says (same as ETP-5581); 'byte for byte when off' holds for the report answer and the MCP tool schema, not for that attribute.",
       "owner": "IrinaUrri",
       "jira": "ETP-6618",
       "created": "2026-12-07",
@@ -2465,7 +2465,7 @@
           "id": "tax-view-url-state",
           "kind": "open",
           "refs": ["DynamicTaxView.jsx, initialState"],
-          "note": "The grouping, sort, dateType, transactionType, taxType and currency are not written to the URL (urlStateSpec only persists org, period and pickers for body 'taxes'), so F5 or a shared link loses them and reopens on the defaults. Therefore a user sharing a link to the Compras view gets Ventas."
+          "note": "The grouping, sort, dateType and transactionType are not written to the URL (urlStateSpec only persists org, period and pickers for body 'taxes'), so F5 or a shared link loses them and reopens on the defaults. Therefore a user sharing a link to the Compras view gets Ventas."
         },
         {
           "id": "core-pin-bump",
@@ -2474,10 +2474,16 @@
           "note": "DynamicTaxView.jsx statically imports taxViewRows, taxGroupOpener and TAX_EXPAND_* from @etendo-ai/schema-forge-cli/src/report-grouping.js, which the pinned 0.3.143 lacks (they ship in core 0b59ffd38 / 6110c34f8, with buildRenderTaxes). Without LOCAL_CORE the SPA build fails on the missing exports; therefore core must be published first and this PR must carry the @etendo-ai/schema-forge-cli pin bump before merge (core first, docs/repo-topology.md)."
         },
         {
-          "id": "withholding-predicate",
+          "id": "classic-fallback-scope-selects",
           "kind": "open",
+          "refs": ["ReportViewerPage.jsx, useDynamicReportFlags / classicRenderParams", "artifacts/tax-report/report-contract.json, taxType / currencyId parameters"],
+          "note": "Flag on but the capability map fails (reads off): the classic viewer opens and its panel still offers Tipo Impuesto and Moneda, which the handler (flag on) ignores, so the user picks a value that changes nothing. Its export prints the view with its default fold (classicRenderParams sends expandedGroups 'default'), and if the panel sends taxType=withholding, core taxKpiLabel can print the withholding KPI labels over deductible-tax figures. Therefore that fallback shows inert selects and possibly wrong KPI labels until the classic viewer hides them when the answer carries view."
+        },
+        {
+          "id": "withholding-predicate",
+          "kind": "scope",
           "refs": ["TaxReportHandler, ReportParams.taxTypePredicate"],
-          "note": "Tipo Impuesto = Retención filters c_tax.istaxundeductable (as before) instead of iswithholdingtax, so real withholdings (IRPF) land under Impuesto. Kept on purpose pending Isa's answer (Jira comment 151787); therefore the withholding KPIs show non-deductible taxes until that is decided."
+          "note": "PO decision (QA pass 1): the dynamic view drops Tipo Impuesto (taxType is neither declared nor read with the flag on) and always applies the 'tax' predicate, so non-deductible taxes (istaxundeductable: RE in purchases, REBU, IGIC implicito) are excluded. Withholdings proper (iswithholdingtax, e.g. IRPF) are out of this report's scope: a separate bug. Flag off keeps Tipo Impuesto = Retencion on istaxundeductable, as before."
         }
       ]
     },
@@ -2835,7 +2841,7 @@
     },
     {
       "id": "treasury-aging-reports",
-      "description": "Antigüedad de Cobros (aging-receivable, ETP-6631) on the dynamic report engine: DynamicAgingView (body 'aging') opens loaded at today's date and recomputes on every filter change (date, contact, the four bracket limits; debounced and aborting, no 'Generar informe'), each contact expands in place to its documents, the footer is added up on the front, the invoice number opens the invoice in a new tab (docWindow) and PDF / Excel / CSV export through /api/reports/:id/render with the same params. Also moves the Tesorería > Informes entry under Condiciones de pago in the sidebar (menu.json flagPosition). Frontend-only flag: AgingReportHandler answers the same whatever it says. Off (the default): today's classic viewer and today's menu, byte for byte. Visual gating only: the handler authorizes the process and the organization on its own. ETP-6632 adds Antigüedad de Pagos by declaring aging-payable in dynamicReports.js and its contract; the flag stays off for everyone until both ship.",
+      "description": "Antigüedad de Cobros (aging-receivable, ETP-6631) on the dynamic report engine: DynamicAgingView (body 'aging') opens loaded at today's date and recomputes on every filter change (date, contact, the four bracket limits; debounced and aborting, no 'Generar informe'), each contact expands in place to its documents, the footer is added up on the front, the invoice number opens the invoice in a new tab (docWindow) and PDF / Excel / CSV export through /api/reports/:id/render with the same params. Frontend-only flag: AgingReportHandler answers the same whatever it says. Off (the default): today's classic viewer and today's menu, byte for byte. Visual gating only: the handler authorizes the process and the organization on its own. Antigüedad de Pagos (aging-payable, ETP-6632, same view, same flag) joins it by declaration only (dynamicReports.js tables and its contract), so the flag covers both aging reports.",
       "owner": "Agustin-Calderon",
       "jira": "ETP-6631",
       "created": "2026-12-09",
@@ -2843,7 +2849,7 @@
         "key": "treasury-aging-reports",
         "defaultValue": false,
         "ttl": "2027-03-31",
-        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, same horizon as dynamic-reports; product sets the real date once both aging reports are validated with real clients. Retirement (ship it): make 'aging-receivable' (and 'aging-payable') open DynamicAgingView unconditionally (drop their REPORT_FLAG entries or key them on an always-true flag), delete TREASURY_AGING_REPORTS from flag-keys.js and useDynamicReportFlags, drop the dynamicOnly markers of the aging contracts only if the classic viewer is retired too, move the report-viewer-treasury entry of menu.json to sit after payment-term and delete its flagPosition (then applyFlaggedPositions and lib/menuFlaggedPositions.js if nothing else uses them, and the TREASURY_AGING_REPORTS value of SideMenu's featureFlagValues), delete the hosted setting; delete the flag object, keep this entry.",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027, same horizon as dynamic-reports; product sets the real date once both aging reports are validated with real clients. Retirement (ship it): make 'aging-receivable' (and 'aging-payable') open DynamicAgingView unconditionally (drop their REPORT_FLAG entries or key them on an always-true flag), delete TREASURY_AGING_REPORTS from flag-keys.js and useDynamicReportFlags, drop the dynamicOnly markers of the aging contracts only if the classic viewer is retired too, delete the hosted setting; delete the flag object, keep this entry.",
         "symbols": [
           "treasury-aging-reports",
           "TREASURY_AGING_REPORTS",
@@ -2851,30 +2857,18 @@
           "DynamicAgingPanel",
           "DynamicAgingTable",
           "agingReport",
-          "AGING_FILTER_TYPES",
-          "flagPosition",
-          "applyFlaggedPositions",
-          "menuFlaggedPositions"
+          "AGING_FILTER_TYPES"
         ],
-        "$symbolsComment": "Toggle points in shared files: dynamicReports.js (REPORT_FLAG and NEEDS_DESCRIPTOR keyed on aging-receivable), ReportViewerPage.jsx (useDynamicReportFlags, DYNAMIC_BODY_VIEWS.aging, the lazy import), SideMenu.jsx (featureFlagValues and the applyFlaggedPositions call), menu.json (flagPosition on report-viewer-treasury), reportUrlState.js (the body 'aging' branch of groupsSpec) and reportTelemetry.js (AGING_FILTER_TYPES)."
+        "$symbolsComment": "Toggle points in shared files: dynamicReports.js (REPORT_FLAG and NEEDS_DESCRIPTOR keyed on aging-receivable and aging-payable), ReportViewerPage.jsx (useDynamicReportFlags, DYNAMIC_BODY_VIEWS.aging, the lazy import), reportUrlState.js (the body 'aging' branch of groupsSpec) and reportTelemetry.js (AGING_FILTER_TYPES)."
       },
       "paths": [
         "tools/app-shell/src/components/reports/dynamic/DynamicAgingView.jsx",
         "tools/app-shell/src/components/reports/dynamic/DynamicAgingPanel.jsx",
         "tools/app-shell/src/components/reports/dynamic/DynamicAgingTable.jsx",
-        "tools/app-shell/src/components/reports/dynamic/agingReport.js",
-        "tools/app-shell/src/lib/menuFlaggedPositions.js"
+        "tools/app-shell/src/components/reports/dynamic/agingReport.js"
       ],
-      "$pathsComment": "Owned code only: the aging view, its panel, its table, its pure helpers and the menu position helper. dynamicReports.js, ReportViewerPage.jsx, SideMenu.jsx, menu.json, reportUrlState.js, reportTelemetry.js, the locale files and the aging contracts are shared toggle points, not owned.",
+      "$pathsComment": "Owned code only: the aging view, its panel, its table, and its pure helpers (shared by aging-receivable and aging-payable, ETP-6632). dynamicReports.js, ReportViewerPage.jsx, reportUrlState.js, reportTelemetry.js, the locale files and the aging contracts are shared toggle points, not owned.",
       "deferredItems": [
-        {
-          "id": "aging-enable-after-payable",
-          "kind": "precondition",
-          "note": "PROPOSED, not accepted. Do not enable this flag for anyone until ETP-6632 (aging-payable) ships: it covers Antigüedad de Cobros only, so enabling it alone leaves Tesorería with one interactive aging report and one classic one, while the Informes entry already moves in the sidebar. And therefore the flag stays off in every environment until both reports declare body 'aging'.",
-          "refs": [
-            "tools/app-shell/src/components/reports/dynamic/dynamicReports.js — REPORT_FLAG"
-          ]
-        },
         {
           "id": "aging-export-fold-not-exact",
           "kind": "open",
@@ -2922,13 +2916,8 @@
             "note": "ETP-6631: the pure aging helpers (query params, bracket columns, totals, search, sort, fold, export showDetails)."
           },
           {
-            "path": "tools/app-shell/src/lib/__tests__/menuFlaggedPositions.test.js",
-            "expected": true,
-            "note": "ETP-6631: flagPosition moves the entry after its target with the flag on and leaves the list untouched with it off."
-          },
-          {
             "path": "tools/app-shell/src/pages/__tests__/ReportViewerPage.dynamicSwitch.vitest.jsx",
-            "note": "The flag switch: aging-receivable opens the dynamic view only with the flag on and body 'aging' in the descriptor (ETP-6631)."
+            "note": "The flag switch: aging-receivable and aging-payable open the dynamic view only with the flag on and body 'aging' in the descriptor (ETP-6631, ETP-6632)."
           },
           {
             "path": "tools/app-shell/src/components/reports/dynamic/__tests__/reportUrlState.vitest.js",

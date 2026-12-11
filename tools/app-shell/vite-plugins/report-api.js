@@ -567,7 +567,8 @@ export default function reportApiPlugin(options = {}) {
                 'bpartner': {
                   fromWhere: `FROM c_bpartner WHERE isactive='Y' ${byClient('ad_client_id')} AND name ILIKE $1`,
                   orderBy: 'ORDER BY name',
-                  select: `SELECT c_bpartner_id AS id, name, name AS label`
+                  // ETP-6618: `identifier` (the tax id only) tells two contacts with the same name apart.
+                  select: `SELECT c_bpartner_id AS id, name, name AS label, NULLIF(taxid, '') AS identifier`
                 },
                 // ETP-6631: flagged customers / vendors plus partners with open documents on that side (mirrors the servlet's bpartner-customer / bpartner-vendor;
                 // the flag narrows the list, never an `ids` lookup, which labels a restored selection).
@@ -662,17 +663,17 @@ export default function reportApiPlugin(options = {}) {
                   select: `SELECT c_currency_id AS id, iso_code AS name, iso_code || ' - ' || description AS label`
                 },
                 // ETP-6618: the Tax Report's tax and category filters. Taxes and categories are mostly System rows (client '0'), so
-                // both read the client's and System's; inactive rows are listed too, after the active ones, flagged `active: 'N'`.
+                // both read the client's and System's; only active rows are listed (an `ids` lookup still resolves an inactive one).
                 // Mirrors ReportSelectorsServlet.buildTaxQuery / buildTaxCategoryQuery (CLIENT_OR_SYSTEM_NAME_SEARCH); keep in sync.
                 'tax': {
-                  fromWhere: `FROM c_tax WHERE ad_client_id IN ('${clientId}', '0') AND name ILIKE $1`,
-                  orderBy: 'ORDER BY isactive DESC, name',
-                  select: `SELECT c_tax_id AS id, name, name AS label, isactive AS active`
+                  fromWhere: `FROM c_tax WHERE isactive='Y' AND ad_client_id IN ('${clientId}', '0') AND name ILIKE $1`,
+                  orderBy: 'ORDER BY name',
+                  select: `SELECT c_tax_id AS id, name, name AS label`
                 },
                 'tax-category': {
-                  fromWhere: `FROM c_taxcategory WHERE ad_client_id IN ('${clientId}', '0') AND name ILIKE $1`,
-                  orderBy: 'ORDER BY isactive DESC, name',
-                  select: `SELECT c_taxcategory_id AS id, name, name AS label, isactive AS active`
+                  fromWhere: `FROM c_taxcategory WHERE isactive='Y' AND ad_client_id IN ('${clientId}', '0') AND name ILIKE $1`,
+                  orderBy: 'ORDER BY name',
+                  select: `SELECT c_taxcategory_id AS id, name, name AS label`
                 },
               };
               // The id column each `ids`-capable selector resolves by (the servlet's IDS_LOOKUP_TYPES).
@@ -779,7 +780,9 @@ export default function reportApiPlugin(options = {}) {
               }
               const fullFromWhere = whereFragments.join(' ');
               const countSql = `SELECT COUNT(*)::int AS total ${fullFromWhere}`;
-              const rowsSql = `${queryCfg.select} ${fullFromWhere} ${queryCfg.orderBy} LIMIT $${values.length + 1} OFFSET $${values.length + 2}`;
+              // ETP-6618: every selector query here, not only the tax ones, gets `, id` appended to its own `orderBy` (every
+              // select aliases its key column as `id`), so the paged order is total, as the servlet's ORDER_BY_ID_TIE_BREAK.
+              const rowsSql = `${queryCfg.select} ${fullFromWhere} ${queryCfg.orderBy}, id LIMIT $${values.length + 1} OFFSET $${values.length + 2}`;
 
               const countResult = await pool.query(countSql, values);
               const totalCount = countResult.rows[0]?.total ?? 0;

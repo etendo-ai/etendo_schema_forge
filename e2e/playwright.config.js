@@ -46,8 +46,11 @@ const MOCKED_SERIAL_SPECS = [
   '**/attachments.mocked.spec.js',
   '**/fiscal-models-303-identification.mocked.spec.js',
   '**/sales-invoice-discount-display.mocked.spec.js',
-  '**/inline-lines-quotation.mocked.spec.js',
 ];
+// ETP-6535: the quotation inline-lines spec left this list when it was merged into
+// platform/inline-lines.mocked.spec.js — the ETP-5308 eager-PDF fix also covers Sales Quotation,
+// its sibling spec with the same setup always ran in parallel, and --repeat-each=5 on 4 workers
+// with 0 retries passed.
 // ETP-5695: quarantined flaky mocked tests (quarantine.json, docs/testing/flaky-tests.md) stay out
 // of every gating run. E2E_QUARANTINE=only runs just them, which run-e2e-full.sh does after the
 // mocked suite, without blocking.

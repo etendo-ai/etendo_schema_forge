@@ -36,9 +36,10 @@ const COL_LABEL = Object.freeze({
 });
 /**
  * Description | Cant. | Precio | Dto. % | IVA | Importe | action — the column widths of plan 9.4(d):
- * 346px of columns plus 24px of gaps leaves the description 150px at the 560px pane.
+ * 362px of columns plus 24px of gaps leaves the description 134px at the 560px pane (the IVA column holds
+ * the compact tax selector, ETP-6361).
  */
-const GRID = 'grid grid-cols-[minmax(0,1fr)_54px_74px_52px_56px_80px_30px] items-center gap-1';
+const GRID = 'grid grid-cols-[minmax(0,1fr)_54px_74px_52px_72px_80px_30px] items-center gap-1';
 /** Below this inner width the row stacks: the description on its own row, the five numbers under it. */
 export const STACKED_BELOW_PX = 460;
 const STACKED_NUMBERS = 'grid grid-cols-[1fr_1.5fr_1fr_1fr] items-end gap-1.5';
@@ -107,6 +108,16 @@ function SourceHint({ source, printed = '', readOnly, testId }) {
   );
 }
 
+/**
+ * The tax of a new product is the one of its line (ETP-6361, design `BfProdPanel`): a disabled field
+ * saying so, or asking to set the tax on the line while it has none.
+ */
+function newProductTaxText(line, ui) {
+  const rate = lineRate(line);
+  if (rate == null) return ui('invoiceInboxReviewProductTaxUnset');
+  return ui('invoiceInboxReviewProductTaxLine', { rate: formatGroupedNumber(rate, { maximumFractionDigits: MAX_RATE_DECIMALS }) });
+}
+
 /** Name, category and unit of a NEW product: the alta is only stored; the product is created on confirm. */
 function NewProductForm({ line, lineIndex, position, readOnly, missing, apiBaseUrl }) {
   const ui = useUI();
@@ -152,6 +163,7 @@ function NewProductForm({ line, lineIndex, position, readOnly, missing, apiBaseU
               value={fresh.categoryId}
               label={fresh.category ?? (fresh.categoryId ? unknownName : '')}
               placeholder={ui('invoiceInboxReviewProductCategory')}
+              searchPlaceholder={ui('invoiceInboxReviewSearchField', { field: ui('invoiceInboxReviewProductCategory').toLowerCase() })}
               fieldKey={`inbox-line-${lineIndex}-category`}
               onPick={({ id, name }) => editor.commit(
                 `product:${lineIndex}:category`,
@@ -179,6 +191,7 @@ function NewProductForm({ line, lineIndex, position, readOnly, missing, apiBaseU
               value={fresh.uomId}
               label={fresh.uom ?? (fresh.uomId ? unknownName : '')}
               placeholder={ui('invoiceInboxReviewProductUom')}
+              searchPlaceholder={ui('invoiceInboxReviewSearchField', { field: ui('invoiceInboxReviewProductUom').toLowerCase() })}
               fieldKey={`inbox-line-${lineIndex}-uom`}
               onPick={({ id, name }) => editor.commit(
                 `product:${lineIndex}:uom`,
@@ -188,6 +201,16 @@ function NewProductForm({ line, lineIndex, position, readOnly, missing, apiBaseU
               data-testid="EntityPicker__uom" />
           )}
         </div>
+      </div>
+      <div data-testid={`invoice-inbox-review-line-${position}-new-tax`}>
+        <span className="mb-1 block text-xs font-medium text-foreground">{ui('invoiceInboxReviewProductTax')}</span>
+        <Input
+          disabled
+          readOnly
+          value={newProductTaxText(line, ui)}
+          aria-label={ui('invoiceInboxReviewProductTax')}
+          className="h-[34px] text-[13px]"
+          data-testid={`invoice-inbox-review-line-${position}-new-tax-value`} />
       </div>
       {(noCategory || noUom) && (
         <FieldError testId={`invoice-inbox-review-line-${position}-new-error`} data-testid="FieldError__21702d">
@@ -275,7 +298,7 @@ function ProductPanel({ line, position, lineIndex, readOnly, state, missing, api
                   : null}
                 data-testid="OptionRow__21702d">
                 <span className="block truncate text-[13px] font-semibold">{candidate.name}</span>
-                <span className="block truncate font-mono text-[11px] text-muted-foreground">
+                <span className="block truncate tabular-nums text-[11px] text-muted-foreground">
                   {joinMeta([candidate.searchKey, candidate.category, candidate.uom])}
                 </span>
                 <CandidateSimilarity
@@ -388,7 +411,7 @@ function ChipBody({ line, state, position }) {
         <span className="flex min-w-0 flex-1 flex-col items-start gap-0.5">
           <span className="flex w-full min-w-0 items-center gap-2">
             <span className="min-w-0 truncate text-xs font-medium" data-testid={`invoice-inbox-review-line-${position}-product-name`}>{details.name}</span>
-            {details.searchKey && <span className="whitespace-nowrap font-mono text-[11px] text-muted-foreground">{details.searchKey}</span>}
+            {details.searchKey && <span className="whitespace-nowrap tabular-nums text-[11px] text-muted-foreground">{details.searchKey}</span>}
             {product.matchedBy !== 'suggested' && matchedKey && <span className="whitespace-nowrap text-[11px] text-muted-foreground">· {ui(matchedKey)}</span>}
           </span>
           {product.matchedBy === 'suggested' && <SuggestedChip product={product} position={position} data-testid="SuggestedChip__review" />}
@@ -483,7 +506,7 @@ function Labeled({ label, children, testId }) {
 }
 
 /** The editable cells of one line (the same in both layouts). */
-function lineCells({ line, lineIndex, position, currency, scale, missingTax, missingQuantity, missingPrice, readOnly, descriptionRef, ui, editor }) {
+function lineCells({ line, lineIndex, position, currency, scale, missingTax, missingQuantity, missingPrice, readOnly, descriptionRef, ui, editor, document, apiBaseUrl }) {
   const commitLine = (field) => (value) => editor?.commit(`line:${lineIndex}:${field}`, buildOp.setLine(lineIndex, { [field]: value }));
   const amountText = formatMoney(currency, lineAmount(line, scale), scale);
   const number = (field, display, label, extra = {}) => (
@@ -539,9 +562,21 @@ function lineCells({ line, lineIndex, position, currency, scale, missingTax, mis
         testId={`invoice-inbox-review-line-${position}-discount`}
         data-testid="NumberCommitInput__review" />
     ),
-    // The rate is a read-only display: the tax is CHOSEN by id with the selector under the product chip
-    // (a typed rate is no longer offered). While a chosen tax has no known rate yet it shows "…".
-    tax: (
+    // The IVA cell: ONE compact selector (design `BfSelect compact`) — it shows the rate; its menu lists the
+    // full tax names with a check on the chosen one. The tax is CHOSEN by id (a typed rate is no longer
+    // offered). Read only: the rate as plain text.
+    tax: editor && !readOnly ? (
+      <TaxPicker
+        line={line}
+        position={position}
+        lineIndex={lineIndex}
+        document={document}
+        invalid={missingTax}
+        apiBaseUrl={apiBaseUrl}
+        ui={ui}
+        editor={editor}
+        data-testid="TaxPicker__review" />
+    ) : (
       <Input
         readOnly
         value={taxCellText(line, missingTax)}
@@ -559,36 +594,26 @@ function lineCells({ line, lineIndex, position, currency, scale, missingTax, mis
   };
 }
 
-/** The label of the chosen tax: its name (resolved by the server in the request language), else its rate. */
-function taxLabel(line) {
-  const tax = line.tax ?? {};
-  if (tax.name) return tax.name;
-  const rate = lineRate(line);
-  return rate == null ? '' : rateText(line);
-}
-
 /**
  * The tax of a line, CHOSEN BY ID with the same selector the purchase-invoice lines use
  * (`purchase-invoice/lines/selectors/C_Tax_ID`, through the shared `InlineSearchCombo`, so it opens on the
- * committed tax). The selector context is the document date (`DateInvoiced`), the purchase side (`isSOTrx`)
- * and the supplier's address when it is known. Picking sends `setLine {taxId}` (the server validates it and
- * sets the line's rate to the tax's); re-picking the same tax writes nothing. Read only: the label as text.
+ * committed tax). The cell shows the RATE ("21%"); the open menu lists the full tax names with a check on
+ * the chosen one (ETP-6361, design `BfSelect compact`). The selector context is the document date
+ * (`DateInvoiced`), the purchase side (`isSOTrx`) and the supplier's address when it is known. Picking
+ * sends `setLine {taxId}` (the server validates it and sets the line's rate to the tax's); re-picking the
+ * same tax writes nothing. The wrapper only matches the 34px height of the neighbouring cells.
  */
-function TaxPicker({ line, position, lineIndex, document, readOnly, invalid, apiBaseUrl }) {
-  const ui = useUI();
-  const editor = useReviewEditor();
+function TaxPicker({ line, position, lineIndex, document, invalid, apiBaseUrl, ui, editor }) {
   const header = document?.header ?? {};
   const params = buildLineSelectorContext({
     windowCategory: 'purchases',
     headerRecord: { invoiceDate: header.invoiceDate, partnerAddress: header.vendor?.locationId },
   });
-  const label = taxLabel(line);
-  if (!editor || readOnly) {
-    return <span className="min-w-0 flex-[1_1_150px] truncate text-xs text-muted-foreground" data-testid={`invoice-inbox-review-line-${position}-tax-name`}>{label}</span>;
-  }
+  const label = line.tax?.state === 'pending' ? '…' : rateText(line);
   return (
     <div
-      className="min-w-[150px] max-w-[260px] flex-[1_1_150px]"
+      className={`min-w-0 text-[13px] [&>div]:h-[34px] [&_input]:h-[34px] [&_input]:text-[13px]${invalid ? ' [&>div]:border-destructive [&_input]:border-destructive [&_input]:bg-[var(--status-destructive-bg)]' : ''}`}
+      title={taxTitle(line)}
       aria-invalid={invalid || undefined}
       data-invalid={invalid || undefined}
       data-testid={`invoice-inbox-review-line-${position}-tax-picker`}>
@@ -598,7 +623,8 @@ function TaxPicker({ line, position, lineIndex, document, readOnly, invalid, api
         value={line.tax?.id ?? null}
         label={label}
         params={params}
-        placeholder={ui('invoiceInboxReviewTaxPlaceholder')}
+        placeholder="—"
+        searchPlaceholder={ui('invoiceInboxReviewTaxPlaceholder')}
         fieldKey={`inbox-line-${lineIndex}-tax`}
         onPick={({ id, name, option }) => {
           if (line.tax?.id === id) return;
@@ -630,7 +656,7 @@ function LineRow({ line, position, currency, scale, missing, readOnly, showActio
       onFocused();
     }
   }, [focusRequest, lineIndex, onFocused]);
-  const cells = lineCells({ line, lineIndex, position, currency, scale, missingTax, missingQuantity, missingPrice, readOnly, descriptionRef, ui, editor });
+  const cells = lineCells({ line, lineIndex, position, currency, scale, missingTax, missingQuantity, missingPrice, readOnly, descriptionRef, ui, editor, document, apiBaseUrl });
   const trash = showActions && editable
     ? <DeleteLineButton
       position={position}
@@ -671,19 +697,8 @@ function LineRow({ line, position, currency, scale, missing, readOnly, showActio
           {trash}
         </div>
       )}
-      <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
-        <div className="min-w-[180px] flex-[1_1_180px]">
-          <ProductChip line={line} position={position} state={state} open={open} onToggle={onToggle} data-testid="ProductChip__review" />
-        </div>
-        <TaxPicker
-          line={line}
-          position={position}
-          lineIndex={lineIndex}
-          document={document}
-          readOnly={readOnly}
-          invalid={missingTax}
-          apiBaseUrl={apiBaseUrl}
-          data-testid="TaxPicker__review" />
+      <div className="mt-1">
+        <ProductChip line={line} position={position} state={state} open={open} onToggle={onToggle} data-testid="ProductChip__review" />
       </div>
       <div>
         {open && (

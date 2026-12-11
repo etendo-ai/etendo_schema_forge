@@ -340,7 +340,7 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     {{#each taxes.rows}}
     {{#if (eq kind 'side')}}
     <tr class="tax-side">
-      <td colspan="8">{{label}}<span class="tax-count">{{invoiceCount}} {{@root.meta.labels.invoices}}</span></td>
+      <td colspan="8">{{label}}<span class="tax-count">{{> taxCount n=invoiceCount singular=@root.meta.labels.invoiceCountOne plural=@root.meta.labels.invoiceCountMany}}</span></td>
       <td></td>
       <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
       <td class="cell-amount">{{formatCurrency taxAmt}}</td>
@@ -348,9 +348,9 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     </tr>
     {{else if (eq kind 'group')}}
     <tr class="{{#if (eq depth 1)}}tax-group{{else}}tax-group-sub{{/if}}">
-      <td colspan="8" style="padding-left: {{depth}}0px">{{title}}{{#if bpTaxId}} · {{bpTaxId}}{{/if}}<span class="tax-count">{{#if (eq level 'rate')}}{{contactCount}} {{@root.meta.labels.contacts}}{{else}}{{invoiceCount}} {{@root.meta.labels.invoices}}{{/if}}</span></td>
-      {{!-- A null rate (a group mixing rates, a contact) prints blank; 0 (Exento) prints, as on screen. --}}
-      <td class="cell-amount">{{#if (eq rate null)}}{{else if (eq rate undefined)}}{{else}}{{formatNumber rate}}{{/if}}</td>
+      <td colspan="8" style="padding-left: {{depth}}0px">{{title}}{{#if bpTaxId}} · {{bpTaxId}}{{/if}}<span class="tax-count">{{#if (eq level 'rate')}}{{> taxCount n=contactCount singular=@root.meta.labels.contactCountOne plural=@root.meta.labels.contactCountMany}}{{else}}{{> taxCount n=invoiceCount singular=@root.meta.labels.invoiceCountOne plural=@root.meta.labels.invoiceCountMany}}{{/if}}</span></td>
+      {{!-- A null rate (a group mixing rates, a contact) prints blank; 0 (Exento) prints, as on screen, with its %. --}}
+      <td class="cell-amount">{{#if (eq rate null)}}{{else if (eq rate undefined)}}{{else}}{{formatNumber rate}} %{{/if}}</td>
       <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
       <td class="cell-amount">{{formatCurrency taxAmt}}</td>
       <td class="cell-amount">{{formatCurrency totalAmt}}</td>
@@ -359,13 +359,14 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
     <tr class="tax-invoice">
       <td style="padding-left: {{depth}}0px"><span class="doc-link" data-report-action="navigate-invoice" data-invoice-id="{{invoiceId}}">{{docNo}}</span></td>
       <td>{{docType}}</td>
-      <td class="tax-date">{{formatDateDisplay docDate}}</td>
-      <td class="tax-date">{{formatDateDisplay acctDate}}</td>
+      {{!-- The screen's date format: dd/MM/yyyy, MM/dd/yyyy in en_US (QA pass 1; was dd-MM-yyyy). --}}
+      <td class="tax-date">{{formatDateLocale docDate @root.meta.locale}}</td>
+      <td class="tax-date">{{formatDateLocale acctDate @root.meta.locale}}</td>
       <td>{{bPartner}}</td>
       <td>{{bpTaxId}}</td>
       <td>{{bpCountry}}</td>
       <td>{{bpRegion}}</td>
-      <td class="cell-amount">{{#if (eq rate null)}}{{else if (eq rate undefined)}}{{else}}{{formatNumber rate}}{{/if}}</td>
+      <td class="cell-amount">{{#if (eq rate null)}}{{else if (eq rate undefined)}}{{else}}{{formatNumber rate}} %{{/if}}</td>
       <td class="cell-amount">{{formatCurrency taxBaseAmt}}</td>
       <td class="cell-amount">{{formatCurrency taxAmt}}</td>
       <td class="cell-amount">{{formatCurrency totalAmt}}</td>
@@ -378,5 +379,9 @@ tfoot tr td { font-weight: bold; border-top: 2px solid #333; }
 <div class="report-empty">{{@root.meta.labels.noData}}</div>
 {{/if}}
 {{/inline}}
+
+{{!-- "1 factura" / "3 facturas" (QA pass 1; was "1 Facturas"): the singular label for one, the count and the plural
+      label otherwise, as the screen's `…One` keys. --}}
+{{#*inline "taxCount"}}{{#if (eq n 1)}}{{singular}}{{else}}{{n}} {{plural}}{{/if}}{{/inline}}
 
 </body></html>

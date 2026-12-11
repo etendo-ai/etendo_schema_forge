@@ -2103,6 +2103,14 @@ document type gets it for free.
 Tests: `ocr/__tests__/hasExtractedData.test.js`, `useOcrExtraction.vitest.jsx`,
 `OcrInlineUploader.vitest.jsx`.
 
+## OCR product memory for Invoice Inbox — ETP-6364
+
+`artifacts/purchase-invoice/decisions.json` maps `entities.lines.ocrMemory.sourceTextColumn`
+to `C_InvoiceLine.EM_Etgo_OcrMemory`. This backend mapping lets Invoice Inbox confirmation
+retain the original text for an OCR line alongside the selected product. The invoice line
+continues to show the reviewed description in its existing Description field. The source
+text stays internal to the matcher. See the [Invoice Inbox product memory flow](invoice-inbox.md#ocr-product-memory-etp-6364).
+
 ## OCR reader — product matching assigns only exact or near-identical matches silently
 
 Line products are looked up with `simSearch` (Product, `minSimPercent: 50`, `qtyResults: 3`; raised from 30 in ETP-5654 to cut low-similarity noise from the suggestions).
@@ -2129,8 +2137,7 @@ Line products are looked up with `simSearch` (Product, `minSimPercent: 50`, `qty
   tie at the highest value (e.g. "talla L" and "talla M" both at 96.7) nothing is assigned and the
   first candidate returned by the search is only suggested; a tie lower down (96, 94, 94) does not
   block. A missing, blank or non-numeric similarity (`undefined`, `''`, `NaN`, `"96.7%"`) never
-  qualifies. Two products with the same exact name stay ambiguous. The Java OCR review
-  (`OcrProductMatch`, `auto_matched` state) applies the same rule.
+  qualifies. Two products with the same exact name stay ambiguous. This threshold applies to the standalone purchase-invoice reader.
 - **Any other candidate** (highest similarity below 90, a tie at the top, or two products with the same
   exact name) → the line goes to the "Asociar productos" popup, where the best candidate is only **suggested**
   (ETP-5654): the row starts undecided and the suggestion shows as a one-click chip below the
@@ -3195,7 +3202,7 @@ The "Subir factura" panel on `/purchase-invoice/new` (`OcrInlineUploader`) accep
 - **Out of scope:** EXIF re-orientation (no re-encoding) and HEIC/TIFF (need Copilot work).
 - **Stored WEBP data type (ETP-5735 follow-up):** the core detects MIME types with Tika 0.9, which stores a WEBP as `application/octet-stream`, so the saved-record viewer sent it to `PdfViewer` ("Invalid PDF structure"). Backend: `NeoAttachmentStore` now corrects a blank/octet-stream data type after upload using `NeoAttachmentPolicy.resolveMimeType`. Frontend: `useMainAttachment` routes the viewer through `resolveAttachmentMime(dataType, fileName)` (`windows/custom/shared/attachmentFileTypes.js`), which falls back to the file extension for blank/octet-stream types, so attachments stored before the backend fix also render.
 - **Renamed files are attached under their real extension (ETP-5735, CP16):** the attachments API rejects a file whose content does not match its extension (`NeoAttachmentPolicy.validateContent`), so a PNG named `.pdf` was created as an invoice but never attached, and the failure was only a `console.warn`. `OcrInlineUploader` now uploads under `nameForOcrMime(name, sniffedMime)` (`ocrFileTypes.js`; the original name is kept when its extension already matches), using the MIME captured at extract time. If the attach still fails, a toast (`ocrAttachFailed`) tells the user to attach the document from the Attachments tab; navigation to the new invoice stays non-fatal.
-- **MCP parity (ETP-5735):** the MCP tools `etendo_request_document_extraction_upload` / `etendo_extract_invoice_document` accept the same formats (PDF, JPG/JPEG, PNG, WEBP) as the panel. The allow-list is the `ocr`-flagged entries of `NeoAttachmentPolicy` (`isOcrDocument`), the content must match the extension's signature, and an image staged document attaches as the main attachment like a PDF.
+- **MCP parity (ETP-5735):** the MCP tools `etendo_request_upload` (`purpose:"invoice_extraction"`) / `etendo_extract_invoice_document` accept the same formats (PDF, JPG/JPEG, PNG, WEBP) as the panel. The allow-list is the `ocr`-flagged entries of `NeoAttachmentPolicy` (`isOcrDocument`), the content must match the extension's signature, and an image staged document attaches as the main attachment like a PDF.
 
 ## Bespoke grid personal views
 
@@ -3343,3 +3350,14 @@ confirmed. See the flag entry in `flags-registry.json`.
 **Code.** `shared/invoiceRemittance.js` (amount rules), `shared/invoicePaymentBadge.js` (`remitted` /
 `partially-remitted` kinds), `shared/paymentStatuses.js` (`STATUS_REMITTED`, `STATUS_VOIDED`, `paymentAmountOnInvoice`), `shared/RemittanceInfoBanner.jsx`,
 `windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx` (grid), `windows/custom/purchase-invoice/PurchaseInvoiceTopbar.jsx` (topbar), `shared/InvoicePaymentHistoryModal.jsx`, `shared/useInvoicePreview.js`, `shared/InvoicePreview.jsx`, `shared/preview-cards/PaymentsCard.jsx`, `shared/PaymentDetailSidebarBase.jsx`, `shared/NewPaymentEntryModal.jsx`.
+
+## Manual payments and remittance methods — ETP-6247 CP-54
+
+A payment of a purchase invoice with a remittance method («Remesa de pago») is only generated from a remittance.
+«Añadir pago» opens with the method empty and the note «Esta factura se paga por remesa.»
+(`paymentMethodByRemittanceOut`) when the invoice's own method is a remittance one; choosing one by hand and
+confirming gets the 422 `ETGO_PaymentRemittanceMethodManual` («Los pagos con método de remesa solo se generan
+desde una remesa. …»), shown by the dialog as a toast (not the inline red line; the dialog stays open). «Devolución de remesa» is not offered as a method. A payment left in `RPAE` reads
+«Pendiente de ejecución» (amber, neutral amount) in the payments modal and the preview card, never «Pago
+depositado», and does not count as paid; it keeps its Reactivar. The «Ver remesa» block toast stays until it is
+closed. Details: `sales-invoice.md` (same dialog and rules) and `payment-out.md`.

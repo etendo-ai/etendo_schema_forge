@@ -11,8 +11,11 @@ import { filterPostingActions } from '@/lib/capabilityVisibility.js';
 import { useRecordToolbar, useRecordToolbarOverflow } from './record-toolbar/RecordToolbarContext.js';
 import OverflowMenuItems from './record-toolbar/OverflowMenuItems.jsx';
 
-/** How long the remittance-block toast stays up, so the user can press "View remittance". */
-const REMITTANCE_BLOCK_TOAST_MS = 10000;
+/**
+ * How long the remittance-block toast stays up: until the user closes it (ETP-6247 QA), so there is
+ * time to read it and press "View remittance". It carries a close button for that reason.
+ */
+const REMITTANCE_BLOCK_TOAST_MS = Infinity;
 
 // ETP-6247 CP-43: blocked because the invoice sits in a remittance (not fiscal). Same rule:
 // nothing is un-posted or saved; the toast names the remittance and offers to open it.
@@ -21,7 +24,7 @@ function notifyRemittanceReactivationBlocked(data, ui, navigate) {
   const message = formatReactivateInRemittance(remittances, remittances[0]?.status, ui);
   const firstId = remittances[0]?.id;
   toast.error(message ?? ui('actionFailed'), firstId && navigate
-    ? { duration: REMITTANCE_BLOCK_TOAST_MS, action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${firstId}`) } }
+    ? { duration: REMITTANCE_BLOCK_TOAST_MS, closeButton: true, action: { label: ui('viewRemittance'), onClick: () => navigate(`/remittance/${firstId}`) } }
     : undefined);
 }
 
