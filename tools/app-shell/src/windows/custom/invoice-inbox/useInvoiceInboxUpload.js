@@ -65,6 +65,17 @@ function reasonOf(patch) {
   return patch.reasonText ? { reasonText: patch.reasonText } : { reasonKey: patch.reasonKey };
 }
 
+/** Turns the 0..1 upload fractions into whole percents and reports only when the percent changes. */
+function createProgressReporter(onPercent) {
+  let lastPercent = null;
+  return (fraction) => {
+    const percent = Math.min(100, Math.floor(fraction * 100));
+    if (percent === lastPercent) return;
+    lastPercent = percent;
+    onPercent(percent);
+  };
+}
+
 /**
  * ETP-6049 — the upload queue of the Invoice Inbox: one request per file, two at a time.
  *
@@ -134,44 +145,53 @@ export function useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped } = {}) 
     handlersRef.current.onStopped?.(reason);
   }, []);
 
+  /** Remembers the id of a delivered document so the list marks it as new and the page polls it. */
+  const trackAcceptedDocument = useCallback((result) => {
+    if (result.status !== 'accepted' || !result.id || !mountedRef.current) return;
+    setFreshIds((prev) => (prev.has(result.id) ? prev : new Set(prev).add(result.id)));
+    setAcceptedIds((prev) => (prev.has(result.id) ? prev : new Set(prev).add(result.id)));
+  }, []);
+
+  /** Applies the answer of the server to the job's card; may stop the rest of the queue. */
+  const settleAnswer = useCallback((job, aborter, result) => {
+    trackAcceptedDocument(result);
+    const { patch, stopCode } = outcomePatch(result);
+    const accepted = patch.status === ITEM_ACCEPTED;
+    if (accepted || !patch.retryable) jobsRef.current.delete(job.key);
+    patchItem(job.key, { ...patch, progress: accepted ? 100 : undefined });
+    if (accepted && mountedRef.current) handlersRef.current.onAccepted?.();
+    if (stopCode && !aborter.cancelled) stopQueue(reasonOf(patch));
+  }, [patchItem, stopQueue, trackAcceptedDocument]);
+
+  /** Applies a thrown upload to the job's card: a user abort is silent, anything else fails the card. */
+  const settleFailure = useCallback((job, aborter, err) => {
+    if (aborter.cancelled) {
+      // The user's own abort: the card is already gone and nothing is reported. The server may have
+      // received the file before the abort, so the list is refreshed.
+      if (mountedRef.current) handlersRef.current.onAccepted?.();
+      return;
+    }
+    const { patch, stops } = errorOutcome(err);
+    if (!patch.retryable) jobsRef.current.delete(job.key);
+    patchItem(job.key, { ...patch, progress: undefined });
+    if (patch.status === ITEM_UNCONFIRMED && mountedRef.current) handlersRef.current.onAccepted?.();
+    if (stops) stopQueue(reasonOf(patch));
+  }, [patchItem, stopQueue]);
+
   const runJob = useCallback(async (job) => {
     const aborter = { controller: new AbortController(), cancelled: false };
     abortersRef.current.set(job.key, aborter);
     patchItem(job.key, { status: ITEM_UPLOADING, progress: null });
-    let lastPercent = null;
-    const onProgress = (fraction) => {
-      const percent = Math.min(100, Math.floor(fraction * 100));
-      if (percent === lastPercent) return;
-      lastPercent = percent;
-      patchItem(job.key, { progress: percent });
-    };
+    const onProgress = createProgressReporter((percent) => patchItem(job.key, { progress: percent }));
     try {
       const result = await uploadInboxFile(apiFetch, job.file, { signal: aborter.controller.signal, onProgress });
-      if (result.status === 'accepted' && result.id && mountedRef.current) {
-        setFreshIds((prev) => (prev.has(result.id) ? prev : new Set(prev).add(result.id)));
-        setAcceptedIds((prev) => (prev.has(result.id) ? prev : new Set(prev).add(result.id)));
-      }
-      const { patch, stopCode } = outcomePatch(result);
-      if (patch.status === ITEM_ACCEPTED || !patch.retryable) jobsRef.current.delete(job.key);
-      patchItem(job.key, { ...patch, progress: patch.status === ITEM_ACCEPTED ? 100 : undefined });
-      if (patch.status === ITEM_ACCEPTED && mountedRef.current) handlersRef.current.onAccepted?.();
-      if (stopCode && !aborter.cancelled) stopQueue(reasonOf(patch));
+      settleAnswer(job, aborter, result);
     } catch (err) {
-      if (aborter.cancelled) {
-        // The user's own abort: the card is already gone and nothing is reported. The server may have
-        // received the file before the abort, so the list is refreshed.
-        if (mountedRef.current) handlersRef.current.onAccepted?.();
-        return;
-      }
-      const { patch, stops } = errorOutcome(err);
-      if (!patch.retryable) jobsRef.current.delete(job.key);
-      patchItem(job.key, { ...patch, progress: undefined });
-      if (patch.status === ITEM_UNCONFIRMED && mountedRef.current) handlersRef.current.onAccepted?.();
-      if (stops) stopQueue(reasonOf(patch));
+      settleFailure(job, aborter, err);
     } finally {
       abortersRef.current.delete(job.key);
     }
-  }, [apiFetch, patchItem, stopQueue]);
+  }, [apiFetch, patchItem, settleAnswer, settleFailure]);
 
   const pump = useCallback(() => {
     while (mountedRef.current && activeRef.current < UPLOAD_CONCURRENCY && queueRef.current.length) {

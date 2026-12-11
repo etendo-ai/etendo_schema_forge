@@ -87,9 +87,9 @@ function useInboxPolling(apiFetch, list, resetKey, acceptedIds, panelOpenRef) {
     const changed = left.length > 0;
     // While the review panel is open the list must not be reset to page 1 (it would shift the panel's previous / next walk):
     // only the counters refresh, and the panel's close reconciles the list (`refreshReviewed`).
-    if (changed && panelOpenRef.current) reloadCounts();
     // A row that finished into another tab's status (PROCESSING -> ERROR in Pendientes) leaves the tab: refetch it (this also reloads the counters).
-    else if (changed && !reloadIfLeftTab(fresh)) reloadCounts();
+    // `reloadIfLeftTab` is only asked while the panel is closed, as before.
+    if (changed && (panelOpenRef.current || !reloadIfLeftTab(fresh))) reloadCounts();
     return changed;
   }, [apiFetch, replaceRows, reloadCounts, reloadIfLeftTab, panelOpenRef]);
   useProcessingRowsPoll({ ids, poll, resetKey });

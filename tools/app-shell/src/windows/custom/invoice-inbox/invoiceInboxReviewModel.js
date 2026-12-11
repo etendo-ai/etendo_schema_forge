@@ -664,32 +664,43 @@ export function applyOperationLocally(document, op, hint = {}) {
 
 const linesOf = (doc) => (Array.isArray(doc.lines) ? doc.lines : []);
 
-function localSetHeader(doc, op, hint) {
-  const next = { ...doc.header };
-  if ('documentNo' in op) next.documentNo = op.documentNo;
-  if ('invoiceDate' in op) {
-    if (op.invoiceDate) next.invoiceDate = op.invoiceDate;
-    else delete next.invoiceDate;
-  }
-  if ('dueDate' in op) next.dueDate = op.dueDate;
-  // The global discount (ETP-6361): null or 0 removes it (the key is absent when there is none).
-  if ('discount' in op) {
-    if (op.discount == null || Number(op.discount) === 0) delete next.discount;
-    else next.discount = op.discount;
-  }
-  if ('paymentTermId' in op) {
-    next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
-    next.proposedPaymentTerms = null;
-  }
+/** The invoice date: an empty value removes the key. */
+function applyLocalInvoiceDate(next, op) {
+  if (op.invoiceDate) next.invoiceDate = op.invoiceDate;
+  else delete next.invoiceDate;
+}
+
+/** The global discount (ETP-6361): null or 0 removes it (the key is absent when there is none). */
+function applyLocalDiscount(next, op) {
+  if (op.discount == null || Number(op.discount) === 0) delete next.discount;
+  else next.discount = op.discount;
+}
+
+/** What an edit of the due date, the payment terms or the invoice date invalidates in the header. */
+function resetLocalPaymentNotices(next, op) {
+  const paymentEdit = 'dueDate' in op || 'paymentTermId' in op;
   // An explicit payment edit ends the "the printed date could not be used" notice of initialization.
-  if ('dueDate' in op || 'paymentTermId' in op) next.printedDueUnreachable = false;
+  if (paymentEdit) next.printedDueUnreachable = false;
   // The server decides why a date moved; until it answers, the explanation of the previous value
   // must not stay on a value the user just changed.
-  if ('dueDate' in op || 'paymentTermId' in op || 'invoiceDate' in op) {
+  if (paymentEdit || 'invoiceDate' in op) {
     next.requestedDueDate = 'dueDate' in op ? (op.dueDate || null) : null;
     next.dueDateShifted = false;
     next.paymentError = null;
   }
+}
+
+function localSetHeader(doc, op, hint) {
+  const next = { ...doc.header };
+  if ('documentNo' in op) next.documentNo = op.documentNo;
+  if ('invoiceDate' in op) applyLocalInvoiceDate(next, op);
+  if ('dueDate' in op) next.dueDate = op.dueDate;
+  if ('discount' in op) applyLocalDiscount(next, op);
+  if ('paymentTermId' in op) {
+    next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
+    next.proposedPaymentTerms = null;
+  }
+  resetLocalPaymentNotices(next, op);
   return { ...doc, header: next };
 }
 

@@ -108,8 +108,11 @@ function NewRowBar({ id, label }) {
  */
 export function UploadDateCell({ row, locale, ui, fresh = false }) {
   const day = formatWallClock(row.created, locale, DAY_PARTS);
-  const bar = fresh ? <NewRowBar id={row.id} label={ui?.('invoiceInboxRowNew')} /> : null;
-  if (!day) return <>{bar}<Muted>{EMPTY}</Muted></>;
+  const bar = fresh ? <NewRowBar
+    id={row.id}
+    label={ui?.('invoiceInboxRowNew')}
+    data-testid="NewRowBar__85f13c" /> : null;
+  if (!day) return <>{bar}<Muted data-testid="Muted__85f13c">{EMPTY}</Muted></>;
   const time = formatWallClock(row.created, locale, { hour: '2-digit', minute: '2-digit' });
   return (
     <div className="whitespace-nowrap" data-testid={`invoice-inbox-upload-date-${row.id}`}>

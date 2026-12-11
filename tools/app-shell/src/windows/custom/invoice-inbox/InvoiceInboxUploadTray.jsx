@@ -75,7 +75,7 @@ function RemoveButton({ item, index, onRemove }) {
       className="flex h-6 w-6 flex-none items-center justify-center rounded-md text-muted-foreground hover:bg-muted"
       data-testid={`invoice-inbox-upload-item-remove-${index}`}
     >
-      <XIcon className="h-3.5 w-3.5" aria-hidden="true" />
+      <XIcon className="h-3.5 w-3.5" aria-hidden="true" data-testid="XIcon__fad457" />
     </button>
   );
 }
@@ -87,7 +87,7 @@ function ItemStatus({ item, index, onRemove, onRetry }) {
   if (item.status === ITEM_ACCEPTED) {
     return (
       <span className={`${CHIP} bg-status-success/20 text-status-success-foreground`} data-testid={`invoice-inbox-upload-item-chip-${index}`}>
-        <CheckIcon className="h-3 w-3" aria-hidden="true" />
+        <CheckIcon className="h-3 w-3" aria-hidden="true" data-testid="CheckIcon__fad457" />
         {ui('invoiceInboxUploadChipDone')}
       </span>
     );
@@ -98,7 +98,10 @@ function ItemStatus({ item, index, onRemove, onRetry }) {
     return (
       <>
         <span className={`${CHIP} ${tone}`} data-testid={`invoice-inbox-upload-item-chip-${index}`}>
-          <WarningCircleIcon className="h-3 w-3" aria-hidden="true" />
+          <WarningCircleIcon
+            className="h-3 w-3"
+            aria-hidden="true"
+            data-testid="WarningCircleIcon__fad457" />
           {ui(refused ? 'invoiceInboxUploadChipError' : 'invoiceInboxUploadChipUnconfirmed')}
         </span>
         {refused && item.retryable && (
@@ -109,11 +112,18 @@ function ItemStatus({ item, index, onRemove, onRetry }) {
             className="inline-flex flex-none items-center gap-1 text-xs font-medium text-foreground underline underline-offset-2 hover:text-primary"
             data-testid={`invoice-inbox-upload-item-retry-${index}`}
           >
-            <ArrowClockwiseIcon className="h-3.5 w-3.5" aria-hidden="true" />
+            <ArrowClockwiseIcon
+              className="h-3.5 w-3.5"
+              aria-hidden="true"
+              data-testid="ArrowClockwiseIcon__fad457" />
             {ui('invoiceInboxUploadRetry')}
           </button>
         )}
-        <RemoveButton item={item} index={index} onRemove={onRemove} />
+        <RemoveButton
+          item={item}
+          index={index}
+          onRemove={onRemove}
+          data-testid="RemoveButton__fad457" />
       </>
     );
   }
@@ -123,7 +133,11 @@ function ItemStatus({ item, index, onRemove, onRetry }) {
         <span className="flex-none text-xs text-muted-foreground" data-testid={`invoice-inbox-upload-item-queued-${index}`}>
           {ui('invoiceInboxUploadQueued')}
         </span>
-        <RemoveButton item={item} index={index} onRemove={onRemove} />
+        <RemoveButton
+          item={item}
+          index={index}
+          onRemove={onRemove}
+          data-testid="RemoveButton__fad457" />
       </>
     );
   }
@@ -134,11 +148,19 @@ function ItemStatus({ item, index, onRemove, onRetry }) {
           {`${item.progress}%`}
         </span>
       )}
-      <ProgressRing percent={item.progress} index={index} label={ui('invoiceInboxUploadProgressAria', { name: item.name })} />
+      <ProgressRing
+        percent={item.progress}
+        index={index}
+        label={ui('invoiceInboxUploadProgressAria', { name: item.name })}
+        data-testid="ProgressRing__fad457" />
       <span className="flex-none text-xs text-muted-foreground" data-testid={`invoice-inbox-upload-item-size-${index}`}>
         {formatFileSize(item.size, locale)}
       </span>
-      <RemoveButton item={item} index={index} onRemove={onRemove} />
+      <RemoveButton
+        item={item}
+        index={index}
+        onRemove={onRemove}
+        data-testid="RemoveButton__fad457" />
     </>
   );
 }
@@ -243,7 +265,7 @@ export default function InvoiceInboxUploadTray({ items, finished, pending = 0, o
           )}
           {complete && (
             <span className={`${CHIP} ${CHIP_TONES.success}`} data-testid="invoice-inbox-upload-complete">
-              <CheckIcon className="h-3 w-3" aria-hidden="true" />
+              <CheckIcon className="h-3 w-3" aria-hidden="true" data-testid="CheckIcon__fad457" />
               {ui('invoiceInboxUploadComplete')}
             </span>
           )}

@@ -303,7 +303,8 @@ export async function reprocessInboxDocuments(apiFetch, ids) {
 
 /** Maps `apiFetch`'s `onUploadProgress` event to a 0..1 fraction; ignored without a computable total. */
 function reportUploadProgress({ loaded, total, lengthComputable }, onProgress) {
-  if (!lengthComputable || !(total > 0)) return;
+  const hasComputableTotal = lengthComputable && total > 0;
+  if (!hasComputableTotal) return;
   onProgress(Math.min(1, Math.max(0, loaded / total)));
 }
 
