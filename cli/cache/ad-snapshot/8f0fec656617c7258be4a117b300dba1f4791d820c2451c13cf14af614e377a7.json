@@ -11438,7 +11438,7 @@
       ]
     },
     "4bc12fadc3f4675f289d036b6b78cded78314e733c80834fa999e947d67ec251": {
-      "checksum": "41c4a7fefcc4299144c153661f254c7420610fef863e2e6b6db62a416bbcb90a",
+      "checksum": "35dedd19177e2db73fa35d2d84e74bd1ce63bfb5fe0c6c95c83cfc22c11037f3",
       "params": [
         "183"
       ],
@@ -13194,6 +13194,12 @@
           "ad_table_id": "333",
           "columnname": "EM_Etgo_Discount",
           "position": "58"
+        },
+        {
+          "ad_column_id": "1E6DFDD3A88C4558BD02526FB11ACB9F",
+          "ad_table_id": "333",
+          "columnname": "EM_Etgo_OcrMemory",
+          "position": null
         },
         {
           "ad_column_id": "2A62D8630504493E97A5932B16CCACAB",
