@@ -514,7 +514,7 @@ const BACKEND_ERROR_KEY_MAP = {
   // ETP-6413 — com.etendoerp.go ProcessedOrderDimensionFence: project / cost center of a processed
   // sales order (header or line). Same stale-screen-only, generic-sentence rationale as above.
   ETGO_ProcessedOrderDimensionsLocked: 'backendError.processedOrderDimensionsLocked',
-  // ETP-6413 — com.etendoerp.go InactiveDimensionFence: a dimension (e.g. project) set while its
+  // ETP-6413 — com.etendoerp.go InactiveDimensionFence: a dimension (project or costcenter) set while its
   // accounting dimension is inactive in the accounting schema. `messageParams.fields` is dropped:
   // generic sentence, same rationale as the dimension-lock entries above.
   ETGO_AccountingDimensionInactive: 'backendError.accountingDimensionInactive',
