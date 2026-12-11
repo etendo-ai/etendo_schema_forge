@@ -319,6 +319,18 @@ export function zoneName(zone, { epoch = Date.now(), locale } = {}) {
 }
 
 /**
+ * The short zone name next to a time in a compact cell (`CET`, `GMT-3`, `UTC`): `Intl`
+ * `timeZoneName: 'short'` in the UI locale, `UTC` for a UTC zone id, the offset when `Intl` gives none.
+ *
+ * @param {string} zone IANA zone id
+ * @param {{epoch?: number, locale?: string}} [options]
+ */
+export function zoneShortName(zone, { epoch = Date.now(), locale } = {}) {
+  if (UTC_ZONES.has(zone)) return 'UTC';
+  return intlZoneName(zone, epoch, locale, 'short') ?? zoneOffsetLabel(zone, epoch);
+}
+
+/**
  * A zone name as the helper text under a date field: first letter upper-cased in the UI locale
  * (*Hora de Argentina*); `null` for no name.
  *
@@ -337,6 +349,7 @@ export function capitalizeZoneName(name, locale) {
  * - `label` the browser zone's name now (*hora de Argentina*, {@link zoneName}), for
  *   column headers, subtitles and sentences; `fieldHint` the same name capitalised (*Hora de
  *   Argentina*), the helper text under the dialog's date fields;
+ * - `shortLabelAt(shown)` the short name (`GMT-3`, `CET`) at a shown wall clock, for compact cells;
  * - `labelAt(shown)` the name at a shown (browser) wall clock — the same as `label` except when it
  *   falls back to the offset across a DST change — for a datetime inside a sentence.
  *
@@ -351,7 +364,7 @@ export function createZoneView(serverZone, viewerZone = browserTimeZone(), refer
   const active = isKnownTimeZone(serverZone) && isKnownTimeZone(viewerZone);
   if (!active) {
     return {
-      active: false, show: (raw) => raw, send: (raw) => raw, label: null, fieldHint: null, labelAt: () => null,
+      active: false, show: (raw) => raw, send: (raw) => raw, label: null, fieldHint: null, labelAt: () => null, shortLabelAt: () => null,
     };
   }
   const epoch = reference.getTime();
@@ -365,6 +378,10 @@ export function createZoneView(serverZone, viewerZone = browserTimeZone(), refer
     labelAt: (shown) => {
       const p = parseWallClock(shown);
       return p ? zoneName(viewerZone, { epoch: wallClockToEpoch(p, viewerZone), locale }) : label;
+    },
+    shortLabelAt: (shown) => {
+      const p = parseWallClock(shown);
+      return zoneShortName(viewerZone, { epoch: p ? wallClockToEpoch(p, viewerZone) : epoch, locale });
     },
   };
 }

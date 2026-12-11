@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { LinkSimpleIcon, PlusIcon, PrinterIcon } from '@phosphor-icons/react';
+import { CalendarBlankIcon, LinkSimpleIcon, PlusIcon, PrinterIcon } from '@phosphor-icons/react';
 import { DistinctValuesFilter } from '@etendo-ai/app-shell-core/components/ui/distinct-values-filter.jsx';
 import { useUI, useLocaleSwitch } from '@/i18n';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
@@ -29,7 +29,7 @@ import {
 import { formatRate } from './conversionRatesFormat.js';
 
 // Same chrome as ListView's toolbar icon buttons (outline Button, 40px square, grey icon).
-const ICON_BUTTON_CLASS = 'h-10 w-10 rounded-lg bg-card p-0 font-normal text-[#828FA3] hover:bg-[hsl(var(--muted))] hover:text-[#828FA3] [&_svg]:size-5';
+const ICON_BUTTON_CLASS = 'h-10 w-10 rounded-lg border-[hsl(var(--border-control))] bg-card p-0 font-normal text-muted-foreground shadow-sm hover:bg-[hsl(var(--muted))] hover:text-muted-foreground [&_svg]:size-5';
 const DEFAULT_SORT = { key: 'validFromDate', direction: 'desc' };
 const PERIOD_LABEL = {
   last30: 'convRatePeriodLast30',
@@ -287,8 +287,8 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
     if (filters.currencyId) setExpanded((prev) => (prev.has(filters.currencyId) ? prev : new Set(prev).add(filters.currencyId)));
   }, [filters.currencyId]);
   const sortColumns = useMemo(() => [
-    { key: 'validFromDate', labels: { [locale]: ui('convRateValidFromDateTime') } },
-    { key: 'validToDate', labels: { [locale]: ui('convRateValidToDateTime') } },
+    { key: 'validFromDate', labels: { [locale]: ui('convRateValidFrom') } },
+    { key: 'validToDate', labels: { [locale]: ui('convRateValidTo') } },
     { key: 'multipleRateBy', labels: { [locale]: ui('convRateOneOrg', { currency: orgIso ?? '' }) } },
   ], [ui, locale, orgIso]);
   const selectSort = useCallback((key) => {
@@ -378,7 +378,7 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-auto rounded-tl-2xl bg-card" data-testid="convrate-page">
       <div className="flex flex-col gap-5 px-4 pb-8 pt-3">
-        <div className="flex flex-wrap items-center justify-between gap-2" data-testid="convrate-toolbar">
+        <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 p-2" data-testid="convrate-toolbar">
           <div className="flex flex-wrap items-center gap-2" data-testid="convrate-filters">
             <DistinctValuesFilter
               value={filters.currencyId}
@@ -407,7 +407,13 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
               value={filters.period}
               onChange={(v) => updateFilters({ period: v || DEFAULT_PERIOD })}
               codes={[...PERIODS]}
-              labelFor={(p) => ui(PERIOD_LABEL[p])}
+              labelFor={(p) => (
+                <span className="inline-flex items-center gap-1">
+                  <CalendarBlankIcon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" data-testid="CalendarBlankIcon__convrate-period" />
+                  {ui(PERIOD_LABEL[p])}
+                </span>
+              )}
+              renderLabel={(p) => ui(PERIOD_LABEL[p])}
               allLabel={null}
               heading={ui('convRatePeriod')}
               searchable={false}
@@ -462,14 +468,14 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
               onClick={() => setPrintOpen(true)}
               aria-label={ui('print')}
               title={ui('print')}
-              className={ICON_BUTTON_CLASS}
+              className={`${ICON_BUTTON_CLASS} h-9 w-9`}
               data-testid="convrate-print">
               <PrinterIcon className="h-5 w-5" data-testid="PrinterIcon__convrate" />
             </Button>
             <Button
               type="button"
               onClick={openNewCurrency}
-              className="h-10 gap-2 rounded-lg pl-2 pr-3 text-sm font-medium [&_svg]:size-5"
+              className="h-10 gap-1 rounded-lg px-3 py-2 text-sm font-medium [&_svg]:size-5"
               data-testid="convrate-new-currency">
               <PlusIcon className="h-5 w-5" data-testid="PlusIcon__convrate" />
               {ui('convRateNewCurrency')}

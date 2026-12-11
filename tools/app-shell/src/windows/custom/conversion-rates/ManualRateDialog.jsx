@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { splitWallClock, joinWallClock } from '@/components/ui/date-time-field-model.js';
 import { Button } from '@/components/ui/button';
+import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
 import { FIELD_HEIGHT } from '@/components/ui/formDensity';
 import { Field, MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchSelect.jsx';
@@ -131,7 +132,8 @@ function PreviewLine({ item, zone, ui }) {
 function SummaryCallout({ title, children }) {
   return (
     <div
-      className="flex items-start gap-2.5 rounded-lg border-l-4 border-[#0075AD] bg-[#F0FAFF] px-3.5 py-3 text-[13px] text-[#0075AD]"
+      className="flex items-start gap-2.5 rounded-lg border-l-4 px-3.5 py-3 text-[13px]"
+      style={{ background: TONE_STYLES.info.background, color: TONE_STYLES.info.color, borderLeftColor: TONE_STYLES.info.color }}
       data-testid="convrate-dialog-summary">
       <InfoIcon className="mt-px h-4 w-4 shrink-0" aria-hidden="true" data-testid="InfoIcon__convrate-summary" />
       <div className="flex flex-col gap-1.5">

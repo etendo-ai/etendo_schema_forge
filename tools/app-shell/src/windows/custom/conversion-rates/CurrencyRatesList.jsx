@@ -1,4 +1,5 @@
 import { Fragment } from 'react';
+import { PlusIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import {
@@ -15,29 +16,34 @@ import {
   wallClockDate, wallClockTime, withZone,
 } from './conversionRatesModel.js';
 
-/** Expand toggle, Divisa, Tipo de cambio, Vigente desde and Acciones. */
-const COL_COUNT = 5;
+/** Columns of the list: toggle, ISO avatar, name + origin, Tipo de cambio, Vigente desde, Acciones. */
+const COL_COUNT = 6;
 
-/** Column header row of the list and of the per-currency rate table (12px semibold labels). */
-const HEADER_ROW = 'h-10 hover:bg-transparent [&_th]:h-10 [&_th]:text-xs [&_th]:font-semibold [&_th]:leading-4 [&_th]:text-foreground';
+/** Header row of the list and of the per-currency rate table: 40px, 12/16 semibold labels (Figma). */
+const HEADER_ROW = 'h-10 border-b border-border hover:bg-transparent [&_th]:h-10 [&_th]:px-3 [&_th]:text-xs [&_th]:font-semibold [&_th]:leading-4 [&_th]:tracking-[-0.005em] [&_th]:text-foreground';
 
 /** Elements inside the currency row that handle their own click: the row must not toggle on them. */
 const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"]';
 
 /**
- * Currency (parent) row, MovementsTable's expandable-row recipe: card background, lifted with a
- * shadow on hover, the whole row toggles; while open it keeps the design's muted background.
+ * Currency (parent) row ("Fila Divisas", 62px): white while closed, the whole row on the muted
+ * background while open; the whole row toggles.
  */
 function currencyRowClassName(expanded) {
   return [
-    'group relative cursor-pointer transition-shadow',
-    expanded ? 'z-20 bg-muted hover:bg-muted' : 'bg-card hover:bg-card hover:z-10 hover:shadow-lg',
+    'group relative h-[62px] cursor-pointer border-b border-border',
+    expanded ? 'bg-muted hover:bg-muted' : 'bg-card hover:bg-card',
   ].join(' ');
 }
 
 /** A click (or press) on a control of the row belongs to the control, never to the row toggle. */
 function ownedByControl(event) {
   return Boolean(event.target?.closest?.(INTERACTIVE_SELECTOR));
+}
+
+/** `18/11/2026 14:30` → `18/11/2026 · 14:30` (the design's date and time separator). */
+function dateDotTime(text) {
+  return text ? text.replace(/^(\S+) (\S+)$/, '$1 · $2') : text;
 }
 
 /**
@@ -57,21 +63,21 @@ export function currencySubtitle(entry, ui, today = wallClockDate(nowWallClock()
 }
 
 /**
- * "Vigente desde" cell: the date and, below, the time with the viewer's zone (manual) or the last
+ * "Vigente desde" cell: the date and, below, the time with the SHORT zone (manual) or the last
  * download (automatic, {@link currencySubtitle}).
  */
 function SinceCell({ entry, iso, zone, ui }) {
   const shown = entry.validFrom ? zone.show(entry.validFrom) : null;
-  const detail = entry.automatic
-    ? currencySubtitle(entry, ui, undefined, zone)
-    : shown && withZone(wallClockTime(shown), zone.labelAt(shown), ui);
+  let detail = null;
+  if (entry.automatic) detail = currencySubtitle(entry, ui, undefined, zone);
+  else if (shown) detail = [wallClockTime(shown), zone.shortLabelAt(shown)].filter(Boolean).join(' ');
   return (
-    <span className="flex flex-col leading-tight" data-testid={`convrate-currency-since-${iso}`}>
-      <span className="font-medium text-foreground">{shown ? formatWallClockDate(shown) : '—'}</span>
+    <div className="flex flex-col gap-0.5" data-testid={`convrate-currency-since-${iso}`}>
+      <span className="text-sm leading-5 text-foreground">{shown ? formatWallClockDate(shown) : '—'}</span>
       {detail && (
-        <span className="text-xs text-muted-foreground" data-testid={`convrate-currency-subtitle-${iso}`}>{detail}</span>
+        <span className="text-xs leading-4 text-muted-foreground" data-testid={`convrate-currency-subtitle-${iso}`}>{detail}</span>
       )}
-    </span>
+    </div>
   );
 }
 
@@ -87,53 +93,54 @@ function CurrencyRow({ entry, orgIso, expanded, onToggle, onNewRate, zone, ui })
       onClick={toggleFromRow}
       data-expanded={expanded ? 'true' : 'false'}
       data-testid={`convrate-currency-${iso}`}>
-      <TableCell className="w-10" data-testid="TableCell__convrate-toggle">
+      <TableCell className="py-2 pl-2 pr-0" data-testid="TableCell__convrate-toggle">
         <RowExpandToggle
+          compact
           expanded={expanded}
           onToggle={onToggle}
           stopPropagation
           iconTestId={`convrate-currency-toggle-icon-${iso}`}
           data-testid={`convrate-currency-toggle-${iso}`} />
       </TableCell>
-      <TableCell className="whitespace-normal" data-testid="TableCell__convrate-currency">
-        <div className="flex items-center gap-3 text-foreground">
-          <CurrencyIsoAvatar iso={iso} data-testid={`convrate-currency-avatar-${iso}`} />
-          <div className="flex min-w-0 flex-col items-start gap-1">
-            <span className="font-semibold leading-tight">{entry.name || iso}</span>
-            <OriginBadge automatic={entry.automatic} ui={ui} data-testid={`convrate-currency-origin-${iso}`} />
-          </div>
+      <TableCell className="py-2 pl-3 pr-0" data-testid="TableCell__convrate-avatar">
+        <CurrencyIsoAvatar iso={iso} data-testid={`convrate-currency-avatar-${iso}`} />
+      </TableCell>
+      <TableCell className="whitespace-normal px-3 py-2" data-testid="TableCell__convrate-currency">
+        <div className="flex min-w-0 flex-col items-start gap-0.5">
+          <span className="text-sm font-semibold leading-5 text-foreground">{entry.name || iso}</span>
+          <OriginBadge automatic={entry.automatic} ui={ui} data-testid={`convrate-currency-origin-${iso}`} />
         </div>
       </TableCell>
-      <TableCell className="whitespace-normal" data-testid="TableCell__convrate-currency-rate">
+      <TableCell className="whitespace-normal px-3 py-2" data-testid="TableCell__convrate-currency-rate">
         {entry.rate != null && (
-          <span className="flex flex-col leading-tight">
-            <span className="font-semibold" data-testid={`convrate-currency-rate-${iso}`}>
+          <div className="flex flex-col gap-0.5">
+            <span className="text-sm font-semibold leading-5 text-foreground" data-testid={`convrate-currency-rate-${iso}`}>
               {`${formatRate(entry.rate)} ${iso}`}
             </span>
-            <span className="text-xs text-muted-foreground" data-testid={`convrate-currency-per-${iso}`}>
+            <span className="text-xs leading-4 text-muted-foreground" data-testid={`convrate-currency-per-${iso}`}>
               {ui('convRatePerOne', { currency: orgIso })}
             </span>
-          </span>
+          </div>
         )}
       </TableCell>
-      <TableCell className="whitespace-normal" data-testid="TableCell__convrate-currency-since">
+      <TableCell className="whitespace-normal px-3 py-2" data-testid="TableCell__convrate-currency-since">
         <SinceCell entry={entry} iso={iso} zone={zone} ui={ui} />
       </TableCell>
-      <TableCell className="w-[140px] text-right" data-testid="TableCell__convrate-currency-actions">
+      <TableCell className="px-3 py-0" data-testid="TableCell__convrate-currency-actions">
         {!entry.automatic && (
           <Button
             type="button"
             variant="secondary"
-            size="sm"
             onClick={(e) => {
               e.stopPropagation();
               onNewRate(entry);
             }}
             onPointerDown={(e) => e.stopPropagation()}
             onMouseDown={(e) => e.stopPropagation()}
-            className="whitespace-nowrap text-[13px] font-medium"
+            className="h-8 gap-1 whitespace-nowrap rounded-lg bg-muted px-2 py-1 text-sm font-medium leading-6 text-foreground shadow-none hover:bg-muted/70"
             data-testid={`convrate-currency-new-rate-${iso}`}>
-            {ui('convRateNewRateLink')}
+            <PlusIcon className="!size-5 text-muted-foreground" aria-hidden="true" data-testid={`convrate-currency-new-rate-icon-${iso}`} />
+            {ui('convRateNewRateLabel')}
           </Button>
         )}
       </TableCell>
@@ -141,6 +148,7 @@ function CurrencyRow({ entry, orgIso, expanded, onToggle, onNewRate, zone, ui })
   );
 }
 
+/** Header of the rate table inside an expanded currency; its columns are fixed by `RatesColgroup`. */
 function RatesHeader({ entry, orgIso, ui }) {
   return (
     <TableRow className={HEADER_ROW} data-testid={`convrate-rates-header-${entry.isoCode}`}>
@@ -156,39 +164,53 @@ function RatesHeader({ entry, orgIso, ui }) {
   );
 }
 
+/** Fixed widths of the rate table (Figma): Válido desde 220, Válido hasta 220, Estado 180, rates 200 + 200. */
+function RatesColgroup() {
+  return (
+    <colgroup>
+      <col style={{ width: 220 }} />
+      <col style={{ width: 220 }} />
+      <col style={{ width: 180 }} />
+      <col style={{ width: 200 }} />
+      <col style={{ width: 200 }} />
+      <col />
+    </colgroup>
+  );
+}
+
 /**
- * A rate row: the shared "Fila" lift of the app's lists (DataTable `lift-always`, the document
- * lines) — transparent at rest; on hover an opaque card background, Shadows/lg raised over the
- * next row, its own bottom line hidden and the grey line above it kept — on every row, automatic
- * or manual. Only a manual row adds the
- * hover Modificar / Eliminar of `ListModalRowActions` (the Condiciones de pago row actions).
+ * A rate row (40px): transparent at rest; on hover the shared lift of the app's lists (opaque card
+ * background, shadow, its own bottom line hidden) — on every row, automatic or manual. Only a
+ * manual row adds the hover Modificar / Eliminar of `ListModalRowActions`.
  */
 const RATE_ROW = [
-  'group/row relative transition-none hover:z-10 hover:bg-card [--row-hover-bg:hsl(var(--card))]',
+  'group/row relative h-10 transition-none hover:z-10 hover:bg-card [--row-hover-bg:hsl(var(--card))]',
   ROW_LIFT_SHADOW,
   ROW_LIFT_HOVER_BORDERS,
 ].join(' ');
 
+const RATE_CELL = 'px-3 py-2 text-sm leading-5 text-foreground';
+
 function RateRow({ row, symbol, orgSymbol, onEdit, onDelete, deleting, zone, ui }) {
-  const validTo = displayValidTo(row, zone);
+  const validTo = dateDotTime(displayValidTo(row, zone));
   return (
     <TableRow className={RATE_ROW} data-testid={`convrate-row-${row.id}`}>
-      <TableCell data-testid="TableCell__convrate-from">{formatWallClock(zone.show(row.validFromDate))}</TableCell>
-      <TableCell className={validTo ? undefined : 'text-muted-foreground'} data-testid="TableCell__convrate-to">{validTo ?? '—'}</TableCell>
-      <TableCell data-testid="TableCell__convrate-status">
+      <TableCell className={RATE_CELL} data-testid="TableCell__convrate-from">{dateDotTime(formatWallClock(zone.show(row.validFromDate)))}</TableCell>
+      <TableCell className={`${RATE_CELL} ${validTo ? '' : 'text-muted-foreground'}`} data-testid="TableCell__convrate-to">{validTo ?? '—'}</TableCell>
+      <TableCell className={RATE_CELL} data-testid="TableCell__convrate-status">
         <RateStatusBadge status={row.etgoRateStatus} ui={ui} data-testid={`convrate-row-status-${row.id}`} />
       </TableCell>
-      <TableCell className="text-right tabular-nums" data-testid="TableCell__convrate-rate">
+      <TableCell className={`${RATE_CELL} text-right tabular-nums`} data-testid="TableCell__convrate-rate">
         {formatRate(row.multipleRateBy)}
         {' '}
-        <span className="text-muted-foreground">{symbol}</span>
+        <span>{symbol}</span>
       </TableCell>
-      <TableCell className="text-right tabular-nums" data-testid="TableCell__convrate-inverse">
+      <TableCell className={`${RATE_CELL} text-right tabular-nums`} data-testid="TableCell__convrate-inverse">
         {formatRate(row.divideRateBy)}
         {' '}
-        <span className="text-muted-foreground">{orgSymbol}</span>
+        <span>{orgSymbol}</span>
       </TableCell>
-      <TableCell className="w-[90px] py-1.5 text-right" data-testid="TableCell__convrate-actions">
+      <TableCell className="w-[90px] px-3 py-1 text-right" data-testid="TableCell__convrate-actions">
         {isEditableRate(row) && (
           <ListModalRowActions
             row={row}
@@ -209,19 +231,16 @@ function RateRow({ row, symbol, orgSymbol, onEdit, onDelete, deleting, zone, ui 
 
 /**
  * "Divisas y tasas": ONE accordion list under a column header row (Divisa, Tipo de cambio, Vigente
- * desde, Acciones). A row per currency that has rates: expand toggle, ISO avatar, name and origin;
- * the forward rate in force (`1.772,0000 ARS`, "Por 1 EUR"); since when it applies (or the last
- * download of an automatic one); "+ Nueva tasa" on manual currencies. Expanding a currency shows,
- * on the muted background, a white bordered card with every rate of the period: Válido desde,
- * Válido hasta, Estado, `1 EUR =`, `1 <ISO> =` and the hover actions of manual rows.
+ * desde, Acciones) with the design's fixed column widths. A row per currency that has rates: toggle,
+ * ISO avatar, name and origin; the forward rate in force (`1.772,0000 ARS`, "Por 1 EUR"); since when
+ * it applies (or the last download of an automatic one); "+ Nueva tasa" on manual currencies. The
+ * open row takes the muted background and the block under it ("Expandido", same background) holds
+ * ONE white bordered table with every rate of the period: Válido desde, Válido hasta, Estado,
+ * `1 EUR =`, `1 <ISO> =` and the hover actions of manual rows.
  *
- * Built like MovementsTable: the shared `Table` / `TableBody` / `TableRow` / `TableHead` /
- * `TableCell` primitives (`@/components/ui/table`) and the shared `RowExpandToggle` (vertical,
- * the orientation of MovementsTable / StatementsTable) in a leading 40px column, inside the shared
- * `Card` (rounded bordered container).
- *
- * Datetimes are shown in the viewer's zone (`zone`, a `createZoneView`; the zone is named after the
- * time, never repeated in the column headers).
+ * Built with the shared `Table` / `TableRow` / `TableHead` / `TableCell` primitives
+ * (`@/components/ui/table`) and `RowExpandToggle` (compact), inside the shared `Card`. Datetimes are
+ * shown in the viewer's zone, the short zone name after the time; headers never name the zone.
  */
 export function CurrencyRatesList({
   entries, orgIso, orgSymbol, expanded, onToggle, loading, loaded, error,
@@ -232,14 +251,21 @@ export function CurrencyRatesList({
     <>
       {loading && loaded ? <ListProgressBar testId="convrate-list-progress" data-testid="ListProgressBar__c0495c" /> : null}
       <Card className="overflow-hidden" data-testid="convrate-list-card">
-        <Table aria-label={ui('convRateListRegion')} className={`min-w-[880px] text-sm ${dimWhileRefreshing}`} data-testid="convrate-list-table">
+        <Table aria-label={ui('convRateListRegion')} className={`w-full table-fixed text-sm ${dimWhileRefreshing}`} data-testid="convrate-list-table">
+          <colgroup>
+            <col style={{ width: 32 }} />
+            <col style={{ width: 52 }} />
+            <col style={{ width: 220 }} />
+            <col style={{ width: 264 }} />
+            <col style={{ width: 164 }} />
+            <col />
+          </colgroup>
           <TableHeader data-testid="TableHeader__convrate">
             <TableRow className={HEADER_ROW} data-testid="convrate-list-header">
-              <TableHead className="w-10" data-testid="TableHead__convrate-toggle" />
-              <TableHead data-testid="TableHead__convrate-currency">{ui('convRateCurrency')}</TableHead>
+              <TableHead colSpan={3} className="!pl-11" data-testid="TableHead__convrate-currency">{ui('convRateCurrency')}</TableHead>
               <TableHead data-testid="TableHead__convrate-currency-rate">{ui('convRateExchangeRate')}</TableHead>
               <TableHead data-testid="TableHead__convrate-currency-since">{ui('convRateValidSince')}</TableHead>
-              <TableHead className="w-[140px] text-right" data-testid="TableHead__convrate-currency-actions">{ui('convRateActions')}</TableHead>
+              <TableHead data-testid="TableHead__convrate-currency-actions">{ui('convRateActions')}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody data-testid="TableBody__convrate">
@@ -258,10 +284,11 @@ export function CurrencyRatesList({
                     ui={ui}
                     data-testid="CurrencyRow__c0495c" />
                   {isOpen && (
-                    <TableRow className="bg-muted hover:bg-muted" data-testid={`convrate-expanded-${entry.isoCode}`}>
-                      <TableCell colSpan={COL_COUNT} className="whitespace-normal bg-muted px-4 pb-4 pt-0" data-testid="TableCell__convrate-expanded">
-                        <div className="ml-10 overflow-hidden rounded-xl border border-border bg-card" data-testid={`convrate-rates-card-${entry.isoCode}`}>
-                          <Table aria-label={ui('convRateListRegion')} data-testid={`convrate-rates-table-${entry.isoCode}`}>
+                    <TableRow className="border-b border-border bg-muted hover:bg-muted" data-testid={`convrate-expanded-${entry.isoCode}`}>
+                      <TableCell colSpan={COL_COUNT} className="whitespace-normal bg-muted px-11 pb-7 pt-0" data-testid="TableCell__convrate-expanded">
+                        <div className="overflow-hidden rounded-lg border border-border bg-card shadow-sm" data-testid={`convrate-rates-card-${entry.isoCode}`}>
+                          <Table aria-label={ui('convRateListRegion')} className="w-full table-fixed" data-testid={`convrate-rates-table-${entry.isoCode}`}>
+                            <RatesColgroup />
                             <TableHeader>
                               <RatesHeader entry={entry} orgIso={orgIso} ui={ui} data-testid="RatesHeader__c0495c" />
                             </TableHeader>
@@ -281,7 +308,7 @@ export function CurrencyRatesList({
                               ))}
                               {entry.rows.length === 0 && (
                                 <TableRow className="hover:bg-transparent" data-testid="TableRow__convrate-empty-period">
-                                  <TableCell colSpan={6} className="whitespace-normal text-muted-foreground" data-testid={`convrate-currency-empty-${entry.isoCode}`}>
+                                  <TableCell colSpan={6} className="whitespace-normal px-3 py-2 text-muted-foreground" data-testid={`convrate-currency-empty-${entry.isoCode}`}>
                                     {ui('convRateNoRatesInPeriod')}
                                   </TableCell>
                                 </TableRow>

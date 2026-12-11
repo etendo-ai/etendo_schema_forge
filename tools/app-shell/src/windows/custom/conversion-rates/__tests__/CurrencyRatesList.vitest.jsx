@@ -39,10 +39,10 @@ const ENTRY = {
   rate: 1.1, validFrom: MANUAL_ROW.validFromDate, lastDownloadAt: null, rows: [MANUAL_ROW, SYNCED_ROW],
 };
 
-function renderList({ onToggle = vi.fn(), onNewRate = vi.fn() } = {}) {
+function renderList({ onToggle = vi.fn(), onNewRate = vi.fn(), entry = ENTRY } = {}) {
   render(
     <CurrencyRatesList
-      entries={[ENTRY]}
+      entries={[entry]}
       orgIso="EUR"
       orgSymbol="€"
       expanded={new Set(['usd-id'])}
@@ -76,8 +76,8 @@ describe('CurrencyRatesList — rate rows', () => {
   });
 
   it.each([
-    ['open-ended manual range', MANUAL_ROW.id, '18/11/2026 14:30', '—', '1,1000'],
-    ['downloaded daily range closing at 00:00', SYNCED_ROW.id, '17/11/2026 00:00', '17/11/2026 23:59', '1.234,5000'],
+    ['open-ended manual range', MANUAL_ROW.id, '18/11/2026 · 14:30', '—', '1,1000'],
+    ['downloaded daily range closing at 00:00', SYNCED_ROW.id, '17/11/2026 · 00:00', '17/11/2026 · 23:59', '1.234,5000'],
   ])('%s: dates and a 4-decimal rate as displayed', (_label, id, from, to, rate) => {
     renderList();
     const row = screen.getByTestId(`convrate-row-${id}`);
@@ -101,6 +101,11 @@ describe('CurrencyRatesList — "+ Nueva tasa" on an expanded currency', () => {
     expect(onNewRate).toHaveBeenCalledTimes(1);
     expect(onNewRate).toHaveBeenCalledWith(ENTRY);
     expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('an automatic currency has no "+ Nueva tasa" button at all', () => {
+    renderList({ entry: { ...ENTRY, automatic: true, rows: [SYNCED_ROW] } });
+    expect(screen.queryByTestId('convrate-currency-new-rate-USD')).toBeNull();
   });
 
   it('a click on the plain part of the currency row still toggles it', () => {

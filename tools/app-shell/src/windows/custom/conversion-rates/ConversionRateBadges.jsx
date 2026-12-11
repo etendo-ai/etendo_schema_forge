@@ -1,4 +1,5 @@
 import { StatusTag } from '@/components/ui/status-tag';
+import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
 import { RATE_STATUS } from './conversionRatesModel.js';
 
 /**
@@ -7,12 +8,12 @@ import { RATE_STATUS } from './conversionRatesModel.js';
  * in a span only to carry the test id (StatusTag does not forward one).
  */
 
-/** Origin pill: "Automática" (downloaded, `info` tone) / "Manual" (`neutral` tone). */
+/** Origin pill: "Automática" (downloaded, `blue` tone) / "Manual" (`gray` tone). */
 export function OriginBadge({ automatic, ui, 'data-testid': testId }) {
   return (
     <span className="inline-flex" data-testid={testId}>
       <StatusTag
-        tone={automatic ? 'info' : 'neutral'}
+        tone={automatic ? 'blue' : 'gray'}
         label={ui(automatic ? 'convRateOriginAuto' : 'convRateOriginManual')}
         data-testid="StatusTag__convrate-origin" />
     </span>
@@ -21,7 +22,7 @@ export function OriginBadge({ automatic, ui, 'data-testid': testId }) {
 
 const STATUS_TONE = {
   [RATE_STATUS.CURRENT]: { tone: 'success', key: 'convRateStatusCurrent' },
-  [RATE_STATUS.HISTORIC]: { tone: 'neutral', key: 'convRateStatusHistoric' },
+  [RATE_STATUS.HISTORIC]: { tone: 'gray', key: 'convRateStatusHistoric' },
 };
 
 /** Status pill of a history row: Vigente (rules now) / Histórico (no longer rules). */
@@ -40,11 +41,12 @@ export function RateStatusBadge({ status, ui, 'data-testid': testId }) {
  * in the dialog. `size="sm"` is the compact variant of the dialog's currency cards.
  */
 export function CurrencyIsoAvatar({ iso, size = 'md', 'data-testid': testId = 'convrate-currency-avatar' }) {
-  const box = size === 'sm' ? 'h-8 w-8 text-[10px]' : 'h-10 w-10 text-xs';
+  const box = size === 'sm' ? 'h-8 w-8 text-[10px] leading-4' : 'h-10 w-10 text-xs leading-4';
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-border bg-muted font-semibold tracking-wide text-foreground ${box}`}
+      className={`inline-flex shrink-0 items-center justify-center rounded-[9px] border border-[hsl(var(--border-control))] bg-card font-semibold shadow-sm ${box}`}
+      style={{ color: TONE_STYLES.gray.color }}
       data-testid={testId}>
       {iso}
     </span>
