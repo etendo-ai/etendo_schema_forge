@@ -165,6 +165,10 @@ test.describe('Phone (390×844)', () => {
       expect(b.width, `widget ${i} width`).toBeGreaterThanOrEqual(340);
       expect(b.x + b.width).toBeLessThanOrEqual(PHONE.width + EDGE_TOLERANCE_PX);
     }
+    // The greeting headline (a truncating <h1>) is not clipped: its text fits its box.
+    const headline = page.locator('.dashboard-scroll h1').first();
+    const fits = await headline.evaluate((el) => el.scrollWidth <= el.clientWidth);
+    expect(fits, 'greeting headline is not clipped').toBe(true);
     await expectNoHorizontalOverflow(page, PHONE);
     await evidence(page, testInfo, 'm2-home');
   });

@@ -7,7 +7,7 @@ import {
   DownloadSimpleIcon,
 } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
-import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { useMainAttachment } from './useMainAttachment.js';
 import PdfViewer from './PdfViewer.jsx';
 import UploadedFileViewer from './UploadedFileViewer.jsx';
@@ -399,7 +399,7 @@ const GenericPreviewModal = forwardRef(function GenericPreviewModal({
 
   // ETP-6655 — on a phone (< 768 px) the card is the whole screen and the document panel (PDF /
   // stored file / drop zone) cannot sit beside the 380 px column, so it becomes a "Document" tab.
-  const isMobile = useIsMobile();
+  const isMobile = useIsPhoneViewport();
   const { hasDocumentTab, visibleTabs, shownTab, showSidePanel, cardStyle, rightColumnClass, documentWrapperClass } = previewCardLayout({
     isMobile,
     hasLeftPanel: resolvedLeftPanel != null,

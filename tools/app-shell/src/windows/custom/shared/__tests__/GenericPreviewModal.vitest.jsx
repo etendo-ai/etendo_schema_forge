@@ -380,8 +380,9 @@ describe('GenericPreviewModal on a phone (< 768 px)', () => {
     expect(screen.getByText('Body of general')).toBeInTheDocument();
     expect(screen.getByTestId('preview-document-tab')).toHaveClass('hidden');
     fireEvent.click(screen.getByText('previewDocumentTab'));
-    expect(screen.getByTestId('preview-document-tab')).toBeInTheDocument();
+    expect(screen.getByTestId('preview-document-tab')).not.toHaveClass('hidden');
     expect(screen.getByTestId('left-doc')).toBeInTheDocument();
+    expect(screen.queryByText('Body of general')).toBeNull();
   });
 
   it('adds no Document tab when the window has no left panel', () => {

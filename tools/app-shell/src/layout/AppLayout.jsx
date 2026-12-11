@@ -52,7 +52,7 @@ import { MY_COMPANIES_SOURCES } from '@/lib/myCompanies/telemetry.js';
 import { useAccessLoadError } from '@/hooks/useAccessLoadError.js';
 import { clearAccessLoadError, recordAccessLoadError } from '@/lib/accessLoadError.js';
 import { useUI } from '@/i18n';
-import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { fetchCurrencyFormatConfig } from '@/lib/currencyFormatConfig.js';
 import { fetchMyReportAccess } from '@/lib/rolesApi.js';
 import { WalkthroughProvider } from '@etendo-ai/app-shell-core/walkthrough';
@@ -578,7 +578,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
   const { expanded, toggle } = useSidebar();
   const meta = usePageMeta();
   // ETP-6655 — below 768 px the sidebar is an off-canvas drawer opened from the top bar.
-  const isMobile = useIsMobile();
+  const isMobile = useIsPhoneViewport();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const navButtonRef = useRef(null);
   // Closing without moving focus: used when a drawer link navigates (focus belongs to the new page).

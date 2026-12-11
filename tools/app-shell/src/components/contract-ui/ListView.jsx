@@ -41,7 +41,7 @@ import { useListToolbarTabsFit } from './useListToolbarTabsFit.js';
 import SegmentedTabs from './SegmentedTabs.jsx';
 import { buildAdvancedFilterCriteria, extractQueryParamConditions } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
-import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import {
   readListState,
@@ -985,7 +985,7 @@ export function ListView({
   }, [refreshTrigger]);
 
   const navigate = useNavigate();
-  const isMobile = useIsMobile();
+  const isMobile = useIsPhoneViewport();
   // ETP-5075 — surface the bulk-action result toast after `BulkDocumentAction`'s
   // post-run `window.location.reload()`. It used to be wired per window, inside each
   // hand-written `windows/custom/<w>/index.jsx` (sales-invoice, goods-shipment, …), which

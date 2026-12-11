@@ -10,7 +10,7 @@ import {
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { useDashboardWidgetAccess } from '@/hooks/useDashboardWidgetAccess.js';
 import { groupIntoRows, dashboardRowStyle, dashboardWidgetStyle } from '@/lib/dashboardRowLayout.js';
-import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { useCopilot } from '@/components/CopilotContext';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useUI } from '@/i18n';
@@ -65,7 +65,7 @@ function useQuickActions(ui) {
 
 function DashboardContent({ apiBaseUrl }) {
   const ui = useUI();
-  const isMobile = useIsMobile();
+  const isMobile = useIsPhoneViewport();
   const { token, username } = useAuth();
   const { open: openCopilot } = useCopilot();
   const {

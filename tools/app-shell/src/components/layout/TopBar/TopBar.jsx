@@ -9,7 +9,7 @@ import { demoTrialStatus, environmentTrialDaysKey } from '@/lib/environmentPrese
 import { useCopilot } from '@/components/CopilotContext';
 import { WalkthroughLauncher } from '@etendo-ai/app-shell-core/walkthrough';
 import { cn } from '@/lib/utils.js';
-import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { useGlobalSearch } from '@/components/global-search/GlobalSearchContext.jsx';
 import { SearchBar } from '@/components/layout/SearchBar.jsx';
 import { topBarLayout } from './topBarLayout.js';
@@ -507,7 +507,7 @@ export default function TopBar({
 }) {
   const ui = useUI();
   // ETP-6655 — phone layout (< 768 px): hamburger | search | actions, no title block.
-  const isMobile = useIsMobile();
+  const isMobile = useIsPhoneViewport();
   const tMenu = useMenuLabel();
   const copilot = useCopilot();
   const vectorSearchContracts = useVectorSearchContracts();

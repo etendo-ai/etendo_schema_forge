@@ -18,6 +18,7 @@ describe('previewCardLayout', () => {
     expect(l.visibleTabs.map((t) => t.key)).toEqual([DOCUMENT_TAB_KEY, 'general']);
     expect(l.visibleTabs[0].label).toBe('Doc');
     expect(l.documentWrapperClass).toBe('hidden');
+    expect(previewCardLayout({ isMobile: true, hasLeftPanel: true, tabs, activeTab: DOCUMENT_TAB_KEY }).documentWrapperClass).not.toContain('hidden');
   });
   it('falls back to the first visible tab when the active key is gone', () => {
     expect(previewCardLayout({ isMobile: true, hasLeftPanel: true, tabs: [], activeTab: null }).shownTab).toBe(DOCUMENT_TAB_KEY);

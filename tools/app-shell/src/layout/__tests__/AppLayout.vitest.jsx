@@ -431,7 +431,6 @@ describe('AppLayout — normal mode', () => {
     });
 
     it('does not steal focus for the hamburger when a drawer link navigates', () => {
-      phone.on = true;
       render(<AppLayout {...defaultProps} />);
       fireEvent.click(screen.getByTestId('top-bar-open-nav'));
       fireEvent.click(screen.getByTestId('side-menu-navigate'));

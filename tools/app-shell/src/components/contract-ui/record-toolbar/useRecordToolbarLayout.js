@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useState } from 'react';
 import { computeRecordToolbarLayout, DEFAULT_KEBAB_WIDTH } from './recordToolbarLayout.js';
-import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 
 const EMPTY_LAYOUT = Object.freeze({ hiddenActions: [], hiddenBadges: [] });
 const SKIP_SELECTOR = '[data-rt-action],[data-rt-badge],[data-rt-kebab],[data-rt-plus],[data-rt-plus-probe]';
@@ -76,7 +76,7 @@ export function readToolbarGeometry(row, left, right, items) {
 export default function useRecordToolbarLayout({ rowRef, leftRef, rightRef, itemsRef, capActive, registryVersion }) {
   const [layout, setLayout] = useState(EMPTY_LAYOUT);
   // ETP-6655 — on a phone one badge is enough before the rest collapse into the "+N" pill.
-  const mobile = useIsMobile();
+  const mobile = useIsPhoneViewport();
 
   const measure = useCallback(() => {
     const row = rowRef.current;
