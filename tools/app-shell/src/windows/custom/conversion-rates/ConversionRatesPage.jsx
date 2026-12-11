@@ -392,6 +392,18 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
               triggerTestId="convrate-filter-currency"
               data-testid="DistinctValuesFilter__convrate-currency" />
             <DistinctValuesFilter
+              value={filters.status === 'all' ? null : filters.status}
+              onChange={(v) => updateFilters({ status: v || 'all' })}
+              codes={[RATE_STATUS.CURRENT, RATE_STATUS.HISTORIC]}
+              labelFor={(st) => ui(STATUS_LABEL[st])}
+              allLabel={ui('convRateAllStatuses')}
+              heading={ui('convRateStatus')}
+              searchable={false}
+              searchPlaceholder={ui('searchValues')}
+              popoverWidth="w-56"
+              triggerTestId="convrate-filter-status"
+              data-testid="DistinctValuesFilter__convrate-status" />
+            <DistinctValuesFilter
               value={filters.period}
               onChange={(v) => updateFilters({ period: v || DEFAULT_PERIOD })}
               codes={[...PERIODS]}
@@ -421,18 +433,6 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
                 </div>
               </>
             )}
-            <DistinctValuesFilter
-              value={filters.status === 'all' ? null : filters.status}
-              onChange={(v) => updateFilters({ status: v || 'all' })}
-              codes={[RATE_STATUS.CURRENT, RATE_STATUS.HISTORIC]}
-              labelFor={(st) => ui(STATUS_LABEL[st])}
-              allLabel={ui('convRateAllStatuses')}
-              heading={ui('convRateStatus')}
-              searchable={false}
-              searchPlaceholder={ui('searchValues')}
-              popoverWidth="w-56"
-              triggerTestId="convrate-filter-status"
-              data-testid="DistinctValuesFilter__convrate-status" />
           </div>
           <div className="flex items-center gap-2">
             <Button

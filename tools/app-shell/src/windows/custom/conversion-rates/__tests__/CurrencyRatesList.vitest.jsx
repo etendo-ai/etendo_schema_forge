@@ -9,7 +9,7 @@ vi.mock('@/i18n', () => ({
   useLocaleSwitch: () => ({ locale: 'es_ES', setLocale: vi.fn() }),
 }));
 
-import { render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ROW_LIFT_SHADOW, ROW_LIFT_HOVER_BORDERS } from '@/components/contract-ui/rowVisuals.js';
 import { CurrencyRatesList, currencySubtitle } from '../CurrencyRatesList.jsx';
 import { createZoneView } from '../conversionRatesModel.js';
@@ -39,18 +39,18 @@ const ENTRY = {
   rate: 1.1, validFrom: MANUAL_ROW.validFromDate, lastDownloadAt: null, rows: [MANUAL_ROW, SYNCED_ROW],
 };
 
-function renderList() {
+function renderList({ onToggle = vi.fn(), onNewRate = vi.fn() } = {}) {
   render(
     <CurrencyRatesList
       entries={[ENTRY]}
       orgIso="EUR"
       orgSymbol="€"
       expanded={new Set(['usd-id'])}
-      onToggle={vi.fn()}
+      onToggle={onToggle}
       loading={false}
       loaded
       error={false}
-      onNewRate={vi.fn()}
+      onNewRate={onNewRate}
       onEdit={vi.fn()}
       onDelete={vi.fn()}
       deletingId={null}
@@ -84,6 +84,30 @@ describe('CurrencyRatesList — rate rows', () => {
     expect(within(row).getByTestId('TableCell__convrate-from')).toHaveTextContent(from);
     expect(within(row).getByTestId('TableCell__convrate-to')).toHaveTextContent(to);
     expect(within(row).getByTestId('TableCell__convrate-rate')).toHaveTextContent(`${rate} $`);
+  });
+});
+
+describe('CurrencyRatesList — "+ Nueva tasa" on an expanded currency', () => {
+  it('one click opens the dialog and never toggles the row (any event of the gesture)', () => {
+    const onToggle = vi.fn();
+    const onNewRate = vi.fn();
+    renderList({ onToggle, onNewRate });
+    const button = screen.getByTestId('convrate-currency-new-rate-USD');
+    fireEvent.pointerDown(button);
+    fireEvent.mouseDown(button);
+    fireEvent.pointerUp(button);
+    fireEvent.mouseUp(button);
+    fireEvent.click(button);
+    expect(onNewRate).toHaveBeenCalledTimes(1);
+    expect(onNewRate).toHaveBeenCalledWith(ENTRY);
+    expect(onToggle).not.toHaveBeenCalled();
+  });
+
+  it('a click on the plain part of the currency row still toggles it', () => {
+    const onToggle = vi.fn();
+    renderList({ onToggle });
+    fireEvent.click(screen.getByTestId('convrate-currency-USD'));
+    expect(onToggle).toHaveBeenCalledTimes(1);
   });
 });
 

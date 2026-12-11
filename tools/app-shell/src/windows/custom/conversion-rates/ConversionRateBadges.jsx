@@ -1,4 +1,3 @@
-import { Badge } from '@/components/ui/badge';
 import { StatusTag } from '@/components/ui/status-tag';
 import { RATE_STATUS } from './conversionRatesModel.js';
 
@@ -8,12 +7,12 @@ import { RATE_STATUS } from './conversionRatesModel.js';
  * in a span only to carry the test id (StatusTag does not forward one).
  */
 
-/** Origin pill: "Automática" (downloaded, `info` tone) / "Manual" (`warning` tone). */
+/** Origin pill: "Automática" (downloaded, `info` tone) / "Manual" (`neutral` tone). */
 export function OriginBadge({ automatic, ui, 'data-testid': testId }) {
   return (
     <span className="inline-flex" data-testid={testId}>
       <StatusTag
-        tone={automatic ? 'info' : 'warning'}
+        tone={automatic ? 'info' : 'neutral'}
         label={ui(automatic ? 'convRateOriginAuto' : 'convRateOriginManual')}
         data-testid="StatusTag__convrate-origin" />
     </span>
@@ -37,17 +36,17 @@ export function RateStatusBadge({ status, ui, 'data-testid': testId }) {
 }
 
 /**
- * Currency symbol ("$", "£", "CHF"…) in front of the ISO code: the shared `Badge`, outline
- * variant (no shared square symbol chip exists; this is the closest generic piece).
+ * Square avatar with the ISO code of a currency ("EUR", "ARS"), in front of the name in the list and
+ * in the dialog. `size="sm"` is the compact variant of the dialog's currency cards.
  */
-export function CurrencySymbolChip({ symbol, ui }) {
+export function CurrencyIsoAvatar({ iso, size = 'md', 'data-testid': testId = 'convrate-currency-avatar' }) {
+  const box = size === 'sm' ? 'h-8 w-8 text-[10px]' : 'h-10 w-10 text-xs';
   return (
-    <Badge
-      variant="outline"
-      title={ui('convRateSymbol')}
-      className="h-7 min-w-7 justify-center px-1.5 text-sm text-muted-foreground"
-      data-testid="Badge__convrate-symbol">
-      {symbol}
-    </Badge>
+    <span
+      aria-hidden="true"
+      className={`inline-flex shrink-0 items-center justify-center rounded-lg border border-border bg-muted font-semibold tracking-wide text-foreground ${box}`}
+      data-testid={testId}>
+      {iso}
+    </span>
   );
 }

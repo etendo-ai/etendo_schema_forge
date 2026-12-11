@@ -272,6 +272,15 @@ function isReadableZoneName(name) {
   return typeof name === 'string' && /\p{Ll}/u.test(name) && !/^(GMT|UTC)[+-]?/.test(name);
 }
 
+/**
+ * Drops the word "estándar" / "Standard" of an `Intl` long zone name (*hora estándar de Argentina* →
+ * *hora de Argentina*, *Argentina Standard Time* → *Argentina Time*): the short name of the design.
+ */
+function withoutStandardWord(name) {
+  if (typeof name !== 'string') return name;
+  return name.replace(/\s+(?:estándar|standard)(?=\s)/giu, '');
+}
+
 function intlZoneName(zone, epoch, locale, style) {
   try {
     const part = new Intl.DateTimeFormat(intlLocale(locale), { timeZone: zone, timeZoneName: style })
@@ -288,8 +297,8 @@ function intlZoneName(zone, epoch, locale, style) {
  * unless nothing better exists:
  *
  * 1. a UTC zone id → `UTC`;
- * 2. `Intl` `longGeneric` when it is a readable name — *hora estándar de Argentina*, *hora de
- *    Europa central*, *Argentina Standard Time*;
+ * 2. `Intl` `longGeneric` when it is a readable name, without the word "estándar" / "Standard"
+ *    ({@link withoutStandardWord}) — *hora de Argentina*, *hora de Europa central*, *Argentina Time*;
  * 3. else `Intl` `long` when readable;
  * 4. last resort, the offset ({@link zoneOffsetLabel}, `GMT-3`) — only when `Intl` gives no
  *    readable name (an abbreviation such as `CET` / `ART`, an offset, or no support).
@@ -303,7 +312,7 @@ function intlZoneName(zone, epoch, locale, style) {
 export function zoneName(zone, { epoch = Date.now(), locale } = {}) {
   if (UTC_ZONES.has(zone)) return 'UTC';
   for (const style of ['longGeneric', 'long']) {
-    const name = intlZoneName(zone, epoch, locale, style);
+    const name = withoutStandardWord(intlZoneName(zone, epoch, locale, style));
     if (isReadableZoneName(name)) return name;
   }
   return zoneOffsetLabel(zone, epoch);
@@ -311,7 +320,7 @@ export function zoneName(zone, { epoch = Date.now(), locale } = {}) {
 
 /**
  * A zone name as the helper text under a date field: first letter upper-cased in the UI locale
- * (*Hora estándar de Argentina*); `null` for no name.
+ * (*Hora de Argentina*); `null` for no name.
  *
  * @param {string|null} name a {@link zoneName}
  * @param {string} [locale]
@@ -325,9 +334,9 @@ export function capitalizeZoneName(name, locale) {
  * The zone view of the window: how a server wall clock is shown and how a typed one is sent.
  *
  * - `show(raw)` server → browser wall clock; `send(raw)` browser → server wall clock;
- * - `label` the browser zone's name now (*hora estándar de Argentina*, {@link zoneName}), for
- *   column headers, subtitles and sentences; `fieldHint` the same name capitalised (*Hora estándar
- *   de Argentina*), the helper text under the dialog's date fields;
+ * - `label` the browser zone's name now (*hora de Argentina*, {@link zoneName}), for
+ *   column headers, subtitles and sentences; `fieldHint` the same name capitalised (*Hora de
+ *   Argentina*), the helper text under the dialog's date fields;
  * - `labelAt(shown)` the name at a shown (browser) wall clock — the same as `label` except when it
  *   falls back to the offset across a DST change — for a datetime inside a sentence.
  *

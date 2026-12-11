@@ -116,8 +116,16 @@ describe('zoneName', () => {
     }
   });
   it('capitalizeZoneName upper-cases the first letter only', () => {
-    assert.equal(capitalizeZoneName('hora estándar de Argentina', 'es_ES'), 'Hora estándar de Argentina');
+    assert.equal(capitalizeZoneName('hora de Argentina', 'es_ES'), 'Hora de Argentina');
     assert.equal(capitalizeZoneName(null), null);
+  });
+  it('drops the word "estándar" / "Standard" from the long name', () => {
+    assert.equal(zoneName('America/Argentina/Buenos_Aires', { epoch, locale: 'es_ES' }), 'hora de Argentina');
+    assert.equal(zoneName('America/Argentina/Buenos_Aires', { epoch, locale: 'en_US' }), 'Argentina Time');
+    assert.equal(zoneName('Europe/Madrid', { epoch, locale: 'es_ES' }), 'hora de Europa central');
+    for (const locale of ['es_ES', 'es_AR', 'en_US']) {
+      assert.doesNotMatch(zoneName('Europe/Madrid', { epoch, locale }), /est[aá]ndar|standard/i, locale);
+    }
   });
   it('is a readable region name in full form', () => {
     assert.match(zoneName('Europe/Madrid', { epoch, locale: 'es_ES' }), /\p{Ll}/u);
