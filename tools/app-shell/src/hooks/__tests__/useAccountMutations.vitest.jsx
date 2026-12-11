@@ -570,6 +570,27 @@ describe('useAccountMutations', () => {
     });
   });
 
+  it('fetchDefaults shows the ISO code of the account selector rows, not the currency name (ETP-6665)', async () => {
+    mockDefaultsFetch({
+      selectorJson: {
+        items: [
+          { id: '118', label: 'ARS', isoCode: 'ARS', name: 'Peso argentino' },
+          { id: '102', name: 'EUR' },
+          { id: '100', _identifier: 'USD' },
+        ],
+      },
+      defaultsJson: { defaults: { currency: '118' } },
+    });
+
+    const { result } = renderHook(() => useAccountMutations(), { wrapper });
+    let defaults;
+    await act(async () => {
+      defaults = await result.current.fetchDefaults();
+    });
+
+    expect(defaults.currencies.map((c) => c.iso)).toEqual(['ARS', 'EUR', 'USD']);
+  });
+
   it('fetchDefaults reads defaults.country into defaultCountryId (ETP-4896)', async () => {
     mockDefaultsFetch({
       selectorJson: { items: [{ id: '102', name: 'EUR' }] },
