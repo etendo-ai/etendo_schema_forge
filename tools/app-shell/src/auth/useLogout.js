@@ -1,6 +1,7 @@
 import { useCallback } from 'react';
 import { useAuthOptional, notifyAmbientUnauthorized } from '@etendo-ai/app-shell-core/auth';
 import { clearStoredDateRange } from '@/components/dashboard/DashboardDateRangeContext.jsx';
+import { clearStoredCopilotDraft } from '@/components/copilot/copilotDraftStorage.js';
 import { reset } from '../lib/observability.js';
 import { pushLogout } from '../lib/marketing/dataLayer.js';
 import { forgetSupportSessionMarker } from '../lib/supportSession.js';
@@ -25,6 +26,8 @@ export function useLogout() {
   const logout = auth?.logout;
   return useCallback(() => {
     clearStoredDateRange();
+    // ETP-6666 — the Copilot's draft and unconfirmed message must not show up in the next session.
+    clearStoredCopilotDraft();
     // ETP-5047 — forget a recorded environment-access block. `fetchWindowAccess` clears it only
     // on a granted access map, and this logout stays in the SPA (no reload), so the next login
     // in this tab would otherwise open on the previous session's blocked screen.

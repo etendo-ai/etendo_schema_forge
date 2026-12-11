@@ -314,6 +314,91 @@ describe('agent chat history', () => {
   });
 });
 
+const DRAFT = 'etendo-go.copilot.draft';
+const PENDING = 'etendo-go.copilot.pendingMessage';
+
+// ETP-6666: the text of the box survives a reload; a sent message whose turn never ended returns to the
+// box and is never resent. The draft-clear on conversation switch lives in CopilotWidget
+// (handleNewConversation / handleSelectConversation call actions.setInput('')).
+describe('agent chat draft persistence', () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    api.getAgentConversationMessages.mockResolvedValue([]);
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+  });
+
+  it('restores an unsent draft after a remount', async () => {
+    const first = setup();
+    await act(async () => { first.result.current.actions.setInput('hola'); });
+    expect(sessionStorage.getItem(DRAFT)).toBe('hola');
+    first.unmount();
+    expect(setup().result.current.input).toBe('hola');
+  });
+
+  it('puts a sent message of an unfinished turn back in the box without resending it', async () => {
+    const first = setup();
+    await act(async () => { await first.result.current.actions.sendMessage('hola'); });
+    expect(sessionStorage.getItem(PENDING)).toBe('hola');
+    expect(globalThis.__chatApi.sendMessage).toHaveBeenCalledTimes(1);
+    first.unmount();
+    const second = setup();
+    expect(second.result.current.input).toBe('hola');
+    expect(globalThis.__chatApi.sendMessage).toHaveBeenCalledTimes(1);
+    // promoted to the draft: emptying the box is final
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+    await act(async () => { second.result.current.actions.setInput(''); });
+    second.unmount();
+    expect(setup().result.current.input).toBe('');
+  });
+
+  it('drops the pending message when the turn ends, keeps it on error and on a tool round-trip', async () => {
+    const { result } = setup();
+    await act(async () => { await result.current.actions.sendMessage('uno'); });
+    await runTurn([user('u1', 'uno'), assistant('a1', 'ok')], 'error');
+    expect(sessionStorage.getItem(PENDING)).toBe('uno');
+    const pendingTool = assistant('a2', '', [{ type: 'tool-navigate_to', state: 'input-available', toolCallId: 't1', input: {} }]);
+    await runTurn([user('u1', 'uno'), pendingTool]);
+    expect(sessionStorage.getItem(PENDING)).toBe('uno');
+    await runTurn([user('u1', 'uno'), assistant('a3', 'listo')]);
+    await flush();
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+  });
+
+  it('a new or another conversation drops the pending message', async () => {
+    const { result } = setup();
+    await act(async () => { await result.current.actions.sendMessage('uno'); });
+    await act(async () => { result.current.actions.startNewConversation(); });
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+    await act(async () => { await result.current.actions.sendMessage('dos'); });
+    expect(sessionStorage.getItem(PENDING)).toBe('dos');
+    await act(async () => { await result.current.actions.selectConversation({ conversation_id: 'c1' }); });
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+  });
+
+  it('stores nothing as pending when a file cannot be read, and blank text removes the draft', async () => {
+    const { result } = setup();
+    await act(async () => { result.current.actions.setInput('abc'); });
+    await act(async () => { result.current.actions.uploadFile({ name: 'c.csv', size: 1, type: 'text/csv' }); });
+    await act(async () => { await result.current.actions.sendMessage('importa'); });
+    expect(sessionStorage.getItem(PENDING)).toBeNull();
+    await act(async () => { result.current.actions.setInput('   '); });
+    expect(sessionStorage.getItem(DRAFT)).toBeNull();
+  });
+
+  it('works when sessionStorage throws', async () => {
+    const boom = () => { throw new Error('denied'); };
+    vi.spyOn(Storage.prototype, 'getItem').mockImplementation(boom);
+    vi.spyOn(Storage.prototype, 'setItem').mockImplementation(boom);
+    vi.spyOn(Storage.prototype, 'removeItem').mockImplementation(boom);
+    const { result } = setup();
+    expect(result.current.input).toBe('');
+    await act(async () => { result.current.actions.setInput('hola'); });
+    await act(async () => { await result.current.actions.sendMessage('hola'); });
+    expect(globalThis.__chatApi.sendMessage).toHaveBeenCalled();
+    vi.restoreAllMocks();
+  });
+});
+
 describe('agent chat file attachments', () => {
   beforeEach(() => { globalThis.__chatApi.sendMessage.mockClear(); globalThis.__chatApi.regenerate.mockClear(); });
 

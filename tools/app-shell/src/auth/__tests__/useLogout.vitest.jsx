@@ -78,6 +78,22 @@ describe('useLogout', () => {
     expect(coreLogout).toHaveBeenCalledTimes(1);
   });
 
+  // ETP-6666 — the Copilot's draft and unconfirmed message must not reach the next session.
+  it('clears the Copilot draft and pending message on logout', () => {
+    sessionStorage.setItem('etendo-go.copilot.draft', 'borrador');
+    sessionStorage.setItem('etendo-go.copilot.pendingMessage', 'enviado');
+    let draftAtLogout = 'unset';
+    let pendingAtLogout = 'unset';
+    coreLogout.mockImplementation(() => {
+      draftAtLogout = sessionStorage.getItem('etendo-go.copilot.draft');
+      pendingAtLogout = sessionStorage.getItem('etendo-go.copilot.pendingMessage');
+    });
+    const { result } = renderHook(() => useLogout());
+    act(() => result.current());
+    expect(draftAtLogout).toBeNull();
+    expect(pendingAtLogout).toBeNull();
+  });
+
   // ETP-5351 — a support session's persisted marker must not outlive an explicit logout.
   it('forgets the support session marker on logout', () => {
     localStorage.setItem(SUPPORT_SESSION_STORAGE_KEY, '{"clientId":"C1"}');

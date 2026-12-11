@@ -10,6 +10,7 @@ import { createAgentConversation, appendAgentMessages, getAgentConversationMessa
 import { ATTACHED_NOTE, TEXT_PARTS_SEPARATOR, attachedNote, conversationTitle, hasPendingTool, storedMessageId, storedRatings, toUiMessages, unsavedMessages } from './agentHistory.js';
 import { COPILOT_EVENTS, COPILOT_TARGETS, trackCopilotEvent } from './copilotTelemetry.js';
 import { useAgentConversations } from './useAgentConversations.js';
+import { COPILOT_DRAFT_KEY, COPILOT_PENDING_KEY, readStoredText, writeStoredText } from './copilotDraftStorage.js';
 import { readAttachment, selectAttachable, toFilePart, withoutEarlierFileData } from './chatAttachments.js';
 import { AmbiguousWindowError, UnknownWindowError, assertInternalPath, buildWindowRouteIndex, knownWindowSlugs, normalizeWindowKey } from './windowRoutes.js';
 import { FIELD_TESTID_PREFIX, accessibleElementName, fieldAccessibleName, isOrContainsPassword, isVisibleElement } from './domVisibility.js';
@@ -354,6 +355,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   // One id per chat: it is the conversation's external_id in the Copilot history AND the
   // x-opencode-session sent to the BFF, so token-usage records and history correlate. A new
   // chat gets a fresh id; a resumed conversation reuses its own.
+  // follow-up: Reopen the active Copilot conversation after a page reload (a reload starts a new chat).
   const conversationIdRef = useRef(null);
   if (!conversationIdRef.current) {
     conversationIdRef.current = createOpencodeSessionId();
@@ -531,8 +533,23 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       body: { ...body, id, messages: withoutEarlierFileData(messages), trigger, messageId },
     }),
   }), []);
-  const [input, setInput] = useState('');
+  // ETP-6666: restored after a reload. A draft wins; else the message sent whose turn never finished
+  // (put back in the box, never resent: the agent's tools write records).
+  const restoredFromPendingRef = useRef(false);
+  const [input, setInput] = useState(() => {
+    const draft = readStoredText(COPILOT_DRAFT_KEY);
+    if (draft) return draft;
+    const pendingText = readStoredText(COPILOT_PENDING_KEY);
+    restoredFromPendingRef.current = !!pendingText;
+    return pendingText;
+  });
+  useEffect(() => { writeStoredText(COPILOT_DRAFT_KEY, input); }, [input]);
+  // The restored text now lives as the draft, so deleting it from the box is final.
+  useEffect(() => {
+    if (restoredFromPendingRef.current) writeStoredText(COPILOT_PENDING_KEY, '');
+  }, []);
   // Files picked for the next message (native support): { type: 'file', mediaType, filename, url, size }.
+  // follow-up: Keep queued Copilot attachments across a page reload (files are lost on reload; only text is kept).
   const [pendingFiles, setPendingFiles] = useState([]);
   const pendingFilesRef = useRef(pendingFiles);
   pendingFilesRef.current = pendingFiles;
@@ -600,6 +617,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
 
   const startNewConversation = useCallback(() => {
     selectSeqRef.current += 1;
+    writeStoredText(COPILOT_PENDING_KEY, '');
     if (isBusy()) chat.stop();
     chat.setMessages([]);
     chat.clearError();
@@ -678,12 +696,15 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     if (turnAbortedRef.current) {
       turnAbortedRef.current = false;
       discardAssistantMessages();
+      writeStoredText(COPILOT_PENDING_KEY, '');
       return;
     }
     const last = chat.messages[chat.messages.length - 1];
     // A tool round-trip is still in flight: the SDK is about to send the tool outputs back.
     if (last?.role === 'assistant'
       && (hasPendingTool(last) || lastAssistantMessageIsCompleteWithToolCalls({ messages: chat.messages }))) return;
+    writeStoredText(COPILOT_PENDING_KEY, '');
+    // follow-up: Save the Copilot user message before the agent turn finishes (it is saved only here).
     persistTurn(chat.messages);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs on status transitions only
   }, [chat.status]);
@@ -693,6 +714,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     if (!id) return;
     selectSeqRef.current += 1;
     const sequence = selectSeqRef.current;
+    writeStoredText(COPILOT_PENDING_KEY, '');
     if (isBusy()) chat.stop();
     chat.setMessages([]);
     chat.clearError();
@@ -806,6 +828,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     // Native support: the files picked with attachFiles (any type support can use) travel with the message.
     const nativeFiles = attachmentsEnabled ? pendingFilesRef.current.map(toFilePart) : [];
     if (nativeFiles.length > 0) {
+      writeStoredText(COPILOT_PENDING_KEY, value);
       setInput('');
       const sentFiles = pendingFilesRef.current;
       const epoch = filesEpochRef.current;
@@ -829,6 +852,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     setFileError('');
     const pending = files;
     if (!pending.length) {
+      writeStoredText(COPILOT_PENDING_KEY, value);
       setInput('');
       trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);
       await chat.sendMessage({ text: value });
@@ -854,6 +878,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       setFileError(ui('copilotRequestTooLarge'));
       return;
     }
+    writeStoredText(COPILOT_PENDING_KEY, value);
     setInput('');
     setFiles([]);
     trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);
