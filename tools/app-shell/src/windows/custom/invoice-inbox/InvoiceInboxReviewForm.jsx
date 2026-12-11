@@ -281,6 +281,10 @@ export default function InvoiceInboxReviewForm({
           data-testid="InvoiceInboxReviewLines__form" />
         <InvoiceInboxReviewTotals
           lines={document.lines}
+          globalDiscount={document.header?.discount ?? null}
+          missing={missing}
+          locked={settled}
+          documentId={review.id ?? null}
           currency={currency}
           scale={scale}
           invoiceTotal={review.invoice?.grandTotal ?? null}

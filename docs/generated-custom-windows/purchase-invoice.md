@@ -3194,7 +3194,7 @@ The "Subir factura" panel on `/purchase-invoice/new` (`OcrInlineUploader`) accep
 - **Out of scope:** EXIF re-orientation (no re-encoding) and HEIC/TIFF (need Copilot work).
 - **Stored WEBP data type (ETP-5735 follow-up):** the core detects MIME types with Tika 0.9, which stores a WEBP as `application/octet-stream`, so the saved-record viewer sent it to `PdfViewer` ("Invalid PDF structure"). Backend: `NeoAttachmentStore` now corrects a blank/octet-stream data type after upload using `NeoAttachmentPolicy.resolveMimeType`. Frontend: `useMainAttachment` routes the viewer through `resolveAttachmentMime(dataType, fileName)` (`windows/custom/shared/attachmentFileTypes.js`), which falls back to the file extension for blank/octet-stream types, so attachments stored before the backend fix also render.
 - **Renamed files are attached under their real extension (ETP-5735, CP16):** the attachments API rejects a file whose content does not match its extension (`NeoAttachmentPolicy.validateContent`), so a PNG named `.pdf` was created as an invoice but never attached, and the failure was only a `console.warn`. `OcrInlineUploader` now uploads under `nameForOcrMime(name, sniffedMime)` (`ocrFileTypes.js`; the original name is kept when its extension already matches), using the MIME captured at extract time. If the attach still fails, a toast (`ocrAttachFailed`) tells the user to attach the document from the Attachments tab; navigation to the new invoice stays non-fatal.
-- **MCP parity (ETP-5735):** the MCP tools `etendo_request_document_extraction_upload` / `etendo_extract_invoice_document` accept the same formats (PDF, JPG/JPEG, PNG, WEBP) as the panel. The allow-list is the `ocr`-flagged entries of `NeoAttachmentPolicy` (`isOcrDocument`), the content must match the extension's signature, and an image staged document attaches as the main attachment like a PDF.
+- **MCP parity (ETP-5735):** the MCP tools `etendo_request_upload` (`purpose:"invoice_extraction"`) / `etendo_extract_invoice_document` accept the same formats (PDF, JPG/JPEG, PNG, WEBP) as the panel. The allow-list is the `ocr`-flagged entries of `NeoAttachmentPolicy` (`isOcrDocument`), the content must match the extension's signature, and an image staged document attaches as the main attachment like a PDF.
 
 ## Bespoke grid personal views
 
@@ -3342,3 +3342,14 @@ confirmed. See the flag entry in `flags-registry.json`.
 **Code.** `shared/invoiceRemittance.js` (amount rules), `shared/invoicePaymentBadge.js` (`remitted` /
 `partially-remitted` kinds), `shared/paymentStatuses.js` (`STATUS_REMITTED`, `STATUS_VOIDED`, `paymentAmountOnInvoice`), `shared/RemittanceInfoBanner.jsx`,
 `windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx` (grid), `windows/custom/purchase-invoice/PurchaseInvoiceTopbar.jsx` (topbar), `shared/InvoicePaymentHistoryModal.jsx`, `shared/useInvoicePreview.js`, `shared/InvoicePreview.jsx`, `shared/preview-cards/PaymentsCard.jsx`, `shared/PaymentDetailSidebarBase.jsx`, `shared/NewPaymentEntryModal.jsx`.
+
+## Manual payments and remittance methods — ETP-6247 CP-54
+
+A payment of a purchase invoice with a remittance method («Remesa de pago») is only generated from a remittance.
+«Añadir pago» opens with the method empty and the note «Esta factura se paga por remesa.»
+(`paymentMethodByRemittanceOut`) when the invoice's own method is a remittance one; choosing one by hand and
+confirming gets the 422 `ETGO_PaymentRemittanceMethodManual` («Los pagos con método de remesa solo se generan
+desde una remesa. …»), shown by the dialog as a toast (not the inline red line; the dialog stays open). «Devolución de remesa» is not offered as a method. A payment left in `RPAE` reads
+«Pendiente de ejecución» (amber, neutral amount) in the payments modal and the preview card, never «Pago
+depositado», and does not count as paid; it keeps its Reactivar. The «Ver remesa» block toast stays until it is
+closed. Details: `sales-invoice.md` (same dialog and rules) and `payment-out.md`.

@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxRowActions.jsx
 // New file justification: no existing test covers the row actions (the Page test mocks DataTable and never renders them).
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -8,16 +8,57 @@ const labels = JSON.parse(readFileSync(join(process.cwd(), 'src', 'locales', 'es
 vi.mock('@/i18n', () => ({ useUI: () => (key, p) => String(globalThis.__labels[key] ?? key).replace(/\{\{?\s*(\w+)\s*\}?\}/g, (_, k) => p?.[k] ?? '') }));
 globalThis.__labels = labels;
 
-import InvoiceInboxRowActions, { INVOICE_INBOX_ROW_ACTION_COUNT } from '../InvoiceInboxRowActions.jsx';
+import InvoiceInboxRowActions, { INVOICE_INBOX_ROW_ACTION_COUNT, INVOICE_INBOX_ROW_ACTIONS_WIDTH_PX } from '../InvoiceInboxRowActions.jsx';
 
-const renderFor = (status, onDiscard = vi.fn(), onOpen = vi.fn()) => {
-  render(<InvoiceInboxRowActions row={{ id: 'x', status }} onDiscard={onDiscard} onOpen={onOpen} />);
+const renderFor = (status, onDiscard = vi.fn(), onOpen = vi.fn(), onReprocess = vi.fn()) => {
+  render(<InvoiceInboxRowActions row={{ id: 'x', status }} onDiscard={onDiscard} onOpen={onOpen} onReprocess={onReprocess} />);
   return onDiscard;
 };
 
 describe('InvoiceInboxRowActions', () => {
-  it('reserves room for 3 buttons', () => {
+  it('the widest row has 3 buttons (edit, reprocess, trash) and there is no kebab', () => {
     expect(INVOICE_INBOX_ROW_ACTION_COUNT).toBe(3);
+    expect(INVOICE_INBOX_ROW_ACTIONS_WIDTH_PX).toBe(3 * 32 + 2 * 2);
+    renderFor('READY');
+    expect(screen.getAllByRole('button')).toHaveLength(3);
+    expect(screen.queryByTestId('invoice-inbox-row-more-x')).toBeNull();
+  });
+
+  it('the edit button takes keyboard focus (the band is reachable with Tab; it is not a mouse-only layer)', () => {
+    renderFor('READY');
+    const edit = screen.getByTestId('invoice-inbox-row-edit-x');
+    act(() => edit.focus());
+    expect(document.activeElement).toBe(edit);
+    expect(edit).not.toBeDisabled();
+  });
+
+  it.each(['PENDING_REVIEW', 'ERROR', 'READY'])('%s shows the reprocess button, which calls onReprocess(row) only', (status) => {
+    const onDiscard = vi.fn();
+    const onOpen = vi.fn();
+    const onReprocess = vi.fn();
+    renderFor(status, onDiscard, onOpen, onReprocess);
+    const btn = screen.getByTestId('invoice-inbox-row-reprocess-x');
+    expect(btn).not.toHaveAttribute('aria-disabled');
+    fireEvent.click(btn);
+    expect(onReprocess).toHaveBeenCalledTimes(1);
+    expect(onReprocess).toHaveBeenCalledWith({ id: 'x', status });
+    expect(onDiscard).not.toHaveBeenCalled();
+    expect(onOpen).not.toHaveBeenCalled();
+  });
+
+  it.each(['PROCESSING', 'CONFIRMED', 'DISCARDED'])('%s has no reprocess button', (status) => {
+    renderFor(status);
+    expect(screen.queryByTestId('invoice-inbox-row-reprocess-x')).toBeNull();
+  });
+
+  it('without an onReprocess handler the reprocess button is not rendered', () => {
+    render(<InvoiceInboxRowActions row={{ id: 'x', status: 'READY' }} onDiscard={vi.fn()} onOpen={vi.fn()} />);
+    expect(screen.queryByTestId('invoice-inbox-row-reprocess-x')).toBeNull();
+  });
+
+  it('the reprocess button carries the translated label', () => {
+    renderFor('READY');
+    expect(screen.getByTestId('invoice-inbox-row-reprocess-x')).toHaveAttribute('aria-label', labels.invoiceInboxReprocessAction);
   });
 
   it('PROCESSING shows nothing', () => {
@@ -25,10 +66,10 @@ describe('InvoiceInboxRowActions', () => {
     expect(screen.queryByTestId('invoice-inbox-row-actions-x')).toBeNull();
   });
 
-  it.each(['CONFIRMED', 'DISCARDED'])('%s shows pencil and kebab only', (status) => {
+  it.each(['CONFIRMED', 'DISCARDED'])('%s shows the pencil only', (status) => {
     renderFor(status);
+    expect(screen.getAllByRole('button')).toHaveLength(1);
     expect(screen.getByTestId('invoice-inbox-row-edit-x')).toBeInTheDocument();
-    expect(screen.getByTestId('invoice-inbox-row-more-x')).toBeInTheDocument();
     expect(screen.queryByTestId('invoice-inbox-row-discard-x')).toBeNull();
   });
 
@@ -62,26 +103,18 @@ describe('InvoiceInboxRowActions', () => {
     expect(() => fireEvent.click(screen.getByTestId('invoice-inbox-row-edit-x'))).not.toThrow();
   });
 
-  it('the kebab stays aria-disabled and inert', () => {
-    const onOpen = vi.fn();
-    const onDiscard = renderFor('READY', vi.fn(), onOpen);
-    const btn = screen.getByTestId('invoice-inbox-row-more-x');
-    expect(btn).toHaveAttribute('aria-disabled', 'true');
-    expect(btn).not.toBeDisabled();
-    fireEvent.click(btn);
-    expect(onDiscard).not.toHaveBeenCalled();
-    expect(onOpen).not.toHaveBeenCalled();
+  it('the band is inert while hidden: pointer-events-none at rest, pointer-events-auto on row hover, focus in the row or on the band', () => {
+    renderFor('READY');
+    const cls = screen.getByTestId('invoice-inbox-row-actions-x').className;
+    expect(cls).toMatch(/(^|\s)pointer-events-none(\s|$)/);
+    expect(cls).toMatch(/group-hover\/row:pointer-events-auto/);
+    expect(cls).toMatch(/group-focus-within\/row:pointer-events-auto/);
+    expect(cls).toMatch(/(^|\s)focus-within:pointer-events-auto/);
   });
 
   it('the trash is not aria-disabled', () => {
     renderFor('READY');
     expect(screen.getByTestId('invoice-inbox-row-discard-x')).not.toHaveAttribute('aria-disabled');
-  });
-
-  it('the kebab shows a "Próximamente" tooltip on focus; the pencil shows only "Editar"', async () => {
-    renderFor('READY');
-    fireEvent.focus(screen.getByTestId('invoice-inbox-row-more-x'));
-    expect((await screen.findAllByText(/Próximamente/)).length).toBeGreaterThan(0);
   });
 
   it('the pencil tooltip is the plain Edit label, not "coming soon"', async () => {

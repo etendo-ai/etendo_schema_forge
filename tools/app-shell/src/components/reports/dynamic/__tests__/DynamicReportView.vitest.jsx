@@ -31,9 +31,9 @@ vi.mock('@/components/ui/date-field', () => ({
 }));
 // The multi picker (ETP-6417: its own module now, no longer inside the page): a stub that commits one contact when clicked.
 vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
-  PopupMultiSelector: ({ label, onChange, displayNames, displayValue, items, 'data-testid': testId }) => (
+  PopupMultiSelector: ({ label, onChange, displayNames, displayValue, items, paged, 'data-testid': testId }) => (
     <>
-      <button type="button" data-testid={testId} onClick={() => onChange('B1', 'Acme', ['Acme'], [{ id: 'B1', name: 'Acme', active: 'N' }])}>{label}</button>
+      <button type="button" data-testid={testId} data-paged={String(paged)} onClick={() => onChange('B1', 'Acme', ['Acme'], [{ id: 'B1', name: 'Acme', active: 'N' }])}>{label}</button>
       {(displayNames ?? (displayValue ? displayValue.split(', ') : [])).map((n) => <span key={n} data-testid="PickerChip">{n}</span>)}
       {(items ?? []).filter((i) => i.active === 'N').map((i) => <span key={i.id} data-testid="PickerInactive">{i.id}</span>)}
     </>
@@ -1477,6 +1477,13 @@ describe('DynamicReportView — selections in the URL (ETP-6239)', () => {
     await waitFor(() => expect(queries()).toHaveLength(1)); // the lookup never delays or repeats the query
     expect(queries()[0].bPartnerId).toBe('BP1');
     expect(window.location.search).not.toContain('_display');
+  });
+
+  it('hands every multi picker the paged default (only an explicit paged:false opts out)', async () => {
+    renderView();
+    const contact = await screen.findAllByTestId(/bPartnerId|PopupMultiSelector/);
+    expect(contact.some((el) => el.getAttribute('data-paged') === 'true')).toBe(true);
+    expect(contact.every((el) => el.getAttribute('data-paged') !== 'false')).toBe(true);
   });
 
   it('resolves restored names with one ?ids= lookup, one chip per contact', async () => {

@@ -16,11 +16,9 @@ export default function PaymentDraftBanner({ data }) {
   // Reasoning by elimination ("not deposited, therefore a draft") put this banner on ETGOERR
   // payments, which are processed and rejected, not drafts — telling the user the payment has "no
   // impact on cash" right under a "Payment error" pill (ETP-4895). The shared state rule is the one
-  // that knows every status; the local copy of the deposited list is gone with it.
-  //
-  // RPAE stays a draft here, as it already was and as PaymentDetailSidebarBase reads it for
-  // collections: awaiting execution has moved no money either.
-  const isDraft = paymentDisplayState(data) === 'draft' || data?.status === 'RPAE';
+  // that knows every status; the local copy of the deposited list is gone with it. An RPAE payment is
+  // its own `awaitingExecution` state (ETP-6247 CP-54), not a draft, so it shows no banner.
+  const isDraft = paymentDisplayState(data) === 'draft';
   if (!data?.status || !isDraft) return null;
 
   return (

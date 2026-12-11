@@ -3068,3 +3068,25 @@ At a viewport ≤ 1280 px the right group keeps at most 4 buttons (primary + sec
 ⋮, above the existing menu items. Overflowable secondaries: utility icons, save. Primaries: confirm, "Gestionar envío". The payment status (`payment-status-badge`, every state) is an `indicator`: always visible, never counted.
 Left badges (status pill, `posted` pill, delivery %, and one fiscal pill per applicable system (`InvoiceFiscalBadges`: "SII · …", "TicketBAI · …", "Verifactu · …")): when they do not fit, 2 stay and the rest collapse into a `+N` pill whose hover
 panel is "Otros estados". Above 1280 px at most 5 buttons stay.
+
+## Manual receipts and remittance methods — ETP-6247 CP-54
+
+A receipt of a sales invoice that carries a remittance method («Remesa de cobro») is only generated from a remittance.
+
+- **«Añadir cobro» opens with the method empty** when the invoice's own method is a remittance one, with the note
+  «Esta factura se cobra por remesa.» (`paymentMethodByRemittanceIn`, `cp-method-remittance-note`) under the field. The
+  `invoicePaymentMethods` action flags each method with `isRemittance`; `NewPaymentEntryModal` (`pickDefaultMethodId` /
+  `pickMethodId`) never picks one, in the invoice-method case or in the account-default fallback. With only
+  remittance methods the method stays empty and no note is shown. The user can still choose one by hand: confirming
+  it gets the 422 `ETGO_ReceiptRemittanceMethodManual` («Los cobros con método de remesa solo se generan desde una remesa.
+  Añade la factura a una remesa o elige otro método de pago.»), translated in `lib/backendErrors.js`.
+  The dialog shows it as a **toast** (`toast.error`, default duration, detected by `messageKeys`, never by text), not as
+  the inline red line; it stays open with its values, from Confirmar and from Guardar. Every other backend error keeps
+  the inline line.
+- «Devolución de remesa» is no longer offered as a method (the backend filters it out of every method list).
+- A receipt left in `RPAE` (created before this fix) reads «Pendiente de ejecución» (amber, neutral amount) instead
+  of «Cobro depositado», in the payments modal and the preview card, and no longer counts as collected; it keeps its
+  Reactivar. See `payment-in.md`.
+- **Remittance-block toast.** The toast that says an invoice cannot be reactivated because it is in a remittance
+  (`DetailMoreActionsMenu`) now stays until it is closed (`duration: Infinity`, with a close button), so there is
+  time to press «Ver remesa».
