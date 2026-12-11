@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { fetchReview } from './invoiceInboxApi.js';
 import { isConfirmableRow } from './invoiceInboxFilters.js';
-import { canConfirm } from './invoiceInboxReviewModel.js';
+import { canConfirm, reviewTotalMismatch } from './invoiceInboxReviewModel.js';
 
 // Read only selected candidates. A limit keeps an arbitrarily large selection from flooding the API.
 const PREVIEW_CONCURRENCY = 6;
@@ -38,6 +38,8 @@ async function confirmPreview(apiFetch, rows, signal) {
       status: review.status,
       errorCode: review.errorCode,
       proposedPaymentTerms: review.document?.header?.proposedPaymentTerms,
+      // From the live review, not the list row's persisted flag (stale after any edit).
+      totalMismatch: Boolean(reviewTotalMismatch(review)),
     };
   });
 }

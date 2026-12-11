@@ -148,14 +148,41 @@ function isLineBased(line) {
 }
 
 /**
+ * The global discount percent of the document, scale 4 (`header.discount`). null, "" or anything not numeric
+ * is no discount; so is a value outside 0..100 (the server keeps an out-of-range OCR reading as read and
+ * flags the document, it never applies it).
+ */
+function globalDiscountScaled(raw) {
+  const scaled = toScaled(raw, SCALE_DISCOUNT);
+  return scaled == null || scaled < 0n || scaled > 100n * POW(SCALE_DISCOUNT) ? 0n : scaled;
+}
+
+/**
+ * The discount of ONE (rate, mode) group, in units of 10^-scale: round_scale(sumNet x pct / 100) (HALF_UP);
+ * `pct` is scaled by 10^4, so the divisor is 10^(4 + 2).
+ */
+function groupDiscountUnits(sumNet, pctScaled) {
+  return divRoundHalfAway(sumNet * pctScaled, POW(SCALE_DISCOUNT + 2));
+}
+
+/**
  * Totals recomputed from the lines, at the document currency's `scale` (default 2): the base, one VAT row
  * per (rate, mode) (ascending by rate, document-based before line-based; lines without a rate add to the
  * base only; a line missing its quantity or unit price counts for nothing) and the lines total.
  *
+ * With a `globalDiscount` (ETP-6361, a percent; pass it even when it is 0 to get the extra figures) every
+ * (rate, mode) group is discounted on its own, as `TotalDiscountService` does: `D = round(sumNet x pct / 100)`,
+ * `base' = sumNet - D`; a document-based tax is `round(base' x rate / 100)`, a line-based one the sum of the
+ * lines' taxes minus `round(D x rate / 100)`. A line without a rate is NOT discounted. `base` and
+ * `taxes[].base` are then AFTER the discount, and the result adds `discount` (the sum of the Ds) and
+ * `linesBase` (the base before it). Shared with the Java side through the `globalDiscount` fixture cases.
+ *
  * @returns {{base: number, taxes: {rate: number, base: number, amount: number, docTaxAmount?: 'L'}[],
- *   linesTotal: number}}
+ *   linesTotal: number, discount?: number, linesBase?: number}}
  */
-export function computeTotals(lines, scale = DEFAULT_SCALE) {
+export function computeTotals(lines, scale = DEFAULT_SCALE, globalDiscount = undefined) {
+  const withDiscount = globalDiscount !== undefined;
+  const pctScaled = withDiscount ? globalDiscountScaled(globalDiscount) : 0n;
   const rows = new Map();
   let baseUnits = 0n;
   for (const line of lines ?? []) {
@@ -171,13 +198,21 @@ export function computeTotals(lines, scale = DEFAULT_SCALE) {
     if (lineBased) row.lineTax += taxOf(net, rateScaled);
     rows.set(key, row);
   }
+  let discountUnits = 0n;
   const ordered = [...rows.values()].sort((a, b) => {
     if (a.rateScaled !== b.rateScaled) return a.rateScaled < b.rateScaled ? -1 : 1;
     return Number(a.lineBased) - Number(b.lineBased);
-  }).map((row) => ({ ...row, amount: row.lineBased ? row.lineTax : taxOf(row.base, row.rateScaled) }));
-  const totalUnits = baseUnits + ordered.reduce((sum, row) => sum + row.amount, 0n);
+  }).map((row) => {
+    const groupDiscount = groupDiscountUnits(row.base, pctScaled);
+    discountUnits += groupDiscount;
+    const base = row.base - groupDiscount;
+    const amount = row.lineBased ? row.lineTax - taxOf(groupDiscount, row.rateScaled) : taxOf(base, row.rateScaled);
+    return { ...row, base, amount };
+  });
+  const netBaseUnits = baseUnits - discountUnits;
+  const totalUnits = netBaseUnits + ordered.reduce((sum, row) => sum + row.amount, 0n);
   return {
-    base: unitsToNumber(baseUnits, scale),
+    base: unitsToNumber(netBaseUnits, scale),
     taxes: ordered.map((row) => ({
       rate: Number(row.rateScaled) / 10 ** SCALE_RATE,
       base: unitsToNumber(row.base, scale),
@@ -185,6 +220,7 @@ export function computeTotals(lines, scale = DEFAULT_SCALE) {
       ...(row.lineBased ? { docTaxAmount: 'L' } : {}),
     })),
     linesTotal: unitsToNumber(totalUnits, scale),
+    ...(withDiscount ? { discount: unitsToNumber(discountUnits, scale), linesBase: unitsToNumber(baseUnits, scale) } : {}),
   };
 }
 
@@ -231,6 +267,37 @@ export function totalMismatch(header, totals, scale = DEFAULT_SCALE) {
   const diff = printed > lines ? printed - lines : lines - printed;
   if (diff <= BigInt(MISMATCH_TOLERANCE_UNITS)) return null;
   return { lines: totals.linesTotal, document: Number(printed) / 10 ** scale };
+}
+
+/**
+ * The "total does not match" verdict of a review answer, computed from the document the panel holds
+ * NOW (its lines, discount and printed total, at the currency scale): the single source of truth of
+ * the panel's banner AND of the confirm dialog's warning. Never read the list row's `totalMismatch`
+ * flag for this: it is persisted when the document is read or saved and goes stale as soon as the
+ * user edits a line or the total (the false positive of ETP-6361 live QA).
+ *
+ * @param {object|null} review the review answer (or the editor's copy of it)
+ * @returns {{lines: number, document: number}|null} the divergence, null when there is none
+ */
+export function reviewTotalMismatch(review) {
+  const scale = currencyScale(review?.currency);
+  const header = review?.document?.header;
+  return totalMismatch(header, computeTotals(review?.document?.lines, scale, header?.discount ?? 0), scale);
+}
+
+/**
+ * The total of a review answer as the panel shows it NOW (its Total band): the lines total with the global
+ * discount, from the document the panel holds (so a pending edit counts), or the grand total of the invoice
+ * for a confirmed row. It is what the confirm dialog shows for a single confirm, and what the invoice is created
+ * with. Never the list row's `grandTotalAmount` (as last fetched) nor the server's `totals` of the read.
+ *
+ * @param {object|null} review the review answer (or the editor's copy of it)
+ * @returns {number}
+ */
+export function reviewDocumentTotal(review) {
+  const scale = currencyScale(review?.currency);
+  const header = review?.document?.header;
+  return documentTotal(computeTotals(review?.document?.lines, scale, header?.discount ?? 0), review?.invoice?.grandTotal ?? null, scale);
 }
 
 /** True when line `lineIndex` lacks its `field` (`quantity`, `unitPrice`, `tax`, `product`): a `line[i].field` code. */
@@ -457,6 +524,31 @@ export function normalizeNumber(field, parsed) {
   return value < spec.min || value > spec.max ? { ok: false } : { ok: true, value };
 }
 
+/** The decimals the header's global discount keeps (HALF_UP), as the line discount. */
+export const GLOBAL_DISCOUNT_MAX = 100;
+
+/**
+ * Validates a typed GLOBAL discount percent (ETP-6361): `{ok: true, value}` (rounded HALF_UP to 4 decimals;
+ * null for an empty input, which removes it) or `{ok: false}` for text that is not a number. A number outside
+ * 0..100 is NOT refused here: it is sent and the server answers 422 `invalid_discount` (the single source of the
+ * range), whose message the totals card shows under the field; nothing is persisted.
+ *
+ * @param {{value: number|null, isValid: boolean}} parsed the answer of `parseLocaleNumber`
+ */
+export function normalizeGlobalDiscount(parsed) {
+  if (!parsed?.isValid) return { ok: false };
+  if (parsed.value == null) return { ok: true, value: null };
+  const scaled = toScaled(parsed.value, SCALE_DISCOUNT);
+  return scaled == null ? { ok: false } : { ok: true, value: Number(scaled) / 10 ** SCALE_DISCOUNT };
+}
+
+/** True when a discount read from the document lies outside 0..100 (an OCR reading the server kept as read). */
+export function discountOutOfRange(value) {
+  if (value == null || value === '') return false;
+  const n = Number(value);
+  return Number.isFinite(n) && (n < 0 || n > GLOBAL_DISCOUNT_MAX);
+}
+
 /** A line number as a comparable value: null for empty (0 when `absentIsZero`), else its numeric value. */
 function comparableNumber(value, absentIsZero) {
   if (value == null || value === '') return absentIsZero ? 0 : null;
@@ -572,27 +664,43 @@ export function applyOperationLocally(document, op, hint = {}) {
 
 const linesOf = (doc) => (Array.isArray(doc.lines) ? doc.lines : []);
 
-function localSetHeader(doc, op, hint) {
-  const next = { ...doc.header };
-  if ('documentNo' in op) next.documentNo = op.documentNo;
-  if ('invoiceDate' in op) {
-    if (op.invoiceDate) next.invoiceDate = op.invoiceDate;
-    else delete next.invoiceDate;
-  }
-  if ('dueDate' in op) next.dueDate = op.dueDate;
-  if ('paymentTermId' in op) {
-    next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
-    next.proposedPaymentTerms = null;
-  }
+/** The invoice date: an empty value removes the key. */
+function applyLocalInvoiceDate(next, op) {
+  if (op.invoiceDate) next.invoiceDate = op.invoiceDate;
+  else delete next.invoiceDate;
+}
+
+/** The global discount (ETP-6361): null or 0 removes it (the key is absent when there is none). */
+function applyLocalDiscount(next, op) {
+  if (op.discount == null || Number(op.discount) === 0) delete next.discount;
+  else next.discount = op.discount;
+}
+
+/** What an edit of the due date, the payment terms or the invoice date invalidates in the header. */
+function resetLocalPaymentNotices(next, op) {
+  const paymentEdit = 'dueDate' in op || 'paymentTermId' in op;
   // An explicit payment edit ends the "the printed date could not be used" notice of initialization.
-  if ('dueDate' in op || 'paymentTermId' in op) next.printedDueUnreachable = false;
+  if (paymentEdit) next.printedDueUnreachable = false;
   // The server decides why a date moved; until it answers, the explanation of the previous value
   // must not stay on a value the user just changed.
-  if ('dueDate' in op || 'paymentTermId' in op || 'invoiceDate' in op) {
+  if (paymentEdit || 'invoiceDate' in op) {
     next.requestedDueDate = 'dueDate' in op ? (op.dueDate || null) : null;
     next.dueDateShifted = false;
     next.paymentError = null;
   }
+}
+
+function localSetHeader(doc, op, hint) {
+  const next = { ...doc.header };
+  if ('documentNo' in op) next.documentNo = op.documentNo;
+  if ('invoiceDate' in op) applyLocalInvoiceDate(next, op);
+  if ('dueDate' in op) next.dueDate = op.dueDate;
+  if ('discount' in op) applyLocalDiscount(next, op);
+  if ('paymentTermId' in op) {
+    next.paymentTerms = op.paymentTermId ? { id: op.paymentTermId, name: hint.name } : null;
+    next.proposedPaymentTerms = null;
+  }
+  resetLocalPaymentNotices(next, op);
   return { ...doc, header: next };
 }
 
@@ -714,6 +822,7 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   not_valid: 'invoiceInboxSaveErrorNotValid',
   unknown_tax: 'invoiceInboxSaveErrorUnknownTax',
   invalid_value: 'invoiceInboxSaveErrorInvalidValue',
+  invalid_discount: 'invoiceInboxReviewDiscountRange',
   due_date_unreachable: 'invoiceInboxSaveErrorDueDateUnreachable',
   payment_term_installments: 'invoiceInboxSaveErrorPaymentTermInstallments',
   payment_term_out_of_org: 'invoiceInboxSaveErrorPaymentTermOutOfOrg',

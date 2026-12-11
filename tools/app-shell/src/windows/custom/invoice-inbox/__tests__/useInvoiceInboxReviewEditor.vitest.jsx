@@ -692,4 +692,45 @@ describe('useInvoiceInboxReviewEditor — one request on the document at a time'
     await act(async () => { await result.current.markReviewed(); });
     expect(mockMark).toHaveBeenCalledTimes(2);
   });
+
+  describe('dismissSaveError (ETP-6361)', () => {
+    const refuse = async (code, extra) => {
+      mockApply.mockResolvedValue(failed(code, { httpStatus: 422, ...extra }));
+      const out = await mount();
+      act(() => { out.result.current.commit('line:0:quantity', buildOp.setLine(0, { quantity: 5 })); });
+      await waitFor(() => expect(out.result.current.save.status).toBe('error'));
+      return out;
+    };
+
+    it('sets the save state back to idle when it is an error with that code', async () => {
+      const { result } = await refuse('invalid_discount', { field: 'discount' });
+      expect(result.current.save.code).toBe('invalid_discount');
+      act(() => { result.current.dismissSaveError('invalid_discount'); });
+      expect(result.current.save.status).toBe('idle');
+    });
+
+    it('leaves an error with another code alone', async () => {
+      const { result } = await refuse('invalid_value', { field: 'quantity', index: 0 });
+      act(() => { result.current.dismissSaveError('invalid_discount'); });
+      expect(result.current.save.status).toBe('error');
+      expect(result.current.save.code).toBe('invalid_value');
+    });
+
+    it('does nothing when there is no error', async () => {
+      const { result } = await mount();
+      const before = result.current.save;
+      act(() => { result.current.dismissSaveError('invalid_discount'); });
+      expect(result.current.save).toBe(before);
+      expect(result.current.save.status).toBe('idle');
+    });
+
+    it('does not touch a saved state', async () => {
+      mockApply.mockResolvedValue(okOutcome(reviewOf('T1', [lineOf({ quantity: 5 })])));
+      const { result } = await mount();
+      act(() => { result.current.commit('line:0:quantity', buildOp.setLine(0, { quantity: 5 })); });
+      await waitFor(() => expect(result.current.save.status).toBe('saved'));
+      act(() => { result.current.dismissSaveError('invalid_discount'); });
+      expect(result.current.save.status).toBe('saved');
+    });
+  });
 });
