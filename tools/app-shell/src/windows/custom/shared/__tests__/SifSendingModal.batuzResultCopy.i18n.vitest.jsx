@@ -147,6 +147,29 @@ describe('SifSendingModal — SII send the AEAT only partly accepted (ETP-6284)'
     expect(screen.getByTestId('SifSendingModal__siiIssue__0')).toHaveTextContent('F1: Aviso de la AEAT');
   });
 
+  it('groups rejected and accepted-with-errors records under their own headline', async () => {
+    answer({
+      status: 'warning',
+      siiRecordIssues: [
+        { type: 'F5', number: 'D-1', estado: 'AE', motivo: 'Aviso de la AEAT' },
+        { type: 'F1', number: 'A-1', estado: 'IN', motivo: F1_ERROR },
+      ],
+    });
+
+    await sendAndAwaitResults('purchase-invoice', siiTargets);
+
+    const rejected = screen.getByTestId('SifSendingModal__siiWarning__sendToSifPartialSii');
+    const withErrors = screen.getByTestId('SifSendingModal__siiWarning__sendToSifAcceptedWithErrorsSii');
+    expect(rejected).toHaveTextContent(esES.genericLabels.sendToSifPartialSii);
+    expect(rejected).toHaveTextContent(`F1: ${F1_ERROR}`);
+    expect(rejected).not.toHaveTextContent('Aviso de la AEAT');
+    expect(withErrors).toHaveTextContent(esES.genericLabels.sendToSifAcceptedWithErrorsSii);
+    expect(withErrors).toHaveTextContent('F5: Aviso de la AEAT');
+    expect(withErrors).not.toHaveTextContent(F1_ERROR);
+    // Rejected group renders first.
+    expect(rejected.compareDocumentPosition(withErrors) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
   it('falls back to the backend message when the answer lists no record', async () => {
     answer({ status: 'warning', message: 'Enviada al SII, pero la AEAT rechazó algunos registros: X' });
 

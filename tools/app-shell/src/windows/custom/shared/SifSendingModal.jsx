@@ -25,32 +25,35 @@ async function callProcess(apiFetch, specName, recordId, columnName) {
 
 /**
  * ETP-6284 — the SII result when the AEAT rejected, or accepted with errors, some records of the
- * invoice (see `readSiiSendOutcome`): a warning banner naming each record and its AEAT error.
- * Without a record list it shows the backend's worded message.
+ * invoice (see `readSiiSendOutcome`): a warning banner naming each record and its AEAT error,
+ * grouped under its own headline — rejected (IN) first, then accepted with errors (AE); a group is
+ * shown only when it has records. Without a record list it shows the backend's worded message.
+ * Issue testids keep one running index across both groups.
  */
-function SiiSendWarning({ warning, ui }) {
-  const issues = [...warning.rejected, ...warning.withErrors];
-  const headlineKey = warning.rejected.length > 0 || issues.length === 0
-    ? 'sendToSifPartialSii'
-    : 'sendToSifAcceptedWithErrorsSii';
+function SiiSendWarning({ warning, ui, 'data-testid': testId = 'SifSendingModal__siiWarning' }) {
+  const groups = [
+    { key: 'sendToSifPartialSii', issues: warning.rejected },
+    { key: 'sendToSifAcceptedWithErrorsSii', issues: warning.withErrors },
+  ].filter((group) => group.issues.length > 0);
+  let index = 0;
   return (
-    <InfoBanner tone="warning" dismissible={false} data-testid="SifSendingModal__siiWarning">
-      {issues.length === 0 ? (warning.message || ui(headlineKey)) : (
-        <>
-          <span className="block">{ui(headlineKey)}</span>
-          {warning.rejected.length > 0 && warning.withErrors.length > 0 && (
-            <span className="block">{ui('sendToSifAcceptedWithErrorsSii')}</span>
-          )}
-          {issues.map((issue, index) => (
-            <span
-              key={`${issue.type}-${issue.number}-${index}`}
-              className="block font-normal break-words"
-              data-testid={`SifSendingModal__siiIssue__${index}`}>
-              {formatSiiRecordIssue(issue)}
-            </span>
-          ))}
-        </>
-      )}
+    <InfoBanner tone="warning" dismissible={false} data-testid={testId}>
+      {groups.length === 0 ? (warning.message || ui('sendToSifPartialSii')) : groups.map((group) => (
+        <div key={group.key} data-testid={`${testId}__${group.key}`}>
+          <span className="block">{ui(group.key)}</span>
+          {group.issues.map((issue) => {
+            const position = index++;
+            return (
+              <span
+                key={`${issue.type}-${issue.number}-${position}`}
+                className="block font-normal break-words"
+                data-testid={`SifSendingModal__siiIssue__${position}`}>
+                {formatSiiRecordIssue(issue)}
+              </span>
+            );
+          })}
+        </div>
+      ))}
     </InfoBanner>
   );
 }
@@ -224,7 +227,7 @@ export default function SifSendingModal({
                 </div>
               )}
               {!saveFailed && results.sii?.warning && (
-                <SiiSendWarning warning={results.sii.warning} ui={ui} data-testid="SiiSendWarning__sifModal" />
+                <SiiSendWarning warning={results.sii.warning} ui={ui} data-testid="SifSendingModal__siiWarning" />
               )}
               {!saveFailed && results.sii && !results.sii.warning && (
                 <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontSize: '14px' }}>
