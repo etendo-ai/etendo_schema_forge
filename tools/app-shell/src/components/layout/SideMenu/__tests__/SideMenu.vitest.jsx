@@ -522,11 +522,9 @@ describe('SideMenu', () => {
     expect(matches.length).toBeGreaterThanOrEqual(1);
   });
 
-  // ETP-4966: the plan label is no longer gated on a feature flag. It is shown whenever the
-  // current environment is known, and withheld only when it is not — which is a different
-  // condition, not a weaker one. See the two specs below.
-  it('shows the current environment plan in the selector', () => {
-    mockUseFeatureFlag.mockReturnValue(false);
+  // ETP-6610 (design QA, Figma): the closed selector is one line — logo, name, chevron. It used to
+  // carry the plan under the name (ETP-4966); the plan now lives only on each row of the opened list.
+  it('shows the plan on the switcher rows, not in the closed selector', () => {
     mockUseEnvironmentSwitch.mockReturnValue({
       environments: [{ clientId: 'demo-1', clientName: 'Test Org', plan: 'free' }],
       switchTo: vi.fn(),
@@ -536,23 +534,8 @@ describe('SideMenu', () => {
 
     render(<SideMenu {...defaultProps} />);
 
-    expect(within(screen.getByLabelText('switchCompany')).getByText('environmentDemo')).toBeInTheDocument();
-  });
-
-  it('withholds the plan label when the current environment cannot be resolved', () => {
-    // A session without the platform token cannot list environments, so there is no plan to
-    // report. Labelling it "Demo" would state a plan derived from a missing value rather than
-    // from a known free one.
-    mockUseEnvironmentSwitch.mockReturnValue({
-      environments: [],
-      switchTo: vi.fn(),
-      switching: null,
-      currentClientId: 'demo-1',
-    });
-
-    render(<SideMenu {...defaultProps} />);
-
     expect(within(screen.getByLabelText('switchCompany')).queryByText('environmentDemo')).not.toBeInTheDocument();
+    expect(within(screen.getByTestId('company-option-demo-1')).getByText('environmentDemo')).toBeInTheDocument();
   });
 
   // ETP-5548: the switcher named the session's ORGANIZATION, so a productive environment whose
@@ -615,7 +598,7 @@ describe('SideMenu', () => {
 
     render(<SideMenu {...defaultProps} />);
 
-    expect(within(screen.getByLabelText('switchCompany')).getByText('environmentProductive')).toBeInTheDocument();
+    expect(within(screen.getByLabelText('switchCompany')).queryByText('environmentProductive')).not.toBeInTheDocument();
     const canceledChip = within(screen.getByTestId('company-option-canceled-1')).getByText('environmentProductive');
     expect(canceledChip).toHaveClass('bg-muted', 'text-muted-foreground');
     expect(canceledChip).not.toHaveClass('bg-status-success');

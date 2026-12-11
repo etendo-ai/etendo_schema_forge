@@ -972,7 +972,7 @@ export default function SideMenu({
                   aria-label={ui('switchCompany')}
                   disabled={isSupportMode}
                   data-testid="company-switcher"
-                  className="flex w-full min-w-0 items-center gap-2 rounded-lg border border-border-control bg-card py-1 pl-1.5 pr-2 hover:bg-muted/60 transition-colors disabled:cursor-default disabled:hover:bg-card"
+                  className="flex h-9 w-full min-w-0 items-center gap-2 rounded-lg border border-border-control bg-card pl-1.5 pr-2 hover:bg-muted/60 transition-colors disabled:cursor-default disabled:hover:bg-card"
                 >
                   <CompanyLogo
                     src={currentLogoUrl}
@@ -980,30 +980,12 @@ export default function SideMenu({
                     alt="Etendo"
                     className="h-6 w-6 shrink-0 rounded-md"
                     data-testid="company-switcher-logo" />
-                  {/* Two lines so the name gets the whole width: the plan and commercial badges
-                      used to sit beside it and left a few characters of a 240px sidebar. */}
-                  <span className="flex min-w-0 flex-1 flex-col items-start text-left">
-                    <TruncatedText
-                      text={companyName}
-                      className="w-full text-sm font-medium leading-tight text-foreground"
-                      data-testid="company-switcher-name" />
-                    {/* Guarded on having resolved the environment, not on a flag: a session that
-                        cannot list environments (no platform token) has no plan to report, and
-                        environmentPlanLabelKey would otherwise label it "Demo" from a missing value
-                        rather than from a known free plan. */}
-                    {currentEnvironment && (
-                      <span className="flex min-w-0 max-w-full items-center gap-1.5 text-[11px] leading-tight text-muted-foreground">
-                        <span className="shrink-0 font-medium">
-                          {ui(environmentPlanLabelKey(currentEnvironment))}
-                        </span>
-                        {environmentCommercialLabel(currentEnvironment, ui) && (
-                          <span className="truncate">
-                            · {environmentCommercialLabel(currentEnvironment, ui)}
-                          </span>
-                        )}
-                      </span>
-                    )}
-                  </span>
+                  {/* One line, as the Figma draws it (ETP-6610): logo, name, chevron. The plan and
+                      commercial labels are in the opened list, on each company's row. */}
+                  <TruncatedText
+                    text={companyName}
+                    className="min-w-0 flex-1 text-left text-sm font-medium leading-tight text-foreground"
+                    data-testid="company-switcher-name" />
                   {!isSupportMode && (
                     <CaretDownIcon
                       className="h-4 w-4 shrink-0 text-muted-foreground"
