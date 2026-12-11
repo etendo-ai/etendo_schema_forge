@@ -40,7 +40,8 @@ export function DataTableMobileCards({
               selectedId != null && row.id === selectedId && 'bg-primary/10'
             )}
           >
-            {/* Full-card activation control: the listitem wrapper is not announced as actionable. */}
+            {/* Full-card activation control: the listitem wrapper is not announced as actionable. It
+                covers the card, so links rendered inside cells are intentionally inert on cards. */}
             <button
               type="button"
               className="absolute inset-0 rounded-lg focus-visible:outline-none"

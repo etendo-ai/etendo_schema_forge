@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/GenericPreviewModal.jsx
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));

@@ -1,3 +1,5 @@
+import { useEffect, useRef } from 'react';
+
 // ETP-6655 — pure props for the SideMenu drawer variant (off-canvas phone menu).
 // The app runs React 18, which passes unknown attributes through: `inert=""` sets the boolean
 // attribute (React 19 would need `inert: !open`).
@@ -25,4 +27,30 @@ export function collapseButtonProps({ isDrawer, onClose, onToggle, ui }) {
     'aria-label': isDrawer ? ui('closeNavigation') : ui('collapseMenu'),
     'data-testid': isDrawer ? 'sidebar-drawer-close' : 'sidebar-collapse',
   };
+}
+
+export function sideMenuNavWidth({ isDrawer, expandedWidth, width }) {
+  return isDrawer ? expandedWidth : width;
+}
+
+// Escape closes an open drawer (unless another handler already consumed the key).
+export function useDrawerEscape({ isDrawer, open, onClose }) {
+  useEffect(() => {
+    if (!isDrawer || !open || typeof onClose !== 'function') return undefined;
+    const onKeyDown = (e) => {
+      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [isDrawer, open, onClose]);
+}
+
+// Moves focus to the returned ref's element (the close button) each time the drawer opens.
+// follow-up: Focus trap for the mobile navigation drawer (Tab can still leave the open drawer).
+export function useDrawerInitialFocus({ isDrawer, open }) {
+  const ref = useRef(null);
+  useEffect(() => {
+    if (isDrawer && open) ref.current?.focus();
+  }, [isDrawer, open]);
+  return ref;
 }

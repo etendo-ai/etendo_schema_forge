@@ -565,10 +565,11 @@ function AppLayoutLoading() {
   );
 }
 
-// ETP-6655 — left margin of the content column: none on a phone (the drawer overlays it).
-function contentMarginLeft({ isMobile, expanded }) {
-  if (isMobile) return 0;
-  return expanded ? EXPANDED_W : COLLAPSED_W;
+// ETP-6655 — how the side menu is shown: on a phone it is an always-expanded off-canvas drawer
+// that overlays the content (no left margin); otherwise a rail sized by the sidebar state.
+function sideMenuMode({ isMobile, expanded }) {
+  if (isMobile) return { expanded: true, variant: 'drawer', marginLeft: 0 };
+  return { expanded, variant: 'rail', marginLeft: expanded ? EXPANDED_W : COLLAPSED_W };
 }
 
 function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
@@ -594,7 +595,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
   useEffect(() => {
     if (!isMobile) setMobileNavOpen(false);
   }, [isMobile]);
-  const marginLeft = contentMarginLeft({ isMobile, expanded });
+  const menuMode = sideMenuMode({ isMobile, expanded });
   const { state: supportState, actions: supportActions } = useSupportChat();
   // Unified Copilot + ValerIA (11-26): with the BFF agent on, "Ayuda y soporte" and "Ayuda de esta
   // página" open the Copilot window (support lives inside it) and the support bubble is gone.
@@ -631,9 +632,9 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
       {!embedded && (
         <SideMenu
           menuGroups={menuGroups}
-          expanded={isMobile || expanded}
+          expanded={menuMode.expanded}
           onToggle={toggle}
-          variant={isMobile ? 'drawer' : 'rail'}
+          variant={menuMode.variant}
           open={mobileNavOpen}
           onClose={closeMobileNav}
           onNavigate={dismissMobileNav}
@@ -645,7 +646,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
       )}
       <div
         className="flex h-screen flex-col transition-[margin-left] duration-200 ease-in-out bg-page-bg"
-        style={{ marginLeft: embedded ? 0 : marginLeft }}
+        style={{ marginLeft: embedded ? 0 : menuMode.marginLeft }}
       >
         {/* ETP-5351 — first row of the content column, so it never covers the sidebar or the page
             and stays in view on every route. Renders nothing outside a support session. */}

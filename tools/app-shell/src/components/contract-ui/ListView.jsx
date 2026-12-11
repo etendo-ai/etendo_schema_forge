@@ -67,6 +67,13 @@ import {
 // token, offset from the dark button so it stays visible (focus-visible only).
 const SPLIT_NEW_FOCUS_RING = 'relative focus-visible:z-10 focus-visible:ring-2 focus-visible:ring-focus-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background';
 
+// ETP-6655 — phone (< 768 px): DataTable draws cards instead of the wide table, except for the
+// gallery view. Only set on a phone, so a desktop list receives exactly the props it always did.
+function mobileTableProps({ isMobile, viewMode, galleryRenderer }) {
+  const isGallery = viewMode === 'gallery' && Boolean(galleryRenderer);
+  return isMobile && !isGallery ? { mobileLayout: true } : {};
+}
+
 /**
  * Normalizes a selected grid row into what `printDocuments()` needs to exclude Draft
  * documents from a multi-select print batch (ETP-5124 AC#6/AC#7). Returns a bare id
@@ -76,13 +83,6 @@ const SPLIT_NEW_FOCUS_RING = 'relative focus-visible:z-10 focus-visible:ring-2 f
  * unchanged; returns `{ id, documentStatus }` only when a status is actually available
  * to filter on.
  */
-// ETP-6655 — phone (< 768 px): DataTable draws cards instead of the wide table, except for the
-// gallery view. Only set on a phone, so a desktop list receives exactly the props it always did.
-function mobileTableProps({ isMobile, viewMode, galleryRenderer }) {
-  const isGallery = viewMode === 'gallery' && Boolean(galleryRenderer);
-  return isMobile && !isGallery ? { mobileLayout: true } : {};
-}
-
 function toPrintableDocument(row) {
   const id = row?.id || row;
   const documentStatus = (row && typeof row === 'object') ? row.documentStatus : undefined;

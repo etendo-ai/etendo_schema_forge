@@ -1,5 +1,4 @@
 import { useUI } from '@/i18n';
-import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
 import { resolveTotalDiscountPct } from '@/lib/documentTotals';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import DocumentTotalsPanel from './DocumentTotalsPanel.jsx';
@@ -98,7 +97,6 @@ export default function LinesBottomSection({
   breakdownRows = null,
 }) {
   const ui = useUI();
-  const isMobile = useIsMobile();
   const currency = data?.['currency$_identifier'] || '';
   const isReadOnly = !isEditableStatus(data?.documentStatus) || isDocumentReadOnly;
 
@@ -207,8 +205,8 @@ export default function LinesBottomSection({
                 floor on the whole bottom section and crushed the lines table
                 on viewports near 1366×768. */}
             <div
-              className="shrink-0 p-2 flex flex-col justify-start max-md:shrink"
-              style={{ width: isMobile ? '100%' : TOTALS_COLUMN_WIDTH, minHeight: 200 }}
+              className="shrink-0 p-2 flex flex-col justify-start max-md:shrink max-md:!w-full"
+              style={{ width: TOTALS_COLUMN_WIDTH, minHeight: 200 }}
               data-testid="lines-bottom-totals-column">
               <DocumentTotalsPanel
                 lines={lines ?? []}

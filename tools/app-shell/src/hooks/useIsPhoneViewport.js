@@ -23,6 +23,11 @@ export function useIsPhoneViewport() {
     update();
     if (typeof window.matchMedia !== 'function') return undefined;
     const mql = window.matchMedia(query);
+    // iOS Safari < 14 only has the deprecated addListener/removeListener.
+    if (typeof mql.addEventListener !== 'function') {
+      mql.addListener(update);
+      return () => mql.removeListener(update);
+    }
     mql.addEventListener('change', update);
     return () => mql.removeEventListener('change', update);
   }, []);

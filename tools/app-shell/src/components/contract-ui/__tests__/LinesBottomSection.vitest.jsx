@@ -98,7 +98,7 @@ describe('LinesBottomSection on a phone (ETP-6655)', () => {
     phone.on = true;
     render(<LinesBottomSection {...BASE} relatedDocuments={Docs} />);
     const totals = screen.getByTestId('lines-bottom-totals-column');
-    expect(totals.style.width).toBe('100%');
+    expect(totals.className).toContain('max-md:!w-full');
     expect(totals.parentElement.className).toContain('max-md:flex-col');
   });
 });

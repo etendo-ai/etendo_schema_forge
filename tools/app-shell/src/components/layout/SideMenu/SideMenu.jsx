@@ -6,7 +6,10 @@ import { useLocation } from 'react-router-dom';
 // open a new tab, unguarded, because those leave the form untouched) and routes an ordinary
 // click through the navigation gate.
 import { GuardedNavLink } from '@/components/GuardedNavLink.jsx';
-import { sideMenuNavProps, sideMenuNavClass, collapseButtonProps } from './drawerProps.js';
+import {
+  sideMenuNavProps, sideMenuNavClass, sideMenuNavWidth, collapseButtonProps,
+  useDrawerEscape, useDrawerInitialFocus,
+} from './drawerProps.js';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import {
   Tooltip,
@@ -380,6 +383,19 @@ function CompanyOption({ env, isCurrent, switching, onSwitch, logoSrc, ui }) {
 
 const COLLAPSED_W = 56;
 const EXPANDED_W = 240;
+
+// ETP-6655 — dimmed layer behind the open phone drawer; a tap on it closes the drawer.
+function DrawerBackdrop({ visible, onClose }) {
+  if (!visible) return null;
+  return (
+    <div
+      className="fixed inset-0 z-40 bg-black/40"
+      onClick={onClose}
+      aria-hidden="true"
+      data-testid="sidebar-drawer-backdrop"
+    />
+  );
+}
 
 function deriveMenuGroupRenderProps(gIdx, resolvedMenuGroups, expanded, g, activeGroup, openGroups) {
   const prevSection = gIdx > 0 ? resolvedMenuGroups[gIdx - 1].section : null;
@@ -865,38 +881,23 @@ export default function SideMenu({
 
   const width = expanded ? EXPANDED_W : COLLAPSED_W;
 
-  useEffect(() => {
-    if (!isDrawer || !open || typeof onClose !== 'function') return undefined;
-    const onKeyDown = (e) => {
-      if (e.key === 'Escape' && !e.defaultPrevented) onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [isDrawer, open, onClose]);
-
+  useDrawerEscape({ isDrawer, open, onClose });
   const drawerProps = sideMenuNavProps({ isDrawer, open, onClose, onNavigate });
-  const drawerCloseRef = useRef(null);
-  useEffect(() => {
-    if (isDrawer && open) drawerCloseRef.current?.focus();
-  }, [isDrawer, open]);
+  const drawerCloseRef = useDrawerInitialFocus({ isDrawer, open });
 
   return (
     <TooltipProvider data-testid="TooltipProvider__247c75">
-      {isDrawer && open && (
-        <div
-          className="fixed inset-0 z-40 bg-black/40"
-          onClick={onClose}
-          aria-hidden="true"
-          data-testid="sidebar-drawer-backdrop"
-        />
-      )}
+      <DrawerBackdrop
+        visible={isDrawer && open}
+        onClose={onClose}
+        data-testid="DrawerBackdrop__247c75" />
       <nav
         aria-label={ui('navigation')}
         className={cn(
           'fixed inset-y-0 left-0 flex flex-col bg-page-bg overflow-hidden',
           sideMenuNavClass({ isDrawer, open })
         )}
-        style={{ width: isDrawer ? EXPANDED_W : width }}
+        style={{ width: sideMenuNavWidth({ isDrawer, expandedWidth: EXPANDED_W, width }) }}
         {...drawerProps}
       >
         {/* Header */}
