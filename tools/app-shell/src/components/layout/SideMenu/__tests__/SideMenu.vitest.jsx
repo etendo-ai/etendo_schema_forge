@@ -690,6 +690,55 @@ describe('SideMenu', () => {
 
       expect(imgOf(screen.getByTestId('company-switcher'))).toHaveAttribute('src', ETENDO_ICON);
     });
+
+    // ETP-6610 design QA: the Etendo brand is fixed at the top in both states and the current
+    // company sits below it, never in its place.
+    it('keeps the Etendo brand on top and the company selector below it when expanded', () => {
+      renderWith([{ clientId: 'a', clientName: 'La Paulina', plan: 'productive', logoUrl: '/sws/portal/public-logo/a.sig' }]);
+
+      const brand = screen.getByTestId('etendo-ai-logo');
+      const switcher = screen.getByTestId('company-switcher');
+      expect(brand).toHaveAttribute('src', ETENDO_ICON);
+      expect(screen.getByTestId('etendo-ai-wordmark')).toHaveTextContent('etendo.ai');
+      expect(brand.compareDocumentPosition(switcher) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(switcher).not.toContainElement(brand);
+      expect(screen.getByTestId('company-switcher-logo')).toHaveAttribute('src', '/etendo/sws/portal/public-logo/a.sig');
+      expect(screen.getByTestId('company-switcher-name')).toHaveTextContent('La Paulina');
+    });
+
+    it('shows the Etendo icon and below it the company logo on the collapsed rail', () => {
+      mockUseEnvironmentSwitch.mockReturnValue({
+        environments: [
+          { clientId: 'a', clientName: 'La Paulina', plan: 'productive', logoUrl: '/sws/portal/public-logo/a.sig' },
+          { clientId: 'b', clientName: 'Other', plan: 'free' },
+        ],
+        switchTo: vi.fn(), switching: null, currentClientId: 'a',
+      });
+      render(<SideMenu {...defaultProps} expanded={false} />);
+
+      const brand = screen.getByTestId('etendo-ai-logo-collapsed');
+      const companyButton = screen.getByTestId('company-switcher-collapsed');
+      expect(brand).toHaveAttribute('src', ETENDO_ICON);
+      expect(brand.compareDocumentPosition(companyButton) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+      expect(companyButton).toHaveAttribute('aria-label', 'switchCompany');
+      expect(companyButton).toBeEnabled();
+      expect(screen.getByTestId('company-switcher-logo-collapsed'))
+        .toHaveAttribute('src', '/etendo/sws/portal/public-logo/a.sig');
+      // It opens the same switcher: every company is listed.
+      expect(screen.getByTestId('company-option-b')).toBeInTheDocument();
+    });
+
+    it('falls back to the Etendo icon on the collapsed rail when the company logo fails', () => {
+      mockUseEnvironmentSwitch.mockReturnValue({
+        environments: [{ clientId: 'a', clientName: 'A', plan: 'free', logoUrl: '/sws/portal/public-logo/a.sig' }],
+        switchTo: vi.fn(), switching: null, currentClientId: 'a',
+      });
+      render(<SideMenu {...defaultProps} expanded={false} />);
+
+      fireEvent.error(screen.getByTestId('company-switcher-logo-collapsed'));
+
+      expect(screen.getByTestId('company-switcher-logo-collapsed')).toHaveAttribute('src', ETENDO_ICON);
+    });
   });
 
   it('selecting the current company does not switch, selecting another one does', () => {
@@ -1124,9 +1173,12 @@ describe('SideMenu in a support session', () => {
     expect(screen.queryByTestId('help-menu-report-bug')).not.toBeInTheDocument();
   });
 
-  it('keeps the company button as a label that does not open', () => {
-    render(<SideMenu {...props} />);
-    expect(screen.getByTestId('company-switcher')).toBeDisabled();
+  it.each([
+    [true, 'company-switcher'],
+    [false, 'company-switcher-collapsed'],
+  ])('keeps the company button as a label that does not open (expanded=%s)', (expanded, testId) => {
+    render(<SideMenu {...props} expanded={expanded} />);
+    expect(screen.getByTestId(testId)).toBeDisabled();
   });
 
   it('shows the help entry point again once /me confirms there is no support session', () => {
