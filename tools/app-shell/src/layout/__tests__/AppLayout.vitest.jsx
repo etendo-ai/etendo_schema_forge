@@ -190,10 +190,16 @@ vi.mock('@/lib/rolesApi.js', () => ({
 // Mock layout components. menuGroups is rendered (serialized) so tests can
 // assert on what AppLayout actually passed down after filtering, not just
 // that SideMenu rendered.
+// ETP-6655 — flips the phone layout (< 768 px) on and off; desktop by default.
+const phone = vi.hoisted(() => ({ on: false }));
+vi.mock('@/hooks/useIsPhoneViewport.js', () => ({ useIsPhoneViewport: () => phone.on }));
+
 vi.mock('@/components/layout/SideMenu', () => ({
-  default: ({ expanded, menuGroups, onHelpClick }) => (
-    <div data-testid="side-menu" data-expanded={String(expanded)}>
+  default: ({ expanded, menuGroups, onHelpClick, variant, open, onClose, onNavigate }) => (
+    <div data-testid="side-menu" data-expanded={String(expanded)} data-variant={variant} data-open={String(open)}>
       SideMenu
+      <button type="button" data-testid="side-menu-close" onClick={onClose}>close</button>
+      <button type="button" data-testid="side-menu-navigate" onClick={onNavigate}>navigate</button>
       <button type="button" data-testid="side-menu-help" onClick={onHelpClick}>help</button>
       <div data-testid="side-menu-groups">{JSON.stringify(menuGroups)}</div>
     </div>
@@ -220,9 +226,11 @@ vi.mock('@/components/layout/PageMetaContext', () => ({
 }));
 
 vi.mock('@/components/layout/TopBar', () => ({
-  default: ({ title, onPageHelp }) => (
-    <div data-testid="top-bar">
+  default: ({ title, onPageHelp, onOpenNavigation, navigationOpen, navButtonRef }) => (
+    <div data-testid="top-bar" data-navigation-open={String(navigationOpen)}>
       {title}
+      <button type="button" data-testid="top-bar-open-nav" onClick={onOpenNavigation}>menu</button>
+      <button type="button" ref={navButtonRef} data-testid="topbar-open-navigation">hamburger</button>
       {onPageHelp && <button data-testid="top-bar-help" onClick={onPageHelp}>Help</button>}
     </div>
   ),
@@ -392,6 +400,53 @@ describe('AppLayout — normal mode', () => {
     const mainDiv = container.querySelector('[style*="margin-left"]');
     expect(mainDiv).not.toBeNull();
     expect(mainDiv.style.marginLeft).toBe('240px');
+  });
+
+  it('keeps the rail variant and no drawer state on desktop', () => {
+    render(<AppLayout {...defaultProps} />);
+    expect(screen.getByTestId('side-menu')).toHaveAttribute('data-variant', 'rail');
+    expect(screen.getByTestId('side-menu')).toHaveAttribute('data-open', 'false');
+  });
+
+  describe('on a phone (ETP-6655)', () => {
+    beforeEach(() => { phone.on = true; });
+    afterEach(() => { phone.on = false; });
+
+    it('reserves no rail: the content has no left margin and SideMenu is a closed drawer', () => {
+      const { container } = render(<AppLayout {...defaultProps} />);
+      expect(container.querySelector('[style*="margin-left"]').style.marginLeft).toBe('0px');
+      const menu = screen.getByTestId('side-menu');
+      expect(menu).toHaveAttribute('data-variant', 'drawer');
+      expect(menu).toHaveAttribute('data-open', 'false');
+    });
+
+    it('opens the drawer from the top bar button and closes it from the drawer', () => {
+      render(<AppLayout {...defaultProps} />);
+      fireEvent.click(screen.getByTestId('top-bar-open-nav'));
+      expect(screen.getByTestId('side-menu')).toHaveAttribute('data-open', 'true');
+      expect(screen.getByTestId('top-bar')).toHaveAttribute('data-navigation-open', 'true');
+      fireEvent.click(screen.getByTestId('side-menu-close'));
+      expect(screen.getByTestId('side-menu')).toHaveAttribute('data-open', 'false');
+      expect(screen.getByTestId('topbar-open-navigation')).toHaveFocus();
+    });
+
+    it('does not steal focus for the hamburger when a drawer link navigates', () => {
+      render(<AppLayout {...defaultProps} />);
+      fireEvent.click(screen.getByTestId('top-bar-open-nav'));
+      fireEvent.click(screen.getByTestId('side-menu-navigate'));
+      expect(screen.getByTestId('side-menu')).toHaveAttribute('data-open', 'false');
+      expect(screen.getByTestId('topbar-open-navigation')).not.toHaveFocus();
+    });
+
+    it('closes the drawer when the route changes', () => {
+      const { rerender } = render(<AppLayout {...defaultProps} />);
+      fireEvent.click(screen.getByTestId('top-bar-open-nav'));
+      expect(screen.getByTestId('side-menu')).toHaveAttribute('data-open', 'true');
+      vi.mocked(useLocation).mockReturnValue({ pathname: '/contacts' });
+      rerender(<AppLayout {...defaultProps} />);
+      expect(screen.getByTestId('side-menu')).toHaveAttribute('data-open', 'false');
+      vi.mocked(useLocation).mockReturnValue({ pathname: '/sales-order/123' });
+    });
   });
 
   it('renders AppLayoutLoading (not SideMenu/Outlet/menu groups) while useRoleMenu is loading (undefined), instead of the FOUC full-then-shrink behavior', () => {

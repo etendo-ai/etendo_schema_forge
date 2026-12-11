@@ -119,7 +119,9 @@ export default function LinesBottomSection({
 
   return (
     <div className="flex flex-col">
-      <div className="flex">
+      {/* ETP-6655 — below 768 px the totals stack under Docs/Notes (follow-up: Mobile line editing in
+          the record detail — the lines grid itself still scrolls inside its own container). */}
+      <div className="flex max-md:flex-col">
         {/* Left column: Docs + Notes — flex-1 absorbs whatever the Resumen
             column doesn't claim, so Docs+Notes stays wide on most screens. */}
         <div className="flex-1 min-w-0 p-2">
@@ -194,7 +196,7 @@ export default function LinesBottomSection({
 
         {showTotals && (
           <>
-            <div className="border-l border-border" />
+            <div className="border-l border-border max-md:w-full max-md:border-l-0 max-md:border-t" />
 
             {/* Right column: Totals — fixed 520px wide, with a soft
                 minHeight: 200 floor so the panel keeps a stable visual rhythm
@@ -203,7 +205,7 @@ export default function LinesBottomSection({
                 floor on the whole bottom section and crushed the lines table
                 on viewports near 1366×768. */}
             <div
-              className="shrink-0 p-2 flex flex-col justify-start"
+              className="shrink-0 p-2 flex flex-col justify-start max-md:shrink max-md:!w-full"
               style={{ width: TOTALS_COLUMN_WIDTH, minHeight: 200 }}
               data-testid="lines-bottom-totals-column">
               <DocumentTotalsPanel

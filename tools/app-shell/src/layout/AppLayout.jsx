@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isChromelessEmbed } from '@/lib/embeddedWindow.js';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -52,6 +52,7 @@ import { MY_COMPANIES_SOURCES } from '@/lib/myCompanies/telemetry.js';
 import { useAccessLoadError } from '@/hooks/useAccessLoadError.js';
 import { clearAccessLoadError, recordAccessLoadError } from '@/lib/accessLoadError.js';
 import { useUI } from '@/i18n';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { fetchCurrencyFormatConfig } from '@/lib/currencyFormatConfig.js';
 import { fetchMyReportAccess } from '@/lib/rolesApi.js';
 import { WalkthroughProvider } from '@etendo-ai/app-shell-core/walkthrough';
@@ -564,12 +565,37 @@ function AppLayoutLoading() {
   );
 }
 
+// ETP-6655 — how the side menu is shown: on a phone it is an always-expanded off-canvas drawer
+// that overlays the content (no left margin); otherwise a rail sized by the sidebar state.
+function sideMenuMode({ isMobile, expanded }) {
+  if (isMobile) return { expanded: true, variant: 'drawer', marginLeft: 0 };
+  return { expanded, variant: 'rail', marginLeft: expanded ? EXPANDED_W : COLLAPSED_W };
+}
+
 function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
   const ui = useUI();
   const location = useLocation();
   const { expanded, toggle } = useSidebar();
   const meta = usePageMeta();
-  const marginLeft = expanded ? EXPANDED_W : COLLAPSED_W;
+  // ETP-6655 — below 768 px the sidebar is an off-canvas drawer opened from the top bar.
+  const isMobile = useIsPhoneViewport();
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const navButtonRef = useRef(null);
+  // Closing without moving focus: used when a drawer link navigates (focus belongs to the new page).
+  const dismissMobileNav = useCallback(() => setMobileNavOpen(false), []);
+  // Escape, backdrop and close button: return focus to the hamburger that opened the drawer.
+  const closeMobileNav = useCallback(() => {
+    setMobileNavOpen(false);
+    navButtonRef.current?.focus();
+  }, []);
+  const openMobileNav = useCallback(() => setMobileNavOpen(true), []);
+  useEffect(() => {
+    setMobileNavOpen(false);
+  }, [location.pathname]);
+  useEffect(() => {
+    if (!isMobile) setMobileNavOpen(false);
+  }, [isMobile]);
+  const menuMode = sideMenuMode({ isMobile, expanded });
   const { state: supportState, actions: supportActions } = useSupportChat();
   // Unified Copilot + ValerIA (11-26): with the BFF agent on, "Ayuda y soporte" and "Ayuda de esta
   // página" open the Copilot window (support lives inside it) and the support bubble is gone.
@@ -606,8 +632,12 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
       {!embedded && (
         <SideMenu
           menuGroups={menuGroups}
-          expanded={expanded}
+          expanded={menuMode.expanded}
           onToggle={toggle}
+          variant={menuMode.variant}
+          open={mobileNavOpen}
+          onClose={closeMobileNav}
+          onNavigate={dismissMobileNav}
           onHelpClick={onHelpClick}
           unreadCount={supportState.unreadCount}
           helpOpensDirectly={unifiedHelp}
@@ -616,7 +646,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
       )}
       <div
         className="flex h-screen flex-col transition-[margin-left] duration-200 ease-in-out bg-page-bg"
-        style={{ marginLeft: embedded ? 0 : marginLeft }}
+        style={{ marginLeft: embedded ? 0 : menuMode.marginLeft }}
       >
         {/* ETP-5351 — first row of the content column, so it never covers the sidebar or the page
             and stays in view on every route. Renders nothing outside a support session. */}
@@ -641,6 +671,9 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
             onAIClick={meta?.onAIClick}
             quickActions={meta?.quickActions}
             rightExtras={meta?.rightExtras}
+            onOpenNavigation={openMobileNav}
+            navButtonRef={navButtonRef}
+            navigationOpen={mobileNavOpen}
             data-testid="TopBar__488148" />
         )}
         {(() => {
@@ -654,7 +687,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
               id="main-content"
               tabIndex={-1}
               key={pageKey}
-              className="relative flex-1 min-h-0 flex flex-col page-transition pr-3 pb-3 focus:outline-none"
+              className="relative flex-1 min-h-0 flex flex-col page-transition px-2 md:pl-0 md:pr-3 pb-3 focus:outline-none"
             >
               <div className="flex-1 flex flex-col min-h-0 bg-card rounded-xl border border-border/30 overflow-hidden">
                 {/* ETP-5792 — the surrounding <main key> remounts this on navigation, clearing a caught error. */}

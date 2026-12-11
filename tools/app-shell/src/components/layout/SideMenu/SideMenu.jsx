@@ -6,6 +6,10 @@ import { useLocation } from 'react-router-dom';
 // open a new tab, unguarded, because those leave the form untouched) and routes an ordinary
 // click through the navigation gate.
 import { GuardedNavLink } from '@/components/GuardedNavLink.jsx';
+import {
+  sideMenuNavProps, sideMenuNavClass, sideMenuNavWidth, collapseButtonProps,
+  useDrawerEscape, useDrawerInitialFocus,
+} from './drawerProps.js';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import {
   Tooltip,
@@ -379,6 +383,19 @@ function CompanyOption({ env, isCurrent, switching, onSwitch, logoSrc, ui }) {
 
 const COLLAPSED_W = 56;
 const EXPANDED_W = 240;
+
+// ETP-6655 — dimmed layer behind the open phone drawer; a tap on it closes the drawer.
+function DrawerBackdrop({ visible, onClose }) {
+  if (!visible) return null;
+  return (
+    <div
+      className="fixed inset-0 z-40 bg-black/40"
+      onClick={onClose}
+      aria-hidden="true"
+      data-testid="sidebar-drawer-backdrop"
+    />
+  );
+}
 
 function deriveMenuGroupRenderProps(gIdx, resolvedMenuGroups, expanded, g, activeGroup, openGroups) {
   const prevSection = gIdx > 0 ? resolvedMenuGroups[gIdx - 1].section : null;
@@ -755,7 +772,13 @@ export default function SideMenu({
   unreadCount = 0,
   logoSrc = '/logo-etendo-ai.png',
   helpOpensDirectly = false,
+  // ETP-6655 — 'rail' is the desktop sidebar; 'drawer' is the off-canvas phone menu (< 768 px).
+  variant = 'rail',
+  open = false,
+  onClose,
+  onNavigate,
 }) {
+  const isDrawer = variant === 'drawer';
   const { selectedOrg, capabilities } = useAuth();
   const location = useLocation();
   const currentPath = location.pathname.replace(/^\//, '');
@@ -858,12 +881,24 @@ export default function SideMenu({
 
   const width = expanded ? EXPANDED_W : COLLAPSED_W;
 
+  useDrawerEscape({ isDrawer, open, onClose });
+  const drawerProps = sideMenuNavProps({ isDrawer, open, onClose, onNavigate });
+  const drawerCloseRef = useDrawerInitialFocus({ isDrawer, open });
+
   return (
     <TooltipProvider data-testid="TooltipProvider__247c75">
+      <DrawerBackdrop
+        visible={isDrawer && open}
+        onClose={onClose}
+        data-testid="DrawerBackdrop__247c75" />
       <nav
         aria-label={ui('navigation')}
-        className="fixed inset-y-0 left-0 z-40 flex flex-col bg-page-bg transition-[width] duration-200 ease-in-out overflow-hidden"
-        style={{ width }}
+        className={cn(
+          'fixed inset-y-0 left-0 flex flex-col bg-page-bg overflow-hidden',
+          sideMenuNavClass({ isDrawer, open })
+        )}
+        style={{ width: sideMenuNavWidth({ isDrawer, expandedWidth: EXPANDED_W, width }) }}
+        {...drawerProps}
       >
         {/* Header */}
         {expanded ? (
@@ -962,9 +997,8 @@ export default function SideMenu({
                 renaming either one breaks a shipped tour, not just a test. */}
             <button
               type="button"
-              onClick={onToggle}
-              aria-label={ui('collapseMenu')}
-              data-testid="sidebar-collapse"
+              ref={drawerCloseRef}
+              {...collapseButtonProps({ isDrawer, onClose, onToggle, ui })}
               className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-muted text-muted-foreground hover:bg-muted/80 hover:text-foreground transition-colors"
             >
               <ArrowLineLeft className="h-4 w-4" data-testid="PanelLeftClose__247c75" />

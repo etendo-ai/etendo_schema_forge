@@ -79,3 +79,14 @@ describe('LinesBottomSection footer layout', () => {
     expect(screen.getByTestId('totals-row-breakdown-duaTotal-value').textContent).toMatch(/6\.?050/);
   });
 });
+
+// ETP-6655 — the phone layout is class-only (`max-md:`); jsdom has no media queries, so this
+// pins the classes and real stacking is checked by the e2e mobile specs.
+describe('LinesBottomSection phone classes (ETP-6655)', () => {
+  it('lets the Totals column take the whole width and stack under Docs and Notes below md', () => {
+    render(<LinesBottomSection {...BASE} relatedDocuments={Docs} />);
+    const totals = screen.getByTestId('lines-bottom-totals-column');
+    expect(totals.className).toContain('max-md:!w-full');
+    expect(totals.parentElement.className).toContain('max-md:flex-col');
+  });
+});

@@ -22,6 +22,8 @@ import { resolveIdentifier } from '@/lib/resolveIdentifier.js';
 import { resolveColumnLabel } from '@/lib/resolveColumnLabel.js';
 import { formatCurrency, formatPlainDecimal } from '@/lib/formatCurrency.js';
 import { resolveRowCurrency } from '@/lib/rowCurrency.js';
+import { DataTableMobileCards } from './DataTableMobileCards.jsx';
+import { shouldRenderMobileCards } from './shouldRenderMobileCards.js';
 import { useCurrency } from '@/hooks/useCurrency.jsx';
 import { applyCalloutUpdates } from '@/lib/applyCalloutUpdates.js';
 import { columnMinWidthPx, columnFlex, isLineGridColumn, withImplicitGrowColumn, withLinesAbsorberColumn, listTableMinWidthPx, listHeaderMinWidthPx, listHeaderFont } from '@/lib/linesColumnWidth.js';
@@ -3264,6 +3266,8 @@ export function DataTable({
   meta,
   gridView = null,
   windowReadOnly = false,
+  // ETP-6655 — phone list: render cards instead of the table. Passed by ListView only.
+  mobileLayout = false,
 }) {
   // A read-only window drops the row write handlers once, at the entry: every branch below
   // (legacy trash column, hover actions, row pencil) reads these names.
@@ -3604,6 +3608,25 @@ export function DataTable({
           columns={visibleColumns.length > 0 ? visibleColumns : [{ key: '_1' }, { key: '_2' }, { key: '_3' }]}
           data-testid="TableSkeleton__eb5261" />
       </div>
+    );
+  }
+  if (shouldRenderMobileCards({ mobileLayout, hideHeader, hideDataRows, linesLayout })) {
+    return (
+      <DataTableMobileCards
+        rows={filteredData}
+        visibleColumns={visibleColumns}
+        renderCellValue={renderCellValue}
+        onActivate={handleRowActivation}
+        selectedId={selectedId}
+        emptyContent={
+          <EmptyState
+            hasFilter={hasActiveFilter}
+            totalCount={data.length}
+            override={emptyState}
+            readOnly={rowWritesOff}
+            data-testid="EmptyState__eb5261" />
+        }
+        data-testid="DataTableMobileCards__eb5261" />
     );
   }
   const { allSelected, someSelected, selectableData } = computeSelectionState(filteredData, selectedRows, isRowSelectable);

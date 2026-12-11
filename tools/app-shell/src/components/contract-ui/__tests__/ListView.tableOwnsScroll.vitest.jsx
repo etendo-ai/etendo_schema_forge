@@ -17,6 +17,10 @@
  */
 import { render, screen } from '@testing-library/react';
 
+// ETP-6655 — flips the phone layout (< 768 px) on and off; desktop by default.
+const phone = vi.hoisted(() => ({ on: false }));
+vi.mock('@/hooks/useIsPhoneViewport.js', () => ({ useIsPhoneViewport: () => phone.on }));
+
 vi.mock('react-router-dom', () => ({
   useNavigate: () => vi.fn(),
   useLocation: () => ({ pathname: '/account', search: '' }),
@@ -144,6 +148,32 @@ describe('ListView — gallery view mode (default ScrollPane wrapper only)', () 
     // ETP-6166 — only the hidden column probe still mounts the Table, with no rows.
     expect(screen.getByTestId('mock-table')).not.toBeVisible();
 
+    spy.mockRestore();
+  });
+});
+
+describe('ListView — phone card layout flag (ETP-6655)', () => {
+  afterEach(() => { phone.on = false; });
+
+  it('does not hand the Table a mobileLayout prop on desktop', () => {
+    render(<ListView {...defaultProps} />);
+    expect(tableProps).not.toHaveProperty('mobileLayout');
+  });
+
+  it('hands the Table mobileLayout on a phone', () => {
+    phone.on = true;
+    render(<ListView {...defaultProps} />);
+    expect(tableProps.mobileLayout).toBe(true);
+  });
+
+  it('does not hand the (hidden) Table mobileLayout while the gallery is the active view', () => {
+    phone.on = true;
+    const spy = vi.spyOn(window.localStorage, 'getItem').mockImplementation(
+      (key) => (key === 'viewMode:account' ? 'gallery' : null)
+    );
+    render(<ListView {...defaultProps} galleryRenderer={() => <div data-testid="gallery-view" />} />);
+    expect(screen.getByTestId('gallery-view')).toBeInTheDocument();
+    expect(tableProps).not.toHaveProperty('mobileLayout');
     spy.mockRestore();
   });
 });

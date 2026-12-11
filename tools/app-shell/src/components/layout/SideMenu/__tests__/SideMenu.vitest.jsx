@@ -1210,3 +1210,45 @@ describe('SideMenu — api-keys entry feature flag', () => {
     expect(screen.queryByTestId('menu-item-api-keys')).not.toBeInTheDocument();
   });
 });
+
+// ETP-6655 — the off-canvas phone variant (< 768 px). The rail variant above is the desktop one.
+describe('SideMenu drawer variant (ETP-6655)', () => {
+  const props = { menuGroups: MENU_GROUPS, expanded: true, onToggle: vi.fn() };
+
+  it('is the off-canvas, inert nav while closed, and the rail has no drawer markup', () => {
+    const { unmount } = render(<SideMenu {...props} variant="drawer" open={false} onClose={vi.fn()} />);
+    const drawer = screen.getByTestId('sidebar-drawer');
+    expect(drawer.className).toContain('-translate-x-full');
+    expect(drawer).toHaveAttribute('aria-hidden', 'true');
+    expect(drawer).toHaveAttribute('inert');
+    expect(drawer).toHaveAttribute('id', 'sidebar-drawer');
+    expect(screen.queryByTestId('sidebar-drawer-backdrop')).toBeNull();
+    unmount();
+    render(<SideMenu {...props} />);
+    expect(screen.queryByTestId('sidebar-drawer')).toBeNull();
+    expect(screen.getByTestId('sidebar-collapse')).toBeInTheDocument();
+  });
+
+  it('opens at 240px over a backdrop, with a close button instead of the collapse toggle', () => {
+    render(<SideMenu {...props} variant="drawer" open onClose={vi.fn()} />);
+    const drawer = screen.getByTestId('sidebar-drawer');
+    expect(drawer.className).toContain('translate-x-0');
+    expect(drawer.style.width).toBe('240px');
+    expect(screen.getByTestId('sidebar-drawer-backdrop')).toBeInTheDocument();
+    expect(screen.getByTestId('sidebar-drawer-close')).toBeInTheDocument();
+    expect(screen.queryByTestId('sidebar-collapse')).toBeNull();
+    expect(screen.getByTestId('sidebar-drawer-close')).toHaveFocus();
+  });
+
+  it('closes from the backdrop, the close button and Escape — and Escape only while open', () => {
+    const onClose = vi.fn();
+    const { rerender } = render(<SideMenu {...props} variant="drawer" open onClose={onClose} />);
+    fireEvent.click(screen.getByTestId('sidebar-drawer-backdrop'));
+    fireEvent.click(screen.getByTestId('sidebar-drawer-close'));
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(3);
+    rerender(<SideMenu {...props} variant="drawer" open={false} onClose={onClose} />);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(3);
+  });
+});

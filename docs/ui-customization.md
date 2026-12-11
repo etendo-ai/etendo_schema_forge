@@ -1842,7 +1842,7 @@ I want row quick actions on my window
 
 **In-flight feedback.** While a quick action's handler is pending, only that specific button on that specific row is disabled and shows a `Loader2` spinner. The rest of the row stays interactive, and actions on **different rows run in parallel** with no global lock.
 
-**Out of scope (for now).** Mobile/touch UX, multi-row / bulk quick actions, real inline-row editing (only the config flag is reserved), custom icons per action, and drag-to-reorder of the buttons. These will be addressed in follow-ups.
+**Out of scope (for now).** Mobile/touch UX of the row quick actions (the phone list cards open the record on tap; see [Mobile layout](#mobile-layout--768-px-etp-6655)), multi-row / bulk quick actions, real inline-row editing (only the config flag is reserved), custom icons per action, and drag-to-reorder of the buttons. These will be addressed in follow-ups.
 
 **Cross-references:**
 - [`docs/decisions-reference.md#row-quick-actions-windowrowquickactions`](decisions-reference.md) — exhaustive key table and resolution rules.
@@ -1892,7 +1892,7 @@ Default: `"classic"`. Validator F12 enforces the enum (`"classic"` | `"inlineEdi
 - Pencil and trash carry full logic. No other action icons are rendered in this iteration.
 - **Where the hover-action strip goes (ETP-5245, revised by ETP-5600):** the strip is always appended at the **end** of the row's flex container, in its own 158px slot (`ACTION_SLOT_WIDTH_PX`, the Figma band width: 4 × 32 + 3 × 2 + 24). **Since ETP-5600 (QA pass 2) an editable (draft) table always reserves that slot** on the header, every row, the balance footer and the add-row colgroup (`resolveTrailingColumn(visibleColumns, { editable })` / `reservesActionSlot` in `tools/app-shell/src/lib/linesActionSlot.js`, shared by `InlineLinesPanel` and `DataTable`), and no cell is suppressed on hover any more. While its actions show, the slot turns `sticky right-0` (`LINE_STICKY_ACTIONS_SLOT` in `contract-ui/rowVisuals.js`) so, with horizontal overflow, the buttons stay on the **visible** right edge of the lines scroll box instead of being cut off past it; the buttons sit in the list's *Sticky Acciones* band (`LINE_STICKY_ACTIONS_BAND`: padding 0 12px, at least 100px, the same `linear-gradient(90deg, transparent 0%, var(--row-hover-bg) 10.58%)` as `ROW_STICKY_ACTIONS`), so a column it floats over fades out behind an opaque background. The rest of the slot paints nothing and is click-through. Scrolled to the end, the strip sits in its own slot, so the last column (e.g. *Importe bruto de línea*) is always fully readable. Each line sets `--row-hover-bg` for its state (card at rest, `--field-hover` when checked, the composited `bg-muted/40` when highlighted). Before ETP-5600 the swap below applied to editable tables too: the trailing amount disappeared on hover and the strip took its place, which with horizontal overflow cut the buttons off on the far left and read as the buttons covering the amount on the far right. The former rule now only shapes a **read-only** table (completed documents look unchanged): when the **last** visible column is an `amount` without `noTrailing`, no slot is reserved (`trailingColumn`). In **every other** shape — no amount column at all (Cuenta Bancaria, Persona) *or* an amount that is not last (Product > Cost: `cost`, `startingDate`, `endingDate`) — `reserveActionSlot` reserves a permanent action slot (now 158px) on the header and on every row instead. Selecting the sacrificed cell by column *type* rather than by position was the ETP-5245 bug: on the Cost tab it suppressed the **first** cell, so hovering deleted the amount and slid the dates one slot left, out of alignment with the header. See `docs/feedback.md` and `InlineLinesPanel.trailingAmountColumn.vitest.jsx`.
 - **Delete icon gating (ETP-4565):** the trash icon only renders when the caller passes a real `onDeleteRow` handler — `InlineLinesPanel` derives `canDelete = onDeleteRow != null` and wraps the Trash2 button in it, mirroring `DataTable`'s pre-existing `{onDeleteRow && (...)}` gate on its own row-delete button. When an entity declares `hideDelete: true` (see `docs/decisions-reference.md`), `apiPrediction.crud.<entity>.delete` resolves to `false` and `DetailView` never passes `onDeleteRow` down — before this fix, the icon still rendered on `inlineEditable` tabs and silently no-opped on click (the frontend simply had no handler to call; nothing told the user why nothing happened). Purely additive: every caller that already passes `onDeleteRow` (the default for every window with a deletable lines entity) renders byte-for-byte the same as before. **Correction (ETP-4745):** the original write-up here claimed "the backend correctly rejected the delete" — that was inaccurate even at ETP-4565 time. `hideDelete` did not reach `ETGO_SF_ENTITY.ISDELETE` until ETP-4745; before that fix a raw API `DELETE` against this same entity (`userRoles` on the `user` window) would have succeeded server-side. The ETP-4565 fix genuinely removed the dead UI affordance, it just didn't (and couldn't, at the time) rely on any real backend rejection.
-- Designed for desktop. Tablet/mobile responsive support (a genuinely reflowed/stacked layout) is still out of scope for this iteration — but **ETP-5133** fixed the specific narrow-viewport failure mode: at laptop widths (e.g. 1366×768) with a wide column set, the table now scrolls horizontally within its own bounds instead of overflowing past the detail pane and overlapping the sidebar (and, on windows with a right-side panel, that panel too). See "How horizontal overflow is scoped" below.
+- Designed for desktop. Below 768 px the shell, Home, lists and record preview have a phone layout ([Mobile layout](#mobile-layout--768-px-etp-6655)); tablet widths (768 px and up) keep the desktop layout, and card-based line editing is still out of scope — but **ETP-5133** fixed the specific narrow-viewport failure mode: at laptop widths (e.g. 1366×768) with a wide column set, the table now scrolls horizontally within its own bounds instead of overflowing past the detail pane and overlapping the sidebar (and, on windows with a right-side panel, that panel too). See "How horizontal overflow is scoped" below.
 - **Date columns (ETP-5245):** a `type: 'date'` column renders the shared `DateField` (calendar trigger + locale-masked text input, emitting `yyyy-MM-dd`) in **all three** paths that can edit it — `EntityForm.renderDateField` (form mode), `DataTable.renderInlineAddFieldControl` (the add-line row) and `InlineLinesPanel.EditCell` (inline edit of an existing row). Each of those keeps its **own** field-type `if` chain, so a new field-type control has to be added to all three or it degrades silently into that path's fall-through renderer — which is exactly how add-row dates shipped as bare text boxes. Two accepted limits inside the add-row/inline-edit cells: `DateField` takes no `ref` (no `firstInputRef` autofocus if it is the first add-row field) and no `onKeyDown` (row-level Enter/Escape does not fire from inside it; `DateField` binds both itself).
 - **Add-line flow** keeps using the existing `DataTable` inline-add row (callouts, focus management, defaults from header context). The generated `<Window>LineTable.jsx` falls back to `<DataTable>` while `addRow.active` is true and returns to `<InlineLinesPanel>` once the new line is saved or cancelled. This avoids duplicating the heavyweight add-row machinery and keeps a single source of truth for line creation.
 - **Dynamic column visibility (ETP-4543):** `InlineLinesPanel` accepts a `hiddenColumns = []` prop (mirroring `DataTable`'s existing one) that hides columns whose key is in the list, on top of any static `col.hidden` flag. `DetailView.jsx` computes this list from `lineDisplayLogic.visibility` (the same live evaluate-display map already threaded into the secondary `DetailForm`) and passes it to the primary lines table — so a grid column whose field resolves to `visibility: false` (e.g. a config-gated accounting dimension behind `@ACCT_DIMENSION_DISPLAY@`) is hidden at runtime rather than always shown just because it exists as a column. This makes `grid: true` fields under `inlineEditable` layouts respect the same runtime visibility rules non-grid fields already got via `DetailForm` — see `docs/feedback.md` ("ETP-4543") and `docs/generated-custom-windows/sales-invoice.md` for the full write-up.
@@ -3669,6 +3669,49 @@ Opt-in (`"recordToolbarOverflow": true`), used by `sales-quotation`, `sales-orde
   ("SII · …", "TicketBAI · …", "Verifactu · …"). Which systems apply, eligibility, the `PE`/`Pendiente`
   default and label/tone are shared with the list grid through `shared/fiscalBadgeStatus.js` and
   `FiscalStatusBadge.jsx` — change them there, not in the pill.
+
+## Mobile layout (< 768 px, ETP-6655)
+
+The shared shell has a phone layout below **768 px** (Tailwind `md`). It is not a `decisions.json`
+option and needs no generator change: it lives in the shared components every window goes through,
+so every window inherits it. At 768 px and above every layout is unchanged (rail 56/240 px, table,
+side preview, row Home).
+
+- **Breakpoint.** `useIsPhoneViewport()` (`tools/app-shell/src/hooks/useIsPhoneViewport.js`) — the
+  same 768 px as the core's `useIsMobile`, but initialised from `window.innerWidth` (no desktop
+  frame first) and safe without `matchMedia` (jsdom). Class-only changes use `max-md:` / `md:`.
+- **Navigation.** `AppLayout` reserves no rail margin; `SideMenu` renders `variant="drawer"` (240 px,
+  off-canvas, `inert` while closed) over a backdrop. A hamburger in the `TopBar`
+  (`topbar-open-navigation`) opens it; the backdrop, Escape, the close button
+  (`sidebar-drawer-close`) and any route change close it. The top bar is hamburger · search ·
+  actions, with the short `searchPlaceholderShort` placeholder and no title block.
+- **Home.** `dashboardRowStyle(row, { mobile })` / `dashboardWidgetStyle(widget, { mobile })`
+  (`lib/dashboardRowLayout.js`) stack every widget full width, keeping its design height.
+- **Lists.** `ListView` passes `mobileLayout` to its table on a phone (list mode only); `DataTable`
+  then renders `DataTableMobileCards` — one card per row (`row-card-<id>`) instead of the wide
+  table. Which columns a card shows is `pickMobileCardColumns` (`lib/mobileCardColumns.js`): title
+  (`documentNo` / `name` / `searchKey` / first text column), subtitle (`businessPartner` / next text
+  column), the first `amount`, `status` and `date` columns; presentational `type: 'custom'` columns
+  without an AD `column` are never picked. Every value is drawn by `DataTable`'s own
+  `renderCellValue`, so currency, date-only, status and i18n rules are inherited. A tap does what a
+  row click does (preview or navigate). A custom `headerTable` gets the cards when it spreads
+  `{...props}` into `DataTable` (sales-invoice and contacts do).
+- **Record preview.** `GenericPreviewModal` is full screen; the document panel (PDF / stored file /
+  drop zone) becomes the first tab, **Documento** (`previewDocumentTab`).
+- **Record page.** `LinesBottomSection` stacks the totals under Docs/Notes, the record toolbar may
+  wrap and collapses extra badges into "+N" earlier (`minBadges: 1`). The lines grid still scrolls
+  horizontally inside its own container.
+
+Rule: no page-level horizontal overflow at 390 px — a wide grid scrolls inside its own container.
+Guard: `e2e/tests/flows/platform/mobile-390.mocked.spec.js`.
+
+**Not on the phone layout yet:**
+- follow-up: Mobile line editing in the record detail — lines are still the wide grid.
+- follow-up: Bulk selection and row quick actions on mobile list cards — the cards only open the record.
+- follow-up: Per-window mobile card fields — the card fields are a heuristic, with no `decisions.json` option.
+- follow-up: Mobile audit of custom-layout windows and full-page screens — windows with their own
+  list rendering (`ownScroll` tables, kanban/calendar/gallery), reports, accounting, settings,
+  fiscal models, first steps and onboarding were not audited at 390 px.
 
 ## Decision tree: which option to use?
 
