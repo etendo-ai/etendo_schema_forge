@@ -105,6 +105,11 @@ describe('toField', () => {
       active: false, specId: 'S2', valueCount: 5,
     });
   });
+
+  it('reads mandatory, false unless the backend says true (ETP-6693)', () => {
+    expect(toField({ id: '1', mandatory: true }).mandatory).toBe(true);
+    expect(toField({ id: '1' }).mandatory).toBe(false);
+  });
 });
 
 describe('listFields / listOptions', () => {
@@ -144,7 +149,7 @@ describe('saveOptions', () => {
     { id: 'o3', value: 'BLUE', name: 'Blue', sequenceNumber: 30, updated: 'u3' },
   ];
 
-  it('deletes the missing, renames or moves the changed, creates the new, leaves the rest', async () => {
+  it('renames or moves the changed, creates the new, deletes the missing last, leaves the rest', async () => {
     const { apiFetch, calls } = fakeFetch(() => ok([{ id: 'new' }]));
     await saveOptions(apiFetch, ui, 'F1', before, [
       { id: 'o1', name: 'Red' },
@@ -152,10 +157,17 @@ describe('saveOptions', () => {
       { name: ' Green ' },
     ]);
     const summary = calls.map(c => `${c.method} ${c.path.split('/').pop()}`);
-    expect(summary).toEqual(['DELETE o2', 'PUT o3', 'POST enumOption']);
-    expect(calls[1].body).toEqual({ id: 'o3', updated: 'u3', name: 'Navy', sequenceNumber: 20 });
+    // ETP-6693: deletes run last, so a mandatory list never drops to no active option.
+    expect(summary).toEqual(['PUT o3', 'POST enumOption', 'DELETE o2']);
+    expect(calls[0].body).toEqual({ id: 'o3', updated: 'u3', name: 'Navy', sequenceNumber: 20 });
     // The deleted key stays taken: the new "Green" label must not reuse GREEN.
-    expect(calls[2].body).toEqual({ attributeDefinition: 'F1', value: 'GREEN_2', name: 'Green', sequenceNumber: 30 });
+    expect(calls[1].body).toEqual({ attributeDefinition: 'F1', value: 'GREEN_2', name: 'Green', sequenceNumber: 30 });
+  });
+
+  it('creates every replacement before deleting the old options (ETP-6693)', async () => {
+    const { apiFetch, calls } = fakeFetch(() => ok([{ id: 'new' }]));
+    await saveOptions(apiFetch, ui, 'F1', before.slice(0, 1), [{ name: 'Yellow' }]);
+    expect(calls.map(c => c.method)).toEqual(['POST', 'DELETE']);
   });
 
   it('writes nothing when the options are unchanged', async () => {
@@ -212,6 +224,33 @@ describe('createField', () => {
       return ok([{ id: 'F1' }]);
     });
     await expect(createField(apiFetch, ui, input)).rejects.toMatchObject({ message: 'Bad option', partialCreate: true });
+  });
+
+  it('sends mandatory on the create of a non-list field (ETP-6693)', async () => {
+    const { apiFetch, calls } = fakeFetch(() => ok([{ id: 'F1', dataType: 'N', mandatory: true }]));
+    const field = await createField(apiFetch, ui, { ...input, dataType: 'N', options: [], mandatory: true });
+    expect(calls).toHaveLength(1);
+    expect(calls[0].body).toMatchObject({ dataType: 'N', mandatory: true });
+    expect(field.mandatory).toBe(true);
+  });
+
+  it('marks a mandatory list mandatory only after its options exist (ETP-6693)', async () => {
+    const { apiFetch, calls } = fakeFetch(({ method }) => ok([{ id: 'F1', dataType: 'L', updated: 'u1', mandatory: method === 'PUT' }]));
+    const field = await createField(apiFetch, ui, { ...input, mandatory: true });
+    expect(calls.map(c => `${c.method} ${c.path.split('/').pop()}`)).toEqual([
+      'POST attributeDefinition', 'POST enumOption', 'POST enumOption', 'PUT F1',
+    ]);
+    expect(calls[0].body).toMatchObject({ mandatory: false });
+    expect(calls[3].body).toEqual({ id: 'F1', updated: 'u1', mandatory: true });
+    expect(field.mandatory).toBe(true);
+  });
+
+  it('rolls the new list back when marking it mandatory is refused (ETP-6693)', async () => {
+    const { apiFetch, calls } = fakeFetch(({ method }) => (method === 'PUT' ? refused('Needs an option')
+      : ok([{ id: 'F1', dataType: 'L' }])));
+    await expect(createField(apiFetch, ui, { ...input, mandatory: true }))
+      .rejects.toMatchObject({ message: 'Needs an option', partialCreate: false });
+    expect(calls.at(-1)).toMatchObject({ method: 'DELETE', path: '/attribute-definition/attributeDefinition/F1' });
   });
 
   it('fails when the backend answers no created row', async () => {

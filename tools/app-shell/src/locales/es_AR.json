@@ -23713,6 +23713,8 @@
     "customFieldsTypeList": "Lista",
     "customFieldsTypeListHint": "Una opción entre las que definas",
     "customFieldsTypeChangeHint": "El tipo no se puede cambiar cuando ya hay registros con un valor en este campo.",
+    "customFieldsMandatory": "Obligatorio",
+    "customFieldsMandatoryHint": "Cada registro necesita un valor en este campo para guardar sus campos personalizados o completarse. Los registros que ya existen no se completan automáticamente.",
     "customFieldsOptions": "Opciones",
     "customFieldsOptionPlaceholder": "Opción {number}",
     "customFieldsOptionLabel": "Opción {number}",

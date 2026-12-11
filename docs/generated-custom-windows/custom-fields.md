@@ -90,12 +90,16 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
   **Dependency:** the first two rows need ETP-6588 merged. Until then the third row applies, so this page does
   not depend on the merge order. With ETP-6588 the backend also refuses deleting a definition with values
   (422, keyed), which the page shows as it comes if a stale count lets the user try.
-- **Mandatory** is out of V1: the page always sends `mandatory: false` and does not show the option.
+- **Mandatory (ETP-6693)**: a *Obligatorio* switch on create and edit, with a hint that records already saved
+  are not filled in automatically. The backend enforces it (record writes, clearing a value, completion) — see
+  `com.etendoerp.go/docs/product-attributes.md` → *Mandatory fields*. The backend refuses a mandatory list
+  without an active option, so `customFieldsApi.js` creates a mandatory list optional and marks it mandatory
+  after its options (rolling the field back if that fails), the edit marks a list mandatory after saving its
+  options, and `saveOptions` deletes removed options last so a mandatory list never drops to zero mid-save.
 
 Explicitly **not** on this page (V1 scope):
 
 - Scoping a field to a category or another subset of records: a field applies to every record of its window.
-- Mandatory fields.
 - Viewing, filtering or sorting records by their custom values (tab and grid).
 
 ---

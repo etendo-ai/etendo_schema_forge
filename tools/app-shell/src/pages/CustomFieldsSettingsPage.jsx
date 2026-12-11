@@ -184,10 +184,10 @@ export default function CustomFieldsSettingsPage() {
   };
 
   /** Writes the dialog's values: an update of `field` when given, otherwise a new field. */
-  const saveDialogValues = async (field, { name, dataType, options }) => {
+  const saveDialogValues = async (field, { name, dataType, options, mandatory = false }) => {
     if (!field) {
       await createField(apiFetch, ui, {
-        specId: selectedWindow.specId, name, dataType, sequenceNumber: nextSequence(windowFields), options,
+        specId: selectedWindow.specId, name, dataType, sequenceNumber: nextSequence(windowFields), options, mandatory,
       });
       toast.success(ui('customFieldsCreated', { name }));
       return;
@@ -195,8 +195,18 @@ export default function CustomFieldsSettingsPage() {
     const changes = {};
     if (name !== field.name) changes.name = name;
     if (dataType !== field.dataType) changes.dataType = dataType;
-    if (Object.keys(changes).length) await updateField(apiFetch, ui, field, changes);
+    // ETP-6693: a mandatory list needs an active option first, so it is marked mandatory after its options.
+    const markAfterOptions = dataType === 'L' && mandatory && !(field.mandatory && field.dataType === 'L');
+    if (markAfterOptions) {
+      if (field.mandatory) changes.mandatory = false;
+    } else if (mandatory !== Boolean(field.mandatory)) {
+      changes.mandatory = mandatory;
+    }
+    const updated = Object.keys(changes).length ? await updateField(apiFetch, ui, field, changes) : null;
     if (dataType === 'L') await saveOptions(apiFetch, ui, field.id, dialogOptions, options);
+    if (markAfterOptions) {
+      await updateField(apiFetch, ui, { ...field, updated: updated?.updated ?? field.updated }, { mandatory: true });
+    }
     toast.success(ui('customFieldsUpdated', { name }));
   };
 

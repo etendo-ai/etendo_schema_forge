@@ -83,6 +83,7 @@ export function toField(row) {
     searchKey: row.searchKey ?? '',
     dataType: row.dataType,
     active: row.active !== false,
+    mandatory: row.mandatory === true,
     sequenceNumber: Number(row.sequenceNumber ?? 0),
     specId: idOf(row.spec),
     updated: row.updated,
@@ -181,27 +182,32 @@ async function write(apiFetch, ui, path, method, body) {
  * Creates a field; for a list, its options too (`options`: `{ name }` in order). The writes are not one
  * transaction: when an option fails, the new field is deleted again (best effort) so a retry does not leave a
  * duplicate behind, and the option's refusal is thrown.
+ *
+ * ETP-6693: the backend refuses a mandatory list field without an active option, so a mandatory list is created
+ * optional and marked mandatory once its options exist (a failure there rolls back the same way). Marking a field
+ * mandatory never fills the records that already lack it.
  */
-export async function createField(apiFetch, ui, { specId, name, dataType, sequenceNumber, options = [] }) {
+export async function createField(apiFetch, ui, { specId, name, dataType, sequenceNumber, options = [], mandatory = false }) {
+  const isList = dataType === 'L';
   const created = await write(apiFetch, ui, DEFINITIONS, 'POST', {
     searchKey: fieldSearchKey(name),
     name,
     spec: specId,
     dataType,
-    mandatory: false,
+    mandatory: Boolean(mandatory) && !isList,
     sequenceNumber,
   });
   if (!created?.id) throw new Error(ui('customFieldsRequestFailed'));
-  if (dataType === 'L') {
-    try {
-      await saveOptions(apiFetch, ui, created.id, [], options.map(({ name: label }) => ({ name: label })));
-    } catch (error) {
-      // The rollback can fail too: then the field exists with some options, and the page must say so.
-      error.partialCreate = await deleteField(apiFetch, ui, created).then(() => false, () => true);
-      throw error;
-    }
+  if (!isList) return toField(created);
+  try {
+    await saveOptions(apiFetch, ui, created.id, [], options.map(({ name: label }) => ({ name: label })));
+    const marked = mandatory ? await updateField(apiFetch, ui, created, { mandatory: true }) : null;
+    return toField(marked ?? created);
+  } catch (error) {
+    // The rollback can fail too: then the field exists with some options, and the page must say so.
+    error.partialCreate = await deleteField(apiFetch, ui, created).then(() => false, () => true);
+    throw error;
   }
-  return toField(created);
 }
 
 /** Updates the given properties of a field (`updated` guards against a concurrent edit). */
@@ -224,13 +230,13 @@ export function deleteField(apiFetch, ui, field) {
  * created (their key derived from the label), renamed or moved ones updated, missing ones deleted. The backend
  * refuses to delete or deactivate an option that values use; that refusal is thrown as is.
  *
+ * Deletes run last (ETP-6693): a mandatory list must keep an active option at every step, so replacing every
+ * option creates the new ones before the old ones go.
+ *
  * @param {Array<{id?: string, value?: string, name: string}>} after
  */
 export async function saveOptions(apiFetch, ui, fieldId, before, after) {
   const keep = new Set(after.map(option => option.id).filter(Boolean));
-  for (const option of before) {
-    if (!keep.has(option.id)) await write(apiFetch, ui, `${OPTIONS}/${option.id}`, 'DELETE');
-  }
   const taken = new Set(before.map(option => option.value));
   for (const [index, option] of after.entries()) {
     const sequenceNumber = (index + 1) * SEQUENCE_STEP;
@@ -247,6 +253,9 @@ export async function saveOptions(apiFetch, ui, fieldId, before, after) {
         id: option.id, updated: previous.updated, name, sequenceNumber,
       });
     }
+  }
+  for (const option of before) {
+    if (!keep.has(option.id)) await write(apiFetch, ui, `${OPTIONS}/${option.id}`, 'DELETE');
   }
 }
 
