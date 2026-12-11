@@ -4,10 +4,13 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } f
 import { DateTimeField } from '@/components/ui/date-time-field';
 import { splitWallClock, joinWallClock } from '@/components/ui/date-time-field-model.js';
 import { Button } from '@/components/ui/button';
-import { TONE_STYLES } from '@/components/ui/status-tag-tokens.js';
+import { Input } from '@/components/ui/input';
+import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { FIELD_HEIGHT } from '@/components/ui/formDensity';
 import { Field, MaskedAmountInput } from '@/components/forms/fields.jsx';
 import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchSelect.jsx';
+import PrefixedInput from '@/components/contract-ui/PrefixedInput.jsx';
+import { MODAL_STYLES } from '@/components/contract-ui/modal-styles.js';
 import { parseLocaleNumber } from '@/lib/parseLocaleNumber.js';
 import { extractErrorMessage } from '@/hooks/useEntity.js';
 import { CurrencyIsoAvatar, OriginBadge, RateStatusBadge } from './ConversionRateBadges.jsx';
@@ -126,27 +129,6 @@ function PreviewLine({ item, zone, ui }) {
 }
 
 /**
- * Blue callout of the dialog summaries (the design's info message): a left border, the `i` icon,
- * a bold title and the lines below it.
- */
-function SummaryCallout({ title, children }) {
-  return (
-    <div
-      className="flex items-start gap-1 rounded-r-lg border-l-2 border-primary p-4 text-sm leading-6"
-      style={{ background: TONE_STYLES.blue.background, color: TONE_STYLES.blue.color }}
-      data-testid="convrate-dialog-summary">
-      <span className="flex h-6 w-6 shrink-0 items-center justify-center text-primary">
-        <InfoIcon className="h-5 w-5" aria-hidden="true" data-testid="InfoIcon__convrate-summary" />
-      </span>
-      <div className="flex min-w-0 flex-col px-2">
-        <div className="font-medium">{title}</div>
-        {children}
-      </div>
-    </div>
-  );
-}
-
-/**
  * Summary box: the rate that will be created (organization currency → the other one; the server
  * also writes its inverse, which the summary does not show — QA pass 3) and the open range it
  * closes; datetimes in the viewer's zone, named.
@@ -157,7 +139,10 @@ function PreviewSummary({ preview, mode, destIso, orgIso, zone, ui }) {
   const closes = preview.closes ?? [];
   const forwardClose = closes.find((c) => c.fromIso === orgIso) ?? closes[0];
   return (
-    <SummaryCallout
+    <InfoBanner
+      tone="blue"
+      dismissible={false}
+      data-testid="convrate-dialog-summary"
       title={mode === DIALOG_MODES.NEW_CURRENCY
         ? ui('convRatePreviewNewCurrencyTitle', { currency: destIso })
         : ui('convRatePreviewNewRateTitle')}>
@@ -171,7 +156,7 @@ function PreviewSummary({ preview, mode, destIso, orgIso, zone, ui }) {
           })}
         </div>
       )}
-    </SummaryCallout>
+    </InfoBanner>
   );
 }
 
@@ -192,11 +177,11 @@ export function editLines(row, rate, proposal) {
 /** Edit summary: the rate being modified, old value → new value. */
 function EditSummary({ lines, destIso, orgIso, ui }) {
   return (
-    <SummaryCallout title={ui('convRateEditSummaryTitle')}>
+    <InfoBanner tone="blue" dismissible={false} title={ui('convRateEditSummaryTitle')} data-testid="convrate-dialog-summary">
       <div data-testid="convrate-dialog-summary-forward">
         {`${orgIso} → ${destIso} · ${lines.forwardOld} → ${lines.forwardNew}`}
       </div>
-    </SummaryCallout>
+    </InfoBanner>
   );
 }
 
@@ -617,15 +602,22 @@ function closeHandler(blocked, onClose) {
   };
 }
 
+/**
+ * The shared modal footer (`MODAL_STYLES.footer`) with this dialog's 28px side padding and 64px
+ * height (Figma), and the shared Cancel pill (`MODAL_STYLES.btnCancel`).
+ */
+const FOOTER_STYLE = { ...MODAL_STYLES.footer, padding: '12px 28px', height: '64px' };
+
 function DialogFooterButtons({ submitting, canSubmit, submitLabel, submitWidth = 'min-w-[110px]', onClose, ui }) {
   return (
-    <div className="flex h-16 items-center justify-between px-7 py-3">
+    <div style={FOOTER_STYLE} data-testid="convrate-dialog-footer">
       <Button
         type="button"
         variant="outline"
         onClick={onClose}
         disabled={submitting}
-        className="h-10 min-w-[100px] rounded-full border border-[hsl(var(--border-control))] bg-card px-5 text-sm font-medium leading-6 text-foreground shadow-sm hover:bg-muted"
+        style={MODAL_STYLES.btnCancel}
+        className="leading-6 hover:!bg-muted"
         data-testid="convrate-dialog-cancel">
         {ui('cancel')}
       </Button>
@@ -643,33 +635,36 @@ function DialogFooterButtons({ submitting, canSubmit, submitLabel, submitWidth =
 const FIELD_LABEL_GAP = '!space-y-2';
 const HELPER_TEXT = 'block text-xs font-normal leading-4 tracking-[-0.005em] text-muted-foreground';
 
-function RateField({ value, onChange, onBlur, inError, error, orgIso, destIso, ui, showHelp = true }) {
+function RateField({ value, onChange, onBlur, inError, error, orgIso, destIso, ui }) {
   return (
     <Field label={ui('convRateExchangeRate')} required className={`min-w-0 flex-1 ${FIELD_LABEL_GAP}`} data-testid="Field__convrate-rate">
-      <div
-        className={`flex ${FIELD_HEIGHT} min-w-0 items-center overflow-hidden rounded-lg border bg-card text-sm leading-6 shadow-sm focus-within:ring-2 focus-within:ring-focus-ring ${inError ? 'border-destructive' : 'border-[hsl(var(--border-control))]'}`}>
-        <span className="flex h-full shrink-0 items-center whitespace-nowrap border-r border-border px-4 text-muted-foreground">{ui('convRateOneOrg', { currency: orgIso })}</span>
+      <PrefixedInput
+        prefix={ui('convRateOneOrg', { currency: orgIso })}
+        suffix={destIso || null}
+        suffixTestId="convrate-dialog-rate-suffix"
+        addonVariant="neutral"
+        className={`${FIELD_HEIGHT} min-w-0 items-center rounded-lg text-sm leading-6 shadow-sm ${inError ? 'border-destructive' : 'border-[hsl(var(--border-control))]'}`}
+        testId="convrate-dialog-rate-box">
         <MaskedAmountInput
           bare
           grouping={false}
           value={value}
           onChange={onChange}
           onBlur={onBlur}
-          placeholder="0,0000"
+          placeholder={formatRate(0)}
           isRawAllowed={(raw) => !String(raw).includes('-')}
           aria-label={ui('convRateExchangeRate')}
           aria-invalid={inError ? true : undefined}
           aria-describedby={error ? 'convrate-rate-error' : undefined}
           className="w-full min-w-0 border-0 bg-transparent px-3 outline-none placeholder:text-muted-foreground hover:bg-transparent focus:bg-transparent focus-visible:ring-0 tabular-nums"
           data-testid="convrate-dialog-rate" />
-        {destIso && <span className="shrink-0 whitespace-nowrap px-2 text-foreground" data-testid="convrate-dialog-rate-suffix">{destIso}</span>}
-      </div>
+      </PrefixedInput>
       {error && (
         <span id="convrate-rate-error" className="block text-xs font-normal text-destructive" data-testid="convrate-dialog-rate-error">
           {error}
         </span>
       )}
-      {showHelp && destIso && (
+      {destIso && (
         <span className={HELPER_TEXT} data-testid="convrate-dialog-rate-help">
           {ui('convRateRateHelp', { currency: destIso, org: orgIso })}
         </span>
@@ -709,14 +704,28 @@ function ValidFromField({ value, onChange, onBlur, max, inError, error, ui }) {
  * "Zona horaria": the viewer's (browser) zone, read-only — globe icon and name, no asterisk, not a
  * dropdown. Dates are typed in it and sent as the server's wall clock ({@link ManualRateDialog}).
  */
+const ZONE_INPUT_ID = 'convrate-dialog-zone-input';
+
+/**
+ * "Zona horaria" of the create dialogs: the shared `Input`, read-only, holding the browser zone name
+ * (globe icon inside, on the left), labelled by its `Field`. Not rendered when the zone view is
+ * inactive (the server zone is unknown, so nothing is converted and no zone is in use to name).
+ */
 function ZoneField({ zone, ui }) {
+  if (!zone.active || !zone.fieldHint) return null;
   return (
-    <Field label={ui('convRateTimeZone')} className={`min-w-0 flex-1 ${FIELD_LABEL_GAP}`} data-testid="Field__convrate-zone">
-      <div
-        className={`flex ${FIELD_HEIGHT} min-w-0 items-center gap-2 rounded-lg border border-[hsl(var(--border-control))] bg-card px-2 text-sm leading-6 text-foreground shadow-sm`}
-        data-testid="convrate-dialog-zone">
-        <GlobeIcon className="h-5 w-5 shrink-0 text-muted-foreground" aria-hidden="true" data-testid="GlobeIcon__convrate" />
-        <span className="truncate" data-testid="convrate-dialog-valid-from-zone">{zone.fieldHint ?? ''}</span>
+    <Field label={ui('convRateTimeZone')} htmlFor={ZONE_INPUT_ID} className={`min-w-0 flex-1 ${FIELD_LABEL_GAP}`} data-testid="Field__convrate-zone">
+      <div className="relative min-w-0" data-testid="convrate-dialog-zone">
+        <GlobeIcon
+          className="pointer-events-none absolute left-2 top-1/2 h-5 w-5 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+          data-testid="GlobeIcon__convrate" />
+        <Input
+          id={ZONE_INPUT_ID}
+          readOnly
+          value={zone.fieldHint}
+          className="truncate bg-card pl-9 leading-6 text-foreground shadow-sm hover:bg-card"
+          data-testid="convrate-dialog-valid-from-zone" />
       </div>
       <span className={HELPER_TEXT}>{ui('convRateTimeZoneHelp')}</span>
     </Field>
@@ -1035,7 +1044,8 @@ export function ManualRateDialog({
   return (
     <Dialog open={open} onOpenChange={closeHandler(blocked, onClose)} data-testid="Dialog__convrate">
       <DialogContent
-        className="flex w-[920px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-lg border-0 bg-card px-0 py-2 shadow-[0_0_0_1px_rgba(27,26,31,0.1),0_24px_48px_rgba(27,26,31,0.03),0_10px_18px_rgba(27,26,31,0.03),0_5px_8px_rgba(27,26,31,0.04),0_2px_4px_rgba(27,26,31,0.04)] [&>button]:hidden"
+        className="flex w-[920px] max-w-[calc(100vw-32px)] flex-col gap-0 rounded-lg border-0 bg-card px-0 py-2 shadow-none [&>button]:hidden"
+        style={{ boxShadow: MODAL_STYLES.dialog.boxShadow }}
         aria-busy={writes.submitting || undefined}
         data-testid="convrate-dialog"
         data-mode={mode}>

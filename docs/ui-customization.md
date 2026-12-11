@@ -4214,6 +4214,19 @@ prop. Callers that omit it render exactly as before, and the committed-selection
 (`aria-selected`, check icon, centring) is unchanged. First consumer: the Nueva divisa destination
 of Currency Conversion (currency flag via `CurrencyIsoAvatar`).
 
+### `InfoBanner` title and blue tone, `PrefixedInput` suffix — ETP-6365
+
+Two more additive, default-off extensions made for Currency Conversion's dialogs:
+
+- `components/InfoBanner.jsx`: optional `title` (a medium heading above a normal-weight message,
+  rendered in a `div` so it can hold block lines; the icon aligns to the first line) and
+  `tone="blue"` (the Figma info message: `StatusTag` blue background and text, primary left border
+  and icon). Without `title` the message is still the single medium `<p>` every caller renders.
+- `components/contract-ui/PrefixedInput.jsx`: optional `suffix` (+ `suffixTestId`), `className`
+  (merged wrapper classes) and `addonVariant` (`'muted'` default chip, `'neutral'` Figma input
+  addon). A caller passing only `prefix` (EntityForm `inputPrefix`, Organization «Sitio web»)
+  renders exactly as before.
+
 ### Document picker modal (`DocumentPickerModal`) — ETP-6148
 
 `components/contract-ui/DocumentPickerModal.jsx` picks documents (or their dues) from a server-driven

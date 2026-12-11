@@ -175,6 +175,11 @@ export function validToWallClock(row) {
   return row.validToDate;
 }
 
+/** `18/11/2026 14:30` → `18/11/2026 · 14:30` (the design's date and time separator). */
+export function dateDotTime(text) {
+  return text ? text.replace(/^(\S+) (\S+)$/, '$1 · $2') : text;
+}
+
 /**
  * The "Válido hasta" text of a history row (`dd/MM/yyyy HH:mm`, see {@link validToWallClock}),
  * in the viewer's zone when `zone` (a {@link createZoneView}) is given; `null` for an open range.
@@ -183,11 +188,6 @@ export function validToWallClock(row) {
  * @param {{show: (raw: string) => string}} [zone]
  * @returns {string|null}
  */
-/** `18/11/2026 14:30` → `18/11/2026 · 14:30` (the design's date and time separator). */
-export function dateDotTime(text) {
-  return text ? text.replace(/^(\S+) (\S+)$/, '$1 · $2') : text;
-}
-
 export function displayValidTo(row, zone) {
   const end = validToWallClock(row);
   if (end == null) return null;

@@ -16,6 +16,8 @@ function pickIcon({ compact, expanded, horizontal }) {
  *   expanded — the sub-row opens below.
  * - `orientation="horizontal"`: a right chevron that rotates 90deg (points down)
  *   when expanded — tree folders.
+ * - `compact`: the Figma "Fila Divisas" toggle (Currency Conversion, ETP-6365): a 24px
+ *   round button, right chevron closed / up chevron open, no rotation. Off by default.
  *
  * The button does not stop click propagation unless `stopPropagation` is set, so a
  * row whose own click opens the record must pass it.
@@ -25,7 +27,7 @@ function pickIcon({ compact, expanded, horizontal }) {
  *   onToggle: (event: import('react').MouseEvent) => void;
  *   label?: string;            // aria-label; defaults to ui('collapse') / ui('expand')
  *   orientation?: 'vertical'|'horizontal';
- *   compact?: boolean;         // 24px button, right chevron closed / up chevron open (no rotation)
+ *   compact?: boolean;         // Figma "Fila Divisas" variant: 24px, right / up chevron (no rotation)
  *   stopPropagation?: boolean;
  *   iconTestId?: string;
  *   className?: string;

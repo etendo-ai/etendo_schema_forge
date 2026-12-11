@@ -304,6 +304,14 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     return params ? `${key}${JSON.stringify(params)}` : key;
   };
 
+  it('with no known server zone, the Zona horaria field is not shown', async () => {
+    renderDialog(DIALOG_MODES.NEW_RATE);
+    await waitFor(() => expect(screen.getByTestId('convrate-dialog-valid-from-input')).toHaveValue(SERVER_NOW));
+    expect(screen.queryByText('convRateTimeZone')).toBeNull();
+    expect(screen.queryByTestId('convrate-dialog-valid-from-zone')).toBeNull();
+    expect(screen.queryByText('convRateTimeZoneHelp')).toBeNull();
+  });
+
   it('starts at the server minute shown in the viewer zone and sends it back as server wall clock', async () => {
     const user = userEvent.setup();
     const { onSaved } = renderDialog(DIALOG_MODES.NEW_RATE, { zone });
@@ -311,8 +319,9 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     await waitFor(() => expect(start).toHaveValue('2026-11-20T07:00:00'));
     // The field holds date and time only; the zone is named below it, never as a GMT offset.
     expect(screen.queryByTestId('convrate-dialog-valid-from-input-suffix')).toBeNull();
-    expect(screen.getByTestId('convrate-dialog-valid-from-zone')).toHaveTextContent(zone.fieldHint);
-    expect(screen.getByTestId('convrate-dialog-valid-from-zone')).not.toHaveTextContent('GMT');
+    // The read-only Zona horaria input, labelled by its field.
+    expect(screen.getByLabelText('convRateTimeZone')).toHaveValue(zone.fieldHint);
+    expect(screen.getByTestId('convrate-dialog-valid-from-zone')).not.toHaveValue(expect.stringContaining('GMT'));
     expect(screen.getByText(/^convRateValidFrom$/, { selector: 'label' })).not.toHaveTextContent('GMT');
     await typeRate(user, '1,3');
     // The debounced preview asks the server with its own wall clock.

@@ -1,3 +1,5 @@
+import { cn } from '@/lib/utils';
+
 /**
  * PrefixedInput — a fixed, non-editable chip rendered immediately before an input
  * (e.g. "https://" for a website field whose stored value is only the part after the
@@ -33,17 +35,42 @@
  *              `rounded-none focus-visible:ring-0 focus-visible:outline-none` in its
  *              own className so it doesn't draw a second ring on top of this one
  *   testId   — data-testid for the wrapper div (caller picks its own convention)
+ *
+ * Optional, additive and default-off (ETP-6365, the Currency Conversion exchange-rate field
+ * `1 EUR = [value] ARS`); a caller passing only `prefix` renders exactly as before:
+ *   suffix       — text after the input (no divider). With neither prefix nor suffix the
+ *                  children render unwrapped, as before.
+ *   suffixTestId — data-testid of the suffix span
+ *   className    — extra wrapper classes, merged with `cn()` (caller wins: height, radius,
+ *                  border colour, error state)
+ *   addonVariant — `'muted'` (default, the chip on `bg-muted`) or `'neutral'` (the Figma
+ *                  input addon: field background, `px-4`, `border-border` divider)
  */
-export default function PrefixedInput({ prefix, children, testId }) {
-  if (!prefix) return children;
+
+const PREFIX_ADDON = {
+  muted: 'flex items-center px-3 text-sm text-muted-foreground border-r border-input bg-muted',
+  neutral: 'flex shrink-0 self-stretch items-center whitespace-nowrap px-4 text-sm text-muted-foreground border-r border-border',
+};
+
+export default function PrefixedInput({
+  prefix, suffix, children, testId, suffixTestId, className, addonVariant = 'muted',
+}) {
+  if (!prefix && !suffix) return children;
   return (
     <div
-      className="flex overflow-hidden rounded-md border border-input bg-card focus-within:ring-2 focus-within:ring-focus-ring"
+      className={cn('flex overflow-hidden rounded-md border border-input bg-card focus-within:ring-2 focus-within:ring-focus-ring', className)}
       data-testid={testId}>
-      <span className="flex items-center px-3 text-sm text-muted-foreground border-r border-input bg-muted">
-        {prefix}
-      </span>
+      {prefix && (
+        <span className={PREFIX_ADDON[addonVariant] ?? PREFIX_ADDON.muted}>
+          {prefix}
+        </span>
+      )}
       {children}
+      {suffix && (
+        <span className="flex shrink-0 items-center whitespace-nowrap px-2 text-sm text-foreground" data-testid={suffixTestId}>
+          {suffix}
+        </span>
+      )}
     </div>
   );
 }

@@ -9,9 +9,9 @@ vi.mock('@/i18n', () => ({
   useLocaleSwitch: () => ({ locale: 'es_ES', setLocale: vi.fn() }),
 }));
 
-import { fireEvent, render, screen, within } from '@testing-library/react';
-import { ROW_LIFT_HOVER_BORDERS } from '@/components/contract-ui/rowVisuals.js';
-import { CurrencyRatesList, ROW_SHADOW_LG, currencySubtitle, edgeRadius } from '../CurrencyRatesList.jsx';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { ROW_LIFT_SHADOW, ROW_STICKY_ACTIONS } from '@/components/contract-ui/rowVisuals.js';
+import { CurrencyRatesList, currencySubtitle, edgeRadius } from '../CurrencyRatesList.jsx';
 import { createZoneView } from '../conversionRatesModel.js';
 
 const MANUAL_ROW = {
@@ -44,7 +44,6 @@ function renderList({ onToggle = vi.fn(), onNewRate = vi.fn(), entry = ENTRY } =
     <CurrencyRatesList
       entries={[entry]}
       orgIso="EUR"
-      orgSymbol="€"
       expanded={new Set(['usd-id'])}
       onToggle={onToggle}
       loading={false}
@@ -59,12 +58,38 @@ function renderList({ onToggle = vi.fn(), onNewRate = vi.fn(), entry = ENTRY } =
 }
 
 describe('CurrencyRatesList — rate rows', () => {
-  it.each([MANUAL_ROW.id, SYNCED_ROW.id])('row %s carries the shared row-hover lift and its border rule', (id) => {
+  it.each([MANUAL_ROW.id, SYNCED_ROW.id])('row %s lifts with the shared shadow; its cells draw the line and hover background', (id) => {
     renderList();
     const row = screen.getByTestId(`convrate-row-${id}`);
-    for (const cls of `${ROW_SHADOW_LG} ${ROW_LIFT_HOVER_BORDERS}`.split(' ')) {
+    // The shared Shadows/lg and the card background ending the actions fade.
+    for (const cls of [...ROW_LIFT_SHADOW.split(' '), 'hover:z-10', '[--row-hover-bg:hsl(var(--card))]']) {
       expect(row.classList.contains(cls)).toBe(true);
     }
+    // border-separate: a <tr> paints no border, so the hairline and its hover hiding are on the cells.
+    for (const cls of ['[&>td]:border-b', 'hover:[&>td]:border-transparent', 'hover:[&>td]:bg-card', 'hover:bg-transparent']) {
+      expect(row.classList.contains(cls)).toBe(true);
+    }
+  });
+
+  it('the manual row\'s hover actions are the shared "Sticky Acciones" band', () => {
+    renderList();
+    const band = within(screen.getByTestId(`convrate-row-${MANUAL_ROW.id}`)).getByTestId('TableCell__convrate-actions').firstElementChild;
+    for (const cls of ['min-w-full', 'bg-[linear-gradient(90deg,rgba(255,255,255,0)_0%,var(--row-hover-bg,hsl(var(--card)))_10.58%)]']) {
+      expect(ROW_STICKY_ACTIONS.split(' ')).toContain(cls);
+      expect(band.classList.contains(cls)).toBe(true);
+    }
+  });
+
+  it('a closed currency row lifts with the shared shadow; an open one stays flat and muted', () => {
+    renderList({ entry: { ...ENTRY, currencyId: 'closed-id', isoCode: 'ARS' } });
+    const closed = screen.getByTestId('convrate-currency-ARS');
+    expect(ROW_LIFT_SHADOW.split(' ').every((c) => closed.classList.contains(c))).toBe(true);
+    expect(closed.classList.contains('cursor-pointer')).toBe(true);
+    cleanup();
+    renderList();
+    const open = screen.getByTestId('convrate-currency-USD');
+    expect(ROW_LIFT_SHADOW.split(' ').some((c) => open.classList.contains(c))).toBe(false);
+    expect(open.classList.contains('hover:bg-muted')).toBe(true);
   });
 
   it('a manual row offers Modificar and Eliminar; a downloaded row offers none', () => {

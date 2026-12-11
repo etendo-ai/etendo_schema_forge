@@ -8,19 +8,13 @@ import {
 import { RowExpandToggle } from '@/components/contract-ui/RowExpandToggle.jsx';
 import { ListModalRowActions } from '@/components/contract-ui/ListModalRowActions.jsx';
 import { ListProgressBar } from '@/components/contract-ui/ListProgressBar.jsx';
-import { ROW_LIFT_HOVER_BORDERS } from '@/components/contract-ui/rowVisuals.js';
+import { ROW_STICKY_ACTIONS, listRowClassName } from '@/components/contract-ui/rowVisuals.js';
 import { OriginBadge, RateStatusBadge, CurrencyIsoAvatar } from './ConversionRateBadges.jsx';
 import { formatRate } from './conversionRatesFormat.js';
 import {
   NO_ZONE, dateDotTime, displayValidTo, formatInZone, formatWallClock, formatWallClockDate, isEditableRate, nowWallClock,
   wallClockDate, wallClockTime, withZone,
 } from './conversionRatesModel.js';
-
-/**
- * Figma Shadows/lg of the "Fila" hover states, with the design's own tint (27,26,31): the shared
- * `ROW_LIFT_SHADOW` uses (18,18,23), which is not the value of these two components.
- */
-export const ROW_SHADOW_LG = 'hover:shadow-[0_10px_15px_-3px_rgba(27,26,31,0.08),0_4px_6px_-2px_rgba(27,26,31,0.05)]';
 
 /** Columns of the list: toggle, ISO avatar, name + origin, Tipo de cambio, Vigente desde, Acciones. */
 const COL_COUNT = 6;
@@ -32,14 +26,18 @@ const HEADER_ROW = 'h-10 !border-b border-border hover:bg-transparent [&_th]:h-1
 const INTERACTIVE_SELECTOR = 'button, a, input, select, textarea, [role="button"]';
 
 /**
- * Currency (parent) row ("Fila Divisas", 62px): white while closed, the whole row on the muted
- * background while open; the whole row toggles.
+ * Currency (parent) row ("Fila Divisas", 62px): the shared clickable list row (`listRowClassName`:
+ * hover lift, Shadows/lg, `--row-hover-bg`), white while closed; while open the whole row stays on
+ * the muted background and does not lift. The whole row toggles.
  */
 function currencyRowClassName(expanded) {
   return [
-    'group relative h-[62px] cursor-pointer border-border',
+    listRowClassName({ clickable: true }),
+    'h-[62px] border-border',
     // An open row has no separator: the expanded block follows flush and closes with its own line.
-    expanded ? 'border-b-0 bg-muted hover:bg-muted' : `border-b bg-card hover:z-10 hover:bg-card hover:border-transparent ${ROW_SHADOW_LG}`,
+    expanded
+      ? 'border-b-0 bg-muted hover:z-auto hover:bg-muted hover:shadow-none [--row-hover-bg:hsl(var(--muted))]'
+      : 'border-b bg-card',
   ].join(' ');
 }
 
@@ -159,14 +157,17 @@ function RatesHeader({ entry, orgIso, ui }) {
       <TableHead data-testid="TableHead__convrate-status">{ui('convRateStatus')}</TableHead>
       <TableHead className="text-right" data-testid="TableHead__convrate-rate">{ui('convRateOneOrg', { currency: orgIso })}</TableHead>
       <TableHead className="text-right" data-testid="TableHead__convrate-inverse">{ui('convRateOneOrg', { currency: entry.isoCode })}</TableHead>
-      <TableHead className="w-[90px]" data-testid="TableHead__convrate-actions">
+      <TableHead data-testid="TableHead__convrate-actions">
         <span className="sr-only">{ui('convRateActions')}</span>
       </TableHead>
     </TableRow>
   );
 }
 
-/** Fixed widths of the rate table (Figma): Válido desde 220, Válido hasta 220, Estado 180, rates 200 + 200. */
+/**
+ * Fixed widths of the rate table (Figma): Válido desde 220, Válido hasta 220, Estado 180, rates 200 + 200,
+ * Acciones 136 — the "Sticky Acciones" band (`ROW_STICKY_ACTIONS`) is as wide as this cell.
+ */
 function RatesColgroup() {
   return (
     <colgroup>
@@ -175,26 +176,27 @@ function RatesColgroup() {
       <col style={{ width: 180 }} />
       <col style={{ width: 200 }} />
       <col style={{ width: 200 }} />
-      <col />
+      <col style={{ width: 136 }} />
     </colgroup>
   );
 }
 
 /**
- * A rate row (40px): transparent at rest; on hover the shared lift of the app's lists (opaque card
- * background, shadow, its own bottom line hidden) — on every row, automatic or manual. Only a
+ * A rate row (40px): the shared list row lifted on hover on every row, automatic or manual
+ * (`listRowClassName({ hoverStyle: 'lift-always' })`: Shadows/lg, `z-10`, `--row-hover-bg`). Only a
  * manual row adds the hover Modificar / Eliminar of `ListModalRowActions`.
  *
  * The rate table is `border-separate` (see `RATES_TABLE`) so the last row's corner cells can take
  * the card's radius: a radius on a `<tr>`, or on cells of a `border-collapse` table, never paints.
- * In that model a `<tr>` paints no border either, so the hairline and the hover background live on
- * the cells (`[&>td]`), with the same colours the shared `TableRow` puts on the row.
+ * In that model a `<tr>` paints neither its border nor a rounded background, so the hairline, its
+ * hover hiding and the hover background are moved onto the cells (`[&>td]`), with the same colours
+ * the shared `TableRow` / `listRowClassName` put on the row; the row's own hover background is
+ * cleared (`hover:bg-transparent`, merged over the builder's `hover:bg-card` by `TableRow`'s `cn`).
  */
 const RATE_ROW = [
-  'group/row relative h-10 transition-none hover:z-10 hover:bg-transparent [--row-hover-bg:hsl(var(--card))]',
+  listRowClassName({ hoverStyle: 'lift-always' }),
+  'h-10 hover:bg-transparent',
   '[&>td]:border-b [&>td]:border-border-subtle hover:[&>td]:bg-card hover:[&>td]:border-transparent last:[&>td]:border-b-0',
-  ROW_SHADOW_LG,
-  ROW_LIFT_HOVER_BORDERS,
 ].join(' ');
 
 /** The rate table: separate borders with no spacing, so cell radii paint and nothing moves. */
@@ -202,9 +204,6 @@ const RATES_TABLE = 'w-full table-fixed caption-bottom border-separate border-sp
 
 /** Header row of the rate table: its line is drawn by the cells (a `<tr>` border does not paint here). */
 const RATES_HEADER_ROW = `${HEADER_ROW} [&>th]:border-b [&>th]:border-border`;
-
-/** "Sticky Acciones" of the Fila tasa hover: 136px at the row's right end over a white fade, shown on hover / focus. */
-const STICKY_ACTIONS = 'absolute inset-y-0 right-0 w-[136px] justify-end px-3 bg-[linear-gradient(90deg,rgba(255,255,255,0)_0%,#FFFFFF_10.58%)]';
 
 const RATE_CELL = 'px-3 py-2 text-sm leading-5 text-foreground';
 
@@ -244,14 +243,14 @@ function RateRow({ row, last = false, iso, orgIso, onEdit, onDelete, deleting, z
         {' '}
         <span>{orgIso}</span>
       </TableCell>
-      <TableCell className={`relative w-[90px] overflow-visible p-0 ${radius.lastCell}`} data-testid="TableCell__convrate-actions">
+      <TableCell className={`relative overflow-visible p-0 ${radius.lastCell}`} data-testid="TableCell__convrate-actions">
         {isEditableRate(row) && (
           <ListModalRowActions
             row={row}
             onEdit={onEdit}
             onDelete={onDelete}
             deleting={deleting}
-            className={`${STICKY_ACTIONS} ${radius.actions}`}
+            className={`${ROW_STICKY_ACTIONS} ${radius.actions}`}
             editLabel={ui('convRateEditAction')}
             deleteLabel={ui('convRateDeleteAction')}
             testIdPrefix="convrate"
@@ -319,7 +318,7 @@ export function CurrencyRatesList({
                   {isOpen && (
                     <TableRow className="!border-b border-border bg-muted hover:bg-muted" data-testid={`convrate-expanded-${entry.isoCode}`}>
                       <TableCell colSpan={COL_COUNT} className="overflow-visible whitespace-normal bg-muted px-11 pb-7 pt-0" data-testid="TableCell__convrate-expanded">
-                        <div className="rounded-lg border border-border bg-card shadow-sm" data-testid={`convrate-rates-card-${entry.isoCode}`}>
+                        <Card className="rounded-lg border border-border bg-card shadow-sm" data-testid={`convrate-rates-card-${entry.isoCode}`}>
                           <table aria-label={ui('convRateListRegion')} className={RATES_TABLE} data-testid={`convrate-rates-table-${entry.isoCode}`}>
                             <RatesColgroup />
                             <TableHeader>
@@ -349,7 +348,7 @@ export function CurrencyRatesList({
                               )}
                             </TableBody>
                           </table>
-                        </div>
+                        </Card>
                       </TableCell>
                     </TableRow>
                   )}

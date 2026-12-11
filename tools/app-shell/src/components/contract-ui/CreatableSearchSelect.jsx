@@ -343,12 +343,12 @@ function SearchSelectOptionsPanel({
                 className="inline-block h-4 w-4 mr-2 align-text-bottom text-primary"
                 data-testid={`option-${field.key}-${opt.id}-selected-indicator`} />
             )}
-            {/* ETP-5902: render-only prefix (e.g. the tax rate); never part of the saved name */}
             {optionLeading && (
               <span className="mr-2 inline-flex align-middle" data-testid={`option-${field.key}-${opt.id}-leading`}>
                 {optionLeading(opt)}
               </span>
             )}
+            {/* ETP-5902: render-only prefix (e.g. the tax rate); never part of the saved name */}
             {renderOption ? renderOption(opt) : <>{opt.labelPrefix && `${opt.labelPrefix} - `}{opt.name}</>}
           </button>
         );

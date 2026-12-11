@@ -44,17 +44,17 @@ export function RateStatusBadge({ status, ui, 'data-testid': testId }) {
  * resolves to the image URL (a hashed asset, or a `data:` URI for SVGs under Vite's
  * `assetsInlineLimit`, which is most flags). The main bundle only carries this map of loaders,
  * never the flags; a flag is fetched the first time it is shown.
- * The path walks up to the workspace root `node_modules`, where the root `npm install` hoists the
- * package; `exhaustive` is required because Vite skips `node_modules` in globs by default. If the
- * package were not there the map would be empty and every avatar would keep the ISO fallback.
+ * `country-flag-icons-3x2` is a `resolve.alias` (vite.config.js and vitest.config.js) to the
+ * package's `3x2` folder, resolved with `require.resolve` wherever npm installed it; `exhaustive`
+ * is required because Vite skips `node_modules` in globs by default.
  */
 const FLAG_URL_LOADERS = import.meta.glob(
-  '../../../../../../node_modules/country-flag-icons/3x2/*.svg',
+  'country-flag-icons-3x2/*.svg',
   { query: '?url', import: 'default', exhaustive: true },
 );
 
 function flagLoader(code) {
-  const suffix = `/3x2/${code}.svg`;
+  const suffix = `/${code}.svg`;
   const key = Object.keys(FLAG_URL_LOADERS).find((path) => path.endsWith(suffix));
   return key ? FLAG_URL_LOADERS[key] : null;
 }

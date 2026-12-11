@@ -28,8 +28,10 @@ import {
 } from './conversionRatesModel.js';
 import { formatRate } from './conversionRatesFormat.js';
 
-// Same chrome as ListView's toolbar icon buttons (outline Button, 40px square, grey icon).
-const ICON_BUTTON_CLASS = 'h-10 w-10 rounded-lg border-[hsl(var(--border-control))] bg-card p-0 font-normal text-muted-foreground shadow-sm hover:bg-[hsl(var(--muted))] hover:text-muted-foreground [&_svg]:size-5';
+// Exactly the chrome of ListView's toolbar Imprimir button (outline Button, 40px square, #828FA3
+// icon), the same look as the shared RefreshButton next to it. ListView keeps that class string
+// private (no shared constant exists), so it is mirrored here verbatim.
+const ICON_BUTTON_CLASS = 'text-[#828FA3] font-normal h-10 w-10 p-0 rounded-lg bg-card [&_svg]:size-5 hover:bg-[hsl(var(--muted))] hover:text-[#828FA3]';
 const DEFAULT_SORT = { key: 'validFromDate', direction: 'desc' };
 const PERIOD_LABEL = {
   last30: 'convRatePeriodLast30',
@@ -187,7 +189,6 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
   const orgIso = useCurrency();
   const orgCurrencyId = useCurrencyId();
   const orgName = useMemo(() => currencyDisplayName(orgIso, locale), [orgIso, locale]);
-  const orgSymbol = getCurrencySymbol(orgIso);
   const title = ui('convRateWindowTitle');
   const serverZone = useServerZone(apiFetch);
   // The zone is named in the UI language (QA CP-2/7/11: «hora estándar de Argentina», not «GMT-3»).
@@ -468,7 +469,7 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
               onClick={() => setPrintOpen(true)}
               aria-label={ui('print')}
               title={ui('print')}
-              className={`${ICON_BUTTON_CLASS} h-9 w-9`}
+              className={ICON_BUTTON_CLASS}
               data-testid="convrate-print">
               <PrinterIcon className="h-5 w-5" data-testid="PrinterIcon__convrate" />
             </Button>
@@ -486,7 +487,6 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
         <CurrencyRatesList
           {...listStateOf(serverZone.ready, entries, loading, loaded)}
           orgIso={orgIso ?? ''}
-          orgSymbol={orgSymbol}
           expanded={expanded}
           onToggle={toggleCurrency}
           zone={zone}

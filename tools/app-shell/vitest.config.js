@@ -2,6 +2,15 @@ import { defineConfig } from 'vitest/config';
 import react from '@vitejs/plugin-react';
 import { resolve, dirname } from 'path';
 import { fileURLToPath } from 'url';
+import { createRequire } from 'module';
+
+// ETP-6365: the 3x2 flag SVGs of `country-flag-icons`, found wherever npm installed the package
+// (hoisted to the workspace root or local), for `import.meta.glob('country-flag-icons-3x2/*.svg')`
+// in the Currency Conversion window. Resolved through the package's exported package.json.
+const COUNTRY_FLAGS_3X2_DIR = resolve(
+  dirname(createRequire(import.meta.url).resolve('country-flag-icons/package.json')),
+  '3x2',
+);
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = dirname(__filename);
@@ -33,6 +42,7 @@ export default defineConfig({
   resolve: {
     alias: [
       { find: '@generated', replacement: resolve(__dirname, '../../artifacts') },
+      { find: 'country-flag-icons-3x2', replacement: COUNTRY_FLAGS_3X2_DIR },
       { find: '@', replacement: resolve(__dirname, './src') },
       // LOCAL_CORE dev mode only — point the shared runtime at local core source.
       // Mirrors the vite.config.js LOCAL_CORE alias block (incl. the etendo-go-core
