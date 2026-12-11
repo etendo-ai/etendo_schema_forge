@@ -37,6 +37,7 @@ from typing import Any
 from . import config as cfg
 from . import decide as rule
 from . import fixture as fixtures
+from . import reference
 from .agent import PROMPT_VERSION, ProbeAborted, check_model, run_probe
 from .events import (
     EFFECT_CHECKED,
@@ -1733,10 +1734,16 @@ async def _run_compare(
         print(f"suite {suite.path.name}: {exc}", file=sys.stderr)
         return 2
 
+    # ETP-6649: with --reference-from, the reference target is not run: its last measurement is
+    # reused probe by probe (runner/reference.py). Only the subject is authenticated and measured.
+    subject = args.subject or targets[0]["name"]
+    ref_target = next((t for t in targets if t["name"] != subject), None) if args.reference_from else None
+    live_targets = [t for t in targets if t is not ref_target]
+
     # MUST stay before the pool starts: the OAuth browser flow blocks the event
     # loop while it waits for the callback, which would stall every attempt in
     # flight on every target (D19 + D44).
-    for target in targets:
+    for target in live_targets:
         try:
             preflight(target, interactive=interactive, on_authorize_url=_open_browser,
                       wait=args.auth_wait)
@@ -1744,30 +1751,31 @@ async def _run_compare(
             print(f"Comparison aborted: preflight auth failed for target {target['name']!r}: {exc}\n"
                   f"Nothing was measured.", file=sys.stderr)
             return 2
-    servers = await asyncio.gather(*(_describe_target(t) for t in targets))
-    for target, server in zip(targets, servers):
+    servers = await asyncio.gather(*(_describe_target(t) for t in live_targets))
+    for target, server in zip(live_targets, servers):
         if server["error"]:
             print(f"Comparison aborted: could not read target {target['name']!r} "
                   f"({server['error']['detail']}). Nothing was measured.", file=sys.stderr)
             return 2
-    plans = [plan_target(suite, probes, cfg.target_platform(t), srv) for t, srv in zip(targets, servers)]
-    problems = [f"[{t['name']}] {p}" for t, plan in zip(targets, plans) for p in plan.problems]
+    plans = [plan_target(suite, probes, cfg.target_platform(t), srv) for t, srv in zip(live_targets, servers)]
+    problems = [f"[{t['name']}] {p}" for t, plan in zip(live_targets, plans) for p in plan.problems]
     problems += prompt_problems(probes, servers)
     if problems:
         print("Comparison aborted, the suite is not runnable as declared:\n  " + "\n  ".join(problems),
               file=sys.stderr)
         return 2
     assessed = await asyncio.gather(*(
-        _assess_target(t, cfg.target_platform(t), srv, suite, freshness=True) for t, srv in zip(targets, servers)
+        _assess_target(t, cfg.target_platform(t), srv, suite, freshness=True)
+        for t, srv in zip(live_targets, servers)
     ))
-    for target, plan, (baseline, _fresh, error) in zip(targets, plans, assessed):
+    for target, plan, (baseline, _fresh, error) in zip(live_targets, plans, assessed):
         error = error or _bind_fixture(suite, plan, baseline)
         if error:
             print(f"Comparison aborted: target {target['name']!r}: {error}. Nothing was measured.",
                   file=sys.stderr)
             return 2
     routine_sets = []
-    for target, server, plan in zip(targets, servers, plans):
+    for target, server, plan in zip(live_targets, servers, plans):
         installed, error = await prepare_routines(target, server, plan.runnable)
         if error:
             print(f"Comparison aborted: target {target['name']!r} routines: {error}. Nothing was measured.",
@@ -1780,13 +1788,24 @@ async def _run_compare(
     compare_dir = RUNS_DIR / compare_id
     seed = args.seed if args.seed is not None else secrets.randbelow(2**31)
     concurrency = cfg.concurrency(config, override=args.concurrency, default=COMPARE_DEFAULT_CONCURRENCY)
-    subject = args.subject or targets[0]["name"]
     harness = _harness_revision()
+    ref = None
+    if ref_target is not None:
+        # Before any run directory exists: a reference that cannot be reused refuses the comparison.
+        pins = _compare_record(compare_id=compare_id, started_at="", subject=subject, repeat=repeat, suite=suite,
+                               probes=probes, seed=seed, concurrency=concurrency, provider=provider,
+                               max_steps=max_steps, max_result_chars=max_result_chars, harness=harness,
+                               targets=[])["pins"]
+        try:
+            ref = reference.load(Path(args.reference_from), ref_target["name"], pins)
+        except reference.ReferenceError as exc:
+            print(f"Comparison aborted: {exc}. Nothing was measured.", file=sys.stderr)
+            return 2
 
     contexts = []
     target_meta = []
     for target, server, plan, (baseline, fresh, _e), installed in zip(
-            targets, servers, plans, assessed, routine_sets):
+            live_targets, servers, plans, assessed, routine_sets):
         k = cfg.target_concurrency(target, concurrency)
         run_id = f"{compare_id}-{target['name']}"
         ctx = _open_target_run(
@@ -1823,6 +1842,16 @@ async def _run_compare(
         max_steps=max_steps, max_result_chars=max_result_chars, harness=harness,
         targets=target_meta, accept_reused=args.accept_reused,
     )
+    if ref is not None:
+        current = reference.fingerprints(suite.path, cfg.target_platform(ref_target))
+        record["reference"] = reference.stage(Path(args.reference_from), ref, ref_target["name"], compare_dir,
+                                              current, [p.id for p in probes])
+        record["targets"].append({**ref["meta"], "reference": record["reference"]["compareId"]})
+        record["probeFingerprints"][ref_target["name"]] = current
+        stale = record["reference"]["staleProbes"]
+        print(f"  [{ref_target['name']}] reused from {record['reference']['compareId']}: "
+              f"{record['reference']['reused']} probe(s)"
+              + (f", {len(stale)} stale (measure {ref_target['name']} again): {', '.join(stale)}" if stale else ""))
     _write_json(compare_dir / "compare.json", record)
     print(f"compare {compare_id} -> {compare_dir}")
     print(f"  model {provider['model']} · repeat {repeat} · seed {seed} · subject {subject} · "
@@ -1834,7 +1863,7 @@ async def _run_compare(
     ))
     for (ctx, _k, _plan), outcome in zip(contexts, outcomes):
         _finish_target(ctx, outcome)
-    for target, installed in zip(targets, routine_sets):
+    for target, installed in zip(live_targets, routine_sets):
         await remove_routines(target, installed)
 
     record["finishedAt"] = _now_ms()
@@ -1897,6 +1926,9 @@ def _compare_record(
         "suite": {"file": suite.path.name, "sha": suite.sha, "window": suite.window,
                   "schemaVersion": suite.schema_version},
         "probes": [p.id for p in probes],
+        # ETP-6649: per target, what each probe runs on its platform; a later comparison reuses this
+        # target's records only for probes whose fingerprint is unchanged (runner/reference.py).
+        "probeFingerprints": {t["name"]: reference.fingerprints(suite.path, t.get("platform")) for t in targets},
         "schedule": {"seed": seed, "concurrency": concurrency},
         "pins": {
             "harness": harness,
@@ -2021,6 +2053,12 @@ def main(argv: list[str] | None = None) -> int:
         "official, besides `fresh`. For the scheduled CI, which reuses one seeded environment per "
         "target; the summary reads `OFFICIAL (reused environment)`. `dirty`/`unverified` stay unofficial.",
     )
+    parser.add_argument(
+        "--reference-from",
+        help="With --targets: do not run the reference target; reuse its records from this earlier "
+        "comparison directory, probe by probe (a probe whose definition changed since is stale and not "
+        "evaluable). Refused when the decisive pins differ. For the weekly CI (ETP-6649).",
+    )
     parser.add_argument("--config", help="Path to config.toml")
     args = parser.parse_args(argv)
     if args.interactive and args.no_interactive:
@@ -2035,6 +2073,8 @@ def main(argv: list[str] | None = None) -> int:
         parser.error("--subject needs --targets")
     if args.accept_reused and not args.targets:
         parser.error("--accept-reused needs --targets")
+    if args.reference_from and not args.targets:
+        parser.error("--reference-from needs --targets")
     return asyncio.run(_run(args))
 
 
