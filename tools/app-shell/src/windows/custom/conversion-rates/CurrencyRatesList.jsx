@@ -8,13 +8,19 @@ import {
 import { RowExpandToggle } from '@/components/contract-ui/RowExpandToggle.jsx';
 import { ListModalRowActions } from '@/components/contract-ui/ListModalRowActions.jsx';
 import { ListProgressBar } from '@/components/contract-ui/ListProgressBar.jsx';
-import { ROW_LIFT_SHADOW, ROW_LIFT_HOVER_BORDERS } from '@/components/contract-ui/rowVisuals.js';
+import { ROW_LIFT_HOVER_BORDERS } from '@/components/contract-ui/rowVisuals.js';
 import { OriginBadge, RateStatusBadge, CurrencyIsoAvatar } from './ConversionRateBadges.jsx';
 import { formatRate } from './conversionRatesFormat.js';
 import {
   NO_ZONE, displayValidTo, formatInZone, formatWallClock, formatWallClockDate, isEditableRate, nowWallClock,
   wallClockDate, wallClockTime, withZone,
 } from './conversionRatesModel.js';
+
+/**
+ * Figma Shadows/lg of the "Fila" hover states, with the design's own tint (27,26,31): the shared
+ * `ROW_LIFT_SHADOW` uses (18,18,23), which is not the value of these two components.
+ */
+export const ROW_SHADOW_LG = 'hover:shadow-[0_10px_15px_-3px_rgba(27,26,31,0.08),0_4px_6px_-2px_rgba(27,26,31,0.05)]';
 
 /** Columns of the list: toggle, ISO avatar, name + origin, Tipo de cambio, Vigente desde, Acciones. */
 const COL_COUNT = 6;
@@ -33,7 +39,7 @@ function currencyRowClassName(expanded) {
   return [
     'group relative h-[62px] cursor-pointer border-border',
     // An open row has no separator: the expanded block follows flush and closes with its own line.
-    expanded ? 'border-b-0 bg-muted hover:bg-muted' : `border-b bg-card hover:z-10 hover:bg-card hover:border-transparent ${ROW_LIFT_SHADOW}`,
+    expanded ? 'border-b-0 bg-muted hover:bg-muted' : `border-b bg-card hover:z-10 hover:bg-card hover:border-transparent ${ROW_SHADOW_LG}`,
   ].join(' ');
 }
 
@@ -186,9 +192,12 @@ function RatesColgroup() {
  */
 const RATE_ROW = [
   'group/row relative h-10 transition-none hover:z-10 hover:bg-card [--row-hover-bg:hsl(var(--card))]',
-  ROW_LIFT_SHADOW,
+  ROW_SHADOW_LG,
   ROW_LIFT_HOVER_BORDERS,
 ].join(' ');
+
+/** "Sticky Acciones" of the Fila tasa hover: 136px at the row's right end over a white fade, shown on hover / focus. */
+const STICKY_ACTIONS = 'absolute inset-y-0 right-0 w-[136px] justify-end px-3 bg-[linear-gradient(90deg,rgba(255,255,255,0)_0%,#FFFFFF_10.58%)]';
 
 const RATE_CELL = 'px-3 py-2 text-sm leading-5 text-foreground';
 
@@ -211,14 +220,14 @@ function RateRow({ row, iso, orgIso, onEdit, onDelete, deleting, zone, ui }) {
         {' '}
         <span>{orgIso}</span>
       </TableCell>
-      <TableCell className="w-[90px] px-3 py-1 text-right" data-testid="TableCell__convrate-actions">
+      <TableCell className="relative w-[90px] overflow-visible p-0" data-testid="TableCell__convrate-actions">
         {isEditableRate(row) && (
           <ListModalRowActions
             row={row}
             onEdit={onEdit}
             onDelete={onDelete}
             deleting={deleting}
-            className="justify-end"
+            className={STICKY_ACTIONS}
             editLabel={ui('convRateEditAction')}
             deleteLabel={ui('convRateDeleteAction')}
             testIdPrefix="convrate"
@@ -285,7 +294,7 @@ export function CurrencyRatesList({
                     data-testid="CurrencyRow__c0495c" />
                   {isOpen && (
                     <TableRow className="!border-b border-border bg-muted hover:bg-muted" data-testid={`convrate-expanded-${entry.isoCode}`}>
-                      <TableCell colSpan={COL_COUNT} className="whitespace-normal bg-muted px-11 pb-7 pt-0" data-testid="TableCell__convrate-expanded">
+                      <TableCell colSpan={COL_COUNT} className="overflow-visible whitespace-normal bg-muted px-11 pb-7 pt-0" data-testid="TableCell__convrate-expanded">
                         <div className="rounded-lg border border-border bg-card shadow-sm" data-testid={`convrate-rates-card-${entry.isoCode}`}>
                           <table aria-label={ui('convRateListRegion')} className="w-full table-fixed caption-bottom" data-testid={`convrate-rates-table-${entry.isoCode}`}>
                             <RatesColgroup />
