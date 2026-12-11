@@ -310,6 +310,8 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     // USD.validFrom 2026-11-01 00:00 UTC is 31/10/2026 21:00 in Buenos Aires.
     expect(since).toHaveTextContent(`31/10/2026 · 21:00 (${zone.label})`);
     expect(since).not.toHaveTextContent(/GMT/);
+    // The zone name is one unbreakable unit: no-break spaces inside the parentheses.
+    expect(since.textContent).toContain(`(${zone.label.replaceAll(' ', '\u00A0')})`);
   });
 
   it('with no known server zone, the Zona horaria field is not shown', async () => {

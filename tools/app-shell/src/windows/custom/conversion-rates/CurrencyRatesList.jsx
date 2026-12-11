@@ -300,7 +300,8 @@ export function CurrencyRatesList({
             <col style={{ width: 52 }} />
             <col style={{ width: 220 }} />
             <col style={{ width: 264 }} />
-            <col style={{ width: 164 }} />
+            {/* Vigente desde: 240, so `00:00 (hora de Europa central)` fits on one line (truncated + title beyond). */}
+            <col style={{ width: 240 }} />
             <col />
           </colgroup>
           <TableHeader data-testid="TableHeader__convrate">

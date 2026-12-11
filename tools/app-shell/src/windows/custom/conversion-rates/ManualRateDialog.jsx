@@ -849,7 +849,9 @@ function DestinationField({ isNewCurrency, dest, destId, setDestId, options, opt
 function CurrentRateColumn({ currency, orgIso, destIso, zone, ui }) {
   if (currency?.rate == null) return null;
   const shown = currency.validFrom ? zone.show(currency.validFrom) : null;
-  const since = shown ? withZone(dateDotTime(formatWallClock(shown)), zone.labelAt(shown), ui) : null;
+  // The zone name is one unbreakable unit (no-break spaces): a wrap may fall before its "(", never inside it.
+  const zoneLabel = zone.labelAt(shown)?.replaceAll(' ', '\u00A0');
+  const since = shown ? withZone(dateDotTime(formatWallClock(shown)), zoneLabel, ui) : null;
   return (
     <div className={`${CURRENCY_COLUMN} border-l border-border`} data-testid="Field__convrate-current">
       <div className="flex items-center gap-1">
