@@ -287,7 +287,7 @@ describe('ManualRateDialog — times in the viewer zone', () => {
     expect(screen.queryByTestId('convrate-dialog-valid-from-input-suffix')).toBeNull();
     expect(screen.getByTestId('convrate-dialog-valid-from-zone')).toHaveTextContent(zone.fieldHint);
     expect(screen.getByTestId('convrate-dialog-valid-from-zone')).not.toHaveTextContent('GMT');
-    expect(screen.getByText(/^convRateValidFromDateTime/, { selector: 'label' })).not.toHaveTextContent('GMT');
+    expect(screen.getByText(/^convRateValidFrom$/, { selector: 'label' })).not.toHaveTextContent('GMT');
     await typeRate(user, '1,3');
     // The debounced preview asks the server with its own wall clock.
     await waitFor(() => expect(api.previewManualRate).toHaveBeenCalled());

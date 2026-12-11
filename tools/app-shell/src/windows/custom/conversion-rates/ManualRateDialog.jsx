@@ -625,7 +625,7 @@ function DialogFooterButtons({ submitting, canSubmit, submitLabel, onClose, ui }
         variant="outline"
         onClick={onClose}
         disabled={submitting}
-        className="h-10 min-w-[100px] rounded-full border-[hsl(var(--border-control))] px-5 text-sm font-medium leading-6 text-foreground shadow-sm"
+        className="h-10 min-w-[100px] rounded-full border border-[hsl(var(--border-control))] bg-card px-5 text-sm font-medium leading-6 text-foreground shadow-sm hover:bg-muted"
         data-testid="convrate-dialog-cancel">
         {ui('cancel')}
       </Button>
@@ -685,7 +685,7 @@ function RateField({ value, onChange, onBlur, inError, error, orgIso, destIso, u
  * never a `GMT±n` offset inside the field.
  */
 function ValidFromField({ value, onChange, onBlur, max, inError, error, ui }) {
-  const label = ui('convRateValidFromDateTime');
+  const label = ui('convRateValidFrom');
   return (
     <Field label={label} required className={`min-w-0 flex-1 ${FIELD_LABEL_GAP}`} data-testid="Field__convrate-from">
       <DateTimeField
@@ -737,8 +737,8 @@ function ZoneHint({ text, testId }) {
  * hint that only the rate can change.
  */
 function EditRangeFields({ rateField, row, zone, ui }) {
-  const fromLabel = ui('convRateValidFromDateTime');
-  const toLabel = ui('convRateValidToDateTime');
+  const fromLabel = ui('convRateValidFrom');
+  const toLabel = ui('convRateValidTo');
   return (
     <>
       <div className="max-w-[240px]">{rateField}</div>
@@ -836,7 +836,7 @@ function CurrentRateColumn({ currency, orgIso, destIso, zone, ui }) {
         <RateStatusBadge status={RATE_STATUS.CURRENT} ui={ui} data-testid="convrate-dialog-current-badge" />
       </div>
       <div className="flex flex-col gap-1" data-testid="convrate-dialog-current">
-        <span className="text-sm font-semibold leading-5 text-foreground" data-testid="convrate-dialog-current-rate">
+        <span className="text-sm !font-semibold leading-5 text-foreground" data-testid="convrate-dialog-current-rate">
           {`1 ${orgIso} = ${formatRate(currency.rate)} ${destIso}`}
         </span>
         {since && (
