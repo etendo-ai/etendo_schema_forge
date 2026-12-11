@@ -195,10 +195,11 @@ const phone = vi.hoisted(() => ({ on: false }));
 vi.mock('@/hooks/useIsPhoneViewport.js', () => ({ useIsPhoneViewport: () => phone.on }));
 
 vi.mock('@/components/layout/SideMenu', () => ({
-  default: ({ expanded, menuGroups, onHelpClick, variant, open, onClose }) => (
+  default: ({ expanded, menuGroups, onHelpClick, variant, open, onClose, onNavigate }) => (
     <div data-testid="side-menu" data-expanded={String(expanded)} data-variant={variant} data-open={String(open)}>
       SideMenu
       <button type="button" data-testid="side-menu-close" onClick={onClose}>close</button>
+      <button type="button" data-testid="side-menu-navigate" onClick={onNavigate}>navigate</button>
       <button type="button" data-testid="side-menu-help" onClick={onHelpClick}>help</button>
       <div data-testid="side-menu-groups">{JSON.stringify(menuGroups)}</div>
     </div>
@@ -225,11 +226,11 @@ vi.mock('@/components/layout/PageMetaContext', () => ({
 }));
 
 vi.mock('@/components/layout/TopBar', () => ({
-  default: ({ title, onPageHelp, onOpenNavigation, navigationOpen }) => (
+  default: ({ title, onPageHelp, onOpenNavigation, navigationOpen, navButtonRef }) => (
     <div data-testid="top-bar" data-navigation-open={String(navigationOpen)}>
       {title}
       <button type="button" data-testid="top-bar-open-nav" onClick={onOpenNavigation}>menu</button>
-      <button type="button" data-testid="topbar-open-navigation">hamburger</button>
+      <button type="button" ref={navButtonRef} data-testid="topbar-open-navigation">hamburger</button>
       {onPageHelp && <button data-testid="top-bar-help" onClick={onPageHelp}>Help</button>}
     </div>
   ),
@@ -427,6 +428,15 @@ describe('AppLayout — normal mode', () => {
       fireEvent.click(screen.getByTestId('side-menu-close'));
       expect(screen.getByTestId('side-menu')).toHaveAttribute('data-open', 'false');
       expect(screen.getByTestId('topbar-open-navigation')).toHaveFocus();
+    });
+
+    it('does not steal focus for the hamburger when a drawer link navigates', () => {
+      phone.on = true;
+      render(<AppLayout {...defaultProps} />);
+      fireEvent.click(screen.getByTestId('top-bar-open-nav'));
+      fireEvent.click(screen.getByTestId('side-menu-navigate'));
+      expect(screen.getByTestId('side-menu')).toHaveAttribute('data-open', 'false');
+      expect(screen.getByTestId('topbar-open-navigation')).not.toHaveFocus();
     });
 
     it('closes the drawer when the route changes', () => {

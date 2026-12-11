@@ -100,10 +100,10 @@ describe('DataTable — mobileLayout cards', () => {
     expect(within(card).getByTestId('card-date')).toBeInTheDocument();
   });
 
-  it('activates the row from the card and from its full-card button, like a table row click', () => {
+  it('activates the row from the full-card button, like a table row click', () => {
     const onNavigate = vi.fn();
     render(<DataTable columns={COLUMNS} data={DATA} mobileLayout onNavigate={onNavigate} />);
-    fireEvent.click(screen.getByTestId('row-card-r1'));
+    fireEvent.click(screen.getByTestId('row-card-activate-r1'));
     expect(onNavigate).toHaveBeenCalledWith(DATA[0]);
     const button = screen.getByTestId('row-card-activate-r2');
     expect(button.tagName).toBe('BUTTON');

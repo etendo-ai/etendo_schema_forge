@@ -1,4 +1,3 @@
-import { previewCardLayout } from './previewCardLayout.js';
 import { useState, useEffect, useCallback, useRef, forwardRef, useImperativeHandle } from 'react';
 import {
   XIcon,
@@ -12,9 +11,8 @@ import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js
 import { useMainAttachment } from './useMainAttachment.js';
 import PdfViewer from './PdfViewer.jsx';
 import UploadedFileViewer from './UploadedFileViewer.jsx';
+import { previewCardLayout } from './previewCardLayout.js';
 import { ACCEPTED_TYPES, ACCEPT_ATTR } from './attachmentFileTypes.js';
-
-// ETP-6655 — key of the phone-only tab that carries the document panel.
 
 function getBackdropClass(animState) {
   if (animState === 'opening') return 'opacity-0';

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { isChromelessEmbed } from '@/lib/embeddedWindow.js';
 import { Outlet, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -565,6 +565,12 @@ function AppLayoutLoading() {
   );
 }
 
+// ETP-6655 — left margin of the content column: none on a phone (the drawer overlays it).
+function contentMarginLeft({ isMobile, expanded }) {
+  if (isMobile) return 0;
+  return expanded ? EXPANDED_W : COLLAPSED_W;
+}
+
 function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
   const ui = useUI();
   const location = useLocation();
@@ -573,10 +579,13 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
   // ETP-6655 — below 768 px the sidebar is an off-canvas drawer opened from the top bar.
   const isMobile = useIsMobile();
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const navButtonRef = useRef(null);
+  // Closing without moving focus: used when a drawer link navigates (focus belongs to the new page).
+  const dismissMobileNav = useCallback(() => setMobileNavOpen(false), []);
+  // Escape, backdrop and close button: return focus to the hamburger that opened the drawer.
   const closeMobileNav = useCallback(() => {
     setMobileNavOpen(false);
-    // Return focus to the hamburger that opened the drawer.
-    document.querySelector('[data-testid="topbar-open-navigation"]')?.focus();
+    navButtonRef.current?.focus();
   }, []);
   const openMobileNav = useCallback(() => setMobileNavOpen(true), []);
   useEffect(() => {
@@ -585,7 +594,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
   useEffect(() => {
     if (!isMobile) setMobileNavOpen(false);
   }, [isMobile]);
-  const marginLeft = isMobile ? 0 : (expanded ? EXPANDED_W : COLLAPSED_W);
+  const marginLeft = contentMarginLeft({ isMobile, expanded });
   const { state: supportState, actions: supportActions } = useSupportChat();
   // Unified Copilot + ValerIA (11-26): with the BFF agent on, "Ayuda y soporte" and "Ayuda de esta
   // página" open the Copilot window (support lives inside it) and the support bubble is gone.
@@ -622,11 +631,12 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
       {!embedded && (
         <SideMenu
           menuGroups={menuGroups}
-          expanded={isMobile ? true : expanded}
+          expanded={isMobile || expanded}
           onToggle={toggle}
           variant={isMobile ? 'drawer' : 'rail'}
           open={mobileNavOpen}
           onClose={closeMobileNav}
+          onNavigate={dismissMobileNav}
           onHelpClick={onHelpClick}
           unreadCount={supportState.unreadCount}
           helpOpensDirectly={unifiedHelp}
@@ -661,6 +671,7 @@ function AppLayoutInner({ menuGroups, embedded, reportAccess = null }) {
             quickActions={meta?.quickActions}
             rightExtras={meta?.rightExtras}
             onOpenNavigation={openMobileNav}
+            navButtonRef={navButtonRef}
             navigationOpen={mobileNavOpen}
             data-testid="TopBar__488148" />
         )}

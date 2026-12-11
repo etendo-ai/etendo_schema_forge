@@ -76,6 +76,13 @@ const SPLIT_NEW_FOCUS_RING = 'relative focus-visible:z-10 focus-visible:ring-2 f
  * unchanged; returns `{ id, documentStatus }` only when a status is actually available
  * to filter on.
  */
+// ETP-6655 — phone (< 768 px): DataTable draws cards instead of the wide table, except for the
+// gallery view. Only set on a phone, so a desktop list receives exactly the props it always did.
+function mobileTableProps({ isMobile, viewMode, galleryRenderer }) {
+  const isGallery = viewMode === 'gallery' && Boolean(galleryRenderer);
+  return isMobile && !isGallery ? { mobileLayout: true } : {};
+}
+
 function toPrintableDocument(row) {
   const id = row?.id || row;
   const documentStatus = (row && typeof row === 'object') ? row.documentStatus : undefined;
@@ -1070,6 +1077,8 @@ export function ListView({
   const tMenu = useMenuLabel();
   const t = useLabel(labelOverrides);
   const ui = useUI();
+  // Label of the "New" button (also its tooltip when the label is truncated on a phone).
+  const newButtonLabel = newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord');
   const gridHeaderFont = listHeaderFont();
   const gridColumns = useMemo(() => tableColumns.map((column) => {
     const explicitWidth = Number(column.minWidth);
@@ -1328,9 +1337,7 @@ export function ListView({
     data: hook.items,
     meta: hook.meta,
     onNavigate: buildRowNavigateHandler(renderPreview, setPreviewRow, navigate, windowName),
-    // ETP-6655 — phone (< 768 px): DataTable draws cards instead of the wide table. Only set on a
-    // phone, so a desktop list receives exactly the props it always did.
-    ...(isMobile && !(viewMode === 'gallery' && galleryRenderer) ? { mobileLayout: true } : {}),
+    ...mobileTableProps({ isMobile, viewMode, galleryRenderer }),
     // ETP-5075 — lets DataTable turn an FK column in the fkNavigation registry into a
     // click-through to the referenced document. Distinct from `onNavigate` above, which
     // always targets THIS window's own record.
@@ -1712,9 +1719,9 @@ export function ListView({
                           data-testid="Plus__620cbc" />
                         <span
                           className="min-w-0 truncate max-md:max-w-[55vw]"
-                          title={newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord')}
+                          title={newButtonLabel}
                         >
-                          {newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord')}
+                          {newButtonLabel}
                         </span>
                       </Button>
                       {isSplitNew && (

@@ -1,4 +1,3 @@
-import { sideMenuNavProps, sideMenuNavClass, collapseButtonProps } from './drawerProps.js';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'react-router-dom';
 // ETP-5073 / DOC-08: the side menu is the "another window" half of the unsaved-changes guard —
@@ -7,6 +6,7 @@ import { useLocation } from 'react-router-dom';
 // open a new tab, unguarded, because those leave the form untouched) and routes an ordinary
 // click through the navigation gate.
 import { GuardedNavLink } from '@/components/GuardedNavLink.jsx';
+import { sideMenuNavProps, sideMenuNavClass, collapseButtonProps } from './drawerProps.js';
 import { useAuth } from '@/auth/AuthContext.jsx';
 import {
   Tooltip,
@@ -760,6 +760,7 @@ export default function SideMenu({
   variant = 'rail',
   open = false,
   onClose,
+  onNavigate,
 }) {
   const isDrawer = variant === 'drawer';
   const { selectedOrg, capabilities } = useAuth();
@@ -873,7 +874,7 @@ export default function SideMenu({
     return () => document.removeEventListener('keydown', onKeyDown);
   }, [isDrawer, open, onClose]);
 
-  const drawerProps = sideMenuNavProps({ isDrawer, open, onClose });
+  const drawerProps = sideMenuNavProps({ isDrawer, open, onClose, onNavigate });
   const drawerCloseRef = useRef(null);
   useEffect(() => {
     if (isDrawer && open) drawerCloseRef.current?.focus();

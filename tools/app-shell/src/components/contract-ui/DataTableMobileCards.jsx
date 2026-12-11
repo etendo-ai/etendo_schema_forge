@@ -34,7 +34,6 @@ export function DataTableMobileCards({
             data-testid={`row-card-${id}`}
             data-row-status={row.documentStatus}
             aria-current={selectedId != null && row.id === selectedId ? 'true' : undefined}
-            onClick={activate}
             className={cn(
               'relative flex min-w-0 cursor-pointer flex-col gap-1 rounded-lg border border-border/50 bg-card px-3 py-2.5',
               'active:bg-muted/60 focus-within:ring-2 focus-within:ring-ring',
@@ -47,7 +46,7 @@ export function DataTableMobileCards({
               className="absolute inset-0 rounded-lg focus-visible:outline-none"
               aria-labelledby={`row-card-title-${id}`}
               data-testid={`row-card-activate-${id}`}
-              onClick={(e) => { e.stopPropagation(); activate(); }}
+              onClick={activate}
             />
             <div className="flex min-w-0 items-start justify-between gap-2">
               <div id={`row-card-title-${id}`} className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground" data-testid="card-title">

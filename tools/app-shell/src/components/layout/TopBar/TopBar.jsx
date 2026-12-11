@@ -1,4 +1,3 @@
-import { topBarLayout } from './topBarLayout.js';
 import { ListIcon, ArrowLeftIcon, DotsThreeIcon, DotsThreeVerticalIcon, QuestionIcon, SparkleIcon, StarIcon, XIcon } from '@phosphor-icons/react';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -13,6 +12,7 @@ import { cn } from '@/lib/utils.js';
 import { useIsPhoneViewport as useIsMobile } from '@/hooks/useIsPhoneViewport.js';
 import { useGlobalSearch } from '@/components/global-search/GlobalSearchContext.jsx';
 import { SearchBar } from '@/components/layout/SearchBar.jsx';
+import { topBarLayout } from './topBarLayout.js';
 import {
   resolveVectorSearchTargetForPath,
   resolveVectorSearchTargets,
@@ -92,6 +92,58 @@ function useIsCompactTopBar() {
  * search's left edge.
  */
 const HEADER_GRID = 'grid grid-cols-[minmax(0,1fr)_auto_minmax(max-content,1fr)]';
+const DESKTOP_HEADER_CLASS = cn('gap-5', HEADER_GRID);
+
+// ETP-6655 — phone-only hamburger that opens the navigation drawer; renders nothing elsewhere.
+function TopBarNavButton({ isMobile, onOpen, open, buttonRef, ui }) {
+  if (!isMobile || typeof onOpen !== 'function') return null;
+  return (
+    <button
+      type="button"
+      ref={buttonRef}
+      onClick={onOpen}
+      aria-label={ui('openNavigation')}
+      aria-expanded={open}
+      aria-controls="sidebar-drawer"
+      data-testid="topbar-open-navigation"
+      className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-topbar-icon hover:bg-muted/60"
+    >
+      <ListIcon className="h-6 w-6" aria-hidden="true" data-testid="ListIcon__133e64" />
+    </button>
+  );
+}
+
+// Title, record count and extra of the left block (null on a phone: `text` is null there).
+function TopBarTitleText({ text }) {
+  if (!text) return null;
+  const { title, recordCount, titleExtra } = text;
+  return (
+    <>
+      <Tooltip delayDuration={300} data-testid="Tooltip__topbar-title">
+        <TooltipTrigger asChild data-testid="TooltipTrigger__topbar-title">
+          <span className="min-w-0 truncate text-xl font-semibold leading-8 text-text-primary">
+            {title}
+          </span>
+        </TooltipTrigger>
+        <TooltipContent data-testid="TooltipContent__topbar-title">{title}</TooltipContent>
+      </Tooltip>
+      {recordCount != null && (
+        <span
+          className="inline-flex items-center justify-center w-7 h-6 px-2 py-1 text-xs font-medium text-muted-foreground bg-page-bg border border-[hsl(var(--border-control))] rounded-lg shrink-0"
+          data-testid="topbar-record-count">
+          {recordCount}
+        </span>
+      )}
+      {titleExtra && <span className="flex items-center shrink-0">{titleExtra}</span>}
+    </>
+  );
+}
+
+// Breadcrumb under the title row; renders nothing without one or on a phone.
+function TopBarTitleBreadcrumb({ text, ui }) {
+  if (!text?.breadcrumb) return null;
+  return <TopBarBreadcrumb breadcrumb={text.breadcrumb} ui={ui} data-testid="TopBarBreadcrumb__133e64" />;
+}
 
 /**
  * ETP-5504 QA (OBS-1) — shrink priority of the breadcrumb levels. The structured breadcrumb is a
@@ -451,6 +503,7 @@ export default function TopBar({
   className,
   onOpenNavigation,
   navigationOpen = false,
+  navButtonRef,
 }) {
   const ui = useUI();
   // ETP-6655 — phone layout (< 768 px): hamburger | search | actions, no title block.
@@ -471,7 +524,15 @@ export default function TopBar({
     [currentPathname, vectorSearchTargets],
   );
 
-  const layout = topBarLayout(isMobile, { title, onBack, hasMenu: onAddToFavorites || onPageHelp || menuAction });
+  const layout = topBarLayout(isMobile, {
+    title,
+    onBack,
+    hasMenu: onAddToFavorites || onPageHelp || menuAction,
+    recordCount,
+    titleExtra,
+    breadcrumb,
+    desktopHeaderClass: DESKTOP_HEADER_CLASS,
+  });
   const resolvedPlaceholder = searchPlaceholder ?? ui(layout.placeholderKey);
   const handleSearchClick = onSearchClick ?? (() => {
     setSearchOpen(true);
@@ -532,25 +593,13 @@ export default function TopBar({
         <header
           className={cn(
             'relative h-[62px] shrink-0 items-center px-0 bg-page-bg',
-            layout.headerMode ?? cn('gap-5', HEADER_GRID),
+            layout.headerClass,
             className
           )}
         >
         {/* Left: back button + title + breadcrumb + 3-dot menu. Stretches over the whole left
             column (min-w-0) so the title block can use all of it and shrink below it. */}
-        {isMobile && typeof onOpenNavigation === 'function' && (
-          <button
-            type="button"
-            onClick={onOpenNavigation}
-            aria-label={ui('openNavigation')}
-            aria-expanded={navigationOpen}
-            aria-controls="sidebar-drawer"
-            data-testid="topbar-open-navigation"
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-topbar-icon hover:bg-muted/60"
-          >
-            <ListIcon className="h-6 w-6" aria-hidden="true" data-testid="ListIcon__133e64" />
-          </button>
-        )}
+        <TopBarNavButton isMobile={isMobile} onOpen={onOpenNavigation} open={navigationOpen} buttonRef={navButtonRef} ui={ui} />
         {layout.showLeftBlock && (
           <div className={cn('relative z-10 flex min-w-0 items-center gap-1', layout.leftBlockClass)}>
             {onBack && (
@@ -577,24 +626,7 @@ export default function TopBar({
               data-testid="topbar-title-block"
             >
               <div className="flex min-w-0 items-center gap-2">
-                {layout.showTitleText && <Tooltip delayDuration={300} data-testid="Tooltip__topbar-title">
-                  <TooltipTrigger asChild data-testid="TooltipTrigger__topbar-title">
-                    <span className="min-w-0 truncate text-xl font-semibold leading-8 text-text-primary">
-                      {title}
-                    </span>
-                  </TooltipTrigger>
-                  <TooltipContent data-testid="TooltipContent__topbar-title">{title}</TooltipContent>
-                </Tooltip>}
-                {layout.showTitleText && recordCount != null && (
-                  <span
-                    className="inline-flex items-center justify-center w-7 h-6 px-2 py-1 text-xs font-medium text-muted-foreground bg-page-bg border border-[hsl(var(--border-control))] rounded-lg shrink-0"
-                    data-testid="topbar-record-count">
-                    {recordCount}
-                  </span>
-                )}
-                {layout.showTitleText && titleExtra && (
-                  <span className="flex items-center shrink-0">{titleExtra}</span>
-                )}
+                <TopBarTitleText text={layout.titleText} />
                 {hasMenu && (
                   <DropdownMenu data-testid="DropdownMenu__133e64">
                     <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__133e64">
@@ -647,9 +679,7 @@ export default function TopBar({
                   </DropdownMenu>
                 )}
               </div>
-              {layout.showTitleText && breadcrumb && (
-                <TopBarBreadcrumb breadcrumb={breadcrumb} ui={ui} data-testid="TopBarBreadcrumb__133e64" />
-              )}
+              <TopBarTitleBreadcrumb text={layout.titleText} ui={ui} />
             </div>
           </div>
         )}

@@ -88,7 +88,7 @@ describe('LinesBottomSection on a phone (ETP-6655)', () => {
   afterEach(() => { phone.on = false; });
 
   it('keeps the side-by-side row and the content-relative Totals width on desktop', () => {
-    render(<LinesBottomSection {...BASE} RelatedDocumentsComponent={Docs} />);
+    render(<LinesBottomSection {...BASE} relatedDocuments={Docs} />);
     // jsdom drops min()/max(), so the content-relative formula leaves no inline width; the point
     // is that desktop never gets the phone's `100%`.
     expect(screen.getByTestId('lines-bottom-totals-column').style.width).not.toBe('100%');
@@ -96,7 +96,7 @@ describe('LinesBottomSection on a phone (ETP-6655)', () => {
 
   it('gives the Totals column the whole width so it stacks under Docs and Notes', () => {
     phone.on = true;
-    render(<LinesBottomSection {...BASE} RelatedDocumentsComponent={Docs} />);
+    render(<LinesBottomSection {...BASE} relatedDocuments={Docs} />);
     const totals = screen.getByTestId('lines-bottom-totals-column');
     expect(totals.style.width).toBe('100%');
     expect(totals.parentElement.className).toContain('max-md:flex-col');
