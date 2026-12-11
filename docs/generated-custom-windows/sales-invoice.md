@@ -1387,6 +1387,20 @@ counts/list/export". TicketBAI keeps the invoice date and VERI*FACTU `created`; 
 Tests: `shared/__tests__/fiscalTargets.test.js`, `sifSending.test.js`,
 `useFiscalStatus.vitest.jsx`, `SifTab.vitest.jsx`, `fiscalBadgeStatus.vitest.js`.
 
+## Inactive accounting dimensions on REST and MCP — ETP-6413
+
+The UI hides `project` / `costcenter` (header and lines) when the dimension is deactivated in the
+accounting schema (section below). Until ETP-6413 only the UI honoured it: `etendo_schema` listed both
+as editable and REST/MCP stored a value. Now, with the dimension inactive for the caller's client and
+organization, `etendo_schema` omits both fields on `header` and `lines`, and a create or update that
+sets either to a value is refused with 422 `accounting_dimension_inactive`
+(`ETGO_AccountingDimensionInactive`, `fields` names them). Sending the stored value, `null` or blank
+still passes, reads are unchanged, active dimensions behave exactly as before (completed-invoice rules
+of ETP-5692 untouched), and the UI does not change. Same decision as the display logic, so a centrally
+maintained client is judged per document type (`ARI`, `ARC`, `ARF`, `ARI_RM`) and level. Applies to
+`sales-invoice` only; `purchase-invoice` is not wired. Mechanism: `com.etendoerp.go`
+`docs/neo-headless.md` §4.12.29 ("Inactive accounting dimensions").
+
 ## Accounting dimension visibility per section — ETP-4529
 
 Per-entity, per-section visibility for the four accounting dimensions (Contacto/`businessPartner`,
