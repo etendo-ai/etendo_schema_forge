@@ -13,12 +13,12 @@ import appsSpikePlugin from './vite-plugins/apps-spike.js';
 import sliceLabelsPlugin from './vite-plugins/slice-labels.js';
 import printablesPublishPlugin from './vite-plugins/printables-publish.js';
 
-// ETP-6365: the 3x2 flag SVGs of `country-flag-icons`, found wherever npm installed the package
-// (hoisted to the workspace root or local), for `import.meta.glob('country-flag-icons-3x2/*.svg')`
-// in the Currency Conversion window. Resolved through the package's exported package.json.
-const COUNTRY_FLAGS_3X2_DIR = resolve(
-  dirname(createRequire(import.meta.url).resolve('country-flag-icons/package.json')),
-  '3x2',
+// ETP-6365: the round flag SVGs of `circle-flags` (`flags/<code>.svg`), found wherever npm installed
+// the package (hoisted to the workspace root or local), for `import.meta.glob('circle-flags-svg/*.svg')`
+// in the Currency Conversion window. Resolved through the package's package.json.
+const CIRCLE_FLAGS_DIR = resolve(
+  dirname(createRequire(import.meta.url).resolve('circle-flags/package.json')),
+  'flags',
 );
 
 // Read ETENDO_URL from .env.local for the dev proxy and report API (not exposed to client)
@@ -307,7 +307,7 @@ export default defineConfig(({ mode }) => {
   resolve: {
     alias: [
       { find: '@generated', replacement: resolve(__dirname, '../../artifacts') },
-      { find: 'country-flag-icons-3x2', replacement: COUNTRY_FLAGS_3X2_DIR },
+      { find: 'circle-flags-svg', replacement: CIRCLE_FLAGS_DIR },
       { find: '@', replacement: resolve(__dirname, './src') },
       // LOCAL_CORE dev mode only — point the shared runtime at local core source.
       ...(LOCAL_CORE ? [

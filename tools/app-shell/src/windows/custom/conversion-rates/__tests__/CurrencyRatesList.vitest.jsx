@@ -143,21 +143,28 @@ describe('CurrencyRatesList — "+ Nueva tasa" on an expanded currency', () => {
 });
 
 describe('CurrencyRatesList — currency avatar', () => {
-  it('a country currency shows its flag, decorative and cropped to a circle', async () => {
+  it('a country currency shows its round flag as is, decorative, with no border of its own', async () => {
     renderList({ entry: { ...ENTRY, isoCode: 'ARS', name: 'Peso argentino' } });
     const flag = await screen.findByTestId('convrate-flag-ARS');
     expect(flag).toHaveAttribute('src');
     expect(flag).toHaveAttribute('alt', '');
     const avatar = screen.getByTestId('convrate-currency-avatar-ARS');
-    expect(avatar).toHaveAttribute('data-flag', 'AR');
-    expect(avatar.className).toContain('rounded-full');
+    expect(avatar).toHaveAttribute('data-flag', 'ar');
+    expect(avatar.classList.contains('rounded-full')).toBe(true);
+    expect(avatar.classList.contains('border')).toBe(false);
   });
 
-  it('a non-country (X…) currency keeps the ISO square', () => {
-    renderList({ entry: { ...ENTRY, isoCode: 'XOF', name: 'Franco CFA' } });
-    const avatar = screen.getByTestId('convrate-currency-avatar-XOF');
-    expect(avatar).toHaveTextContent('XOF');
+  it.each([
+    ['a non-country (X…) currency', 'XOF'],
+    ['a code with no circle-flags file (no loader in the real map)', 'QQQ'],
+  ])('%s keeps the bordered ISO circle', async (_label, iso) => {
+    renderList({ entry: { ...ENTRY, isoCode: iso, name: iso } });
+    // Let any (wrongly) started loader settle before asserting the fallback.
+    await new Promise((r) => { setTimeout(r, 50); });
+    const avatar = screen.getByTestId(`convrate-currency-avatar-${iso}`);
+    expect(avatar).toHaveTextContent(iso);
     expect(avatar.querySelector('img')).toBeNull();
+    expect(avatar.classList.contains('rounded-full') && avatar.classList.contains('border')).toBe(true);
   });
 });
 

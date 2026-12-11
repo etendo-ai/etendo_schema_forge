@@ -39,24 +39,26 @@ export function RateStatusBadge({ status, ui, 'data-testid': testId }) {
 }
 
 /**
- * One lazy loader per 3x2 flag SVG of `country-flag-icons`, keyed by file path. Each loader is a
- * dynamic import of `<flag>.svg?url`, so the build emits every flag as its own tiny chunk that
- * resolves to the image URL (a hashed asset, or a `data:` URI for SVGs under Vite's
- * `assetsInlineLimit`, which is most flags). The main bundle only carries this map of loaders,
- * never the flags; a flag is fetched the first time it is shown.
- * `country-flag-icons-3x2` is a `resolve.alias` (vite.config.js and vitest.config.js) to the
- * package's `3x2` folder, resolved with `require.resolve` wherever npm installed it; `exhaustive`
- * is required because Vite skips `node_modules` in globs by default.
+ * One lazy loader per round flag SVG of `circle-flags` (`flags/<code>.svg`, lowercase ISO 3166
+ * alpha-2 plus regions), keyed by file name without `.svg`. Each loader is a dynamic import of
+ * `<code>.svg?url`, so the build emits every flag as its own tiny chunk that resolves to the image
+ * URL (a hashed asset, or a `data:` URI for SVGs under Vite's `assetsInlineLimit`, which is most
+ * flags). The main bundle only carries this map of loaders, never the flags; a flag is fetched the
+ * first time it is shown. This map is also the "does a flag exist" check: a code with no file has
+ * no loader and keeps the ISO avatar.
+ * `circle-flags-svg` is a `resolve.alias` (vite.config.js and vitest.config.js) to the package's
+ * `flags` folder, resolved with `require.resolve` wherever npm installed it; `exhaustive` is
+ * required because Vite skips `node_modules` in globs by default.
  */
-const FLAG_URL_LOADERS = import.meta.glob(
-  'country-flag-icons-3x2/*.svg',
-  { query: '?url', import: 'default', exhaustive: true },
+const FLAG_URL_LOADERS = Object.fromEntries(
+  Object.entries(import.meta.glob(
+    'circle-flags-svg/*.svg',
+    { query: '?url', import: 'default', exhaustive: true },
+  )).map(([path, load]) => [path.slice(path.lastIndexOf('/') + 1, -'.svg'.length), load]),
 );
 
 function flagLoader(code) {
-  const suffix = `/${code}.svg`;
-  const key = Object.keys(FLAG_URL_LOADERS).find((path) => path.endsWith(suffix));
-  return key ? FLAG_URL_LOADERS[key] : null;
+  return Object.hasOwn(FLAG_URL_LOADERS, code) ? FLAG_URL_LOADERS[code] : null;
 }
 
 /** URL of the flag asset of `code`, or `null` while it loads, when there is none, or on failure. */
@@ -76,9 +78,9 @@ function useFlagUrl(code) {
 
 /**
  * Avatar of a currency in front of its name in the list and in the dialog's "Monedas" block: the
- * country flag (`currencyFlagCode`, cropped to a circle) when there is one, otherwise a rounded
- * square with the ISO code ("XOF"). The ISO square is also what shows while the flag loads and if
- * the image fails. Decorative (`aria-hidden`, `alt=""`): the row names the currency in text (name,
+ * country's round flag (`circle-flags`, drawn as is — the SVG is already a circle) when there is
+ * one, otherwise a circle with the ISO code ("XOF"), bordered like the app's avatars. The ISO
+ * circle is also what shows while the flag loads and if the image fails. Decorative (`aria-hidden`, `alt=""`): the row names the currency in text (name,
  * and the ISO code next to the avatar in the dialog / after the rate in the list).
  * `size`: `md` 40px (list), `sm` 32px, `xs` 24px (dialog).
  */
@@ -91,11 +93,12 @@ export function CurrencyIsoAvatar({ iso, size = 'md', 'data-testid': testId = 'c
     xs: 'h-6 w-6 text-[8px] leading-3',
     sm: 'h-8 w-8 text-[10px] leading-4',
   }[size] ?? 'h-10 w-10 text-xs leading-4';
-  const shape = showFlag ? 'rounded-full overflow-hidden' : 'rounded-[9px]';
+  // The round SVG needs no crop, border or fill; the ISO fallback is a bordered circle of the same size.
+  const chrome = showFlag ? '' : 'border border-[hsl(var(--border-control))] bg-card shadow-sm';
   return (
     <span
       aria-hidden="true"
-      className={`relative inline-flex shrink-0 items-center justify-center ${shape} border border-[hsl(var(--border-control))] bg-card font-semibold shadow-sm ${box}`}
+      className={`relative inline-flex shrink-0 items-center justify-center rounded-full font-semibold ${chrome} ${box}`}
       style={{ color: TONE_STYLES.gray.color }}
       data-flag={showFlag ? flagCode : undefined}
       data-testid={testId}>
@@ -105,7 +108,7 @@ export function CurrencyIsoAvatar({ iso, size = 'md', 'data-testid': testId = 'c
           alt=""
           aria-hidden="true"
           draggable={false}
-          className="h-full w-full rounded-full object-cover"
+          className="block h-full w-full"
           onError={() => setFailedUrl(url)}
           data-testid={`convrate-flag-${iso}`} />
       ) : iso}

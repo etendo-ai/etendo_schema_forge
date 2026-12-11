@@ -18,27 +18,25 @@
  * viewer's previous evening west of the server, and is shown so (QA decision, ETP-6365).
  */
 
-// The package root only exports `hasFlag` + the country list (~2 KB, plain ESM): safe under
-// `node --test` and cheap in the bundle. The SVGs themselves are loaded per flag elsewhere.
-import { hasFlag } from 'country-flag-icons';
+/** The `circle-flags` file of the European Union flag (`flags/eu.svg`). */
+export const EU_FLAG_CODE = 'eu';
 
 /**
- * Country flag of an ISO 4217 currency code, as a `country-flag-icons` code, or `null` when there
- * is none and the ISO avatar is shown instead.
+ * The `circle-flags` file name (without `.svg`) to try for an ISO 4217 currency code, or `null`
+ * when the ISO avatar is shown without trying any. Pure: it does not know which files exist — the
+ * flag loader map of `CurrencyIsoAvatar` does, and a code with no file there shows the ISO avatar.
  *
- * - `EUR` → `EU` (the European Union flag).
+ * - `EUR` → `eu` (the European Union flag).
  * - Any `X…` code → `null`: supranational and non-country units (XOF, XAF, XCD, XPF, XAU, XDR…).
- * - Otherwise the first two letters, which ISO 4217 takes from the ISO 3166 country (ARS → AR,
- *   USD → US, GBP → GB), and `null` when the library has no flag for them (ANG → AN, a dissolved
- *   country).
+ * - Otherwise the first two letters lowercased, which ISO 4217 takes from the ISO 3166 country
+ *   and `circle-flags` names its files by (ARS → `ar`, USD → `us`, GBP → `gb`).
  */
 export function currencyFlagCode(iso) {
   const code = String(iso ?? '').trim().toUpperCase();
   if (!/^[A-Z]{3}$/.test(code)) return null;
-  if (code === 'EUR') return 'EU';
+  if (code === 'EUR') return EU_FLAG_CODE;
   if (code.startsWith('X')) return null;
-  const country = code.slice(0, 2);
-  return hasFlag(country) ? country : null;
+  return code.slice(0, 2).toLowerCase();
 }
 
 /** A validity end at or after this year means "no end date" (the open range, `9999-12-31`). */

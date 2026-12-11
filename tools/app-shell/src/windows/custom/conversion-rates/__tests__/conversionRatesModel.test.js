@@ -9,11 +9,12 @@ import {
 
 describe('currencyFlagCode', () => {
   for (const [iso, expected] of [
-    ['EUR', 'EU'],
-    ['ARS', 'AR'],
-    ['usd', 'US'],
+    ['EUR', 'eu'],
+    ['ARS', 'ar'],
+    ['usd', 'us'],
+    ['ANG', 'an'],
     ['XOF', null],
-    ['ANG', null],
+    ['EU', null],
     [null, null],
   ]) {
     it(`${JSON.stringify(iso)} → ${expected}`, () => {

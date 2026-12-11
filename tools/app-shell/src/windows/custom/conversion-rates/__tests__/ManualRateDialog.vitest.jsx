@@ -235,16 +235,16 @@ describe('ManualRateDialog — "Monedas" avatars', () => {
   it('Nueva tasa: the EUR origin shows the EU flag and the USD destination the US one', async () => {
     renderDialog(DIALOG_MODES.NEW_RATE);
     expect(await screen.findByTestId('convrate-flag-EUR')).toHaveAttribute('alt', '');
-    expect(screen.getByTestId('convrate-dialog-origin-avatar')).toHaveAttribute('data-flag', 'EU');
+    expect(screen.getByTestId('convrate-dialog-origin-avatar')).toHaveAttribute('data-flag', 'eu');
     expect(await screen.findByTestId('convrate-flag-USD')).toHaveAttribute('src');
-    expect(screen.getByTestId('convrate-dialog-destination-avatar')).toHaveAttribute('data-flag', 'US');
+    expect(screen.getByTestId('convrate-dialog-destination-avatar')).toHaveAttribute('data-flag', 'us');
   });
 
   it('Nueva divisa: each destination option leads with its currency avatar (flag)', async () => {
     renderDialog(DIALOG_MODES.NEW_CURRENCY);
     const option = await screen.findByTestId('stub-dest-gbp-id');
     expect(await within(option).findByTestId('convrate-flag-GBP')).toHaveAttribute('alt', '');
-    expect(within(option).getByTestId('convrate-dest-avatar-GBP')).toHaveAttribute('data-flag', 'GB');
+    expect(within(option).getByTestId('convrate-dest-avatar-GBP')).toHaveAttribute('data-flag', 'gb');
   });
 
   it('Nueva tasa: a non-country (X…) destination keeps the ISO square', async () => {
