@@ -89,3 +89,17 @@ export function groupRejectedNames(rejected) {
   }
   return groups;
 }
+
+/**
+ * A file size for the upload cards: "6.4 MB" (one decimal) from 1 MB, "320 KB" below, "—" when unknown.
+ * `locale` is an Etendo language code (`es_ES`); only the decimal separator depends on it.
+ */
+export function formatFileSize(bytes, locale = 'en_US') {
+  const size = Number(bytes);
+  if (!Number.isFinite(size) || size <= 0) return '—';
+  const tag = String(locale).replace('_', '-');
+  if (size >= 1024 * 1024) {
+    return `${(size / (1024 * 1024)).toLocaleString(tag, { minimumFractionDigits: 1, maximumFractionDigits: 1 })} MB`;
+  }
+  return `${Math.max(1, Math.round(size / 1024)).toLocaleString(tag)} KB`;
+}
