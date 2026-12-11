@@ -64,9 +64,9 @@ function FigureCell({ text, className, onOpen, testId }) {
 const hasMixedUom = (row) => row.uom === null;
 
 /** The "—" standing in for a quantity that cannot be read, with the reason on hover. */
-function MixedDash({ testId }) {
+function MixedDash(props) {
   const ui = useUI();
-  return <td className={cn(NUM, 'text-muted-foreground')} title={ui('stockReportMixedUom')} data-testid={testId}>—</td>;
+  return <td className={cn(NUM, 'text-muted-foreground')} title={ui('stockReportMixedUom')} data-testid={props['data-testid']}>—</td>;
 }
 
 /** The unit of measure of a row, right after its quantity: the item's, the one a group's items all share, none when they mix. */
@@ -85,16 +85,12 @@ function MeasureCells({ row, measure, compare, onOpen, showPct }) {
   if (isUnits && hasMixedUom(row)) {
     return (
       <>
-        <MixedDash testId="DynamicStockTable__unitsMixed" data-testid="MixedDash__479680" />
+        <MixedDash data-testid="DynamicStockTable__unitsMixed" />
         {compare && (
           <>
-            <MixedDash testId="DynamicStockTable__unitsRef" data-testid="MixedDash__479680" />
-            <MixedDash
-              testId="DynamicStockTable__unitsVariation"
-              data-testid="MixedDash__479680" />
-            {showPct && <MixedDash
-              testId="DynamicStockTable__unitsVariationPct"
-              data-testid="MixedDash__479680" />}
+            <MixedDash data-testid="DynamicStockTable__unitsRef" />
+            <MixedDash data-testid="DynamicStockTable__unitsVariation" />
+            {showPct && <MixedDash data-testid="DynamicStockTable__unitsVariationPct" />}
           </>
         )}
       </>
