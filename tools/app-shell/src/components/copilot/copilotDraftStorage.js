@@ -4,7 +4,11 @@
 export const COPILOT_DRAFT_KEY = 'etendo-go.copilot.draft';
 export const COPILOT_PENDING_KEY = 'etendo-go.copilot.pendingMessage';
 
-/** Returns the stored text, or `''` when the key is missing or storage throws. */
+/**
+ * Reads the text stored under a key.
+ * @param {string} key sessionStorage key.
+ * @returns {string} The stored text, or `''` when the key is missing or storage throws.
+ */
 export function readStoredText(key) {
   try {
     return sessionStorage.getItem(key) || '';
@@ -13,7 +17,12 @@ export function readStoredText(key) {
   }
 }
 
-/** Blank or whitespace-only text removes the key. */
+/**
+ * Stores text under a key; blank or whitespace-only text removes the key instead.
+ * @param {string} key sessionStorage key.
+ * @param {string} text Text to store; non-blank text is saved as is.
+ * @returns {void}
+ */
 export function writeStoredText(key, text) {
   try {
     if (typeof text !== 'string' || !text.trim()) sessionStorage.removeItem(key);
@@ -21,6 +30,27 @@ export function writeStoredText(key, text) {
   } catch {
     // ignore
   }
+}
+
+/**
+ * Decides what the chat box starts with after a reload: the draft wins, else the message that was
+ * sent but whose turn never finished. Read-only, so it is safe to run twice (StrictMode).
+ * @returns {{ text: string, fromPending: boolean }}
+ */
+export function readRestoredCopilotInput() {
+  const draft = readStoredText(COPILOT_DRAFT_KEY);
+  if (draft) return { text: draft, fromPending: false };
+  const text = readStoredText(COPILOT_PENDING_KEY);
+  return { text, fromPending: !!text };
+}
+
+/**
+ * Once a pending message sits in the box (and so becomes the draft), drops the pending copy.
+ * @param {{ fromPending: boolean }} restored Result of `readRestoredCopilotInput`.
+ * @returns {void}
+ */
+export function promoteRestoredCopilotInput({ fromPending }) {
+  if (fromPending) writeStoredText(COPILOT_PENDING_KEY, '');
 }
 
 /** Forgets the draft and the sent-but-unconfirmed message (new conversation, logout). */

@@ -8,6 +8,8 @@ import {
   COPILOT_DRAFT_KEY,
   COPILOT_PENDING_KEY,
   clearStoredCopilotDraft,
+  promoteRestoredCopilotInput,
+  readRestoredCopilotInput,
   readStoredText,
   writeStoredText,
 } from '../copilotDraftStorage';
@@ -48,5 +50,23 @@ describe('copilotDraftStorage', () => {
     expect(() => writeStoredText(COPILOT_DRAFT_KEY, 'text')).not.toThrow();
     expect(() => writeStoredText(COPILOT_DRAFT_KEY, '')).not.toThrow();
     expect(() => clearStoredCopilotDraft()).not.toThrow();
+  });
+
+  it('restores the draft first, then the pending message, without writing while reading', () => {
+    sessionStorage.setItem(COPILOT_PENDING_KEY, 'sent');
+    expect(readRestoredCopilotInput()).toEqual({ text: 'sent', fromPending: true });
+    expect(readRestoredCopilotInput()).toEqual({ text: 'sent', fromPending: true });
+    sessionStorage.setItem(COPILOT_DRAFT_KEY, 'typing');
+    expect(readRestoredCopilotInput()).toEqual({ text: 'typing', fromPending: false });
+    sessionStorage.clear();
+    expect(readRestoredCopilotInput()).toEqual({ text: '', fromPending: false });
+  });
+
+  it('promoting a pending restore drops the pending key; a draft restore leaves it', () => {
+    sessionStorage.setItem(COPILOT_PENDING_KEY, 'sent');
+    promoteRestoredCopilotInput({ fromPending: false });
+    expect(sessionStorage.getItem(COPILOT_PENDING_KEY)).toBe('sent');
+    promoteRestoredCopilotInput({ fromPending: true });
+    expect(sessionStorage.getItem(COPILOT_PENDING_KEY)).toBeNull();
   });
 });

@@ -10,7 +10,13 @@ import { createAgentConversation, appendAgentMessages, getAgentConversationMessa
 import { ATTACHED_NOTE, TEXT_PARTS_SEPARATOR, attachedNote, conversationTitle, hasPendingTool, storedMessageId, storedRatings, toUiMessages, unsavedMessages } from './agentHistory.js';
 import { COPILOT_EVENTS, COPILOT_TARGETS, trackCopilotEvent } from './copilotTelemetry.js';
 import { useAgentConversations } from './useAgentConversations.js';
-import { COPILOT_DRAFT_KEY, COPILOT_PENDING_KEY, readStoredText, writeStoredText } from './copilotDraftStorage.js';
+import {
+  COPILOT_DRAFT_KEY,
+  COPILOT_PENDING_KEY,
+  promoteRestoredCopilotInput,
+  readRestoredCopilotInput,
+  writeStoredText,
+} from './copilotDraftStorage.js';
 import { readAttachment, selectAttachable, toFilePart, withoutEarlierFileData } from './chatAttachments.js';
 import { AmbiguousWindowError, UnknownWindowError, assertInternalPath, buildWindowRouteIndex, knownWindowSlugs, normalizeWindowKey } from './windowRoutes.js';
 import { FIELD_TESTID_PREFIX, accessibleElementName, fieldAccessibleName, isOrContainsPassword, isVisibleElement } from './domVisibility.js';
@@ -535,19 +541,11 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   }), []);
   // ETP-6666: restored after a reload. A draft wins; else the message sent whose turn never finished
   // (put back in the box, never resent: the agent's tools write records).
-  const restoredFromPendingRef = useRef(false);
-  const [input, setInput] = useState(() => {
-    const draft = readStoredText(COPILOT_DRAFT_KEY);
-    if (draft) return draft;
-    const pendingText = readStoredText(COPILOT_PENDING_KEY);
-    restoredFromPendingRef.current = !!pendingText;
-    return pendingText;
-  });
+  const [restored] = useState(readRestoredCopilotInput);
+  const [input, setInput] = useState(restored.text);
   useEffect(() => { writeStoredText(COPILOT_DRAFT_KEY, input); }, [input]);
   // The restored text now lives as the draft, so deleting it from the box is final.
-  useEffect(() => {
-    if (restoredFromPendingRef.current) writeStoredText(COPILOT_PENDING_KEY, '');
-  }, []);
+  useEffect(() => { promoteRestoredCopilotInput(restored); }, [restored]);
   // Files picked for the next message (native support): { type: 'file', mediaType, filename, url, size }.
   // follow-up: Keep queued Copilot attachments across a page reload (files are lost on reload; only text is kept).
   const [pendingFiles, setPendingFiles] = useState([]);
