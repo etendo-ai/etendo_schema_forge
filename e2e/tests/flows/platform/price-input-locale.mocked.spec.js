@@ -130,7 +130,7 @@ test.describe('Add-line price — live thousands-grouping (ETP-5107 §14 regress
 });
 
 // ---------------------------------------------------------------------------
-// Group 3 — sales-quotation existing-line edit (mirrors inline-lines-min-value.mocked.spec.js)
+// Group 3 — sales-quotation existing-line edit (mirrors the minimum-value group of inline-lines.mocked.spec.js)
 // ---------------------------------------------------------------------------
 
 const QUOT_ID = 'etp5107-mock-quot-001';
