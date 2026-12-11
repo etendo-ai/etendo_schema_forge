@@ -779,8 +779,12 @@ function EditRangeFields({ rateField, row, zone, ui }) {
 
 /** Label of a column of the "Monedas" table. */
 const COLUMN_LABEL = 'text-xs leading-4 text-muted-foreground';
-/** A column of the "Monedas" table: 100px, padding 16x24, gap 4. */
-const CURRENCY_COLUMN = 'flex h-[100px] min-w-0 flex-col gap-1 px-6 py-4';
+/**
+ * A column of the "Monedas" table: at least 100px, padding 16x24, gap 4. A minimum, not a fixed
+ * height: when a line wraps (the Tasa column's "Vigente desde …"), the row grows and every column
+ * keeps its 16px bottom padding (the grid stretches the others to the same height).
+ */
+const CURRENCY_COLUMN = 'flex min-h-[100px] min-w-0 flex-col gap-1 px-6 py-4';
 
 /** A currency of the "Monedas" table: the 24px mark and the ISO code, the name below. */
 function CurrencyCell({ iso, name, testId }) {
@@ -863,9 +867,11 @@ function CurrentRateColumn({ currency, orgIso, destIso, zone, ui }) {
           {`1 ${orgIso} = ${formatRate(currency.rate)} ${destIso}`}
         </span>
         {since && (
-          <span className="flex items-center gap-1 text-xs leading-4 text-muted-foreground" data-testid="convrate-dialog-current-since">
-            <CalendarBlankIcon className="h-3 w-3 shrink-0" aria-hidden="true" data-testid="CalendarBlankIcon__convrate-current" />
-            {ui('convRateInForceSince', { date: since })}
+          // Hanging indent: the text is its own box next to the icon, so a wrapped "(hora de …)"
+          // line starts under the text, not under the icon.
+          <span className="flex items-start gap-1 text-xs leading-4 text-muted-foreground" data-testid="convrate-dialog-current-since">
+            <CalendarBlankIcon className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" data-testid="CalendarBlankIcon__convrate-current" />
+            <span className="min-w-0">{ui('convRateInForceSince', { date: since })}</span>
           </span>
         )}
       </div>
