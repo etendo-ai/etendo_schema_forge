@@ -10,8 +10,8 @@ import { login } from '../../helpers/auth.js';
  * The list state (sort + advanced filter) is kept in sessionStorage (`listState:<window>`, ETP-4994)
  * and restored when the user comes back to the list. Two bugs, both fixed by the same change:
  *
- *   A. A restored sort went out as the UI key (`salePrice desc`) on page 0 but as the backend key
- *      (`-eTGOSalePrice`/`eTGOSalePrice asc`) on the following pages → repeated and omitted records.
+ *   A. A restored sort (the test uses ascending) went out as the UI key (`salePrice`) on page 0 but as the backend key
+ *      (`eTGOSalePrice`; `-eTGOSalePrice` when descending) on the following pages → repeated and omitted records.
  *      Every page must carry the SAME `_sortBy`, and the 114 rows must each be served once.
  *   B. A restored filter used to leave in a second request, after the table reported its columns.
  *      `ProductCustomTable.listColumns` seeds the columns on the first render, so the FIRST list

@@ -367,7 +367,9 @@ clearing the filters cleans the key up rather than pinning a stale default.
    backend sort/filter keys are then resolved on the first render, with no second request and no
    hidden probe table for gallery windows. Capability gating still runs on top of those columns,
    and a restored filter on a gated column is dropped only once the role's access has loaded
-   (`useAccessLoadedSafe`), never while it is still unknown. A table that declares no
+   (`useAccessLoadedSafe`), never while it is still unknown; while it loads, that filter is also kept
+   out of the request. A restored *sort* on a gated column is not held back (it does not narrow the
+   list): it goes out once under its UI key and the list reloads when access resolves the key. A table that declares no
    `listColumns` keeps the `onColumnsReady` path: two requests on a restored filter or sort, but
    correct paging (rule 1). `ProductCustomTable` declares its own.
    follow-up: Declare listColumns on the custom list tables
