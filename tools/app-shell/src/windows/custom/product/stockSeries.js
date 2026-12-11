@@ -1,6 +1,6 @@
-import { parseCalendarDate } from '@/lib/dateOnly';
 import { computePeriodRange } from './productSidebarPeriod';
-import { movementDateTime } from './productMovements';
+import { parseCalendarDate } from '@/lib/dateOnly';
+import { parseInstant } from '@/lib/instant';
 import { chartSeriesColor } from '@/lib/chartPalette';
 
 // Pure series math of the product side-panel / modal stock chart (ETP-5908). A series is a list of
@@ -89,15 +89,16 @@ export const fractionToDay = (fraction, { startDay, endDay }) => {
 };
 
 /**
- * Movement rows -> [{ day, qty }]. The day is the calendar day of the movement's TrxProcessDate (`etgoProcessTime`,
- * wall clock, no zone), the same date the Movements tab filters and shows; a row the backend sent no process
- * time for falls back to its `movementDate`. Rows with no valid date are dropped.
+ * Movement rows -> [{ day, qty }]. The day is the LOCAL calendar day (browser zone) of the movement's TrxProcessDate
+ * (`etgoProcessTime`, an instant), the same day the Movements tab shows and filters by; a row the backend sent no
+ * process time for falls back to its `movementDate`. Rows with no valid date are dropped.
  */
 export function toMovements(transactions, keep = () => true) {
   const out = [];
   for (const t of transactions ?? []) {
     if (!keep(t)) continue;
-    const d = parseCalendarDate(movementDateTime(t));
+    // The local day of the instant (`parseCalendarDate` of a Date reads its local Y/M/D), else the bare movement date.
+    const d = parseCalendarDate(parseInstant(t.etgoProcessTime) ?? t.movementDate);
     if (d) out.push({ day: dayNumber(d), qty: Number(t.movementQuantity || 0) });
   }
   return out;

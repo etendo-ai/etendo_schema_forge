@@ -2,6 +2,7 @@
 import { describe, it, expect } from 'vitest';
 
 import {
+  DEPOSITED_STATUSES, DEPOSITED_STATUSES_LIST,
   isPaymentProcessed, isPaymentVoided, paymentAmountOnInvoice, paymentDisplayState,
 } from '../paymentStatuses';
 
@@ -29,8 +30,21 @@ describe('paymentDisplayState', () => {
     expect(paymentDisplayState({ status: 'PWNC', processed: true, pisPending: true })).toBe('inProgress');
   });
 
-  it.each(['RPR', 'RPPC', 'RDNC', 'RPAE'])('reads %s as deposited', (status) => {
+  it.each(['RPR', 'RPPC', 'RDNC'])('reads %s as deposited', (status) => {
     expect(paymentDisplayState({ status, processed: true })).toBe('deposited');
+  });
+
+  // ETP-6247 CP-54 — RPAE is confirmed but not executed: nothing moved, so it is not "deposited".
+  // It stays processed (never an editable draft, never reserved against the outstanding).
+  it('reads RPAE as awaiting execution, never as deposited', () => {
+    expect(paymentDisplayState({ status: 'RPAE', processed: true })).toBe('awaitingExecution');
+    expect(paymentDisplayState({ status: 'RPAE', processed: false })).toBe('awaitingExecution');
+    expect(DEPOSITED_STATUSES.has('RPAE')).toBe(false);
+    expect(DEPOSITED_STATUSES_LIST).not.toContain('RPAE');
+  });
+
+  it('keeps an awaiting-execution payment processed, so it is neither editable nor deletable', () => {
+    expect(isPaymentProcessed({ status: 'RPAE', processed: false })).toBe(true);
   });
 
   it('reads a rejected bank transfer as an error, ahead of everything else', () => {

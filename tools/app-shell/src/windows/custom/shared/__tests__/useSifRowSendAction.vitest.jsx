@@ -98,8 +98,9 @@ describe('buildSifRowMenuAction — gate', () => {
     expect(build({ fiscalConfig: BOTH_CONFIG, row: { ...ROW, aeatsiiIssent: true, tbaiIssent: true } })).toBeNull();
   });
 
+  // ETP-6598: a sale is in SII scope by its INVOICE date (Classic's SendInvoicesGroupsToAEAT).
   it('returns null when the document predates the adoption date', () => {
-    expect(build({ row: { ...ROW, accountingDate: '2026-10-08' } })).toBeNull();
+    expect(build({ row: { ...ROW, invoiceDate: '2026-10-08' } })).toBeNull();
   });
 
   it('returns null when there is no fiscal config at all', () => {

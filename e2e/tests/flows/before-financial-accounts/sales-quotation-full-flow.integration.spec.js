@@ -285,7 +285,7 @@ async function addLine(page, { productName, productIndex = 0, quantity } = {}) {
  * Enter) and wait for the PATCH the frontend sends for that existing line.
  * Enter, not blur(): a programmatic blur does not trigger the row's
  * click-outside commit, so the row would stay in edit mode unsaved.
- * Selectors mirror platform/inline-lines-quotation.mocked.spec.js (hover the row,
+ * Selectors mirror platform/inline-lines.mocked.spec.js (hover the row,
  * click the first `line-actions` button, edit through `field-<key>`).
  */
 async function editSavedLineQuantity(page, row, quantity) {

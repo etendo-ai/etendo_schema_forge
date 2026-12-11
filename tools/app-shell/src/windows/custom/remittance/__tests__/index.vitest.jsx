@@ -668,3 +668,17 @@ describe('Remittance route — ↺ of a line flagged «due settled»', () => {
     expect(refreshCalls()).toHaveLength(0);
   });
 });
+
+// ETP-6247 CP-45: «Pendiente» (dueOutstanding) is computed by the backend, so the window declares no per-line override.
+describe('Remittance lines — «Pendiente»', () => {
+  const lines = decisions.entities.lines.fields;
+
+  it('keeps dueOutstanding as the reset value and the maximum of «A remesar»', () => {
+    expect(lines.amount.editInPlace).toEqual({ resetToField: 'dueOutstanding', maxField: 'dueOutstanding' });
+    expect(lines.dueOutstanding).toMatchObject({ propertyPath: 'paymentScheduleDetail.amount', grid: true });
+  });
+
+  it('does not carry a hidden invoicePaid path field: the backend answers the right value', () => {
+    expect(lines.invoicePaid).toBeUndefined();
+  });
+});

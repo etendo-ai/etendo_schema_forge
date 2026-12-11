@@ -1,5 +1,4 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/useInvoiceInboxUpload.js
-// @covers tools/app-shell/src/windows/custom/invoice-inbox/invoiceInboxUploadLog.js
 import { renderHook, act, waitFor } from '@testing-library/react';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 
@@ -7,7 +6,6 @@ const mockUpload = vi.fn();
 vi.mock('../invoiceInboxApi.js', () => ({ uploadInboxFile: (...args) => mockUpload(...args) }));
 
 import { useInvoiceInboxUpload, UPLOAD_CONCURRENCY } from '../useInvoiceInboxUpload.js';
-import { readUploadLog, uploadLogKey } from '../invoiceInboxUploadLog.js';
 
 const apiFetch = vi.fn();
 const files = (n) => Array.from({ length: n }, (_, i) => ({ name: `f${i}.pdf` }));
@@ -169,15 +167,6 @@ describe('useInvoiceInboxUpload', () => {
     expect(onStopped).not.toHaveBeenCalled();
   });
 
-  it('does not record an unconfirmed file in the upload log (no document id)', async () => {
-    const KEY = uploadLogKey('C1', 'A1');
-    mockUpload.mockRejectedValue(new DOMException('x', 'AbortError'));
-    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch, { logKey: KEY }));
-    act(() => result.current.enqueue(files(1)));
-    await waitFor(() => expect(result.current.finished).toBe(true));
-    expect(readUploadLog(KEY)).toEqual([]);
-  });
-
   it('an effect re-run that keeps the state resumes the queue instead of leaving files queued', async () => {
     const gates = [deferred(), deferred()];
     let n = 0;
@@ -211,70 +200,12 @@ describe('useInvoiceInboxUpload', () => {
   });
 });
 
-describe('upload log recording', () => {
-  const KEY = uploadLogKey('C1', 'A1');
-  const ids = (key = KEY) => readUploadLog(key).map((e) => e.id);
-
-  it('records the document id of every accepted file under the log key', async () => {
-    let n = 0;
-    mockUpload.mockImplementation(async () => ({ status: 'accepted', id: `D${++n}` }));
-    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch, { logKey: KEY }));
-    act(() => result.current.enqueue(files(3)));
-    await waitFor(() => expect(result.current.finished).toBe(true));
-    expect(ids().sort()).toEqual(['D1', 'D2', 'D3']);
-  });
-
-  it('does not record refused or failed files', async () => {
-    mockUpload
-      .mockResolvedValueOnce({ status: 'rejected', code: 'unsupported_type' })
-      .mockResolvedValueOnce({ status: 'failed', code: 'too_many_files' })
-      .mockRejectedValueOnce(new Error('boom'));
-    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch, { logKey: KEY }));
-    act(() => result.current.enqueue(files(3)));
-    await waitFor(() => expect(result.current.finished).toBe(true));
-    expect(ids()).toEqual([]);
-  });
-
-  it('records the id even when the hook unmounts mid-request', async () => {
-    const gate = deferred();
-    mockUpload.mockReturnValue(gate.promise);
-    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const { result, unmount } = renderHook(() => useInvoiceInboxUpload(apiFetch, { logKey: KEY }));
-    act(() => result.current.enqueue(files(1)));
-    unmount();
-    await act(async () => { gate.resolve({ status: 'accepted', id: 'LATE' }); });
-    await new Promise((r) => setTimeout(r, 0));
-    expect(ids()).toEqual(['LATE']);
-    expect(errorSpy).not.toHaveBeenCalled();
-    errorSpy.mockRestore();
-  });
-
-  it('uses the key captured when the files were queued, not the one at answer time', async () => {
-    const gate = deferred();
-    mockUpload.mockReturnValue(gate.promise);
-    const OTHER = uploadLogKey('C1', 'A2');
-    const { result, rerender } = renderHook(({ logKey }) => useInvoiceInboxUpload(apiFetch, { logKey }), { initialProps: { logKey: KEY } });
-    act(() => result.current.enqueue(files(1)));
-    rerender({ logKey: OTHER });
-    await act(async () => { gate.resolve({ status: 'accepted', id: 'D1' }); });
-    await waitFor(() => expect(result.current.finished).toBe(true));
-    expect(ids(KEY)).toEqual(['D1']);
-    expect(ids(OTHER)).toEqual([]);
-  });
-
-  it('records nothing without a key', async () => {
-    mockUpload.mockResolvedValue({ status: 'accepted', id: 'D1' });
-    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
-    act(() => result.current.enqueue(files(1)));
-    await waitFor(() => expect(result.current.finished).toBe(true));
-    expect(localStorage.length).toBe(0);
-  });
-
+describe('pending count', () => {
   it('returns pending = files still queued or sending', async () => {
     const gates = [deferred(), deferred(), deferred()];
     let n = 0;
     mockUpload.mockImplementation(() => gates[n++].promise);
-    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch, { logKey: KEY }));
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
     expect(result.current.pending).toBe(0);
     act(() => result.current.enqueue(files(3)));
     expect(result.current.pending).toBe(3);
@@ -282,5 +213,187 @@ describe('upload log recording', () => {
     await waitFor(() => expect(result.current.pending).toBe(2));
     await act(async () => { gates[1].resolve({ status: 'accepted', id: 'b' }); gates[2].resolve({ status: 'accepted', id: 'c' }); });
     await waitFor(() => expect(result.current.pending).toBe(0));
+  });
+});
+
+describe('upload progress, cancel and retry (ETP-6361)', () => {
+  const sized = (n) => Array.from({ length: n }, (_, i) => ({ name: `f${i}.pdf`, size: 1024 * 1024 * (i + 1) }));
+
+  it('each item carries its size and a real progress that follows the request', async () => {
+    const gate = deferred();
+    let report;
+    mockUpload.mockImplementation((_api, _file, options) => { report = options.onProgress; return gate.promise; });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(sized(1)));
+    expect(result.current.items[0]).toMatchObject({ size: 1024 * 1024, status: 'uploading', progress: null });
+    act(() => report(0.4));
+    expect(result.current.items[0].progress).toBe(40);
+    act(() => report(0.4012));
+    expect(result.current.items[0].progress).toBe(40);
+    await act(async () => { gate.resolve({ status: 'accepted', id: 'D' }); });
+    await waitFor(() => expect(result.current.items[0]).toMatchObject({ status: 'accepted', progress: 100 }));
+  });
+
+  it('without any progress event (older core, no computable length) the progress stays null: no fake 0%', async () => {
+    const gate = deferred();
+    mockUpload.mockImplementation(() => gate.promise);
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(sized(1)));
+    expect(result.current.items[0]).toMatchObject({ status: 'uploading', progress: null });
+    await act(async () => { gate.resolve({ status: 'rejected', code: 'unsupported_type' }); });
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(result.current.items[0].progress).toBeUndefined();
+  });
+
+  it('removing a queued file drops it without ever sending it', async () => {
+    const gates = [deferred(), deferred()];
+    mockUpload.mockImplementation((_api, file) => gates[Number(file.name[1])].promise);
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(sized(3)));
+    expect(mockUpload).toHaveBeenCalledTimes(2);
+    const queuedKey = result.current.items[2].key;
+    act(() => result.current.remove(queuedKey));
+    expect(result.current.items.map((i) => i.name)).toEqual(['f0.pdf', 'f1.pdf']);
+    await act(async () => { gates[0].resolve({ status: 'accepted', id: '0' }); gates[1].resolve({ status: 'accepted', id: '1' }); });
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(mockUpload).toHaveBeenCalledTimes(2);
+  });
+
+  it('removing an in-flight file aborts its request, drops the card, refreshes the list and shows no failure', async () => {
+    const onAccepted = vi.fn();
+    const onStopped = vi.fn();
+    let signal;
+    mockUpload.mockImplementation((_api, _file, options) => {
+      signal = options.signal;
+      return new Promise((_resolve, reject) => {
+        signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+      });
+    });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch, { onAccepted, onStopped }));
+    act(() => result.current.enqueue(sized(1)));
+    expect(signal.aborted).toBe(false);
+    await act(async () => { result.current.remove(result.current.items[0].key); });
+    expect(signal.aborted).toBe(true);
+    expect(result.current.items).toEqual([]);
+    await waitFor(() => expect(onAccepted).toHaveBeenCalledTimes(1));
+    expect(onStopped).not.toHaveBeenCalled();
+  });
+
+  it('a user abort is not the unconfirmed case: the card is gone, not marked unconfirmed', async () => {
+    mockUpload.mockImplementation((_api, _file, options) => new Promise((_resolve, reject) => {
+      options.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    }));
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(sized(2)));
+    await act(async () => { result.current.remove(result.current.items[0].key); });
+    expect(result.current.items.map((i) => i.name)).toEqual(['f1.pdf']);
+    expect(statuses(result)).not.toContain('unconfirmed');
+  });
+
+  it('a started file keeps its slot free for the next queued one after the abort', async () => {
+    const calls = [];
+    mockUpload.mockImplementation((_api, file, options) => new Promise((resolve, reject) => {
+      calls.push(file.name);
+      options.signal.addEventListener('abort', () => reject(Object.assign(new Error('aborted'), { name: 'AbortError' })));
+    }));
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(sized(3)));
+    expect(calls).toEqual(['f0.pdf', 'f1.pdf']);
+    await act(async () => { result.current.remove(result.current.items[0].key); });
+    await waitFor(() => expect(calls).toEqual(['f0.pdf', 'f1.pdf', 'f2.pdf']));
+  });
+
+  it('dismissing a refused card removes it', async () => {
+    mockUpload.mockResolvedValue({ status: 'rejected', code: 'unsupported_type' });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(sized(1)));
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    act(() => result.current.remove(result.current.items[0].key));
+    expect(result.current.items).toEqual([]);
+  });
+
+  it('a failed request is retryable: retry requeues just that file and restores the counters', async () => {
+    mockUpload
+      .mockResolvedValueOnce({ status: 'accepted', id: '0' })
+      .mockRejectedValueOnce(new Error('boom'))
+      .mockResolvedValueOnce({ status: 'accepted', id: '1' });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(sized(2)));
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(statuses(result)).toEqual(['accepted', 'rejected']);
+    expect(result.current.items[1].retryable).toBe(true);
+    expect(result.current.pending).toBe(0);
+    act(() => result.current.retry(result.current.items[1].key));
+    expect(result.current.items[1]).toMatchObject({ status: expect.stringMatching(/queued|uploading/), reasonKey: undefined, progress: null });
+    expect(result.current.pending).toBe(1);
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(statuses(result)).toEqual(['accepted', 'accepted']);
+    expect(mockUpload).toHaveBeenCalledTimes(3);
+    expect(mockUpload.mock.calls[2][1].name).toBe('f1.pdf');
+  });
+
+  it('a file the server refused is not retryable, nor is an unconfirmed one', async () => {
+    mockUpload
+      .mockResolvedValueOnce({ status: 'rejected', code: 'unsupported_type' })
+      .mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }));
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(sized(2)));
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(result.current.items.map((i) => i.retryable)).toEqual([false, false]);
+    act(() => result.current.retry(result.current.items[0].key));
+    expect(statuses(result)).toEqual(['rejected', 'unconfirmed']);
+    expect(mockUpload).toHaveBeenCalledTimes(2);
+  });
+
+  it('files skipped by a stopping error are retryable, and a retry re-arms the one toast per batch', async () => {
+    const onStopped = vi.fn();
+    mockUpload
+      .mockResolvedValueOnce({ status: 'failed', code: 'feature_disabled' })
+      .mockResolvedValueOnce({ status: 'failed', code: 'feature_disabled' })
+      .mockResolvedValueOnce({ status: 'accepted', id: 'D' });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch, { onStopped }));
+    act(() => result.current.enqueue(sized(3)));
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect(onStopped).toHaveBeenCalledTimes(1);
+    expect(result.current.items.map((i) => i.retryable)).toEqual([true, true, true]);
+    act(() => result.current.retry(result.current.items[2].key));
+    await waitFor(() => expect(result.current.items[2].status).toBe('accepted'));
+  });
+});
+
+describe('useInvoiceInboxUpload — freshIds (ETP-6361)', () => {
+  it('collects the id of every delivered document, and none for a refused, failed or unconfirmed file', async () => {
+    mockUpload
+      .mockResolvedValueOnce({ status: 'accepted', id: 'A' })
+      .mockResolvedValueOnce({ status: 'rejected', code: 'unsupported_type' })
+      .mockRejectedValueOnce(Object.assign(new Error('aborted'), { name: 'AbortError' }))
+      .mockResolvedValueOnce({ status: 'accepted', id: 'B' });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    expect(result.current.freshIds.size).toBe(0);
+    act(() => result.current.enqueue(files(4)));
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    expect([...result.current.freshIds].sort()).toEqual(['A', 'B']);
+  });
+
+  it('dismissFresh drops one id and ignores an unknown one without changing the set', async () => {
+    mockUpload.mockResolvedValueOnce({ status: 'accepted', id: 'A' }).mockResolvedValueOnce({ status: 'accepted', id: 'B' });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(2)));
+    await waitFor(() => expect(result.current.freshIds.size).toBe(2));
+    act(() => result.current.dismissFresh('A'));
+    expect([...result.current.freshIds]).toEqual(['B']);
+    const before = result.current.freshIds;
+    act(() => result.current.dismissFresh('nope'));
+    expect(result.current.freshIds).toBe(before);
+  });
+
+  it('closing the tray keeps the ids', async () => {
+    mockUpload.mockResolvedValue({ status: 'accepted', id: 'A' });
+    const { result } = renderHook(() => useInvoiceInboxUpload(apiFetch));
+    act(() => result.current.enqueue(files(1)));
+    await waitFor(() => expect(result.current.finished).toBe(true));
+    act(() => result.current.clear());
+    expect(result.current.items).toEqual([]);
+    expect([...result.current.freshIds]).toEqual(['A']);
   });
 });

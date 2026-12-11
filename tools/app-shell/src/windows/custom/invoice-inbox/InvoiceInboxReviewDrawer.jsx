@@ -8,7 +8,7 @@ import {
   Sheet, SheetDescription, SheetOverlay, SheetPortal,
 } from '@/components/ui/sheet';
 import { Skeleton } from '@/components/ui/skeleton';
-import { canConfirm, isReviewReadOnly } from './invoiceInboxReviewModel.js';
+import { canConfirm, isReviewReadOnly, reviewDocumentTotal, reviewTotalMismatch } from './invoiceInboxReviewModel.js';
 import { useInvoiceInboxReviewEditor } from './useInvoiceInboxReviewEditor.js';
 import InvoiceInboxReviewHeader from './InvoiceInboxReviewHeader.jsx';
 import InvoiceInboxReviewSaveStatus from './InvoiceInboxReviewSaveStatus.jsx';
@@ -78,10 +78,12 @@ function ReviewError({ errorKey, errorText, onRetry }) {
  *
  * @param {{id: string|null, row: object|null, nav: object, apiFetch: Function, apiBaseUrl: string,
  *   token?: string|null, onClose: () => void, onDiscard: (row: object) => void,
- *   discarding?: boolean, onConfirmed?: (result: object, document: object) => void}} props `nav` is the object `useInvoiceInboxReviewNav` returns
+ *   discarding?: boolean, onConfirmed?: (result: object, document: object) => void,
+ *   onReprocess?: (row: object) => void}} props `nav` is the object `useInvoiceInboxReviewNav` returns; `onReprocess`
+ *   (ETP-6361) opens the page's reprocess confirmation for the open document
  */
 export default function InvoiceInboxReviewDrawer({
-  id, row, nav, apiFetch, apiBaseUrl, token = null, onClose, onDiscard, discarding = false, onConfirmed = null,
+  id, row, nav, apiFetch, apiBaseUrl, token = null, onClose, onDiscard, discarding = false, onConfirmed = null, onReprocess = null,
 }) {
   const ui = useUI();
   const orgCurrency = useCurrency();
@@ -107,6 +109,8 @@ export default function InvoiceInboxReviewDrawer({
   const goPrev = useCallback(async () => { if (!editor.confirming && (await flush())) nav.goPrev(); }, [flush, nav, editor.confirming]);
   const goNext = useCallback(async () => { if (!editor.confirming && (await flush())) nav.goNext(); }, [flush, nav, editor.confirming]);
   const discard = useCallback(async () => { if (!editor.confirming && (await flush())) onDiscard(review ?? row); }, [flush, onDiscard, review, row, editor.confirming]);
+  // ETP-6361: reprocess the open document: the saves land first (what the user typed is kept by the server).
+  const reprocess = useCallback(async () => { if (!editor.confirming && (await flush())) onReprocess?.(review ?? row); }, [flush, onReprocess, review, row, editor.confirming]);
   const confirmEditor = editor.confirm;
   const confirm = useCallback(async () => {
     const result = await confirmEditor();
@@ -123,8 +127,11 @@ export default function InvoiceInboxReviewDrawer({
     status: review.status,
     errorCode: review.errorCode,
     currency: review.currency?.isoCode ?? row?.currency,
-    grandTotalAmount: review.document?.totals?.grandTotal ?? row?.grandTotalAmount,
+    // The total the panel shows now (pending edits and global discount included), not the list row's.
+    grandTotalAmount: reviewDocumentTotal(review),
     proposedPaymentTerms: review.document?.header?.proposedPaymentTerms,
+    // From the document the panel holds now, as its banner does; the list row's flag may be stale.
+    totalMismatch: Boolean(reviewTotalMismatch(review)),
   }] : [];
 
   return (
@@ -147,6 +154,8 @@ export default function InvoiceInboxReviewDrawer({
           canNext={nav.canNext && !nav.advancing && !editor.confirming}
           onPrev={goPrev}
           onNext={goNext}
+          onReprocess={onReprocess ? reprocess : null}
+          reprocessDisabled={editor.confirming || editor.marking}
           saveStatus={<InvoiceInboxReviewSaveStatus save={editor.save} onRetry={editor.retry} data-testid="InvoiceInboxReviewSaveStatus__drawer" />}
           data-testid="InvoiceInboxReviewHeader__drawer" />
         <div className="flex min-h-0 flex-1">

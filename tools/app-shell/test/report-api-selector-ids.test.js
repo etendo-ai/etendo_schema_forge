@@ -52,3 +52,19 @@ test('the role orgs always apply to warehouse, product (locators) and product-al
   assert.match(src, /AND l\.ad_org_id = ANY\(\$\$\{values\.length\}\)\)/);
   assert.match(src, /type === UNSTOCKED_PRODUCT_SELECTOR[\s\S]{0,160}m_product\.ad_org_id = ANY/);
 });
+
+// ETP-6618 (QA CP-8c, then PO QA): taxes and categories are mostly System rows, so both selectors read the client's AND System's,
+// but they list ACTIVE rows only (no inactive ones, no `active` flag in the rows).
+test('tax and tax-category read the client and System rows, active ones only, without an active flag', () => {
+  for (const table of ['c_tax', 'c_taxcategory']) {
+    assert.match(src, new RegExp(`FROM ${table} WHERE isactive='Y' AND ad_client_id IN \\('\\$\\{clientId\\}', '0'\\) AND name ILIKE \\$1`));
+    assert.doesNotMatch(src, new RegExp(`SELECT ${table}_id AS id, name, name AS label, isactive AS active`));
+  }
+  assert.doesNotMatch(src, /isactive AS active/);
+});
+
+// ETP-6618 (QA b): an interactive view's export asks for its panel's filter labels; the twin forwards it like the report-server.
+test('render forwards the body dynamicLabels flag to the filter grid, as the report-server does', () => {
+  assert.match(src, /locale = 'en_US', dynamicLabels = false \} = JSON\.parse\(body/);
+  assert.match(src, /filterAndTransformParams\(params, contract, locale, \{ dynamicLabels: dynamicLabels === true \}\)/);
+});

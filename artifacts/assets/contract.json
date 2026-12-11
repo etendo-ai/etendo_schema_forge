@@ -1,8 +1,8 @@
 {
-  "version": "0.46.0",
+  "version": "0.47.0",
   "generatedAt": "2026-04-29T19:06:30.936Z",
-  "updatedAt": "2026-10-09T15:04:44.533Z",
-  "checksum": "e6d001108548a80c",
+  "updatedAt": "2026-12-04T18:23:50.117Z",
+  "checksum": "7eb20b06f8715877",
   "frontendContract": {
     "window": {
       "id": "800027",
@@ -1215,7 +1215,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "searchKey",
@@ -1223,7 +1227,11 @@
             "column": "Value",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 40
+            }
           },
           {
             "name": "name",
@@ -1231,7 +1239,11 @@
             "column": "Name",
             "type": "string",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "assetCategory",
@@ -1240,7 +1252,11 @@
             "type": "foreignKey",
             "visibility": "editable",
             "required": true,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "documentNo",
@@ -1248,7 +1264,10 @@
             "column": "DocumentNo",
             "type": "string",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 30
+            }
           },
           {
             "name": "description",
@@ -1256,7 +1275,10 @@
             "column": "Description",
             "type": "string",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "currency",
@@ -1264,7 +1286,10 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "product",
@@ -1272,7 +1297,10 @@
             "column": "M_Product_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "summaryLevel",
@@ -1280,7 +1308,11 @@
             "column": "Issummary",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "static",
@@ -1288,7 +1320,11 @@
             "column": "IsStatic",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "depreciate",
@@ -1296,7 +1332,11 @@
             "column": "IsDepreciated",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "depreciationType",
@@ -1305,7 +1345,11 @@
             "type": "enum",
             "visibility": "editable",
             "required": true,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "calculateType",
@@ -1314,7 +1358,11 @@
             "type": "enum",
             "visibility": "editable",
             "required": true,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "annualDepreciation",
@@ -1323,7 +1371,11 @@
             "type": "decimal",
             "visibility": "editable",
             "required": false,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "maxLength": 12,
+              "minimum": 1
+            }
           },
           {
             "name": "amortize",
@@ -1332,7 +1384,11 @@
             "type": "enum",
             "visibility": "editable",
             "required": true,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "usableLifeYears",
@@ -1341,7 +1397,11 @@
             "type": "integer",
             "visibility": "editable",
             "required": false,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "maxLength": 10,
+              "minimum": 1
+            }
           },
           {
             "name": "usableLifeMonths",
@@ -1350,7 +1410,11 @@
             "type": "integer",
             "visibility": "editable",
             "required": false,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "maxLength": 10,
+              "minimum": 1
+            }
           },
           {
             "name": "everyMonthIs30Days",
@@ -1358,7 +1422,11 @@
             "column": "Is30DayMonth",
             "type": "boolean",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "purchaseDate",
@@ -1366,7 +1434,10 @@
             "column": "Datepurchased",
             "type": "date",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "cancellationDate",
@@ -1374,7 +1445,10 @@
             "column": "Datecancelled",
             "type": "date",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "depreciationStartDate",
@@ -1383,7 +1457,10 @@
             "type": "date",
             "visibility": "editable",
             "required": false,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "depreciationEndDate",
@@ -1391,7 +1468,10 @@
             "column": "Amortizationenddate",
             "type": "date",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "assetValue",
@@ -1400,7 +1480,10 @@
             "type": "amount",
             "visibility": "editable",
             "required": false,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "residualAssetValue",
@@ -1409,7 +1492,10 @@
             "type": "amount",
             "visibility": "editable",
             "required": false,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "depreciationAmt",
@@ -1418,7 +1504,10 @@
             "type": "amount",
             "visibility": "editable",
             "required": false,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "previouslyDepreciatedAmt",
@@ -1427,7 +1516,10 @@
             "type": "amount",
             "visibility": "editable",
             "required": false,
-            "businessCritical": true
+            "businessCritical": true,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "processed",
@@ -1435,7 +1527,11 @@
             "column": "Processed",
             "type": "button",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "depreciatedValue",
@@ -1443,7 +1539,10 @@
             "column": "Depreciatedvalue",
             "type": "amount",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "depreciatedPlan",
@@ -1451,7 +1550,10 @@
             "column": "Depreciatedplan",
             "type": "amount",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "fullyDepreciated",
@@ -1459,7 +1561,11 @@
             "column": "IsFullyDepreciated",
             "type": "boolean",
             "visibility": "discarded",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "attributeSetValue",
@@ -1467,7 +1573,10 @@
             "column": "M_AttributeSetInstance_ID",
             "type": "productAttribute",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "active",
@@ -1475,7 +1584,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "quantity",
@@ -1483,7 +1596,10 @@
             "column": "Qty",
             "type": "quantity",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "project",
@@ -1491,7 +1607,10 @@
             "column": "C_Project_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "processAsset",
@@ -1499,7 +1618,11 @@
             "column": "Process_Asset",
             "type": "button",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 60
+            }
           },
           {
             "name": "assetDepreciationDate",
@@ -1507,7 +1630,10 @@
             "column": "AssetDepreciationDate",
             "type": "date",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "businessPartner",
@@ -1515,7 +1641,10 @@
             "column": "C_BPartner_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "helpComment",
@@ -1523,7 +1652,10 @@
             "column": "Help",
             "type": "text",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 2000
+            }
           },
           {
             "name": "storageBin",
@@ -1531,7 +1663,10 @@
             "column": "M_Locator_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "userContact",
@@ -1539,7 +1674,10 @@
             "column": "AD_User_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "inServiceDate",
@@ -1547,7 +1685,10 @@
             "column": "AssetServiceDate",
             "type": "date",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "disposed",
@@ -1555,7 +1696,11 @@
             "column": "IsDisposed",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "profit",
@@ -1563,7 +1708,10 @@
             "column": "Profit",
             "type": "decimal",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "lotName",
@@ -1571,7 +1719,10 @@
             "column": "Lot",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "locationAddress",
@@ -1579,7 +1730,10 @@
             "column": "C_Location_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 120
+            }
           },
           {
             "name": "partnerAddress",
@@ -1587,7 +1741,10 @@
             "column": "C_BPartner_Location_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "id",
@@ -1595,7 +1752,11 @@
             "column": "A_Asset_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "inPossession",
@@ -1603,7 +1764,11 @@
             "column": "IsInPosession",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "acctvalueamt",
@@ -1611,7 +1776,10 @@
             "column": "Acctvalueamt",
             "type": "decimal",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "owned",
@@ -1619,7 +1787,11 @@
             "column": "IsOwned",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "locationComment",
@@ -1627,7 +1799,10 @@
             "column": "LocationComment",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 255
+            }
           },
           {
             "name": "versionNo",
@@ -1635,7 +1810,10 @@
             "column": "VersionNo",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "serialNo",
@@ -1643,7 +1821,10 @@
             "column": "SerNo",
             "type": "string",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 20
+            }
           },
           {
             "name": "expirationDate",
@@ -1651,7 +1832,10 @@
             "column": "GuaranteeDate",
             "type": "date",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "assetDisposalDate",
@@ -1659,7 +1843,10 @@
             "column": "AssetDisposalDate",
             "type": "date",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "useUnits",
@@ -1667,7 +1854,10 @@
             "column": "UseUnits",
             "type": "integer",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "client",
@@ -1675,7 +1865,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "lifeUse",
@@ -1683,7 +1877,10 @@
             "column": "LifeUseUnits",
             "type": "integer",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 22
+            }
           },
           {
             "name": "creationDate",
@@ -1691,7 +1888,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1699,7 +1900,11 @@
             "column": "CreatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "updated",
@@ -1707,7 +1912,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1715,7 +1924,11 @@
             "column": "UpdatedBy",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "eTADASActivity",
@@ -1723,7 +1936,10 @@
             "column": "EM_Etadas_C_Activity_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "eTADASSalesCampaign",
@@ -1731,7 +1947,10 @@
             "column": "EM_Etadas_Campaign_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "eTADASSalesRegion",
@@ -1739,7 +1958,10 @@
             "column": "EM_Etadas_Salesregion_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "eTADASUser1",
@@ -1747,7 +1969,10 @@
             "column": "EM_Etadas_User1_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "eTADASUser2",
@@ -1755,7 +1980,10 @@
             "column": "EM_Etadas_User2_ID",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "eTADASCostCenter",
@@ -1763,7 +1991,10 @@
             "column": "EM_Etadas_Costcenter_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "etgoAmortizationStatus",
@@ -1771,7 +2002,10 @@
             "column": "EM_Etgo_Amortization_Status",
             "type": "decimal",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           }
         ],
         "javaQualifier": "assetsHandler"
@@ -1787,7 +2021,10 @@
             "column": "SEQ_No_Asset",
             "type": "integer",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "amortization",
@@ -1795,7 +2032,10 @@
             "column": "A_Amortization_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 60
+            }
           },
           {
             "name": "amortizationPercentage",
@@ -1803,7 +2043,10 @@
             "column": "Amortization_Percentage",
             "type": "decimal",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 6
+            }
           },
           {
             "name": "amortizationAmount",
@@ -1811,7 +2054,10 @@
             "column": "Amortizationamt",
             "type": "amount",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "currency",
@@ -1819,7 +2065,10 @@
             "column": "C_Currency_ID",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 12
+            }
           },
           {
             "name": "active",
@@ -1827,7 +2076,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "id",
@@ -1835,7 +2088,11 @@
             "column": "A_Amortizationline_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "client",
@@ -1843,7 +2100,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "organization",
@@ -1851,7 +2112,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "lineNo",
@@ -1859,7 +2124,10 @@
             "column": "Line",
             "type": "integer",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 10
+            }
           },
           {
             "name": "asset",
@@ -1867,7 +2135,10 @@
             "column": "A_Asset_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "costcenter",
@@ -1875,7 +2146,10 @@
             "column": "C_Costcenter_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "project",
@@ -1883,7 +2157,10 @@
             "column": "C_Project_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "creationDate",
@@ -1891,7 +2168,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -1899,7 +2180,11 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "updated",
@@ -1907,7 +2192,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -1915,7 +2204,11 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "stDimension",
@@ -1923,7 +2216,10 @@
             "column": "User1_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "ndDimension",
@@ -1931,7 +2227,10 @@
             "column": "User2_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "eTADASActivity",
@@ -1939,7 +2238,10 @@
             "column": "EM_Etadas_C_Activity_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "eTADASBpartner",
@@ -1947,7 +2249,10 @@
             "column": "EM_Etadas_C_Bpartner_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "eTADASSalesCampaign",
@@ -1955,7 +2260,10 @@
             "column": "EM_Etadas_Campaign_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "eTADASSalesRegion",
@@ -1963,7 +2271,10 @@
             "column": "EM_Etadas_Salesregion_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           }
         ],
         "javaQualifier": "amortizationLineHandler"
@@ -1979,7 +2290,11 @@
             "column": "C_AcctSchema_ID",
             "type": "foreignKey",
             "visibility": "readOnly",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "accumulatedDepreciation",
@@ -1987,7 +2302,11 @@
             "column": "A_Accumdepreciation_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "depreciation",
@@ -1995,7 +2314,11 @@
             "column": "A_Depreciation_Acct",
             "type": "foreignKey",
             "visibility": "editable",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "active",
@@ -2003,7 +2326,11 @@
             "column": "IsActive",
             "type": "boolean",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 1
+            }
           },
           {
             "name": "disposalGain",
@@ -2011,7 +2338,10 @@
             "column": "A_Disposal_Gain",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "disposalLoss",
@@ -2019,7 +2349,10 @@
             "column": "A_Disposal_Loss",
             "type": "foreignKey",
             "visibility": "discarded",
-            "required": false
+            "required": false,
+            "validation": {
+              "maxLength": 32
+            }
           },
           {
             "name": "organization",
@@ -2027,7 +2360,11 @@
             "column": "AD_Org_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "asset",
@@ -2035,7 +2372,11 @@
             "column": "A_Asset_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 22
+            }
           },
           {
             "name": "id",
@@ -2043,7 +2384,11 @@
             "column": "A_Asset_Acct_ID",
             "type": "id",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 32
+            }
           },
           {
             "name": "client",
@@ -2051,7 +2396,11 @@
             "column": "AD_Client_ID",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "creationDate",
@@ -2059,7 +2408,11 @@
             "column": "Created",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "createdBy",
@@ -2067,7 +2420,11 @@
             "column": "Createdby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           },
           {
             "name": "updated",
@@ -2075,7 +2432,11 @@
             "column": "Updated",
             "type": "dateTime",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 19
+            }
           },
           {
             "name": "updatedBy",
@@ -2083,7 +2444,11 @@
             "column": "Updatedby",
             "type": "foreignKey",
             "visibility": "system",
-            "required": true
+            "required": true,
+            "validation": {
+              "required": true,
+              "maxLength": 12
+            }
           }
         ]
       }

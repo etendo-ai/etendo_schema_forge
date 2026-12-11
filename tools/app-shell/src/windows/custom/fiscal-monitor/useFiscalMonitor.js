@@ -4,6 +4,7 @@ import { detectProfile, activeOrNull, isActiveRecord } from '../fiscal-config/fi
 import { fetchAllRows, earliestCutoverDate } from '../fiscal-config/useFiscalConfig.js';
 import { computeKpis } from './fiscalMonitor.utils.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
+import { EXACT_COUNT_PARAMS } from './fmPaging.js';
 
 // ── Config entity names (for profile detection) ───────────────────────────────
 const SII_CFG_SPEC         = 'sii-config';
@@ -76,6 +77,11 @@ const TBAI_DATE_FIELD = 'invoiceDate';
 // needed — this constant only documents the field name for reuse alongside
 // TBAI_DATE_FIELD/VF_DATE_FIELD.
 const SII_DATE_FIELD = 'invoiceDate';
+// ETP-6598 — the SII cutover is compared against the same reference date as
+// getSiiReferenceDate (shared/fiscalTargets.js): the invoice date for sales (issued, the
+// field above) and the accounting date for purchases (received). receivedInvoices declares
+// apiKey `accountingDate` (AD column `DateAcct`) in artifacts/sii-monitor/contract.json.
+const SII_RECEIVED_DATE_FIELD = 'accountingDate';
 
 // ETP-5229 #17 — the ETVFAC_INV_SENT_STATUS_V view (backing monitor-verifactu's
 // entities) previously projected NO date column at all. Fixed on the
@@ -94,8 +100,11 @@ function buildCutoverCriteria(cutoverDate, fieldName = TBAI_DATE_FIELD) {
   return [{ fieldName, operator: 'greaterOrEqual', value: cutoverDate.slice(0, 10) }];
 }
 
+// Badges need the real total: `_noCount=false` makes the backend run a COUNT. The former
+// `_limit: '1'` is not a NEO parameter, so the read fell back to 0..100 and `totalRows` was the
+// estimate `rows + 1` — 102 for 109 invoices (ETP-6598).
 async function fetchCount(apiFetch, spec, entity, params) {
-  const resp = await get(apiFetch, spec, entity, { ...params, _limit: '1' });
+  const resp = await get(apiFetch, spec, entity, { ...params, ...EXACT_COUNT_PARAMS });
   return { totalCount: resp.totalRows ?? 0 };
 }
 
@@ -133,19 +142,21 @@ async function fetchSiiParentId(apiFetch, orgId) {
 async function fetchSiiMonitorData(apiFetch, orgId, cutoverDate) {
   const parentId = await fetchSiiParentId(apiFetch, orgId);
   if (!parentId) {
-    return { counts: { issued: { totalCount: 0 }, received: { totalCount: 0 }, issuedPrevious: { totalCount: 0 }, receivedPrevious: { totalCount: 0 } }, parentId: null };
+    return { counts: { issued: { totalCount: 0 }, received: { totalCount: 0 } }, parentId: null };
   }
-  const cutoverCriteria = buildCutoverCriteria(cutoverDate, SII_DATE_FIELD);
-  const siiParams = { parentId };
-  if (cutoverCriteria.length) siiParams.criteria = JSON.stringify(cutoverCriteria);
-  const [issued, received, issuedPrev, receivedPrev] = await Promise.all([
-    fetchCount(apiFetch, SII_SPEC, SII_EMITIDAS_ENTITY,      siiParams),
-    fetchCount(apiFetch, SII_SPEC, SII_RECIBIDAS_ENTITY,     siiParams),
-    fetchCount(apiFetch, SII_SPEC, SII_EMITIDAS_ANT_ENTITY,  siiParams),
-    fetchCount(apiFetch, SII_SPEC, SII_RECIBIDAS_ANT_ENTITY, siiParams),
+  const paramsFor = (dateField) => {
+    const cutoverCriteria = buildCutoverCriteria(cutoverDate, dateField);
+    return cutoverCriteria.length ? { parentId, criteria: JSON.stringify(cutoverCriteria) } : { parentId };
+  };
+  // Current period only: the list is fixed to the current period (the period toggle is hidden
+  // since ETP-5432), so the (previousPeriod) entities are not counted — counting them made the
+  // badges disagree with the rows the list can show (ETP-6598).
+  const [issued, received] = await Promise.all([
+    fetchCount(apiFetch, SII_SPEC, SII_EMITIDAS_ENTITY,  paramsFor(SII_DATE_FIELD)),
+    fetchCount(apiFetch, SII_SPEC, SII_RECIBIDAS_ENTITY, paramsFor(SII_RECEIVED_DATE_FIELD)),
   ]);
   return {
-    counts: { issued, received, issuedPrevious: issuedPrev, receivedPrevious: receivedPrev },
+    counts: { issued, received },
     parentId,
   };
 }
@@ -177,7 +188,7 @@ async function fetchVerifactuMonitorData(apiFetch, orgId, cutoverDate) {
 async function fetchCountByCriteria(apiFetch, spec, entity, orgId, field, value, extraCriteria = []) {
   const params = {
     organization: orgId,
-    _limit: '1',
+    ...EXACT_COUNT_PARAMS,
     criteria: JSON.stringify([{ fieldName: field, operator: 'equals', value }, ...extraCriteria]),
   };
   const resp = await get(apiFetch, spec, entity, params);
@@ -193,7 +204,7 @@ async function fetchCountByCriteria(apiFetch, spec, entity, orgId, field, value,
  */
 async function fetchTbaiData(apiFetch, orgId, cutoverDate) {
   const cutoverCriteria = buildCutoverCriteria(cutoverDate);
-  const totalParams = { organization: orgId, _limit: '1' };
+  const totalParams = { organization: orgId, ...EXACT_COUNT_PARAMS };
   if (cutoverCriteria.length) totalParams.criteria = JSON.stringify(cutoverCriteria);
   const [total, received, rejected, error, pending] = await Promise.all([
     get(apiFetch, TBAI_SPEC, TBAI_ENTITY, totalParams).then(r => r.totalRows ?? 0),
@@ -330,4 +341,4 @@ export {
 // earliest-cutover lower bound as the KPI counts above (#13/#17/#9).
 // SII_DATE_FIELD/VF_DATE_FIELD are exported so callers don't need to hardcode
 // 'invoiceDate' a second time.
-export { buildCutoverCriteria, SII_DATE_FIELD, VF_DATE_FIELD };
+export { buildCutoverCriteria, SII_DATE_FIELD, SII_RECEIVED_DATE_FIELD, VF_DATE_FIELD };

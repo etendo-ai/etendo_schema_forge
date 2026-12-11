@@ -1,32 +1,32 @@
 import { useUI } from '@/i18n';
 import { formatCurrency, formatGroupedNumber } from '@/lib/formatCurrency.js';
-import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { Tag } from '@/components/ui/tag';
+import ReportKpiCard from './ReportKpiCard.jsx';
 
 const UNITS = { minimumFractionDigits: 0, maximumFractionDigits: 2 };
-// The stock value is a headline figure: whole currency units, in the currency of the stock (the client's).
-const moneyOf = (currency) => (v) => (v == null ? '—' : formatCurrency(currency ?? null, v, { minimumFractionDigits: 0, maximumFractionDigits: 0 }));
+// The stock value is a headline figure in the currency of the stock (the client's), with that currency's own decimals (37,50 €, never
+// "38 €": a figure rounded to whole units misreads the cents, ETP-6417 QA). The compared value and the delta use the same formatter.
+const moneyOf = (currency) => (v) => (v == null ? '—' : formatCurrency(currency ?? null, v));
 const units = (v) => (v == null ? '—' : formatGroupedNumber(v, UNITS));
 
 /** The change of a figure against the compared date; a decrease is red, an increase is neutral. */
 function Delta({ amount, text, id }) {
   if (amount == null) return null;
   return (
-    <span
-      className={cn('inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium tabular-nums', Number(amount) < 0 ? 'bg-destructive/10 text-destructive' : 'bg-muted text-muted-foreground')}
-      data-testid={`DynamicStockKpis__${id}Delta`}
-    >
+    <Tag variant={Number(amount) < 0 ? 'red' : 'neutral'} className="tabular-nums" data-testid={`DynamicStockKpis__${id}Delta`}>
       {Number(amount) > 0 ? '+' : ''}{text(amount)}
-    </span>
+    </Tag>
   );
 }
 
 function Card({ id, label, value, children }) {
   return (
-    <div className="min-w-0 rounded-xl border border-border/60 bg-card p-4 flex flex-col gap-1" data-testid={`DynamicStockKpis__${id}`}>
-      <span className="text-xs font-medium uppercase tracking-wide text-muted-foreground">{label}</span>
-      <span className="text-xl sm:text-2xl font-semibold tabular-nums whitespace-nowrap" data-testid={`DynamicStockKpis__${id}Value`}>{value}</span>
-      {children}
-    </div>
+    <ReportKpiCard
+      testId={`DynamicStockKpis__${id}`}
+      label={label}
+      value={value}
+      data-testid="ReportKpiCard__cf5f57">{children}</ReportKpiCard>
   );
 }
 
@@ -44,8 +44,10 @@ function Compared({ id, current, previous, text, comparedLabel }) {
 }
 
 /**
- * ETP-6417 — the summary strip above the Stock report's table: stock value, units, products with stock (of N) and products
- * without stock. With a comparison the first three show the compared figure and the difference. "Productos con stock" is "of N"
+ * ETP-6417 — the summary strip above the Stock report's table: stock value, products with stock (of N) and products
+ * without stock. With a comparison all three show the compared figure and the difference. There is deliberately no units
+ * card: the stock mixes units of measure (units, kg, m) and their quantities cannot be added up (the table shows each row's
+ * quantity with its unit instead). "Productos con stock" is "of N"
  * with N = every product of the scope, and "Productos sin stock" is always counted (the answer carries the zero-stock products
  * the table leaves out): while the table leaves them out, a link under the count turns "Incluir productos sin stock" on.
  */
@@ -53,7 +55,7 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
   const ui = useUI();
   const money = moneyOf(kpis.currency);
   return (
-    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3 mb-5" data-testid="DynamicStockKpis">
+    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 mb-5" data-testid="DynamicStockKpis">
       <Card
         id="stockValue"
         label={ui('stockReportKpiValue')}
@@ -66,19 +68,6 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
           text={money}
           comparedLabel={comparedLabel}
           data-testid="Compared__stockValue" />}
-      </Card>
-      <Card
-        id="units"
-        label={ui('stockReportKpiUnits')}
-        value={units(kpis.units)}
-        data-testid="Card__cf5f57">
-        {compare && <Compared
-          id="units"
-          current={kpis.units}
-          previous={kpis.unitsRef}
-          text={units}
-          comparedLabel={comparedLabel}
-          data-testid="Compared__units" />}
       </Card>
       <Card
         id="withStock"
@@ -101,10 +90,17 @@ export default function DynamicStockKpis({ kpis, compare, comparedLabel, include
         value={units(kpis.productsWithoutStock)}
         data-testid="Card__cf5f57">
         {!includeZero && Number(kpis.productsWithoutStock) > 0 && (
-          <button type="button" className="self-start text-xs text-primary underline decoration-primary/30 underline-offset-4 hover:decoration-primary" onClick={onShowZero} data-testid="DynamicStockKpis__showZero">
+          <Button type="button" variant="link" className="self-start h-auto p-0 text-xs font-normal" onClick={onShowZero} data-testid="DynamicStockKpis__showZero">
             {ui('stockReportKpiShowWithoutStock')}
-          </button>
+          </Button>
         )}
+        {compare && <Compared
+          id="withoutStock"
+          current={kpis.productsWithoutStock}
+          previous={kpis.productsWithoutStockRef}
+          text={units}
+          comparedLabel={comparedLabel}
+          data-testid="Compared__withoutStock" />}
       </Card>
     </div>
   );

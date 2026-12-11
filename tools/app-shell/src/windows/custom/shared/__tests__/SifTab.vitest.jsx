@@ -207,8 +207,10 @@ function makeProps(overrides = {}) {
 function mockFiscalConfig(profile) {
   // ETP-5432: a far-past default earliestSiiCutoverDate, so pre-existing tests
   // (written before the SII eligibility-by-date gate existed) keep passing
-  // regardless of whether `data.accountingDate` is set. Tests exercising the
-  // gate itself (SiiStatusBadge dash) set `data.accountingDate` explicitly.
+  // regardless of whether the reference date is set. Tests exercising the gate
+  // itself (SiiStatusBadge dash) set it explicitly — `data.invoiceDate` for a
+  // sale (ETP-6598: sales are in SII scope by invoice date, purchases by
+  // accounting date — see getSiiReferenceDate).
   useFiscalConfig.mockReturnValue({ profile, earliestSiiCutoverDate: '2000-01-01T00:00:00.000Z' });
 }
 
@@ -364,14 +366,14 @@ describe('SifTab', () => {
 
     it('shows SII status badge for the record estado', () => {
       render(<SifTab {...makeProps({
-        data: { documentStatus: 'CO', aeatsiiEstado: 'CO', accountingDate: '2026-06-15' },
+        data: { documentStatus: 'CO', aeatsiiEstado: 'CO', invoiceDate: '2026-06-15' },
       })} />);
       expect(screen.getByText('sifDataTabs.status.sii.correct')).toBeInTheDocument();
     });
 
     it('shows default pending badge when estado is missing', () => {
       render(<SifTab {...makeProps({
-        data: { documentStatus: 'CO', accountingDate: '2026-06-15' },
+        data: { documentStatus: 'CO', invoiceDate: '2026-06-15' },
       })} />);
       expect(screen.getByText('sifDataTabs.status.sii.pending')).toBeInTheDocument();
     });
@@ -382,7 +384,7 @@ describe('SifTab', () => {
     // useFiscalStatus.js's InvoicePreview "Estado SII" InfoRow.
     it('shows a dash instead of a status badge for a pre-cutover invoice', () => {
       render(<SifTab {...makeProps({
-        data: { documentStatus: 'CO', aeatsiiEstado: 'CO', accountingDate: '1999-01-01' },
+        data: { documentStatus: 'CO', aeatsiiEstado: 'CO', invoiceDate: '1999-01-01' },
       })} />);
       expect(screen.queryByText('sifDataTabs.status.sii.correct')).not.toBeInTheDocument();
       expect(screen.queryByText('sifDataTabs.status.sii.pending')).not.toBeInTheDocument();

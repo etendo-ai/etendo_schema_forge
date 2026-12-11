@@ -606,7 +606,7 @@ A confirm that creates no document still shows the `poConfirmedTitle` toast inst
 «Cerrar» + «Ver factura».
 
 **Automated evidence.** `artifacts/purchase-order/custom/__tests__/PurchaseOrderActions.test.js`,
-`e2e/tests/flows/purchases/purchase-order-confirm-idempotency.mocked.spec.js`.
+`e2e/tests/flows/sales-purchases/order-confirm.mocked.spec.js`.
 
 ## Related documents — form and list preview share one definition — ETP-5539
 

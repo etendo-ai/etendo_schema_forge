@@ -37,7 +37,7 @@
  * "pending shipment", on both surfaces that carry their own copy of that derivation.
  */
 
-import { render, screen, act, waitFor, fireEvent } from '@testing-library/react';
+import { render, screen, act, waitFor, fireEvent, within } from '@testing-library/react';
 
 // ── Mocks (before the import under test) ─────────────────────────────────────────────────
 
@@ -250,8 +250,8 @@ describe('ManageDocsLauncher — Rules-of-Hooks regression (ETP-5295)', () => {
   });
 });
 
-async function renderLauncher({ orderLines, grandTotalAmount, header = null, ...record }) {
-  globalThis.fetch = mockFetch({ shipments: [], orderLines, invoices: [], header });
+async function renderLauncher({ orderLines, grandTotalAmount, header = null, invoices = [], ...record }) {
+  globalThis.fetch = mockFetch({ shipments: [], orderLines, invoices, header });
   await act(async () => {
     render(
       <ManageDocsLauncher
@@ -340,6 +340,7 @@ describe('Local pending fallback ignores the Total Discount line (ETP-5525)', ()
 // derivation, order total − completed invoices.
 describe('CreateDocsModal — the pending-to-invoice figure (ETP-5828)', () => {
   const INVOICE_ONLY = { orderLines: [{ orderedQuantity: 10, deliveredQuantity: 10 }], grandTotalAmount: 500 };
+  const PARTLY_INVOICED = [{ id: 'inv-1', documentStatus: 'CO', grandTotalAmount: 200 }];
 
   afterEach(() => {
     vi.restoreAllMocks();
@@ -354,10 +355,17 @@ describe('CreateDocsModal — the pending-to-invoice figure (ETP-5828)', () => {
       { header: { id: 'so-launcher-1', pendingInvoiceAmount: 38.12 } }, 'soAmountPendingInvoice:38.12 €'],
     ['a single-record GET without it: the fallback',
       { header: { id: 'so-launcher-1' } }, 'soAmountPendingInvoice:500.00 €'],
+    // ETP-6575 QA (CP-8): with part of the order already invoiced the card still shows only the
+    // pending figure, never an «X / total invoiced» prefix the pending figure may not complete.
+    ['only the pending figure when partly invoiced',
+      { invoices: PARTLY_INVOICED, pendingInvoiceAmount: 300 }, 'soAmountPendingInvoice:300.00 €'],
+    ['only the fallback figure when partly invoiced and unannotated',
+      { invoices: PARTLY_INVOICED }, 'soAmountPendingInvoice:300.00 €'],
   ])('shows %s', async (_label, record, expected) => {
     await renderLauncher({ ...INVOICE_ONLY, ...record });
 
     expect(screen.getByText(expected)).toBeInTheDocument();
+    expect(screen.queryByText(/^soAmountInvoicedOf/)).not.toBeInTheDocument();
   });
 });
 
@@ -407,5 +415,80 @@ describe('CreateDocsModal — a refused invoice step (ETP-5051)', () => {
     await createRefusedWith(502, null);
 
     expect(await screen.findByText('Error (502)')).toBeInTheDocument();
+  });
+});
+
+// ETP-6575 — the manage popup is the shared ActionChoiceModal: only the pending actions are
+// options. ONE pending action renders the static single-option card with «Crear» live on open;
+// BOTH pending is a checkbox choice with «Crear» disabled until a card is ticked.
+describe('CreateDocsModal — choice popup (ETP-6575)', () => {
+  const SUBMIT = 'sales-order-manage-docs-submit';
+  const posted = () => globalThis.fetch.mock.calls
+    .filter(([, init]) => init?.method === 'POST')
+    .map(([url]) => String(url).split('/action/')[1])
+    .filter(a => a !== 'sifDefaults');
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it.each([
+    ['shipment', { orderLines: [{ orderedQuantity: 10, deliveredQuantity: 0 }], grandTotalAmount: 0 },
+      'sales-order-manage-shipment-card', 'createShipment'],
+    ['invoice', { orderLines: [{ orderedQuantity: 10, deliveredQuantity: 10 }], grandTotalAmount: 500 },
+      'sales-order-manage-invoice-card', 'createDraftInvoice'],
+  ])('only the %s pending: a static card, «Crear» enabled on open, creating just that', async (_, scenario, cardId, action) => {
+    await renderLauncher(scenario);
+
+    expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    expect(screen.getByTestId(cardId).tagName).toBe('DIV');
+    expect(screen.getByText('soGenerateDocsImplied')).toBeInTheDocument();
+    expect(screen.getByTestId(SUBMIT)).toBeEnabled();
+
+    fireEvent.click(screen.getByTestId(SUBMIT));
+    await waitFor(() => expect(posted()).toEqual([action]));
+  });
+
+  it('both pending: two checkboxes, «Crear» disabled until one is ticked, creating only the ticked one', async () => {
+    await renderLauncher({ orderLines: [{ orderedQuantity: 10, deliveredQuantity: 0 }], grandTotalAmount: 500 });
+
+    expect(screen.getAllByRole('checkbox')).toHaveLength(2);
+    expect(screen.getByText('soGenerateDocs')).toBeInTheDocument();
+    expect(screen.getByTestId(SUBMIT)).toBeDisabled();
+
+    fireEvent.click(screen.getByTestId('sales-order-manage-shipment-card'));
+    expect(screen.getByTestId(SUBMIT)).toBeEnabled();
+    fireEvent.click(screen.getByTestId(SUBMIT));
+    await waitFor(() => expect(posted()).toEqual(['createShipment']));
+  });
+
+  it.each([
+    ['counts the product lines only, not the total-discount line', true, '2'],
+    ['shows «…» when the lines lookup failed', false, '…'],
+  ])('summary has order, contact, lines, subtotal and total; «Líneas» %s', async (_, linesOk, expectedLines) => {
+    const lines = [
+      { product: 'goods-1', orderedQuantity: 1, deliveredQuantity: 1 },
+      { product: 'goods-2', orderedQuantity: 1, deliveredQuantity: 1 },
+      { product: ETGO_DTO_PRODUCT_ID, orderedQuantity: 1, deliveredQuantity: 0 },
+    ];
+    const lookups = mockFetch({ orderLines: lines });
+    globalThis.fetch = vi.fn((url, init) => (!linesOk && String(url).includes('/lines?')
+      ? Promise.resolve({ ok: false, status: 500, json: () => Promise.resolve(null) })
+      : lookups(url, init)));
+    await act(async () => {
+      render(
+        <ManageDocsLauncher
+          {...baseProps}
+          data={ORDER({ grandTotalAmount: 121, summedLineAmount: 100 })}
+          onClose={vi.fn()}
+          onCreated={vi.fn()}
+        />,
+      );
+    });
+    const dialog = await screen.findByTestId('sales-order-manage-docs-modal');
+
+    const cells = ['order', 'contact', 'lines', 'subtotal', 'total']
+      .map(label => within(dialog).getByText(label).nextElementSibling.textContent);
+    expect(cells).toEqual(['SO/0002', 'Cliente E2E, S.L.', expectedLines, '100.00 €', '121.00 €']);
   });
 });

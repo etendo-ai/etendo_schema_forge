@@ -664,6 +664,9 @@
     },
     "lines": {
       "javaQualifier": "invoiceLineHandler",
+      "ocrMemory": {
+        "sourceTextColumn": "EM_Etgo_OcrMemory"
+      },
       "fields": {
         "lineNo": {
           "visibility": "system"

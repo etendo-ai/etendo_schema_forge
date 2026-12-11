@@ -119,15 +119,15 @@ describe('sifSending', () => {
     // ETP-5432 #3 — SII used to have NO date gate here at all, so "Enviar a SIF"
     // offered to send an invoice dated before the org was ever SII-enrolled
     // (live-tested on invoice 10000075: accountingDate 22/09/2026, fechaAcogidaSII
-    // 24/09/2026). This mirrors the TBAI adoption-date gate above, but keys off
-    // `accountingDate` (SII books by accounting date, not invoice date) and the
-    // `siiCutoverDate` 6th parameter (`useFiscalConfig().earliestSiiCutoverDate`).
-    describe('SII cutover-date gate (ETP-5432 #3)', () => {
-      it('keeps SII pending when the accounting date is after the cutover date', () => {
+    // 24/09/2026). ETP-6598: the reference date is direction-specific, like Classic's
+    // SendInvoicesGroupsToAEAT / FacturasEventHandler — sales compare `invoiceDate`,
+    // purchases compare `accountingDate` — against the `siiCutoverDate` 6th parameter.
+    describe('SII cutover-date gate (ETP-5432 #3, ETP-6598)', () => {
+      it('keeps SII pending for a sale whose invoice date is after the cutover date', () => {
         assert.deepEqual(
           getPendingSifTargets('sales-invoice', 'sii', {
             aeatsiiIssent: false,
-            accountingDate: '2026-09-25',
+            invoiceDate: '2026-09-25',
           }, null, null, '2026-09-24T00:00:00.000Z'),
           { sendSii: true, sendTbai: false },
         );
@@ -135,17 +135,17 @@ describe('sifSending', () => {
 
       // ETP-5700 — fechaAcogidaSII is an AD Date column, so it reaches the client as a bare
       // `yyyy-MM-dd`; the former UTC-midnight fixture only passed west of UTC.
-      it('keeps SII pending when the accounting date equals the cutover date (inclusive)', () => {
+      it('keeps SII pending for a sale whose invoice date equals the cutover date (inclusive)', () => {
         assert.deepEqual(
           getPendingSifTargets('sales-invoice', 'sii', {
             aeatsiiIssent: false,
-            accountingDate: '2026-09-24',
+            invoiceDate: '2026-09-24',
           }, null, null, '2026-09-24'),
           { sendSii: true, sendTbai: false },
         );
       });
 
-      it('hides SII when the accounting date is before the cutover date (ETP-5432 live case: invoice 10000075)', () => {
+      it('hides SII when the purchase accounting date is before the cutover date (ETP-5432 live case: invoice 10000075)', () => {
         assert.deepEqual(
           getPendingSifTargets('purchase-invoice', 'sii', {
             aeatsiiIssent: false,
@@ -159,15 +159,49 @@ describe('sifSending', () => {
         assert.deepEqual(
           getPendingSifTargets('sales-invoice', 'sii', {
             aeatsiiIssent: false,
+            invoiceDate: '2026-09-25',
             accountingDate: '2026-09-25',
           }, null, null, null),
           { sendSii: false, sendTbai: false },
         );
       });
 
-      it('SII books by accountingDate, not invoiceDate — an invoice dated after cutover but accounted before it stays hidden', () => {
+      it('ETP-6598: a sale invoiced before the cutover but accounted after it is NOT pending', () => {
         assert.deepEqual(
           getPendingSifTargets('sales-invoice', 'sii', {
+            aeatsiiIssent: false,
+            invoiceDate: '2026-09-22',
+            accountingDate: '2026-09-25',
+          }, null, null, '2026-09-24'),
+          { sendSii: false, sendTbai: false },
+        );
+      });
+
+      it('ETP-6598: a sale invoiced after the cutover but accounted before it IS pending', () => {
+        assert.deepEqual(
+          getPendingSifTargets('sales-invoice', 'sii', {
+            aeatsiiIssent: false,
+            invoiceDate: '2026-09-25',
+            accountingDate: '2026-09-22',
+          }, null, null, '2026-09-24'),
+          { sendSii: true, sendTbai: false },
+        );
+      });
+
+      it('purchases keep booking by accountingDate — invoiced before the cutover, accounted after it, IS pending', () => {
+        assert.deepEqual(
+          getPendingSifTargets('purchase-invoice', 'sii', {
+            aeatsiiIssent: false,
+            invoiceDate: '2026-09-22',
+            accountingDate: '2026-09-25',
+          }, null, null, '2026-09-24'),
+          { sendSii: true, sendTbai: false },
+        );
+      });
+
+      it('purchases keep booking by accountingDate — invoiced after the cutover, accounted before it, stays hidden', () => {
+        assert.deepEqual(
+          getPendingSifTargets('purchase-invoice', 'sii', {
             aeatsiiIssent: false,
             invoiceDate: '2026-09-25',
             accountingDate: '2026-09-22',

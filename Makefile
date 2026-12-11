@@ -856,7 +856,7 @@ check-modules: ## Check every Etendo repo/module is on its expected branch (FETC
 	@node scripts/check-modules.js $(if $(filter 0,$(FETCH)),--no-fetch,) $(if $(ONLY),--only=$(ONLY),) $(if $(ROOT),--root=$(ROOT),) $(if $(ALL_ENVS),--all-envs,)
 
 .PHONY: checkout-modules
-checkout-modules: ## Move base repos (BASE_MOD=develop) and fixed-on-epic modules (EPIC_MOD=epic/ETP-3504) to their branch (PULL=1 also pulls; FETCH=0, ONLY=a,b, ROOT=<env path>)
+checkout-modules: ## Move base repos (BASE_MOD=develop) and etendo_core, the only repo fixed on epic (EPIC_MOD=epic/ETP-3504), to their branch (PULL=1 also pulls; FETCH=0, ONLY=a,b, ROOT=<env path>)
 	@node scripts/checkout-modules.js $(if $(filter 1,$(PULL)),--pull,) $(if $(filter 0,$(FETCH)),--no-fetch,) $(if $(BASE_MOD),--base-mod=$(BASE_MOD),) $(if $(EPIC_MOD),--epic-mod=$(EPIC_MOD),) $(if $(ONLY),--only=$(ONLY),) $(if $(ROOT),--root=$(ROOT),)
 
 # --- CI parity -------------------------------------------------------------
@@ -1115,14 +1115,18 @@ TARGETS     ?= local,holded
 SUBJECT     ?=
 CONCURRENCY ?=
 SEED        ?=
+# ETP-6649: MCP_CONFIG=config.ci.toml (relative to mcp-tests/) runs with the CI targets;
+# ACCEPT_REUSED=1 counts a `clean` (reused, seeded once) target as official.
+MCP_CONFIG    ?=
+ACCEPT_REUSED ?=
 
 # D44: one compareId, one run per target under runs/<compareId>/targets/, run
 # concurrently, then summary.json + summary.md. REPEAT defaults to 3 here, 1 in
 # mcp-test. Every target needs `platform` in config.toml. Pass SEED=<run A's
 # seed> to start the second run of a stability pair.
 .PHONY: mcp-compare
-mcp-compare: ## Compare two MCP targets (SUITE=, TARGETS=a,b, SUBJECT=, PROBE=, REPEAT=, CONCURRENCY=, SEED=, MODEL=)
-	cd mcp-tests && uv run python -m runner.cli --targets $(TARGETS) --suite $(SUITE) $(if $(SUBJECT),--subject $(SUBJECT)) $(if $(PROBE),--probe $(PROBE)) $(if $(REPEAT),--repeat $(REPEAT)) $(if $(CONCURRENCY),--concurrency $(CONCURRENCY)) $(if $(SEED),--seed $(SEED)) $(if $(MODEL),--model $(MODEL))
+mcp-compare: ## Compare two MCP targets (SUITE=, TARGETS=a,b, SUBJECT=, PROBE=, REPEAT=, CONCURRENCY=, SEED=, MODEL=, MCP_CONFIG=, ACCEPT_REUSED=1)
+	cd mcp-tests && uv run python -m runner.cli --targets $(TARGETS) --suite $(SUITE) $(if $(SUBJECT),--subject $(SUBJECT)) $(if $(PROBE),--probe $(PROBE)) $(if $(REPEAT),--repeat $(REPEAT)) $(if $(CONCURRENCY),--concurrency $(CONCURRENCY)) $(if $(SEED),--seed $(SEED)) $(if $(MODEL),--model $(MODEL)) $(if $(MCP_CONFIG),--config $(MCP_CONFIG)) $(if $(filter 1,$(ACCEPT_REUSED)),--accept-reused)
 
 # Plan §5.4 / §5.9 (S6): load the baseline dataset into a FRESHLY INITIALIZED target through its
 # own MCP, and record a seed manifest (.seeds/<target>.json). Order for an official comparison:
@@ -1135,13 +1139,13 @@ mcp-compare: ## Compare two MCP targets (SUITE=, TARGETS=a,b, SUBJECT=, PROBE=, 
 FIXTURE        ?= okr-baseline
 INITIALIZED_AT ?=
 .PHONY: mcp-seed
-mcp-seed: ## Seed a freshly initialized target (TARGET=, FIXTURE=okr-baseline, INITIALIZED_AT=<ISO>, CAPTURE=1)
+mcp-seed: ## Seed a freshly initialized target (TARGET=, FIXTURE=okr-baseline, INITIALIZED_AT=<ISO>, CAPTURE=1, MCP_CONFIG=)
 	$(if $(or $(filter file default undefined,$(origin TARGET)),$(if $(strip $(TARGET)),,empty)),$(error TARGET is required (the TARGET ?= local default does not apply to seeding), e.g. make mcp-seed TARGET=local INITIALIZED_AT=2026-10-20T09:00Z))
-	cd mcp-tests && uv run python -m runner.seed --target $(TARGET) $(if $(CAPTURE),--capture-allowlist,--fixture $(FIXTURE) $(if $(INITIALIZED_AT),--initialized-at $(INITIALIZED_AT)))
+	cd mcp-tests && uv run python -m runner.seed --target $(TARGET) $(if $(CAPTURE),--capture-allowlist,--fixture $(FIXTURE) $(if $(INITIALIZED_AT),--initialized-at $(INITIALIZED_AT))) $(if $(MCP_CONFIG),--config $(MCP_CONFIG))
 
 .PHONY: mcp-login
-mcp-login: ## Pre-warm or refresh a target's OAuth token (TARGET=). Never a prerequisite for mcp-test.
-	cd mcp-tests && uv run python -m runner.cli --target $(TARGET) --login
+mcp-login: ## Pre-warm or refresh a target's OAuth token (TARGET=, MCP_CONFIG=). Never a prerequisite for mcp-test.
+	cd mcp-tests && uv run python -m runner.cli --target $(TARGET) --login $(if $(MCP_CONFIG),--config $(MCP_CONFIG))
 
 # Pure, from files: never contacts an MCP or an LLM, never reads events.ndjson (D48).
 .PHONY: mcp-report
@@ -1187,6 +1191,13 @@ mcp-ui: ## Launch the optional Streamlit panel for the MCP harness (§9)
 .PHONY: flag-debt
 flag-debt: ## Score per-flag technical debt from this repo's flags-registry.json only (FLAG=<key>, JSON=1, HTML=1)
 	@$(SF) sf-flag-debt $(if $(FLAG),--flag $(FLAG)) $(if $(JSON),--json) $(if $(HTML),--html)
+
+# Pre-retirement gate (docs/flag-retirement.md). Exits 1 while any debt item is neither resolved
+# with evidence nor accepted by a named human. Plain node, no npm install: bots run it first.
+.PHONY: flag-retire-check
+flag-retire-check: ## Gate a flag retirement on its open debt, both registries (FLAG=<key>, VERIFY=1, JSON=1, GO_MODULE=<path>)
+	@test -n "$(FLAG)" || { echo "usage: make flag-retire-check FLAG=<key> [VERIFY=1] [JSON=1] [GO_MODULE=<path>]"; exit 2; }
+	@node scripts/flag-retire-check.js --flag $(FLAG) $(if $(VERIFY),--verify) $(if $(JSON),--json) $(if $(GO_MODULE),--go-module $(GO_MODULE))
 
 # Sibling checkouts for the rollup. Override either variable when a checkout lives
 # elsewhere; a path that does not exist is reported as an unverifiable checkout,

@@ -38,8 +38,6 @@ export function computeKpis(profile, monitorData) {
     kpis.sii = {
       issued:          sii.issued?.totalCount          ?? 0,
       received:        sii.received?.totalCount        ?? 0,
-      issuedPrevious:  sii.issuedPrevious?.totalCount  ?? 0,
-      receivedPrevious:sii.receivedPrevious?.totalCount ?? 0,
     };
   }
 

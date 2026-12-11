@@ -24,6 +24,8 @@ Global semantic search opts this window in through `go.purchase-invoice`. It ind
 
 The guard also changes what "Reactivar" does mechanically when it already knows the row will be refused: a read-only `reactivationBlocked` signal (plus `reactivationBlockedFiscalSystem` / `reactivationBlockedRectificativas`), enriched on GET by `InvoiceReactivationGuard#enrichReactivationBlock` in `com.etendoerp.go`, lets both the detail kebab (`DetailMoreActionsMenu.jsx`) and the list bulk bar (`makeInvoiceReactivateRowFilter` in `tools/app-shell/src/windows/custom/shared/useInvoiceWindow.js`, shared with sales-invoice) short-circuit before the pre-unpost step and show the error with no side effect. Previously (ETP-5302's two-step flow: un-post, then reactivate) a doomed reactivation still left the invoice un-posted — this ETP-5745 refusal reason no longer does. **This fix is scoped to the ETP-5745 refusal reason only**: a reactivation that fails for any OTHER reason still un-posts the invoice first and then fails, leaving it un-posted — that pre-existing side effect is a separate, already-flagged, out-of-scope issue left for a future ticket. As of CP-9, the error names EVERY fiscal system that accepted the invoice, joined with a locale-aware conjunction ("SII y TicketBAI" / "SII and TicketBAI") rather than a plain comma — full detail in `sales-invoice.md`, which this guard shares byte-for-byte.
 
+**Reactivate refusal when the invoice is in a remittance (ETP-6247 CP-43):** a second, independent reason, evaluated after the fiscal one. An invoice with an active remittance line (draft or processed, any remittance not voided `AN`) cannot be reactivated: before this, the screen un-posted it, `RE` then failed on the remittance FK and the invoice stayed Completed and un-posted. GET adds `reactivationBlockedReason` (`fiscal` | `remittance`) and, for the remittance reason, `reactivationBlockedRemittances` (`[{id, documentNo, status}]`); `reactivationBlocked` stays `true` for both. The live 422 carries `ETGO_InvoiceReactivateInRemittance` with `messageParams` `remittances`, `remittanceStatus` and `remittanceId`. The sentence depends on the remittance status (`formatReactivateInRemittance` in `backendErrors.js`, keys `backendError.invoiceReactivateInRemittance.{pending,sent,collected,paid,multiple}`): Pending «Quítala de la remesa para poder editarla»; Pendiente de envío / Enviada «Reactiva la remesa y quítala…»; Cobrada / Pagada (total or partial) «La factura está cobrada/pagada en la remesa…». With 2+ remittances the `multiple` sentence lists EACH with its own status label (from the GET objects) — «La factura está en las remesas 1000047 (Cobrada parcialmente) y 1000050 (Pendiente de envío). Revisa cada remesa para poder editarla.»; the live 422 only has numbers, so it lists them without status labels. The detail kebab (`DetailMoreActionsMenu.jsx`) toasts it BEFORE un-posting (nothing is saved or un-posted) with a «Ver remesa» action (`viewRemittance`) that navigates to the first remittance (`/remittance/<id>`) and stays up 10 s (`REMITTANCE_BLOCK_TOAST_MS`); the bulk bar (`makeInvoiceReactivateRowFilter`) shows the same sentence per row, without a link. Shared with sales-invoice.
+
 **Over-rectification is refused on completion, and the original shows its own rectifications (ETP-5745 CP-9/CP-12):** both fixes are shared with sales-invoice (`RectificationTotalGuard`, `AbstractInvoiceHeaderHandler#enrichRectifyingInvoices`) — see `sales-invoice.md` for the full description. Applies identically here.
 
 **A purchase rectification invoice failed to confirm from the UI — root cause was a silent auto-set, not a missing reference value (ETP-5745 CP-10):** the actual bug was `useSifFieldPatcher.js`'s ETP-4783 "auto-set SII type to R on a rectificative document" effect firing on PURCHASE invoices too. `PURCHASE_CLAVE_TIPO_FC_OPTIONS` (the dropdown actually shown for `aeatsiiClaveTipoFc`) never offers `R` as a choice, yet the effect silently force-set the field to `R` anyway as soon as the document type was "Factura rectificativa" — a value the user never picked and the UI never shows as selectable. That then failed the (correct) classic reference-list validation on Confirm with *"value (R) is not allowed... F1, F5, F6, LC"*. MCP's direct-DAL write path skips this client-side effect entirely (and skips the reference-list validation), so it never hit the failure — hence the UI-vs-MCP discrepancy QA observed. **Fix:** the auto-set effect is now gated to sales only (`isPurchaseInvoice` guard in `useSifFieldPatcher.js`); a purchase rectification invoice's `aeatsiiClaveTipoFc` is left exactly as the user set it (defaulting to `'F1'`, the field's own `@SQL=` default) and the dropdown behaves normally. **This is intentional, not a regression:** purchase-side corrective-invoice support (rectification-reason handling, the AEAT XML payload for a purchase corrective) is not implemented yet, so a purchase rectificativa is sent to SII as `F1` for now, out of scope for this ticket. Sales invoices are unaffected — the sales `R` auto-set (and `aeatsiiTipoRectif`'s CP-11 auto-default, see `sales-invoice.md`) keeps working exactly as before.
@@ -868,6 +870,15 @@ Full writeup, the org-scoped-vs-date-scoped distinction, and the one call site t
 correctly LEFT date-gated (`sifSending.js`'s new-send eligibility) live in
 [`sales-invoice.md` — "Config-independent fiscal status badge in invoice preview —
 ETP-5229"](sales-invoice.md#config-independent-fiscal-status-badge-in-invoice-preview--etp-5229).
+
+**SII scope by date (ETP-6598).** A purchase invoice is in SII scope when its **accounting
+date** (`accountingDate`, `DateAcct`) is on or after the org's SII adoption date; a sales invoice
+uses its invoice date instead. The SII column of `PurchaseInvoiceHeaderTable.jsx` (and of
+`artifacts/purchase-invoice/custom/InvoiceHeaderTable.jsx`) calls
+`isSiiInvoiceEligibleByDate(row, false, earliestSiiCutoverDate)` from `shared/fiscalTargets.js`,
+the single helper every SII date gate uses (send action, preview, SIF tab, lists, fiscal monitor),
+rather than `isSifEligibleByDate` with a hand-picked field. Full rule and the list of consumers:
+`sales-invoice.md`, "SII scope by date: sales by invoice date, purchases by accounting date".
 
 **Correction (ETP-5229, item #16) — "no date gate at all" was itself wrong.** Live
 testing found that removing the gate entirely made SII/TBAI status badges show for
@@ -2103,6 +2114,14 @@ document type gets it for free.
 Tests: `ocr/__tests__/hasExtractedData.test.js`, `useOcrExtraction.vitest.jsx`,
 `OcrInlineUploader.vitest.jsx`.
 
+## OCR product memory for Invoice Inbox — ETP-6364
+
+`artifacts/purchase-invoice/decisions.json` maps `entities.lines.ocrMemory.sourceTextColumn`
+to `C_InvoiceLine.EM_Etgo_OcrMemory`. This backend mapping lets Invoice Inbox confirmation
+retain the original text for an OCR line alongside the selected product. The invoice line
+continues to show the reviewed description in its existing Description field. The source
+text stays internal to the matcher. See the [Invoice Inbox product memory flow](invoice-inbox.md#ocr-product-memory-etp-6364).
+
 ## OCR reader — product matching assigns only exact or near-identical matches silently
 
 Line products are looked up with `simSearch` (Product, `minSimPercent: 50`, `qtyResults: 3`; raised from 30 in ETP-5654 to cut low-similarity noise from the suggestions).
@@ -2129,8 +2148,7 @@ Line products are looked up with `simSearch` (Product, `minSimPercent: 50`, `qty
   tie at the highest value (e.g. "talla L" and "talla M" both at 96.7) nothing is assigned and the
   first candidate returned by the search is only suggested; a tie lower down (96, 94, 94) does not
   block. A missing, blank or non-numeric similarity (`undefined`, `''`, `NaN`, `"96.7%"`) never
-  qualifies. Two products with the same exact name stay ambiguous. The Java OCR review
-  (`OcrProductMatch`, `auto_matched` state) applies the same rule.
+  qualifies. Two products with the same exact name stay ambiguous. This threshold applies to the standalone purchase-invoice reader.
 - **Any other candidate** (highest similarity below 90, a tie at the top, or two products with the same
   exact name) → the line goes to the "Asociar productos" popup, where the best candidate is only **suggested**
   (ETP-5654): the row starts undecided and the suggestion shows as a one-click chip below the
@@ -3195,7 +3213,7 @@ The "Subir factura" panel on `/purchase-invoice/new` (`OcrInlineUploader`) accep
 - **Out of scope:** EXIF re-orientation (no re-encoding) and HEIC/TIFF (need Copilot work).
 - **Stored WEBP data type (ETP-5735 follow-up):** the core detects MIME types with Tika 0.9, which stores a WEBP as `application/octet-stream`, so the saved-record viewer sent it to `PdfViewer` ("Invalid PDF structure"). Backend: `NeoAttachmentStore` now corrects a blank/octet-stream data type after upload using `NeoAttachmentPolicy.resolveMimeType`. Frontend: `useMainAttachment` routes the viewer through `resolveAttachmentMime(dataType, fileName)` (`windows/custom/shared/attachmentFileTypes.js`), which falls back to the file extension for blank/octet-stream types, so attachments stored before the backend fix also render.
 - **Renamed files are attached under their real extension (ETP-5735, CP16):** the attachments API rejects a file whose content does not match its extension (`NeoAttachmentPolicy.validateContent`), so a PNG named `.pdf` was created as an invoice but never attached, and the failure was only a `console.warn`. `OcrInlineUploader` now uploads under `nameForOcrMime(name, sniffedMime)` (`ocrFileTypes.js`; the original name is kept when its extension already matches), using the MIME captured at extract time. If the attach still fails, a toast (`ocrAttachFailed`) tells the user to attach the document from the Attachments tab; navigation to the new invoice stays non-fatal.
-- **MCP parity (ETP-5735):** the MCP tools `etendo_request_document_extraction_upload` / `etendo_extract_invoice_document` accept the same formats (PDF, JPG/JPEG, PNG, WEBP) as the panel. The allow-list is the `ocr`-flagged entries of `NeoAttachmentPolicy` (`isOcrDocument`), the content must match the extension's signature, and an image staged document attaches as the main attachment like a PDF.
+- **MCP parity (ETP-5735):** the MCP tools `etendo_request_upload` (`purpose:"invoice_extraction"`) / `etendo_extract_invoice_document` accept the same formats (PDF, JPG/JPEG, PNG, WEBP) as the panel. The allow-list is the `ocr`-flagged entries of `NeoAttachmentPolicy` (`isOcrDocument`), the content must match the extension's signature, and an image staged document attaches as the main attachment like a PDF.
 
 ## Bespoke grid personal views
 
@@ -3343,3 +3361,14 @@ confirmed. See the flag entry in `flags-registry.json`.
 **Code.** `shared/invoiceRemittance.js` (amount rules), `shared/invoicePaymentBadge.js` (`remitted` /
 `partially-remitted` kinds), `shared/paymentStatuses.js` (`STATUS_REMITTED`, `STATUS_VOIDED`, `paymentAmountOnInvoice`), `shared/RemittanceInfoBanner.jsx`,
 `windows/custom/purchase-invoice/PurchaseInvoiceHeaderTable.jsx` (grid), `windows/custom/purchase-invoice/PurchaseInvoiceTopbar.jsx` (topbar), `shared/InvoicePaymentHistoryModal.jsx`, `shared/useInvoicePreview.js`, `shared/InvoicePreview.jsx`, `shared/preview-cards/PaymentsCard.jsx`, `shared/PaymentDetailSidebarBase.jsx`, `shared/NewPaymentEntryModal.jsx`.
+
+## Manual payments and remittance methods — ETP-6247 CP-54
+
+A payment of a purchase invoice with a remittance method («Remesa de pago») is only generated from a remittance.
+«Añadir pago» opens with the method empty and the note «Esta factura se paga por remesa.»
+(`paymentMethodByRemittanceOut`) when the invoice's own method is a remittance one; choosing one by hand and
+confirming gets the 422 `ETGO_PaymentRemittanceMethodManual` («Los pagos con método de remesa solo se generan
+desde una remesa. …»), shown by the dialog as a toast (not the inline red line; the dialog stays open). «Devolución de remesa» is not offered as a method. A payment left in `RPAE` reads
+«Pendiente de ejecución» (amber, neutral amount) in the payments modal and the preview card, never «Pago
+depositado», and does not count as paid; it keeps its Reactivar. The «Ver remesa» block toast stays until it is
+closed. Details: `sales-invoice.md` (same dialog and rules) and `payment-out.md`.

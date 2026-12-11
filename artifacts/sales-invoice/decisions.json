@@ -1,6 +1,7 @@
 {
   "$schema": "decisions-v2",
   "window": {
+    "recordToolbarOverflow": true,
     "category": "sales",
     "name": "Sales Invoice",
     "agentPrompt": "#REF#agent-prompts/sales-invoice/spec.md",
@@ -18,7 +19,7 @@
     },
     "noHeaderBorder": true,
     "customComponents": {
-      "topbarExtra": "InvoiceDeliveryBadge",
+      "topbarExtra": "InvoiceTopbarBadges",
       "headerTable": "InvoiceHeaderTable",
       "bottomSection": "InvoiceBottomPanel",
       "topbarRight": "InvoiceTopbarExtra",

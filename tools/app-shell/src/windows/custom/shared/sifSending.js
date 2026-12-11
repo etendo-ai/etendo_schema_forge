@@ -1,4 +1,4 @@
-import { getInvoiceFiscalTargets, isSifEligibleByDate } from './fiscalTargets.js';
+import { getInvoiceFiscalTargets, isSalesSpec, isSifEligibleByDate, isSiiInvoiceEligibleByDate } from './fiscalTargets.js';
 
 /**
  * NEO serialises an AD `boolean` column either as a real JSON `true`/`false` or
@@ -92,9 +92,9 @@ export function isAnySiiRecordAccepted(invoice) {
  */
 export function getPendingSifTargets(specName, profile, invoice, territory = null, tbaiRecord = null, siiCutoverDate = null, tbaiCutoverDate = null) {
   const { showSii, showTbai } = getInvoiceFiscalTargets(specName, profile, territory);
-  // SII books by accounting date, not invoice date — mirrors isSifEligibleByDate's
-  // own doc and useFiscalStatus.js's siiEligible check.
-  const siiEligibleByDate = showSii && isSifEligibleByDate(invoice?.accountingDate, siiCutoverDate);
+  // ETP-6598: SII scope by date is direction-specific (sales: invoice date,
+  // purchases: accounting date) — see getSiiReferenceDate.
+  const siiEligibleByDate = showSii && isSiiInvoiceEligibleByDate(invoice, isSalesSpec(specName), siiCutoverDate);
   const tbaiEligibleByDate = showTbai
     && isSifEligibleByDate(invoice?.invoiceDate, tbaiCutoverDate ?? tbaiRecord?.tbaisystemdate);
 

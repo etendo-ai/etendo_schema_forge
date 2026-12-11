@@ -57,8 +57,12 @@ the registry. A run report states only what **changed**, in these three sentence
 * Resolved IMP-6 — actions-only view shipped (McpActionsView, commit bbfce9db).
 ```
 
-Then it updates the registry's master table + changelog, and recomputes **MARI** (registry §2.1). A
-run that flips marks without moving MARI has not improved the product.
+Then it updates the registry's master table + changelog. **It no longer recomputes MARI** (ETP-6649,
+2026-12-10): the published MARI is derived entirely from the weekly CI comparison run
+(`.github/workflows/mcp-kpis.yml` → etendo-kpis `agentic:load`), as
+`0.30 M2 + 0.30 min(100, 100/M1) + 0.25 success + 0.15 recovery` on Etendo's side. Delivery points and coverage stay in the registry as
+backlog tracking, outside the index. The paragraph below describes the registry MARI, whose series
+ends at 98 (2026-10-06).
 
 **Why MARI and not "% of IMPs resolved":** every count-based metric here shares one defect —
 discovering a new IMP makes it look worse, and discovery *is* the work. MARI weights outcome (60 %:

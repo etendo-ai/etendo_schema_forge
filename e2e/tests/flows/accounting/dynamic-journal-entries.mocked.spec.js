@@ -2,6 +2,7 @@ import { test, expect } from '../../helpers/test.js';
 import { readFileSync } from 'node:fs';
 import { login } from '../../helpers/auth.js';
 import { t } from '../../helpers/i18n.js';
+import { chooseReportOption } from '../../helpers/selectors.js';
 
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicJournalView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
@@ -33,7 +34,7 @@ const SKIP_MSG = 'needs VITE_FEATURE_FLAGS={"dynamic-reports":true} and E2E_DYNA
 const line = (group, day, no, dr, cr, account, extra = {}) => ({
   fact_acct_group_id: group, dateacct: day, entry_no: no, docbasetype: 'ARI', isreturn: 'N', document_type: 'AR Invoice',
   documentno: `F-${no}`, entry_family: 'invoice', bpname: 'Acme', entry_description: '', account_id: `A${account[0]}`,
-  account_no: account[0], account_name: account[1], amtacctdr: dr, amtacctcr: cr, ...extra,
+  account_no: account[0], account_name: account[1], amtacctdr: dr, amtacctcr: cr, entry_balanced: true, entry_partial: false, ...extra,
 });
 const ROWS = [
   line('G1', '2026-01-10', 1, 100, 0, ['430', 'Clientes']),
@@ -114,7 +115,7 @@ test.describe('Journal Entries — interactive view (ETP-6513)', () => {
     await expect(page.getByTestId('DynamicJournalView__line')).toHaveCount(0);
 
     await expect(page.getByTestId('DynamicJournalView__group')).toHaveCount(0);
-    await page.getByTestId('DynamicReportPanel__groupBy').selectOption('month');
+    await chooseReportOption(page, 'DynamicReportPanel__groupBy', 'month');
     await expect(page.getByTestId('DynamicJournalView__group')).toHaveCount(2);
     await expect(page.getByTestId('DynamicReportView__chip-groupBy')).toContainText(t('journalGroupMonth'));
 

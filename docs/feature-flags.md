@@ -127,11 +127,15 @@ complete; remove them, this section and the CI key together.
 
 ### Readiness
 
-Network configuration fetches have a four-second timeout (Datadog through the
+Network configuration fetches have an eight-second timeout (Datadog through the
 SDK's `withTimeout`, ConfigCat through `maxInitWaitTimeSeconds`). The bootstrap
-bounds provider readiness to five seconds, never rejects to application startup
+bounds provider readiness to ten seconds, never rejects to application startup
 and never blocks rendering. A provider that fails to load or initialize leaves
-the declared defaults in place. Synchronous hook reads use shipped defaults
+the declared defaults in place. A timed-out or aborted request of the flag SDK
+(for example in a context change) is logged as a warning through the OpenFeature
+logger installed by `initFeatureFlags` and reported as a `feature_flags_diagnostic`
+event (`reason: timeout`), not as a `console.error`; other SDK errors still reach
+the error log. Synchronous hook reads use shipped defaults
 before readiness and when evaluation fails. Provider/context/configuration
 events cause subscribers to reread; the readiness notification also rereads on
 the next microtask to account for OpenFeature provider installation ordering.
@@ -252,7 +256,10 @@ Its behaviour is documented in its topic doc and in `com.etendoerp.go`
 | `demo-data-transfer` | `demo-data-transfer` | Retired in `com.etendoerp.go` by ETP-5480 (`docs/feature-flags-and-tenant-upgrade.md`, "`demo-data-transfer` — retired"); the registry entry still awaits its retirement |
 | `environment-access-enforcement-off` | `environment-access-enforcement-kill-switch` | [Paid tenant infrastructure](paid-tenant-infrastructure.md) §3.7; local testing: [`stripe-local-testing.md`](stripe-local-testing.md) "The 402 body and the kill switch"; operating it: "Operating environment-access enforcement" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `fiscal-model-390` | `fiscal-model-390` | ETP-5716 (TTL 2027-01-01): hides the whole Modelo 390 — the catalog answer drops it and marks it `_unavailable`, and every surface (catalog drawer, declarations list, Organization's Modelo 390 section) reacts to that answer; [fiscal models guide](generated-custom-windows/fiscal-models.md) "Modelo 390 behind the backend-only flag `fiscal-model-390`"; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `dynamic-tax-report` | `dynamic-tax-report` | ETP-6618 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `TaxReportFlag` makes `TaxReportHandler` answer the interactive view (`response.data.view`: grouping, filters, search, sort, KPIs) and `generate_tax_report` advertise its parameters; off, the handler and the MCP schema are byte for byte as before. The browser reads `capabilities.dynamicTaxReport` off `SFWindowAccessMap` (`DYNAMIC_TAX_REPORT_CAPABILITY`, `useDynamicReportFlags`) to open `DynamicTaxView`; independent of `dynamic-reports`. No web key. Exports print `meta.taxes` (core `buildRenderTaxes`) only for the dynamic view. Not gated: the `@NeoExtension` migration of `TaxReportHandler` changes the MCP resource attribute `reportHandler` from `taxReportHandler` to `TaxReportHandler` whatever the flag says (as ETP-5581), so "byte for byte when off" covers the report answer and the tool schema, not that attribute; window guide: [`tax-report.md`](generated-custom-windows/tax-report.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `invoice-inbox` | `invoice-inbox` | ETP-6047 (TTL 2027-01-31, provisional). Backend-only, per account (lowercase `email` rules): gates the Invoice Inbox upload endpoint (evaluated at request entry, never in the OCR worker) and, through `capabilities.invoiceInbox` off `SFWindowAccessMap` (ETP-6049), the inbox menu entry and page. No web key: the browser only reads the capability. The page's Discard (batch bar and row trash, ETP-6049) calls the NEO action `POST /sws/neo/invoice-inbox/header/{id}/action/discard`, behind the same backend gate; with the flag off it answers `403 feature_disabled` and the SPA stops the batch. The table, window and read-only NEO spec ship unconditionally; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `psd2-sync-refresh` | `psd2-sync-refresh` | ETP-6500 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `Psd2SyncRefreshFlag` makes the manual bank sync (`financial-account-bank-connection` `sync`, REST and MCP `syncBank`) ask Salt Edge to refresh the connection first (waiting at most 20 s), then import; the answer adds `importedCount`, `refreshOutcome`, `nextRefreshInMinutes` and a coded, translated message. Off: the sync only reads what Salt Edge holds, as before. No web key; the SPA shows the backend message. Not gated: the `ClassicMessageRemap` (group D) translations of five PSD2 module messages (stale or inactive connection, fetch-interval warning, per-connection fetch error, no active connection) apply on every NEO and MCP exit, flag on or off. The scheduled process and Classic's Get Bank Statement never refresh; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
+| `custom-fields` | `custom-fields` | ETP-6587 (TTL 2027-03-31, placeholder until the alpha rollout, ETP-6592). Backend-only, per account (lowercase `email` rules): gates the custom fields feature (etendo-ai/etendo-ai#12): `CustomFieldsFlag` makes the `attribute-definition` NEO spec, and any list request carrying `attrGrid`/`attrFilters`/`attrSortDef`/`attrSortDir`, answer `403 feature_disabled` when off, and `capabilities.customFields` off `SFWindowAccessMap` gates the Settings entry (ETP-6589), the tab (ETP-6590) and the grid columns (ETP-6591). No web key: the browser only reads the capability. The Settings › *Custom fields* entry (`custom-fields` route, `CustomFieldsSettingsPage`) declares `"capability": ["customFields", "isAdminOrClientAdmin"]` (both required, see *Menu entries gated by a capability*) and the page gates itself on the same two keys (`CUSTOM_FIELDS_CAPABILITY`); page guide: [`custom-fields.md`](generated-custom-windows/custom-fields.md). The `ETGO_ATTR_*` tables ship unconditionally; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `sepa-remittances` | `sepa-remittances` | ETP-6148 (TTL 2027-03-31, provisional). Backend-only, per account (lowercase `email` rules): gates the automatic linking of the two SEPA remittance payment methods when a **Bank** financial account is created (manual create and bank-connection `createAndLink`, with lazy per-client provisioning; 409 `ETGO_RemittanceProvisioningConflict` on a race), the default SEPA mandate of a customer and the `remittance` spec (`403 feature_disabled` when off). There is no per-account «Admite remesas» switch and no `EM_ETGO_Allow_Remittance` column (removed in ETP-6148). The browser reads `capabilities.sepaRemittances` off `SFWindowAccessMap` (`SEPA_REMITTANCES_CAPABILITY`) for the menu entry, the page guard and the contact mandate section. The SPA shows no creditor identifier and no schemes. No web key. The remittance status is REM's own `REM_REMITTANCE.REMITTANCE_STATUS`, added in ETP-6148 on `feature/ETP-6148` and set by REM's processes; the remittance PR must be merged and its module built before this `com.etendoerp.go` change is deployed; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `sii-import-dua` | `sii-import-dua` | ETP-6284 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `SiiImportDuaFlag` gates turning the purchase-invoice "Importación con DUA" check (`etgoImportDua`) on, the tax-line writes and the `siiDeferredVat` action (`403 feature_disabled` when off, every channel); the browser reads `capabilities.siiImportDua` off `SFWindowAccessMap` (`SII_IMPORT_DUA_CAPABILITY`, `useSiiImportDuaEnabled`) for the Lines-tab check with its DUA and import-taxes cards, the SIF tab's F5 auto-switch and the Confirm of an import invoice without lines. No web key. Reads, the header DUA fields, `hasManualTaxLines` and `aeatsiiFacturaIds` are not gated; window guide: [`purchase-invoice.md`](generated-custom-windows/purchase-invoice.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `structured-address-for-sepa` | `structured-address-for-sepa` | ETP-5806 relaunch (TTL 2026-11-15, driven by [etendosoftware/etendo-ai#24](https://github.com/etendosoftware/etendo-ai/issues/24) — SEPA 2025 rulebooks ban unstructured addresses in remittance files from that date); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
@@ -280,6 +287,10 @@ section "`psd2-statement-import-settings` (ETP-6151)". Feature behaviour:
 [financial-account](generated-custom-windows/financial-account.md) and
 [financial-account-management](generated-custom-windows/financial-account-management.md).
 
+### Frontend-only flags
+
+`treasury-aging-reports` (ETP-6631, TTL placeholder 2027-03-31): web key `TREASURY_AGING_REPORTS` in `flag-keys.js`, **no backend evaluation** (`AgingReportHandler` answers the same either way). It opens `DynamicAgingView` for `aging-receivable` and `aging-payable` (ETP-6632) and nothing else: it no longer moves the menu (the Tesorería order is fixed, "Informes" right after "Condiciones de pago"). Visual gating only: access is enforced by the handler. Behaviour: [dynamic-reports](dynamic-reports.md) § "Aging reports" and [aging-receivable](generated-custom-windows/aging-receivable.md); retirement steps are in its `flags-registry.json` entry.
+
 **Ends can disagree.** SPA ON + backend OFF: link / createAndLink report success but the import-from date and
 grouping are not stored (the first sync imports everything), and delete shows the trash and notice but the
 backend answers the old 409. SPA OFF + backend ON: link / createAndLink with empty fields get a 400 whose
@@ -305,15 +316,23 @@ A backend-only flag reaches the sidebar through `SFWindowAccessMap`'s `capabilit
 | Key | Item shown when | While the map is null / loading |
 |---|---|---|
 | `"capability": "<key>"` | `capabilities[key] === true` | hidden (fails closed) |
+| `"capability": ["<key>", "<key>"]` (ETP-6589) | every listed key `=== true` | hidden (fails closed) |
 | `"hideWhenCapability": "<key>"` (ETP-6365) | `capabilities[key] !== true` | shown (the default) |
+
+The list form gates an entry on a flag capability AND a role capability at once, for a backend-only
+flag (no web key, so the `featureFlag` + `capability` pair of `api-keys` is not available): the only one
+today is Settings › *Custom fields*, `["customFields", "isAdminOrClientAdmin"]`. Code that compares
+`item.capability` to one key (the alternates set of SideMenu and the roles matrix, the support-session
+owner check) never matches a list, so a list-gated entry is never an alternate nor the owner entry.
 
 A pair — one entry with `capability: K`, its alternate with `hideWhenCapability: K` — is exactly one
 visible at a time, the alternate by default, so nobody sees both. When both open the same route,
 the alternate gets its own `name` and declares the shared route as a plain `path` (no query
 string): name-keyed lookups (React keys, test ids, `windowMap`, the command palette) never collide,
 links and the Copilot's window index (`windowRoutes.js`) go to `path`, the favorite label of the
-route follows the member visible now, and the roles matrix (`buildMenuWindowIndex`) prefers the
-non-alternate entry for the shared window id. The only pair today is `conversion-rates` /
+route follows the member visible now, and the roles matrix (`useMenuWindowIndex` →
+`buildMenuWindowIndex(capabilities)`, ETP-6388) places the shared window id under the member visible
+now; before the capabilities load it falls back to the non-alternate entry. The only pair today is `conversion-rates` /
 `conversion-rates-legacy` (`currency-conversion-v2`). Like every flag gate it hides an entry point,
 it is not an access boundary: the route and the backend decide on their own.
 

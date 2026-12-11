@@ -1204,6 +1204,90 @@ describe('useEntity', () => {
     });
   });
 
+  // ---------------------------------------------------------------------------
+  // Post-save merge: a nulled FK's stale $_identifier companion
+  // ---------------------------------------------------------------------------
+  //
+  // Core serialises no `<fk>$_identifier` for a null FK, so a save that clears an FK answers
+  // `{ account: null }` with NO `account$_identifier` key at all. The post-save merge
+  // (`{ ...prev, ...saved }`) then kept the previous label in whichever state still had it, and
+  // `dirtyHeaderFieldKeys` reported exactly that companion forever: Save stayed enabled and a
+  // second save PATCHed nothing but `updated` (ETP-5673, contacts payment method → account).
+
+  describe('post-save merge of a nulled FK identifier', () => {
+    const RECORD = {
+      id: 'bp-1',
+      name: 'Acme',
+      paymentMethod: 'pm-1',
+      'paymentMethod$_identifier': 'Transferencia',
+      account: 'acc-1',
+      'account$_identifier': 'Caja',
+      updated: '2026-10-16T10:00:00+00:00',
+    };
+    let patches;
+
+    // Echo the way core does: the written fields, with `$_identifier` only for a non-null FK.
+    function coreEcho(body) {
+      const row = { ...RECORD, ...body, updated: 'v2' };
+      for (const key of Object.keys(body)) {
+        if (body[key] == null) delete row[`${key}$_identifier`];
+      }
+      if (body.paymentMethod) row['paymentMethod$_identifier'] = 'Efectivo';
+      return row;
+    }
+
+    beforeEach(() => {
+      patches = [];
+      globalThis.fetch = vi.fn(async (url, opts) => {
+        if (opts?.method === 'PATCH' || opts?.method === 'PUT') {
+          const body = JSON.parse(opts.body);
+          patches.push(body);
+          return { ok: true, json: async () => ({ response: { data: [coreEcho(body)] } }) };
+        }
+        return { ok: true, json: async () => ({ response: { data: [] } }) };
+      });
+    });
+
+    function renderContact() {
+      return renderEntity('businessPartner', null, {
+        apiBaseUrl: 'http://localhost/sws/neo/contacts',
+        skipListFetch: true,
+      });
+    }
+
+    it('leaves the header clean after saving a cleared FK whose identifier the response omits', async () => {
+      const { result } = renderContact();
+      act(() => { result.current.handleSelect(RECORD); });
+
+      act(() => {
+        result.current.handleChange('paymentMethod', 'pm-2');
+        result.current.handleChange('paymentMethod$_identifier', 'Efectivo');
+        result.current.handleChange('account', null);
+        result.current.handleChange('account$_identifier', null);
+      });
+      await act(async () => { await result.current.handleSave({ silent: true }); });
+
+      expect(patches).toHaveLength(1);
+      expect(patches[0].account).toBeNull();
+      expect(result.current.dirtyHeaderFieldKeys).toEqual([]);
+      expect(result.current.isDirtyHeader).toBe(false);
+      // The read view must not keep showing the account that is no longer set.
+      expect(result.current.selected['account$_identifier']).toBeNull();
+    });
+
+    it('keeps the identifier of an FK the response omits but did not null', async () => {
+      const { result } = renderContact();
+      act(() => { result.current.handleSelect(RECORD); });
+
+      act(() => { result.current.handleChange('name', 'Acme 2'); });
+      await act(async () => { await result.current.handleSave({ silent: true }); });
+
+      expect(result.current.selected['account$_identifier']).toBe('Caja');
+      expect(result.current.editing['account$_identifier']).toBe('Caja');
+      expect(result.current.isDirtyHeader).toBe(false);
+    });
+  });
+
   describe('buildHeaders — Accept-Language locale propagation', () => {
     beforeEach(() => {
       globalThis.fetch = vi.fn().mockResolvedValue({
