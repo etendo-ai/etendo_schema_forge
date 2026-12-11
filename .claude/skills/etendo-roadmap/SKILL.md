@@ -116,6 +116,15 @@ has seen the diagnosis.
 - **Leave the bot's choices alone:** assignee, `Celula*` label, the `triage_*` columns of the row
   and its reviewed flag.
 
+### Pre-tickets for a flag missing in Datadog
+
+Monitor `131590919` ("etendo-go · Feature flags: la app usa un flag que no existe en Datadog") opens
+a pre-ticket when the code evaluates a key Datadog does not have. It is not a bug: the code falls
+back to its default, so nobody is affected and nobody can test the feature. The fix is to create the
+flag (`feature-debt` Step 5b): the flag's owner in `flags-registry.json` takes the issue, runs
+`make flags ARGS="create <key> --yes"` after the user's OK, and closes the issue with a comment
+(no code change, no Bug type). Precedents: #238, #329.
+
 ## 2. Route it to a repo
 
 The target repo is a rule, not a choice:
