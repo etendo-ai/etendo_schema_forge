@@ -71,6 +71,9 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   TARGET: 'target',
   // ETP-6239: `state` is denylisted by the payload policy, so the panel state travels as `panelState`.
   PANEL_STATE: 'panelState',
+  // GT-69: the plan key (catalog `planKey`) and its billing interval ('month' | 'year').
+  PLAN: 'plan',
+  BILLING_INTERVAL: 'billingInterval',
   TRIGGER: 'trigger',
   USERNAME: 'username',
   VALUE: 'value',
@@ -820,10 +823,46 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
   UPGRADE_SESSION_EXPIRED: defineEvent('upgrade_session_expired', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
   }),
+  // GT-69 — the plan funnel: plans viewed -> plan selected -> checkout submitted (payment started)
+  // -> payment completed. `source` is where the plans were shown: 'trial_expired' (the blocked
+  // screen) or 'upgrade' (the /upgrade Plan step).
+  UPGRADE_PLANS_VIEWED: defineEvent('upgrade_plans_viewed', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+    ],
+  }),
+  UPGRADE_PLAN_SELECTED: defineEvent('upgrade_plan_selected', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+      OBSERVABILITY_PROPERTY_KEYS.PLAN,
+      OBSERVABILITY_PROPERTY_KEYS.BILLING_INTERVAL,
+    ],
+  }),
+  // `trigger` is the link clicked: 'enterprise' (the Enterprise block) or 'header'.
+  UPGRADE_SALES_CONTACT_CLICKED: defineEvent('upgrade_sales_contact_clicked', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.SOURCE,
+      OBSERVABILITY_PROPERTY_KEYS.TRIGGER,
+    ],
+  }),
   UPGRADE_CHECKOUT_SUBMITTED: defineEvent('upgrade_checkout_submitted', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
       OBSERVABILITY_PROPERTY_KEYS.UPGRADE_ACTION,
+      OBSERVABILITY_PROPERTY_KEYS.PLAN,
+      OBSERVABILITY_PROPERTY_KEYS.BILLING_INTERVAL,
+    ],
+  }),
+  // Emitted once per purchase when the backend confirms the payment (the Stripe webhook), on the
+  // return from the hosted checkout — the same moment marketing's `purchase` is pushed.
+  UPGRADE_PAYMENT_COMPLETED: defineEvent('upgrade_payment_completed', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.PLAN,
+      OBSERVABILITY_PROPERTY_KEYS.BILLING_INTERVAL,
     ],
   }),
   // Currently unreachable from the frontend: Stripe's hosted checkout page

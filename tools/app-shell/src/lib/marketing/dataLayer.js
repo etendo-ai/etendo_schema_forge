@@ -26,6 +26,15 @@ const MAX_REMEMBERED = 50;
 
 let identifiedUserId = null;
 const pushedSteps = new Set();
+/** Whether this page load's account is internal (the team's or a test account). */
+let internalTraffic = false;
+
+/** Marketing's internal-traffic marker: GA4 filters out events carrying it. */
+export const INTERNAL_TRAFFIC = 'internal';
+/** The cookie the website's tag container reads too, so the team's browsers are left out there. */
+export const INTERNAL_COOKIE = 'etendo_internal';
+/** 90 days, renewed on every load with an internal session. */
+export const INTERNAL_COOKIE_MAX_AGE = 90 * 24 * 60 * 60;
 
 function dataLayerOf(win) {
   if (!win || !isGtmInstalled(win)) return null;
@@ -43,8 +52,49 @@ function dataLayerOf(win) {
 export function pushDataLayer(message, win = globalThis.window) {
   const dataLayer = dataLayerOf(win);
   if (!dataLayer) return false;
-  dataLayer.push(message);
+  // Each event repeats the marker: GA4 reads it per event, and a value GTM still holds is not
+  // relied on (marketing's spec).
+  dataLayer.push(internalTraffic && message?.event ? { ...message, traffic_type: INTERNAL_TRAFFIC } : message);
   return true;
+}
+
+function writeInternalCookie(win, doc) {
+  const hostname = win?.location?.hostname || '';
+  if (!doc || !hostname) return;
+  const onEtendo = hostname === 'etendo.ai' || hostname.endsWith('.etendo.ai');
+  const secure = win.location.protocol === 'https:';
+  const attributes = [
+    `${INTERNAL_COOKIE}=1`,
+    ...(onEtendo ? ['Domain=.etendo.ai'] : []),
+    'Path=/',
+    `Max-Age=${INTERNAL_COOKIE_MAX_AGE}`,
+    ...(secure ? ['Secure'] : []),
+    'SameSite=Lax',
+  ];
+  try {
+    doc.cookie = attributes.join('; ');
+  } catch {
+    // A browser that refuses the cookie only loses the website's exclusion.
+  }
+}
+
+/**
+ * Marketing's internal traffic (Dec 2026): when the backend says the account is the team's or a
+ * test account (`isInternal` of `/sws/go/me`), the dataLayer gets `traffic_type: 'internal'` and
+ * every later event repeats it, and the `etendo_internal` cookie is (re)written on `.etendo.ai` so
+ * the website is left out too. The cookie holds `1` and nothing else and survives the logout: it
+ * marks the browser, not the session. A real account changes nothing.
+ *
+ * @param {boolean} isInternal what the backend answered
+ * @param {{ win?: Window, doc?: Document }} [target]
+ * @returns {boolean} whether the marker was pushed now
+ */
+export function markInternalTraffic(isInternal, { win = globalThis.window, doc = globalThis.document } = {}) {
+  if (isInternal !== true) return false;
+  writeInternalCookie(win, doc);
+  if (internalTraffic) return false;
+  internalTraffic = true;
+  return pushDataLayer({ traffic_type: INTERNAL_TRAFFIC }, win);
 }
 
 /** `sign_up`, on an account created: `google` for a single sign-on, `email` for the form. */
@@ -77,7 +127,13 @@ export function pushUserIdentified(userId, win) {
 /** `logout`, which also clears the user GTM holds. */
 export function pushLogout(win) {
   identifiedUserId = null;
-  return pushDataLayer({ event: 'logout', user_id: null }, win);
+  const pushed = pushDataLayer({ event: 'logout', user_id: null }, win);
+  if (internalTraffic) {
+    // The next account of this tab must not inherit the marker; the cookie stays (see above).
+    internalTraffic = false;
+    pushDataLayer({ traffic_type: undefined }, win);
+  }
+  return pushed;
 }
 
 /**
@@ -226,5 +282,6 @@ function pushAuthSucceeded(properties, win) {
 /** Test seam: forgets what this page load already pushed. */
 export function resetDataLayerStateForTests() {
   identifiedUserId = null;
+  internalTraffic = false;
   pushedSteps.clear();
 }
