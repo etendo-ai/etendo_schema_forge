@@ -82,4 +82,3 @@ describe('computeRecordToolbarLayout minBadges (phone)', () => {
     assert.deepEqual(tight.hiddenBadges, ['b3']);
   });
 });
-

@@ -1252,4 +1252,3 @@ describe('SideMenu drawer variant (ETP-6655)', () => {
     expect(onClose).toHaveBeenCalledTimes(3);
   });
 });
-

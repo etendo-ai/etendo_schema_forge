@@ -162,4 +162,3 @@ describe('phone layout (ETP-6655)', () => {
     assert.deepEqual(dashboardWidgetStyle(ALL[6], { mobile: true }), { width: '100%', height: '328px' });
   });
 });
-

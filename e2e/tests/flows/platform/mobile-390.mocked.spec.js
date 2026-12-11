@@ -165,10 +165,14 @@ test.describe('Phone (390×844)', () => {
       expect(b.width, `widget ${i} width`).toBeGreaterThanOrEqual(340);
       expect(b.x + b.width).toBeLessThanOrEqual(PHONE.width + EDGE_TOLERANCE_PX);
     }
-    // The greeting headline (a truncating <h1>) is not clipped: its text fits its box.
-    const headline = page.locator('.dashboard-scroll h1').first();
+    // The greeting headline (a truncating <h1> in the fixed header, outside `.dashboard-scroll`)
+    // is not clipped, and its row stays inside the viewport.
+    const headline = page.getByTestId('dashboard-greeting-headline');
+    await expect(headline).toBeVisible();
     const fits = await headline.evaluate((el) => el.scrollWidth <= el.clientWidth);
     expect(fits, 'greeting headline is not clipped').toBe(true);
+    const row = await box(headline.locator('xpath=ancestor::div[contains(@class,"justify-between")][1]'));
+    expect(row.x + row.width).toBeLessThanOrEqual(PHONE.width + EDGE_TOLERANCE_PX);
     await expectNoHorizontalOverflow(page, PHONE);
     await evidence(page, testInfo, 'm2-home');
   });

@@ -49,7 +49,7 @@ export function DashboardGreeting({ username = '', onAskCopilot }) {
         </div>
         <div className="min-w-0">
           <p className="text-xs text-foreground leading-tight">{greeting}</p>
-          <h1 className="text-lg font-semibold leading-8 truncate">{ui('dashboardGreetingHeadline')}</h1>
+          <h1 className="text-lg font-semibold leading-8 truncate" data-testid="dashboard-greeting-headline">{ui('dashboardGreetingHeadline')}</h1>
         </div>
       </div>
       <div className="flex items-center gap-2 shrink-0">

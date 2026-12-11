@@ -8,7 +8,6 @@ vi.mock('@/i18n', () => ({
   useMenuLabel: () => (key) => key,
 }));
 
-
 import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi } from 'vitest';
 import LinesBottomSection, { TOTALS_COLUMN_WIDTH } from '../LinesBottomSection.jsx';

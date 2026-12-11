@@ -410,4 +410,3 @@ describe('DashboardPage — phone layout (ETP-6655)', () => {
     }
   });
 });
-

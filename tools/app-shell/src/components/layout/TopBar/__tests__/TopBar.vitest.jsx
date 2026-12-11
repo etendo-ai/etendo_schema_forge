@@ -1020,4 +1020,3 @@ describe('TopBar on a phone (ETP-6655)', () => {
     expect(screen.queryByTestId('topbar-open-navigation')).toBeNull();
   });
 });
-

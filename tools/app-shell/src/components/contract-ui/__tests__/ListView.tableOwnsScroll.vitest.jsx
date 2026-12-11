@@ -177,4 +177,3 @@ describe('ListView — phone card layout flag (ETP-6655)', () => {
     spy.mockRestore();
   });
 });
-
