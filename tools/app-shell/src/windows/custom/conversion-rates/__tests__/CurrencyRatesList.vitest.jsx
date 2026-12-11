@@ -11,7 +11,7 @@ vi.mock('@/i18n', () => ({
 
 import { fireEvent, render, screen, within } from '@testing-library/react';
 import { ROW_LIFT_HOVER_BORDERS } from '@/components/contract-ui/rowVisuals.js';
-import { CurrencyRatesList, ROW_SHADOW_LG, currencySubtitle } from '../CurrencyRatesList.jsx';
+import { CurrencyRatesList, ROW_SHADOW_LG, currencySubtitle, edgeRadius } from '../CurrencyRatesList.jsx';
 import { createZoneView } from '../conversionRatesModel.js';
 
 const MANUAL_ROW = {
@@ -123,6 +123,17 @@ describe('CurrencyRatesList — separators around an open currency', () => {
     expect(open.classList.contains('border-b-0')).toBe(true);
     expect(open.classList.contains('border-b')).toBe(false);
     expect(screen.getByTestId('convrate-expanded-USD').className).toContain('!border-b');
+  });
+});
+
+describe('CurrencyRatesList — hovered row inside the rounded card', () => {
+  it('a single rate row is rounded on both outer edges; the first and last only on theirs', () => {
+    renderList({ entry: { ...ENTRY, rows: [MANUAL_ROW] } });
+    const cls = screen.getByTestId(`convrate-row-${MANUAL_ROW.id}`).classList;
+    expect(cls.contains('rounded-t-[7px]') && cls.contains('rounded-b-[7px]')).toBe(true);
+    expect(edgeRadius(true, false)).toBe('rounded-t-[7px]');
+    expect(edgeRadius(false, true)).toBe('rounded-b-[7px]');
+    expect(edgeRadius(false, false)).toBe('');
   });
 });
 

@@ -201,10 +201,19 @@ const STICKY_ACTIONS = 'absolute inset-y-0 right-0 w-[136px] justify-end px-3 bg
 
 const RATE_CELL = 'px-3 py-2 text-sm leading-5 text-foreground';
 
-function RateRow({ row, iso, orgIso, onEdit, onDelete, deleting, zone, ui }) {
+/**
+ * Outer-corner radius of the first / last rate row: the card's 8px radius minus its 1px border, so
+ * the hovered (white, lifted) row follows the card's rounded inner edge instead of painting square
+ * corners over it. Exported for the test.
+ */
+export function edgeRadius(first, last) {
+  return [first ? 'rounded-t-[7px]' : '', last ? 'rounded-b-[7px]' : ''].filter(Boolean).join(' ');
+}
+
+function RateRow({ row, first = false, last = false, iso, orgIso, onEdit, onDelete, deleting, zone, ui }) {
   const validTo = dateDotTime(displayValidTo(row, zone));
   return (
-    <TableRow className={RATE_ROW} data-testid={`convrate-row-${row.id}`}>
+    <TableRow className={`${RATE_ROW} ${edgeRadius(first, last)}`} data-testid={`convrate-row-${row.id}`}>
       <TableCell className={RATE_CELL} data-testid="TableCell__convrate-from">{dateDotTime(formatWallClock(zone.show(row.validFromDate)))}</TableCell>
       <TableCell className={`${RATE_CELL} ${validTo ? '' : 'text-muted-foreground'}`} data-testid="TableCell__convrate-to">{validTo ?? '—'}</TableCell>
       <TableCell className={RATE_CELL} data-testid="TableCell__convrate-status">
@@ -302,10 +311,12 @@ export function CurrencyRatesList({
                               <RatesHeader entry={entry} orgIso={orgIso} ui={ui} data-testid="RatesHeader__c0495c" />
                             </TableHeader>
                             <TableBody>
-                              {entry.rows.map((row) => (
+                              {entry.rows.map((row, index) => (
                                 <RateRow
                                   key={row.id}
                                   row={row}
+                                  first={index === 0}
+                                  last={index === entry.rows.length - 1}
                                   iso={entry.isoCode}
                                   orgIso={orgIso}
                                   onEdit={onEdit}
