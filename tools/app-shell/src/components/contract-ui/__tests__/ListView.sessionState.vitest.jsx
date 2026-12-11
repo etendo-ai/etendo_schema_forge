@@ -62,6 +62,8 @@ vi.mock('@/hooks/useEntity', async () => {
         sortDirection,
         setSortColumn,
         setSortDirection,
+        // ETP-6654 — like the real hook: the resolved sort key of the current sort column.
+        listQueryKey: `${options?.columnDefs?.[sortColumn]?.backendSortKey ?? sortColumn} ${sortDirection}`,
       };
     },
   };
@@ -972,6 +974,26 @@ describe('ListView session state — static columns reach the first request (ETP
     expect(capturedEntityOptions.trailingFilter).toContain('criteria=');
   });
 
+  it('reloads page 0 once when a Table without listColumns reports the keys that change the query; never for a static one', () => {
+    // Sort only: no filter, so the reload can only come from the resolved query (`listQueryKey`).
+    seed({ advancedFilter: undefined });
+    function LateTable(props) {
+      tableProps = props;
+      const { onColumnsReady } = props;
+      useEffect(() => { onColumnsReady?.(STATIC_COLUMNS); }, [onColumnsReady]);
+      return <table data-testid="mock-table"><tbody /></table>;
+    }
+    refreshMock.mockClear();
+    const { unmount } = render(<ListView {...defaultProps} Table={StaticTable} />);
+    const staticCalls = refreshMock.mock.calls.length;
+    unmount();
+
+    refreshMock.mockClear();
+    render(<ListView {...defaultProps} Table={LateTable} />);
+    // salePrice asc → eTGOSalePrice asc: the resolved query moved, so exactly one more reload.
+    expect(refreshMock.mock.calls.length).toBe(staticCalls + 1);
+  });
+
   it('an explicit initialColumns prop wins over Table.listColumns', () => {
     seed();
     const explicit = [{ key: 'documentNo', column: 'AD_DocumentNo', label: 'Doc No', backendSortKey: 'explicitKey' }];
@@ -1016,11 +1038,16 @@ describe('ListView session state — static columns reach the first request (ETP
       expect(capturedEntityOptions.columnFilters).toEqual({});
     });
 
-    it('keeps the restored filter while access is still loading', () => {
+    it('keeps the gated filter out of the request while access is loading, then sends it once the capability arrives', () => {
       authValue = { capabilities: {}, accessLoaded: false };
       seedAcct();
-      render(<ListView {...defaultProps} Table={GatedTable} />);
+      const { rerender } = render(<ListView {...defaultProps} Table={GatedTable} />);
 
+      expect(entityOptionsLog[0].columnFilters).toEqual({});
+      expect(capturedEntityOptions.columnFilters).toEqual({});
+
+      authValue = { capabilities: { showAccountingFields: true }, accessLoaded: true };
+      rerender(<ListView {...defaultProps} Table={GatedTable} />);
       expect(capturedEntityOptions.columnFilters).toEqual({ acct: { operator: 'equals', value: '1' } });
     });
 

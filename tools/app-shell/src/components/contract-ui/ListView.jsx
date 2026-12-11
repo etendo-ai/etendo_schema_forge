@@ -878,12 +878,18 @@ export function ListView({
 
   const { initialSortColumn, initialSortDirection } = parseListSortBy(listSortBy);
 
+  // ETP-6654 — while the role's access is still loading every gated column reads as hidden: keep a
+  // restored filter on one out of the request (the drop effect below decides once it loads).
+  const requestColumnFilters = accessLoaded
+    ? columnFilters
+    : Object.fromEntries(Object.entries(columnFilters).filter(([key]) => !gatedColumnKeys.has(key)));
+
   const hook = useEntity(entity, null, {
     token,
     apiBaseUrl,
     baseFilter: effectiveFilter,
     columnDefs,
-    columnFilters,
+    columnFilters: requestColumnFilters,
     trailingFilter: advancedFilterPart,
     specName: windowName,
     // ETP-4994 — seed the hook with the sort the user left behind, if any. Deliberately NOT

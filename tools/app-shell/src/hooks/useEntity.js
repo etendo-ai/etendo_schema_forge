@@ -475,19 +475,12 @@ function extractCriteriaFromFilter(filterStr, queryParams) {
 }
 
 /**
- * Merge all filter layers into a single `criteria=...` param.
- *
- * Composition order (all AND):
- *   baseFilter (window-scope: subset + quick) → columnFilters (status/date/search) → trailingFilter (funnel)
- *
- * Emitting separate `criteria=` params silently drops all but one on the backend,
- * so everything must collapse into one array. If any sub-entry is an AdvancedCriteria
- * (e.g. the funnel's OR block), wrap the whole result in an outer AdvancedCriteria AND
- * so the OR stays parenthesized.
- */
-/**
  * The page request of a list query: the resolved query (`buildListQuery`) plus its row window.
  * Param order is kept (_sortBy, _startRow, _endRow, then the filters).
+ *
+ * @param {URLSearchParams} query  the resolved page-0 query (`buildListQuery`)
+ * @param {number} start  first row of the page
+ * @returns {URLSearchParams}
  */
 function withRowWindow(query, start) {
     const params = new URLSearchParams();
@@ -498,6 +491,17 @@ function withRowWindow(query, start) {
     return params;
 }
 
+/**
+ * Merge all filter layers into a single `criteria=...` param.
+ *
+ * Composition order (all AND):
+ *   baseFilter (window-scope: subset + quick) → columnFilters (status/date/search) → trailingFilter (funnel)
+ *
+ * Emitting separate `criteria=` params silently drops all but one on the backend,
+ * so everything must collapse into one array. If any sub-entry is an AdvancedCriteria
+ * (e.g. the funnel's OR block), wrap the whole result in an outer AdvancedCriteria AND
+ * so the OR stays parenthesized.
+ */
 function applyFilterParams(queryParams, baseFilter, columnFilters, columnDefs, trailingFilter) {
     const baseCriteria = extractCriteriaFromFilter(baseFilter, queryParams);
 
