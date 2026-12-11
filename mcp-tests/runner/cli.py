@@ -1573,7 +1573,8 @@ async def _assess_target(target: dict[str, Any], platform: str | None, server: d
             if freshness:
                 fresh = await fixtures.assess_freshness(
                     checklist, call=call, tools=live, target=target,
-                    fixture=fixture, baseline=baseline, manifest=manifest, now=_now_ms())
+                    fixture=fixture, baseline=baseline, manifest=manifest, now=_now_ms(),
+                    snapshot=fixtures.read_snapshot(target["name"]))
     except Exception as exc:  # noqa: BLE001 - the session itself failed: nothing is known
         return None, None, f"baseline/freshness read failed: {type(exc).__name__}: {exc}"
     if baseline:
