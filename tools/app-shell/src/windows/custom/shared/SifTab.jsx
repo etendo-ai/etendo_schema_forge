@@ -334,12 +334,12 @@ function isErrorRegistralReadOnly(data, accessReadOnly) {
  * number, status and the AEAT error. Rendered only when there is more than one record, so an
  * ordinary invoice keeps showing just the header status.
  */
-export function SiiRecordsList({ records, ui }) {
+export function SiiRecordsList({ records, ui, 'data-testid': testId = 'SiiRecordsList' }) {
   if (!Array.isArray(records) || records.length < 2) return null;
   const anyPending = records.some(record => record?.pending === true);
   return (
-    <div className="col-span-2 flex flex-col gap-2" data-testid="SiiRecordsList">
-      <Label className="text-xs font-medium text-muted-foreground">{ui('sifDataTabs.siiRecords.title')}</Label>
+    <div className="col-span-2 flex flex-col gap-2" data-testid={testId}>
+      <Label className="text-xs font-medium text-muted-foreground" data-testid="Label__b99c8b">{ui('sifDataTabs.siiRecords.title')}</Label>
       <div className="border border-border/40 rounded-md overflow-hidden">
         <table className="w-full text-xs">
           <thead className="bg-muted/40 text-muted-foreground">
@@ -359,7 +359,7 @@ export function SiiRecordsList({ records, ui }) {
                 <td className="px-2 py-1.5 font-medium">{record.type}</td>
                 <td className="px-2 py-1.5 font-mono break-all">{record.number}</td>
                 <td className="px-2 py-1.5">
-                  <SiiStatusBadge estado={record.estado} eligible ui={ui} size="sm" />
+                  <SiiStatusBadge estado={record.estado} eligible ui={ui} size="sm" data-testid="SiiStatusBadge__b99c8b" />
                 </td>
                 <td className="px-2 py-1.5 text-muted-foreground break-words">
                   {record.accepted && record.estado === 'CO' ? '' : (record.motivo || '')}
@@ -775,7 +775,7 @@ export default function SifTab({
                 </div>
               </Field>
             )}
-            <SiiRecordsList records={getSiiRecords(data)} ui={ui} data-testid="SiiRecordsList__b99c8b" />
+            <SiiRecordsList records={getSiiRecords(data)} ui={ui} data-testid="SiiRecordsList" />
             <SifAttachmentsSection
               tableName="aeatsii_facturas"
               recordId={data?.aeatsiiFacturaId}
