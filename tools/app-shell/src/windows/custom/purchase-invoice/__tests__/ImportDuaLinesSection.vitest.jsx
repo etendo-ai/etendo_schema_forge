@@ -24,6 +24,11 @@ vi.mock('@/windows/custom/shared/SiiImportDuaSection.jsx', async () => {
       'data-testid': 'stub-dua-block', 'data-required': String(duaRequired), 'data-step': String(step),
       'data-date-field': dateReference?.field, 'data-read-only': String(readOnly),
     }, children),
+    // The real checkbox is covered in SiiImportDuaSection.vitest.js; here only its wiring.
+    SiiMultiDuaCheckbox: ({ checked, onChange, readOnly }) => createElement('input', {
+      type: 'checkbox', 'data-testid': 'Checkbox__siiMultiDua', checked, disabled: readOnly,
+      onChange: e => onChange?.('aeatsiiMultiDua', e.target.checked),
+    }),
     useSiiImportDuaEnabled: () => caps.importDua,
     duaDateReference: sii => (sii
       ? { field: 'aeatsiiFechaRegCont', hintKey: 'sifDataTabs.dua.dateAfterAccountingDate' }
@@ -299,5 +304,67 @@ describe('ImportDuaLinesSection — import taxes wait for the saved check', () =
   it('does not wait when the caller does not pass the saved record', () => {
     renderSection(edited);
     expect(screen.getByTestId('stub-import-taxes')).toHaveAttribute('data-save-header-first', 'false');
+  });
+});
+
+describe('ImportDuaLinesSection — grey container header: Múltiples DUA checkbox and collapse chevron', () => {
+  beforeEach(() => { fiscal.profile = 'sii'; fiscal.earliestSiiCutoverDate = '2020-01-01'; });
+
+  const checked = { ...draft, etgoImportDua: true, accountingDate: '2026-11-01' };
+
+  it('switch off: the grey bar shows the switch and an inert chevron, no checkbox, no body', () => {
+    renderSection({ ...draft, etgoImportDua: false });
+    const container = screen.getByTestId('ImportDuaLinesSection__container');
+    expect(container).toContainElement(screen.getByTestId('Switch__importDua'));
+    const chevron = screen.getByTestId('Button__importDuaCollapse');
+    expect(container).toContainElement(chevron);
+    expect(chevron).toBeDisabled();
+    expect(chevron).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTestId('Checkbox__siiMultiDua')).toBeNull();
+    expect(screen.queryByTestId('ImportDuaLinesSection__body')).toBeNull();
+  });
+
+  it('switch on: header carries the Múltiples DUA checkbox bound to aeatsiiMultiDua', () => {
+    const { onFieldChange } = renderSection({ ...checked, aeatsiiMultiDua: 'N' });
+    const header = screen.getByTestId('ImportDuaLinesSection__header');
+    const box = screen.getByTestId('Checkbox__siiMultiDua');
+    expect(header).toContainElement(box);
+    expect(box).not.toBeChecked();
+    fireEvent.click(box);
+    expect(onFieldChange).toHaveBeenCalledWith('aeatsiiMultiDua', true);
+  });
+
+  it('shows the checkbox checked for a stored Y and read-only on a sent invoice', () => {
+    renderSection({ ...checked, aeatsiiMultiDua: 'Y', aeatsiiIssent: 'Y' });
+    const box = screen.getByTestId('Checkbox__siiMultiDua');
+    expect(box).toBeChecked();
+    expect(box).toBeDisabled();
+  });
+
+  it('the chevron folds and unfolds the body without writing, and keeps it mounted', () => {
+    const { onFieldChange } = renderSection(checked);
+    const chevron = screen.getByTestId('Button__importDuaCollapse');
+    const body = screen.getByTestId('ImportDuaLinesSection__body');
+    expect(chevron).not.toBeDisabled();
+    expect(chevron).toHaveAttribute('aria-expanded', 'true');
+    expect(chevron).toHaveAttribute('aria-controls', body.id);
+    expect(body).not.toHaveAttribute('hidden');
+    const collapseLabel = chevron.getAttribute('aria-label');
+    expect(collapseLabel).toBeTruthy();
+
+    fireEvent.click(chevron);
+    expect(chevron).toHaveAttribute('aria-expanded', 'false');
+    expect(chevron.getAttribute('aria-label')).toBeTruthy();
+    expect(chevron.getAttribute('aria-label')).not.toBe(collapseLabel);
+    expect(body).toHaveAttribute('hidden');
+    // Folded, not unmounted: unsaved import tax rows survive; the switch stays on.
+    expect(screen.getByTestId('stub-import-taxes')).toBeInTheDocument();
+    expect(screen.getByTestId('Switch__importDua')).toBeChecked();
+    expect(screen.getByTestId('Checkbox__siiMultiDua')).toBeInTheDocument();
+
+    fireEvent.click(chevron);
+    expect(chevron).toHaveAttribute('aria-expanded', 'true');
+    expect(body).not.toHaveAttribute('hidden');
+    expect(onFieldChange).not.toHaveBeenCalled();
   });
 });

@@ -490,7 +490,7 @@ describe('SiiImportTaxesSection — the card', () => {
 
   it('asks to save the invoice first while it is unsaved, with no request', () => {
     renderCard({ recordId: null });
-    expect(screen.getByTestId('SiiImportTaxesSection__card__title')).toHaveTextContent('sifDataTabs.importTaxes.title');
+    expect(screen.getByTestId('SiiImportTaxesSection__card__title')).toHaveTextContent('sifDataTabs.importTaxes.titleCount');
     expect(screen.queryByTestId('SiiImportTaxesSection__card__subtitle')).not.toBeInTheDocument();
     expect(screen.getByTestId('SiiImportTaxesSection__saveFirst')).toHaveTextContent('sifDataTabs.importTaxes.saveFirst');
     expect(mockApiFetch).not.toHaveBeenCalled();
@@ -697,7 +697,7 @@ describe('SiiImportTaxesSection — the card', () => {
     serverRows = [SERVER_ROW, { ...SERVER_ROW, id: 'tl-comp', tax: 'comp21', 'tax$_identifier': 'Importaciones 21%=0%', taxableAmount: -100, taxAmount: 0 }, AUTO_ROW];
     renderCard();
     await screen.findByTestId('SiiImportTaxesSection__row_tl-1');
-    expect(screen.getByTestId('SiiImportTaxesSection__card__title')).toHaveTextContent('sifDataTabs.importTaxes.title');
+    expect(screen.getByTestId('SiiImportTaxesSection__card__title')).toHaveTextContent('sifDataTabs.importTaxes.titleCount');
     expect(screen.queryByTestId('SiiImportTaxesSection__card__step')).toBeNull();
     expect(screen.queryByTestId('SiiImportTaxesSection__summary')).toBeNull();
     expect(screen.getByTestId('SiiImportTaxesSection__duaTotalLabel')).toHaveTextContent('sifDataTabs.importTaxes.duaTotal');
@@ -706,6 +706,47 @@ describe('SiiImportTaxesSection — the card', () => {
     // The per-row amounts stay.
     expect(screen.getAllByTestId('SiiImportTaxesSection__amount').length).toBeGreaterThan(0);
     expect(screen.getByTestId('Button__siiImportTaxAdd')).toBeInTheDocument();
+  });
+
+  it('new design: heading carries the row count, one white card holds table + footer (add left, Total DUA right)', async () => {
+    serverRows = [SERVER_ROW, AUTO_ROW];
+    const uiWithParams = (key, params) => (params ? `${key}:${JSON.stringify(params)}` : key);
+    renderCard({ ui: uiWithParams, deferredVat: true, data: { id: RECORD, 'currency$_identifier': 'EUR' } });
+    await screen.findByTestId('SiiImportTaxesSection__row_tl-1');
+    expect(screen.getByTestId('SiiImportTaxesSection__card__title'))
+      .toHaveTextContent('sifDataTabs.importTaxes.titleCount:{"count":1}');
+    const card = screen.getByTestId('SiiImportTaxesSection__tableWrap');
+    expect(card.className).toContain('bg-card');
+    expect(screen.getByTestId('SiiImportTaxesSection__thead').className).toContain('bg-card');
+    expect(screen.getByTestId('SiiImportTaxesSection__thead').className).not.toContain('bg-muted');
+    const footer = screen.getByTestId('SiiImportTaxesSection__footer');
+    expect(card).toContainElement(footer);
+    expect(footer).toContainElement(screen.getByTestId('Button__siiImportTaxAdd'));
+    expect(footer).toContainElement(screen.getByTestId('Button__siiImportTaxCompensate'));
+    expect(footer).toContainElement(screen.getByTestId('SiiImportTaxesSection__duaTotal'));
+    // Link-style actions (underlined text), and the delete icon in the destructive colour.
+    expect(screen.getByTestId('Button__siiImportTaxAdd').className).toContain('underline');
+    expect(screen.getByTestId('Button__siiImportTaxCompensate').className).toContain('underline');
+    expect(screen.getByTestId('Button__siiImportTaxDelete').className).toContain('text-destructive');
+  });
+
+  it('new design: an editable invoice with no rows shows the card with only its footer actions', async () => {
+    serverRows = [AUTO_ROW];
+    renderCard();
+    const footer = await screen.findByTestId('SiiImportTaxesSection__footer');
+    expect(screen.queryByTestId('SiiImportTaxesSection__table')).toBeNull();
+    expect(footer).toContainElement(screen.getByTestId('Button__siiImportTaxAdd'));
+    expect(screen.queryByTestId('SiiImportTaxesSection__duaTotal')).toBeNull();
+  });
+
+  it('new design: read-only keeps the Total DUA in the footer, with no add buttons', async () => {
+    serverRows = [SERVER_ROW, AUTO_ROW];
+    renderCard({ readOnly: true });
+    await screen.findByTestId('SiiImportTaxesSection__row_tl-1');
+    const footer = screen.getByTestId('SiiImportTaxesSection__footer');
+    expect(footer).toContainElement(screen.getByTestId('SiiImportTaxesSection__duaTotal'));
+    expect(screen.queryByTestId('SiiImportTaxesSection__footerActions')).toBeNull();
+    expect(screen.queryByTestId('Button__siiImportTaxAdd')).toBeNull();
   });
 
   it('Multiple DUA: the per-line DUA carries the asterisk only when SII requires it', async () => {

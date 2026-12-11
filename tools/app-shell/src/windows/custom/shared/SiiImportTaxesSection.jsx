@@ -25,8 +25,10 @@ import { isDuaDateAfterAccountingDate, useSiiImportDuaEnabled } from '@/windows/
  * import-with-DUA block of the Lines tab, rendered inside it right after the DUA data
  * (`SiiImportDuaSection` children, mounted by `ImportDuaLinesSection` while the header check
  * "Importación con DUA" is on), behind the same `siiImportDua` capability
- * (`useSiiImportDuaEnabled`). Independent of SII. Its only summary is the "Total DUA" line under
- * the table (`importDuaTotal`: base + cuota of the import rows, compensatory "=0%" rows excluded —
+ * (`useSiiImportDuaEnabled`). Independent of SII. Layout: an "Impuestos de importación (N)"
+ * heading (N = rows shown), then one white bordered card holding the table and a footer row with
+ * the link-style "Añadir impuesto" / "Añadir línea compensatoria" actions on the left and the
+ * "Total DUA" on the right. Its only summary is that "Total DUA" (`importDuaTotal`: base + cuota of the import rows, compensatory "=0%" rows excluded —
  * the same figure the SII module sends as the DUA total, `SIISOAPUtils.createDeferredVATInvoicesRegistry`).
  * The invoice totals panel below the Lines tab already includes the manual rows
  * (C_INVOICETAX_TRG2 adds their tax amount to the grand total) and shows their tax amount on a row
@@ -406,6 +408,8 @@ export function rateLabel(row, rateMap) {
 const CELL_X = 'px-3';
 const CONTROL = 'h-9 text-sm';
 const COLUMN_ALIGN = { left: 'text-left', right: 'text-right' };
+// Link-style footer action of the table card (design: underlined text with a leading plus).
+const LINK_ACTION = 'h-auto px-0 py-1 gap-1.5 text-sm font-medium text-foreground underline underline-offset-4';
 
 /**
  * Fixed column widths (table-layout: fixed) so header and body cells share their geometry:
@@ -603,6 +607,7 @@ function ImportTaxRow({
             aria-label={ui('delete')}
             onClick={() => onDelete(row)}
             disabled={disabled}
+            className="text-destructive hover:text-destructive"
             data-testid="Button__siiImportTaxDelete">
             <TrashIcon data-testid="Trash2__siiImportTax" />
           </Button>
@@ -954,11 +959,95 @@ function ImportTaxesBlock({
     }
   };
 
+  const showTotal = duaTotal != null;
+  const tableCard = (rows.length > 0 || editable || showTotal) && (
+    <div className="overflow-hidden rounded-lg border border-border bg-card" data-testid="SiiImportTaxesSection__tableWrap">
+      {rows.length > 0 && (
+        <table className="w-full table-fixed text-sm" data-testid="SiiImportTaxesSection__table">
+          <ImportTaxColGroup editable={editable} data-testid="ImportTaxColGroup__siiImportTax" />
+          <thead className="bg-card" data-testid="SiiImportTaxesSection__thead">
+            <tr className="border-b border-border/60" data-testid="SiiImportTaxesSection__headRow">
+              <HeaderCell required={editable} testId="SiiImportTaxesSection__thTax" data-testid="HeaderCell__tax">{ui('tax')}</HeaderCell>
+              <HeaderCell align="right" testId="SiiImportTaxesSection__thRate" data-testid="HeaderCell__rate">{ui('sifDataTabs.importTaxes.rate')}</HeaderCell>
+              <HeaderCell required={editable} align="right" testId="SiiImportTaxesSection__thBase" data-testid="HeaderCell__base">
+                {ui('sifDataTabs.importTaxes.taxableAmount')}
+              </HeaderCell>
+              <HeaderCell align="right" testId="SiiImportTaxesSection__thAmount" data-testid="HeaderCell__amount">
+                {ui('sifDataTabs.importTaxes.taxAmount')}
+              </HeaderCell>
+              {editable && <th aria-hidden="true" data-testid="SiiImportTaxesSection__thActions" />}
+            </tr>
+          </thead>
+          {rows.map(row => (
+            <ImportTaxRow
+              key={row.key}
+              ui={ui}
+              row={row}
+              multiDua={multiDua}
+              duaRequired={duaRequired}
+              editable={editable}
+              currency={currency}
+              locale={locale}
+              rateMap={rateMap}
+              taxCatalogs={taxCatalogs}
+              token={token}
+              onTaxChange={onTaxChange}
+              onBaseCommit={onBaseCommit}
+              onDuaChange={onDuaChange}
+              onDuaBlur={onDuaBlur}
+              onDateChange={onDateChange}
+              onDelete={onDelete}
+              data-testid="ImportTaxRow__siiImportTax" />
+          ))}
+        </table>
+      )}
+      {(editable || showTotal) && (
+        <div
+          className={`flex flex-wrap items-center justify-between gap-x-6 gap-y-2 ${CELL_X} py-2 ${rows.length > 0 ? 'border-t border-border/60' : ''}`}
+          data-testid="SiiImportTaxesSection__footer">
+          {editable ? (
+            <div className="flex flex-wrap items-center gap-x-4 gap-y-1" data-testid="SiiImportTaxesSection__footerActions">
+              <Button
+                type="button"
+                variant="link"
+                onClick={() => setRows(prev => [...prev, newDraftRow()])}
+                className={LINK_ACTION}
+                data-testid="Button__siiImportTaxAdd">
+                <PlusIcon data-testid="Plus__siiImportTax" />
+                {ui('sifDataTabs.importTaxes.add')}
+              </Button>
+              {deferredVat && (
+                <span title={compensationHint ?? undefined} className="inline-flex" data-testid="SiiImportTaxesSection__compensateWrap">
+                  <Button
+                    type="button"
+                    variant="link"
+                    onClick={addCompensatoryLines}
+                    disabled={Boolean(compensationHint) || compensating}
+                    className={LINK_ACTION}
+                    data-testid="Button__siiImportTaxCompensate">
+                    <PlusIcon data-testid="Plus__siiImportTaxCompensate" />
+                    {ui(onlyUpdates ? 'sifDataTabs.importTaxes.updateCompensatory' : 'sifDataTabs.importTaxes.addCompensatory')}
+                  </Button>
+                </span>
+              )}
+            </div>
+          ) : <span aria-hidden="true" data-testid="SiiImportTaxesSection__footerSpacer" />}
+          {showTotal && (
+            <div className="ml-auto flex items-center gap-8 text-sm font-semibold text-foreground" data-testid="SiiImportTaxesSection__duaTotal">
+              <span className="text-xs" data-testid="SiiImportTaxesSection__duaTotalLabel">{ui('sifDataTabs.importTaxes.duaTotal')}</span>
+              <span className="tabular-nums" data-testid="SiiImportTaxesSection__duaTotalValue">{formatCurrency(currency, duaTotal)}</span>
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+
   return (
-    <section className="space-y-4 border-t border-border pt-4" data-testid="SiiImportTaxesSection__card">
+    <section className="space-y-2" data-testid="SiiImportTaxesSection__card">
       <header data-testid="SiiImportTaxesSection__card__header">
-        <span className="text-sm font-semibold text-foreground leading-5" data-testid="SiiImportTaxesSection__card__title">
-          {ui('sifDataTabs.importTaxes.title')}
+        <span className="text-sm font-medium text-foreground leading-5" data-testid="SiiImportTaxesSection__card__title">
+          {ui('sifDataTabs.importTaxes.titleCount', { count: rows.length })}
         </span>
       </header>
       {!recordId ? (
@@ -967,53 +1056,7 @@ function ImportTaxesBlock({
         </p>
       ) : (
         <>
-          {rows.length > 0 && (
-            <div className="overflow-hidden rounded-lg border border-border" data-testid="SiiImportTaxesSection__tableWrap">
-              <table className="w-full table-fixed text-sm" data-testid="SiiImportTaxesSection__table">
-                <ImportTaxColGroup editable={editable} data-testid="ImportTaxColGroup__siiImportTax" />
-                <thead className="bg-muted" data-testid="SiiImportTaxesSection__thead">
-                  <tr className="border-b border-border/60" data-testid="SiiImportTaxesSection__headRow">
-                    <HeaderCell required={editable} testId="SiiImportTaxesSection__thTax" data-testid="HeaderCell__tax">{ui('tax')}</HeaderCell>
-                    <HeaderCell align="right" testId="SiiImportTaxesSection__thRate" data-testid="HeaderCell__rate">{ui('sifDataTabs.importTaxes.rate')}</HeaderCell>
-                    <HeaderCell required={editable} align="right" testId="SiiImportTaxesSection__thBase" data-testid="HeaderCell__base">
-                      {ui('sifDataTabs.importTaxes.taxableAmount')}
-                    </HeaderCell>
-                    <HeaderCell align="right" testId="SiiImportTaxesSection__thAmount" data-testid="HeaderCell__amount">
-                      {ui('sifDataTabs.importTaxes.taxAmount')}
-                    </HeaderCell>
-                    {editable && <th aria-hidden="true" data-testid="SiiImportTaxesSection__thActions" />}
-                  </tr>
-                </thead>
-                  {rows.map(row => (
-                    <ImportTaxRow
-                      key={row.key}
-                      ui={ui}
-                      row={row}
-                      multiDua={multiDua}
-                      duaRequired={duaRequired}
-                      editable={editable}
-                      currency={currency}
-                      locale={locale}
-                      rateMap={rateMap}
-                      taxCatalogs={taxCatalogs}
-                      token={token}
-                      onTaxChange={onTaxChange}
-                      onBaseCommit={onBaseCommit}
-                      onDuaChange={onDuaChange}
-                      onDuaBlur={onDuaBlur}
-                      onDateChange={onDateChange}
-                      onDelete={onDelete}
-                      data-testid="ImportTaxRow__siiImportTax" />
-                  ))}
-              </table>
-            </div>
-          )}
-          {duaTotal != null && (
-            <div className="flex justify-end gap-6 px-3 text-sm font-semibold text-foreground" data-testid="SiiImportTaxesSection__duaTotal">
-              <span data-testid="SiiImportTaxesSection__duaTotalLabel">{ui('sifDataTabs.importTaxes.duaTotal')}</span>
-              <span className="tabular-nums" data-testid="SiiImportTaxesSection__duaTotalValue">{formatCurrency(currency, duaTotal)}</span>
-            </div>
-          )}
+          {tableCard}
           {multiDua && rows.some(r => isDuaDateAfterAccountingDate(r.aeatsiiFechaDua, accountingRegisterDate)) && (
             <InfoBanner
               tone="warning"
@@ -1041,31 +1084,6 @@ function ImportTaxesBlock({
             <p className="text-xs text-muted-foreground" data-testid="SiiImportTaxesSection__empty">
               {ui('sifDataTabs.importTaxes.empty')}
             </p>
-          )}
-          {editable && (
-            <div className="flex flex-wrap items-center gap-2" data-testid="SiiImportTaxesSection__footerActions">
-              <button
-                type="button"
-                onClick={() => setRows(prev => [...prev, newDraftRow()])}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-dashed border-border-control px-3 py-1.5 text-sm font-medium text-foreground hover:bg-muted"
-                data-testid="Button__siiImportTaxAdd">
-                <PlusIcon className="h-4 w-4" data-testid="Plus__siiImportTax" />
-                {ui('sifDataTabs.importTaxes.add')}
-              </button>
-              {deferredVat && (
-                <span title={compensationHint ?? undefined} className="inline-flex" data-testid="SiiImportTaxesSection__compensateWrap">
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="sm"
-                    onClick={addCompensatoryLines}
-                    disabled={Boolean(compensationHint) || compensating}
-                    data-testid="Button__siiImportTaxCompensate">
-                    {ui(onlyUpdates ? 'sifDataTabs.importTaxes.updateCompensatory' : 'sifDataTabs.importTaxes.addCompensatory')}
-                  </Button>
-                </span>
-              )}
-            </div>
           )}
         </>
       )}

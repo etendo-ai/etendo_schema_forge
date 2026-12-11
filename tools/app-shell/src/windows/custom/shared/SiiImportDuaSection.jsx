@@ -3,23 +3,23 @@ import { Label } from '@/components/ui/label';
 import { Input } from '@/components/ui/input';
 import { DateField } from '@/components/ui/date-field';
 import RequiredMark from '@/components/ui/required-mark.jsx';
-import { Switch } from '@/components/ui/switch';
+import { Checkbox } from '@/components/ui/checkbox';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { parseCalendarDate } from '@/lib/dateOnly.js';
-import SiiPanelCard from '@/windows/custom/shared/SiiPanelCard.jsx';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { SII_IMPORT_DUA_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 
 /**
  * ETP-6284 — the import-with-DUA block of the purchase invoice, shown in the Lines tab while the
  * header check "Importación con DUA" (`etgoImportDua`, `ImportDuaLinesSection`) is on, behind the
- * `siiImportDua` capability (backend flag `sii-import-dua`, see `useSiiImportDuaEnabled`). One
- * card, no step numbers: the DUA data first, then `children` — the import tax lines
- * (`SiiImportTaxesSection`). It does NOT depend on SII: an organization that imports but does not
+ * `siiImportDua` capability (backend flag `sii-import-dua`, see `useSiiImportDuaEnabled`). The
+ * body of the grey "Importación con DUA" container (no card, no title of its own): the DUA data
+ * first, then `children` — the import tax lines (`SiiImportTaxesSection`). It does NOT depend on SII: an organization that imports but does not
  * file SII from Etendo uses it too. SII reads the same columns (C_Invoice.EM_Aeatsii_Dua /
  * _Fecha_Dua / _Multi_Dua) when it sends.
  *
- *   - Multiple DUA (`aeatsiiMultiDua`): the "Múltiple DUA" switch at the top right of the card.
+ *   - Multiple DUA (`aeatsiiMultiDua`): the "Múltiples DUA" checkbox (`SiiMultiDuaCheckbox`),
+ *     rendered by the caller in the container's header row, next to its collapse chevron.
  *   - DUA (`aeatsiiDua`) and DUA date (`aeatsiiFechaDua`): shown while Multiple DUA is off. With
  *     Multiple DUA on they move to each import tax line (SiiImportTaxesSection).
  *
@@ -174,6 +174,25 @@ export function SiiLcPrefixHint({ ui, siiTypeKey, dua, multiDua, siiTaxType = nu
   );
 }
 
+/**
+ * The "Múltiples DUA" checkbox (`aeatsiiMultiDua`) of the import-with-DUA header row. Checked, the
+ * DUA and its date move from the header to each import tax line. Writes through `onChange` like
+ * the DUA fields.
+ */
+export function SiiMultiDuaCheckbox({ ui, checked, onChange, readOnly }) {
+  return (
+    <Checkbox
+      id="sif-multiDua"
+      checked={checked}
+      onChange={e => onChange?.('aeatsiiMultiDua', e.target.checked)}
+      disabled={readOnly}
+      className="text-sm font-medium text-foreground"
+      data-testid="Checkbox__siiMultiDua">
+      <span data-testid="Label__siiMultiDua">{ui('sifDataTabs.field.multiDua')}</span>
+    </Checkbox>
+  );
+}
+
 export default function SiiImportDuaSection({
   ui, siiTypeKey = null, getVal, getDateVal, onChange, readOnly, duaRequired: siiRequires = false,
   dateReference = DUA_DATE_REFERENCE.sii, children,
@@ -192,26 +211,8 @@ export default function SiiImportDuaSection({
   const showLengthHint = !isLc && isDuaLengthOff(dua);
   const showDateHint = isDuaDateAfterAccountingDate(duaDate, getDateVal(dateReference.field));
 
-  const modeControl = (
-    <div className="flex items-center gap-2" data-testid="SiiImportDuaSection__mode">
-      <Switch
-        id="sif-multiDua"
-        checked={multiDua}
-        onCheckedChange={val => onChange?.('aeatsiiMultiDua', val)}
-        disabled={readOnly}
-        data-testid="Switch__siiMultiDua" />
-      <Label htmlFor="sif-multiDua" className="text-sm text-foreground font-medium" data-testid="Label__siiMultiDua">
-        {ui('sifDataTabs.field.multiDua')}
-      </Label>
-    </div>
-  );
-
   return (
-    <SiiPanelCard
-      title={ui('sifDataTabs.option.importDua')}
-      action={modeControl}
-      testId="SiiImportDuaSection__card"
-      data-testid="SiiPanelCard__siiImportDua">
+    <div className="space-y-4" data-testid="SiiImportDuaSection__body">
       {!multiDua && (
         <div className="grid grid-cols-2 gap-3" data-testid="SiiImportDuaSection__fields">
           <DuaField
@@ -276,6 +277,6 @@ export default function SiiImportDuaSection({
         </div>
       )}
       {children}
-    </SiiPanelCard>
+    </div>
   );
 }

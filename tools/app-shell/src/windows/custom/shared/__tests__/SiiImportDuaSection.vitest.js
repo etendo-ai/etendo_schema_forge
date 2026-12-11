@@ -11,7 +11,7 @@ import {
   isDuaDateAfterAccountingDate, isLcNumberPrefixOff, lcHintKey, LC_PREFIXES,
 } from '../SiiImportDuaSection.jsx';
 import SiiImportDuaSection, {
-  SiiLcPrefixHint, DUA_DATE_REFERENCE, duaDateReference,
+  SiiLcPrefixHint, SiiMultiDuaCheckbox, DUA_DATE_REFERENCE, duaDateReference,
 } from '../SiiImportDuaSection.jsx';
 
 describe('isDuaDateAfterAccountingDate — DUA date vs accounting register date hint', () => {
@@ -111,14 +111,16 @@ describe('SiiImportDuaSection — rendering', () => {
     expect(screen.queryByTestId('SiiImportDuaSection__duaHint')).toBeNull();
   });
 
-  it('the Múltiple DUA switch writes aeatsiiMultiDua and, when on, hides the header DUA fields', () => {
-    const { onChange, unmount } = renderCard();
-    fireEvent.click(screen.getByTestId('Switch__siiMultiDua'));
-    expect(onChange).toHaveBeenCalledWith('aeatsiiMultiDua', true);
-    unmount();
+  it('with Múltiples DUA on, hides the header DUA fields (the checkbox lives in the container header)', () => {
     renderCard({ values: { aeatsiiMultiDua: 'Y' } });
-    expect(screen.getByTestId('Switch__siiMultiDua')).toBeInTheDocument();
     expect(screen.queryByTestId('SiiImportDuaSection__fields')).toBeNull();
+    expect(screen.queryByTestId('Checkbox__siiMultiDua')).toBeNull();
+  });
+
+  it('labels the single-DUA field with sifDataTabs.field.dua (Número DUA) and keeps the Fecha DUA label', () => {
+    renderCard();
+    expect(screen.getByTestId('Label__siiDua_sif-dua')).toHaveTextContent('sifDataTabs.field.dua');
+    expect(screen.getByTestId('Label__siiDua_sif-duaDate')).toHaveTextContent('sifDataTabs.field.duaDate');
   });
 
   it('LC: no counter and no prefix warning in the card (it lives in the SIF tab)', () => {
@@ -179,9 +181,11 @@ describe('SiiImportDuaSection — one block, DUA required only for SII', () => {
 
   beforeEach(() => { flag.enabled = true; });
 
-  it('renders the import tax lines inside the same card, after the DUA fields, with no step number', () => {
+  it('renders the import tax lines in the same body, after the DUA fields, with no card or title', () => {
     render(h(SiiImportDuaSection, base, h('div', { 'data-testid': 'stub-import-taxes' })));
-    const card = screen.getByTestId('SiiImportDuaSection__card');
+    const card = screen.getByTestId('SiiImportDuaSection__body');
+    expect(screen.queryByTestId('SiiImportDuaSection__card')).toBeNull();
+    expect(screen.queryByText('sifDataTabs.option.importDua')).toBeNull();
     const fields = screen.getByTestId('SiiImportDuaSection__fields');
     const taxes = screen.getByTestId('stub-import-taxes');
     expect(card).toContainElement(fields);
@@ -233,5 +237,31 @@ describe('SiiLcPrefixHint — the LC prefix warning of the SIF tab', () => {
     expect(a).toBeEmptyDOMElement();
     expect(b).toBeEmptyDOMElement();
     expect(c).toBeEmptyDOMElement();
+  });
+});
+
+describe('SiiMultiDuaCheckbox — the Múltiples DUA control of the container header', () => {
+  const ui = key => key;
+
+  it('is a checkbox (id sif-multiDua) that writes aeatsiiMultiDua both ways', () => {
+    const onChange = vi.fn();
+    const { unmount } = render(h(SiiMultiDuaCheckbox, { ui, checked: false, onChange, readOnly: false }));
+    const box = screen.getByTestId('Checkbox__siiMultiDua');
+    expect(box).toHaveAttribute('id', 'sif-multiDua');
+    expect(box).toHaveTextContent('sifDataTabs.field.multiDua');
+    const input = box.querySelector('input[type="checkbox"]');
+    expect(input).not.toBeChecked();
+    fireEvent.click(input);
+    expect(onChange).toHaveBeenCalledWith('aeatsiiMultiDua', true);
+    unmount();
+    const onChange2 = vi.fn();
+    render(h(SiiMultiDuaCheckbox, { ui, checked: true, onChange: onChange2, readOnly: false }));
+    fireEvent.click(screen.getByTestId('Checkbox__siiMultiDua').querySelector('input'));
+    expect(onChange2).toHaveBeenCalledWith('aeatsiiMultiDua', false);
+  });
+
+  it('is disabled when read-only', () => {
+    render(h(SiiMultiDuaCheckbox, { ui, checked: true, onChange: vi.fn(), readOnly: true }));
+    expect(screen.getByTestId('Checkbox__siiMultiDua').querySelector('input')).toBeDisabled();
   });
 });
