@@ -599,7 +599,13 @@ export default function TopBar({
         >
         {/* Left: back button + title + breadcrumb + 3-dot menu. Stretches over the whole left
             column (min-w-0) so the title block can use all of it and shrink below it. */}
-        <TopBarNavButton isMobile={isMobile} onOpen={onOpenNavigation} open={navigationOpen} buttonRef={navButtonRef} ui={ui} />
+        <TopBarNavButton
+          isMobile={isMobile}
+          onOpen={onOpenNavigation}
+          open={navigationOpen}
+          buttonRef={navButtonRef}
+          ui={ui}
+          data-testid="TopBarNavButton__133e64" />
         {layout.showLeftBlock && (
           <div className={cn('relative z-10 flex min-w-0 items-center gap-1', layout.leftBlockClass)}>
             {onBack && (
@@ -626,7 +632,7 @@ export default function TopBar({
               data-testid="topbar-title-block"
             >
               <div className="flex min-w-0 items-center gap-2">
-                <TopBarTitleText text={layout.titleText} />
+                <TopBarTitleText text={layout.titleText} data-testid="TopBarTitleText__133e64" />
                 {hasMenu && (
                   <DropdownMenu data-testid="DropdownMenu__133e64">
                     <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__133e64">
@@ -679,7 +685,10 @@ export default function TopBar({
                   </DropdownMenu>
                 )}
               </div>
-              <TopBarTitleBreadcrumb text={layout.titleText} ui={ui} />
+              <TopBarTitleBreadcrumb
+                text={layout.titleText}
+                ui={ui}
+                data-testid="TopBarTitleBreadcrumb__133e64" />
             </div>
           </div>
         )}
